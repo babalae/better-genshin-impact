@@ -43,7 +43,7 @@ public partial class AccountRecordsInventoryEditViewModel : ObservableObject
     [ObservableProperty] private string _category = "";
     /// <summary>用户输入的数量，在保存前校验。</summary>
     [ObservableProperty] private string _quantityText = "";
-    /// <summary>明确授权将未知名称加入单独用户目录。</summary>
+    /// <summary>明确授权将名称或缺失分类保存到所有账户共用的补充字典。</summary>
     [ObservableProperty] private bool _addToDictionary;
     /// <summary>验证或存储错误。</summary>
     [ObservableProperty] private string _message = "";
@@ -128,7 +128,7 @@ public partial class AccountRecordsInventoryEditViewModel : ObservableObject
         {
             await AccountRecordsInteractionGate.Instance.ExecuteManualAsync(async () =>
             {
-                if (CanEditCategory && !string.IsNullOrWhiteSpace(Category)) await _store.DefineAsync(name, Category);
+                if (AddToDictionary && CanEditCategory && !string.IsNullOrWhiteSpace(Category)) await _store.DefineAsync(name, Category);
                 await _store.SetLocalQuantityAsync(_uid, name, quantity,
                     originalName: _original != null && _original.Name != name ? _original.Name : null,
                     expirations: batches, batchId: _submissionBatchId);

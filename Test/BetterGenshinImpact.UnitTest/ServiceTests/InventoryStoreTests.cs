@@ -11,6 +11,44 @@ namespace BetterGenshinImpact.UnitTest.ServiceTests;
 [Collection("AccountRecordsManualOperations")]
 public sealed class InventoryStoreTests : IDisposable
 {
+    /// <summary>补齐已有名称的空分类也必须取得字典写入授权，数量保存不依赖该选项。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EditMissingCategory_RespectsDictionaryConsent(bool consent)
+    {
+        var definitions = (await _store.LoadAsync(Uid)).Definitions;
+        var editor = new AccountRecordsInventoryEditViewModel(_store, _catalog, Uid, null, definitions)
+        {
+            Name = "甜甜花", Category = "烹饪材料", QuantityText = "5", AddToDictionary = consent
+        };
+        Assert.True(editor.CanEditCategory);
+        Assert.False(editor.NeedsDefinition);
+        await editor.SaveCommand.ExecuteAsync(null);
+        Assert.Equal("", editor.Message);
+        var workspace = await _store.LoadAsync(Uid);
+        Assert.Equal(consent ? "烹饪材料" : "", workspace.Definitions["甜甜花"]);
+        Assert.Equal(5, workspace.Inventory.Items["甜甜花"][0].Quantity);
+    }
+
+    /// <summary>修订或清空补充分类即时反映在已有库存上，不修改数量、采集时间和批次原始输入。</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("更正分类")]
+    public async Task DictionaryCategoryCorrectionPreservesExistingInventory(string category)
+    {
+        await _store.DefineAsync("甜甜花", "错误分类");
+        await _store.SetLocalQuantityAsync(Uid, "甜甜花", 5);
+        var before = (await _store.LoadAsync(Uid)).Inventory.Items["甜甜花"][0];
+        var path = Path.Combine(_root, "records", "item-overrides.json");
+        File.WriteAllText(path, new JObject { ["甜甜花"] = new JObject { ["Category"] = category } }.ToString());
+        var workspace = await _store.LoadAsync(Uid);
+        Assert.Equal(category, workspace.Definitions["甜甜花"]);
+        Assert.Equal(before.Quantity, workspace.Inventory.Items["甜甜花"][0].Quantity);
+        Assert.Equal(before.RecordedAt, workspace.Inventory.Items["甜甜花"][0].RecordedAt);
+        Assert.NotNull(await _store.GetBatchAsync(Uid, before.RecordReference!.BatchId));
+    }
+
     /// <summary>短暂占用主文件时只重试落盘；释放后保存新值并保留原值备份。</summary>
     [Fact]
     public async Task Settings_TransientFileLockRetriesAtomicWrite()

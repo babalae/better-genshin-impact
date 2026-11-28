@@ -50,7 +50,11 @@ public sealed partial class InventoryStore
                 Require(item.GetValueOrDefault("Page") == null || item.GetValueOrDefault("Page")!.Type == JTokenType.Null ||
                     item.GetValueOrDefault("Page")!.Type == JTokenType.String && ((string)item.GetValueOrDefault("Page")!).Length <= 128,
                     key + ".Page", "背包页须为最多 128 字符的文本或 null");
-                Require(item.GetValueOrDefault("Category")?.Type == JTokenType.String && !string.IsNullOrWhiteSpace((string?)item.GetValueOrDefault("Category")) && ((string)item.GetValueOrDefault("Category")!).Length <= 128, key + ".Category", "分类须为 1～128 字符的非空文本");
+                // 空分类与内置目录一致，表示未分类；清除误填分类不能使整份库存无法读取。
+                var category = item.GetValueOrDefault("Category");
+                Require(category == null || category.Type == JTokenType.Null ||
+                    category.Type == JTokenType.String && ((string)category).Length <= 128,
+                    key + ".Category", "分类须为最多 128 字符的文本或 null，可省略或留空表示未分类");
                 continue;
             }
             Require(item.GetValueOrDefault("Reference")?.Type == JTokenType.String && (string?)item.GetValueOrDefault("Reference") == key, key + ".Reference", "来源标识须为文本并与条目键完全一致");

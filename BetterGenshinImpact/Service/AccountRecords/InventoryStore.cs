@@ -93,11 +93,17 @@ public sealed partial class InventoryStore
             ["须臾树脂"] = new() { Category = "树脂", Page = "贵重道具" }
         };
 
-    /// <summary>恢复预置分类并保留其他条目；在存储锁内校验、合并和保存，已有文件通过 Write 保留备份。</summary>
+    /// <summary>有效字典合并预置分类；无效字典重新建立预置分类，已有原文件通过 Write 保留备份。</summary>
     public Task RestorePresetCategoriesAsync() => Locked(() =>
     {
         var path = Path.Combine(_root, "item-overrides.json");
-        var entries = Read<Dictionary<string, InventoryItemOverride>>(path);
+        Dictionary<string, InventoryItemOverride> entries;
+        try { entries = Read<Dictionary<string, InventoryItemOverride>>(path); }
+        catch (InvalidDataException)
+        {
+            // 用户已明确确认恢复；只处理内容无效，不吞掉文件占用或权限错误。
+            entries = new(StringComparer.Ordinal);
+        }
         foreach (var pair in CreatePresetCategories()) entries[pair.Key] = pair.Value;
         Write(path, entries);
         return true;
