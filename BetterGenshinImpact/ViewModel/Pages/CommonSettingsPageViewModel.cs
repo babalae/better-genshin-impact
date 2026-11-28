@@ -114,6 +114,18 @@ public partial class CommonSettingsPageViewModel : ViewModel
 
     private string _selectedCountry = string.Empty;
     [ObservableProperty] private List<string> _adventurersGuildCountry = ["无", "枫丹", "稻妻", "璃月", "蒙德"];
+    /// <summary>
+    /// 启动前自动修改分辨率时可选的 16:9 分辨率
+    /// </summary>
+    [ObservableProperty]
+    private List<string> _autoSetResolutionOptions =
+    [
+        "1280x720",
+        "1600x900",
+        "1920x1080",
+        "2560x1440",
+        "3840x2160"
+    ];
     
     [ObservableProperty] private List<Tuple<TimeSpan, string>> _serverTimeZones =
     [
@@ -265,6 +277,21 @@ public partial class CommonSettingsPageViewModel : ViewModel
                 UpdateRevivePoint(SelectedCountry, SelectedArea);
             }
         }
+    }
+
+    /// <summary>
+    /// 立即把原神分辨率还原成 BGI 改动之前的值（游戏下次启动生效）
+    /// </summary>
+    [RelayCommand]
+    public void RestoreAutoSetResolution()
+    {
+        if (!GenshinResolutionRegistryHelper.Restore(out var message))
+        {
+            ThemedMessageBox.Warning("没有需要还原的分辨率备份", "分辨率");
+            return;
+        }
+
+        ThemedMessageBox.Success($"已还原原神分辨率：{message}。游戏下次启动生效", "分辨率");
     }
 
     [RelayCommand]

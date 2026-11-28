@@ -53,4 +53,16 @@ public partial class GenshinStartConfig : ObservableObject
     /// </summary>
     [ObservableProperty]
     private bool _autoDisableGenshinHdrEnabled = true;
+
+    /// <summary>
+    ///     启动前自动修改游戏分辨率（写入原神 Screenmanager 注册表，游戏退出后还原）
+    /// </summary>
+    [ObservableProperty]
+    private bool _autoSetResolutionEnabled = false;
+
+    /// <summary>
+    ///     修改到的目标分辨率，形如 1920x1080
+    /// </summary>
+    [ObservableProperty]
+    private string _autoSetResolutionValue = "1920x1080";
 }

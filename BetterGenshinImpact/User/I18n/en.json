@@ -1433,5 +1433,12 @@
   "（此处未覆盖的配置可在 独立任务-自动秘境 中配置）": "(Settings not covered here can be configured in Independent Tasks - Auto Domain)",
   "（测试）播放内存中的路径": "(Test) Play In-Memory Path",
   "（测试）测试": "(Test) Test",
-  "（测试）测试2": "(Test) Test 2"
+  "（测试）测试2": "(Test) Test 2",
+  "启动分辨率修改": "Startup resolution override",
+  "启动原神前修改游戏分辨率，游戏退出后自动还原。只影响本软件启动的游戏，从米哈游启动器手动启动不受影响": "Change the game resolution before Genshin Impact starts, and restore it after the game exits. Only affects games launched by this app; launching manually from the HoYoPlay launcher is not affected.",
+  "目标分辨率": "Target resolution",
+  "立即还原分辨率": "Restore resolution now",
+  "如果游戏异常退出导致分辨率没被还原，可以在这里手动还原": "If the game exits abnormally and the resolution was not restored, you can restore it manually here.",
+  "还原": "Restore",
+  "游戏以所选分辨率窗口化运行，退出后还原原来的分辨率与全屏设置": "The game runs windowed at the selected resolution; your original resolution and fullscreen setting are restored on exit."
 }
