@@ -54,8 +54,15 @@ public sealed class InventoryItemOverride
     /// <summary>背包页覆写；省略或 null 回退 CSV，空字符串明确设为未分类。</summary>
     [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
     public string? Page { get; set; }
-    /// <summary>补充分类；原字典已有非空分类时不允许覆盖。</summary>
-    public string Category { get; set; } = "";
+    /// <summary>规范化后的补充分类，缺省时为未分类。</summary>
+    private string _category = "";
+    /// <summary>补充分类；缺失、null 或纯空白统一表示未分类，不将 null 传入展示和导出。</summary>
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public string Category
+    {
+        get => _category;
+        set => _category = string.IsNullOrWhiteSpace(value) ? "" : value;
+    }
 }
 
 /// <summary>一次读取所需的账号、来源和设置快照。</summary>

@@ -34,7 +34,7 @@
     <WrapPanel Margin="0,8,0,0">
      <CheckBox Content="{i18n:T 启用编辑}" IsChecked="{Binding EditingEnabled, Mode=TwoWay}" VerticalAlignment="Center" />
      <ui:Button Content="{i18n:T 打开源文件编辑…}" Margin="12,0,0,0" IsEnabled="{Binding EditingEnabled, Mode=OneWay}" Command="{Binding OpenSourceCommand, Mode=OneWay}" />
-     <ui:Button Content="{i18n:T 恢复预置分类…}" Margin="12,0,0,0" IsEnabled="{Binding EditingEnabled, Mode=OneWay}"
+     <ui:Button Content="{i18n:T 恢复预置分类…}" Margin="12,0,0,0" IsEnabled="{Binding CanEdit, Mode=OneWay}"
                 Visibility="{Binding IsSupplementaryDictionary, Converter={StaticResource BoolVisibility}, Mode=OneWay}"
                 Command="{Binding RestorePresetCategoriesCommand, Mode=OneWay}" />
     </WrapPanel>

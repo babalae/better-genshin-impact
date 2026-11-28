@@ -6,6 +6,51 @@ namespace BetterGenshinImpact.UnitTest.ServiceTests;
 /// <summary>补充物品字典的字段校验与背包页读取，不访问实际用户数据。</summary>
 public sealed class InventoryDictionaryTests : IDisposable
 {
+    /// <summary>缺失、null 和空白分类统一作为未分类读取，不修改用户原文件。</summary>
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"Category\":null}")]
+    [InlineData("{\"category\":\"\"}")]
+    [InlineData("{\"Category\":\"   \"}")]
+    public async Task DictionaryAcceptsUnclassifiedEntry(string entry)
+    {
+        await _store.SetLocalQuantityAsync(Uid, "甜甜花", 5);
+        var path = Path.Combine(RecordsRoot, "item-overrides.json");
+        var text = new JObject { ["甜甜花"] = JObject.Parse(entry) }.ToString();
+        File.WriteAllText(path, text);
+        var workspace = await _store.LoadAsync(Uid);
+        Assert.Equal("", workspace.Definitions["甜甜花"]);
+        Assert.Equal(5, workspace.Inventory.Items["甜甜花"][0].Quantity);
+        Assert.Equal(text, File.ReadAllText(path));
+    }
+
+    /// <summary>字典语法或字段无效时仍能恢复预置值，并逐字保存原文件供人工找回。</summary>
+    [Theory]
+    [InlineData("{broken")]
+    [InlineData("{\"甜甜花\":{\"Category\":123}}")]
+    public async Task RestorePresetsRepairsInvalidDictionaryAndPreservesBackup(string original)
+    {
+        await _store.SetLocalQuantityAsync(Uid, "甜甜花", 5);
+        var path = Path.Combine(RecordsRoot, "item-overrides.json");
+        File.WriteAllText(path, original);
+        await _store.RestorePresetCategoriesAsync();
+        Assert.Equal(original, File.ReadAllText(path + ".bak"));
+        var workspace = await _store.LoadAsync(Uid);
+        Assert.Equal("通用货币", workspace.Definitions["摩拉"]);
+        Assert.Equal(5, workspace.Inventory.Items["甜甜花"][0].Quantity);
+    }
+
+    /// <summary>恢复有效字典只覆盖预置项，用户新增项仍保留。</summary>
+    [Fact]
+    public async Task RestorePresetsRetainsValidUserEntries()
+    {
+        await _store.DefineAsync("测试材料", "材料");
+        await _store.RestorePresetCategoriesAsync();
+        var values = await _store.GetItemClassificationsAsync();
+        Assert.Equal("材料", values.Categories["测试材料"]);
+        Assert.Equal("通用货币", values.Categories["摩拉"]);
+    }
+
     /// <summary>用例独占的临时目录。</summary>
     private readonly string _root = Path.Combine(Path.GetTempPath(), nameof(InventoryDictionaryTests), Guid.NewGuid().ToString("N"));
     /// <summary>测试账号。</summary>
