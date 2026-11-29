@@ -611,11 +611,16 @@ jobs:
           TUS_PASS: ${{ secrets.TUS_PASS }}
         run: |
           set -e
-          wget https://uploads.steambird.pub/upload.sh
-          chmod +x upload.sh
-          ./upload.sh https://uploads.steambird.pub/dav/bgi/ upload_files/BetterGI.Install.*.exe
+          if ! command -v rclone >/dev/null 2>&1; then
+            curl -fsSL https://rclone.org/install.sh | sudo bash
+          fi
+          export RCLONE_WEBDAV_URL="https://uploads.steambird.pub/dav/bgi/"
+          export RCLONE_WEBDAV_VENDOR="infinitescale"
+          export RCLONE_WEBDAV_USER="$TUS_USER"
+          export RCLONE_WEBDAV_PASS="$(rclone obscure "$TUS_PASS")"
+          rclone copy upload_files/ :webdav:/ --include "BetterGI.Install.*.exe" --max-depth 1 --checksum --transfers=4 --stats-one-line -v
           if [ -d "artifacts/BetterGI_Split/cas" ]; then
-            ./upload.sh https://uploads.steambird.pub/dav/bgi/cas/ artifacts/BetterGI_Split/cas/*
-            ./upload.sh https://uploads.steambird.pub/dav/bgi/ artifacts/BetterGI_Split/v*.json
+            rclone copy artifacts/BetterGI_Split/cas/ :webdav:/cas/ --checksum --transfers=4 --stats-one-line -v
+            rclone copy artifacts/BetterGI_Split/ :webdav:/ --include "v*.json" --max-depth 1 --checksum --stats-one-line -v
           fi
 
