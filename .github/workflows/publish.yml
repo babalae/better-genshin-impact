@@ -312,7 +312,7 @@ jobs:
         if: ${{ github.event.inputs.kachina-channel == 'dev' }}
         run: |
           cd dist
-          ..\kachina-builder.exe split -i BetterGI.Install.${{ needs.validate.outputs.version }}.exe -o split -n ${{ needs.validate.outputs.version }}
+          ..\kachina-builder.exe split -i BetterGI.Install.${{ needs.validate.outputs.version }}.exe -o split -n v${{ needs.validate.outputs.version }}
       - uses: actions/upload-artifact@v4
         with:
           name: BetterGI_Install
@@ -610,7 +610,12 @@ jobs:
           TUS_USER: "bgi"
           TUS_PASS: ${{ secrets.TUS_PASS }}
         run: |
+          set -e
           wget https://uploads.steambird.pub/upload.sh
           chmod +x upload.sh
           ./upload.sh https://uploads.steambird.pub/dav/bgi/ upload_files/BetterGI.Install.*.exe
+          if [ -d "artifacts/BetterGI_Split/cas" ]; then
+            ./upload.sh https://uploads.steambird.pub/dav/bgi/cas/ artifacts/BetterGI_Split/cas/*
+            ./upload.sh https://uploads.steambird.pub/dav/bgi/ artifacts/BetterGI_Split/v*.json
+          fi
 
