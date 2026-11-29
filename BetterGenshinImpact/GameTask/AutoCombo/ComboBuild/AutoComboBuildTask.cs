@@ -1,5 +1,6 @@
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask.AutoCombo.ComboBuild.FishRelief;
+using BetterGenshinImpact.GameTask.AutoCombo.ComboPersist;
 using BetterGenshinImpact.GameTask.AutoCombo.ComboRun;
 using BetterGenshinImpact.GameTask.AutoFight.Model;
 using BetterGenshinImpact.GameTask.Common;
@@ -93,7 +94,11 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
             var config = _config.AutoComboBuildConfig;
 
             // 只暂存建树会话；CombatScenes 的绑定与生命周期由消费方（测试按钮/后续 AutoFight）负责
-            AutoComboRuntime.Session = await BuildComboTreeAsync(avatars, config, Logger, ct);
+            var session = await BuildComboTreeAsync(avatars, config, Logger, ct);
+            AutoComboRuntime.Session = session;
+
+            // 建树即落盘：退出程序后行为树仍可复用，且不依赖任何模型
+            PersistSession(session, avatarNames, Logger);
 
             // 建树会话已生成并暂存，构建结果可确认
             return SoloTaskResult.Success("连招行为树构建完成");
@@ -108,6 +113,38 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
             Logger.LogInformation("{Name}任务结束", TaskName);
         }
     }
+
+    /// <summary>
+    /// 把建树产物写入 <c>User\AutoCombo\Trees</c>，并设为当前选中的树。
+    /// 落盘失败不影响本次建树结果：会话仍在内存中可用，只是重启后要重新建树
+    /// </summary>
+    private static void PersistSession(ComboTreeSession session, IReadOnlyList<string> avatarNames, ILogger logger)
+    {
+        if (session.Document is not { } document)
+        {
+            logger.LogWarning("本次建树未生成可保存的文档，仅在内存中可用（重启后需要重新建树）");
+            return;
+        }
+
+        try
+        {
+            var store = AutoComboRuntime.Store;
+            document.Name = BuildDefaultDocumentName(avatarNames);
+            document.Id = store.NewUniqueId(document.Name);
+            store.Save(document);
+
+            AutoComboRuntime.SelectedTreeId = document.Id;
+            logger.LogInformation("连招树已保存：{Name}（id：{Id}）", document.Name, document.Id);
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning(e, "连招树保存失败，本次仅在内存中可用");
+        }
+    }
+
+    /// <summary>默认显示名：「队伍名 + 建树时间」，便于同一队伍的多棵树区分</summary>
+    private static string BuildDefaultDocumentName(IReadOnlyList<string> avatarNames)
+        => $"{string.Join("·", avatarNames)} {DateTime.Now:MM-dd HH:mm}";
 
     /// <summary>
     /// 确保处于主界面或秘境中后识别队伍角色并返回识别出的队伍成员
@@ -201,6 +238,9 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
             // LLM 已通过 BuildTree 工具完成构建；此处再次 Build 获取根节点用于打印
             var root = builder.Build();
 
+            // 同步提取「建树过程」：这份脚本本来就完整存在于响应里，是后续落盘与回放的唯一来源
+            var mainExtraction = ComboTreeScriptExtractor.Extract(response.Messages, logger);
+
             var ascii = CsTrees.Display.Display.AsciiTree(root);
             // 更新行为树浮窗数据源（建树预览一次性，INPC 通知自动推送到 UI）
             AutoComboTreeViewModel.Instance.LatestTreeAscii = ascii;
@@ -208,9 +248,11 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
 
             // 第二次调用：兜底攻击建树，失败则降级为使用队伍第一个角色普攻
             AutoComboBuildFallbackBuilder? fallbackBuilder = null;
+            ComboTreeExtractionResult? fallbackExtraction = null;
+            var fallbackDegraded = false;
             try
             {
-                fallbackBuilder = await BuildFallbackTreeAsync(avatars, blackboard, config, logger, ct);
+                (fallbackBuilder, fallbackExtraction) = await BuildFallbackTreeAsync(avatars, blackboard, config, logger, ct);
             }
             catch (OperationCanceledException)
             {
@@ -219,6 +261,7 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
             catch (Exception e)
             {
                 logger.LogWarning(e, "兜底建树失败，降级为单个普攻叶子");
+                fallbackDegraded = true;
                 fallbackBuilder = new AutoComboBuildFallbackBuilder(avatars)
                     .WithBlackboard(blackboard)
                         .PushComposite(children => new Sequence("兜底攻击序列", true, children))
@@ -227,6 +270,10 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
                     .End();
             }
 
+            // 组装可落盘的文档：提取有瑕疵时返回 null，本次建树仍按原路径在内存中可用
+            var document = ComboTreeDocumentFactory.TryCreate(
+                avatarNames, mainExtraction, fallbackExtraction, fallbackDegraded, config.ModelName, logger);
+
             return new ComboTreeSession
             {
                 Builder = builder,
@@ -234,6 +281,7 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
                 FallbackBuilder = fallbackBuilder!,
                 Avatars = avatars,
                 BuiltAt = DateTimeOffset.Now,
+                Document = document,
             };
         }
         catch (Exception e)
@@ -267,7 +315,8 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
     /// 调用 LLM 构建兜底攻击行为树（根 Sequence 已预建，工具调用只含基础动作叶子）
     /// 调用方需容错：本方法异常时兜底树缺位，运行时降级为单个普攻叶子
     /// </summary>
-    private static async Task<AutoComboBuildFallbackBuilder> BuildFallbackTreeAsync(
+    /// <returns>兜底构建器与其建树脚本的提取结果（用于落盘）</returns>
+    private static async Task<(AutoComboBuildFallbackBuilder Builder, ComboTreeExtractionResult Extraction)> BuildFallbackTreeAsync(
         Avatar[] avatars, Blackboard blackboard, AutoComboBuildConfig config, ILogger logger, CancellationToken ct)
     {
         var avatarNames = avatars.Select(a => a.Name).ToList();
@@ -309,7 +358,8 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
         AutoComboTreeViewModel.Instance.LatestFallbackTreeAscii = ascii;
         logger.LogInformation("生成的兜底行为树：\n{Tree}", ascii);
 
-        return builder;
+        var extraction = ComboTreeScriptExtractor.Extract(response.Messages, logger);
+        return (builder, extraction);
     }
 
     /// <summary>

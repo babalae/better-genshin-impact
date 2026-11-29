@@ -16,6 +16,16 @@ public sealed record ComboTreeExtractionResult
     /// <summary>顶层节点（正常情况恰好一个；LLM 建出多个平级根时会有多个，由调用方决定如何包装）</summary>
     public required IReadOnlyList<ComboTreeNodeDto> Roots { get; init; }
 
+    /// <summary>
+    /// 真正会被 <c>TreeBuilder.Build()</c> 返回的根节点。
+    /// <para>
+    /// CsTrees 的 <c>_root</c> 只由「闭合后栈内再无其它节点帧」的复合节点设置，
+    /// 因此后出现的平级节点不会成为根。落盘必须按这个根，
+    /// 否则存下来的树和实际跑起来的树不是同一棵。
+    /// </para>
+    /// </summary>
+    public ComboTreeNodeDto? EffectiveRoot { get; init; }
+
     /// <summary>建树期间通过 <c>SetManualSkillCd</c> 设置的手动CD（非树节点，需单独保存）</summary>
     public required IReadOnlyDictionary<string, double> ManualSkillCds { get; init; }
 
@@ -70,6 +80,24 @@ public static class ComboTreeScriptExtractor
         var callCount = 0;
         var resetCount = 0;
         var treeBuilt = false;
+        ComboTreeNodeDto? effectiveRoot = null;
+
+        // 关闭一个作用域；只有「闭合后栈空」的复合节点才会成为 Build() 的根（与 CsTrees 的 End 一致）
+        void CloseOne()
+        {
+            if (CloseTopScope(stack, roots) is { } closed && ComboTreeNodeTypes.IsComposite(closed.Type))
+            {
+                effectiveRoot = closed;
+            }
+        }
+
+        void CloseAll()
+        {
+            while (stack.Count > 0)
+            {
+                CloseOne();
+            }
+        }
 
         foreach (var call in EnumerateFunctionCalls(messages))
         {
@@ -90,6 +118,7 @@ public static class ComboTreeScriptExtractor
                 roots.Clear();
                 manualSkillCds.Clear();
                 treeBuilt = false;
+                effectiveRoot = null;
                 resetCount++;
                 continue;
             }
@@ -99,7 +128,7 @@ public static class ComboTreeScriptExtractor
                 // BuildTree 会关闭所有剩余作用域；重复调用时第二次起不再有实际效果
                 if (!treeBuilt)
                 {
-                    CloseAllScopes(stack, roots);
+                    CloseAll();
                     treeBuilt = true;
                 }
 
@@ -114,7 +143,7 @@ public static class ComboTreeScriptExtractor
 
             if (tool == ToolEnd)
             {
-                CloseTopScope(stack, roots);
+                CloseOne();
                 continue;
             }
 
@@ -149,11 +178,12 @@ public static class ComboTreeScriptExtractor
 
         // LLM 可能忘记 BuildTree 就结束响应：按「未闭合作用域自内向外折叠」收尾，
         // 与 BuildToolsBase.BuildTree 的 while (FrameCount > 0) End() 行为一致
-        CloseAllScopes(stack, roots);
+        CloseAll();
 
         return new ComboTreeExtractionResult
         {
             Roots = roots,
+            EffectiveRoot = effectiveRoot,
             ManualSkillCds = manualSkillCds,
             FunctionCallCount = callCount,
             ResetCount = resetCount,
@@ -175,11 +205,14 @@ public static class ComboTreeScriptExtractor
         }
     }
 
-    private static void CloseTopScope(List<ComboTreeNodeDto> stack, List<ComboTreeNodeDto> roots)
+    /// <summary>
+    /// 关闭栈顶作用域。仅当关闭后栈空（该节点成为顶层节点）时返回它，否则返回 null
+    /// </summary>
+    private static ComboTreeNodeDto? CloseTopScope(List<ComboTreeNodeDto> stack, List<ComboTreeNodeDto> roots)
     {
         if (stack.Count == 0)
         {
-            return;
+            return null;
         }
 
         var node = stack[^1];
@@ -187,19 +220,11 @@ public static class ComboTreeScriptExtractor
         if (stack.Count == 0)
         {
             roots.Add(node);
+            return node;
         }
-        else
-        {
-            stack[^1].Children!.Add(node);
-        }
-    }
 
-    private static void CloseAllScopes(List<ComboTreeNodeDto> stack, List<ComboTreeNodeDto> roots)
-    {
-        while (stack.Count > 0)
-        {
-            CloseTopScope(stack, roots);
-        }
+        stack[^1].Children!.Add(node);
+        return null;
     }
 
     private static void RecordManualSkillCd(

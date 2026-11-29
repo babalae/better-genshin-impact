@@ -61,4 +61,11 @@ public partial class AutoComboBuildConfig : ObservableObject
     /// </summary>
     [ObservableProperty]
     private ObservableCollection<AvatarProfile> _avatarDescriptionOverrides = [];
+
+    /// <summary>
+    /// 当前选中的连招树 id（对应 <c>User/AutoCombo/Trees/&lt;id&gt;.json</c>）。
+    /// 建树成功后自动写入；留空表示尚未建树。持久化在这里，重启后无需重新调用 LLM 即可复用行为树。
+    /// </summary>
+    [ObservableProperty]
+    private string _selectedTreeId = "";
 }

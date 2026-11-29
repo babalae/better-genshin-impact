@@ -2,18 +2,22 @@ using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask.AutoFight;
 using BetterGenshinImpact.GameTask.AutoFight.Model;
 using BetterGenshinImpact.GameTask.AutoCombo.ComboBuild;
+using BetterGenshinImpact.GameTask.AutoCombo.ComboPersist;
 using BetterGenshinImpact.GameTask.Common;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.GameTask.SkillCd;
 using BetterGenshinImpact.GameTask.SoloTask;
 using BetterGenshinImpact.Core.Mask;
+using BetterGenshinImpact.Service;
 using BetterGenshinImpact.ViewModel.Windows;
 using System.Windows.Media;
 using CsTrees;
+using CsTrees.Blackboard;
 using CsTrees.Display;
 using CsTrees.Visitors;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading;
@@ -29,8 +33,126 @@ namespace BetterGenshinImpact.GameTask.AutoCombo.ComboRun;
 /// </summary>
 public static class AutoComboRuntime
 {
+    private static ComboTreeStore? _store;
+
     /// <summary>最近一次建树任务产出的建树会话，未建树时为 null</summary>
     public static ComboTreeSession? Session { get; set; }
+
+    /// <summary>
+    /// 当前选中的连招树 id。真正存储在配置里（<see cref="AutoComboBuildConfig.SelectedTreeId"/>），
+    /// 这样重启程序后仍能直接复用已保存的行为树，不必重新调用 LLM。
+    /// </summary>
+    public static string? SelectedTreeId
+    {
+        get => ConfigService.Config?.AutoComboBuildConfig.SelectedTreeId;
+        set
+        {
+            if (ConfigService.Config is { } config)
+            {
+                // 置空表示「未选择」，与配置默认值保持一致，避免 null 落到 JSON
+                config.AutoComboBuildConfig.SelectedTreeId = value ?? "";
+            }
+        }
+    }
+
+    /// <summary>连招树存储，根目录 <c>User/AutoCombo/Trees</c></summary>
+    public static ComboTreeStore Store => _store ??= new ComboTreeStore();
+
+    /// <summary>最近一次从磁盘恢复会话的失败原因，供界面提示</summary>
+    public static string? LastLoadError { get; private set; }
+
+    /// <summary>
+    /// 会话是否已就绪：内存中有会话，且与当前选中的树一致。
+    /// <para>
+    /// 没有文档的会话（提取有瑕疵、只在内存里）一律视为就绪 —— 它是最新的构建结果，
+    /// 不能因为落盘失败就把它丢掉换回旧树。切换选中的树时必须显式清空 <see cref="Session"/>。
+    /// </para>
+    /// </summary>
+    public static bool IsSessionReady =>
+        Session is { } session &&
+        (session.Document is null
+         || string.IsNullOrWhiteSpace(SelectedTreeId)
+         || session.Document.Id == SelectedTreeId);
+
+    /// <summary>
+    /// 确保会话就绪：已就绪直接复用，否则按选中的树 id 从磁盘重建，全程不访问任何模型。
+    /// <para>
+    /// 需要游戏处于主界面或秘境（要现场识别队伍），因此只能在真正要战斗时调用，
+    /// 不能在程序启动时调用。
+    /// </para>
+    /// </summary>
+    public static async Task<ComboTreeSession> EnsureSessionAsync(
+        GameRuntime runtime, AllConfig config, ILogger logger, CancellationToken ct)
+    {
+        if (IsSessionReady)
+        {
+            return Session!;
+        }
+
+        var treeId = SelectedTreeId;
+        if (string.IsNullOrWhiteSpace(treeId))
+        {
+            throw new InvalidOperationException("尚未构建行为树，请先运行一次自动连招任务完成建树");
+        }
+
+        if (!Store.TryLoad(treeId, out var document, out var error) || document is null)
+        {
+            LastLoadError = error ?? "未知原因";
+            throw new InvalidOperationException($"连招树加载失败：{LastLoadError}");
+        }
+
+        var avatars = await AutoComboBuildTask.EnsureMainUiAndRecognizeTeamAsync(runtime, config, logger, ct);
+
+        var currentNames = avatars.Select(a => a.Name).ToHashSet(StringComparer.Ordinal);
+        var missing = document.AvatarNames.Where(n => !currentNames.Contains(n)).ToList();
+        var extra = currentNames.Where(n => !document.AvatarNames.Contains(n, StringComparer.Ordinal)).ToList();
+        if (missing.Count > 0 || extra.Count > 0)
+        {
+            var detail = new List<string>();
+            if (missing.Count > 0)
+            {
+                detail.Add($"缺少 {string.Join("、", missing)}");
+            }
+
+            if (extra.Count > 0)
+            {
+                detail.Add($"多出 {string.Join("、", extra)}");
+            }
+
+            LastLoadError = string.Join("；", detail);
+            throw new InvalidOperationException(
+                $"连招树「{document.Name}」记录的角色是 {string.Join("、", document.AvatarNames)}，当前队伍不一致（{LastLoadError}）");
+        }
+
+        var blackboard = new Blackboard();
+        var (main, fallback) = ComboTreeReplayer.ReplayDocument(document, avatars, blackboard);
+
+        // SetManualSkillCd 改的是 Avatar 实例而非树节点，必须单独还原，否则冷却判断与建树时不一致
+        if (document.ManualSkillCds is { Count: > 0 } cds)
+        {
+            foreach (var avatar in avatars)
+            {
+                if (cds.TryGetValue(avatar.Name, out var seconds) && seconds > 0)
+                {
+                    avatar.ManualSkillCd = seconds;
+                }
+            }
+        }
+
+        Session = new ComboTreeSession
+        {
+            Builder = main,
+            Blackboard = blackboard,
+            FallbackBuilder = fallback,
+            Avatars = avatars,
+            BuiltAt = document.BuiltAt,
+            Document = document,
+        };
+        LastLoadError = null;
+
+        logger.LogInformation("已从本地文件加载连招树：{Name}（id：{Id}）", document.Name, document.Id);
+        return Session;
+    }
 }
 
 /// <summary>
@@ -45,8 +167,8 @@ public class AutoComboRunTask : ISoloTask<AutoFightParam, NoData>
     /// <summary>宿主场景的战斗意图：结束检测开关、拾取、超时等，任务按开关决定自身行为；在 RunAsync 开头赋值</summary>
     private AutoFightParam _param = null!;
 
-    /// <summary>本次运行消费的建树会话：构造时强制注入，任务自身不读取任何静态状态</summary>
-    private readonly ComboTreeSession _session;
+    /// <summary>本次运行消费的建树会话：构造时强制注入，任务自身不读取任何静态状态；为空时在 RunAsync 中按选中的树懒加载</summary>
+    private readonly ComboTreeSession? _session;
 
     /// <summary>
     /// 本次运行所在的运行环境
@@ -68,8 +190,11 @@ public class AutoComboRunTask : ISoloTask<AutoFightParam, NoData>
     /// </summary>
     /// <param name="runtime">本次运行所在的运行环境，接管的建树会话成员改为绑定到它</param>
     /// <param name="config">配置根</param>
-    /// <param name="session">本次运行消费的建树会话</param>
-    public AutoComboRunTask(GameRuntime runtime, AllConfig config, ComboTreeSession session)
+    /// <param name="session">
+    /// 本次运行消费的建树会话。传 null 表示按当前选中的树从磁盘懒加载
+    /// （启动时才加载，此时游戏必然在前台，才能识别队伍）
+    /// </param>
+    public AutoComboRunTask(GameRuntime runtime, AllConfig config, ComboTreeSession? session)
     {
         _runtime = runtime;
         _config = config;
@@ -87,10 +212,12 @@ public class AutoComboRunTask : ISoloTask<AutoFightParam, NoData>
     {
         _param = param;
         _drawingBoard = _runtime.MaskWindowDrawingBoard;
-        var session = _session;
+
+        // 注入的会话为空时按选中的树从本地文件重建：这一步不需要模型，只需要游戏在前台识别队伍
+        var session = _session ?? await AutoComboRuntime.EnsureSessionAsync(_runtime, _config, Logger, ct);
 
         // 标准消费者协议：FromAvatars 重新识别队伍并校验与建树队伍一致，接管建树会话的 Avatar 实例 → BeforeTask 写入本任务令牌
-        var combatScenes = CombatScenes.FromAvatars(_runtime, _config, _session.Avatars);
+        var combatScenes = CombatScenes.FromAvatars(_runtime, _config, session.Avatars);
         combatScenes.BeforeTask(ct);
 
         // 清黑板（复位上次运行的键值状态）→ 重新 Build 得到全新节点实例的行为树（节点内状态随实例自然复位）
