@@ -120,25 +120,37 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
     /// </summary>
     private static void PersistSession(ComboTreeSession session, IReadOnlyList<string> avatarNames, ILogger logger)
     {
-        if (session.Document is not { } document)
-        {
-            logger.LogWarning("本次建树未生成可保存的文档，仅在内存中可用（重启后需要重新建树）");
-            return;
-        }
-
         try
         {
+            if (session.Document is not { } document)
+            {
+                // 提取有瑕疵：会话可用但没有可保存的文档，界面上也要说清楚，否则用户会以为保存了
+                AutoComboRuntime.LastPersistenceMessage = "本次建树未生成可保存的文档（脚本含未知节点或没有根节点），仅在内存中可用，重启后需要重新建树";
+                AutoComboRuntime.LastPersistenceFailed = true;
+                logger.LogWarning("本次建树未生成可保存的文档，仅在内存中可用（重启后需要重新建树）");
+                return;
+            }
+
             var store = AutoComboRuntime.Store;
             document.Name = BuildDefaultDocumentName(avatarNames);
             document.Id = store.NewUniqueId(document.Name);
             store.Save(document);
 
             AutoComboRuntime.SelectedTreeId = document.Id;
+            AutoComboRuntime.LastPersistenceMessage = $"已保存「{document.Name}」（{document.MainNodeCount} 节点），重启后可直接复用";
+            AutoComboRuntime.LastPersistenceFailed = false;
             logger.LogInformation("连招树已保存：{Name}（id：{Id}）", document.Name, document.Id);
         }
         catch (Exception e)
         {
+            AutoComboRuntime.LastPersistenceMessage = "连招树保存失败：" + e.Message;
+            AutoComboRuntime.LastPersistenceFailed = true;
             logger.LogWarning(e, "连招树保存失败，本次仅在内存中可用");
+        }
+        finally
+        {
+            // 无论成败都通知界面刷新：成功要显示新树，失败要显示原因
+            AutoComboRuntime.NotifyTreesChanged();
         }
     }
 

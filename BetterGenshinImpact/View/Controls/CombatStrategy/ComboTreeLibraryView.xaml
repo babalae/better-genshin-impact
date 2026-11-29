@@ -1,0 +1,142 @@
+<UserControl x:Class="BetterGenshinImpact.View.Controls.CombatStrategy.ComboTreeLibraryView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+             FontSize="14"
+             FontFamily="{DynamicResource TextThemeFontFamily}"
+             ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
+             ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="CombatStrategyStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 标题与工具按钮 -->
+        <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,4">
+            <TextBlock DockPanel.Dock="Left"
+                       VerticalAlignment="Center"
+                       FontWeight="SemiBold"
+                       Text="已保存的连招树" />
+            <ui:Button DockPanel.Dock="Right"
+                       Margin="4,0,0,0"
+                       Command="{Binding OpenFolderCommand, Mode=OneWay}"
+                       Content="打开目录"
+                       Icon="{ui:SymbolIcon FolderOpen24}"
+                       Style="{StaticResource StrategySubtleButtonStyle}"
+                       ToolTip="在资源管理器中打开 User\AutoCombo\Trees" />
+            <ui:Button DockPanel.Dock="Right"
+                       Command="{Binding RefreshListCommand, Mode=OneWay}"
+                       Content="刷新"
+                       Icon="{ui:SymbolIcon ArrowClockwise24}"
+                       Style="{StaticResource StrategySubtleButtonStyle}"
+                       ToolTip="重新读取磁盘上的连招树" />
+        </DockPanel>
+
+        <!-- 按配队分组罗列 -->
+        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding Groups, Mode=OneWay}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Margin="0,0,0,2">
+                            <DockPanel Margin="0,8,0,2">
+                                <TextBlock DockPanel.Dock="Right"
+                                           Margin="8,0,0,0"
+                                           Style="{StaticResource StrategySecondaryTextStyle}"
+                                           Text="{Binding CountText, Mode=OneWay}" />
+                                <TextBlock Style="{StaticResource StrategySecondaryTextStyle}"
+                                           Text="{Binding TeamDisplayName, Mode=OneWay}"
+                                           TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding TeamDisplayName, Mode=OneWay}" />
+                            </DockPanel>
+                            <ItemsControl ItemsSource="{Binding Trees, Mode=OneWay}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <ui:Button Grid.Column="0"
+                                                       Padding="8,6"
+                                                       HorizontalContentAlignment="Stretch"
+                                                       AutomationProperties.Name="{Binding Name, Mode=OneWay}"
+                                                       Command="{Binding SelectCommand, Mode=OneWay}"
+                                                       Style="{StaticResource StrategySubtleButtonStyle}"
+                                                       ToolTip="{Binding ToolTipText, Mode=OneWay}">
+                                                <StackPanel>
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <ui:SymbolIcon Margin="0,0,6,0"
+                                                                       FontSize="14"
+                                                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                                                       Symbol="Checkmark16"
+                                                                       Visibility="{Binding IsSelected, Mode=OneWay, Converter={StaticResource StrategyVisibility}}" />
+                                                        <TextBlock Text="{Binding Name, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+                                                    <TextBlock Margin="0,2,0,0"
+                                                               Style="{StaticResource StrategySecondaryTextStyle}"
+                                                               Text="{Binding DetailText, Mode=OneWay}" />
+                                                </StackPanel>
+                                            </ui:Button>
+                                            <ui:Button Grid.Column="1"
+                                                       Margin="2,0,0,0"
+                                                       Padding="6,4"
+                                                       AutomationProperties.Name="删除连招树"
+                                                       Command="{Binding DeleteCommand, Mode=OneWay}"
+                                                       Icon="{ui:SymbolIcon Delete24}"
+                                                       Style="{StaticResource StrategySubtleButtonStyle}"
+                                                       ToolTip="删除这棵树（移入回收站，可手工恢复）" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <!-- 空态 -->
+        <TextBlock Grid.Row="1"
+                   Margin="0,8,0,0"
+                   VerticalAlignment="Top"
+                   Style="{StaticResource StrategySecondaryTextStyle}"
+                   Text="还没有保存过连招树。"
+                   Visibility="{Binding IsEmpty, Mode=OneWay, Converter={StaticResource StrategyVisibility}}" />
+
+        <!-- 建树落盘结果 / 操作错误 -->
+        <TextBlock Grid.Row="2"
+                   Margin="0,6,0,0"
+                   FontSize="12"
+                   Text="{Binding NoticeText, Mode=OneWay}"
+                   TextWrapping="Wrap"
+                   Visibility="{Binding HasNotice, Mode=OneWay, Converter={StaticResource StrategyVisibility}}">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding NoticeIsError, Mode=OneWay}" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
+
+        <!-- 列表摘要 -->
+        <TextBlock Grid.Row="3"
+                   Margin="0,6,0,0"
+                   Style="{StaticResource StrategySecondaryTextStyle}"
+                   Text="{Binding StatusText, Mode=OneWay}" />
+    </Grid>
+</UserControl>

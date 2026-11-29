@@ -61,6 +61,21 @@ public static class AutoComboRuntime
     /// <summary>最近一次从磁盘恢复会话的失败原因，供界面提示</summary>
     public static string? LastLoadError { get; private set; }
 
+    /// <summary>最近一次建树落盘的结果说明（成功为保存信息，失败为原因），供界面显示</summary>
+    public static string? LastPersistenceMessage { get; set; }
+
+    /// <summary>最近一次建树落盘是否失败</summary>
+    public static bool LastPersistenceFailed { get; set; }
+
+    /// <summary>
+    /// 已保存的连招树列表发生变化（新增、删除、切换选中）时触发。
+    /// 建树任务只负责发通知，界面自行刷新，避免 GameTask 直接依赖具体视图模型
+    /// </summary>
+    public static event Action? TreesChanged;
+
+    /// <summary>通知界面刷新连招树列表</summary>
+    public static void NotifyTreesChanged() => TreesChanged?.Invoke();
+
     /// <summary>
     /// 会话是否已就绪：内存中有会话，且与当前选中的树一致。
     /// <para>

@@ -29,6 +29,7 @@ using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.View.Pages;
 using BetterGenshinImpact.View.Windows;
+using BetterGenshinImpact.ViewModel.Controls.CombatStrategy;
 using BetterGenshinImpact.ViewModel.Pages.View;
 using BetterGenshinImpact.ViewModel.Resin;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -171,6 +172,11 @@ public partial class TaskSettingsPageViewModel : ViewModel
     /// <summary>当前“自动连招”服务商为发鱼站：地址与提示词类配置由网关接管，设置页不再展示</summary>
     [ObservableProperty]
     private bool _isAutoComboFishRelief;
+
+    /// <summary>
+    /// 已保存的连招树列表，与策略选择器共用同一实例（建树落盘后两处同步刷新）
+    /// </summary>
+    public ComboTreeLibraryViewModel ComboTreeLibrary => ComboTreeLibraryViewModel.Instance;
 
     [ObservableProperty]
     private List<string> _domainNameList;
