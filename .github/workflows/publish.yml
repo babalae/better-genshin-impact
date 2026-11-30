@@ -182,7 +182,7 @@ jobs:
       - name: 📦 Gen Updater by kachina-builder
         run: |
           cd dist
-          ..\kachina-builder.exe pack -c ..\Build\kachina.config.json -o BetterGI/BetterGI.update.exe
+          ..\kachina-builder.exe pack -c ..\Build\kachina.config.json -t ..\Build\kachina\left.webp --icon ..\Build\kachina\icon.ico -o BetterGI/BetterGI.update.exe
       # 打包上传
       - name: 📦 Generate archive
         run: |
@@ -299,7 +299,12 @@ jobs:
         run: |
           cd dist
           ..\kachina-builder.exe gen -j 6 -i BetterGI -m metadata.json -o hashed -r babalae/bettergi -t ${{ needs.validate.outputs.version }} --diff-vers ..\last\BetterGI --diff-vers ..\2nd\BetterGI --diff-vers ..\3rd\BetterGI --diff-ignore *[.txt,.onnx] -u .\BetterGI\BetterGI.update.exe
-          ..\kachina-builder.exe pack -c ../Build/kachina.config.json -m metadata.json -d hashed -o BetterGI.Install.${{ needs.validate.outputs.version }}.exe
+          ..\kachina-builder.exe pack -c ..\Build\kachina.config.json -t ..\Build\kachina\left.webp --icon ..\Build\kachina\icon.ico -m metadata.json -d hashed -o BetterGI.Install.${{ needs.validate.outputs.version }}.exe
+      - name: ✂️ Split installer for DFS2
+        if: ${{ github.event.inputs.kachina-channel == 'dev' }}
+        run: |
+          cd dist
+          ..\kachina-builder.exe split -i BetterGI.Install.${{ needs.validate.outputs.version }}.exe -o split -n v${{ needs.validate.outputs.version }}
       - uses: actions/upload-artifact@v4
         with:
           name: BetterGI_Install
@@ -308,6 +313,11 @@ jobs:
         with:
           name: BetterGI_OnlineInst
           path: dist/BetterGI/BetterGI.update.exe
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.event.inputs.kachina-channel == 'dev' }}
+        with:
+          name: BetterGI_Split
+          path: dist/split
 
   build_setup:
     runs-on: windows-latest
@@ -581,7 +591,17 @@ jobs:
           TUS_USER: "bgi"
           TUS_PASS: ${{ secrets.TUS_PASS }}
         run: |
-          wget https://uploads.steambird.pub/upload.sh
-          chmod +x upload.sh
-          ./upload.sh https://uploads.steambird.pub/dav/bgi/ upload_files/BetterGI.Install.*.exe
+          set -e
+          if ! command -v rclone >/dev/null 2>&1; then
+            curl -fsSL https://rclone.org/install.sh | sudo bash
+          fi
+          export RCLONE_WEBDAV_URL="https://uploads.steambird.pub/dav/bgi/"
+          export RCLONE_WEBDAV_VENDOR="infinitescale"
+          export RCLONE_WEBDAV_USER="$TUS_USER"
+          export RCLONE_WEBDAV_PASS="$(rclone obscure "$TUS_PASS")"
+          rclone copy upload_files/ :webdav:/ --include "BetterGI.Install.*.exe" --max-depth 1 --checksum --transfers=4 --stats-one-line -v
+          if [ -d "artifacts/BetterGI_Split/cas" ]; then
+            rclone copy artifacts/BetterGI_Split/cas/ :webdav:/cas/ --checksum --transfers=4 --stats-one-line -v
+            rclone copy artifacts/BetterGI_Split/ :webdav:/ --include "v*.json" --max-depth 1 --checksum --stats-one-line -v
+          fi
 
