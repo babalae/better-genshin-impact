@@ -1,4 +1,4 @@
-﻿using BetterGenshinImpact.Model;
+using BetterGenshinImpact.Model;
 using System.Windows;
 using System.Windows.Input;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
@@ -53,6 +53,8 @@ public class HotKeyTextBox : TextBox
         IsReadOnly = true;
         IsReadOnlyCaretVisible = false;
         IsUndoEnabled = false;
+        // 此输入框用于录制快捷键，避免输入法启动文字组合。
+        InputMethod.SetIsInputMethodEnabled(this, false);
 
         if (ContextMenu is not null)
             ContextMenu.Visibility = Visibility.Collapsed;
@@ -101,15 +103,18 @@ public class HotKeyTextBox : TextBox
 
         // Get modifiers and key data
         var modifiers = Keyboard.Modifiers;
-        var key = args.Key;
+        // WPF 会用特殊键值标记 Alt、输入法和死键事件，录制时要取出实际按键。
+        var key = args.Key switch
+        {
+            Key.System => args.SystemKey,
+            Key.ImeProcessed => args.ImeProcessedKey,
+            Key.DeadCharProcessed => args.DeadCharProcessedKey,
+            _ => args.Key
+        };
 
         // If nothing was pressed - return
         if (key == Key.None)
             return;
-
-        // If Alt is used as modifier - the key needs to be extracted from SystemKey
-        if (key == Key.System)
-            key = args.SystemKey;
 
         // If Delete/Backspace/Escape is pressed without modifiers - clear current value and return
         if (key is Key.Delete or Key.Back or Key.Escape && modifiers == ModifierKeys.None)
