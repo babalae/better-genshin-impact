@@ -125,6 +125,7 @@ public sealed class InferenceRuntimeService(
                 || (config.ValidationState == InferenceValidationState.None && config.VerifiedSignature == runtime.Fingerprint);
             _startupRevision = Interlocked.Read(ref _settingsRevision);
             Volatile.Write(ref _published, new(runtime, isValidated));
+            LogBackendSummary(runtime);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception e)
@@ -171,7 +172,8 @@ public sealed class InferenceRuntimeService(
         try
         {
             // 缺图不是引擎故障：古树场景仍待接入，先通过独立 OCR 会话验证引擎。
-            var factory = new BgiOnnxSessionFactory(logger, runtime);
+            // 验证必须测试所选引擎本身：关闭业务后端路由，否则 ncnn 产物缺失会被误判成 ONNX 引擎故障。
+            var factory = new BgiOnnxSessionFactory(logger, runtime, disableBackendRouting: true);
             if (diagnostics.HasDomainTreeImage)
                 await diagnostics.ValidateTreeAsync(factory, linked.Token).ConfigureAwait(false);
             else
@@ -239,9 +241,17 @@ public sealed class InferenceRuntimeService(
             var cpu = ResolvedInferenceRuntime.Cpu(Config.Cpu.CpuThreads, Config.PaddleOcrCpu.ToOptions(),
                 loader.RuntimeDirectory);
             Volatile.Write(ref _published, new(cpu, true));
+            LogBackendSummary(cpu);
         }
         if (IsMainInstance) configService.Save();
     }
+
+    /// <summary>
+    ///     记录业务实际使用的推理后端。界面摘要与启动日志共用同一份解析，
+    ///     避免「业务走 ncnn + Vulkan、日志只说 CPU」的显示与执行分叉。
+    /// </summary>
+    private void LogBackendSummary(ResolvedInferenceRuntime runtime)
+        => logger.LogInformation("[推理]业务后端：{Summary}", InferenceBackendSummary.Describe(Config, runtime));
 
     public void Apply(InferenceDeviceType engine, InferenceEngineSettings settings, bool cpuOcr, int cpuThreads,
         PaddleOcrCpuOptions? paddleOcrCpu = null, NcnnBackendSettings? ncnn = null,

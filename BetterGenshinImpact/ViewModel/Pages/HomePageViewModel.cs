@@ -1,6 +1,7 @@
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Mask;
 using BetterGenshinImpact.Core.Monitor;
+using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.Core.Recognition.ONNX;
 using BetterGenshinImpact.Core.Script;
 using BetterGenshinImpact.GameTask;
@@ -771,7 +772,11 @@ public partial class HomePageViewModel : ViewModel, IDisposable
     {
         get
         {
-            var text = _inferenceRuntime.IsReady ? _inferenceRuntime.Current.Description : "推理初始化中";
+            // 摘要按业务实际后端生成：OCR / YOLO 由 ncnn 承担时就显示 ncnn 与它的计算设备，
+            // 不再只报 ONNX 运行时的 CPU 状态。
+            var text = _inferenceRuntime.IsReady
+                ? InferenceBackendSummary.Describe(Config.HardwareAccelerationConfig, _inferenceRuntime.Current)
+                : "推理初始化中";
             return _inferenceRuntime.HasPendingRestart
                 ? text + "（设置已保存，待重启验证）" : text;
         }
