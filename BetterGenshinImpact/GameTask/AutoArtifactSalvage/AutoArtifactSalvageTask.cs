@@ -219,6 +219,40 @@ public class AutoArtifactSalvageTask : ISoloTask
         await Delay(800, ct);
     }
 
+    private const int QuickSelectWaitTimeoutMs = 10000;
+    private const int QuickSelectRetryIntervalMs = 500;
+
+    /// <summary>
+    /// 在分解界面左下角 OCR 查找【快速选择】按钮并点击。
+    /// 按钮出现可能较慢（如自动秘境结束后衔接执行），因此反复截图识别，最多等待 <see cref="QuickSelectWaitTimeoutMs"/> 毫秒。
+    /// </summary>
+    /// <returns>找到并点击返回 true，超时返回 false。</returns>
+    private async Task<bool> TryClickQuickSelectButton(CancellationToken ct)
+    {
+        var sw = Stopwatch.StartNew();
+        while (true)
+        {
+            using (var ra = CaptureToRectArea())
+            {
+                var ocrList = ra.FindMulti(RecognitionObject.Ocr(ra.ToRect().CutLeftBottom(0.25, 0.1)));
+                var quickSelectBtn = ocrList.FirstOrDefault(ocr => Regex.IsMatch(ocr.Text, quickSelectLocalizedString));
+                if (quickSelectBtn != null)
+                {
+                    quickSelectBtn.Click();
+                    return true;
+                }
+
+                if (sw.ElapsedMilliseconds >= QuickSelectWaitTimeoutMs)
+                {
+                    logger.LogDebug("快速选择按钮识别超时，最后一次 OCR 结果：{texts}", string.Join(" | ", ocrList.Select(ocr => ocr.Text)));
+                    return false;
+                }
+            }
+
+            await Delay(QuickSelectRetryIntervalMs, ct);
+        }
+    }
+
     public async Task Start(CancellationToken ct)
     {
         this.ct = ct;
@@ -243,25 +277,13 @@ public class AutoArtifactSalvageTask : ISoloTask
             return;
         }
 
-        // 快速选择
-        using var ra3 = CaptureToRectArea();
-        var ocrList = ra3.FindMulti(RecognitionObject.Ocr(ra3.ToRect().CutLeftBottom(0.25, 0.1)));
-        bool quickSelectBtnFound = false;
-        foreach (var ocr in ocrList)
+        // 快速选择（按钮出现可能较慢，重试识别，最多等待 10s）
+        if (!await TryClickQuickSelectButton(ct))
         {
-            if (Regex.IsMatch(ocr.Text, quickSelectLocalizedString))
-            {
-                quickSelectBtnFound = true;
-                ocr.Click();
-                await Delay(500, ct);
-                break;
-            }
-        }
-        if (!quickSelectBtnFound)
-        {
-            logger.LogError("没有找到可匹配{regex}的按钮，终止分解", quickSelectLocalizedString);
+            logger.LogError("等待{timeout}秒后仍没有找到可匹配{regex}的按钮，终止分解", QuickSelectWaitTimeoutMs / 1000, quickSelectLocalizedString);
             return;
         }
+        await Delay(500, ct);
 
         // 确认选择
         // 5.5 变成反选
