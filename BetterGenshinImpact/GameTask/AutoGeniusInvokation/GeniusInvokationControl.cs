@@ -1364,7 +1364,7 @@ public class GeniusInvokationControl
         var capture = _runtime.SystemInfo.ScaleMax1080PCaptureRect;
         if (capture.Width == 1920 && capture.Height == 1080)
         {
-            return NewRetry.Do(() => ReadActiveCharacterByCrest(duel), TimeSpan.FromSeconds(0.3), 3);
+            return NewRetry.Do(() => ReadActiveCharacterByCrest(duel), TimeSpan.FromSeconds(0.3), 6);
         }
 
         using var imageRegion = _runtime.CaptureToRectArea();
