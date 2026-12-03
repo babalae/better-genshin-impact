@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
+using BetterGenshinImpact.GameTask.AutoGeniusInvokation.Exception;
 using BetterGenshinImpact.GameTask.AutoFight.Model;
 using BetterGenshinImpact.GameTask.AutoFight.Script;
 using BetterGenshinImpact.GameTask.AutoPathing.Model;
@@ -91,6 +92,10 @@ public class MiningHandler : IActionHandler
                     break;
                 }
             }
+        }
+        catch (RetryException)
+        {
+            throw;
         }
         catch (Exception e)
         {
