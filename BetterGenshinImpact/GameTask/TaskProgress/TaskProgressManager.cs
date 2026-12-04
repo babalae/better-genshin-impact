@@ -13,7 +13,9 @@ namespace BetterGenshinImpact.GameTask.TaskProgress;
 public class TaskProgressManager
 {
     private static readonly string _configDir = Global.Absolute(@"log\task_progress");
-    public static ILogger Logger { get; } = App.GetLogger<TaskProgressManager>();
+    public static ILogger Logger => App.GetLogger<TaskProgressManager>();
+    private static readonly object SaveLock = new();
+
     public static void SaveTaskProgress(TaskProgress taskProgress)
     {
         // 如果目录不存在，则创建
@@ -22,8 +24,38 @@ public class TaskProgressManager
             Directory.CreateDirectory(_configDir);
         }
 
-        var file = Path.Combine(_configDir, $"{taskProgress.Name}.json");
-        File.WriteAllText(file, taskProgress.ToJson());
+        lock (SaveLock)
+        {
+            WriteRecord(taskProgress.Name, taskProgress.ToJson());
+        }
+    }
+
+    // 项目执行线程可能正在更新历史。只修改最近一次完整存档的队列顺序。
+    public static void SaveQueueOrder(TaskProgress progress, List<string> names)
+    {
+        lock (SaveLock)
+        {
+            var file = Path.Combine(_configDir, $"{progress.Name}.json");
+            var record = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+            record["scriptGroupNames"] = System.Text.Json.JsonSerializer.SerializeToNode(names);
+            WriteRecord(progress.Name, record.ToJsonString(BetterGenshinImpact.Service.ConfigService.JsonOptions));
+            progress.ScriptGroupNames = names;
+        }
+    }
+
+    private static void WriteRecord(string name, string json)
+    {
+        var file = Path.Combine(_configDir, $"{name}.json");
+        var temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, json);
+            File.Move(temp, file, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
     }
 
     public static List<TaskProgress> LoadAllTaskProgress()
@@ -70,7 +102,8 @@ public class TaskProgressManager
 
             try
             {
-                var json = File.ReadAllText(file.FullName);
+                string json;
+                lock (SaveLock) json = File.ReadAllText(file.FullName);
                 var progress =  JsonConvert.DeserializeObject<TaskProgress>(json);
                 if (progress != null && progress.EndTime == null)
                     result.Add(progress);
@@ -97,7 +130,26 @@ public static void GenerNextProjectInfo(
     var orderedGroups = OrderGroupsByProgress(taskProgress, scriptGroups);
     var currentGroupIndex = 0;
 
-    if (!string.IsNullOrEmpty(taskProgress.LastScriptGroupName))
+    if (taskProgress.QueueGroupIndex is int savedIndex && savedIndex >= 0 && savedIndex < taskProgress.ScriptGroupNames.Count)
+    {
+        var available = orderedGroups.Select(g => g.Name).ToHashSet();
+        currentGroupIndex = taskProgress.ScriptGroupNames.Take(savedIndex).Count(available.Contains);
+        bool groupExists = available.Contains(taskProgress.ScriptGroupNames[savedIndex]);
+        if (taskProgress.QueueGroupFinished && groupExists) currentGroupIndex++;
+        if (currentGroupIndex >= orderedGroups.Count)
+        {
+            if (!taskProgress.Loop) return;
+            currentGroupIndex = 0;
+        }
+
+        var name = orderedGroups[currentGroupIndex].Name;
+        if (taskProgress.QueueGroupFinished || !groupExists || name != taskProgress.LastScriptGroupName)
+        {
+            taskProgress.Next = new TaskProgress.Progress { GroupIndex = currentGroupIndex, GroupName = name };
+            return;
+        }
+    }
+    else if (!string.IsNullOrEmpty(taskProgress.LastScriptGroupName))
     {
         currentGroupIndex = orderedGroups.FindIndex(g => g.Name == taskProgress.LastScriptGroupName);
         if (currentGroupIndex == -1)
@@ -109,7 +161,7 @@ public static void GenerNextProjectInfo(
                 return;
             }
 
-            TrySetNextProject(taskProgress, orderedGroups[currentGroupIndex], 0);
+            TrySetNextProject(taskProgress, orderedGroups[currentGroupIndex], currentGroupIndex, 0);
             return;
         }
     }
@@ -128,9 +180,9 @@ public static void GenerNextProjectInfo(
                 taskProgress.LastSuccessScriptGroupProjectInfo.FolderName,
                 taskProgress.LastSuccessScriptGroupProjectInfo.Index);
 
-            var savedIndex = taskProgress.LastSuccessScriptGroupProjectInfo.Index;
-            currentProjectIndex = savedIndex >= 0 && savedIndex < currentGroup.Projects.Count
-                ? savedIndex
+            var projectIndex = taskProgress.LastSuccessScriptGroupProjectInfo.Index;
+            currentProjectIndex = projectIndex >= 0 && projectIndex < currentGroup.Projects.Count
+                ? projectIndex
                 : currentGroup.Projects.Count - 1;
         }
     }
@@ -145,7 +197,7 @@ public static void GenerNextProjectInfo(
         return;
     }
 
-    TrySetNextProject(taskProgress, currentGroup, currentProjectIndex + 1);
+    TrySetNextProject(taskProgress, currentGroup, currentGroupIndex, currentProjectIndex + 1);
 }
 
 private static List<ScriptGroup> OrderGroupsByProgress(TaskProgress taskProgress, List<ScriptGroup> scriptGroups)
@@ -157,6 +209,7 @@ private static List<ScriptGroup> OrderGroupsByProgress(TaskProgress taskProgress
 
     var byName = scriptGroups
         .Where(g => taskProgress.ScriptGroupNames.Contains(g.Name))
+        .DistinctBy(g => g.Name)
         .ToDictionary(g => g.Name, StringComparer.Ordinal);
     var ordered = new List<ScriptGroup>();
     foreach (var name in taskProgress.ScriptGroupNames)
@@ -214,7 +267,7 @@ private static bool TrySetNextFromFollowingGroup(
 {
     for (var i = currentGroupIndex + 1; i < scriptGroups.Count; i++)
     {
-        if (TrySetNextProject(taskProgress, scriptGroups[i], 0))
+        if (TrySetNextProject(taskProgress, scriptGroups[i], i, 0))
         {
             return true;
         }
@@ -225,9 +278,9 @@ private static bool TrySetNextFromFollowingGroup(
         return false;
     }
 
-    for (var i = 0; i < currentGroupIndex; i++)
+    for (var i = 0; i <= currentGroupIndex; i++)
     {
-        if (TrySetNextProject(taskProgress, scriptGroups[i], 0))
+        if (TrySetNextProject(taskProgress, scriptGroups[i], i, 0))
         {
             return true;
         }
@@ -236,7 +289,7 @@ private static bool TrySetNextFromFollowingGroup(
     return false;
 }
 
-private static bool TrySetNextProject(TaskProgress taskProgress, ScriptGroup group, int projectIndex)
+private static bool TrySetNextProject(TaskProgress taskProgress, ScriptGroup group, int groupIndex, int projectIndex)
 {
     if (group.Projects == null || projectIndex < 0 || projectIndex >= group.Projects.Count)
     {
@@ -246,6 +299,7 @@ private static bool TrySetNextProject(TaskProgress taskProgress, ScriptGroup gro
     var project = group.Projects[projectIndex];
     taskProgress.Next = new TaskProgress.Progress
     {
+        GroupIndex = groupIndex,
         GroupName = group.Name,
         Index = projectIndex,
         ProjectName = project.Name,
