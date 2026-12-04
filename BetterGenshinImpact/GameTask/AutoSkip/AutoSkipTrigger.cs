@@ -46,7 +46,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
     public int Priority => 20;
     public bool IsExclusive => false;
     
-    public GameUiCategory SupportedGameUiCategory => GameUiCategory.Talk;
+    public bool SupportsGameUiCategory(GameUiCategory category) => category == GameUiCategory.Talk;
 
     /// <summary>
     /// 实时读取当前生效的配置（全局配置或脚本传入的配置）

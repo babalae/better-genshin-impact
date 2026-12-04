@@ -20,10 +20,11 @@ using BetterGenshinImpact.GameTask.QuickTeleport.Assets;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.Extensions;
 using Fischless.GameCapture;
-using Microsoft.Extensions.Localization;
+using BetterGenshinImpact.GameTask.I18n;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -47,8 +48,23 @@ public class TpTask
     private readonly BlessingOfTheWelkinMoonTask _blessingOfTheWelkinMoonTask = new();
 
     private readonly CancellationToken ct;
-    private readonly CultureInfo cultureInfo;
-    private readonly IStringLocalizer stringLocalizer;
+    private readonly string gameLanguage;
+
+    /// <summary>
+    /// 地区中文名（传送点数据中的 country、尘歌壶等）→ 游戏文本 key
+    /// </summary>
+    private static readonly FrozenDictionary<string, string> AreaNameGameTextKeys = new Dictionary<string, string>
+    {
+        ["蒙德"] = GameTextKeys.Map.Area.Mondstadt,
+        ["璃月"] = GameTextKeys.Map.Area.Liyue,
+        ["稻妻"] = GameTextKeys.Map.Area.Inazuma,
+        ["须弥"] = GameTextKeys.Map.Area.Sumeru,
+        ["枫丹"] = GameTextKeys.Map.Area.Fontaine,
+        ["纳塔"] = GameTextKeys.Map.Area.Natlan,
+        ["挪德卡莱"] = GameTextKeys.Map.Area.NodKrai,
+        ["至冬"] = GameTextKeys.Map.Area.Snezhnaya,
+        ["尘歌壶"] = GameTextKeys.Map.Area.SereniteaPot,
+    }.ToFrozenDictionary();
 
     private const double DefaultDisplayTpPointZoomLevel = 4.4; // 传送点显示时的默认地图比例
     private const double MoonCanonDisplayTpPointZoomLevel = 3.0;
@@ -66,6 +82,9 @@ public class TpTask
     private const double MapClickSafeMargin = 35d;
     private const double MapUiForbiddenAreaWidth = 360d;
     private const double MapUiForbiddenAreaHeight = 430d;
+    private const double MapLayerPanelWidth = 140d;
+    private const double MapLayerPanelTop = 250d;
+    private const double MapLayerPanelHeight = 570d;
     private const double NearbyMapIconPatternMinSearchRadius = 120d;
     private const double NearbyMapIconPatternMaxSearchRadius = 260d;
     private const double NearbyMapIconPatternNeighborDistanceRatio = 1.3d;
@@ -233,8 +252,7 @@ public class TpTask
         this.ct = ct;
         _assets = QuickTeleportAssets.Get(_captureRect.Width, _captureRect.Height);
         TpTaskParam param = new TpTaskParam();
-        this.cultureInfo = param.GameCultureInfo;
-        this.stringLocalizer = param.StringLocalizer;
+        this.gameLanguage = param.GameCultureInfo.Name;
     }
 
     private static RecognitionObject GetQuickTeleportRecognitionObject(string objectName)
@@ -482,6 +500,11 @@ public class TpTask
             "TrounceDomain" => "征讨领域",
             "NatlanObsidianTotemPole" => "曜石图腾柱",
             "NodKraiMeetingPoint" => "挪德卡莱集会所",
+            "SnezhnayaMeetingPoint" => "至冬聚所",
+            "Novokitezhgrad" => "新基捷城",
+            "Train" => "列车",
+            "TheCatsTail" => "猫尾酒馆",
+            "StygianOnslaught" => "幽境危战",
             "Other" => "特殊点位",
             null or "" => "传送点",
             _ => type
@@ -1157,7 +1180,30 @@ public class TpTask
             await Delay(500, ct);
             if (!await TryToOpenBigMapUi(mapName))
             {
-                throw new RetryException("打开大地图失败，请检查按键绑定中「打开地图」按键设置是否和原神游戏中一致！");
+                // 连续两次打不开：常见原因是 4:00 的月卡挡着，或者角色还停在死亡界面
+                await _blessingOfTheWelkinMoonTask.Start(ct, ignoreTimeWindow: true);
+                using (var ra = CaptureToRectArea())
+                {
+                    if (Bv.ClickIfInReviveModal(ra))
+                    {
+                        // 点下去就会被送往最近的锚点，所在地图可能已变。
+                        s_lastSuccessfulTeleportMapName = null;
+
+                        if (await Bv.WaitForMainUi(ct))
+                        {
+                            Logger.LogInformation("复苏完成");
+                        }
+                        else
+                        {
+                            Logger.LogWarning("复苏未生效，界面未回到主界面");
+                        }
+                    }
+                }
+
+                if (!await TryToOpenBigMapUi(mapName))
+                {
+                    throw new RetryException("打开大地图失败，请检查按键绑定中「打开地图」按键设置是否和原神游戏中一致！");
+                }
             }
         }
     }
@@ -1788,6 +1834,7 @@ public class TpTask
         double safeMaxY,
         double forbiddenWidth,
         double forbiddenHeight,
+        Rect2d layerPanel,
         double avoidPadding,
         out double startX,
         out double startY)
@@ -1802,7 +1849,8 @@ public class TpTask
         {
             return x >= safeMinX && x <= safeMaxX &&
                    y >= safeMinY && y <= safeMaxY &&
-                   !(x < forbiddenWidth && y < forbiddenHeight);
+                   !(x < forbiddenWidth && y < forbiddenHeight) &&
+                   !layerPanel.Contains(x, y);
         }
 
         void TryCandidate(double x, double y)
@@ -1825,13 +1873,19 @@ public class TpTask
 
         double safeForbiddenX = forbiddenWidth + avoidPadding;
         double safeForbiddenY = forbiddenHeight + avoidPadding;
+        // 同时尝试让起点或终点绕到分层按钮栏的左侧、上方或下方，尽量保留原拖动位移。
+        double leftOfLayerPanel = layerPanel.Left - avoidPadding;
+        double aboveLayerPanel = layerPanel.Top - avoidPadding;
+        double belowLayerPanel = layerPanel.Bottom + avoidPadding;
         double[] candidateXs =
         [
             preferredX,
             startMinX,
             startMaxX,
             safeForbiddenX,
-            safeForbiddenX - deltaX
+            safeForbiddenX - deltaX,
+            leftOfLayerPanel,
+            leftOfLayerPanel - deltaX
         ];
         double[] candidateYs =
         [
@@ -1839,7 +1893,11 @@ public class TpTask
             startMinY,
             startMaxY,
             safeForbiddenY,
-            safeForbiddenY - deltaY
+            safeForbiddenY - deltaY,
+            aboveLayerPanel,
+            aboveLayerPanel - deltaY,
+            belowLayerPanel,
+            belowLayerPanel - deltaY
         ];
 
         foreach (double x in candidateXs)
@@ -1885,6 +1943,13 @@ public class TpTask
             double dragRatio = Math.Min(1, Math.Min(dragRatioByX, dragRatioByY));
             double forbiddenWidth = MapUiForbiddenAreaWidth * scale;
             double forbiddenHeight = MapUiForbiddenAreaHeight * scale;
+            // 纵向沿用分层按钮的识别范围，横向从右侧对齐并向内多留一点余量。
+            double layerPanelWidth = MapLayerPanelWidth * scale;
+            var layerPanel = new Rect2d(
+                rect.Width - layerPanelWidth,
+                MapLayerPanelTop * scale,
+                layerPanelWidth,
+                MapLayerPanelHeight * scale);
             double avoidPadding = Math.Max(4d, 6d * scale);
 
             for (var attempt = 0; attempt < 12; attempt++)
@@ -1922,6 +1987,7 @@ public class TpTask
                         maxY,
                         forbiddenWidth,
                         forbiddenHeight,
+                        layerPanel,
                         avoidPadding,
                         out startX,
                         out startY))
@@ -2419,11 +2485,21 @@ public class TpTask
         throw new Exception($"切换区域[{areaName}]失败");
     }
 
+    /// <summary>
+    /// 地区中文名对应的游戏内显示文本。未登记的地区（如层岩巨渊等子地图）按原文匹配，与改造前行为一致。
+    /// </summary>
+    private string GetAreaGameText(string areaName)
+    {
+        return AreaNameGameTextKeys.TryGetValue(areaName, out var key)
+            ? GameTextService.Instance.Get(key, gameLanguage)
+            : areaName;
+    }
+
     private async Task<bool> TrySwitchArea(string areaName)
     {
         GameCaptureRegion.GameRegionClick((rect, scale) => (rect.Width - 160 * scale, rect.Height - 60 * scale));
         await Delay(50, ct);
-        var minCountryLocalized = this.stringLocalizer.WithCultureGet(this.cultureInfo, areaName);
+        var minCountryLocalized = GetAreaGameText(areaName);
         var candidatesText = "";
         for (var attempt = 0; attempt < 19; attempt++)
         {
@@ -3458,6 +3534,10 @@ public class TpTask
             "Domain.png" or "Domain2.png" => "Domain",
             "ObsidianTotemPole.png" => "NatlanObsidianTotemPole",
             "NodKraiMeetingPoint.png" => "NodKraiMeetingPoint",
+            "SnezhnayaMeetingPoint.png" => "SnezhnayaMeetingPoint",
+            "Train.png" => "Train",
+            "TheCatsTail.png" => "TheCatsTail",
+            "StygianOnslaught.png" => "StygianOnslaught",
             _ => iconFileName.Replace(".png", string.Empty)
         };
     }

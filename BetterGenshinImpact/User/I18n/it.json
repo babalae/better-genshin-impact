@@ -1187,7 +1187,6 @@
   "移除": "Rimuovi",
   "空选：不进行赶路动作。选择具体角色：使用对应角色。选择自动：优先选择行走位跑图，行走位不支持时尝试使用其他角色。支持的角色列表：玛薇卡、闲云、桑多涅、恰斯卡、流浪者、伊法、希诺宁、法尔伽、夜兰": "Vuoto: nessuno spostamento rapido. Personaggio specifico: usa quel personaggio. Automatico: usa prima lo slot spostamento per esplorare; se non è supportato, prova altri personaggi. Personaggi supportati: Mavuika, Xianyun, Sandrone, Chasca, Viandante, Ifa, Xilonen, Varka, Yelan",
   "窗口": "Finestra",
-  "窗口类名优先检测": "",
   "立即更新": "Aggiorna ora",
   "等待右侧传送弹出界面的时间（毫秒）": "Tempo di attesa per la comparsa del popup di teletrasporto sulla destra (ms)",
   "等比填充": "Riempimento proporzionale",
