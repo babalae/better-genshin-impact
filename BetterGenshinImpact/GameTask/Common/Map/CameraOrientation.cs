@@ -39,7 +39,18 @@ public class CameraOrientation
         {
             Debug.WriteLine($"置信度过低, {confidence}<0.2, 不可靠视角 {angle}");
             using var gray = new Mat();
-            Cv2.CvtColor(mat, gray, ColorConversionCodes.BGR2GRAY);
+            switch (mat.Channels())
+            {
+                case 1:
+                    mat.CopyTo(gray);
+                    break;
+                case 4:
+                    Cv2.CvtColor(mat, gray, ColorConversionCodes.BGRA2GRAY);
+                    break;
+                default:
+                    Cv2.CvtColor(mat, gray, ColorConversionCodes.BGR2GRAY);
+                    break;
+            }
             return CameraOrientationFromGia.ComputeMiniMap(gray);
         }
         return angle;

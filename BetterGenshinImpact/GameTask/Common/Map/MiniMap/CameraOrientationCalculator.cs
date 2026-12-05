@@ -56,7 +56,7 @@ public class CameraOrientationCalculator : IDisposable
 
     // 原版直方图算法资源按需延迟初始化，仅在设置关闭新版算法时分配
     private readonly object _legacyInitLock = new();
-    private bool _legacyInitialized;
+    private volatile bool _legacyInitialized;
     private Mat? _rotationRemapDataX;
     private Mat? _rotationRemapDataY;
     private Mat? _alphaMask1Remap;
@@ -137,7 +137,17 @@ public class CameraOrientationCalculator : IDisposable
 
     private (float, float) PredictRotationCartesian(Mat src, Mat mask)
     {
-        bool hasMask = mask != null && !mask.Empty();
+        int channels = src.Channels();
+        if (src.Empty() || src.Rows < Size || src.Cols < Size || src.Depth() != MatType.CV_8U || channels < 3)
+        {
+            return (0.0f, 0.0f);
+        }
+
+        bool hasMask = mask != null
+                       && !mask.Empty()
+                       && mask.Rows >= Size
+                       && mask.Cols >= Size
+                       && mask.Type() == MatType.CV_8UC1;
 
         Span<float> scoreL = stackalloc float[ThetaLength];
         Span<float> scoreR = stackalloc float[ThetaLength];
@@ -146,7 +156,6 @@ public class CameraOrientationCalculator : IDisposable
         scoreR.Clear();
         validWeights.Clear();
 
-        int channels = src.Channels();
         long srcStride = src.Step();
         long maskStride = hasMask ? mask!.Step() : 0;
 
@@ -454,9 +463,17 @@ public class CameraOrientationCalculator : IDisposable
 
     public void Dispose()
     {
-        _rotationRemapDataX?.Dispose();
-        _rotationRemapDataY?.Dispose();
-        _alphaMask1Remap?.Dispose();
-        _alphaMask2Remap?.Dispose();
+        lock (_legacyInitLock)
+        {
+            _rotationRemapDataX?.Dispose();
+            _rotationRemapDataX = null;
+            _rotationRemapDataY?.Dispose();
+            _rotationRemapDataY = null;
+            _alphaMask1Remap?.Dispose();
+            _alphaMask1Remap = null;
+            _alphaMask2Remap?.Dispose();
+            _alphaMask2Remap = null;
+            _legacyInitialized = false;
+        }
     }
 }
