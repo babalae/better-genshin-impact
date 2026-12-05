@@ -149,7 +149,8 @@ public class PaddleOcrService : IOcrService, IDisposable
     /// <param name="logger">路由与后端装配日志；DI 未就绪时为 null，由路由器退回 NullLogger。</param>
     public PaddleOcrService(BgiOnnxSessionFactory bgiOnnxFactory, PaddleOcrModelType modelType, ILogger? logger = null)
     {
-        var standalone = ResolveStandaloneBackends(modelType, logger);
+        // 验证工厂绕过业务路由：OCR 验证必须测试所选 ONNX 引擎本身，不能被 ncnn 接管。
+        var standalone = bgiOnnxFactory.DisableBackendRouting ? null : ResolveStandaloneBackends(modelType, logger);
         var (det, rec, backendName) = standalone ?? WithName(ModelBackends(bgiOnnxFactory, modelType));
         BackendName = backendName;
         _localDetModel = det;

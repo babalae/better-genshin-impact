@@ -37,16 +37,29 @@ public class NcnnModelPluginTests
     }
 
     [Fact]
-    public void YoloModelDirectory_MapsCategoryFromOnnxRelativePath()
+    public void YoloModelDirectory_PrefersPluginArtifactsThenFallsBack()
     {
-        // 未安装插件时回退到 ONNX 同目录的 Ncnn 子目录
-        var world = NcnnModelPaths.YoloModelDirectory(BgiOnnxModel.BgiWorld);
-        var expectedFallback = Path.Combine(Path.GetDirectoryName(BgiOnnxModel.BgiWorld.ModalPath) ?? ".", "Ncnn");
-        Assert.Equal(Path.GetFullPath(expectedFallback), Path.GetFullPath(world));
+        // 规则：插件目录含 .param 时优先引用插件，未安装插件时回退到 ONNX 同目录的 Ncnn 子目录。
+        // 断言随运行目录是否装了 ncnn 模型插件切换，避免测试依赖"本机恰好没装插件"这一状态。
+        AssertResolved(BgiOnnxModel.BgiWorld, "bgi_world.param");
+        AssertResolved(BgiOnnxModel.BgiFish, "bgi_fish.param");
+    }
 
-        var fish = NcnnModelPaths.YoloModelDirectory(BgiOnnxModel.BgiFish);
-        var expectedFish = Path.Combine(Path.GetDirectoryName(BgiOnnxModel.BgiFish.ModalPath) ?? ".", "Ncnn");
-        Assert.Equal(Path.GetFullPath(expectedFish), Path.GetFullPath(fish));
+    private static void AssertResolved(BgiOnnxModel model, string artifactName)
+    {
+        var actual = Path.GetFullPath(NcnnModelPaths.YoloModelDirectory(model));
+        var pluginRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "Plugins",
+            NcnnModelPaths.PluginId, "Models"));
+        if (actual.StartsWith(pluginRoot, StringComparison.OrdinalIgnoreCase))
+        {
+            // 插件已安装：必须真的能拿到转换产物，而不是仅仅命中一个空目录
+            Assert.True(File.Exists(Path.Combine(actual, artifactName)),
+                $"插件目录缺少 ncnn 产物：{Path.Combine(actual, artifactName)}");
+            return;
+        }
+
+        var legacy = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(model.ModalPath) ?? ".", "Ncnn"));
+        Assert.Equal(legacy, actual);
     }
 
     [Fact]

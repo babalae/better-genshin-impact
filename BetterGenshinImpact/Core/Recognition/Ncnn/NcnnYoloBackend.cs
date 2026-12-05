@@ -36,6 +36,30 @@ internal static class NcnnYoloBackend
     /// <summary>该模型是否属于登记支持 ncnn 的内置模型；未登记模型（脚本自定义）始终走 ONNX。</summary>
     public static bool IsRegistered(BgiOnnxModel model) => RegisteredModels.Contains(model);
 
+    /// <summary>
+    ///     登记模型的产物覆盖情况（就绪数 / 总数）。判据同 <see cref="Create" />：同名 .param 与 .bin 同时存在。
+    ///     供后端摘要展示，只查文件、不创建会话。
+    /// </summary>
+    public static (int Ready, int Total) ArtifactCoverage()
+    {
+        var ready = 0;
+        foreach (var model in RegisteredModels)
+        {
+            var (paramPath, modelPath) = ArtifactPaths(model);
+            if (File.Exists(paramPath) && File.Exists(modelPath)) ready++;
+        }
+
+        return (ready, RegisteredModels.Count);
+    }
+
+    /// <summary>ncnn 产物路径：与 ONNX 模型同名的 .param / .bin。</summary>
+    private static (string ParamPath, string ModelPath) ArtifactPaths(BgiOnnxModel model)
+    {
+        var directory = NcnnModelPaths.YoloModelDirectory(model);
+        var stem = Path.GetFileNameWithoutExtension(model.ModalPath);
+        return (Path.Combine(directory, stem + ".param"), Path.Combine(directory, stem + ".bin"));
+    }
+
     /// <summary>已报告过 ncnn 启用的模型：预测器每场战斗重建，启用日志每个模型只报一次。</summary>
     private static readonly HashSet<string> LoggedActivations = new();
 
@@ -43,10 +67,7 @@ internal static class NcnnYoloBackend
     {
         var gpuIndex = settings.EffectiveGpuIndex;
         var numThreads = settings.Yolo.Threads;
-        var stem = Path.GetFileNameWithoutExtension(model.ModalPath);
-        var ncnnDir = NcnnModelPaths.YoloModelDirectory(model);
-        var paramPath = Path.Combine(ncnnDir, stem + ".param");
-        var modelPath = Path.Combine(ncnnDir, stem + ".bin");
+        var (paramPath, modelPath) = ArtifactPaths(model);
         if (!File.Exists(paramPath) || !File.Exists(modelPath))
             throw new NcnnUnavailableException(
                 $"[YOLO] {model.Name} 没有 ncnn 产物：{paramPath} / {modelPath}；"
@@ -66,7 +87,7 @@ internal static class NcnnYoloBackend
             {
                 if (LoggedActivations.Add(model.Name))
                     logger.LogInformation("[YOLO] {Model} 使用 ncnn {Device} 后端（{Config}），模型目录 {Dir}",
-                        model.Name, deviceText, predictor.ConfigName, ncnnDir);
+                        model.Name, deviceText, predictor.ConfigName, Path.GetDirectoryName(paramPath));
             }
 
             return predictor;
