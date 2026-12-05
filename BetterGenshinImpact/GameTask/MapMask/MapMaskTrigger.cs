@@ -31,7 +31,8 @@ public class MapMaskTrigger : ITaskTrigger
     public int Priority => 1; // 低优先级
     public bool IsExclusive => false;
 
-    public GameUiCategory SupportedGameUiCategory => GameUiCategory.Unknown;
+    public bool SupportsGameUiCategory(GameUiCategory category) =>
+        category is GameUiCategory.BigMap or GameUiCategory.Unknown;
 
     /// <summary>
     /// 本触发器所属的运行环境。只借用其中的遮罩单例（MaskWindowMapState），并据 IsStopping 判断后台结果是否作废
