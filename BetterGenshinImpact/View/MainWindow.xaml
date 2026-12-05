@@ -252,37 +252,44 @@
                     </ui:NavigationViewItem.MenuItems>
                 </ui:NavigationViewItem>
 
-                <ui:NavigationViewItem Content="{i18n:T 辅助操控}"
-                                       NavigationCacheMode="Enabled"
-                                       TargetPageType="{x:Type pages:MacroSettingsPage}">
+                <ui:NavigationViewItem Content="{i18n:T 辅助工具}">
                     <ui:NavigationViewItem.Icon>
-                        <ui:SymbolIcon Symbol="XboxController24" />
+                        <ui:SymbolIcon Symbol="BoxToolbox24" />
                     </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
+                    <ui:NavigationViewItem.MenuItems>
+                        <ui:NavigationViewItem Content="{i18n:T 辅助操控}"
+                                               NavigationCacheMode="Enabled"
+                                               TargetPageType="{x:Type pages:MacroSettingsPage}">
+                            <ui:NavigationViewItem.Icon>
+                                <ui:SymbolIcon Symbol="XboxController24" />
+                            </ui:NavigationViewItem.Icon>
+                        </ui:NavigationViewItem>
 
-                <!--  按键宏：不识图的键鼠宏，见 Docs/design/key-macro.md  -->
-                <ui:NavigationViewItem Content="{i18n:T 按键宏}"
-                                       NavigationCacheMode="Enabled"
-                                       TargetPageType="{x:Type pages:KeyMacroPage}">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:SymbolIcon Symbol="KeyboardLayoutFloat24" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
+                        <!--  按键宏：不识图的键鼠宏，见 Docs/design/key-macro.md  -->
+                        <ui:NavigationViewItem Content="{i18n:T 按键宏}"
+                                               NavigationCacheMode="Enabled"
+                                               TargetPageType="{x:Type pages:KeyMacroPage}">
+                            <ui:NavigationViewItem.Icon>
+                                <ui:SymbolIcon Symbol="KeyboardLayoutFloat24" />
+                            </ui:NavigationViewItem.Icon>
+                        </ui:NavigationViewItem>
 
-                <ui:NavigationViewItem Content="{i18n:T 自动演奏}"
-                                       NavigationCacheMode="Enabled"
-                                       TargetPageType="{x:Type pages:MusicPage}">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:SymbolIcon Symbol="MusicNote224" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
+                        <ui:NavigationViewItem Content="{i18n:T 自动演奏}"
+                                               NavigationCacheMode="Enabled"
+                                               TargetPageType="{x:Type pages:MusicPage}">
+                            <ui:NavigationViewItem.Icon>
+                                <ui:SymbolIcon Symbol="MusicNote224" />
+                            </ui:NavigationViewItem.Icon>
+                        </ui:NavigationViewItem>
 
-                <ui:NavigationViewItem Content="{i18n:T 悬浮小窗}"
-                                       NavigationCacheMode="Enabled"
-                                       TargetPageType="{x:Type pages:GuideWindowSettingsPage}">
-                    <ui:NavigationViewItem.Icon>
-                         <ui:SymbolIcon Symbol="VideoClip24" />
-                     </ui:NavigationViewItem.Icon>
+                        <ui:NavigationViewItem Content="{i18n:T 悬浮小窗}"
+                                               NavigationCacheMode="Enabled"
+                                               TargetPageType="{x:Type pages:GuideWindowSettingsPage}">
+                            <ui:NavigationViewItem.Icon>
+                                <ui:SymbolIcon Symbol="VideoClip24" />
+                            </ui:NavigationViewItem.Icon>
+                        </ui:NavigationViewItem>
+                    </ui:NavigationViewItem.MenuItems>
                 </ui:NavigationViewItem>
 
                 <ui:NavigationViewItem Content="{i18n:T 快捷键}"

@@ -14,6 +14,7 @@ using BetterGenshinImpact.Core.Recognition.ONNX;
 using BetterGenshinImpact.Core.Monitor;
 using BetterGenshinImpact.Core.Plugins.Hosting;
 using BetterGenshinImpact.Core.Plugins.Pluggables;
+using BetterGenshinImpact.Core.Plugins.Store;
 using BetterGenshinImpact.Core.Script;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.SoloTask;
@@ -262,6 +263,9 @@ public partial class App : Application
                 pluggables.RegisterProxies(services);
                 services.AddSingleton<PluginManager>();
                 services.AddSingleton<IPluginSettingsDialogs, PluginSettingsDialogs>();
+                // 插件商店：拉取商店源索引、下载安装包，见 Docs/design/plugin-store.md
+                services.AddSingleton<PluginStoreService>();
+                services.AddSingleton<IPluginStoreSourcesDialog, PluginStoreSourcesDialog>();
                 services.AddSingleton<SoloTaskExecutionService>();
                 services.AddSingleton<InstanceService>();
                 services.AddHostedService(sp => sp.GetRequiredService<InstanceService>());

@@ -1,0 +1,365 @@
+<UserControl x:Class="BetterGenshinImpact.View.Controls.Plugins.PluginDetailView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
+             xmlns:markdown="clr-namespace:BetterGenshinImpact.View.Controls.Markdown"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:plugins="clr-namespace:BetterGenshinImpact.ViewModel.Pages.Plugins"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             d:DataContext="{d:DesignInstance Type=plugins:PluginDetailViewModel}"
+             d:DesignWidth="1000"
+             mc:Ignorable="d">
+    <!--
+        插件详情页，商店和已安装共用。DataContext 为 PluginDetailViewModel。见 Docs/design/plugin-store.md 第 2.3 节。
+        右侧“功能”由 BetterGI 管理（该插件相关的可插拔能力选择），与插件自己提供、在弹窗中打开的“插件设置”明确分开。
+    -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/BetterGI;component/View/Controls/Plugins/PluginCardStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <!--  右侧分区卡片  -->
+            <Style x:Key="PluginDetailPanel" TargetType="Border">
+                <Setter Property="Margin" Value="0,0,0,12" />
+                <Setter Property="Padding" Value="16,14" />
+                <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="8" />
+            </Style>
+
+            <!--  分区标题旁的归属说明（由 BetterGI 管理 / 由插件提供）  -->
+            <Style x:Key="PluginOwnerTag" TargetType="Border">
+                <Setter Property="Margin" Value="8,0,0,8" />
+                <Setter Property="Padding" Value="6,1" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="CornerRadius" Value="4" />
+                <Setter Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+                <Setter Property="TextElement.FontSize" Value="11" />
+                <Setter Property="TextElement.Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            </Style>
+
+            <!--  功能选择下拉框  -->
+            <Style x:Key="PluggableComboBox"
+                   BasedOn="{StaticResource {x:Type ComboBox}}"
+                   TargetType="ComboBox">
+                <Setter Property="Margin" Value="0,8,0,0" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="DisplayMemberPath" Value="Text" />
+            </Style>
+
+            <!--  正文段落  -->
+            <Style x:Key="PluginBodyText" TargetType="TextBlock">
+                <Setter Property="TextWrapping" Value="Wrap" />
+                <Setter Property="LineHeight" Value="22" />
+                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <StackPanel>
+        <!--  返回  -->
+        <ui:Button Margin="0,0,0,12"
+                   Command="{Binding DataContext.CloseDetailCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                   Content="{i18n:T 返回}"
+                   Icon="{ui:SymbolIcon ArrowLeft24}" />
+
+        <!--  宽屏封面  -->
+        <ContentControl Content="{Binding Artwork, Mode=OneWay}"
+                        ContentTemplate="{StaticResource PluginBannerTemplate}"
+                        Focusable="False"
+                        HorizontalContentAlignment="Stretch"
+                        IsTabStop="False" />
+
+        <!--  名称、作者与来源、安装状态和操作  -->
+        <Grid Margin="0,16,0,20">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ContentControl Width="56"
+                            Height="56"
+                            VerticalAlignment="Top"
+                            Content="{Binding Artwork, Mode=OneWay}"
+                            ContentTemplate="{StaticResource PluginIconTemplate}"
+                            Focusable="False"
+                            IsTabStop="False" />
+            <StackPanel Grid.Column="1"
+                        Margin="14,0,12,0"
+                        VerticalAlignment="Center">
+                <TextBlock FontSize="22"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                           Text="{Binding Name, Mode=OneWay}"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock Margin="0,4,0,0"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                           Text="{Binding MetaText, Mode=OneWay}"
+                           TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="2"
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal">
+                <TextBlock Margin="0,0,12,0"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           Text="{Binding InstalledText, Mode=OneWay}" />
+
+                <!--  商店操作：安装、更新，或下载进度  -->
+                <ContentControl Content="{Binding StoreItem, Mode=OneWay}"
+                                Focusable="False"
+                                IsTabStop="False">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate DataType="{x:Type plugins:StorePluginItemViewModel}">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:Button Margin="0,0,8,0"
+                                           Appearance="Primary"
+                                           Command="{Binding InstallCommand}"
+                                           Content="{Binding ActionText, Mode=OneWay}"
+                                           Icon="{ui:SymbolIcon ArrowDownload24}"
+                                           Visibility="{Binding CanInstall, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                <StackPanel Margin="0,0,8,0"
+                                            Orientation="Horizontal"
+                                            Visibility="{Binding IsBusy, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <ProgressBar Width="140"
+                                                 VerticalAlignment="Center"
+                                                 Maximum="100"
+                                                 Value="{Binding Progress, Mode=OneWay}" />
+                                    <TextBlock Margin="8,0"
+                                               VerticalAlignment="Center"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                               Text="{Binding ProgressText, Mode=OneWay}" />
+                                    <ui:Button Command="{Binding CancelCommand}" Content="{i18n:T 取消}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
+
+                <!--  已安装插件：更多操作与启用开关  -->
+                <ContentControl Content="{Binding Installed, Mode=OneWay}"
+                                Focusable="False"
+                                IsTabStop="False">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate DataType="{x:Type plugins:InstalledPluginItemViewModel}">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:DropDownButton Margin="0,0,12,0"
+                                                   AutomationProperties.Name="{i18n:T 更多操作}"
+                                                   Icon="{ui:SymbolIcon MoreHorizontal24}"
+                                                   ToolTip="{i18n:T 更多操作}">
+                                    <ui:DropDownButton.Flyout>
+                                        <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                            <MenuItem Command="{Binding OpenDirectoryCommand}" Header="{i18n:T 打开目录}" />
+                                            <Separator />
+                                            <MenuItem Command="{Binding UninstallCommand}"
+                                                      Header="{i18n:T 卸载}"
+                                                      IsEnabled="{Binding CanUninstall, Mode=OneWay}" />
+                                        </ContextMenu>
+                                    </ui:DropDownButton.Flyout>
+                                </ui:DropDownButton>
+                                <ui:ToggleSwitch AutomationProperties.Name="{i18n:T 启用插件}"
+                                                 Content="{i18n:T 启用}"
+                                                 IsChecked="{Binding IsEnabled, Mode=TwoWay}"
+                                                 IsEnabled="{Binding CanToggle, Mode=OneWay}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
+            </StackPanel>
+        </Grid>
+
+        <!--  左：说明、截图、更新日志；右：功能、插件设置、信息  -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="24" />
+                <ColumnDefinition Width="320" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel>
+                <TextBlock Style="{StaticResource PluginSectionTitle}" Text="{i18n:T 说明}" />
+                <TextBlock Margin="0,0,0,16"
+                           Style="{StaticResource PluginBodyText}"
+                           Text="{Binding Summary, Mode=OneWay}"
+                           Visibility="{Binding HasReadme, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                <ui:ProgressRing Width="20"
+                                 Height="20"
+                                 Margin="0,0,0,16"
+                                 HorizontalAlignment="Left"
+                                 IsIndeterminate="True"
+                                 Visibility="{Binding IsReadmeLoading, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                <!--  说明文档按内容撑开高度，内部没有可滚动的距离，滚轮由主窗口交给页面  -->
+                <markdown:MarkdownView Margin="0,0,0,16"
+                                       LinkCommand="{Binding OpenLinkCommand, Mode=OneWay}"
+                                       Markdown="{Binding Readme, Mode=OneWay}"
+                                       Visibility="{Binding HasReadme, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
+                <!--  截图  -->
+                <StackPanel Visibility="{Binding HasScreenshots, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <TextBlock Style="{StaticResource PluginSectionTitle}" Text="{i18n:T 截图}" />
+                    <ScrollViewer Margin="0,0,0,16"
+                                  HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding Screenshots, Mode=OneWay}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Height="180"
+                                            Margin="0,0,10,8"
+                                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="6">
+                                        <Image RenderOptions.BitmapScalingMode="HighQuality"
+                                               Source="{Binding Mode=OneWay}"
+                                               Stretch="Uniform" />
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </StackPanel>
+
+                <!--  更新日志  -->
+                <StackPanel Visibility="{Binding HasChangelogs, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <TextBlock Style="{StaticResource PluginSectionTitle}" Text="{i18n:T 更新日志}" />
+                    <ItemsControl ItemsSource="{Binding Changelogs, Mode=OneWay}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type plugins:PluginChangelogEntry}">
+                                <StackPanel Margin="0,0,0,12">
+                                    <TextBlock FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                               Text="{Binding Title, Mode=OneWay}" />
+                                    <TextBlock Margin="0,4,0,0"
+                                               Style="{StaticResource PluginBodyText}"
+                                               Text="{Binding Text, Mode=OneWay}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </StackPanel>
+
+            <StackPanel Grid.Column="2">
+                <!--  功能：由 BetterGI 管理，只列这个插件提供实现的能力；下拉框包含全部可选实现（含内置）  -->
+                <Border Style="{StaticResource PluginDetailPanel}" Visibility="{Binding ShowManagement, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource PluginSectionTitle}" Text="{i18n:T 功能}" />
+                            <Border Style="{StaticResource PluginOwnerTag}">
+                                <TextBlock Text="{i18n:T 由 BetterGI 管理}" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock FontSize="12"
+                                   Style="{StaticResource PluginBodyText}"
+                                   Text="{i18n:T 选择 BetterGI 的这些功能由谁实现，切换后立即生效。}"
+                                   Visibility="{Binding HasPluggables, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <ItemsControl ItemsSource="{Binding Pluggables, Mode=OneWay}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type plugins:PluggableItemViewModel}">
+                                    <StackPanel Margin="0,12,0,0">
+                                        <TextBlock FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                                   Text="{Binding DisplayName, Mode=OneWay}" />
+                                        <TextBlock FontSize="12"
+                                                   Style="{StaticResource PluginBodyText}"
+                                                   Text="{Binding Description, Mode=OneWay}" />
+                                        <ComboBox AutomationProperties.Name="{Binding DisplayName, Mode=OneWay}"
+                                                  ItemsSource="{Binding Options, Mode=OneWay}"
+                                                  SelectedItem="{Binding SelectedOption, Mode=TwoWay}"
+                                                  Style="{StaticResource PluggableComboBox}" />
+                                        <TextBlock Margin="0,6,0,0"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                                   Text="{Binding FallbackText, Mode=OneWay}"
+                                                   TextWrapping="Wrap"
+                                                   Visibility="{Binding HasFallback, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock FontSize="12"
+                                   Style="{StaticResource PluginBodyText}"
+                                   Text="{Binding NoPluggablesText, Mode=OneWay}"
+                                   Visibility="{Binding HasPluggables, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                    </StackPanel>
+                </Border>
+
+                <!--  插件设置：由插件提供，在单独的窗口中打开  -->
+                <ContentControl Content="{Binding Installed, Mode=OneWay}"
+                                Focusable="False"
+                                HorizontalContentAlignment="Stretch"
+                                IsTabStop="False">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate DataType="{x:Type plugins:InstalledPluginItemViewModel}">
+                            <Border Style="{StaticResource PluginDetailPanel}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Style="{StaticResource PluginSectionTitle}" Text="{i18n:T 插件设置}" />
+                                        <Border Style="{StaticResource PluginOwnerTag}">
+                                            <TextBlock Text="{i18n:T 由插件提供}" />
+                                        </Border>
+                                    </StackPanel>
+                                    <StackPanel Visibility="{Binding HasSettings, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <TextBlock FontSize="12"
+                                                   Style="{StaticResource PluginBodyText}"
+                                                   Text="{i18n:T 插件自己的设置界面，在单独的窗口中打开。}" />
+                                        <ui:Button Margin="0,10,0,0"
+                                                   Command="{Binding OpenSettingsCommand}"
+                                                   Content="{i18n:T 打开插件设置}"
+                                                   Icon="{ui:SymbolIcon WindowNew24}" />
+                                    </StackPanel>
+                                    <TextBlock FontSize="12"
+                                               Style="{StaticResource PluginBodyText}"
+                                               Text="{i18n:T 这个插件没有提供设置界面，或尚未启用。}"
+                                               Visibility="{Binding HasSettings, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
+
+                <!--  信息  -->
+                <Border Style="{StaticResource PluginDetailPanel}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource PluginSectionTitle}" Text="{i18n:T 信息}" />
+                        <ItemsControl ItemsSource="{Binding InfoRows, Mode=OneWay}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type plugins:PluginDetailInfo}">
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="84" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock FontSize="12.5"
+                                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                                   Text="{Binding Label, Mode=OneWay}" />
+                                        <TextBlock Grid.Column="1"
+                                                   FontSize="12.5"
+                                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                                   Text="{Binding Value, Mode=OneWay}"
+                                                   TextWrapping="Wrap" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <ui:Button Margin="0,4,0,0"
+                                   Command="{Binding OpenHomepageCommand}"
+                                   Content="{Binding HomepageText, Mode=OneWay}"
+                                   Icon="{ui:SymbolIcon Globe24}"
+                                   ToolTip="{i18n:T 打开主页}"
+                                   Visibility="{Binding HasHomepage, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+    </StackPanel>
+</UserControl>

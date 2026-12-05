@@ -4,7 +4,7 @@ using BetterGenshinImpact.ViewModel.Pages.Plugins;
 namespace BetterGenshinImpact.View.Pages;
 
 /// <summary>
-/// 插件页：功能选择与已安装插件。
+/// 插件页：“已安装”“商店”两个标签与插件详情页（功能选择在详情页中）。
 /// </summary>
 public partial class PluginsPage : Page
 {

@@ -26,6 +26,7 @@
 - [悬浮小窗（攻略小窗）](guide-window.md)（第 2 版，已确认，实施中；首版代码已完成，待游戏内验证）
 - [自动配音优化](questvoice-simplification.md)（第 4 版，已实施，待游戏内验收；入口并入实时触发页，OCR 直接使用全局 OCR 及其配置）
 - [插件系统与 OCR 模型插件化](plugin-system.md)（第 2 版，部分实施；可插拔机制、插件宿主、插件页、插件设置界面已实现，主程序只保留 PP-OCRv6，其他模型作为 6 个插件在 `bettergi-plugins` 仓库中；传送任务抽出接口 `ITpTask`，经可插拔能力 `ITpTaskFactory` 创建，PR #3697 的实验传送作为插件提供完整实现；待界面与游戏内验收）
+- [插件页改版与插件商店](plugin-store.md)（第 3 版，已实现，插件仓库的索引与 CI 在 bettergi-plugins；插件有图标与封面，卡片网格展示，分“已安装”“商店”两个标签，功能选择放在插件详情页；商店从 JSON 索引拉取，内置 CNB、GitHub 两个官方源并支持自定义源，安装包可来自 Release 或 NuGet；取代 plugin-system.md 中未实现的 NuGet 浏览与检查更新）
 - [界面语言插件化](ui-language-plugin.md)（第 1 版，已实施，待界面验收；插件用程序集特性 `[assembly: UiLanguage]` 声明界面语言并可覆盖内置语言，意大利语迁移为 `bettergi-plugins` 中的 `lang_it` 插件）
 - [按键宏：不识图的键鼠宏](key-macro.md)（第 2 版，已确认，第一期实施中，2026-10-31；每个宏保存为 `User/BgiMacro` 下的一个 txt，单独绑定快捷键，支持单次、按住循环、切换循环；只有基础键鼠指令和 wait，解析与执行独立于战斗策略；提供步骤视图和带高亮、补全、实时校验的脚本视图）
 - [游戏文本多语言（GameText）改造设计](game-text-i18n.md)

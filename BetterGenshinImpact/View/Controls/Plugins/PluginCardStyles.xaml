@@ -1,0 +1,202 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:plugins="clr-namespace:BetterGenshinImpact.ViewModel.Pages.Plugins"
+                    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <!--  插件页共用的卡片样式和图片模板，由各插件视图显式合并；只依赖应用级资源（WPF-UI 主题、App.xaml 中的转换器）。见 Docs/design/plugin-store.md 第 7 节  -->
+
+    <!--  卡片外框：悬停时背景加深  -->
+    <Style x:Key="PluginCardBorder" TargetType="Border">
+        <Setter Property="Margin" Value="0,0,12,12" />
+        <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!--  卡片中打开详情的区域（封面、名称、说明）：没有按钮外观，仍可用键盘聚焦和回车打开  -->
+    <Style x:Key="PluginCardOpenButton"
+           BasedOn="{StaticResource {x:Type Button}}"
+           TargetType="Button">
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="0" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Stretch" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="Transparent">
+                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--  卡片上的小按钮（设置、更多）：透明背景  -->
+    <Style x:Key="PluginCardIconButton"
+           BasedOn="{StaticResource {x:Type ui:Button}}"
+           TargetType="ui:Button">
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Appearance" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+
+    <!--  卡片上的更多菜单按钮  -->
+    <Style x:Key="PluginCardMenuButton"
+           BasedOn="{StaticResource {x:Type ui:DropDownButton}}"
+           TargetType="ui:DropDownButton">
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="Appearance" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+
+    <!--  封面上的标记（官方、第三方、已安装、可更新）  -->
+    <Style x:Key="PluginBadge" TargetType="Border">
+        <Setter Property="Padding" Value="8,2" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Background" Value="#B3000000" />
+        <Setter Property="TextElement.Foreground" Value="White" />
+        <Setter Property="TextElement.FontSize" Value="11" />
+    </Style>
+
+    <!--  强调色标记（可更新）  -->
+    <Style x:Key="PluginAccentBadge"
+           BasedOn="{StaticResource PluginBadge}"
+           TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+    </Style>
+
+    <!--  卡片标题  -->
+    <Style x:Key="PluginCardTitle" TargetType="TextBlock">
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    </Style>
+
+    <!--  次要文字：作者、版本、说明  -->
+    <Style x:Key="PluginSecondaryText" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+
+    <!--  分区标题  -->
+    <Style x:Key="PluginSectionTitle" TargetType="TextBlock">
+        <Setter Property="Margin" Value="0,0,0,8" />
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    </Style>
+
+    <!--  已安装插件的状态颜色：正被使用为绿色，有问题为警示色，其余为次要色  -->
+    <Style x:Key="PluginStatusDot" TargetType="Ellipse">
+        <Setter Property="Width" Value="8" />
+        <Setter Property="Height" Value="8" />
+        <Setter Property="Fill" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding StatusKind, Mode=OneWay}" Value="Active">
+                <Setter Property="Fill" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding StatusKind, Mode=OneWay}" Value="Warning">
+                <Setter Property="Fill" Value="{DynamicResource SystemFillColorCautionBrush}" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+    <Style x:Key="PluginStatusText" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding StatusKind, Mode=OneWay}" Value="Active">
+                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding StatusKind, Mode=OneWay}" Value="Warning">
+                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!--  16:9 封面：没有封面图片时显示占位底色和插件名称。固定 320×180 的画布按卡片宽度等比缩放  -->
+    <DataTemplate x:Key="PluginCoverTemplate" DataType="{x:Type plugins:PluginArtwork}">
+        <Viewbox Stretch="Uniform">
+            <Grid Width="320" Height="180">
+                <Border Background="{Binding Background, Mode=OneWay}" CornerRadius="8,8,0,0" />
+                <TextBlock Margin="18,0,18,16"
+                           VerticalAlignment="Bottom"
+                           FontSize="26"
+                           FontWeight="SemiBold"
+                           Foreground="White"
+                           Opacity="0.92"
+                           Text="{Binding Title, Mode=OneWay}"
+                           TextTrimming="CharacterEllipsis"
+                           Visibility="{Binding HasCover, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                <Border CornerRadius="8,8,0,0" Visibility="{Binding HasCover, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Border.Background>
+                        <ImageBrush ImageSource="{Binding Cover, Mode=OneWay}"
+                                    RenderOptions.BitmapScalingMode="HighQuality"
+                                    Stretch="UniformToFill" />
+                    </Border.Background>
+                </Border>
+            </Grid>
+        </Viewbox>
+    </DataTemplate>
+
+    <!--  详情页的宽屏封面：高度固定，图片按宽度裁切  -->
+    <DataTemplate x:Key="PluginBannerTemplate" DataType="{x:Type plugins:PluginArtwork}">
+        <Grid Height="200">
+            <Border Background="{Binding Background, Mode=OneWay}" CornerRadius="8" />
+            <TextBlock Margin="28,0,28,22"
+                       VerticalAlignment="Bottom"
+                       FontSize="40"
+                       FontWeight="SemiBold"
+                       Foreground="White"
+                       Opacity="0.92"
+                       Text="{Binding Title, Mode=OneWay}"
+                       TextTrimming="CharacterEllipsis"
+                       Visibility="{Binding HasCover, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+            <Border CornerRadius="8" Visibility="{Binding HasCover, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Border.Background>
+                    <ImageBrush ImageSource="{Binding Cover, Mode=OneWay}"
+                                RenderOptions.BitmapScalingMode="HighQuality"
+                                Stretch="UniformToFill" />
+                </Border.Background>
+            </Border>
+        </Grid>
+    </DataTemplate>
+
+    <!--  图标：没有图标图片时显示占位底色和首字；大小由外层 ContentControl 决定  -->
+    <DataTemplate x:Key="PluginIconTemplate" DataType="{x:Type plugins:PluginArtwork}">
+        <Grid>
+            <Border Background="{Binding Background, Mode=OneWay}" CornerRadius="6" />
+            <Viewbox Margin="7" Visibility="{Binding HasIcon, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
+                <TextBlock FontWeight="SemiBold"
+                           Foreground="White"
+                           Text="{Binding Initial, Mode=OneWay}" />
+            </Viewbox>
+            <Border CornerRadius="6" Visibility="{Binding HasIcon, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Border.Background>
+                    <ImageBrush ImageSource="{Binding Icon, Mode=OneWay}"
+                                RenderOptions.BitmapScalingMode="HighQuality"
+                                Stretch="UniformToFill" />
+                </Border.Background>
+            </Border>
+        </Grid>
+    </DataTemplate>
+
+    <!--  卡片网格：按可用宽度自动分列，每列不窄于 250  -->
+    <ItemsPanelTemplate x:Key="PluginCardPanel">
+        <UniformGrid VerticalAlignment="Top" Columns="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}, Converter={StaticResource AdaptiveUniformGridColumnsConverter}, ConverterParameter=250|6}" />
+    </ItemsPanelTemplate>
+</ResourceDictionary>

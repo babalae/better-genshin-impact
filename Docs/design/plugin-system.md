@@ -789,6 +789,8 @@ public partial class PluggableSelection : ObservableObject
 
 导航栏底部“设置”上方新增“插件”项，图标 `PuzzlePiece24`，页面为 `PluginsPage`。
 
+> 页面已按 [plugin-store.md](plugin-store.md) 改版：“已安装”“商店”两个标签、卡片网格与插件详情页，功能选择移入详情页。本节以下内容记录改版前的页面，仅作参考。
+
 已实现的页面没有标签，从上到下是：标题与“从文件安装”“打开插件目录”“刷新”按钮、权限提示、功能选择、已安装插件。插件设置通过卡片标题中的“设置”按钮在单独的弹窗中打开（11.5）；卡片不显示插件目录，需要时点“打开目录”。“浏览”、来源标记、检查更新随 NuGet 浏览一起实现。已实现部分的样子：
 
 ```text
@@ -891,6 +893,8 @@ OCR 模型的选择保留在原来的位置：`CommonSettingsPage` 的“OCR 配
 6. 新插件安装完成后询问是否立即启用。
 
 ### 14.2 从 NuGet 安装
+
+> 浏览与检查更新已被 [plugin-store.md](plugin-store.md) 的 JSON 索引商店取代，本节与 14.3 仅作记录；NuGet 改为商店索引中安装包的下载来源之一（plugin-store.md 3.1）。
 
 尚未实现。目前 `.nupkg` 可以下载后从文件安装（14.1）。
 
