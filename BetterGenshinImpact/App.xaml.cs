@@ -405,6 +405,16 @@ public partial class App : Application
 
         TempManager.CleanUp();
 
+        // BetterGI 先于游戏退出时，写回启动游戏前临时关闭的 Windows 自动 HDR
+        try
+        {
+            WindowsAutoHdrRegistryHelper.Restore();
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+        }
+
         await _host.Services.GetRequiredService<InferenceRuntimeService>().StopAsync();
         await _host.Services.GetRequiredService<OnnxRuntimeInstaller>().StopAsync();
         await _host.Services.GetRequiredService<InferenceModelDiagnostics>().StopAsync();

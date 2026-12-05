@@ -449,7 +449,7 @@
                     <ui:TextBlock Grid.Row="1"
                                   Grid.Column="0"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="{i18n:T 检测到开启时会自动关闭原神 HDR 注册表设置}"
+                                  Text="{i18n:T 关闭游戏内 HDR；通过 BetterGI 启动游戏时还会临时关闭 Windows 自动 HDR，游戏退出后恢复}"
                                   TextWrapping="Wrap" />
                     <ui:ToggleSwitch Grid.Row="0"
                                      Grid.RowSpan="2"

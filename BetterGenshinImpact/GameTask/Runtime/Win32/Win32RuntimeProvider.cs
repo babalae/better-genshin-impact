@@ -43,7 +43,13 @@ public sealed class Win32RuntimeProvider(
                     return null;
                 }
 
+                var autoHdrDisabled = DisableWindowsAutoHdrIfNeeded(config);
                 hWnd = await SystemControl.StartFromLocalAsync(startConfig.InstallPath);
+                if (autoHdrDisabled)
+                {
+                    RestoreWindowsAutoHdrAfterGameExit(hWnd);
+                }
+
                 if (hWnd == IntPtr.Zero)
                 {
                     // 启动失败的提示已由 StartFromLocalAsync 给出
@@ -126,5 +132,67 @@ public sealed class Win32RuntimeProvider(
 
         // 这行日志可能看不到
         logger.LogWarning("检测到原神 HDR 已开启并已自动关闭。如游戏已在运行，请重启游戏后生效。");
+    }
+
+    /// <summary>
+    /// 由 BetterGI 启动游戏前，临时关闭 Windows 对游戏 exe 的“自动 HDR”。
+    /// 游戏内 HDR 关闭时，系统的自动 HDR 仍会把画面转成 HDR，导致截图偏色、识别失败
+    /// </summary>
+    private bool DisableWindowsAutoHdrIfNeeded(AllConfig config)
+    {
+        if (!config.GenshinStartConfig.AutoDisableGenshinHdrEnabled)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (!WindowsAutoHdrRegistryHelper.TryDisableForLaunch(config.GenshinStartConfig.InstallPath, out var message))
+            {
+                return false;
+            }
+
+            logger.LogInformation("启动游戏前临时关闭 Windows 自动 HDR（{Message}），游戏退出后恢复", message);
+            return true;
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning(e, "关闭 Windows 自动 HDR 失败");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 系统只在游戏启动时读取自动 HDR 设置，游戏进程退出后再写回原值。
+    /// 没找到游戏窗口时直接写回；BetterGI 先于游戏退出时由 App.OnExit 写回
+    /// </summary>
+    private void RestoreWindowsAutoHdrAfterGameExit(nint hWnd)
+    {
+        var process = hWnd == IntPtr.Zero ? null : SystemControl.GetProcessByHandle(hWnd);
+        if (process == null)
+        {
+            WindowsAutoHdrRegistryHelper.Restore();
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using (process)
+                {
+                    await process.WaitForExitAsync();
+                }
+            }
+            catch (Exception e)
+            {
+                logger.LogDebug(e, "等待游戏进程退出失败");
+            }
+
+            if (WindowsAutoHdrRegistryHelper.Restore())
+            {
+                logger.LogInformation("游戏已退出，已恢复 Windows 自动 HDR 设置");
+            }
+        });
     }
 }
