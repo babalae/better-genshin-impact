@@ -2,7 +2,7 @@
 
 	<PropertyGroup>
 		<AssemblyName>BetterGI</AssemblyName>
-		<Version>0.66.1-alpha.1</Version>
+		<Version>0.67.2-alpha.3</Version>
 		<IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
 		<OutputType>WinExe</OutputType>
 		<TargetFramework>net8.0-windows10.0.22621.0</TargetFramework>
@@ -44,12 +44,15 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<!-- Anthropic 官方 SDK：自动连招在 OpenAI 兼容端点之外可选的原生 Messages API 提供方 -->
+		<PackageReference Include="Anthropic" Version="12.53.0" />
+
 		<PackageReference Include="AvalonEdit" Version="6.3.1.120" />
 
 		<PackageReference Include="BetterGI.VCRuntime" Version="14.44.35208" />
-		<PackageReference Include="BetterGI.Assets.Map" Version="1.0.24" />
-        <PackageReference Include="BetterGI.Assets.Model" Version="1.0.36" />
-		<PackageReference Include="BetterGI.Assets.Other" Version="1.0.27" />
+		<PackageReference Include="BetterGI.Assets.Map" Version="1.0.28" />
+        <PackageReference Include="BetterGI.Assets.Model" Version="1.0.41" />
+		<PackageReference Include="BetterGI.Assets.Other" Version="1.0.32" />
 
 		<PackageReference Include="CommunityToolkit.Mvvm" Version="8.2.2" />
 		<PackageReference Include="Clipper2" Version="2.0.0" />
@@ -72,7 +75,6 @@
 		<PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="9.0.4" />
 		<PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="9.0.4" />
 		<PackageReference Include="Microsoft.Extensions.Hosting" Version="9.0.4" />
-		<PackageReference Include="Microsoft.Extensions.Localization" Version="9.0.4" />
 		<PackageReference Include="Microsoft.Extensions.Logging" Version="9.0.4" />
 		<PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.21.0" />
 		<!--排除掉cpu的runtime dll-->
@@ -106,7 +108,6 @@
 		<PackageReference Include="XamlAnimatedGif" Version="2.3.1" />
 		<PackageReference Include="WPF-UI" Version="4.3.0" />
 		<PackageReference Include="WPF-UI.DependencyInjection" Version="4.3.0" />
-		<PackageReference Include="WPF-UI.Tray" Version="4.3.0" />
 		<PackageReference Include="WPF-UI.Violeta" Version="4.3.0.15" />
 		<PackageReference Include="gong-wpf-dragdrop" Version="3.2.1" />
 		<PackageReference Include="YamlDotNet" Version="16.3.0" />
@@ -234,6 +235,9 @@
 		<None Update="User\I18n\**">
 		  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
+		<None Update="GameTask\I18n\*.json">
+		  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
 	</ItemGroup>
 
 	<ItemGroup>
@@ -272,5 +276,21 @@
 	<ItemGroup>
 	  <_DeploymentManifestIconFile Remove="Resources\Images\logo.ico" />
 	</ItemGroup>
-	
+
+	<!--
+		Melanchall.DryWetMidi 的 build\Melanchall.DryWetMidi.targets 会无条件把 x86/x64/macOS
+		三份本地库都复制到输出目录（它没有使用 runtimes/{rid}/native 结构，不感知 RID）。
+		本项目只支持 win-x64，这里在 AssignTargetPaths 之前把多余的 Native32.dll（x86）
+		和 Native64.dylib（macOS）从 None 项中移除，避免它们被打进 Release 产物。
+	-->
+	<Target Name="RemoveDryWetMidiUnusedNativeLibs" BeforeTargets="AssignTargetPaths">
+		<ItemGroup>
+			<None Remove="@(None)" Condition="'%(Filename)' == 'Melanchall_DryWetMidi_Native32' Or ('%(Filename)' == 'Melanchall_DryWetMidi_Native64' And '%(Extension)' == '.dylib')" />
+		</ItemGroup>
+	</Target>
+
+	<!-- 古树测试样例用于推理运行库验证与设置页测速。 -->
+	<ItemGroup>
+		<None Update="Assets\Model\Domain\test_petrified_trees.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+	</ItemGroup>
 </Project>

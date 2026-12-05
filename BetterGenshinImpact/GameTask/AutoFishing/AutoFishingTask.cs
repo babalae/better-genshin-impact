@@ -25,9 +25,6 @@ namespace BetterGenshinImpact.GameTask.AutoFishing
 
         private readonly AutoFishingTaskParam param;
 
-        private readonly BgiYoloPredictor _predictor =
-            App.ServiceProvider.GetRequiredService<BgiOnnxFactory>().CreateYoloPredictor(BgiOnnxModel.BgiFish);
-
         public AutoFishingTask(AutoFishingTaskParam param)
         {
             this.param = param;
@@ -35,6 +32,7 @@ namespace BetterGenshinImpact.GameTask.AutoFishing
 
         public async Task Start(CancellationToken ct)
         {
+            using var predictor = App.ServiceProvider.GetRequiredService<BgiOnnxFactory>().CreateYoloPredictor(BgiOnnxModel.BgiFish);
             this._ct = ct;
 
             IOcrService ocrService = OcrFactory.Paddle;
@@ -58,7 +56,7 @@ namespace BetterGenshinImpact.GameTask.AutoFishing
                                         .Sequence("找鱼", memory: true)
                                             .MoveViewpointDown("调整视角至俯视", _logger, input)
                                             .Parallel("找鱼20秒", policy: new ParallelPolicy.SuccessOnOne())
-                                                .TurnAround("转圈圈调整视角", _logger, input, _predictor)
+                                                .TurnAround("转圈圈调整视角", _logger, input, predictor)
                                                 .FindFishTimeout("找到鱼", 20, _logger)
                                             .End()
                                         .End()
@@ -66,7 +64,7 @@ namespace BetterGenshinImpact.GameTask.AutoFishing
                                     .End()
                                     .Try("进入钓鱼模式")
                                         .Sequence("-", memory: true)
-                                            .EnterFishingMode("进入钓鱼模式", _logger, input, itemRecognizer, cultureInfo: param.GameCultureInfo, stringLocalizer: param.StringLocalizer)
+                                            .EnterFishingMode("进入钓鱼模式", _logger, input, itemRecognizer, cultureInfo: param.GameCultureInfo)
                                             .SuccessIsRunning(@"\")
                                                 .Sequence("一直钓鱼直到没鱼", memory: false)
                                                     .FailureIsSuccess(@"总是成功")
@@ -75,7 +73,7 @@ namespace BetterGenshinImpact.GameTask.AutoFishing
                                                             .Parallel("找鱼10秒", policy: new ParallelPolicy.SuccessOnOne())
                                                                 .Sequence("-", memory: true)
                                                                     .CheckInitalState("初始状态确认", _logger, input)
-                                                                    .GetFishpond("检测鱼群", _logger, _predictor)
+                                                                    .GetFishpond("检测鱼群", _logger, predictor)
                                                                 .End()
                                                                 .FindFishTimeout("确认初始状态和找到鱼", 10, _logger)
                                                             .End()
@@ -88,7 +86,7 @@ namespace BetterGenshinImpact.GameTask.AutoFishing
                                                                                 .Try("举起鱼竿瞄准并抛竿")
                                                                                     .Sequence("-", memory: true)
                                                                                         .MoveViewpointDown("调整视角至俯视", _logger, input)
-                                                                                        .LiftRod("举起鱼竿瞄准", _logger, input, _predictor)
+                                                                                        .LiftRod("举起鱼竿瞄准", _logger, input, predictor)
                                                                                     .End()
                                                                                 .Finally()
                                                                                     .Cast("抛竿", _logger, input)
@@ -102,7 +100,7 @@ namespace BetterGenshinImpact.GameTask.AutoFishing
                                                                     .End()
                                                                     .Parallel("下杆中", new ParallelPolicy.SuccessOnOne())
                                                                         .CheckThrowRod("检查抛竿结果", _logger)    // todo 后面串联一个召回率高的下杆中检测方法
-                                                                        .CheckFishBite("检查上钩", _logger, ocrService, cultureInfo: param.GameCultureInfo, stringLocalizer: param.StringLocalizer)
+                                                                        .CheckFishBite("检查上钩", _logger, ocrService, cultureInfo: param.GameCultureInfo)
                                                                         .FishBiteTimeout("下杆超时检查", param.ThrowRodTimeOutTimeoutSeconds, _logger, input)
                                                                     .End()
                                                                 .End()
@@ -147,7 +145,7 @@ namespace BetterGenshinImpact.GameTask.AutoFishing
                                 .PushLeaf(() => new TurnAround("转圈圈调整视角", blackboard, _logger, param.SaveScreenshotOnKeyTick, input))
                                 .PushLeaf(() => new FindFishTimeout("找到鱼", 20, blackboard, _logger, param.SaveScreenshotOnKeyTick))
                             .End()
-                            .PushLeaf(() => new EnterFishingMode("进入钓鱼模式", blackboard, _logger, param.SaveScreenshotOnKeyTick, input, itemRecognizer, cultureInfo: param.GameCultureInfo, stringLocalizer: param.StringLocalizer))
+                            .PushLeaf(() => new EnterFishingMode("进入钓鱼模式", blackboard, _logger, param.SaveScreenshotOnKeyTick, input, itemRecognizer, cultureInfo: param.GameCultureInfo))
                             .UntilFailed(@"\")
                                 .Sequence("一直钓鱼直到没鱼")
                                     .AlwaysSucceed(@"\")
@@ -177,7 +175,7 @@ namespace BetterGenshinImpact.GameTask.AutoFishing
                                             .End()
                                             .MySimpleParallel("下杆中", SimpleParallelPolicy.OnlyOneMustSucceed)
                                                 .PushLeaf(() => new CheckThrowRod("检查抛竿结果", blackboard, _logger, param.SaveScreenshotOnKeyTick))    // todo 后面串联一个召回率高的下杆中检测方法
-                                                .PushLeaf(() => new FishBite("自动提竿", blackboard, _logger, param.SaveScreenshotOnKeyTick, input, ocrService, cultureInfo: param.GameCultureInfo, stringLocalizer: param.StringLocalizer))
+                                                .PushLeaf(() => new FishBite("自动提竿", blackboard, _logger, param.SaveScreenshotOnKeyTick, input, ocrService, cultureInfo: param.GameCultureInfo))
                                                 .PushLeaf(() => new FishBiteTimeout("下杆超时检查", param.ThrowRodTimeOutTimeoutSeconds, _logger, param.SaveScreenshotOnKeyTick, input))
                                             .End()
                                             .MySimpleParallel("拉条中", policy: SimpleParallelPolicy.OnlyOneMustSucceed)
@@ -195,7 +193,7 @@ namespace BetterGenshinImpact.GameTask.AutoFishing
                         .End()
                         .PushLeaf(() => new WholeProcessTimeout("检查整体超时", param.WholeProcessTimeoutSeconds, _logger, param.SaveScreenshotOnKeyTick))
                     .End()
-                    .PushLeaf(() => new QuitFishingMode("退出钓鱼模式", blackboard, _logger, param.SaveScreenshotOnKeyTick, input, param.GameCultureInfo, param.StringLocalizer))
+                    .PushLeaf(() => new QuitFishingMode("退出钓鱼模式", blackboard, _logger, param.SaveScreenshotOnKeyTick, input, param.GameCultureInfo))
                 .End()
                 .Build();
             */
