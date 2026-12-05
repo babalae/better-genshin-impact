@@ -48,21 +48,27 @@ public class NavigationInstance
     /// <returns>当前位置坐标</returns>
     public Point2f GetPositionStable(ImageRegion imageRegion, string mapName, string mapMatchMethod)
     {
+        return GetPositionStable(imageRegion, mapName, mapMatchMethod, out _);
+    }
+
+    /// <summary>稳定定位并返回同一次成功匹配的元信息，全图重试时以重试结果为准。</summary>
+    internal Point2f GetPositionStable(ImageRegion imageRegion, string mapName, string mapMatchMethod, out MiniMapMatchResult? matchResult)
+    {
         using var colorMat = new Mat(imageRegion.SrcMat, MapAssets.Get(imageRegion).MimiMapRect);
         var captureTime = DateTime.UtcNow;
 
         // 先尝试使用局部匹配
         var sceneMap = MapManager.GetMap(mapName, mapMatchMethod);
-        //提高局部匹配的阈值，以解决在沙漠录制点位时，移动过远不会触发全局匹配的情况
-        var p = (sceneMap as SceneBaseMapByTemplateMatch)?.GetMiniMapPosition(colorMat, _prevX, _prevY, 0)
-                ?? sceneMap.GetMiniMapPosition(colorMat, _prevX, _prevY);
+        // 提高局部匹配的阈值，以解决在沙漠录制点位时，移动过远不会触发全局匹配的情况
+        var p = MatchPosition(0, out var layerScale);
 
         // 如果局部匹配失败或者点位跳跃过大，再尝试全地图匹配
         if (p == default || (_prevX > 0 && _prevY >0 && p.DistanceTo(new Point2f(_prevX,_prevY)) > 150))
         {
             Reset();
-            p = MapManager.GetMap(mapName, mapMatchMethod).GetMiniMapPosition(colorMat, _prevX, _prevY);
+            p = MatchPosition(2, out layerScale);
         }
+        matchResult = p == default ? null : new MiniMapMatchResult(p, layerScale);
         if (p != default && captureTime > _captureTime)
         {
             (_prevX, _prevY) = (p.X, p.Y);
@@ -72,6 +78,18 @@ public class NavigationInstance
         WeakReferenceMessenger.Default.Send(new PropertyChangedMessage<object>(typeof(Navigation),
             "SendCurrentPosition", new object(), p));
         return p;
+
+        // 模板匹配提供层比例，SIFT 沿用现有仅返回位置的入口。
+        Point2f MatchPosition(int rank, out float? scale)
+        {
+            if (sceneMap is SceneBaseMapByTemplateMatch templateMap)
+            {
+                return templateMap.GetMiniMapPosition(colorMat, _prevX, _prevY, rank, out scale);
+            }
+
+            scale = null;
+            return sceneMap.GetMiniMapPosition(colorMat, _prevX, _prevY);
+        }
     }
 
     public Point2f GetPositionStableByCache(ImageRegion imageRegion, string mapName, string mapMatchingMethod, int cacheTimeMs = 900)

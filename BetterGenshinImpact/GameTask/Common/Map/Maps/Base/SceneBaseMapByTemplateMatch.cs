@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -7,6 +7,7 @@ using OpenCvSharp;
 using BetterGenshinImpact.GameTask.Common.Map.MiniMap;
 using BetterGenshinImpact.Helpers;
 using Microsoft.Extensions.Logging;
+using Application = System.Windows.Application;
 
 namespace BetterGenshinImpact.GameTask.Common.Map.Maps.Base;
 
@@ -28,9 +29,11 @@ public abstract class SceneBaseMapByTemplateMatch : SceneBaseMap
                 {
                     if (_layers.Count == 0)
                     {
-                        TaskControl.Logger.LogInformation("[TemplateMatch]提瓦特大陆地图模板加载中，可能耗时较久，请耐心等待...");
+                        // 纯图像匹配可以脱离 WPF 运行，加载素材时不要为日志启动应用宿主。
+                        var logger = Application.Current is App ? TaskControl.Logger : null;
+                        logger?.LogInformation("[TemplateMatch]提瓦特大陆地图模板加载中，可能耗时较久，请耐心等待...");
                         Layers = BaseMapLayerByTemplateMatch.LoadLayers(this);
-                        TaskControl.Logger.LogInformation("地图特征点加载完成！");
+                        logger?.LogInformation("地图特征点加载完成！");
                     }
                 }
             }
@@ -73,13 +76,19 @@ public abstract class SceneBaseMapByTemplateMatch : SceneBaseMap
     
     public override Point2f GetMiniMapPosition(Mat colorMiniMapMat)
     {
-        var result= new MatchResult();
+        return GetMiniMapPosition(colorMiniMapMat, out _);
+    }
+
+    /// <summary>全图匹配，同时返回命中层的比例。</summary>
+    private Point2f GetMiniMapPosition(Mat colorMiniMapMat, out float? layerScale)
+    {
+        var result = new MatchResult();
         var (miniMap, mask) = _miniMapPreprocessor.GetMiniMapAndMask(colorMiniMapMat);
         using (miniMap)
         using (mask)
         {
             GlobalMatch(miniMap, mask, ref result);
-            return UpdateResult(result, 2);
+            return UpdateResult(result, 2, out layerScale);
         }
     }
 
@@ -97,9 +106,15 @@ public abstract class SceneBaseMapByTemplateMatch : SceneBaseMap
 
     public Point2f GetMiniMapPosition(Mat colorMiniMapMat, float prevX, float prevY, int rank)
     {
+        return GetMiniMapPosition(colorMiniMapMat, prevX, prevY, rank, out _);
+    }
+
+    /// <summary>返回同一次小地图匹配的坐标和层比例，失败时不返回层比例。</summary>
+    internal Point2f GetMiniMapPosition(Mat colorMiniMapMat, float prevX, float prevY, int rank, out float? layerScale)
+    {
         if (prevX <= 0 || prevY <= 0)
         {
-            return GetMiniMapPosition(colorMiniMapMat);
+            return GetMiniMapPosition(colorMiniMapMat, out layerScale);
         }
         var curResult = new MatchResult();
         var (miniMap, mask) = _miniMapPreprocessor.GetMiniMapAndMask(colorMiniMapMat);
@@ -107,15 +122,22 @@ public abstract class SceneBaseMapByTemplateMatch : SceneBaseMap
         using (mask)
         {
             LocalMatch(miniMap, mask, ConvertImageCoordinatesToGenshinMapCoordinates(new Point2f(prevX, prevY))!.Value, ref curResult);
-            return UpdateResult(curResult, rank);
+            return UpdateResult(curResult, rank, out layerScale);
         }
     }
     
-    private Point2f UpdateResult(in MatchResult result, int rank)
+    private Point2f UpdateResult(in MatchResult result, int rank, out float? layerScale)
     {
-        if (!result.IsSuccess(rank)) return default;
+        if (!result.IsSuccess(rank))
+        {
+            layerScale = null;
+            return default;
+        }
+
+        // 坐标和比例都取自本次匹配，避免回读可变的上一次成功状态。
         PrevSuccessResult = result;
-        return ConvertGenshinMapCoordinatesToImageCoordinates(PrevSuccessResult.MapPos);
+        layerScale = result.Layer?.Scale;
+        return ConvertGenshinMapCoordinatesToImageCoordinates(result.MapPos);
     }
     
     [Conditional("DEBUG")]
