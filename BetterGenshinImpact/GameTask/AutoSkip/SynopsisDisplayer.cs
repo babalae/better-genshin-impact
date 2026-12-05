@@ -27,7 +27,7 @@ namespace BetterGenshinImpact.GameTask.AutoSkip;
     当触发对话时，将本轮对话的剧情简介在游戏画面上展示出来。
 
 二、实现方式。
-    1、此功能完全离线，前期已通过大语言模型将原神绝大部分剧情简介生成好了，结果存放在./Assets/DialogueSynopsis.json中。（具体实现方式和工具已开源在 https://github.com/hrz-x/genshin-impact-synopsis） 
+    1、此功能完全离线，前期已通过大语言模型将原神绝大部分剧情简介生成好了，结果存放在 BetterGI.Assets.Other 提供的 Assets/Config/Skip/Synopsis 目录中。（具体实现方式和工具已开源在 https://github.com/hrz-x/genshin-impact-synopsis）
     2、DialogueSynopsis.json文件中每一项代表一段完整对话。key值是对话的ID（从0到n-1），value存放着此对话的剧情简介，以及这段对话的部分台词hash。
     3、SynopsisDisplayer（本文件）做的事情便是不断识别对话内容，与台词hash做匹配，直到匹配上某hash，便利用 MaskWindow 将简介显示在画面上。 
 
@@ -79,8 +79,8 @@ public partial class SynopsisDisplayer
     public string SynopsisStyle { get; }
     private static readonly Dictionary<string, string> AssetsFilePathDict = new()
     {
-        [nameof(SynopsisStyleType.Serious)] = Global.Absolute(@"GameTask\AutoSkip\Assets\DialogueSynopsis.json"),
-        [nameof(SynopsisStyleType.Funny)] = Global.Absolute(@"GameTask\AutoSkip\Assets\DialogueSynopsisFunny.json"),
+        [nameof(SynopsisStyleType.Serious)] = Global.Absolute(@"Assets\Config\Skip\Synopsis\DialogueSynopsis.json"),
+        [nameof(SynopsisStyleType.Funny)] = Global.Absolute(@"Assets\Config\Skip\Synopsis\DialogueSynopsisFunny.json"),
     };
 
     /// <summary>
