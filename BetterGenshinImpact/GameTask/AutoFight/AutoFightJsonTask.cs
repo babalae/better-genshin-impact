@@ -12,6 +12,7 @@ using BetterGenshinImpact.Helpers;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
@@ -189,7 +190,10 @@ public class AutoFightJsonTask : ISoloTask<AutoFightParam, NoData>
             if (CombatStrategyResolver.Parse(_taskParam.CombatStrategyPath).Kind == CombatStrategyKind.AutoSelectJson)
             {
                 var directory = CombatStrategyResolver.GetAutoJsonDirectory(_taskParam.CombatStrategyPath);
-                _strategy = JsonCombatStrategySelector.Select(directory, _teamCharacterNames, ct, Logger);
+                if (!TrySelectJsonStrategy(directory, _teamCharacterNames, ct, Logger, out _strategy, out var failure))
+                {
+                    return failure;
+                }
             }
     
             // 过滤可用动作：Character 为空（通用）或在当前队伍中
@@ -571,6 +575,29 @@ public class AutoFightJsonTask : ISoloTask<AutoFightParam, NoData>
                 cts2?.Dispose();
             }
         }
+    }
+
+    /// <summary>选择队伍匹配的 JSON 策略；无匹配时返回可预期的任务失败结果。</summary>
+    /// <param name="directory">策略扫描目录。</param>
+    /// <param name="avatarNames">当前队伍角色名。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <param name="logger">任务日志记录器。</param>
+    /// <param name="strategy">选中的 JSON 策略。</param>
+    /// <param name="failure">无匹配时的失败结果。</param>
+    /// <returns>是否成功选择策略。</returns>
+    internal static bool TrySelectJsonStrategy(string directory, IReadOnlyCollection<string> avatarNames,
+        CancellationToken ct, ILogger logger, [NotNullWhen(true)] out JsonCombatStrategy? strategy,
+        [NotNullWhen(false)] out SoloTaskResult<NoData>? failure)
+    {
+        if (JsonCombatStrategySelector.TrySelect(directory, avatarNames, ct, logger, out strategy))
+        {
+            failure = null;
+            return true;
+        }
+
+        failure = SoloTaskResult.Failed(SoloTaskReasons.StrategyNotFound,
+            "JSON 策略：未找到匹配当前队伍的战斗策略");
+        return false;
     }
 
     private bool _fightEndFlag;

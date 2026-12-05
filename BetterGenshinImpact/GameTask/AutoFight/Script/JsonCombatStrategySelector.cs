@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Threading;
 using Microsoft.Extensions.Logging;
@@ -9,9 +10,11 @@ namespace BetterGenshinImpact.GameTask.AutoFight.Script;
 /// <summary>按文本策略相同的队伍匹配规则选择 JSON 策略。</summary>
 internal static class JsonCombatStrategySelector
 {
-    /// <summary>扫描范围内的 JSON 策略，跳过解析失败的文件并返回匹配结果。</summary>
-    internal static JsonCombatStrategy Select(string directory, IReadOnlyCollection<string> avatarNames, CancellationToken ct, ILogger logger)
+    /// <summary>扫描范围内的 JSON 策略，跳过解析失败的文件并尝试返回匹配结果。</summary>
+    internal static bool TrySelect(string directory, IReadOnlyCollection<string> avatarNames, CancellationToken ct,
+        ILogger logger, [NotNullWhen(true)] out JsonCombatStrategy? selectedStrategy)
     {
+        selectedStrategy = null;
         ct.ThrowIfCancellationRequested();
         var scripts = new List<CombatScript>();
         var strategies = new Dictionary<string, JsonCombatStrategy>(StringComparer.OrdinalIgnoreCase);
@@ -32,11 +35,17 @@ internal static class JsonCombatStrategySelector
         }
 
         ct.ThrowIfCancellationRequested();
-        var (selected, matchCount) = new CombatScriptBag(scripts).SelectCombatScript(avatarNames);
+        if (!new CombatScriptBag(scripts).TrySelectCombatScript(avatarNames, out var selected, out var matchCount))
+        {
+            logger.LogWarning("未找到匹配当前队伍的 JSON 战斗策略：{Directory}", directory);
+            return false;
+        }
+
         if (matchCount == avatarNames.Count)
             logger.LogInformation("匹配到 JSON 战斗策略：{Path}", selected.Path);
         else
             logger.LogWarning("未完整匹配到当前队伍，使用匹配度最高的 JSON 战斗策略：{Path}", selected.Path);
-        return strategies[selected.Path];
+        selectedStrategy = strategies[selected.Path];
+        return true;
     }
 }

@@ -1,4 +1,6 @@
+using BetterGenshinImpact.GameTask.AutoFight;
 using BetterGenshinImpact.GameTask.AutoFight.Script;
+using BetterGenshinImpact.GameTask.SoloTask;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -21,9 +23,12 @@ public sealed class JsonCombatStrategySelectorTests : IDisposable
         _files.Fight("范围\\文本.txt", "A e");
         var logger = new RecordingLogger();
 
-        var selected = JsonCombatStrategySelector.Select(Path.GetDirectoryName(first)!, ["A", "B", "C", "D"], CancellationToken.None, logger);
+        var found = AutoFightJsonTask.TrySelectJsonStrategy(Path.GetDirectoryName(first)!, ["A", "B", "C", "D"],
+            CancellationToken.None, logger, out var selected, out var failure);
 
-        Assert.Equal("专用", selected.Info.Name);
+        Assert.True(found);
+        Assert.Equal("专用", selected!.Info.Name);
+        Assert.Null(failure);
         Assert.Contains(logger.Entries, entry => entry.Level == LogLevel.Warning && entry.Message.Contains("坏.json"));
     }
 
@@ -40,9 +45,10 @@ public sealed class JsonCombatStrategySelectorTests : IDisposable
         _files.Fight("范围\\通用.json", Strategy("通用", "A", "B", "X", "Y", "Z"));
         var logger = new RecordingLogger();
 
-        var selected = JsonCombatStrategySelector.Select(Path.GetDirectoryName(file)!, ["A", "B", "C", "D"], CancellationToken.None, logger);
+        Assert.True(JsonCombatStrategySelector.TrySelect(Path.GetDirectoryName(file)!, ["A", "B", "C", "D"],
+            CancellationToken.None, logger, out var selected));
 
-        Assert.Equal("专用", selected.Info.Name);
+        Assert.Equal("专用", selected!.Info.Name);
         Assert.Equal(new[] { "X e" }, selected.Info.PreActions);
         Assert.Contains(logger.Entries, entry => entry.Level == LogLevel.Warning && entry.Message.Contains("未完整匹配") && entry.Message.Contains("专用.json"));
     }
@@ -55,10 +61,13 @@ public sealed class JsonCombatStrategySelectorTests : IDisposable
         var second = _files.Fight("范围\\二队.json", Strategy("二队", "C", "D"));
         var directory = Path.GetDirectoryName(first)!;
 
-        Assert.Equal("一队", JsonCombatStrategySelector.Select(directory, ["A", "B"], CancellationToken.None, NullLogger.Instance).Info.Name);
-        Assert.Equal("二队", JsonCombatStrategySelector.Select(directory, ["C", "D"], CancellationToken.None, NullLogger.Instance).Info.Name);
+        Assert.True(JsonCombatStrategySelector.TrySelect(directory, ["A", "B"], CancellationToken.None, NullLogger.Instance, out var firstSelection));
+        Assert.Equal("一队", firstSelection!.Info.Name);
+        Assert.True(JsonCombatStrategySelector.TrySelect(directory, ["C", "D"], CancellationToken.None, NullLogger.Instance, out var secondSelection));
+        Assert.Equal("二队", secondSelection!.Info.Name);
         File.WriteAllText(second, Strategy("新二队", "A", "B", "C"));
-        Assert.Equal("新二队", JsonCombatStrategySelector.Select(directory, ["A", "B", "C"], CancellationToken.None, NullLogger.Instance).Info.Name);
+        Assert.True(JsonCombatStrategySelector.TrySelect(directory, ["A", "B", "C"], CancellationToken.None, NullLogger.Instance, out var updatedSelection));
+        Assert.Equal("新二队", updatedSelection!.Info.Name);
     }
 
     /// <summary>同一角色的重复动作不改变角色数量，完整匹配输出成功日志。</summary>
@@ -69,30 +78,34 @@ public sealed class JsonCombatStrategySelectorTests : IDisposable
         _files.Fight("范围\\更多角色.json", Strategy("通用", "A", "B", "C"));
         var logger = new RecordingLogger();
 
-        var selected = JsonCombatStrategySelector.Select(Path.GetDirectoryName(first)!, ["A", "B"], CancellationToken.None, logger);
+        Assert.True(JsonCombatStrategySelector.TrySelect(Path.GetDirectoryName(first)!, ["A", "B"],
+            CancellationToken.None, logger, out var selected));
 
-        Assert.Equal("专用", selected.Info.Name);
+        Assert.Equal("专用", selected!.Info.Name);
         Assert.Contains(logger.Entries, entry => entry.Level == LogLevel.Information && entry.Message.Contains("匹配到 JSON 战斗策略") && entry.Message.Contains("重复动作.json"));
         Assert.DoesNotContain(logger.Entries, entry => entry.Level == LogLevel.Warning);
     }
 
-    /// <summary>全部文件无效时不应选择策略，且应报告解析失败。</summary>
+    /// <summary>全部文件无效时返回策略不存在的失败结果，且报告解析失败。</summary>
     [Fact]
-    public void Select_AllInvalid_ReportsErrorsAndThrowsNoMatch()
+    public void Select_AllInvalid_ReturnsStrategyNotFoundFailure()
     {
         var file = _files.Fight("范围\\坏.json", "{");
         var logger = new RecordingLogger();
 
-        var error = Assert.Throws<Exception>(() =>
-            JsonCombatStrategySelector.Select(Path.GetDirectoryName(file)!, ["A"], CancellationToken.None, logger));
+        var found = AutoFightJsonTask.TrySelectJsonStrategy(Path.GetDirectoryName(file)!, ["A"],
+            CancellationToken.None, logger, out var strategy, out var failure);
 
-        Assert.Equal("未匹配到任何战斗脚本", error.Message);
+        Assert.False(found);
+        Assert.Null(strategy);
+        Assert.Equal(SoloTaskResultKind.Failed, failure!.Kind);
+        Assert.Equal(SoloTaskReasons.StrategyNotFound, failure.ReasonCode);
         Assert.Contains(logger.Entries, entry => entry.Level == LogLevel.Warning && entry.Message.Contains("坏.json"));
     }
 
-    /// <summary>同分保留文件扫描顺序；没有角色匹配时不会执行通用动作策略。</summary>
+    /// <summary>同分保留文件扫描顺序；没有角色匹配时返回策略不存在的失败结果。</summary>
     [Fact]
-    public void Select_EqualScoresAndNoMatch()
+    public void Select_EqualScoresAndNoMatch_ReturnsStrategyNotFoundFailure()
     {
         var first = _files.Fight("范围\\z.json", Strategy("根目录", "A"));
         _files.Fight("范围\\a\\a.json", Strategy("子目录", "A"));
@@ -102,9 +115,14 @@ public sealed class JsonCombatStrategySelectorTests : IDisposable
             .First(path => Path.GetFileName(path) != "通用.json");
         var expectedName = JsonCombatStrategyParser.ParseFile(expectedFile, NullLogger.Instance).Info.Name;
 
-        Assert.Equal(expectedName, JsonCombatStrategySelector.Select(directory, ["A"], CancellationToken.None, NullLogger.Instance).Info.Name);
-        var error = Assert.Throws<Exception>(() => JsonCombatStrategySelector.Select(directory, ["B"], CancellationToken.None, NullLogger.Instance));
-        Assert.Equal("未匹配到任何战斗脚本", error.Message);
+        Assert.True(JsonCombatStrategySelector.TrySelect(directory, ["A"], CancellationToken.None, NullLogger.Instance, out var selected));
+        Assert.Equal(expectedName, selected!.Info.Name);
+        var found = AutoFightJsonTask.TrySelectJsonStrategy(directory, ["B"], CancellationToken.None,
+            NullLogger.Instance, out var noMatch, out var failure);
+        Assert.False(found);
+        Assert.Null(noMatch);
+        Assert.Equal(SoloTaskResultKind.Failed, failure!.Kind);
+        Assert.Equal(SoloTaskReasons.StrategyNotFound, failure.ReasonCode);
     }
 
     /// <summary>战前动作中的角色不改变基于动作角色的匹配规则。</summary>
@@ -118,9 +136,9 @@ public sealed class JsonCombatStrategySelectorTests : IDisposable
         };
         var file = _files.Fight("范围\\通用.json", Newtonsoft.Json.JsonConvert.SerializeObject(strategy));
 
-        var error = Assert.Throws<Exception>(() =>
-            JsonCombatStrategySelector.Select(Path.GetDirectoryName(file)!, ["A"], CancellationToken.None, NullLogger.Instance));
-        Assert.Equal("未匹配到任何战斗脚本", error.Message);
+        Assert.False(JsonCombatStrategySelector.TrySelect(Path.GetDirectoryName(file)!, ["A"],
+            CancellationToken.None, NullLogger.Instance, out var selected));
+        Assert.Null(selected);
     }
 
     /// <summary>已取消的选择不得继续执行。</summary>
@@ -131,7 +149,7 @@ public sealed class JsonCombatStrategySelectorTests : IDisposable
         using var cts = new CancellationTokenSource();
         cts.Cancel();
         Assert.Throws<OperationCanceledException>(() =>
-            JsonCombatStrategySelector.Select(Path.GetDirectoryName(first)!, ["A"], cts.Token, NullLogger.Instance));
+            JsonCombatStrategySelector.TrySelect(Path.GetDirectoryName(first)!, ["A"], cts.Token, NullLogger.Instance, out _));
     }
 
     /// <summary>生成仅包含角色名的有效策略。</summary>

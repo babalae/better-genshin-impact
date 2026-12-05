@@ -102,9 +102,9 @@ public sealed class CombatStrategyResolverTests : IDisposable
         Assert.Equal(CombatStrategyKind.AutoSelectJson, reference.Kind);
         Assert.IsType<JsonCombatTaskFactory>(CombatTaskFactoryProvider.GetFactory(reference.Kind));
         Assert.Equal((reference.Path, "json"), AutoFightParam.ResolveStrategyPath(value));
-        var strategy = JsonCombatStrategySelector.Select(CombatStrategyResolver.GetAutoJsonDirectory(reference.Path),
-            ["A", "B"], CancellationToken.None, NullLogger.Instance);
-        Assert.Equal("范围内", strategy.Info.Name);
+        Assert.True(JsonCombatStrategySelector.TrySelect(CombatStrategyResolver.GetAutoJsonDirectory(reference.Path),
+            ["A", "B"], CancellationToken.None, NullLogger.Instance, out var strategy));
+        Assert.Equal("范围内", strategy!.Info.Name);
         Assert.Equal(new[] { "A e" }, strategy.Info.PreActions);
     }
 
