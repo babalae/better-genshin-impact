@@ -1,3 +1,4 @@
+using System;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask.Model;
 
@@ -6,7 +7,7 @@ namespace BetterGenshinImpact.GameTask.AutoBoss;
 /// <summary>
 /// 自动首领讨伐任务参数，供独立任务、一条龙和 JS 调用统一传递配置。
 /// </summary>
-public class AutoBossParam : BaseTaskParam<AutoBossTask>
+public class AutoBossParam : BaseTaskParam
 {
     private const string AutoStrategyName = "根据队伍自动选择";
     private string _strategyName = AutoStrategyName;
@@ -91,7 +92,12 @@ public class AutoBossParam : BaseTaskParam<AutoBossTask>
     /// 战斗超时
     /// </summary>
     public int Timeout { get; set; } = 240;
-    
+
+    /// <summary>
+    /// 每次成功领取奖励后的回调，仅供一条龙持久化累计成功次数。
+    /// </summary>
+    internal Action? RewardClaimedCallback { get; set; }
+
     /// <summary>
     /// 使用当前全局 AutoBoss 配置创建参数，主要用于 JS 无参构造和一条龙默认启动。
     /// </summary>
@@ -108,7 +114,7 @@ public class AutoBossParam : BaseTaskParam<AutoBossTask>
         CombatStrategyPath = combatStrategyPath;
     }
 
-    private AutoBossParam(bool loadDefaultConfig) : base(null, null)
+    private AutoBossParam(bool loadDefaultConfig) : base(null)
     {
         if (loadDefaultConfig)
         {

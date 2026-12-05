@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask.AutoPick;
 using BetterGenshinImpact.GameTask.AutoSkip.Assets;
+using BetterGenshinImpact.GameTask.AutoSkip.Audio;
 using BetterGenshinImpact.GameTask.AutoSkip.Model;
 using BetterGenshinImpact.GameTask.AutoSkip;
 using BetterGenshinImpact.Service.Interface;
@@ -43,15 +44,27 @@ public partial class TriggerSettingsPageViewModel : ViewModel
 
     public AllConfig Config { get; set; }
 
+    public DialogueOptionVoiceDiagnosticState VoiceDiagnosticState { get; }
+
     private readonly INavigationService _navigationService;
 
-    [ObservableProperty] private List<string> _hangoutBranches;
+    [ObservableProperty] private List<string> _hangoutCharacters;
 
-    public TriggerSettingsPageViewModel(IConfigService configService, INavigationService navigationService)
+    [ObservableProperty] private List<string> _hangoutEndings = [];
+
+    [ObservableProperty] private string? _hangoutCharacter;
+
+    public TriggerSettingsPageViewModel(
+        IConfigService configService,
+        INavigationService navigationService,
+        DialogueOptionVoiceDiagnosticState voiceDiagnosticState)
     {
         Config = configService.Get();
+        VoiceDiagnosticState = voiceDiagnosticState;
         _navigationService = navigationService;
-        _hangoutBranches = HangoutConfig.Instance.HangoutOptionsTitleList;
+        _hangoutCharacters = HangoutConfig.Instance.HangoutCharacters;
+        _hangoutCharacter = Config.AutoSkipConfig.AutoHangoutCharacterChoose;
+        UpdateHangoutEndings();
         UpdateAutoPickModeVisibility();
 
         _pickButtonNames = new List<string> { "F", "E", "G" };
@@ -61,6 +74,26 @@ public partial class TriggerSettingsPageViewModel : ViewModel
             && !_pickButtonNames.Contains(Config.AutoPickConfig.PickKey))
         {
             _pickButtonNames.Add(Config.AutoPickConfig.PickKey);
+        }
+    }
+
+    partial void OnHangoutCharacterChanged(string? value)
+    {
+        Config.AutoSkipConfig.AutoHangoutCharacterChoose = value ?? string.Empty;
+        UpdateHangoutEndings();
+    }
+
+    private void UpdateHangoutEndings()
+    {
+        var character = Config.AutoSkipConfig.AutoHangoutCharacterChoose;
+        HangoutEndings = !string.IsNullOrEmpty(character)
+                         && HangoutConfig.Instance.HangoutEndings.TryGetValue(character, out var endings)
+            ? endings
+            : [];
+
+        if (!HangoutEndings.Contains(Config.AutoSkipConfig.AutoHangoutEndChoose))
+        {
+            Config.AutoSkipConfig.AutoHangoutEndChoose = HangoutEndings.Count > 0 ? HangoutEndings[0] : string.Empty;
         }
     }
 
@@ -87,9 +120,9 @@ public partial class TriggerSettingsPageViewModel : ViewModel
     [RelayCommand]
     private void OnAutoPickModeChanged(AutoPickMode mode)
     {
+        // 拾取模式是名单缓存键的一部分，自动拾取下一次拾取时按新模式重读名单
         Config.AutoPickConfig.Mode = mode;
         UpdateAutoPickModeVisibility();
-        GameTaskManager.RefreshTriggerConfigs();
     }
 
     private void UpdateAutoPickModeVisibility()
@@ -130,11 +163,17 @@ public partial class TriggerSettingsPageViewModel : ViewModel
         
         window.Closed += (s, e) => 
         {
+            // 技能 CD 每次都实时读取 CustomCdList，不需要刷新触发器
             Config.SkillCdConfig.CustomCdList = window.GetValidRules();
-            GameTaskManager.RefreshTriggerConfigs();
         };
 
         window.ShowDialog();
+    }
+
+    [RelayCommand]
+    private void ToggleVoiceDiagnosticRecording()
+    {
+        VoiceDiagnosticState.ToggleRecording();
     }
 
     [RelayCommand]
