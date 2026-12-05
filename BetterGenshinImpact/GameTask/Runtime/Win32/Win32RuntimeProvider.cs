@@ -44,11 +44,20 @@ public sealed class Win32RuntimeProvider(
                     return null;
                 }
 
+                // 必须在游戏进程启动之前写入：原神只在启动时读取分辨率注册表
+                var resolutionApplied = ApplyResolutionIfNeeded(startConfig);
+
                 hWnd = await SystemControl.StartFromLocalAsync(startConfig.InstallPath);
                 if (hWnd == IntPtr.Zero)
                 {
                     // 启动失败的提示已由 StartFromLocalAsync 给出
                     return null;
+                }
+
+                if (resolutionApplied)
+                {
+                    GenshinResolutionRegistryHelper.WatchGameProcessAndRestore(
+                        SystemControl.GetProcessByHandle(hWnd));
                 }
             }
 
@@ -117,6 +126,33 @@ public sealed class Win32RuntimeProvider(
             config.CaptureMode = CaptureModes.BitBlt.ToString();
             return CaptureModes.BitBlt;
         }
+    }
+
+    /// <summary>
+    /// 启动游戏之前，按设置写入目标分辨率。返回是否真的改过（改过才需要在退出后还原）
+    /// </summary>
+    private bool ApplyResolutionIfNeeded(GenshinStartConfig startConfig)
+    {
+        if (!startConfig.AutoSetResolutionEnabled)
+        {
+            return false;
+        }
+
+        if (!GenshinResolutionRegistryHelper.TryParseResolution(
+                startConfig.AutoSetResolutionValue, out var width, out var height))
+        {
+            logger.LogWarning("启动分辨率修改：无法解析目标分辨率 {Value}", startConfig.AutoSetResolutionValue);
+            return false;
+        }
+
+        if (!GenshinResolutionRegistryHelper.TryApply(width, height, out var message))
+        {
+            logger.LogWarning("启动分辨率修改失败：{Message}", message);
+            return false;
+        }
+
+        logger.LogInformation("已把原神启动分辨率改为 {Width}x{Height}，游戏退出后会自动还原", width, height);
+        return true;
     }
 
     private void DisableGenshinHdrIfNeeded(AllConfig config)

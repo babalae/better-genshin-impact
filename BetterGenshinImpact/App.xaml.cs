@@ -583,6 +583,7 @@ public partial class App : Application
             ServerTimeHelper.Initialize(_host.Services.GetRequiredService<IServerTimeProvider>());
             // 自动配音随截图器和开关自动启停，启动时创建服务以订阅运行环境、任务模式和开关。
             _host.Services.GetRequiredService<QuestVoiceService>();
+            RestorePendingResolutionIfNeeded();
             if (InstanceBootstrap.Current?.Context.IsRoot == true)
             {
                 // 宿主启动完成后实例上下文已初始化；主实例尽力清理遗留锁，失败也不影响启动。
@@ -668,6 +669,35 @@ public partial class App : Application
             {
                 // 启动早期日志组件也可能不可用，锁清理失败必须保持完全无害。
             }
+        }
+    }
+
+    /// <summary>
+    /// 上一次退出时如果没来得及还原分辨率（例如 BGI 被强杀），启动时补做一次还原。
+    /// 只在游戏没在运行时还原，避免改动正在玩的那一局。
+    /// </summary>
+    private static void RestorePendingResolutionIfNeeded()
+    {
+        try
+        {
+            if (!GenshinResolutionRegistryHelper.HasPendingBackup)
+            {
+                return;
+            }
+
+            if (SystemControl.FindGenshinImpactHandle() != IntPtr.Zero)
+            {
+                return;
+            }
+
+            if (GenshinResolutionRegistryHelper.Restore(out var message))
+            {
+                ConsoleHelper.WriteLine($"已补还原上一次未还原的分辨率：{message}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
         }
     }
 
