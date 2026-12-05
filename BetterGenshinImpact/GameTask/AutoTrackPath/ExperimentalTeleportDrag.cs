@@ -413,6 +413,12 @@ internal sealed class ExperimentalTeleportDrag(TpConfig config, CancellationToke
         var captureRect = systemInfo.ScaleMax1080PCaptureRect;
         var realCaptureRect = systemInfo.CaptureAreaRect;
         var boundaryDelay = GetOperationInterval();
+        // 窗口大小可能在两次拖动间变化，反拖前用当前几何再检查原跑道两端。
+        var layerPanel = GetDragLayerPanel(captureRect.Width, captureRect.Height);
+        if (layerPanel.Contains(start.X, start.Y) || layerPanel.Contains(end.X, end.Y))
+        {
+            return default;
+        }
         var dragStartDelay = config.GetEffectiveExperimentalTeleportDragStartDelayMilliseconds();
         var dragReleaseDelay = config.GetEffectiveExperimentalTeleportDragReleaseDelayMilliseconds();
         var maxSingleStepDistance = config.GetEffectiveExperimentalTeleportMaxSingleStepDistancePixels();
@@ -520,7 +526,7 @@ internal sealed class ExperimentalTeleportDrag(TpConfig config, CancellationToke
         await Delay(GetOperationInterval(), ct);
     }
 
-    private static bool TryCreateRelaxedRunway(
+    internal static bool TryCreateRelaxedRunway(
         double requestedX,
         double requestedY,
         int width,
@@ -586,9 +592,11 @@ internal sealed class ExperimentalTeleportDrag(TpConfig config, CancellationToke
         var directionY = requestedDistance <= 1e-6d ? 0d : requestedY / requestedDistance;
         var rankedCandidates = new List<StartCandidate>();
         var order = 0;
-        foreach (var candidate in GetRelaxedStartCandidates(width, height, requestedX, requestedY, country, forbiddenStartRects, candidateRegion))
+        var layerPanel = GetDragLayerPanel(width, height);
+        foreach (var candidate in GetRelaxedStartCandidates(width, height, requestedX, requestedY, country, forbiddenStartRects, candidateRegion, layerPanel))
         {
             if (!IsSafePoint(candidate.X, candidate.Y, width, height, SafeMargin, country) ||
+                layerPanel.Contains(candidate.X, candidate.Y) ||
                 IsForbiddenStartPoint(candidate, forbiddenStartRects, width, height))
             {
                 continue;
@@ -602,7 +610,17 @@ internal sealed class ExperimentalTeleportDrag(TpConfig config, CancellationToke
 
             var boundaryDistance = GetScreenBoundaryDistance(candidate, directionX, directionY, width, height);
             var length = Math.Min(requestedDistance, boundaryDistance);
-            if (!double.IsFinite(length) || length < 0d)
+            if (layerPanel.Contains(candidate.X + directionX * length, candidate.Y + directionY * length))
+            {
+                // 仅在释放点落入按钮栏时截短到入栏前；终点也是恢复时的反拖起点。
+                var enterX = directionX == 0 ? double.NegativeInfinity :
+                    ((directionX > 0 ? layerPanel.Left : layerPanel.Right) - candidate.X) / directionX;
+                var enterY = directionY == 0 ? double.NegativeInfinity :
+                    ((directionY > 0 ? layerPanel.Top : layerPanel.Bottom) - candidate.Y) / directionY;
+                boundaryDistance = Math.Max(enterX, enterY) - 1d;
+                length = Math.Min(length, boundaryDistance);
+            }
+            if (!double.IsFinite(length) || length < 0d || (requestedDistance >= 1d && length < 1d))
             {
                 continue;
             }
@@ -634,6 +652,15 @@ internal sealed class ExperimentalTeleportDrag(TpConfig config, CancellationToke
         return ((int)Math.Round(point.X), (int)Math.Round(point.Y));
     }
 
+    private static Rect2d GetDragLayerPanel(int width, int height)
+    {
+        var scale = Math.Min(width / 1920d, height / 1080d);
+        var panel = MapDragGeometry.GetLayerPanel(width, scale);
+        var padding = Math.Max(4d, 6d * scale);
+        return new Rect2d(panel.X - padding, panel.Y - padding,
+            panel.Width + 2d * padding, panel.Height + 2d * padding);
+    }
+
     private static IReadOnlyList<Point2d> GetRelaxedStartCandidates(
         int width,
         int height,
@@ -641,7 +668,8 @@ internal sealed class ExperimentalTeleportDrag(TpConfig config, CancellationToke
         double requestedY,
         string? country,
         IReadOnlyList<Rect2d>? forbiddenStartRects,
-        Rect2d? candidateRegion = null)
+        Rect2d? candidateRegion,
+        Rect2d layerPanel)
     {
         var scaleX = width / 1920d;
         var scaleY = height / 1080d;
@@ -676,6 +704,14 @@ internal sealed class ExperimentalTeleportDrag(TpConfig config, CancellationToke
         {
             AddExcludedRectBoundaries(danger, SafeMargin);
         }
+
+        // 尝试平移整条跑道，使按下与释放都能绕开右栏，并优先保留请求位移。
+        xValues.Add(layerPanel.Left - 1d);
+        xValues.Add(layerPanel.Left - 1d - requestedX);
+        yValues.Add(layerPanel.Top - 1d);
+        yValues.Add(layerPanel.Top - 1d - requestedY);
+        yValues.Add(layerPanel.Bottom + 1d);
+        yValues.Add(layerPanel.Bottom + 1d - requestedY);
 
         if (string.Equals(country, "至冬", StringComparison.Ordinal))
         {
