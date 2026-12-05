@@ -68,6 +68,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Serilog;
 using Serilog.Events;
 using Serilog.Sinks.RichTextBox.Abstraction;
@@ -84,12 +85,25 @@ namespace BetterGenshinImpact;
 
 public partial class App : Application
 {
+    /// <summary>应用宿主已经构建时才供静态服务入口使用。</summary>
+    private static volatile IServiceProvider? _applicationServices;
+
+    /// <summary>宿主由 WPF 应用实例创建，静态访问 App 不会执行启动流程。</summary>
+    private readonly IHost _host = CreateHost();
+
+    /// <summary>在 WPF 初始化资源之前发布已构建的应用服务。</summary>
+    public App()
+    {
+        _applicationServices = _host.Services;
+    }
+
     // The.NET Generic Host provides dependency injection, configuration, logging, and other services.
     // https://docs.microsoft.com/dotnet/core/extensions/generic-host
     // https://docs.microsoft.com/dotnet/core/extensions/dependency-injection
     // https://docs.microsoft.com/dotnet/core/extensions/configuration
     // https://docs.microsoft.com/dotnet/core/extensions/logging
-    private static readonly IHost _host = Host.CreateDefaultBuilder()
+    /// <summary>仅在创建应用实例时执行集成检查、提权、实例协调及宿主注册。</summary>
+    private static IHost CreateHost() => Host.CreateDefaultBuilder()
         .CheckIntegration()
         .UseElevated()
         .UseInstanceIpc()
@@ -528,11 +542,14 @@ public partial class App : Application
     /// </summary>
     private static readonly ExceptionLogWriter _exceptionLog = new(() => Log.ForContext<App>());
 
-    public static IServiceProvider ServiceProvider => _host.Services;
+    /// <summary>取得已初始化的应用服务容器，未启动应用时抛出异常。</summary>
+    public static IServiceProvider ServiceProvider => _applicationServices
+        ?? throw new InvalidOperationException("BetterGI 应用宿主尚未初始化。");
 
+    /// <summary>为当前运行环境获取日志记录器，独立运行的组件使用空日志记录器。</summary>
     public static ILogger<T> GetLogger<T>()
     {
-        return _host.Services.GetService<ILogger<T>>()!;
+        return _applicationServices?.GetService<ILogger<T>>() ?? NullLogger<T>.Instance;
     }
 
     /// <summary>
@@ -542,7 +559,7 @@ public partial class App : Application
     /// <returns>Instance of the service or <see langword="null"/>.</returns>
     public static T? GetService<T>() where T : class
     {
-        return _host.Services.GetService(typeof(T)) as T;
+        return _applicationServices?.GetService<T>();
     }
 
     /// <summary>
@@ -552,7 +569,7 @@ public partial class App : Application
     /// <returns></returns>
     public static object? GetService(Type type)
     {
-        return _host.Services.GetService(type);
+        return _applicationServices?.GetService(type);
     }
 
     /// <summary>
@@ -638,7 +655,7 @@ public partial class App : Application
     }
 
     /// <summary>尽力执行上次登记、推迟到本次启动的存储清理；失败时只记录日志，不影响 BetterGI 启动。</summary>
-    private static void TryExecutePendingCleanup()
+    private void TryExecutePendingCleanup()
     {
         try
         {
