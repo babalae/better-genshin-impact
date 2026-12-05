@@ -1,4 +1,5 @@
 using BetterGenshinImpact.GameTask.AutoCombo.ComboBuild;
+using BetterGenshinImpact.GameTask.AutoCombo.ComboPersist;
 using BetterGenshinImpact.GameTask.AutoFight.Model;
 using CsTrees;
 using CsTrees.Blackboard;
@@ -30,6 +31,12 @@ public sealed record ComboTreeSession
 
     /// <summary>建树完成时间</summary>
     public DateTimeOffset BuiltAt { get; init; }
+
+    /// <summary>
+    /// 建树产物对应的磁盘文档。提取成功时非空，可用于另存与编辑；
+    /// 提取有瑕疵或走一次性建树路径（如自动秘境每局重建）时为 null，此时仍只在内存中可用。
+    /// </summary>
+    public ComboTreeDocument? Document { get; init; }
 
     /// <summary>
     /// 构建全新行为树：清空黑板（复位上次运行的键值状态）→ 复位队伍成员的上次战斗状态 → Build（每次产出全新节点实例，节点内状态随实例自然复位）
