@@ -4,6 +4,7 @@ using BetterGenshinImpact.Core.Simulator.Extensions;
 using BetterGenshinImpact.GameTask.AutoFight.Assets;
 using BetterGenshinImpact.GameTask.AutoFight.Model;
 using BetterGenshinImpact.GameTask.AutoFight.Script;
+using BetterGenshinImpact.GameTask.AutoFight.Strategy;
 using BetterGenshinImpact.GameTask.AutoGeniusInvokation.Exception;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.GameTask.Runtime;
@@ -125,13 +126,14 @@ public class AutoFightJsonTask : ISoloTask<AutoFightParam, NoData>
     }
 
     /// <summary>
-    /// 依赖本次战斗参数的初始化：保存参数、读取并解析 JSON 策略文件、换算战斗结束检测配置
+    /// 依赖本次战斗参数的初始化：保存参数、读取指定策略、换算战斗结束检测配置
     /// </summary>
     /// <param name="param">本次战斗参数</param>
     private void Initialize(AutoFightParam param)
     {
         _taskParam = param;
-        _strategy = JsonCombatStrategyParser.ParseFile(_taskParam.CombatStrategyPath);
+        if (CombatStrategyResolver.Parse(_taskParam.CombatStrategyPath).Kind != CombatStrategyKind.AutoSelectJson)
+            _strategy = JsonCombatStrategyParser.ParseFile(_taskParam.CombatStrategyPath);
 
         _finishDetectConfig = new AutoFightTask.TaskFightFinishDetectConfig(_taskParam);
     }
@@ -177,11 +179,18 @@ public class AutoFightJsonTask : ISoloTask<AutoFightParam, NoData>
             var combatScenes = CombatScenes.GetCombatScenesWithRetry(_runtime, _config);
     
             // 收集当前队伍角色名
+            _teamCharacterNames.Clear();
             foreach (var avatar in combatScenes.GetAvatars())
             {
                 _teamCharacterNames.Add(avatar.Name);
             }
             Logger.LogInformation("JSON 策略：当前队伍角色：{Names}", string.Join(", ", _teamCharacterNames));
+
+            if (CombatStrategyResolver.Parse(_taskParam.CombatStrategyPath).Kind == CombatStrategyKind.AutoSelectJson)
+            {
+                var directory = CombatStrategyResolver.GetAutoJsonDirectory(_taskParam.CombatStrategyPath);
+                _strategy = JsonCombatStrategySelector.Select(directory, _teamCharacterNames, ct, Logger);
+            }
     
             // 过滤可用动作：Character 为空（通用）或在当前队伍中
             var filteredActions = _strategy.Actions
