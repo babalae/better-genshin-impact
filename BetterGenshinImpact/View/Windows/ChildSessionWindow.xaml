@@ -321,7 +321,7 @@
                                    HorizontalAlignment="Left"
                                    Command="{Binding OpenDiagnosticsCommand}"
                                    Content="{i18n:T 诊断与修复…}"
-                                   Visibility="{Binding IsDiagnosticsSuggested, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                   Visibility="{Binding IsNotificationDiagnosticsVisible, Converter={StaticResource BooleanToVisibilityConverter}}" />
                     </StackPanel>
                 </Border>
             </Grid>

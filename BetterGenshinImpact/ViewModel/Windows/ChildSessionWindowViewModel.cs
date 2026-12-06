@@ -114,6 +114,13 @@ public partial class ChildSessionWindowViewModel : ViewModel
     [ObservableProperty]
     private InfoBarSeverity _notificationSeverity = InfoBarSeverity.Informational;
 
+    /// <summary>
+    /// 当前通知是否附带“诊断与修复”入口。只跟随单条通知，
+    /// 避免连接失败后其他无关通知（如静音、游戏鼠标切换）也显示诊断按钮。
+    /// </summary>
+    [ObservableProperty]
+    private bool _isNotificationDiagnosticsVisible;
+
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ToggleSendSystemShortcutsToRemoteCommand))]
     private bool _isSystemShortcutsReconnectPending;
@@ -593,7 +600,8 @@ public partial class ChildSessionWindowViewModel : ViewModel
                     "RDP 连接失败",
                     e.Message,
                     InfoBarSeverity.Error,
-                    TimeSpan.FromSeconds(10));
+                    TimeSpan.FromSeconds(10),
+                    showDiagnostics: true);
 
                 // 失败原因往往在环境里（服务被禁用、被补丁接管等），
                 // 提供诊断按钮，让用户主动检查，无需自己翻日志。
@@ -640,12 +648,14 @@ public partial class ChildSessionWindowViewModel : ViewModel
         string title,
         string message,
         InfoBarSeverity severity,
-        TimeSpan? duration = null)
+        TimeSpan? duration = null,
+        bool showDiagnostics = false)
     {
         _notificationTimer.Stop();
         NotificationTitle = title;
         NotificationMessage = message;
         NotificationSeverity = severity;
+        IsNotificationDiagnosticsVisible = showDiagnostics;
         IsNotificationOpen = true;
         _notificationTimer.Interval = duration ?? TimeSpan.FromSeconds(5);
         _notificationTimer.Start();
