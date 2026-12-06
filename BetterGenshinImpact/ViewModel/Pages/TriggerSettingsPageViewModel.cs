@@ -11,6 +11,8 @@ using BetterGenshinImpact.View.Pages;
 using BetterGenshinImpact.View.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
+using BetterGenshinImpact.ViewModel.Message;
 using System.Linq;
 using System.Windows;
 using BetterGenshinImpact.GameTask;
@@ -194,5 +196,15 @@ public partial class TriggerSettingsPageViewModel : ViewModel
     public void OnGoToHotKeyPage()
     {
         _navigationService.Navigate(typeof(HotKeyPage));
+    }
+
+    /// <summary>
+    /// 跳转到设置页，并展开定位到遮罩设置中的剧情简介样式
+    /// </summary>
+    [RelayCommand]
+    private void OnGoToSynopsisOverlaySettings()
+    {
+        _navigationService.Navigate(typeof(CommonSettingsPage));
+        WeakReferenceMessenger.Default.Send(new OverlaySettingsFocusMessage(OverlayStyleSettingGroupKind.Synopsis));
     }
 }

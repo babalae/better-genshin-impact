@@ -174,7 +174,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
         if (_config.SynopsisEnabled)
         {
             // 初始化简介展示器
-            _synopsisDisplayer = new SynopsisDisplayer(_config, _runtime); 
+            _synopsisDisplayer = new SynopsisDisplayer(_config, _allConfig.MaskWindowConfig, _runtime); 
         }
     }
 
@@ -259,7 +259,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
             {
                 // 检查是否需要做简介风格切换，仅当用户手动变更风格选项时才触发
                 _synopsisDisplayer?.OffShow();
-                _synopsisDisplayer = new SynopsisDisplayer(_config, _runtime);
+                _synopsisDisplayer = new SynopsisDisplayer(_config, _allConfig.MaskWindowConfig, _runtime);
             }
         }
         else

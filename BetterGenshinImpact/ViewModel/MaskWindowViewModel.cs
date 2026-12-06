@@ -1,6 +1,7 @@
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Mask;
 using BetterGenshinImpact.GameTask;
+using BetterGenshinImpact.GameTask.AutoSkip;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.Ui;
 using System.ComponentModel;
@@ -89,6 +90,11 @@ namespace BetterGenshinImpact.ViewModel
         /// 关闭点击穿透时分层窗口按像素命中测试，准星像素会拦截点击，所以此时隐藏准星
         /// </summary>
         public bool IsCrosshairVisible => Config.MaskWindowConfig.CrosshairEnabled && IsClickThrough;
+
+        /// <summary>
+        /// 剧情简介展示区域只在编辑模式下显示，供拖拽调整位置和大小；未开启剧情简介时不显示
+        /// </summary>
+        public bool IsSynopsisLayoutVisible => Config.MaskWindowConfig.OverlayLayoutEditEnabled && Config.AutoSkipConfig.SynopsisEnabled;
 
         [ObservableProperty] private string _fps = "0";
 
@@ -250,6 +256,7 @@ namespace BetterGenshinImpact.ViewModel
             _drawingSource.Changed += _drawingCoalescer.Request;
             _mapSource.Changed += _mapCoalescer.Request;
             Config.MaskWindowConfig.PropertyChanged += OnMaskWindowConfigPropertyChanged;
+            Config.AutoSkipConfig.PropertyChanged += OnAutoSkipConfigPropertyChanged;
             DrawingStyle = CreateDrawingStyle();
 
             PointInfoPopup.ToggleHiddenRequested += (_, point) => ToggleMapPointHidden(point);
@@ -285,6 +292,7 @@ namespace BetterGenshinImpact.ViewModel
                 case nameof(MaskWindowConfig.OverlayLayoutEditEnabled):
                     OnPropertyChanged(nameof(IsClickThrough));
                     OnPropertyChanged(nameof(IsCrosshairVisible));
+                    OnPropertyChanged(nameof(IsSynopsisLayoutVisible));
                     break;
                 case nameof(MaskWindowConfig.CrosshairEnabled):
                     OnPropertyChanged(nameof(IsCrosshairVisible));
@@ -298,6 +306,17 @@ namespace BetterGenshinImpact.ViewModel
                 case nameof(MaskWindowConfig.RecognitionTextFontSize):
                     DrawingStyle = CreateDrawingStyle();
                     break;
+            }
+        }
+
+        /// <summary>
+        /// 剧情简介开关变化时刷新编辑模式下展示区域的可见性
+        /// </summary>
+        private void OnAutoSkipConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(AutoSkipConfig.SynopsisEnabled))
+            {
+                OnPropertyChanged(nameof(IsSynopsisLayoutVisible));
             }
         }
 
@@ -742,6 +761,12 @@ namespace BetterGenshinImpact.ViewModel
                     Config.MaskWindowConfig.MetricsTopRatio = topRatio;
                     Config.MaskWindowConfig.MetricsWidthRatio = widthRatio;
                     Config.MaskWindowConfig.MetricsHeightRatio = heightRatio;
+                    break;
+                case "Synopsis":
+                    Config.MaskWindowConfig.SynopsisLeftRatio = leftRatio;
+                    Config.MaskWindowConfig.SynopsisTopRatio = topRatio;
+                    Config.MaskWindowConfig.SynopsisWidthRatio = widthRatio;
+                    Config.MaskWindowConfig.SynopsisHeightRatio = heightRatio;
                     break;
             }
         }

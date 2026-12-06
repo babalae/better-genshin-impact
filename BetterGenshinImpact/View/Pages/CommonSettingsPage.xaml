@@ -11,6 +11,8 @@
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
       xmlns:pageView="clr-namespace:BetterGenshinImpact.View.Pages.View"
+      xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior"
+      xmlns:colorPicker="clr-namespace:BetterGenshinImpact.View.Controls.ColorPicker"
       Title="CommonSettingsPage"
       d:DataContext="{d:DesignInstance Type=pages:CommonSettingsPageViewModel}"
       d:DesignHeight="2000"
@@ -477,7 +479,8 @@
 
         <ui:CardExpander Margin="0,0,0,12"
                          ContentPadding="0"
-                         Icon="{ui:SymbolIcon SquareHintSparkles24}">
+                         Icon="{ui:SymbolIcon SquareHintSparkles24}"
+                         IsExpanded="{Binding IsMaskSettingsExpanded, Mode=TwoWay}">
             <ui:CardExpander.Header>
                 <Grid>
                     <Grid.RowDefinitions>
@@ -532,7 +535,7 @@
                     <ui:TextBlock Grid.Row="1"
                                   Grid.Column="0"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="{i18n:T 开启后可以拖拽调整日志、状态栏与指标栏位置，并调整大小}"
+                                  Text="{i18n:T 开启后可以拖拽调整日志、状态栏、指标栏与剧情简介的位置，并调整大小}"
                                   TextWrapping="Wrap" />
                     <ui:ToggleSwitch Grid.Row="0"
                                      Grid.RowSpan="2"
@@ -611,7 +614,10 @@
                         <DataTemplate>
                             <ui:CardExpander Margin="0,0,0,12"
                                              ContentPadding="0"
-                                             IsExpanded="False">
+                                             IsExpanded="{Binding IsExpanded, Mode=TwoWay}">
+                                <b:Interaction.Behaviors>
+                                    <behavior:BringIntoViewOnRequestBehavior RequestId="{Binding FocusRequestId, Mode=OneWay}" />
+                                </b:Interaction.Behaviors>
                                 <ui:CardExpander.Header>
                                     <Grid>
                                         <Grid.RowDefinitions>
@@ -718,34 +724,15 @@
                                                                 VerticalAlignment="Center"
                                                                 Text="{Binding TextValue, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
                                                                 Visibility="{Binding IsText, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                                    <ComboBox Grid.Row="0"
-                                                              Grid.RowSpan="2"
-                                                              Grid.Column="1"
-                                                              Width="130"
-                                                              Margin="0,0,36,0"
-                                                              HorizontalAlignment="Right"
-                                                              VerticalAlignment="Center"
-                                                              ItemsSource="{Binding ColorOptions}"
-                                                              SelectedValue="{Binding ColorValue, Mode=TwoWay}"
-                                                              SelectedValuePath="Value"
-                                                              Visibility="{Binding IsColor, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                                        <ComboBox.ItemTemplate>
-                                                            <DataTemplate>
-                                                                <StackPanel Orientation="Horizontal">
-                                                                    <Border Width="14"
-                                                                            Height="14"
-                                                                            Margin="0,0,8,0"
-                                                                            VerticalAlignment="Center"
-                                                                            Background="{Binding SwatchBrush}"
-                                                                            BorderBrush="Gray"
-                                                                            BorderThickness="1" />
-                                                                    <TextBlock VerticalAlignment="Center"
-                                                                               Text="{Binding DisplayName}"
-                                                                               TextTrimming="CharacterEllipsis" />
-                                                                </StackPanel>
-                                                            </DataTemplate>
-                                                        </ComboBox.ItemTemplate>
-                                                    </ComboBox>
+                                                    <colorPicker:ColorPickerBox Grid.Row="0"
+                                                                                Grid.RowSpan="2"
+                                                                                Grid.Column="1"
+                                                                                Width="160"
+                                                                                Margin="0,0,36,0"
+                                                                                HorizontalAlignment="Right"
+                                                                                VerticalAlignment="Center"
+                                                                                ColorText="{Binding ColorValue, Mode=TwoWay}"
+                                                                                Visibility="{Binding IsColor, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                                     <ui:TextBox Grid.Row="0"
                                                                 Grid.RowSpan="2"
                                                                 Grid.Column="1"
@@ -790,6 +777,34 @@
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
+                                    <Grid Margin="16"
+                                          Visibility="{Binding IsSynopsisGroup, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ui:TextBlock Grid.Row="0"
+                                                      Grid.Column="0"
+                                                      FontTypography="Body"
+                                                      Text="{i18n:T 展示位置与范围}"
+                                                      TextWrapping="Wrap" />
+                                        <ui:TextBlock Grid.Row="1"
+                                                      Grid.Column="0"
+                                                      Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
+                                                      Text="{i18n:T 进入遮罩编辑模式后，在游戏画面上拖动示例面板调整位置，拖动边缘调整最大宽度和高度；右键示例面板退出编辑。}"
+                                                      TextWrapping="Wrap" />
+                                        <ui:Button Grid.Row="0"
+                                                   Grid.RowSpan="2"
+                                                   Grid.Column="1"
+                                                   Margin="12,0,36,0"
+                                                   VerticalAlignment="Center"
+                                                   Command="{Binding DataContext.EnterOverlayLayoutEditCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                   Content="{i18n:T 在游戏中调整}" />
+                                    </Grid>
                                     <Grid Margin="16"
                                           Visibility="{Binding IsLogGroup, Converter={StaticResource BooleanToVisibilityConverter}}">
                                         <Grid.RowDefinitions>

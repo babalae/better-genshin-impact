@@ -469,6 +469,109 @@ public partial class MaskWindowConfig : ObservableObject
     [ObservableProperty]
     private double _metricsHeightRatio = DefaultMetricsHeightRatio;
 
+    #region 剧情简介
+
+    // 剧情简介样式默认值，颜色使用 WPF 的 #AARRGGBB 格式
+    public const string DefaultSynopsisTextColor = "#FFE6F0FF";
+    public const string DefaultSynopsisBackgroundColor = "#D9161B26";
+    public const string DefaultSynopsisAccentColor = "#FFE0C38C";
+    public const double DefaultSynopsisFontSize = 26;
+    public const double MinSynopsisFontSize = 10;
+    public const double MaxSynopsisFontSize = 72;
+
+    // 剧情简介展示区域按 1920x1080 折算比例保存，面板在区域内按内容收缩，超出区域高度的正文以省略号截断
+    public const double DefaultSynopsisLeftRatio = 420.0 / 1920;
+    public const double DefaultSynopsisTopRatio = 40.0 / 1080;
+    public const double DefaultSynopsisWidthRatio = 1080.0 / 1920;
+    public const double DefaultSynopsisHeightRatio = 360.0 / 1080;
+
+    /// <summary>
+    ///     剧情简介正文颜色
+    /// </summary>
+    [ObservableProperty]
+    private string _synopsisTextColor = DefaultSynopsisTextColor;
+
+    /// <summary>
+    ///     剧情简介底板颜色（含透明度）
+    /// </summary>
+    [ObservableProperty]
+    private string _synopsisBackgroundColor = DefaultSynopsisBackgroundColor;
+
+    /// <summary>
+    ///     剧情简介强调色：标题、边框和关键词
+    /// </summary>
+    [ObservableProperty]
+    private string _synopsisAccentColor = DefaultSynopsisAccentColor;
+
+    /// <summary>
+    ///     剧情简介基础字号，按遮罩字体缩放规则换算为实际字号
+    /// </summary>
+    [ObservableProperty]
+    private double _synopsisFontSize = DefaultSynopsisFontSize;
+
+    /// <summary>
+    ///     剧情简介缩放率 (0.5-3.0)，启用遮罩字体缩放后叠加到剧情简介字号上
+    /// </summary>
+    [ObservableProperty]
+    private double _synopsisFontScale = 1.0;
+
+    /// <summary>
+    ///     剧情简介展示区域左上角横坐标（相对遮罩宽度的比例）
+    /// </summary>
+    [ObservableProperty]
+    private double _synopsisLeftRatio = DefaultSynopsisLeftRatio;
+
+    /// <summary>
+    ///     剧情简介展示区域左上角纵坐标（相对遮罩高度的比例）
+    /// </summary>
+    [ObservableProperty]
+    private double _synopsisTopRatio = DefaultSynopsisTopRatio;
+
+    /// <summary>
+    ///     剧情简介展示区域最大宽度（相对遮罩宽度的比例）
+    /// </summary>
+    [ObservableProperty]
+    private double _synopsisWidthRatio = DefaultSynopsisWidthRatio;
+
+    /// <summary>
+    ///     剧情简介展示区域最大高度（相对遮罩高度的比例）
+    /// </summary>
+    [ObservableProperty]
+    private double _synopsisHeightRatio = DefaultSynopsisHeightRatio;
+
+    partial void OnSynopsisFontSizeChanged(double value)
+    {
+        var clamped = double.IsFinite(value)
+            ? Math.Clamp(value, MinSynopsisFontSize, MaxSynopsisFontSize)
+            : DefaultSynopsisFontSize;
+        if (value != clamped)
+        {
+            SynopsisFontSize = clamped;
+        }
+    }
+
+    partial void OnSynopsisFontScaleChanged(double value)
+    {
+        var clamped = ComputeClampedScale(value);
+        if (value != clamped)
+        {
+            SynopsisFontScale = clamped;
+        }
+    }
+
+    /// <summary>
+    ///     恢复剧情简介展示区域的默认位置与大小
+    /// </summary>
+    public void ResetSynopsisLayout()
+    {
+        SynopsisLeftRatio = DefaultSynopsisLeftRatio;
+        SynopsisTopRatio = DefaultSynopsisTopRatio;
+        SynopsisWidthRatio = DefaultSynopsisWidthRatio;
+        SynopsisHeightRatio = DefaultSynopsisHeightRatio;
+    }
+
+    #endregion
+
     public void ResetOverlayMetricsLayout()
     {
         MetricsLeftRatio = DefaultMetricsLeftRatio;
@@ -536,6 +639,12 @@ public partial class MaskWindowConfig : ObservableObject
         RecognitionLineStrokeThickness = 2;
         RecognitionTextColor = DefaultRecognitionTextColor;
         RecognitionTextFontSize = 36;
+
+        SynopsisTextColor = DefaultSynopsisTextColor;
+        SynopsisBackgroundColor = DefaultSynopsisBackgroundColor;
+        SynopsisAccentColor = DefaultSynopsisAccentColor;
+        SynopsisFontSize = DefaultSynopsisFontSize;
+        SynopsisFontScale = 1.0;
     }
 
     public void MigrateLegacyOverlayMetricsLayout()

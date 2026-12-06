@@ -8,31 +8,40 @@ public static class OverlayStyleHelper
 {
     public static Color ParseColorOrDefault(string? value, Color fallback)
     {
+        return TryParseColor(value, out var color) ? color : fallback;
+    }
+
+    /// <summary>
+    /// 解析 WPF 颜色字符串：#RRGGBB、#AARRGGBB 或颜色名称（如 LightGray）
+    /// </summary>
+    public static bool TryParseColor(string? value, out Color color)
+    {
+        color = default;
         if (string.IsNullOrWhiteSpace(value))
         {
-            return fallback;
+            return false;
         }
 
         var text = value.Trim();
-        if (TryParseHexColor(text, out var hexColor))
+        if (TryParseHexColor(text, out color))
         {
-            return hexColor;
+            return true;
         }
 
         try
         {
-            var converted = ColorConverter.ConvertFromString(text);
-            if (converted is Color color)
+            if (ColorConverter.ConvertFromString(text) is Color converted)
             {
-                return color;
+                color = converted;
+                return true;
             }
         }
         catch
         {
-            // Fall back below.
+            // 无效颜色名称，按解析失败处理
         }
 
-        return fallback;
+        return false;
     }
 
     /// <summary>

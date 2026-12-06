@@ -14,7 +14,6 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
 using System.Security.Cryptography;
 using Region = BetterGenshinImpact.GameTask.Model.Area.Region;
 using BetterGenshinImpact.GameTask.Runtime;
@@ -72,6 +71,11 @@ public partial class SynopsisDisplayer
 {
     private readonly ILogger<SynopsisDisplayer> _logger = App.GetLogger<SynopsisDisplayer>();
     private readonly AutoSkipConfig _config;
+
+    /// <summary>
+    /// 遮罩配置：剧情简介的展示区域、字号与颜色
+    /// </summary>
+    private readonly MaskWindowConfig _maskConfig;
 
     /// <summary>
     /// 简介风格
@@ -163,26 +167,11 @@ public partial class SynopsisDisplayer
     private bool _shownThisDialogue = false;
     public void ResetDialogueShownFlag() => _shownThisDialogue = false;
 
-    // 默认的文字和背景颜色：暖白文字 + 深蓝灰半透明底板，在明暗游戏画面上都清晰可读
-    private static readonly Color DefaultTextColor = Color.FromRgb(0xF4, 0xEE, 0xE2);
-    private static readonly Color DefaultBackgroundColor = Color.FromArgb(0xD9, 0x16, 0x1B, 0x26);
-
-    /// <summary>
-    /// 强调色（淡金色）：用于标题、描边，以及简介中 &lt;b&gt; 标记的关键词
-    /// </summary>
-    private static readonly Color AccentColor = Color.FromRgb(0xE0, 0xC3, 0x8C);
-
-    /// <summary>
-    /// 匹配简介中的 HTML 标签。LLM 生成的标签写法不统一，如 &lt;b&gt;、&lt;B&gt;、&lt; /b&gt;、&lt;/br&gt;
-    /// </summary>
-    [GeneratedRegex(@"<\s*(/?)\s*([a-zA-Z]+)\s*>")]
-    private static partial Regex HtmlTagRegex();
-
-
-    public SynopsisDisplayer(AutoSkipConfig  config, GameRuntime runtime)
+    public SynopsisDisplayer(AutoSkipConfig config, MaskWindowConfig maskConfig, GameRuntime runtime)
     {
         _runtime = runtime;
         _config = config;
+        _maskConfig = maskConfig;
         SynopsisStyle = _config.SynopsisStyle;
         
         LoadAssets();
@@ -337,32 +326,32 @@ public partial class SynopsisDisplayer
 
     private void Show(string synopsis)
     {
-        // 控制展示样式的参数，默认值在基本所有分辨率下都有较好的展示效果
-        var baseFontSize1080P = _config.SynopsisFontSize;
-        var maxCharsPerLine = _config.SynopsisMaxCharsPerLine;
-        var topX1080P = _config.SynopsisLeftTopX;
-        var topY1080P = _config.SynopsisLeftTopY;
-        
-        
-        var fontSize = baseFontSize1080P * _runtime.SystemInfo.ScaleTo1080PRatio;
-        // 中文字符宽度约等于字号，按「每行最大字符数 × 字号」得到正文最大宽度，由遮罩按宽度自动折行
+        var mask = _maskConfig;
+        var systemInfo = _runtime.SystemInfo;
+
+        // 字号与遮罩上其它文字使用同一套缩放规则（遮罩字体缩放开关、分辨率、系统 DPI），单位为 DIP
+        var fontSize = MaskWindowConfig.ComputeEffectiveSize(mask.SynopsisFontSize, mask.SynopsisFontScale,
+            systemInfo.ScaleTo1080PRatio, systemInfo.DpiScale, mask.OverlayScalingEnabled);
         var panelStyle = new MaskWindowDrawingTextPanelStyle(
-            OverlayStyleHelper.ParseRgbaHexColor(_config.SynopsisTextColor) ?? DefaultTextColor,
-            OverlayStyleHelper.ParseRgbaHexColor(_config.SynopsisBackgroundColor) ?? DefaultBackgroundColor,
-            AccentColor,
-            fontSize,
-            maxCharsPerLine * fontSize);
+            OverlayStyleHelper.ParseColorOrDefault(mask.SynopsisTextColor, DefaultColor(MaskWindowConfig.DefaultSynopsisTextColor)),
+            OverlayStyleHelper.ParseColorOrDefault(mask.SynopsisBackgroundColor, DefaultColor(MaskWindowConfig.DefaultSynopsisBackgroundColor)),
+            OverlayStyleHelper.ParseColorOrDefault(mask.SynopsisAccentColor, DefaultColor(MaskWindowConfig.DefaultSynopsisAccentColor)),
+            fontSize);
+
+        // 展示区域按遮罩比例换算为捕获像素（遮罩覆盖整个游戏画面）
+        var screen = systemInfo.GameScreenSize;
+        var bounds = new System.Windows.Rect(
+            mask.SynopsisLeftRatio * screen.Width,
+            mask.SynopsisTopRatio * screen.Height,
+            mask.SynopsisWidthRatio * screen.Width,
+            mask.SynopsisHeightRatio * screen.Height);
 
         // LLM 生成的简介用 <b> 标记关键词，转换为强调区间，其余标签直接剔除
-        var (body, highlights) = ParseSynopsisMarkup(synopsis);
-
-        // double factor = (double)_runtime.SystemInfo.GameScreenSize.Width / _runtime.SystemInfo.ScaleMax1080PCaptureRect.Width;
-        double factorW = (double)_runtime.SystemInfo.GameScreenSize.Width / 1920;
-        double factorH = (double)_runtime.SystemInfo.GameScreenSize.Height / 1080;
+        var (body, highlights) = MaskWindowTextMarkup.Parse(synopsis);
 
         var panel = new MaskWindowDrawingTextPanel(
+            bounds,
             body,
-            new System.Windows.Point(topX1080P * factorW, topY1080P * factorH),
             panelStyle,
             I18nService.Instance.Translate("剧情简介"),
             highlights);
@@ -375,49 +364,9 @@ public partial class SynopsisDisplayer
     }
 
     /// <summary>
-    /// 解析简介中的标签：剔除所有标签，返回纯文本以及 &lt;b&gt;…&lt;/b&gt; 包裹的强调区间
+    /// 解析默认颜色常量
     /// </summary>
-    private static (string Text, List<MaskWindowDrawingTextRange> Highlights) ParseSynopsisMarkup(string synopsis)
-    {
-        synopsis = synopsis.Trim();
-        var sb = new StringBuilder(synopsis.Length);
-        var highlights = new List<MaskWindowDrawingTextRange>();
-        var boldStart = -1;
-        var lastIndex = 0;
-
-        foreach (Match tag in HtmlTagRegex().Matches(synopsis))
-        {
-            // 追加标签前的正文
-            sb.Append(synopsis, lastIndex, tag.Index - lastIndex);
-            lastIndex = tag.Index + tag.Length;
-
-            if (!tag.Groups[2].Value.Equals("b", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            var isClosing = tag.Groups[1].Length > 0;
-            if (!isClosing)
-            {
-                boldStart = sb.Length;
-            }
-            else if (boldStart >= 0)
-            {
-                highlights.Add(new MaskWindowDrawingTextRange(boldStart, sb.Length - boldStart));
-                boldStart = -1;
-            }
-        }
-
-        sb.Append(synopsis, lastIndex, synopsis.Length - lastIndex);
-
-        // 未闭合的 <b> 视为强调到结尾
-        if (boldStart >= 0)
-        {
-            highlights.Add(new MaskWindowDrawingTextRange(boldStart, sb.Length - boldStart));
-        }
-
-        return (sb.ToString(), highlights);
-    }
+    private static Color DefaultColor(string value) => OverlayStyleHelper.ParseColorOrDefault(value, Colors.White);
 
     private void Match(string keyText)
     {
