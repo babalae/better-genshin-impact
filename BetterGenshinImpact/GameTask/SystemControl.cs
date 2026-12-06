@@ -73,9 +73,7 @@ public class SystemControl
 
         var cfg = TaskContext.Instance().Config.GenshinStartConfig;
         var workdir = Path.GetDirectoryName(path) ?? "";
-        var arg = BuildGenshinStartArguments(
-            cfg.GenshinStartArgs,
-            InstanceBootstrap.Current.Context.InstanceType == BetterGiInstanceType.ChildSession);
+        var arg = GetGenshinStartArguments();
 
         if (cfg.StartGameWithCmd)
         {
@@ -113,6 +111,16 @@ public class SystemControl
         }
 
         return FindGenshinImpactHandle();
+    }
+
+    /// <summary>
+    /// 本次启动游戏实际使用的启动参数（子会话会强制覆盖分辨率相关参数）
+    /// </summary>
+    public static string GetGenshinStartArguments()
+    {
+        return BuildGenshinStartArguments(
+            TaskContext.Instance().Config.GenshinStartConfig.GenshinStartArgs,
+            InstanceBootstrap.Current.Context.InstanceType == BetterGiInstanceType.ChildSession);
     }
 
     internal static string BuildGenshinStartArguments(string? configuredArguments, bool isChildSession)

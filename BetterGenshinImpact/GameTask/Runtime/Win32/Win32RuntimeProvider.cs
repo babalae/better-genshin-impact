@@ -47,11 +47,17 @@ public sealed class Win32RuntimeProvider(
                 // 两个设置都只在游戏启动时读取，必须在启动前改
                 WindowedOptimizationRegistryHelper.DisableIfEnabled(config, logger, startConfig.InstallPath);
                 var autoHdrDisabled = DisableWindowsAutoHdrIfNeeded(config);
+                // 启动参数指定分辨率时游戏会改写自己的注册表，启动前备份，窗口出现后写回
+                var displayRegistryGuard = startConfig.RestoreDisplaySettingsAfterLaunch
+                    ? GenshinDisplayRegistryGuard.TryBackup(startConfig.InstallPath, SystemControl.GetGenshinStartArguments(), logger)
+                    : null;
                 hWnd = await SystemControl.StartFromLocalAsync(startConfig.InstallPath);
                 if (autoHdrDisabled)
                 {
                     RestoreWindowsAutoHdrAfterGameExit(hWnd);
                 }
+
+                displayRegistryGuard?.RestoreAfterLaunch(hWnd);
 
                 if (hWnd == IntPtr.Zero)
                 {

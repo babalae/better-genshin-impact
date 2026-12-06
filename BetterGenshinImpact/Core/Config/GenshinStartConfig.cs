@@ -28,6 +28,12 @@ public partial class GenshinStartConfig : ObservableObject
     private string _genshinStartArgs = "";
 
     /// <summary>
+    ///     使用启动参数指定分辨率、显示模式启动后，把游戏写入注册表的显示设置还原为启动前的值
+    /// </summary>
+    [ObservableProperty]
+    private bool _restoreDisplaySettingsAfterLaunch = true;
+
+    /// <summary>
     ///     原神安装路径
     /// </summary>
     [ObservableProperty]

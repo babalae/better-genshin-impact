@@ -17,7 +17,6 @@ using BetterGenshinImpact.Service.ChildSession;
 using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.View;
-using BetterGenshinImpact.View.Controls.Markdown;
 using BetterGenshinImpact.View.Controls.Webview;
 using BetterGenshinImpact.View.Pages.View;
 using BetterGenshinImpact.View.Windows;
@@ -145,6 +144,7 @@ public partial class HomePageViewModel : ViewModel, IDisposable
         _childSessionService = childSessionService;
         _bannerImageService = bannerImageService;
         Config = configService.Get();
+        RefreshGenshinStartArgsSummary();
         // 本地原神的安装目录与网页版无关，网页版实例不去读注册表，也不写共享配置
         if (!InstanceBootstrap.Current.Context.IsWebView)
         {
@@ -562,6 +562,28 @@ public partial class HomePageViewModel : ViewModel, IDisposable
         // Cv2.ImWrite(@"E:\HuiTask\更好的原神\自动剧情\自动邀约\x1.png", src2);
     }
 
+    /// <summary>
+    /// 首页展示的启动参数摘要
+    /// </summary>
+    [ObservableProperty]
+    private string _genshinStartArgsSummary = string.Empty;
+
+    private void RefreshGenshinStartArgsSummary()
+    {
+        GenshinStartArgsSummary = GenshinStartArgsViewModel.GetSummary(Config.GenshinStartConfig.GenshinStartArgs);
+    }
+
+    [RelayCommand]
+    private void OpenGenshinStartArgsWindow()
+    {
+        var window = new GenshinStartArgsWindow(new GenshinStartArgsViewModel(Config.GenshinStartConfig))
+        {
+            Owner = Application.Current.MainWindow
+        };
+        window.ShowDialog();
+        RefreshGenshinStartArgsSummary();
+    }
+
     [RelayCommand]
     public void SelectInstallPath()
     {
@@ -605,79 +627,6 @@ public partial class HomePageViewModel : ViewModel, IDisposable
                 }
             });
         }
-    }
-
-    //[RelayCommand]
-    //private void OnOpenGameCommandLineDocument()
-    //{
-    //    string md = File.ReadAllText(Global.Absolute(@"Assets\Strings\gicli.md"), Encoding.UTF8);
-
-    //    md = WebUtility.HtmlEncode(md);
-    //    string md2html = File.ReadAllText(Global.Absolute(@"Assets\Strings\md2html.html"), Encoding.UTF8);
-    //    var html = md2html.Replace("{{content}}", md);
-
-    //    WebpageWindow win = new()
-    //    {
-    //        Title = "启动参数说明",
-    //        Width = 800,
-    //        Height = 600,
-    //        Owner = Application.Current.MainWindow,
-    //        WindowStartupLocation = WindowStartupLocation.CenterOwner
-    //    };
-
-    //    win.NavigateToHtml(html);
-    //    win.ShowDialog();
-    //}
-
-    [RelayCommand]
-    private void OnOpenGameCommandLineDocument()
-    {
-        // 创建 MarkdownView 来显示内容
-        var markdownView = new MarkdownView
-        {
-            FilePath = Global.Absolute(@"Assets\Strings\gicli.md"),
-            Background = Brushes.Transparent,
-            VerticalAlignment = VerticalAlignment.Stretch,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            Margin = new Thickness(12, 0, 12, 12),
-            LinkNavigationMode = MarkdownLinkNavigationMode.SystemDefault
-        };
-
-        // 创建两行的 Grid 容器
-        var grid = new System.Windows.Controls.Grid();
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // TitleBar 行
-        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // 内容行
-
-        // 创建 TitleBar
-        var titleBar = new Wpf.Ui.Controls.TitleBar
-        {
-            Title = "启动参数说明",
-            Icon = new ImageIcon
-            {
-                Source = new System.Windows.Media.Imaging.BitmapImage(new Uri(@"pack://application:,,,/Resources/Images/logo.png", UriKind.Absolute))
-            },
-        };
-        System.Windows.Controls.Grid.SetRow(titleBar, 0);
-        grid.Children.Add(titleBar);
-
-        // 将 MarkdownView 添加到第二行
-        System.Windows.Controls.Grid.SetRow(markdownView, 1);
-        grid.Children.Add(markdownView);
-
-        // 创建 FluentWindow 来显示内容
-        var dialogWindow = new FluentWindow
-        {
-            Content = grid,
-            Width = 800,
-            Height = 600,
-            Owner = Application.Current.MainWindow,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            SizeToContent = SizeToContent.Manual,
-            WindowBackdropType = WindowBackdropType.Mica,
-            ExtendsContentIntoTitleBar = true,
-        };
-        dialogWindow.SourceInitialized += (s, e) => WindowHelper.TryApplySystemBackdrop(dialogWindow);
-        dialogWindow.ShowDialog();
     }
 
     [RelayCommand]

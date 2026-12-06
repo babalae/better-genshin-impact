@@ -402,34 +402,27 @@
 
                     <StackPanel Grid.Column="0" VerticalAlignment="Top">
 
-                        <ui:TextBlock FontTypography="Body" TextWrapping="Wrap">
-                            <ui:TextBlock.Inlines>
-                                <Run Text="{i18n:T 启动参数}" />
-                                <ui:HyperlinkButton Margin="4,0,0,0"
-                                                    Padding="0"
-                                                    Command="{Binding OpenGameCommandLineDocumentCommand}"
-                                                    Cursor="Hand">
-                                    <ui:HyperlinkButton.Content>
-                                        <TextBlock FontSize="11" Text="{i18n:T 打开文档}" />
-                                    </ui:HyperlinkButton.Content>
-                                </ui:HyperlinkButton>
-                            </ui:TextBlock.Inlines>
-                        </ui:TextBlock>
+                        <ui:TextBlock FontTypography="Body"
+                                      Text="{i18n:T 启动参数}"
+                                      TextWrapping="Wrap" />
 
                         <ui:TextBlock Margin="0,4,0,0"
-                                    Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                    Text="{i18n:T 如果你不知道什么是启动参数请不要填写。}"
-                                    TextWrapping="Wrap" />
+                                      Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
+                                      Text="{Binding GenshinStartArgsSummary}"
+                                      TextWrapping="Wrap" />
+                        <ui:TextBlock Margin="0,2,0,0"
+                                      FontFamily="Consolas"
+                                      FontSize="11"
+                                      Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
+                                      Text="{Binding Config.GenshinStartConfig.GenshinStartArgs}"
+                                      TextTrimming="CharacterEllipsis" />
                     </StackPanel>
-                    <!--  常见启动参数：无边框 -popupwindow 指定分辨率 -screen-width 1920 -screen-height 1080  -->
-                    <ui:TextBox Grid.Column="1"
-                                Width="300"
-                                Margin="0,0,36,0"
-                                VerticalAlignment="Top"
-                                PlaceholderText="{i18n:T 示例：-screen-width 1920}"
-                                Text="{Binding Config.GenshinStartConfig.GenshinStartArgs, Mode=TwoWay}"
-                                TextWrapping="Wrap"
-                                AcceptsReturn="True" />
+                    <ui:Button Grid.Column="1"
+                               Margin="0,0,36,0"
+                               VerticalAlignment="Center"
+                               Command="{Binding OpenGenshinStartArgsWindowCommand}"
+                               Content="{i18n:T 设置}"
+                               Icon="{ui:SymbolIcon Settings24}" />
                 </Grid>
                 <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
                 <Grid Margin="16">
