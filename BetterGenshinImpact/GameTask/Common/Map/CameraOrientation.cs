@@ -6,6 +6,7 @@ using System.Drawing;
 using BetterGenshinImpact.GameTask.Common.Element.Assets;
 using BetterGenshinImpact.GameTask.Common.Map.Camera;
 using BetterGenshinImpact.GameTask.Common.Map.MiniMap;
+using BetterGenshinImpact.Service;
 using Point = OpenCvSharp.Point;
 
 namespace BetterGenshinImpact.GameTask.Common.Map;
@@ -32,14 +33,27 @@ public class CameraOrientation
     /// <returns>角度</returns>
     public static float ComputeMiniMap(Mat mat)
     {
-       var (angle, confidence)  = _coV2.PredictRotationWithConfidence(mat);
-       if (confidence < 0.2)
-       {
-           Debug.WriteLine($"置信度过低, {confidence}<0.2, 不可靠视角 {angle}");
-           Cv2.CvtColor(mat, mat, ColorConversionCodes.BGR2GRAY);
-           return CameraOrientationFromGia.ComputeMiniMap(mat);
-       }
-       return angle;
+        var (angle, confidence) = _coV2.PredictRotationWithConfidence(mat);
+        bool enableGrayFallback = ConfigService.Config?.PathingConditionConfig.EnableCameraOrientationGrayFallback ?? true;
+        if (enableGrayFallback && confidence < 0.2)
+        {
+            Debug.WriteLine($"置信度过低, {confidence}<0.2, 不可靠视角 {angle}");
+            using var gray = new Mat();
+            switch (mat.Channels())
+            {
+                case 1:
+                    mat.CopyTo(gray);
+                    break;
+                case 4:
+                    Cv2.CvtColor(mat, gray, ColorConversionCodes.BGRA2GRAY);
+                    break;
+                default:
+                    Cv2.CvtColor(mat, gray, ColorConversionCodes.BGR2GRAY);
+                    break;
+            }
+            return CameraOrientationFromGia.ComputeMiniMap(gray);
+        }
+        return angle;
     }
 
     public static void DrawDirection(ImageRegion region, double angle, string name = "camera", Pen? pen = null)
