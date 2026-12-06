@@ -14,9 +14,11 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using System.Security.Cryptography;
 using Region = BetterGenshinImpact.GameTask.Model.Area.Region;
 using BetterGenshinImpact.GameTask.Runtime;
+using BetterGenshinImpact.Service.I18n;
 
 namespace BetterGenshinImpact.GameTask.AutoSkip;
 
@@ -161,10 +163,21 @@ public partial class SynopsisDisplayer
     private bool _shownThisDialogue = false;
     public void ResetDialogueShownFlag() => _shownThisDialogue = false;
 
-    // 默认的文字和背景颜色
-    private static readonly Color DefaultTextColor = Color.FromRgb(0x33, 0xE8, 0xD6);
-    private static readonly Color DefaultBackgroundColor = Color.FromArgb(0x33, 0, 0, 0);
-    
+    // 默认的文字和背景颜色：暖白文字 + 深蓝灰半透明底板，在明暗游戏画面上都清晰可读
+    private static readonly Color DefaultTextColor = Color.FromRgb(0xF4, 0xEE, 0xE2);
+    private static readonly Color DefaultBackgroundColor = Color.FromArgb(0xD9, 0x16, 0x1B, 0x26);
+
+    /// <summary>
+    /// 强调色（淡金色）：用于标题、描边，以及简介中 &lt;b&gt; 标记的关键词
+    /// </summary>
+    private static readonly Color AccentColor = Color.FromRgb(0xE0, 0xC3, 0x8C);
+
+    /// <summary>
+    /// 匹配简介中的 HTML 标签。LLM 生成的标签写法不统一，如 &lt;b&gt;、&lt;B&gt;、&lt; /b&gt;、&lt;/br&gt;
+    /// </summary>
+    [GeneratedRegex(@"<\s*(/?)\s*([a-zA-Z]+)\s*>")]
+    private static partial Regex HtmlTagRegex();
+
 
     public SynopsisDisplayer(AutoSkipConfig  config, GameRuntime runtime)
     {
@@ -332,48 +345,78 @@ public partial class SynopsisDisplayer
         
         
         var fontSize = baseFontSize1080P * _runtime.SystemInfo.ScaleTo1080PRatio;
-        var textStyle = new MaskWindowDrawingTextStyle(
+        // 中文字符宽度约等于字号，按「每行最大字符数 × 字号」得到正文最大宽度，由遮罩按宽度自动折行
+        var panelStyle = new MaskWindowDrawingTextPanelStyle(
             OverlayStyleHelper.ParseRgbaHexColor(_config.SynopsisTextColor) ?? DefaultTextColor,
+            OverlayStyleHelper.ParseRgbaHexColor(_config.SynopsisBackgroundColor) ?? DefaultBackgroundColor,
+            AccentColor,
             fontSize,
-            OverlayStyleHelper.ParseRgbaHexColor(_config.SynopsisBackgroundColor) ?? DefaultBackgroundColor
-            );
-        
-        // LLM生成的简介是包含html标签的，这里没用上
-        synopsis = synopsis.Replace("<b>", "").Replace("</b>", "");
+            maxCharsPerLine * fontSize);
 
-        // 简单折行
-        const int tabWidth = 4;   
-        var sb = new StringBuilder(synopsis?.Length ?? 0);
-        sb.Append('\t');
-
-        var col = tabWidth;       
-        if (!string.IsNullOrEmpty(synopsis))
-        {
-            foreach (char c in synopsis)
-            {
-                if (col >= maxCharsPerLine)
-                {
-                    sb.Append('\n');
-                    col = 0;
-                }
-                sb.Append(c);
-                col++;
-            }
-        }
-        sb.Append('\t');
-        string wrapped = sb.ToString();
+        // LLM 生成的简介用 <b> 标记关键词，转换为强调区间，其余标签直接剔除
+        var (body, highlights) = ParseSynopsisMarkup(synopsis);
 
         // double factor = (double)_runtime.SystemInfo.GameScreenSize.Width / _runtime.SystemInfo.ScaleMax1080PCaptureRect.Width;
         double factorW = (double)_runtime.SystemInfo.GameScreenSize.Width / 1920;
         double factorH = (double)_runtime.SystemInfo.GameScreenSize.Height / 1080;
 
-        var text = new MaskWindowDrawingText(wrapped, new System.Windows.Point(topX1080P * factorW, topY1080P * factorH), textStyle);
-        _runtime.MaskWindowDrawingBoard.Set(new MaskWindowDrawingGroup(OverlayKey, MaskWindowDrawingKind.Feature), [text]);
+        var panel = new MaskWindowDrawingTextPanel(
+            body,
+            new System.Windows.Point(topX1080P * factorW, topY1080P * factorH),
+            panelStyle,
+            I18nService.Instance.Translate("剧情简介"),
+            highlights);
+        _runtime.MaskWindowDrawingBoard.Set(new MaskWindowDrawingGroup(OverlayKey, MaskWindowDrawingKind.Feature), [panel]);
 
         _prevShowTime = DateTime.Now;
         _hasSpedUp = false;
         _isShowing = true;
         _shownThisDialogue = true; 
+    }
+
+    /// <summary>
+    /// 解析简介中的标签：剔除所有标签，返回纯文本以及 &lt;b&gt;…&lt;/b&gt; 包裹的强调区间
+    /// </summary>
+    private static (string Text, List<MaskWindowDrawingTextRange> Highlights) ParseSynopsisMarkup(string synopsis)
+    {
+        synopsis = synopsis.Trim();
+        var sb = new StringBuilder(synopsis.Length);
+        var highlights = new List<MaskWindowDrawingTextRange>();
+        var boldStart = -1;
+        var lastIndex = 0;
+
+        foreach (Match tag in HtmlTagRegex().Matches(synopsis))
+        {
+            // 追加标签前的正文
+            sb.Append(synopsis, lastIndex, tag.Index - lastIndex);
+            lastIndex = tag.Index + tag.Length;
+
+            if (!tag.Groups[2].Value.Equals("b", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var isClosing = tag.Groups[1].Length > 0;
+            if (!isClosing)
+            {
+                boldStart = sb.Length;
+            }
+            else if (boldStart >= 0)
+            {
+                highlights.Add(new MaskWindowDrawingTextRange(boldStart, sb.Length - boldStart));
+                boldStart = -1;
+            }
+        }
+
+        sb.Append(synopsis, lastIndex, synopsis.Length - lastIndex);
+
+        // 未闭合的 <b> 视为强调到结尾
+        if (boldStart >= 0)
+        {
+            highlights.Add(new MaskWindowDrawingTextRange(boldStart, sb.Length - boldStart));
+        }
+
+        return (sb.ToString(), highlights);
     }
 
     private void Match(string keyText)

@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using System;
 using BetterGenshinImpact.GameTask.AutoSkip.Model;
 
@@ -30,7 +30,7 @@ public partial class AutoSkipConfig : ObservableObject
     /// 剧情简介，由大语言模型对当前章节对话内容总结而来
     /// </summary>
     [ObservableProperty]
-    private bool _synopsisEnabled = true;
+    private bool _synopsisEnabled = false;
 
     /// <summary>
     /// 剧情简介风格，根据不同的提示词由大语言模型产生
@@ -92,13 +92,13 @@ public partial class AutoSkipConfig : ObservableObject
     /// 剧情简介文本颜色
     /// </summary>
     [ObservableProperty]
-    private string _synopsisTextColor = "#33E8D6";
+    private string _synopsisTextColor = "#F4EEE2";
     
     partial void OnSynopsisTextColorChanged(string value)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
-            SynopsisTextColor = "#33E8D6";
+            SynopsisTextColor = "#F4EEE2";
         }
     }
     
@@ -106,13 +106,13 @@ public partial class AutoSkipConfig : ObservableObject
     /// 剧情简介背景颜色
     /// </summary>
     [ObservableProperty]
-    private string _synopsisBackgroundColor = "#00000055";
+    private string _synopsisBackgroundColor = "#161B26D9";
     
     partial void OnSynopsisBackgroundColorChanged(string value)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
-            SynopsisBackgroundColor = "#00000055";
+            SynopsisBackgroundColor = "#161B26D9";
         }
     }
 

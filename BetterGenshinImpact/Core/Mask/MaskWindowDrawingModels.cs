@@ -41,6 +41,44 @@ public sealed record MaskWindowDrawingLine(Point From, Point To, MaskWindowDrawi
 public sealed record MaskWindowDrawingText(string Text, Point Origin, MaskWindowDrawingTextStyle? Style = null) : MaskWindowDrawingShape;
 
 /// <summary>
+/// 带标题的文字面板（如剧情简介）：圆角半透明底板 + 细描边 + 可选标题 + 按宽度自动折行的正文。
+/// 面板超出遮罩范围时会被平移回可见区域，正文过长时以省略号截断
+/// </summary>
+/// <param name="Body">正文纯文本</param>
+/// <param name="Origin">面板左上角，单位为捕获像素</param>
+/// <param name="Style">面板样式</param>
+/// <param name="Title">标题，为空时不绘制标题行</param>
+/// <param name="Highlights">正文中需要以强调色加粗显示的区间</param>
+public sealed record MaskWindowDrawingTextPanel(
+    string Body,
+    Point Origin,
+    MaskWindowDrawingTextPanelStyle Style,
+    string? Title = null,
+    IReadOnlyList<MaskWindowDrawingTextRange>? Highlights = null) : MaskWindowDrawingShape;
+
+/// <summary>
+/// 文字面板样式。内边距、圆角、行距等按字号等比例计算
+/// </summary>
+/// <param name="Foreground">正文颜色</param>
+/// <param name="Background">底板颜色（含透明度）</param>
+/// <param name="Accent">强调色：标题、正文强调、描边和分隔线</param>
+/// <param name="FontSize">正文字号，单位为捕获像素</param>
+/// <param name="MaxTextWidth">正文最大宽度，单位为捕获像素</param>
+public sealed record MaskWindowDrawingTextPanelStyle(
+    Color Foreground,
+    Color Background,
+    Color Accent,
+    double FontSize,
+    double MaxTextWidth);
+
+/// <summary>
+/// 文本区间
+/// </summary>
+/// <param name="Start">起始下标</param>
+/// <param name="Length">长度</param>
+public readonly record struct MaskWindowDrawingTextRange(int Start, int Length);
+
+/// <summary>
 /// 线条样式。Thickness 为 DIP
 /// </summary>
 public readonly record struct MaskWindowDrawingStroke(Color Color, double Thickness = 2)
