@@ -6,6 +6,7 @@ using BetterGenshinImpact.View.Windows;
 using Fischless.GameCapture;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -43,6 +44,8 @@ public sealed class Win32RuntimeProvider(
                     return null;
                 }
 
+                // 两个设置都只在游戏启动时读取，必须在启动前改
+                WindowedOptimizationRegistryHelper.DisableIfEnabled(config, logger, startConfig.InstallPath);
                 var autoHdrDisabled = DisableWindowsAutoHdrIfNeeded(config);
                 hWnd = await SystemControl.StartFromLocalAsync(startConfig.InstallPath);
                 if (autoHdrDisabled)
@@ -86,6 +89,7 @@ public sealed class Win32RuntimeProvider(
             }
 
             var config = configService.Get();
+            DisableWindowedOptimizationForRunningGame(config, hWnd);
             capture = GameCaptureFactory.Create(GetCaptureMode(config));
             capture.Start(hWnd, GameCaptureSettings.From(config));
             var runtime = new GameRuntime(Kind, window, capture, new Win32InputBackend(hWnd),
@@ -115,6 +119,24 @@ public sealed class Win32RuntimeProvider(
         {
             config.CaptureMode = CaptureModes.BitBlt.ToString();
             return CaptureModes.BitBlt;
+        }
+    }
+
+    /// <summary>
+    /// 游戏已经在运行时改窗口化优化，只对下次启动生效；这次改到了正在运行的 exe 就提示重启
+    /// </summary>
+    private void DisableWindowedOptimizationForRunningGame(AllConfig config, nint hWnd)
+    {
+        if (!WindowedOptimizationRegistryHelper.IsEnabled(config))
+        {
+            return;
+        }
+
+        var runningExePath = SystemControl.GetProcessImagePath(hWnd);
+        var changed = WindowedOptimizationRegistryHelper.DisableIfEnabled(config, logger, runningExePath, config.GenshinStartConfig.InstallPath);
+        if (runningExePath != null && changed.Contains(runningExePath, StringComparer.OrdinalIgnoreCase))
+        {
+            logger.LogWarning("已关闭原神的 Windows 窗口化优化，当前 BitBlt 截图可能异常，请重启游戏后生效");
         }
     }
 

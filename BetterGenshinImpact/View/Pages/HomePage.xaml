@@ -317,7 +317,7 @@
                     <ui:TextBlock Grid.Row="1"
                                   Grid.Column="0"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="{i18n:T 修改设置后重启游戏生效}"
+                                  Text="{i18n:T 仅对原神生效，修改设置后重启游戏生效}"
                                   TextWrapping="Wrap" />
                     <ui:ToggleSwitch Grid.Row="0"
                                      Grid.RowSpan="2"
@@ -449,7 +449,7 @@
                     <ui:TextBlock Grid.Row="1"
                                   Grid.Column="0"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="{i18n:T 关闭游戏内 HDR；通过 BetterGI 启动游戏时还会临时关闭 Windows 自动 HDR，游戏退出后恢复}"
+                                  Text="{i18n:T 临时关闭 Windows 自动 HDR，游戏退出后恢复}"
                                   TextWrapping="Wrap" />
                     <ui:ToggleSwitch Grid.Row="0"
                                      Grid.RowSpan="2"

@@ -52,7 +52,7 @@ internal static partial class StarwardPlaytime
     {
         try
         {
-            var exePath = GetProcessImagePath(pid);
+            var exePath = SystemControl.GetProcessImagePath(pid);
             if (string.IsNullOrEmpty(exePath))
             {
                 exePath = installPath;
@@ -164,30 +164,6 @@ internal static partial class StarwardPlaytime
         {
             TaskControl.Logger.LogDebug(e, "[Starward] 检查协议注册失败");
             return false;
-        }
-    }
-
-    /// <summary>
-    /// 用 PROCESS_QUERY_LIMITED_INFORMATION 读取进程的 exe 完整路径，失败返回 null
-    /// </summary>
-    private static string? GetProcessImagePath(int pid)
-    {
-        try
-        {
-            using var hProcess = Kernel32.OpenProcess(new ACCESS_MASK(Kernel32.ProcessAccess.PROCESS_QUERY_LIMITED_INFORMATION), false, (uint)pid);
-            if (hProcess.IsInvalid)
-            {
-                return null;
-            }
-
-            var path = new StringBuilder(1024);
-            var size = (uint)path.Capacity;
-            return Kernel32.QueryFullProcessImageName(hProcess, 0, path, ref size) ? path.ToString() : null;
-        }
-        catch (Exception e)
-        {
-            TaskControl.Logger.LogDebug(e, "[Starward] 读取游戏进程路径失败");
-            return null;
         }
     }
 }
