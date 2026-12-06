@@ -76,9 +76,10 @@ public partial class CombatStrategyPickerViewModel : ObservableObject
     };
     /// <summary>是否为自动模式，用描边标签显示。</summary>
     public bool IsAutomatic => Current?.Kind is null or CombatStrategyKind.AutoSelect or CombatStrategyKind.Combo;
-    /// <summary>当前值失效、不被入口支持或连招未建树。</summary>
+    /// <summary>当前值失效、不被入口支持或连招既未建树也没有已保存的树。</summary>
     public bool HasWarning => Current is { } current && (!current.Exists || (AllowedKinds & current.Kind) == 0
-        || current.Kind == CombatStrategyKind.Combo && AutoComboRuntime.Session == null);
+        || current.Kind == CombatStrategyKind.Combo
+        && AutoComboRuntime.Session == null && string.IsNullOrWhiteSpace(AutoComboRuntime.SelectedTreeId));
     /// <summary>当前失效值的固定警告，连招建树警告在对应类别显示。</summary>
     public string CurrentWarning => Current is { Exists: false } ? $"当前值不存在：{_value}" : Current is { } current && (AllowedKinds & current.Kind) == 0
         ? $"当前入口不支持此策略：{_value}" : "";

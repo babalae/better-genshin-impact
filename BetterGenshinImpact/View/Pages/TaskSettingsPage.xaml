@@ -3486,6 +3486,20 @@
                 </Grid>
             </ui:CardExpander.Header>
             <StackPanel>
+                <!-- 已保存的连招树：建树成功后自动落盘，选中即用于战斗（与策略选择器共用同一列表） -->
+                <Grid Margin="16,16,16,0">
+                    <StackPanel>
+                        <ui:TextBlock FontTypography="Body" TextWrapping="Wrap" Text="已保存的连招树" />
+                        <ui:TextBlock Margin="0,4,0,0"
+                                      Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
+                                      TextWrapping="Wrap"
+                                      Text="建树成功后自动保存到 User\AutoCombo\Trees。选中的树在开战时从本地加载，不再调用模型；删除会移入同目录下的 .trash，可手工恢复。" />
+                    </StackPanel>
+                </Grid>
+                <combat:ComboTreeLibraryView Height="220"
+                                             Margin="16,10,36,0"
+                                             DataContext="{Binding ComboTreeLibrary, Mode=OneWay}" />
+                <Border Height="1" Margin="16,16,16,0" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
                 <!-- 值控件统一固定宽度 300。用 MinWidth/MaxWidth 时宽度会随内容浮动（密钥框被撑到 400、其余停在 300），各行右缘就对不齐了。
                      这里不用 Style：对 ui: 控件套显式 Style 会跳过隐式样式，本页其余位置也都是直接写 Width。 -->
                 <Grid Margin="16,16,16,0">

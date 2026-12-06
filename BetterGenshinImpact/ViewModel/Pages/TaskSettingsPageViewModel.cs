@@ -29,6 +29,7 @@ using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.View.Pages;
 using BetterGenshinImpact.View.Windows;
+using BetterGenshinImpact.ViewModel.Controls.CombatStrategy;
 using BetterGenshinImpact.ViewModel.Pages.View;
 using BetterGenshinImpact.ViewModel.Resin;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -171,6 +172,11 @@ public partial class TaskSettingsPageViewModel : ViewModel
     /// <summary>当前“自动连招”服务商为发鱼站：地址与提示词类配置由网关接管，设置页不再展示</summary>
     [ObservableProperty]
     private bool _isAutoComboFishRelief;
+
+    /// <summary>
+    /// 已保存的连招树列表，与策略选择器共用同一实例（建树落盘后两处同步刷新）
+    /// </summary>
+    public ComboTreeLibraryViewModel ComboTreeLibrary => ComboTreeLibraryViewModel.Instance;
 
     [ObservableProperty]
     private List<string> _domainNameList;
@@ -859,8 +865,8 @@ public partial class TaskSettingsPageViewModel : ViewModel
             return;
         }
 
-        // 预检查：未建树时提示用户且不启动任务
-        if (AutoComboRuntime.Session == null)
+        // 预检查：既没有内存会话也没有已保存的树时提示用户且不启动任务
+        if (AutoComboRuntime.Session == null && string.IsNullOrWhiteSpace(AutoComboRuntime.SelectedTreeId))
         {
             UIDispatcherHelper.Invoke(() => { Toast.Warning("尚未构建行为树，请先运行一次自动连招任务完成建树"); });
             return;
@@ -871,8 +877,9 @@ public partial class TaskSettingsPageViewModel : ViewModel
         SwitchAutoComboRunButtonText = "暂停";
         try
         {
-            // 消费最近一次建树任务暂存的会话；独立运行需显式开启自带战斗结束检测（AutoFightParam 默认关闭）
-            var session = AutoComboRuntime.Session!;
+            // 消费最近一次建树任务暂存的会话；为空时运行任务会按选中的树从本地文件加载。
+            // 独立运行需显式开启自带战斗结束检测（AutoFightParam 默认关闭）
+            var session = AutoComboRuntime.Session;
             await new TaskRunner()
                 .RunSoloTaskAsync(rt => new AutoComboRunTask(rt, Config, session),
                     new AutoFightParam { FightFinishDetectEnabled = true });
