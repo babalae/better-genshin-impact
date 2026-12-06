@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using BetterGenshinImpact.Core.Config;
@@ -129,6 +130,10 @@ public partial class ChildSessionWindowViewModel : ViewModel
     [NotifyCanExecuteChangedFor(nameof(ToggleAudioMutedCommand))]
     private bool _isAudioReconnectPending;
 
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ClearSavedCredentialCommand))]
+    private bool _hasSavedCredential;
+
     public bool IsDefaultResolutionSelected => true;
 
     public string TopmostButtonToolTip => IsTopmost ? "取消置顶" : "置顶";
@@ -176,6 +181,7 @@ public partial class ChildSessionWindowViewModel : ViewModel
         _sendSystemShortcutsToRemote = _childSessionService.SendSystemShortcutsToRemote;
         _isGameMouseModeEnabled = _childSessionService.IsGameMouseModeEnabled;
         _isAudioMuted = _childSessionService.AudioMuted;
+        _hasSavedCredential = _childSessionService.HasSavedCredential;
         _notificationTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
             Interval = TimeSpan.FromSeconds(5)
@@ -470,6 +476,69 @@ public partial class ChildSessionWindowViewModel : ViewModel
         await ExecuteAsync(() => _childSessionService.LaunchExecutableAsync(executablePath));
     }
 
+    /// <summary>
+    /// 部分电脑（如使用 PIN 登录）每次连接桌面分身都要求输入密码，
+    /// 这里让用户输入一次，保存到 Windows 凭据管理器后自动登录。
+    /// </summary>
+    [RelayCommand]
+    private void SaveCredential()
+    {
+        try
+        {
+            var owner = Application.Current.Windows.OfType<ChildSessionWindow>().FirstOrDefault()
+                        ?? Application.Current.MainWindow;
+            var ownerHandle = owner is null ? IntPtr.Zero : new WindowInteropHelper(owner).Handle;
+            var credential = ChildSessionCredentialStore.Prompt(
+                ownerHandle,
+                ChildSessionCredentialStore.GetDefaultUserName());
+            if (credential is null)
+            {
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(credential.UserName)
+                || string.IsNullOrEmpty(credential.Password))
+            {
+                ShowNotification(
+                    "未保存登录密码",
+                    "用户名和密码都不能为空。",
+                    InfoBarSeverity.Warning);
+                return;
+            }
+
+            _childSessionService.SaveCredential(credential);
+            ShowNotification(
+                "登录密码已保存",
+                IsRdpConnected
+                    ? "下次连接桌面分身时将自动登录，无需再输入密码。"
+                    : "连接桌面分身时将自动登录，无需再输入密码。",
+                InfoBarSeverity.Success);
+        }
+        catch (Exception exception)
+        {
+            ShowError(exception);
+        }
+        finally
+        {
+            HasSavedCredential = _childSessionService.HasSavedCredential;
+            UpdateConnectionStatus();
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(HasSavedCredential))]
+    private void ClearSavedCredential()
+    {
+        if (Execute(_childSessionService.ClearSavedCredential))
+        {
+            ShowNotification(
+                "已清除登录密码",
+                "之后连接桌面分身将使用系统默认的登录方式。",
+                InfoBarSeverity.Informational);
+        }
+
+        HasSavedCredential = _childSessionService.HasSavedCredential;
+    }
+
     [RelayCommand]
     private void ToggleTopmost()
     {
@@ -679,6 +748,7 @@ public partial class ChildSessionWindowViewModel : ViewModel
         IsGameMouseModeEnabled = _childSessionService.IsGameMouseModeEnabled;
         IsWatchModeEnabled = _childSessionService.WatchModeEnabled;
         IsAudioMuted = _childSessionService.AudioMuted;
+        HasSavedCredential = _childSessionService.HasSavedCredential;
         IsRdpConnected = connectedState == 1;
         IsConnectionPromptVisible = IsSessionClosing || connectedState == 0 && !_startRequested;
 

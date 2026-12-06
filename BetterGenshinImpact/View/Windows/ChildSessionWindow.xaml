@@ -242,6 +242,14 @@
                                                  Command="{Binding LaunchExecutableCommand}"
                                                  Icon="{ui:SymbolIcon Shield24}" />
                                     <Separator />
+                                    <ui:MenuItem Header="{i18n:T 保存登录密码…}"
+                                                 Command="{Binding SaveCredentialCommand}"
+                                                 Icon="{ui:SymbolIcon Key24}"
+                                                 ToolTip="{i18n:T 每次连接桌面分身都要求输入密码时使用。输入一次后保存到 Windows 凭据管理器，之后自动登录。}" />
+                                    <ui:MenuItem Header="{i18n:T 清除已保存的登录密码}"
+                                                 Command="{Binding ClearSavedCredentialCommand}"
+                                                 Icon="{ui:SymbolIcon Delete24}" />
+                                    <Separator />
                                     <ui:MenuItem Header="{i18n:T 诊断与修复…}"
                                                  Command="{Binding OpenDiagnosticsCommand}"
                                                  Icon="{ui:SymbolIcon Stethoscope24}"

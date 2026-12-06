@@ -33,6 +33,9 @@ internal sealed class RdpActiveXHost : AxHost
     private DrawingSize? _pendingReconnectDesktopSize;
     private bool _smartSizingEnabled = true;
     private bool _inputBlocked;
+    private ChildSessionCredential? _credential;
+    private bool _credentialApplied;
+    private bool _credentialUsedForCurrentAttempt;
 
     internal event EventHandler<ChildSessionConnectionFailedEventArgs>? ConnectionFailed;
 
@@ -116,6 +119,8 @@ internal sealed class RdpActiveXHost : AxHost
             extendedSettings.set_Property("ConnectToChildSession", ref connectToChildSession);
         });
 
+        ApplyCredential(client);
+
         _connectionAttemptInProgress = true;
         _connectionFailureReported = false;
         _lastConnectionDiagnostic = null;
@@ -179,6 +184,49 @@ internal sealed class RdpActiveXHost : AxHost
     internal void SetAudioMuted(bool muted)
     {
         _audioMuted = muted;
+    }
+
+    /// <summary>
+    /// 设置下次连接时使用的登录凭据；为 null 时交回 RDP 自行处理（当前登录凭据或弹出密码框）。
+    /// </summary>
+    internal void SetCredential(ChildSessionCredential? credential)
+    {
+        _credential = credential;
+    }
+
+    private void ApplyCredential(object client)
+    {
+        _credentialUsedForCurrentAttempt = false;
+        if (_credential is { } credential)
+        {
+            RunComStep("设置登录用户名", () =>
+                SetComProperty(client, "UserName", credential.UserName));
+            RunComStep("设置登录密码", () =>
+                ((IMsRdpClientNonScriptable)client).put_ClearTextPassword(credential.Password));
+            _credentialApplied = true;
+            _credentialUsedForCurrentAttempt = true;
+            return;
+        }
+
+        if (!_credentialApplied)
+        {
+            return;
+        }
+
+        // 已清除保存的凭据：把之前写入控件的用户名和密码一并清空，恢复默认登录方式。
+        try
+        {
+            ((IMsRdpClientNonScriptable)client).ResetPassword();
+            SetComProperty(client, "UserName", string.Empty);
+        }
+        catch (Exception exception) when (exception is COMException
+                                              or TargetInvocationException
+                                              or InvalidCastException)
+        {
+            // 清理失败不影响连接，RDP 会在凭据无效时自行提示。
+        }
+
+        _credentialApplied = false;
     }
 
     /// <summary>
@@ -406,7 +454,10 @@ internal sealed class RdpActiveXHost : AxHost
         ReportConnectionFailure(
             message,
             disconnectReason,
-            extendedDisconnectReason);
+            extendedDisconnectReason,
+            credentialRejected: failedWhileConnecting
+                                && _credentialUsedForCurrentAttempt
+                                && IsCredentialRejectedDisconnect(disconnectReason));
     }
 
     private async void ConnectPendingReconnect()
@@ -470,7 +521,9 @@ internal sealed class RdpActiveXHost : AxHost
         _connectionAttemptInProgress = false;
         ReportConnectionFailure(
             message.Replace("RDP 登录阶段：", "RDP 登录失败：", StringComparison.Ordinal),
-            errorCode);
+            errorCode,
+            credentialRejected: _credentialUsedForCurrentAttempt
+                                && IsCredentialRejectedLogonError(errorCode));
     }
 
     private int TryGetExtendedDisconnectReason()
@@ -514,7 +567,8 @@ internal sealed class RdpActiveXHost : AxHost
     private void ReportConnectionFailure(
         string message,
         int errorCode,
-        int? extendedErrorCode = null)
+        int? extendedErrorCode = null,
+        bool credentialRejected = false)
     {
         if (_connectionFailureReported)
         {
@@ -527,7 +581,19 @@ internal sealed class RdpActiveXHost : AxHost
             new ChildSessionConnectionFailedEventArgs(
                 message,
                 errorCode,
-                extendedErrorCode));
+                extendedErrorCode,
+                credentialRejected));
+    }
+
+    private static bool IsCredentialRejectedDisconnect(int disconnectReason)
+    {
+        // 0x807：登录失败（用户名或密码错误）；0xA07：用户不存在。
+        return disconnectReason is 0x807 or 0xA07;
+    }
+
+    private static bool IsCredentialRejectedLogonError(int errorCode)
+    {
+        return errorCode is 0 or unchecked((int)0xC000006D);
     }
 
     private static bool IsNormalDisconnect(

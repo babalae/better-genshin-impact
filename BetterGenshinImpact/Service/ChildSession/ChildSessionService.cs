@@ -80,6 +80,11 @@ public sealed class ChildSessionService : IDisposable
 
     public bool WatchModeEnabled => _config.WatchModeEnabled;
 
+    /// <summary>
+    /// 是否已在 Windows 凭据管理器中保存桌面分身的登录密码。
+    /// </summary>
+    public bool HasSavedCredential { get; private set; }
+
     public WindowPositionConfig? NormalWindowPosition
     {
         get => _config.NormalWindowPosition;
@@ -136,6 +141,7 @@ public sealed class ChildSessionService : IDisposable
         _config = configService.Get().ChildSessionConfig;
         SendSystemShortcutsToRemote = _config.SendSystemShortcutsToRemote;
         _logger = logger;
+        HasSavedCredential = TryReadSavedCredential() is not null;
         _statusTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
             Interval = TimeSpan.FromMilliseconds(500)
@@ -509,7 +515,63 @@ public sealed class ChildSessionService : IDisposable
         _desktopWindow.RdpHost.SetSmartSizing(_config.SmartSizingEnabled);
         _desktopWindow.RdpHost.SetSendSystemShortcutsToRemote(SendSystemShortcutsToRemote);
         _desktopWindow.RdpHost.SetAudioMuted(AudioMuted);
+        _desktopWindow.RdpHost.SetCredential(TryReadSavedCredential());
         return _desktopWindow;
+    }
+
+    /// <summary>
+    /// 保存桌面分身登录凭据，下次建立 RDP 连接时自动使用。
+    /// </summary>
+    internal void SaveCredential(ChildSessionCredential credential)
+    {
+        ThrowIfDisposed();
+        ChildSessionCredentialStore.Save(credential);
+        HasSavedCredential = true;
+        _desktopWindow?.RdpHost.SetCredential(credential);
+        RefreshState("已保存桌面分身登录密码，下次连接时自动登录");
+    }
+
+    /// <summary>
+    /// 清除已保存的桌面分身登录凭据，恢复为 RDP 默认的登录方式。
+    /// </summary>
+    public void ClearSavedCredential()
+    {
+        ThrowIfDisposed();
+        ChildSessionCredentialStore.Delete();
+        HasSavedCredential = false;
+        _desktopWindow?.RdpHost.SetCredential(null);
+        RefreshState("已清除保存的桌面分身登录密码");
+    }
+
+    private ChildSessionCredential? TryReadSavedCredential()
+    {
+        try
+        {
+            return ChildSessionCredentialStore.TryRead();
+        }
+        catch (Win32Exception exception)
+        {
+            _logger.LogWarning(exception, "读取已保存的桌面分身登录密码失败，将使用默认登录方式");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 保存的凭据被拒绝时立即清除，避免后续重试反复用错误密码登录导致账户被锁定。
+    /// </summary>
+    private void DiscardRejectedCredential()
+    {
+        try
+        {
+            ChildSessionCredentialStore.Delete();
+        }
+        catch (Win32Exception exception)
+        {
+            _logger.LogWarning(exception, "清除无效的桌面分身登录密码失败");
+        }
+
+        HasSavedCredential = false;
+        _desktopWindow?.RdpHost.SetCredential(null);
     }
 
     private static void ShowDesktopWindow(Window window)
@@ -618,6 +680,19 @@ public sealed class ChildSessionService : IDisposable
         ChildSessionConnectionFailedEventArgs e)
     {
         _lastConnectionFailure = e;
+
+        if (e.CredentialRejected)
+        {
+            DiscardRejectedCredential();
+            _pendingRdpSettingChanges = RdpSettingChange.None;
+            _rdpSettingsReconnectRetriesRemaining = 0;
+            CompleteConnectionFailure(new ChildSessionConnectionFailedEventArgs(
+                $"{e.Message}\n\n已保存的桌面分身登录密码未通过验证，已自动清除。"
+                + "请在「更多 → 保存登录密码…」中重新保存，或直接重新连接后手动输入密码。",
+                e.ErrorCode,
+                e.ExtendedErrorCode));
+            return;
+        }
 
         if (_pendingRdpSettingChanges != RdpSettingChange.None)
         {
