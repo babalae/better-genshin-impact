@@ -1,0 +1,178 @@
+<UserControl x:Class="BetterGenshinImpact.View.Controls.PuloniaScheduleEditor"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+             ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
+             ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+    <!--
+        定时触发的“执行时间”编辑区，DataContext 为 PuloniaScheduleEditorViewModel。
+        默认是“重复方式 + 时间”的简单设置，右上角可切换为 Cron 表达式；两种模式都只输出一份 Cron。
+    -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolVisibility" />
+        <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap" /></Style>
+        <Style TargetType="ComboBox" BasedOn="{StaticResource DefaultComboBoxStyle}">
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Margin" Value="0,0,8,8" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="InlineText" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,0,8,8" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="HintText" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+        <!-- 星期按钮：选中时使用强调色，便于一眼看出哪些天会执行。 -->
+        <Style x:Key="WeekdayToggle" TargetType="ToggleButton" BasedOn="{StaticResource DefaultToggleButtonStyle}">
+            <Setter Property="Width" Value="40" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0,0,6,8" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+        </Style>
+    </UserControl.Resources>
+
+    <StackPanel>
+        <!-- 标题与模式切换 -->
+        <Grid Margin="0,14,0,6">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="执行时间" />
+            <ui:Button Grid.Column="1" Padding="8,4" Appearance="Transparent" FontSize="12"
+                       Content="改用 Cron 表达式" ToolTip="适合需要复杂规则的用户"
+                       Command="{Binding UseAdvancedCommand, Mode=OneWay}"
+                       Visibility="{Binding IsSimple, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+            <ui:Button Grid.Column="1" Padding="8,4" Appearance="Transparent" FontSize="12"
+                       Content="改用简单设置"
+                       Command="{Binding UseSimpleCommand, Mode=OneWay}"
+                       Visibility="{Binding IsAdvanced, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+        </Grid>
+
+        <!-- 简单设置：像一句话一样读，“每周 一 三 五 的 04:00”。 -->
+        <StackPanel Visibility="{Binding IsSimple, Mode=OneWay, Converter={StaticResource BoolVisibility}}">
+            <WrapPanel>
+                <ComboBox Width="130" AutomationProperties.Name="重复方式"
+                          ItemsSource="{Binding Repeats, Mode=OneWay}" DisplayMemberPath="Value" SelectedValuePath="Key"
+                          SelectedValue="{Binding Repeat, Mode=TwoWay}" />
+                <ComboBox Width="90" AutomationProperties.Name="每月日期"
+                          ItemsSource="{Binding MonthDays, Mode=OneWay}" DisplayMemberPath="Value" SelectedValuePath="Key"
+                          SelectedValue="{Binding MonthDay, Mode=TwoWay}"
+                          Visibility="{Binding IsMonthly, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+                <ComboBox Width="120" AutomationProperties.Name="间隔小时"
+                          ItemsSource="{Binding IntervalHourOptions, Mode=OneWay}" DisplayMemberPath="Value" SelectedValuePath="Key"
+                          SelectedValue="{Binding IntervalHours, Mode=TwoWay}"
+                          Visibility="{Binding IsEveryHours, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+                <TextBlock Style="{StaticResource InlineText}" Text="从"
+                           Visibility="{Binding IsEveryHours, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+                <ComboBox Width="76" AutomationProperties.Name="小时"
+                          ItemsSource="{Binding Hours, Mode=OneWay}" DisplayMemberPath="Value" SelectedValuePath="Key"
+                          SelectedValue="{Binding Hour, Mode=TwoWay}" />
+                <TextBlock Style="{StaticResource InlineText}" Text=":" FontWeight="SemiBold" />
+                <ComboBox Width="76" AutomationProperties.Name="分钟"
+                          ItemsSource="{Binding Minutes, Mode=OneWay}" DisplayMemberPath="Value" SelectedValuePath="Key"
+                          SelectedValue="{Binding Minute, Mode=TwoWay}" />
+                <TextBlock Style="{StaticResource InlineText}" Text="开始"
+                           Visibility="{Binding IsEveryHours, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+            </WrapPanel>
+
+            <!-- 每周：多选星期 -->
+            <ItemsControl ItemsSource="{Binding WeekdayOptions, Mode=OneWay}" AutomationProperties.Name="执行的星期"
+                          Visibility="{Binding IsWeekly, Mode=OneWay, Converter={StaticResource BoolVisibility}}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <ToggleButton Style="{StaticResource WeekdayToggle}"
+                                      Content="{Binding Name, Mode=OneWay}"
+                                      AutomationProperties.Name="{Binding Name, Mode=OneWay}"
+                                      IsChecked="{Binding IsSelected, Mode=TwoWay}" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <TextBlock Margin="0,0,0,6" Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                       Text="{Binding ValidationError, Mode=OneWay}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="TextWrapping" Value="Wrap" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding ValidationError, Mode=OneWay}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+            <TextBlock Margin="0,0,0,6" Style="{StaticResource HintText}" Text="没有 29—31 日的月份会跳过。"
+                       Visibility="{Binding IsLateMonthDay, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+            <TextBlock Margin="0,0,0,6" Style="{StaticResource HintText}" Text="{Binding ReplaceNotice, Mode=OneWay}"
+                       Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                       Visibility="{Binding HasReplaceNotice, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+            <TextBlock Style="{StaticResource HintText}"
+                       Text="原神每天 04:00 刷新每日委托，每周一 04:00 刷新周常（均为服务器时间）。" />
+        </StackPanel>
+
+        <!-- Cron 模式：输入框 + 实时含义 + 常用写法 + 写法说明 -->
+        <StackPanel Visibility="{Binding IsAdvanced, Mode=OneWay, Converter={StaticResource BoolVisibility}}">
+            <ui:TextBox FontFamily="Consolas" PlaceholderText="分 时 日 月 星期，例如 0 4 * * *"
+                        AutomationProperties.Name="Cron 表达式"
+                        Text="{Binding Expression, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            <TextBlock Margin="0,6,0,0" Text="{Binding CronMeaning, Mode=OneWay}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="TextWrapping" Value="Wrap" />
+                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsCronInvalid, Mode=OneWay}" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+
+            <TextBlock Margin="0,10,0,4" Style="{StaticResource HintText}" Text="常用写法（点击填入）" />
+            <ItemsControl ItemsSource="{Binding CronExamples, Mode=OneWay}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <ui:Button Margin="0,0,6,6" Padding="10,4" FontSize="12"
+                                   Content="{Binding Key, Mode=OneWay}" ToolTip="{Binding Value, Mode=OneWay}"
+                                   Command="{Binding DataContext.ApplyCronExampleCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}, Mode=OneWay}"
+                                   CommandParameter="{Binding Value, Mode=OneWay}" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <Expander Margin="0,4,0,0" Header="Cron 写法说明" IsExpanded="False">
+                <Grid Margin="4,4,4,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.ColumnSpan="2" Margin="0,0,0,8" FontSize="12"
+                               Text="按顺序写五段，用空格分隔：分 时 日 月 星期。取值：分 0—59，时 0—23，日 1—31，月 1—12，星期 0—7（0 和 7 都是周日）。" />
+                    <TextBlock Grid.Row="1" Margin="0,0,16,4" FontFamily="Consolas" FontWeight="SemiBold" Text="*" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Margin="0,0,0,4" FontSize="12" Text="不限。例：0 4 * * * 表示每天 04:00" />
+                    <TextBlock Grid.Row="2" Margin="0,0,16,4" FontFamily="Consolas" FontWeight="SemiBold" Text="," />
+                    <TextBlock Grid.Row="2" Grid.Column="1" Margin="0,0,0,4" FontSize="12" Text="列举多个值。例：0 4,16 * * * 表示每天 04:00 和 16:00" />
+                    <TextBlock Grid.Row="3" Margin="0,0,16,4" FontFamily="Consolas" FontWeight="SemiBold" Text="-" />
+                    <TextBlock Grid.Row="3" Grid.Column="1" Margin="0,0,0,4" FontSize="12" Text="连续范围。例：0 9 * * 1-5 表示周一至周五 09:00" />
+                    <TextBlock Grid.Row="4" Margin="0,0,16,4" FontFamily="Consolas" FontWeight="SemiBold" Text="/" />
+                    <TextBlock Grid.Row="4" Grid.Column="1" Margin="0,0,0,4" FontSize="12" Text="间隔。例：0 */6 * * * 表示每 6 小时；*/30 * * * * 表示每 30 分钟" />
+                    <TextBlock Grid.Row="5" Grid.ColumnSpan="2" Margin="0,4,0,0" Style="{StaticResource HintText}"
+                               Text="同时限制“日”和“星期”时，两者都满足才执行。不支持秒字段，也不支持 ? L W # 和英文月份/星期名称。" />
+                    <TextBlock Grid.Row="6" Grid.ColumnSpan="2" Margin="0,4,0,0" Style="{StaticResource HintText}"
+                               Text="常见需求用简单设置即可完成；简单设置能表示的 Cron，下次打开时会自动回到简单设置。" />
+                </Grid>
+            </Expander>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

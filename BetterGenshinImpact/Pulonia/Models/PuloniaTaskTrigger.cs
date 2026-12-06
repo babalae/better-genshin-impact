@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using BetterGenshinImpact.Model;
+using BetterGenshinImpact.Pulonia.Services;
 using Newtonsoft.Json;
 
 namespace BetterGenshinImpact.Pulonia.Models;
@@ -13,14 +14,14 @@ public sealed class PuloniaTaskTrigger
     /// <summary>稳定触发器 ID，配置变化不改变去重身份。</summary>
     [JsonProperty("id", Required = Required.Always)]
     public string Id { get; set; } = PuloniaId.NewTriggerId();
-    /// <summary>由实际触发配置派生的展示文本，不作为可编辑名称写入配置。</summary>
+    /// <summary>由实际触发配置派生的展示文本（定时为“每天 04:00”这类普通话描述），不作为可编辑名称写入配置。</summary>
     [JsonIgnore]
-    public string DisplayText => Kind == PuloniaTaskTriggerKind.Hotkey ? Hotkey : Cron;
+    public string DisplayText => Kind == PuloniaTaskTriggerKind.Hotkey ? Hotkey : PuloniaCronDescriber.Describe(Cron);
     /// <summary>是否启用；新建配置不会未经确认启动自动任务。</summary>
     public bool Enabled { get; set; }
     /// <summary>触发入口。</summary>
     public PuloniaTaskTriggerKind Kind { get; set; }
-    /// <summary>五段 Cron：分、时、日、月、星期；快捷表单也写入这一唯一表达式。</summary>
+    /// <summary>五段 Cron：分、时、日、月、星期；界面的简单设置也写入这一唯一表达式。</summary>
     public string Cron { get; set; } = "0 4 * * *";
     /// <summary>日程采用的原神服务器时区，默认使用 UTC+8。</summary>
     public PuloniaTaskServerTimeZone ServerTimeZone { get; set; } = PuloniaTaskServerTimeZone.UtcPlus8;

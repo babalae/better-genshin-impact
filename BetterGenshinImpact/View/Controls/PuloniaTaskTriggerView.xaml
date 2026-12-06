@@ -109,9 +109,9 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="0,0,12,12" DataContext="{Binding TriggerEditor, Mode=OneWay}">
                         <StackPanel Visibility="{Binding IsSchedule, Mode=OneWay, Converter={StaticResource BoolVisibility}}">
-                            <!-- 定时触发只保存控件输出的一份 Cron，快捷设置不会建立额外日程状态。 -->
-                            <controls:PuloniaCronEditor DataContext="{Binding CronEditor, Mode=OneWay}" />
-                            <TextBlock Style="{StaticResource Label}" Text="服务器时区（Cron 按此时区计算）" />
+                            <!-- 定时触发只保存控件输出的一份 Cron：简单设置与 Cron 模式只是两种编辑方式，不建立额外日程状态。 -->
+                            <controls:PuloniaScheduleEditor DataContext="{Binding ScheduleEditor, Mode=OneWay}" />
+                            <TextBlock Style="{StaticResource Label}" Text="服务器时区（上面的时间按此时区计算）" />
                             <ComboBox ItemsSource="{Binding ServerTimeZones, Mode=OneWay}" DisplayMemberPath="Value" SelectedValuePath="Key"
                                       SelectedValue="{Binding ServerTimeZone, Mode=TwoWay}" />
                             <!--

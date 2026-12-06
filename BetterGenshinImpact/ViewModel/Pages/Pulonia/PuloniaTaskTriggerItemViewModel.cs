@@ -15,9 +15,9 @@ public partial class PuloniaTaskTriggerItemViewModel : ObservableObject
     public PuloniaTaskTrigger Trigger { get; }
     /// <summary>卡片的已保存启用状态；开关通过页面命令独立提交，不双向回写编辑草稿。</summary>
     public bool Enabled => Trigger.Enabled;
-    /// <summary>类型、启用状态、时间规则，以及定时触发器选了主实例以外的执行实例时的执行实例。</summary>
+    /// <summary>类型、启用状态、时间规则（定时显示普通话描述），以及定时触发器选了主实例以外的执行实例时的执行实例。</summary>
     public string Summary => (Trigger.Enabled ? "已启用 · " : "未启用 · ") + (Trigger.Kind == PuloniaTaskTriggerKind.Hotkey
-        ? Trigger.HotkeyType.ToLocalizedName() + " · " + Trigger.Hotkey : Trigger.Cron)
+        ? Trigger.HotkeyType.ToLocalizedName() + " · " + Trigger.Hotkey : Trigger.DisplayText)
         + (Trigger.Instances.Count > 0 ? " · " + string.Join("、", Trigger.Instances.Select(PuloniaInstanceKey.Describe)) : "");
     /// <summary>游标状态和下次执行时间。</summary>
     [ObservableProperty] private string _runtimeText = "正在读取运行状态…";

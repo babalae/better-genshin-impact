@@ -12,7 +12,7 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace BetterGenshinImpact.ViewModel.Pages.Pulonia;
 
-/// <summary>触发器草稿编辑器；所有快捷选项生成同一 Cron，不在输入未校验时修改计划。</summary>
+/// <summary>触发器草稿编辑器；简单设置与 Cron 模式都生成同一份 Cron，不在输入未校验时修改计划。</summary>
 public partial class PuloniaTaskTriggerEditorViewModel : ObservableObject
 {
     /// <summary>保存前的独立副本，保留稳定身份。</summary>
@@ -41,8 +41,8 @@ public partial class PuloniaTaskTriggerEditorViewModel : ObservableObject
     /// <summary>当前草稿是否通过全部校验。</summary>
     [ObservableProperty] private bool _isValid;
 
-    /// <summary>定时触发使用的 Cron 编辑器，表达式是唯一日程数据源。</summary>
-    public PuloniaCronEditorViewModel CronEditor { get; }
+    /// <summary>定时触发使用的执行时间编辑器（简单设置 / Cron），其表达式是唯一日程数据源。</summary>
+    public PuloniaScheduleEditorViewModel ScheduleEditor { get; }
 
     /// <summary>是否编辑热键配置。</summary>
     public bool IsHotkey => _original.Kind == PuloniaTaskTriggerKind.Hotkey;
@@ -104,8 +104,8 @@ public partial class PuloniaTaskTriggerEditorViewModel : ObservableObject
         _original = trigger.Clone();
         _planAccountId = plan.AccountId;
         BuildInstanceOptions(instances ?? [(PuloniaInstanceKey.Primary, PuloniaInstanceKey.Describe(PuloniaInstanceKey.Primary))]);
-        CronEditor = new PuloniaCronEditorViewModel(trigger.Cron);
-        CronEditor.PropertyChanged += OnCronEditorPropertyChanged;
+        ScheduleEditor = new PuloniaScheduleEditorViewModel(trigger.Cron);
+        ScheduleEditor.PropertyChanged += OnScheduleEditorPropertyChanged;
         Enabled = trigger.Enabled; ServerTimeZone = trigger.ServerTimeZone;
         HotkeyType = trigger.HotkeyType; Hotkey = HotKey.FromString(trigger.Hotkey);
         TargetTaskId = trigger.TargetTaskId ?? "";
@@ -183,10 +183,12 @@ public partial class PuloniaTaskTriggerEditorViewModel : ObservableObject
         RefreshPreview();
     }
 
-    /// <summary>Cron 表达式变化后刷新父编辑器的校验与执行预览。</summary>
-    private void OnCronEditorPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    /// <summary>表达式或简单设置的校验结果变化后刷新父编辑器的校验与执行预览。</summary>
+    private void OnScheduleEditorPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (!_initializing && e.PropertyName == nameof(PuloniaCronEditorViewModel.Expression)) RefreshPreview();
+        if (!_initializing && e.PropertyName is nameof(PuloniaScheduleEditorViewModel.Expression)
+                or nameof(PuloniaScheduleEditorViewModel.ValidationError))
+            RefreshPreview();
     }
 
     /// <summary>沿用快捷键页面的类型切换交互，清空不兼容的旧键值，等待用户重新捕获。</summary>
@@ -238,7 +240,10 @@ public partial class PuloniaTaskTriggerEditorViewModel : ObservableObject
         result.CatchUp = CatchUp; result.BusyPolicy = BusyPolicy;
         if (IsSchedule)
         {
-            result.Cron = CronEditor.Expression.Trim();
+            // 简单设置有误（如每周未选任何一天）时阻止保存，提示比 Cron 解析错误更直观
+            if (ScheduleEditor.ValidationError is { } scheduleError)
+                throw new FormatException(scheduleError);
+            result.Cron = ScheduleEditor.Expression.Trim();
             // 执行实例：只选主实例时保存为空（只在主实例执行），否则按列表顺序保存所选实例键
             var selected = InstanceOptions.Where(option => option.IsSelected).Select(option => option.InstanceKey).ToList();
             if (selected.Count == 0)
@@ -255,7 +260,7 @@ public partial class PuloniaTaskTriggerEditorViewModel : ObservableObject
         return result;
     }
 
-    /// <summary>预览五次执行，非法配置直接展示错误并阻止保存。</summary>
+    /// <summary>预览日程含义和接下来五次执行（服务器时间，与本机时间不同时附注本机时间），非法配置直接展示错误并阻止保存。</summary>
     private void RefreshPreview()
     {
         try
@@ -269,17 +274,25 @@ public partial class PuloniaTaskTriggerEditorViewModel : ObservableObject
             }
             var utcOffset = PuloniaTaskSchedule.GetUtcOffset(trigger.ServerTimeZone);
             var cron = new PuloniaCronExpression(trigger.Cron);
+            var culture = CultureInfo.GetCultureInfo("zh-CN");
             var lines = new List<string>();
             var after = DateTimeOffset.UtcNow;
             for (var index = 0; index < 5; index++)
             {
                 var next = cron.Next(after, utcOffset);
                 if (next is null) break;
-                lines.Add(next.Value.ToOffset(utcOffset).ToString("yyyy-MM-dd ddd HH:mm zzz", CultureInfo.GetCultureInfo("zh-CN")));
+                var line = next.Value.ToOffset(utcOffset).ToString("MM-dd ddd HH:mm", culture);
+                // 本机时区与服务器时区不同时附注本机时间，避免用户按本机时钟误判
+                var localOffset = TimeZoneInfo.Local.GetUtcOffset(next.Value);
+                if (localOffset != utcOffset)
+                    line += "（本机 " + next.Value.ToOffset(localOffset).ToString("MM-dd HH:mm", culture) + "）";
+                lines.Add(line);
                 after = next.Value;
             }
             var instances = string.Join("、", InstanceOptions.Where(option => option.IsSelected).Select(option => option.InstanceName));
-            PreviewText = (lines.Count > 0 ? "接下来执行（所选时区）：\n" + string.Join("\n", lines) : "未来八年没有可执行时间。")
+            PreviewText = PuloniaCronDescriber.Describe(trigger.Cron)
+                          + "（服务器时间 UTC" + ((int)trigger.ServerTimeZone).ToString("+0;-0", CultureInfo.InvariantCulture) + "）\n"
+                          + (lines.Count > 0 ? "接下来执行：\n" + string.Join("\n", lines) : "未来八年没有可执行时间。")
                           + "\n执行实例：" + instances;
             IsValid = true;
         }
