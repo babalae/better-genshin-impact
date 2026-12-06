@@ -713,6 +713,16 @@ public partial class App : Application
         try { triggerDispatcher?.StopTimer(); } catch { /* 退出路径不抛 */ }
         try { triggerDispatcher?.PauseForInference().Dispose(); } catch { }
 
+        // BetterGI 先于游戏退出时，写回启动游戏前临时关闭的 Windows 自动 HDR
+        try
+        {
+            WindowsAutoHdrRegistryHelper.Restore();
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+        }
+
         // 在推理运行时、日志和临时文件清理之前排空配音任务；退出可以关闭本地 HTTP。
         try
         {
