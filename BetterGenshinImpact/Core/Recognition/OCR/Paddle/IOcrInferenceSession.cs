@@ -27,6 +27,21 @@ internal sealed class OrtOcrInferenceSession(InferenceSession session) : IOcrInf
 {
     public string InputName { get; } = session.InputNames[0];
 
+    /// <summary>使用已创建会话的元数据确认 batch 输入与 CTC 输出，无需额外加载模型。</summary>
+    internal bool SupportsBatch(int modelHeight)
+    {
+        var input = session.InputMetadata[InputName];
+        var output = session.OutputMetadata[session.OutputNames[0]];
+        return session.InputMetadata.Count == 1 && input.IsTensor && output.IsTensor
+            && HasBatchContract(input.ElementType, input.Dimensions, output.ElementType, output.Dimensions, modelHeight);
+    }
+
+    /// <summary>要求 float32 动态 NCHW 输入及动态 batch 的三维 CTC 概率输出。</summary>
+    internal static bool HasBatchContract(Type inputType, int[] inputShape, Type outputType, int[] outputShape, int modelHeight)
+        => inputType == typeof(float) && outputType == typeof(float)
+            && inputShape is [< 0, 3, var height, < 0] && height == modelHeight
+            && outputShape is [< 0, _, > 1];
+
     public OcrInferenceResult[] Run(Tensor<float> input)
     {
         using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> results =
