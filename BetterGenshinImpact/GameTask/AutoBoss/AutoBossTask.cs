@@ -717,7 +717,7 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>
             return 0;
         }
 
-        if (!await TryClickTextButton(page, "使用", ScaleRect(1163, 761, 61, 38), 3000))
+        if (!await TryClickTextButton(page, "使用", ScaleRect(1131, 732, 126, 96), 3000))
         {
             return 0;
         }
@@ -762,7 +762,7 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>
             return 0;
         }
 
-        if (!await TryClickTextButton(page, "使用", ScaleRect(1152, 740, 64, 35), 3000))
+        if (!await TryClickTextButton(page, "使用", ScaleRect(1121, 709, 126, 96), 3000))
         {
             return 0;
         }

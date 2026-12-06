@@ -11,6 +11,7 @@ using BetterGenshinImpact.GameTask.Common.Map.Maps.Layer;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Mask;
+using BetterGenshinImpact.Core.Recognition.OpenCv.TemplateMatch;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Helpers;
 using Microsoft.Extensions.Logging;
@@ -31,7 +32,8 @@ public class MapMaskTrigger : ITaskTrigger
     public int Priority => 1; // 低优先级
     public bool IsExclusive => false;
 
-    public GameUiCategory SupportedGameUiCategory => GameUiCategory.Unknown;
+    public bool SupportsGameUiCategory(GameUiCategory category) =>
+        category is GameUiCategory.BigMap or GameUiCategory.Unknown;
 
     /// <summary>
     /// 本触发器所属的运行环境。只借用其中的遮罩单例（MaskWindowMapState），并据 IsStopping 判断后台结果是否作废
@@ -361,20 +363,31 @@ public class MapMaskTrigger : ITaskTrigger
         using var imageRegion = new ImageRegion(workItem.Mat, 0, 0);
         workItem.Mat = null;
 
-        var miniPoint = _navigationInstance.GetPositionStable(imageRegion, nameof(MapTypes.Teyvat), workItem.MapMatchingMethod);
-        if (miniPoint != default)
+        _navigationInstance.GetPositionStable(imageRegion, nameof(MapTypes.Teyvat), workItem.MapMatchingMethod, out var result);
+        if (result != null)
         {
-            double viewportSize = MapAssets.MimiMapRect1080P.Width / 3.0 * 10;
-            PublishMapState(miniMapViewport: new Rect(
-                miniPoint.X - viewportSize / 2.0,
-                miniPoint.Y - viewportSize / 2.0,
-                viewportSize,
-                viewportSize));
+            var sceneMap = MapManager.GetMap(MapTypes.Teyvat, workItem.MapMatchingMethod);
+            PublishMapState(miniMapViewport: CreateMiniMapViewport(result, sceneMap));
         }
         else
         {
             PublishMapState(miniMapViewport: new Rect(0, 0, 0, 0));
         }
+    }
+
+    /// <summary>将小地图定位中心及显示范围转换为场景原生图像视口。</summary>
+    internal static Rect CreateMiniMapViewport(MiniMapMatchResult result, ISceneMap map)
+    {
+        // 将预处理放大的小地图像素按成功层的比例换算成游戏单位，SIFT 沿用普通地图比例。
+        var layerScale = result.LayerScale ?? 1;
+        var worldUnitsPerScreenPixel = (double)MiniMapMatchConfig.ExactSize / MiniMapMatchConfig.OriginalSize / layerScale;
+
+        // 复用地图坐标转换，取得每游戏单位对应的原生底图像素数。
+        var origin = map.ConvertGenshinMapCoordinatesToImageCoordinates(new Point2f(0, 0));
+        var unit = map.ConvertGenshinMapCoordinatesToImageCoordinates(new Point2f(1, 0));
+        var size = MapAssets.MimiMapRect1080P.Width * worldUnitsPerScreenPixel * Math.Abs(unit.X - origin.X);
+        var center = result.ImagePosition;
+        return new Rect(center.X - size / 2, center.Y - size / 2, size, size);
     }
 
     /// <summary>

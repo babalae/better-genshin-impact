@@ -42,7 +42,7 @@ internal static partial class PluginCompatibility
             return $"不支持的清单版本 {manifest.ManifestVersion}";
         }
 
-        if (!IdRegex().IsMatch(manifest.Id) || ReservedIds.Contains(manifest.Id))
+        if (!IsValidId(manifest.Id))
         {
             return $"插件标识“{manifest.Id}”不合法";
         }
@@ -68,42 +68,60 @@ internal static partial class PluginCompatibility
             return $"找不到入口程序集 {manifest.Entry}";
         }
 
-        if (!TryParse(manifest.SdkVersion, out var sdk))
+        return CheckHostVersion(manifest.SdkVersion, manifest.MaxHostVersion, Global.Version);
+    }
+
+    /// <summary>
+    /// 检查插件声明的开发包版本和最高支持版本是否允许在指定的 BetterGI 版本上运行。
+    /// 插件清单和商店索引中的版本条目共用这条规则。
+    /// </summary>
+    /// <param name="sdkVersion">编译时使用的开发包版本，即支持的最低 BetterGI 版本。</param>
+    /// <param name="maxHostVersion">支持的最高 BetterGI 版本，空字符串表示不限。</param>
+    /// <param name="hostVersion">BetterGI 版本；开发版等无法解析的版本号跳过与它的比较。</param>
+    /// <returns>不兼容的原因；兼容时为 null。</returns>
+    public static string? CheckHostVersion(string? sdkVersion, string? maxHostVersion, string? hostVersion)
+    {
+        if (!TryParse(sdkVersion, out var sdk))
         {
-            return $"开发包版本“{manifest.SdkVersion}”不是有效的版本号";
+            return $"开发包版本“{sdkVersion}”不是有效的版本号";
         }
 
         if (TryParse(MinSdkVersion, out var minimum) && sdk.ComparePrecedenceTo(minimum) < 0)
         {
-            return $"插件基于旧版本 BetterGI（{manifest.SdkVersion}）编译，请更新插件";
+            return $"插件基于旧版本 BetterGI（{sdkVersion}）编译，请更新插件";
         }
 
         // 开发版等无法解析版本号的主程序跳过以下比较
-        if (!TryParse(Global.Version, out var host))
+        if (!TryParse(hostVersion, out var host))
         {
             return null;
         }
 
         if (sdk.ComparePrecedenceTo(host) > 0)
         {
-            return $"需要 BetterGI {manifest.SdkVersion} 或更高版本";
+            return $"需要 BetterGI {sdkVersion} 或更高版本";
         }
 
-        if (!string.IsNullOrEmpty(manifest.MaxHostVersion))
+        if (!string.IsNullOrEmpty(maxHostVersion))
         {
-            if (!TryParse(manifest.MaxHostVersion, out var maximum))
+            if (!TryParse(maxHostVersion, out var maximum))
             {
-                return $"最高支持版本“{manifest.MaxHostVersion}”不是有效的版本号";
+                return $"最高支持版本“{maxHostVersion}”不是有效的版本号";
             }
 
             if (host.ComparePrecedenceTo(maximum) > 0)
             {
-                return $"只支持到 BetterGI {manifest.MaxHostVersion}";
+                return $"只支持到 BetterGI {maxHostVersion}";
             }
         }
 
         return null;
     }
+
+    /// <summary>
+    /// 插件标识是否符合规则且不是保留标识。
+    /// </summary>
+    public static bool IsValidId(string? id) => id is not null && IdRegex().IsMatch(id) && !ReservedIds.Contains(id);
 
     /// <summary>
     /// 按 Semver 严格格式解析版本号。

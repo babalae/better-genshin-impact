@@ -1,29 +1,42 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Plugins.Hosting;
 using BetterGenshinImpact.Core.Plugins.Pluggables;
+using BetterGenshinImpact.Core.Plugins.Store;
+using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.View.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
-using Microsoft.Win32;
+using static BetterGenshinImpact.ViewModel.Pages.Plugins.PluginText;
 
 namespace BetterGenshinImpact.ViewModel.Pages.Plugins;
 
 /// <summary>
-/// 插件页：功能选择（各可插拔能力使用哪个实现）与已安装插件（启用、停用、安装、卸载）。
-/// 设计见 Docs/design/plugin-system.md 第 13 节。
+/// 插件页：“已安装”和“商店”两个标签，以及两者共用的插件详情页。
+/// 功能选择不再单独列出，放在插件详情页中，只列该插件提供的能力。
+/// 设计见 Docs/design/plugin-store.md 第 2 节，插件宿主见 Docs/design/plugin-system.md 第 13 节。
 /// </summary>
 public sealed partial class PluginsPageViewModel : ViewModel
 {
+    /// <summary>
+    /// “已安装”标签的序号。
+    /// </summary>
+    private const int InstalledTabIndex = 0;
+
+    /// <summary>
+    /// “商店”标签的序号。
+    /// </summary>
+    private const int StoreTabIndex = 1;
+
     /// <summary>
     /// 插件宿主。
     /// </summary>
@@ -33,6 +46,21 @@ public sealed partial class PluginsPageViewModel : ViewModel
     /// 可插拔能力注册表。
     /// </summary>
     private readonly PluggableRegistry _registry;
+
+    /// <summary>
+    /// 插件商店。
+    /// </summary>
+    private readonly PluginStoreService _store;
+
+    /// <summary>
+    /// 插件配置：权限提示是否已关闭。
+    /// </summary>
+    private readonly PluginConfig _config;
+
+    /// <summary>
+    /// 远程图片服务。
+    /// </summary>
+    private readonly IRemoteImageService _images;
 
     /// <summary>
     /// 日志。
@@ -45,9 +73,19 @@ public sealed partial class PluginsPageViewModel : ViewModel
     private readonly IPluginSettingsDialogs _settingsDialogs;
 
     /// <summary>
+    /// 安装流程。
+    /// </summary>
+    private readonly PluginInstallFlow _installFlow;
+
+    /// <summary>
     /// 按插件条目复用插件项，避免重复订阅条目的变化。
     /// </summary>
     private readonly Dictionary<PluginEntry, InstalledPluginItemViewModel> _items = [];
+
+    /// <summary>
+    /// 是否已经进入过插件页，第一次进入时按是否有插件选择默认标签。
+    /// </summary>
+    private bool _visited;
 
     /// <summary>
     /// 是否没有任何插件。
@@ -56,30 +94,61 @@ public sealed partial class PluginsPageViewModel : ViewModel
     private bool _hasNoPlugins;
 
     /// <summary>
-    /// 是否正在安装或卸载。
+    /// 是否正在从文件安装或卸载。
     /// </summary>
     [ObservableProperty]
     private bool _isBusy;
 
     /// <summary>
+    /// 选中的标签：0 为已安装，1 为商店。
+    /// </summary>
+    [ObservableProperty]
+    private int _selectedTabIndex;
+
+    /// <summary>
+    /// 打开的详情页，没有时为 null。
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDetailOpen))]
+    private PluginDetailViewModel? _detail;
+
+    /// <summary>
+    /// 有更新的已安装插件数量。
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUpdates), nameof(UpdateSummaryText))]
+    private int _updateCount;
+
+    /// <summary>
     /// 创建插件页 ViewModel。
     /// </summary>
-    public PluginsPageViewModel(PluginManager manager, PluggableRegistry registry, IPluginSettingsDialogs settingsDialogs,
+    public PluginsPageViewModel(PluginManager manager, PluggableRegistry registry, PluginStoreService store, AllConfig config,
+        IPluginSettingsDialogs settingsDialogs, IPluginStoreSourcesDialog sourcesDialog, IRemoteImageService images,
         ILogger<PluginsPageViewModel> logger)
     {
         _manager = manager;
         _registry = registry;
+        _store = store;
+        _config = config.PluginConfig;
         _settingsDialogs = settingsDialogs;
+        _images = images;
         _logger = logger;
-        // 每行自己订阅注册表的变化
+        _installFlow = new PluginInstallFlow(manager, registry, store, logger);
+
+        // 每项可插拔能力一个选择控件，自己订阅注册表的变化；详情页按插件提供的能力取用
         Pluggables = new ObservableCollection<PluggableItemViewModel>(
             registry.All.Select(descriptor => new PluggableItemViewModel(registry, descriptor)));
+        Store = new PluginStoreViewModel(store, manager, _installFlow, images, sourcesDialog);
+        Store.ItemsChanged += (_, _) => LinkStoreItems();
+
+        // 实现增减、选择变化时刷新“用于 …”；事件可能来自任意线程。插件页是单例，订阅随进程结束
+        _registry.Changed += (_, _) => _ = Application.Current?.Dispatcher.InvokeAsync(RefreshUsage);
         _manager.Plugins.CollectionChanged += (_, _) => RebuildPlugins();
         RebuildPlugins();
     }
 
     /// <summary>
-    /// 功能选择：每项可插拔能力一行。
+    /// 每项可插拔能力的选择控件，详情页的“功能”按插件提供的能力从中取用。
     /// </summary>
     public ObservableCollection<PluggableItemViewModel> Pluggables { get; }
 
@@ -89,14 +158,60 @@ public sealed partial class PluginsPageViewModel : ViewModel
     public ObservableCollection<InstalledPluginItemViewModel> Plugins { get; } = [];
 
     /// <summary>
-    /// 是否可以安装、卸载插件（只有主实例可以）。
+    /// “商店”标签。
+    /// </summary>
+    public PluginStoreViewModel Store { get; }
+
+    /// <summary>
+    /// 是否可以安装、卸载插件，以及使用商店（只有主实例可以）。
     /// </summary>
     public bool CanManagePackages => _manager.CanManagePackages;
 
     /// <summary>
-    /// 进入插件页时重新扫描插件目录。
+    /// 是否打开了详情页。
     /// </summary>
-    public override void OnNavigatedTo() => Refresh();
+    public bool IsDetailOpen => Detail is not null;
+
+    /// <summary>
+    /// 是否显示权限提示条。
+    /// </summary>
+    public bool ShowPermissionTip
+    {
+        get => !_config.PermissionTipDismissed;
+        set
+        {
+            _config.PermissionTipDismissed = !value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>
+    /// 是否有已安装插件可以更新。
+    /// </summary>
+    public bool HasUpdates => UpdateCount > 0;
+
+    /// <summary>
+    /// 可更新数量的说明。
+    /// </summary>
+    public string UpdateSummaryText => F("{0} 个插件可更新", UpdateCount);
+
+    /// <summary>
+    /// 进入插件页时重新扫描插件目录，并在后台检查商店（距上次超过 1 小时才请求）。第一次进入时，没有插件则打开商店。
+    /// </summary>
+    public override void OnNavigatedTo()
+    {
+        Refresh();
+        if (!_visited)
+        {
+            _visited = true;
+            SelectedTabIndex = HasNoPlugins && CanManagePackages ? StoreTabIndex : InstalledTabIndex;
+        }
+
+        if (CanManagePackages)
+        {
+            _ = _store.RefreshAsync(force: false);
+        }
+    }
 
     /// <summary>
     /// 重新扫描插件目录，并刷新功能选择。
@@ -109,7 +224,15 @@ public sealed partial class PluginsPageViewModel : ViewModel
         {
             pluggable.Refresh();
         }
+
+        RefreshUsage();
     }
+
+    /// <summary>
+    /// 重新拉取商店索引，检查已安装插件的更新。
+    /// </summary>
+    [RelayCommand]
+    private Task CheckUpdatesAsync() => _store.RefreshAsync(force: true);
 
     /// <summary>
     /// 打开插件目录，不存在时创建。
@@ -124,72 +247,23 @@ public sealed partial class PluginsPageViewModel : ViewModel
         }
         catch (Exception e)
         {
-            _ = ThemedMessageBox.ErrorAsync($"无法打开插件目录：{e.Message}", "插件");
+            _ = ThemedMessageBox.ErrorAsync(F("无法打开插件目录：{0}", e.Message), T("插件"));
         }
     }
 
     /// <summary>
-    /// 从本地 zip 或 nupkg 安装插件：检查安装包、确认、安装，新插件询问是否立即启用。
+    /// 从本地 zip 或 nupkg 安装插件。
     /// </summary>
     [RelayCommand]
     private async Task InstallFromFileAsync()
     {
-        var dialog = new OpenFileDialog
-        {
-            Title = "选择插件安装包",
-            Filter = "BetterGI 插件 (*.zip;*.nupkg)|*.zip;*.nupkg",
-            CheckFileExists = true,
-        };
-        if (dialog.ShowDialog() != true)
-        {
-            return;
-        }
-
-        // 1. 检查安装包
-        PluginPackage package;
-        try
-        {
-            package = _manager.InspectPackage(dialog.FileName);
-        }
-        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
-        {
-            await ThemedMessageBox.ErrorAsync($"无法读取安装包：{e.Message}", "安装插件");
-            return;
-        }
-
-        var manifest = package.Manifest;
-        if (package.CompatibilityError is { } error)
-        {
-            await ThemedMessageBox.ErrorAsync($"插件“{manifest.Name}”无法在当前版本中使用：{error}", "安装插件");
-            return;
-        }
-
-        // 2. 确认
-        if (await ThemedMessageBox.QuestionAsync(BuildInstallConfirmation(package), "安装插件") != MessageBoxResult.Yes)
-        {
-            return;
-        }
-
-        // 3. 安装；同标识的插件正在使用时，新版本在下次启动时生效
         IsBusy = true;
         try
         {
-            var result = await _manager.InstallAsync(package);
-            if (result.RequiresRestart)
+            if (await _installFlow.InstallFromFileAsync())
             {
-                await ThemedMessageBox.InformationAsync("该插件已加载，新版本将在重启 BetterGI 后生效。", "安装插件");
+                SelectedTabIndex = InstalledTabIndex;
             }
-            else if (result.Entry.State == PluginState.Disabled
-                     && await ThemedMessageBox.QuestionAsync($"插件“{manifest.Name}”已安装，是否立即启用？", "安装插件") == MessageBoxResult.Yes
-                     && !_manager.Enable(result.Entry))
-            {
-                await ThemedMessageBox.ErrorAsync($"启用插件“{manifest.Name}”失败：{result.Entry.Error}", "启用插件");
-            }
-        }
-        catch (Exception e)
-        {
-            _logger.LogError(e, "安装插件 {Id} 失败", manifest.Id);
-            await ThemedMessageBox.ErrorAsync($"安装插件失败：{e.Message}", "安装插件");
         }
         finally
         {
@@ -198,20 +272,47 @@ public sealed partial class PluginsPageViewModel : ViewModel
     }
 
     /// <summary>
-    /// 卸载插件：确认后停用并删除，已加载的插件在下次启动时删除文件。插件数据保留。
+    /// 打开插件详情：参数为已安装插件或商店插件，两边的信息合并显示。
     /// </summary>
     [RelayCommand]
-    private async Task UninstallAsync(InstalledPluginItemViewModel? item)
+    private void OpenDetail(object? parameter)
     {
-        if (item is null)
+        var id = parameter switch
+        {
+            InstalledPluginItemViewModel installed => installed.Id,
+            StorePluginItemViewModel storeItem => storeItem.Id,
+            _ => null,
+        };
+        if (id is null)
         {
             return;
         }
 
+        Detail?.Detach();
+        Detail = new PluginDetailViewModel(FindInstalled(id), Store.Find(id), _store, _images,
+            pluggableId => Pluggables.FirstOrDefault(p => p.Descriptor.Id == pluggableId));
+        _ = Detail.LoadAsync();
+    }
+
+    /// <summary>
+    /// 关闭详情，回到列表。
+    /// </summary>
+    [RelayCommand]
+    private void CloseDetail()
+    {
+        Detail?.Detach();
+        Detail = null;
+    }
+
+    /// <summary>
+    /// 卸载插件：确认后停用并删除，已加载的插件在下次启动时删除文件。插件数据保留。
+    /// </summary>
+    private async Task UninstallAsync(InstalledPluginItemViewModel item)
+    {
         var dataDirectory = Global.Absolute(Path.Combine("User", "PluginData", item.Id));
         if (await ThemedMessageBox.QuestionAsync(
-                $"确定卸载插件“{item.Name}”吗？\n\n插件的数据保留在 {dataDirectory}，重新安装后恢复。",
-                "卸载插件") != MessageBoxResult.Yes)
+                F("确定卸载插件“{0}”吗？\n\n插件的数据保留在 {1}，重新安装后恢复。", item.Name, dataDirectory),
+                T("卸载插件")) != MessageBoxResult.Yes)
         {
             return;
         }
@@ -221,13 +322,13 @@ public sealed partial class PluginsPageViewModel : ViewModel
         {
             if (await _manager.UninstallAsync(item.Entry))
             {
-                await ThemedMessageBox.InformationAsync("插件已停用，文件将在下次启动 BetterGI 时删除。", "卸载插件");
+                await ThemedMessageBox.InformationAsync(T("插件已停用，文件将在下次启动 BetterGI 时删除。"), T("卸载插件"));
             }
         }
         catch (Exception e)
         {
             _logger.LogError(e, "卸载插件 {Id} 失败", item.Id);
-            await ThemedMessageBox.ErrorAsync($"卸载插件失败：{e.Message}", "卸载插件");
+            await ThemedMessageBox.ErrorAsync(F("卸载插件失败：{0}", e.Message), T("卸载插件"));
         }
         finally
         {
@@ -236,41 +337,13 @@ public sealed partial class PluginsPageViewModel : ViewModel
     }
 
     /// <summary>
-    /// 安装确认的内容：插件信息、版本变化和权限提示。
-    /// </summary>
-    private string BuildInstallConfirmation(PluginPackage package)
-    {
-        var manifest = package.Manifest;
-        var installed = _manager.Find(manifest.Id);
-        var text = new StringBuilder();
-        text.AppendLine($"名称：{manifest.Name}");
-        text.AppendLine($"标识：{manifest.Id}");
-        text.AppendLine(installed is null
-            ? $"版本：{manifest.Version}"
-            : $"版本：{installed.Manifest.Version} → {manifest.Version}");
-        if (manifest.Authors.Count > 0)
-        {
-            text.AppendLine($"作者：{string.Join("、", manifest.Authors)}");
-        }
-
-        text.AppendLine($"大小：{package.TotalBytes / 1024d / 1024d:F1} MB，{package.FileCount} 个文件");
-        if (installed is not null && Global.IsNewVersion(manifest.Version, installed.Manifest.Version))
-        {
-            text.AppendLine("注意：安装包的版本低于已安装的版本。");
-        }
-
-        text.AppendLine();
-        text.Append("插件拥有与 BetterGI 相同的系统权限（管理员），请只安装可信来源的插件。是否安装？");
-        return text.ToString();
-    }
-
-    /// <summary>
-    /// 按插件宿主的列表同步插件项：复用已有项，移除的项停止跟踪。
+    /// 按插件宿主的列表同步插件项：复用已有项，移除的项停止跟踪。然后关联商店条目、刷新商店卡片状态和详情页。
     /// </summary>
     private void RebuildPlugins()
     {
         foreach (var removed in _items.Keys.Except(_manager.Plugins).ToList())
         {
+            _items[removed].PropertyChanged -= OnPluginItemPropertyChanged;
             _items[removed].Detach();
             _items.Remove(removed);
         }
@@ -280,7 +353,9 @@ public sealed partial class PluginsPageViewModel : ViewModel
         {
             if (!_items.TryGetValue(entry, out var item))
             {
-                item = new InstalledPluginItemViewModel(entry, _manager, GetPluggableName, _settingsDialogs);
+                item = new InstalledPluginItemViewModel(entry, _manager, _registry, _installFlow, _settingsDialogs, _images,
+                    UninstallAsync);
+                item.PropertyChanged += OnPluginItemPropertyChanged;
                 _items[entry] = item;
             }
 
@@ -288,11 +363,63 @@ public sealed partial class PluginsPageViewModel : ViewModel
         }
 
         HasNoPlugins = Plugins.Count == 0;
+        LinkStoreItems();
     }
 
     /// <summary>
-    /// 按可插拔能力标识取显示名称。
+    /// 为每个已安装插件关联当前商店源中的同一插件（用于更新和封面），刷新商店卡片状态、可更新数量和详情页。
     /// </summary>
-    private string GetPluggableName(string pluggableId)
-        => _registry.All.FirstOrDefault(d => d.Id == pluggableId)?.DisplayName ?? pluggableId;
+    private void LinkStoreItems()
+    {
+        foreach (var item in Plugins)
+        {
+            item.StoreItem = Store.Find(item.Id);
+        }
+
+        Store.RefreshStates();
+        UpdateCount = Plugins.Count(p => p.HasUpdate);
+        if (Detail is { } detail)
+        {
+            detail.Installed = FindInstalled(detail.Id);
+            detail.StoreItem = Store.Find(detail.Id);
+            // 插件已卸载且不在当前商店源中，详情已没有内容可显示
+            if (detail.Installed is null && detail.StoreItem is null)
+            {
+                CloseDetail();
+            }
+        }
+    }
+
+    /// <summary>
+    /// 已安装插件的状态、版本或更新状态变化时，刷新商店卡片状态和可更新数量。
+    /// </summary>
+    private void OnPluginItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(InstalledPluginItemViewModel.StatusText) or nameof(InstalledPluginItemViewModel.VersionText))
+        {
+            Store.Find(((InstalledPluginItemViewModel)sender!).Id)?.Refresh();
+        }
+
+        if (e.PropertyName is nameof(InstalledPluginItemViewModel.HasUpdate))
+        {
+            UpdateCount = Plugins.Count(p => p.HasUpdate);
+        }
+    }
+
+    /// <summary>
+    /// 刷新每个已安装插件是否正被使用。
+    /// </summary>
+    private void RefreshUsage()
+    {
+        foreach (var item in Plugins)
+        {
+            item.RefreshUsage();
+        }
+    }
+
+    /// <summary>
+    /// 按标识查找已安装插件项（不含已卸载的）。
+    /// </summary>
+    private InstalledPluginItemViewModel? FindInstalled(string id)
+        => Plugins.FirstOrDefault(p => p.Id == id && p.Entry.State != PluginState.Uninstalled);
 }

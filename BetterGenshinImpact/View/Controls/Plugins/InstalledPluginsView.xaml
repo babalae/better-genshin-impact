@@ -1,0 +1,187 @@
+<UserControl x:Class="BetterGenshinImpact.View.Controls.Plugins.InstalledPluginsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:plugins="clr-namespace:BetterGenshinImpact.ViewModel.Pages.Plugins"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             d:DataContext="{d:DesignInstance Type=plugins:PluginsPageViewModel}"
+             d:DesignWidth="900"
+             mc:Ignorable="d">
+    <!--  插件页“已安装”标签：权限提示、更新汇总、已安装插件卡片。DataContext 为 PluginsPageViewModel。见 Docs/design/plugin-store.md 第 2.2 节  -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/BetterGI;component/View/Controls/Plugins/PluginCardStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <StackPanel>
+        <!--  权限提示：关闭后不再显示  -->
+        <ui:InfoBar Margin="0,0,0,12"
+                    IsClosable="True"
+                    IsOpen="{Binding ShowPermissionTip, Mode=TwoWay}"
+                    Message="{i18n:T 插件拥有与 BetterGI 相同的系统权限（管理员），请只安装可信来源的插件。}"
+                    Severity="Warning"
+                    Title="{i18n:T 注意}">
+            <ui:InfoBar.Style>
+                <Style BasedOn="{StaticResource {x:Type ui:InfoBar}}" TargetType="ui:InfoBar">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding ShowPermissionTip, Mode=OneWay}" Value="False">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </ui:InfoBar.Style>
+        </ui:InfoBar>
+
+        <!--  工具栏：刷新扫描插件目录；有更新时显示数量，“检查更新”重新拉取商店索引  -->
+        <Grid Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ui:Button Command="{Binding RefreshCommand}"
+                       Content="{i18n:T 刷新}"
+                       Icon="{ui:SymbolIcon ArrowSync24}" />
+            <TextBlock Grid.Column="2"
+                       Margin="0,0,12,0"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                       Text="{Binding UpdateSummaryText, Mode=OneWay}"
+                       Visibility="{Binding HasUpdates, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            <ui:Button Grid.Column="3"
+                       Command="{Binding CheckUpdatesCommand}"
+                       Content="{i18n:T 检查更新}"
+                       Icon="{ui:SymbolIcon ArrowDownload24}"
+                       Visibility="{Binding CanManagePackages, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+        </Grid>
+
+        <TextBlock Margin="0,0,0,8"
+                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                   Text="{i18n:T 尚未安装插件。可以在“商店”中安装，或从文件安装。}"
+                   TextWrapping="Wrap"
+                   Visibility="{Binding HasNoPlugins, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
+        <!--  已安装插件卡片  -->
+        <ItemsControl Margin="0,0,-12,0"
+                      ItemsPanel="{StaticResource PluginCardPanel}"
+                      ItemsSource="{Binding Plugins, Mode=OneWay}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type plugins:InstalledPluginItemViewModel}">
+                    <Border Style="{StaticResource PluginCardBorder}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <!--  封面、名称、状态：点击打开详情  -->
+                            <Button AutomationProperties.Name="{Binding Name, Mode=OneWay}"
+                                    Command="{Binding DataContext.OpenDetailCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                    CommandParameter="{Binding Mode=OneWay}"
+                                    Style="{StaticResource PluginCardOpenButton}">
+                                <StackPanel>
+                                    <Grid>
+                                        <ContentControl Content="{Binding Artwork, Mode=OneWay}"
+                                                        ContentTemplate="{StaticResource PluginCoverTemplate}"
+                                                        Focusable="False"
+                                                        IsTabStop="False" />
+                                        <Border Margin="10"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Top"
+                                                Style="{StaticResource PluginAccentBadge}"
+                                                Visibility="{Binding HasUpdate, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                            <TextBlock Text="{Binding UpdateBadgeText, Mode=OneWay}" />
+                                        </Border>
+                                    </Grid>
+                                    <Grid Margin="14,12,14,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <ContentControl Width="32"
+                                                        Height="32"
+                                                        Content="{Binding Artwork, Mode=OneWay}"
+                                                        ContentTemplate="{StaticResource PluginIconTemplate}"
+                                                        Focusable="False"
+                                                        IsTabStop="False" />
+                                        <StackPanel Grid.Column="1"
+                                                    Margin="10,0,0,0"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Style="{StaticResource PluginCardTitle}" Text="{Binding Name, Mode=OneWay}" />
+                                            <TextBlock Style="{StaticResource PluginSecondaryText}" Text="{Binding VersionText, Mode=OneWay}" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <Grid Margin="14,10,14,0" ToolTip="{Binding StatusText, Mode=OneWay}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Ellipse VerticalAlignment="Center" Style="{StaticResource PluginStatusDot}" />
+                                        <TextBlock Grid.Column="1"
+                                                   Margin="6,0,0,0"
+                                                   Style="{StaticResource PluginStatusText}"
+                                                   Text="{Binding StatusText, Mode=OneWay}" />
+                                    </Grid>
+                                    <!--  正在从商店更新时显示进度  -->
+                                    <TextBlock Margin="14,6,14,0"
+                                               Style="{StaticResource PluginSecondaryText}"
+                                               Visibility="{Binding IsUpdating, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <Run Text="{i18n:T 正在更新}" />
+                                        <Run Text="{Binding StoreItem.ProgressText, Mode=OneWay}" />
+                                    </TextBlock>
+                                </StackPanel>
+                            </Button>
+
+                            <!--  插件设置、更多操作、启用开关  -->
+                            <Grid Grid.Row="1" Margin="8,10,14,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:Button AutomationProperties.Name="{i18n:T 插件设置}"
+                                           Command="{Binding OpenSettingsCommand}"
+                                           Icon="{ui:SymbolIcon Settings24}"
+                                           Style="{StaticResource PluginCardIconButton}"
+                                           ToolTip="{i18n:T 插件设置}"
+                                           Visibility="{Binding HasSettings, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                <ui:DropDownButton Grid.Column="1"
+                                                   AutomationProperties.Name="{i18n:T 更多操作}"
+                                                   Icon="{ui:SymbolIcon MoreHorizontal24}"
+                                                   Style="{StaticResource PluginCardMenuButton}"
+                                                   ToolTip="{i18n:T 更多操作}">
+                                    <ui:DropDownButton.Flyout>
+                                        <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                            <MenuItem Command="{Binding UpdateCommand}"
+                                                      Header="{Binding StoreItem.ActionText, Mode=OneWay}"
+                                                      Visibility="{Binding CanUpdate, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                            <MenuItem Command="{Binding OpenDirectoryCommand}" Header="{i18n:T 打开目录}" />
+                                            <MenuItem Command="{Binding OpenHomepageCommand}"
+                                                      Header="{i18n:T 主页}"
+                                                      Visibility="{Binding HasHomepage, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                            <Separator />
+                                            <MenuItem Command="{Binding UninstallCommand}"
+                                                      Header="{i18n:T 卸载}"
+                                                      IsEnabled="{Binding CanUninstall, Mode=OneWay}" />
+                                        </ContextMenu>
+                                    </ui:DropDownButton.Flyout>
+                                </ui:DropDownButton>
+                                <ui:ToggleSwitch Grid.Column="3"
+                                                 AutomationProperties.Name="{i18n:T 启用插件}"
+                                                 IsChecked="{Binding IsEnabled, Mode=TwoWay}"
+                                                 IsEnabled="{Binding CanToggle, Mode=OneWay}" />
+                            </Grid>
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+    </StackPanel>
+</UserControl>

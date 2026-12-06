@@ -28,7 +28,13 @@ public static class DownloadCategories
         "主页网络背景图片的下载，完成后移入用户目录，留下的通常是未完成的下载");
 
     /// <summary>
+    /// 插件商店下载的插件安装包
+    /// </summary>
+    public static readonly DownloadCategory Plugins = new("plugins", "插件安装包",
+        "插件商店下载的插件安装包，安装成功后自动删除，留下的通常是未完成或安装失败的下载");
+
+    /// <summary>
     /// 全部分类，供存储区域登记
     /// </summary>
-    public static IReadOnlyList<DownloadCategory> All { get; } = [OnnxRuntime, BannerImage];
+    public static IReadOnlyList<DownloadCategory> All { get; } = [OnnxRuntime, BannerImage, Plugins];
 }

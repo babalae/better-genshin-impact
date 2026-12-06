@@ -14,6 +14,7 @@ using BetterGenshinImpact.Core.Recognition.ONNX;
 using BetterGenshinImpact.Core.Monitor;
 using BetterGenshinImpact.Core.Plugins.Hosting;
 using BetterGenshinImpact.Core.Plugins.Pluggables;
+using BetterGenshinImpact.Core.Plugins.Store;
 using BetterGenshinImpact.Core.Script;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.SoloTask;
@@ -45,6 +46,7 @@ using BetterGenshinImpact.Service.ExternalAccess;
 using BetterGenshinImpact.Service.ExternalAccess.Logging;
 using BetterGenshinImpact.Service.Guide;
 using BetterGenshinImpact.Service.Instance;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.Service.KeyMacro;
@@ -66,6 +68,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Serilog;
 using Serilog.Events;
 using Serilog.Sinks.RichTextBox.Abstraction;
@@ -82,12 +85,25 @@ namespace BetterGenshinImpact;
 
 public partial class App : Application
 {
+    /// <summary>应用宿主已经构建时才供静态服务入口使用。</summary>
+    private static volatile IServiceProvider? _applicationServices;
+
+    /// <summary>宿主由 WPF 应用实例创建，静态访问 App 不会执行启动流程。</summary>
+    private readonly IHost _host = CreateHost();
+
+    /// <summary>在 WPF 初始化资源之前发布已构建的应用服务。</summary>
+    public App()
+    {
+        _applicationServices = _host.Services;
+    }
+
     // The.NET Generic Host provides dependency injection, configuration, logging, and other services.
     // https://docs.microsoft.com/dotnet/core/extensions/generic-host
     // https://docs.microsoft.com/dotnet/core/extensions/dependency-injection
     // https://docs.microsoft.com/dotnet/core/extensions/configuration
     // https://docs.microsoft.com/dotnet/core/extensions/logging
-    private static readonly IHost _host = Host.CreateDefaultBuilder()
+    /// <summary>仅在创建应用实例时执行集成检查、提权、实例协调及宿主注册。</summary>
+    private static IHost CreateHost() => Host.CreateDefaultBuilder()
         .CheckIntegration()
         .UseElevated()
         .UseInstanceIpc()
@@ -199,7 +215,10 @@ public partial class App : Application
                 services.AddSingleton<HardwareAccelerationViewModelFactory>();
                 services.AddSingleton<IInferenceSettingsInteraction, InferenceSettingsInteraction>();
 
-                services.AddLocalization();
+                // 游戏语言可以由插件提供，此时插件尚未加载，不在这里校验或重置配置；
+                // 不可用的游戏语言（插件未启用，或历史版本可选的 ja/ru）在取值时回退，PluginManager.Initialize() 末尾记录警告
+                services.AddSingleton(GameTextService.Instance);
+
                 var i18nService = I18nService.Instance;
                 var uiLanguage = all.OtherConfig.UiCultureInfoName switch
                 {
@@ -258,6 +277,9 @@ public partial class App : Application
                 pluggables.RegisterProxies(services);
                 services.AddSingleton<PluginManager>();
                 services.AddSingleton<IPluginSettingsDialogs, PluginSettingsDialogs>();
+                // 插件商店：拉取商店源索引、下载安装包，见 Docs/design/plugin-store.md
+                services.AddSingleton<PluginStoreService>();
+                services.AddSingleton<IPluginStoreSourcesDialog, PluginStoreSourcesDialog>();
                 services.AddSingleton<SoloTaskExecutionService>();
                 services.AddSingleton<InstanceService>();
                 services.AddHostedService(sp => sp.GetRequiredService<InstanceService>());
@@ -281,6 +303,8 @@ public partial class App : Application
                 services.AddSingleton<ChildSessionService>();
                 services.AddTransient<ChildSessionWindowViewModel>();
                 services.AddTransient<ChildSessionWindow>();
+                services.AddTransient<ChildSessionDiagnosticsWindowViewModel>();
+                services.AddTransient<ChildSessionDiagnosticsWindow>();
 
                 // Views
                 services.AddView<HomePage, HomePageViewModel>();
@@ -518,11 +542,14 @@ public partial class App : Application
     /// </summary>
     private static readonly ExceptionLogWriter _exceptionLog = new(() => Log.ForContext<App>());
 
-    public static IServiceProvider ServiceProvider => _host.Services;
+    /// <summary>取得已初始化的应用服务容器，未启动应用时抛出异常。</summary>
+    public static IServiceProvider ServiceProvider => _applicationServices
+        ?? throw new InvalidOperationException("BetterGI 应用宿主尚未初始化。");
 
+    /// <summary>为当前运行环境获取日志记录器，独立运行的组件使用空日志记录器。</summary>
     public static ILogger<T> GetLogger<T>()
     {
-        return _host.Services.GetService<ILogger<T>>()!;
+        return _applicationServices?.GetService<ILogger<T>>() ?? NullLogger<T>.Instance;
     }
 
     /// <summary>
@@ -532,7 +559,7 @@ public partial class App : Application
     /// <returns>Instance of the service or <see langword="null"/>.</returns>
     public static T? GetService<T>() where T : class
     {
-        return _host.Services.GetService(typeof(T)) as T;
+        return _applicationServices?.GetService<T>();
     }
 
     /// <summary>
@@ -542,7 +569,7 @@ public partial class App : Application
     /// <returns></returns>
     public static object? GetService(Type type)
     {
-        return _host.Services.GetService(type);
+        return _applicationServices?.GetService(type);
     }
 
     /// <summary>
@@ -628,7 +655,7 @@ public partial class App : Application
     }
 
     /// <summary>尽力执行上次登记、推迟到本次启动的存储清理；失败时只记录日志，不影响 BetterGI 启动。</summary>
-    private static void TryExecutePendingCleanup()
+    private void TryExecutePendingCleanup()
     {
         try
         {
@@ -676,6 +703,25 @@ public partial class App : Application
 
         // 先通知当前运行退出，再停止宿主服务，避免任务在依赖项释放后继续执行。
         _host.Services.GetService<TaskStopService>()?.StopAll(TaskStopReason.ApplicationShutdown);
+
+        // 排空触发器在途 tick：本方法 finally 末尾会运行期销毁 ncnn Vulkan 全局实例，
+        // 若此时仍有 ncnn 推理在跑，拆卸期 atexit 的 destroy_gpu_instance 会进入 Intel ICD（igvk64）
+        // 的 loader-lock 路径并 fail-fast（0xc0000409）。TaskTriggerDispatcher 不是 hosted service，
+        // _host.StopAsync() 不会停它的 timer，必须显式同步停表并借同一把 _locker 等待上一帧识别结束。
+        // 必须在第一个 await 之前同步完成（async void 的续体排回已停止的 Dispatcher 会死锁）。
+        var triggerDispatcher = _host.Services.GetService<TaskTriggerDispatcher>();
+        try { triggerDispatcher?.StopTimer(); } catch { /* 退出路径不抛 */ }
+        try { triggerDispatcher?.PauseForInference().Dispose(); } catch { }
+
+        // BetterGI 先于游戏退出时，写回启动游戏前临时关闭的 Windows 自动 HDR
+        try
+        {
+            WindowsAutoHdrRegistryHelper.Restore();
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+        }
 
         // 在推理运行时、日志和临时文件清理之前排空配音任务；退出可以关闭本地 HTTP。
         try
@@ -733,6 +779,11 @@ public partial class App : Application
                 }
                 finally
                 {
+                    // 运行期销毁 ncnn Vulkan 全局实例（ncnn 官方要求的退出前调用）。
+                    // 仅在 shim 已加载过时执行；导出缺失视为运行库版本错配，记调试日志后跳过。
+                    try { Core.Recognition.Ncnn.NcnnShim.TryDestroyGpuInstance(); }
+                    catch (Exception ex) { Debug.WriteLine(ex); }
+
                     // 释放控制台窗口
                     ConsoleHelper.FreeConsoleWindow();
                 }
@@ -753,6 +804,36 @@ public partial class App : Application
 
         //非UI线程未捕获异常处理事件(例如自己创建的一个子线程)
         AppDomain.CurrentDomain.UnhandledException += CurrentDomainUnhandledException;
+
+        //进程退出兜底：销毁 ncnn Vulkan 全局实例。
+        //OnExit 是 async void，首个 await 之后主线程立即返回、CLR 关停不等待续体，
+        //收尾段落可能整段跑不到（实测 g_shutdown 仍为 false）；ProcessExit 在 CLR 关停阶段、
+        //早于任何 DLL 卸载时同步执行，是唯一可靠的退出点。
+        AppDomain.CurrentDomain.ProcessExit += OnProcessExitDestroyNcnn;
+    }
+
+    /// <summary>
+    ///     退出阶段兜底：销毁 ncnn Vulkan 全局实例，让 ncnn 注册的 atexit 钩子在
+    ///     <c>DLL_PROCESS_DETACH</c> 时走 <c>created == 0</c> 早退，不再进驱动拆卸路径。
+    ///     <para>
+    ///         Vulkan ICD（igvk64.dll）比 ncnn_shim.dll 后加载，因此在 <c>LdrShutdownProcess</c>
+    ///         中先卸载；此后 ncnn 的 atexit 钩子再调 vkDestroyInstance 会打到已被拆除的驱动状态，
+    ///         驱动抛 C++ 异常而拆卸期没有可用的异常处理器，最终 __fastfail(7)
+    ///         （0xc0000409，表现为关闭时"闪退"并留下 CrashDumps）。
+    ///     </para>
+    ///     <see cref="Core.Recognition.Ncnn.NcnnShim.TryDestroyGpuInstance" /> 幂等且不抛异常，
+    ///     与 OnExit 末尾的调用重复无害（ncnn 侧 created==0 早退）。
+    /// </summary>
+    private static void OnProcessExitDestroyNcnn(object? sender, EventArgs e)
+    {
+        try
+        {
+            Core.Recognition.Ncnn.NcnnShim.TryDestroyGpuInstance();
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+        }
     }
 
     private static void TaskSchedulerUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)

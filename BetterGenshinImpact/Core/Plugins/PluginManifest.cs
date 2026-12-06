@@ -54,7 +54,7 @@ public sealed class PluginManifest
     public string MaxHostVersion { get; set; } = string.Empty;
 
     /// <summary>
-    /// 对应的 NuGet 包标识，用于以后检查更新，可为空。
+    /// 对应的 NuGet 包标识，可为空。从商店的 NuGet 来源安装时用于核对安装包，见 Docs/design/plugin-store.md 第 3.1 节。
     /// </summary>
     public string PackageId { get; set; } = string.Empty;
 
@@ -62,4 +62,14 @@ public sealed class PluginManifest
     /// 插件主页，可为空。
     /// </summary>
     public string Homepage { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 图标（1:1 PNG），插件目录内的相对路径，可为空。路径不安全时忽略。
+    /// </summary>
+    public string Icon { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 封面（16:9 PNG 或 JPEG），插件目录内的相对路径，可为空。路径不安全时忽略。
+    /// </summary>
+    public string Cover { get; set; } = string.Empty;
 }

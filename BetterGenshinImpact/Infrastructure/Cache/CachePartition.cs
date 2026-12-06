@@ -72,8 +72,17 @@ public static class CachePartitions
     };
 
     /// <summary>
+    /// 插件商店的图片和说明文档
+    /// </summary>
+    public static readonly CachePartition PluginStore = new("plugin-store", "插件商店图片与说明", TimeSpan.FromDays(30))
+    {
+        Description = "插件商店中的封面、图标、截图和说明文档",
+        CleanupEffect = "再次浏览插件商店时重新下载",
+    };
+
+    /// <summary>
     /// 全部分区，供存储区域登记和缓存维护使用
     /// </summary>
     public static IReadOnlyList<CachePartition> All { get; } =
-        [MapIcons, MapPointImages, KongyingTavern, MusicArtwork, MarkdownImages];
+        [MapIcons, MapPointImages, KongyingTavern, MusicArtwork, MarkdownImages, PluginStore];
 }
