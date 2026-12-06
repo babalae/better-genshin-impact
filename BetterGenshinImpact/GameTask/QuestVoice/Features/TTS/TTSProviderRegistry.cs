@@ -14,14 +14,14 @@ public static class TtsProviderRegistry
     private static readonly (TtsProviderInfo Info, Func<ITtsProvider> Create)[] Entries =
     [
         (new("gpt-sovits", "GPT-SoVITS", new(true, true, true, false, true),
-            "本地或远程 api_v2；完整/流式合成，沿用安全切权与取消排空。"),
+            "连接自行部署的 GPT-SoVITS（api_v2）。声线由 GPT 权重、SoVITS 权重和参考音频组成，可还原指定角色的声音。"),
             () => new GptSovitsEngine(CreateHttpClient, new ReferenceAudioSelector(), new WavProcessor())),
         (new("voicevox", "VOICEVOX", new(ServerConnection: true, PresetVoices: true, Rate: true, Pitch: true),
-            "连接用户已有的VOICEVOX引擎；speaker/style、两阶段查询/完整WAV；遵守声音条款及署名。"), () => new VoicevoxTtsProvider(CreateSpeechHttpClient)),
+            "连接本机运行的 VOICEVOX 引擎，提供多种日语预设声音。使用时请遵守各声音的使用条款与署名要求。"), () => new VoicevoxTtsProvider(CreateSpeechHttpClient)),
         (new("vits-simple-api", "vits-simple-api", new(ServerConnection: true, PresetVoices: true, Rate: true, Language: true, ApiKey: true),
-            "连接已有VITS/BERT-VITS2服务；声音为模型类型:id，完整WAV；不安装模型。"), () => new VitsSimpleApiTtsProvider(CreateSpeechHttpClient)),
+            "连接已部署的 vits-simple-api（支持 VITS 与 BERT-VITS2），声音 ID 形如 VITS:0。"), () => new VitsSimpleApiTtsProvider(CreateSpeechHttpClient)),
         (new("openai-speech", "OpenAI 兼容语音 API", new(ServerConnection: true, PresetVoices: true, Rate: true, Model: true, ApiKey: true, AudioFormat: true),
-            "用户指定Base URL（例如含/v1/）、可选Key和模型；内置声音为建议，可手输兼容服务ID。完整接收后播放。"), () => new OpenAiSpeechTtsProvider(CreateSpeechHttpClient))
+            "OpenAI 或兼容服务的语音接口。地址一般以 /v1/ 结尾；声音列表仅为建议，可填写服务支持的任意声音。"), () => new OpenAiSpeechTtsProvider(CreateSpeechHttpClient))
     ];
 
     /// <summary>页面可读列表，不暴露注册数组的修改权限。</summary>

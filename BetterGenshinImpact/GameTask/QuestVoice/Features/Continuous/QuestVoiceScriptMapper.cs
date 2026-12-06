@@ -16,7 +16,8 @@ namespace BetterGenshinImpact.GameTask.QuestVoice.Features.Continuous;
 public sealed record QuestVoiceScriptMatch(string NodeKey, string TargetText, string Language, string Speaker);
 
 /// <summary>
-/// 原神在线剧本的只读 CHS→JP 映射。只允许当前选定章节内、双语严格配对且文本唯一的长句。
+/// 原神在线剧本的只读映射：把识别到的中文对白对应到剧情节点，再取配音语言（日语或中文）的原文。
+/// 只允许当前选定章节内、双语严格配对且文本唯一的长句。
 /// 短句、重句、结构节点、角色冲突均不自动匹配，避免把相似的剧情台词当作同一个节点。
 /// </summary>
 public sealed class QuestVoiceScriptMapper
@@ -74,34 +75,31 @@ public sealed class QuestVoiceScriptMapper
         return string.Concat(value.Where(c => !char.IsWhiteSpace(c) && !char.IsPunctuation(c) && !char.IsSymbol(c)));
     }
 
-    /// <summary>用已严格校验的 CHS/JP 配对建立当前会话的只读映射，便于离线验证。</summary>
-    /// <summary>Single-chapter compatibility for existing callers and tests.</summary>
+    /// <summary>用已严格校验的单章 CHS/JP 配对建立当前会话的只读映射，便于离线验证。</summary>
     public static QuestVoiceScriptMapper FromMapping(DialogueLanguageMap mapping,
-        string nickname, bool femaleTraveler) =>
-        FromMappings([mapping], nickname, femaleTraveler);
+        string nickname, bool femaleTraveler, string language = "jpn") =>
+        FromMappings([mapping], nickname, femaleTraveler, language);
 
-    /// <summary>All selected chapters share one strict uniqueness map, so repeated lines across chapters are never guessed.</summary>
+    /// <summary>所选章节共用一份严格唯一映射，跨章节重复的台词不做猜测；language 为 jpn 或 chs。</summary>
     public static QuestVoiceScriptMapper FromMappings(IEnumerable<DialogueLanguageMap> mappings,
-        string nickname, bool femaleTraveler)
+        string nickname, bool femaleTraveler, string language = "jpn")
     {
+        var japanese = language != "chs";
         var context = new QuestTextContext(nickname,
             femaleTraveler ? TravelerGender.Female : TravelerGender.Male);
         string Render(QuestNode? node) => node?.Texts.FirstOrDefault()?.Template.Render(context)?.Trim() ?? "";
         var rows = mappings.SelectMany(mapping => mapping.Entries)
             .Where(row => row.Status == MappingStatus.Matched &&
                 row.Chs is { Type: "SingleDialog" } && row.Jp is { Type: "SingleDialog" })
-            .Select(row => new ScriptRow(row.Chs!.Key, row.Chs.Role, Render(row.Chs), Render(row.Jp)))
+            .Select(row => new ScriptRow(row.Chs!.Key, row.Chs.Role, Render(row.Chs), japanese ? Render(row.Jp) : Render(row.Chs)))
             .Where(row => !string.IsNullOrWhiteSpace(row.Chinese) && !string.IsNullOrWhiteSpace(row.Target));
-        return new QuestVoiceScriptMapper(rows, "jpn");
+        return new QuestVoiceScriptMapper(rows, japanese ? "jpn" : "chs");
     }
-    /// <summary>从 Yatta 缓存加载当前选中章节，超时不阻止实时 P0 启动，失败退回原文本合成。</summary>
+    /// <summary>从 Yatta 缓存加载当前剧情；没有选剧情时返回空。超时不阻止实时配音启动，失败退回识别文字合成。</summary>
     public static async Task<QuestVoiceScriptMapper?> TryLoadAsync(
         QuestVoiceConfig config, string programDirectory, CancellationToken token)
     {
-        if (!config.ScriptLanguageRoutingEnabled || config.SpeechLanguage != "jpn") return null;
-        var selected = config.SelectedChapterIds is { Length: > 0 }
-            ? config.SelectedChapterIds
-            : string.IsNullOrWhiteSpace(config.SelectedChapterId) ? [] : [config.SelectedChapterId];
+        var selected = config.SelectedChapterIds ?? [];
         if (selected.Length == 0 || selected.Length > 100) return null;
         var ids = selected.Where(id => !string.IsNullOrWhiteSpace(id))
             .Distinct(StringComparer.Ordinal).ToArray();
@@ -120,7 +118,7 @@ public sealed class QuestVoiceScriptMapper
                 mappings.Add(await QuestLanguagePairLoader.LoadAsync(loader, id,
                     cancellationToken: timeout.Token).ConfigureAwait(false));
             }
-            var matcher = FromMappings(mappings, config.TravelerNickname, config.FemaleTraveler);
+            var matcher = FromMappings(mappings, config.TravelerNickname, config.FemaleTraveler, config.SpeechLanguage);
             Log.Information("QuestVoice Yatta CHS→JP script ready chapters={Chapters} lines={Count}",
                 ids.Length, matcher.SpeakableLines);
             return matcher.SpeakableLines == 0 ? null : matcher;

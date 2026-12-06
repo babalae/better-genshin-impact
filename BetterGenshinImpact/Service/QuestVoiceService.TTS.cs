@@ -24,14 +24,14 @@ public sealed partial class QuestVoiceService
     public async Task TestVoiceAsync(string text, RoutingVoice profile, CancellationToken token = default)
     {
         if (Volatile.Read(ref _backgroundSynthesisRequests) != 0)
-            throw new InvalidOperationException("P1 预合成正在切换或使用声线，请等当前请求完成再试听。");
+            throw new InvalidOperationException("预合成正在使用语音引擎，请等当前一句完成后再试听。");
         await _ttsBackendGate.WaitAsync(token).ConfigureAwait(false);
         try
         {
             await _operations.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                if (Status.IsRunning || Status.IsBusy) throw new InvalidOperationException("请先停止自动配音再测试语音。");
+                if (Status.IsRunning || Status.IsBusy) throw new InvalidOperationException("自动配音运行中，请稍后再试听。");
                 if (Status.BackendUnknown) throw new InvalidOperationException("后端状态未知，请先手动恢复并确认。");
                 var settings = _factory.CreateVoiceSettings(profile);
                 var reason = await RoutingVoiceAssets.UnavailableAsync(profile, token, _factory.RoutingServerSidePaths).ConfigureAwait(false);

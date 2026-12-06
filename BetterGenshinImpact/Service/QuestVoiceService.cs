@@ -174,7 +174,8 @@ public sealed partial class QuestVoiceService : IDisposable
             lock (_statusGate)
             {
                 _activeStreamingEnabled = info.Capabilities.Streaming && _config.QuestVoiceConfig.StreamingEnabled;
-                _activeRoutingEnabled = info.Capabilities.VoiceAssets && _config.QuestVoiceConfig.RoutingEnabled;
+                // 角色目录始终启用；GPT-SoVITS 的声音只来自声线。
+                _activeRoutingEnabled = info.Capabilities.VoiceAssets;
                 _activeProviderName = info.DisplayName;
                 _activeVoiceName = info.Capabilities.PresetVoices ? ttsSettings.Provider!.VoiceId : ttsSettings.Voice.Name;
             }

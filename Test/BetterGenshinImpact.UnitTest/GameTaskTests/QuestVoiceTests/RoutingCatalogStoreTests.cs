@@ -61,6 +61,30 @@ public sealed class RoutingCatalogStoreTests
         Assert.Equal(loaded.CatalogSha256, (await store.LoadAsync(fixture.CatalogPath)).CatalogSha256);
     }
 
+    /// <summary>
+    /// 版本二允许保存未填写完整的 GPT 声线和未指定声音的普通引擎声线：一条未完成的声线不能阻止保存其他修改，
+    /// 运行时判定为不可用并给出中文原因。
+    /// </summary>
+    [Fact]
+    public async Task Incomplete_voices_are_saved_and_reported_unavailable()
+    {
+        using var fixture = new RoutingFixture();
+        var store = new RoutingCatalogStore();
+        var draft = new RoutingVoice("voice.draft", "未完成", "", "", "", "");
+        var preset = new RoutingVoice("voice.preset", "默认声音", "", "", "", "", ProviderId: "voicevox");
+        var speaker = new SpeakerDefinition("genshin.ganyu", ["甘雨"], [], [], "voice.draft");
+        var catalog = new RoutingCatalog(2, "genshin", null, [], null, "voice.draft", MissingVoicePolicy.Fallback, [speaker], [draft, preset]);
+        var saved = await store.SaveAsync(fixture.CatalogPath, catalog, null);
+        var reloaded = await store.LoadAsync(fixture.CatalogPath);
+        Assert.Equal(saved.CatalogSha256, reloaded.CatalogSha256);
+        var voice = Assert.Single(reloaded.Catalog.Voices, x => x.Id == "voice.draft");
+        Assert.Equal("", voice.GptWeightsPath);
+        Assert.Equal("", voice.PromptText);
+        Assert.Equal("未填写GPT 权重", await RoutingVoiceAssets.UnavailableAsync(voice, default));
+        Assert.Null(await RoutingVoiceAssets.UnavailableAsync(reloaded.Catalog.Voices.Single(x => x.Id == "voice.preset"), default));
+        Assert.False(RoutingVoiceAssets.HasMissingLocalFiles(voice));
+    }
+
     /// <summary>选择新版本但不改变原数据内容。</summary>
     private static RoutingCatalog Upgrade(RoutingCatalog catalog) => new(2, catalog.Game, catalog.ProtagonistId,
         catalog.PlayerNames, catalog.NarratorVoiceId, catalog.FallbackVoiceId, catalog.MissingVoicePolicy, catalog.Speakers, catalog.Voices);

@@ -185,10 +185,11 @@ public sealed partial class ContinuousVoiceSession
     {
         if (_scriptMapper is null || string.IsNullOrWhiteSpace(_preSynthesisCacheDirectory) ||
             request.ScriptNodeKey is null || request.ScriptSpeaker is null ||
-            request.TextLanguage != "ja") return null;
+            request.TextLanguage != (_scriptMapper.TargetLanguage == "jpn" ? "ja" : "zh")) return null;
 
+        // 与预合成使用相同的语言标识（jpn / chs）计算缓存指纹。
         var hash = QuestVoiceCacheIdentity.ComputeHash(actualSettings, request.Voice,
-            request.ScriptSpeaker, request.Text, "jpn");
+            request.ScriptSpeaker, request.Text, _scriptMapper.TargetLanguage);
         var path = Path.Combine(_preSynthesisCacheDirectory, hash + ".wav");
         if (!File.Exists(path)) return null;
         try

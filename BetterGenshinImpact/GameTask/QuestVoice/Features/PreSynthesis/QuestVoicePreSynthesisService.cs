@@ -87,10 +87,9 @@ public sealed class QuestVoicePreSynthesisService(
         // P1 不再抢占 P0：仅在每条实际需要网络合成的请求期间申请暂停租约。
         // P0 恢复请求在当前 HTTP 安全排空后可重新启动，不必等待整个章节生成完毕。
         await runtimeFactory.EnsureResourcesAsync(cancellationToken);
-        RoutingCatalog? catalog = null;
-        if (frozenConfig.RoutingEnabled)
-            catalog = (await new SpeakerCatalogLoader().LoadAsync(runtimeFactory.RoutingCatalogPath,
-                cancellationToken, runtimeFactory.RoutingServerSidePaths)).Catalog;
+        // 角色目录始终启用，与实时配音使用同一份角色声线。
+        RoutingCatalog? catalog = (await new SpeakerCatalogLoader().LoadAsync(runtimeFactory.RoutingCatalogPath,
+            cancellationToken, runtimeFactory.RoutingServerSidePaths)).Catalog;
 
         using var provider = runtimeFactory.CreateRoutingProvider();
         var router = new SpeakerRouter();
@@ -110,7 +109,7 @@ public sealed class QuestVoicePreSynthesisService(
                     var route = router.Route(new SpeakerRoutingInput(line.Speaker, SpeakerNameStatus.Accepted), catalog);
                     mapped = catalog.Voices.FirstOrDefault(x => x.Id == route.VoiceId);
                     if (mapped is null && catalog.MissingVoicePolicy == MissingVoicePolicy.Fail)
-                        throw new InvalidOperationException($"角色「{line.Speaker}」未分配声线；请先在角色映射中绑定。");
+                        throw new InvalidOperationException($"角色「{line.Speaker}」未分配声线；请先在「角色」页分配。");
                     if (mapped is null && route.VoiceId is { Length: > 0 } missingId &&
                         missingId != RoutingCatalog.ConfiguredVoiceId)
                         throw new InvalidOperationException($"角色「{line.Speaker}」引用不存在的声线 {missingId}。");
@@ -147,7 +146,7 @@ public sealed class QuestVoicePreSynthesisService(
                     await waitWhilePaused(cancellationToken);
                     if (liveService.IsRealtimeRequested)
                     {
-                        progress.Report(new(line.Key, "P0 实时配音优先，P1 等待空闲", completed, lines.Count, hits, failed));
+                        progress.Report(new(line.Key, "实时配音运行中，空闲后继续预合成", completed, lines.Count, hits, failed));
                         await Task.Delay(400, cancellationToken);
                         continue;
                     }
@@ -159,7 +158,7 @@ public sealed class QuestVoicePreSynthesisService(
                             await Task.Delay(150, cancellationToken);
                         if (liveService.IsRealtimeRequested) continue;
                         if (liveService.Status.IsRunning || liveService.Status.IsBusy)
-                            throw new InvalidOperationException("P0 仍在排空，已阻止 P1 同时切换声线权重。");
+                            throw new InvalidOperationException("实时配音仍在收尾，本句预合成已跳过。");
 
                         // 无论用户何时点取消，已发出的请求必须排空，成功完成的这条仍写入缓存。
                         var result = await provider.SynthesizeAsync(settings,

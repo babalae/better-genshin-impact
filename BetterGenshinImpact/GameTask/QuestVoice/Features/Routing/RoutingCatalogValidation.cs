@@ -57,14 +57,16 @@ internal static class RoutingCatalogValidation
                 throw RoutingPath.Invalid(field + ".InstanceId", "Unknown or unavailable service instance.");
             if (catalog.Version == 1 && (voice.ProviderId != "gpt-sovits" || voice.InstanceId is not null || voice.ProviderVoiceId is not null))
                 throw RoutingPath.Invalid(field, "Provider references require version 2.");
-            if (capabilities.VoiceAssets)
+            // 版本 2 允许保存尚未填写完整的声线：一条未完成的声线不能阻止保存其他修改；
+            // 运行时由 RoutingVoiceAssets 判定为不可用，按“声线失效时”的设置处理。普通引擎未指定声音时使用引擎默认声音。
+            if (catalog.Version == 1 && capabilities.VoiceAssets)
             {
                 Text(voice.GptWeightsPath, field + ".GptWeightsPath");
                 Text(voice.SovitsWeightsPath, field + ".SovitsWeightsPath");
                 Text(voice.ReferenceAudioPath, field + ".ReferenceAudioPath");
                 Text(voice.PromptText, field + ".PromptText");
             }
-            else Text(voice.ProviderVoiceId, field + ".ProviderVoiceId");
+            if (voice.ProviderVoiceId is not null) Text(voice.ProviderVoiceId, field + ".ProviderVoiceId");
             if (voice.RequestedEmotion is not null) Text(voice.RequestedEmotion, field + ".RequestedEmotion");
             if (voice.ReferenceEmotion is not null) Text(voice.ReferenceEmotion, field + ".ReferenceEmotion");
         }

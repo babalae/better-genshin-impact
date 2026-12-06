@@ -31,8 +31,9 @@ public sealed class ExtraTtsConfigurationTests
     public void IndependentInstancesSurviveRestartAndProfileSnapshot()
     {
         var config = JsonConvert.DeserializeObject<QuestVoiceConfig>("""
-            {"ProviderId":"voicevox","ServiceUrl":"invalid-gpt","GptWeightsPath":"keep.ckpt",
-             "ExtraProviders":{"voicevox":{"LocalUrl":"http://localhost:50021/proxy/","RemoteUrl":"https://voice.example/engine/",
+            {"ProviderId":"voicevox",
+             "Engines":{"gpt-sovits":{"LocalUrl":"invalid-gpt"},
+               "voicevox":{"LocalUrl":"http://localhost:50021/proxy/","RemoteUrl":"https://voice.example/engine/",
                "VoiceId":"8","Rate":1.2,"Pitch":0.05},"openai-speech":{"Model":"custom","VoiceId":"reader"}}}
             """)!;
         var restored = JsonConvert.DeserializeObject<QuestVoiceConfig>(JsonConvert.SerializeObject(config))!;
@@ -45,9 +46,9 @@ public sealed class ExtraTtsConfigurationTests
         var selected = factory.CreateVoiceSettings(profile);
         Assert.Equal("https://voice.example/engine/", selected.TtsServiceUrl.AbsoluteUri);
         Assert.Equal("10", selected.Provider!.VoiceId);
-        Assert.Equal("keep.ckpt", restored.GptWeightsPath);
+        Assert.Equal("invalid-gpt", restored.Engines["gpt-sovits"].LocalUrl);
         Assert.Equal("8", factory.CreateTtsSettings().Provider!.VoiceId);
-        Assert.Equal("custom", JObject.FromObject(restored)["ExtraProviders"]!["openai-speech"]!["Model"]!.Value<string>());
+        Assert.Equal("custom", JObject.FromObject(restored)["Engines"]!["openai-speech"]!["Model"]!.Value<string>());
         Assert.False(selected.Protocol!.StreamingMode);
     }
 
@@ -72,14 +73,16 @@ public sealed class ExtraTtsConfigurationTests
         var changes = 0;
         all.OnAnyChangedAction = () => changes++;
         all.InitEvent();
-        all.QuestVoiceConfig.ExtraProviders["openai-speech"].Model = "local-reader";
+        all.QuestVoiceConfig.Engines["openai-speech"].Model = "local-reader";
         Assert.True(changes > 0);
         var serialized = System.Text.Json.JsonSerializer.Serialize(all.QuestVoiceConfig, BetterGenshinImpact.Service.ConfigService.JsonOptions);
         var restored = System.Text.Json.JsonSerializer.Deserialize<QuestVoiceConfig>(serialized, BetterGenshinImpact.Service.ConfigService.JsonOptions)!;
-        Assert.Equal("local-reader", restored.ExtraProviders["openai-speech"].Model);
-        all.QuestVoiceConfig.ExtraProviders = new();
+        Assert.Equal("local-reader", restored.Engines["openai-speech"].Model);
+        // 整体替换为空字典时自动补齐缺省引擎，新条目同样受变更追踪。
+        all.QuestVoiceConfig.Engines = new();
         var factory = new QuestVoiceSessionFactory(all.QuestVoiceConfig, AppContext.BaseDirectory);
-        var added = factory.ExtraConfig("voicevox")!;
+        var added = factory.Engine("voicevox");
+        Assert.Same(all.QuestVoiceConfig.Engines["voicevox"], added);
         var before = changes;
         added.Rate = 1.3;
         Assert.True(changes > before);
