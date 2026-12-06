@@ -4,6 +4,7 @@ using BetterGenshinImpact.Core.Simulator.Extensions;
 using BetterGenshinImpact.GameTask.AutoFight.Assets;
 using BetterGenshinImpact.GameTask.AutoFight.Model;
 using BetterGenshinImpact.GameTask.AutoFight.Script;
+using BetterGenshinImpact.GameTask.AutoFight.Strategy;
 using BetterGenshinImpact.GameTask.AutoGeniusInvokation.Exception;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.GameTask.Runtime;
@@ -11,6 +12,7 @@ using BetterGenshinImpact.Helpers;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
@@ -125,13 +127,14 @@ public class AutoFightJsonTask : ISoloTask<AutoFightParam, NoData>
     }
 
     /// <summary>
-    /// 依赖本次战斗参数的初始化：保存参数、读取并解析 JSON 策略文件、换算战斗结束检测配置
+    /// 依赖本次战斗参数的初始化：保存参数、读取指定策略、换算战斗结束检测配置
     /// </summary>
     /// <param name="param">本次战斗参数</param>
     private void Initialize(AutoFightParam param)
     {
         _taskParam = param;
-        _strategy = JsonCombatStrategyParser.ParseFile(_taskParam.CombatStrategyPath);
+        if (CombatStrategyResolver.Parse(_taskParam.CombatStrategyPath).Kind != CombatStrategyKind.AutoSelectJson)
+            _strategy = JsonCombatStrategyParser.ParseFile(_taskParam.CombatStrategyPath);
 
         _finishDetectConfig = new AutoFightTask.TaskFightFinishDetectConfig(_taskParam);
     }
@@ -177,11 +180,21 @@ public class AutoFightJsonTask : ISoloTask<AutoFightParam, NoData>
             var combatScenes = CombatScenes.GetCombatScenesWithRetry(_runtime, _config);
     
             // 收集当前队伍角色名
+            _teamCharacterNames.Clear();
             foreach (var avatar in combatScenes.GetAvatars())
             {
                 _teamCharacterNames.Add(avatar.Name);
             }
             Logger.LogInformation("JSON 策略：当前队伍角色：{Names}", string.Join(", ", _teamCharacterNames));
+
+            if (CombatStrategyResolver.Parse(_taskParam.CombatStrategyPath).Kind == CombatStrategyKind.AutoSelectJson)
+            {
+                var directory = CombatStrategyResolver.GetAutoJsonDirectory(_taskParam.CombatStrategyPath);
+                if (!TrySelectJsonStrategy(directory, _teamCharacterNames, ct, Logger, out _strategy, out var failure))
+                {
+                    return failure;
+                }
+            }
     
             // 过滤可用动作：Character 为空（通用）或在当前队伍中
             var filteredActions = _strategy.Actions
@@ -562,6 +575,29 @@ public class AutoFightJsonTask : ISoloTask<AutoFightParam, NoData>
                 cts2?.Dispose();
             }
         }
+    }
+
+    /// <summary>选择队伍匹配的 JSON 策略；无匹配时返回可预期的任务失败结果。</summary>
+    /// <param name="directory">策略扫描目录。</param>
+    /// <param name="avatarNames">当前队伍角色名。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <param name="logger">任务日志记录器。</param>
+    /// <param name="strategy">选中的 JSON 策略。</param>
+    /// <param name="failure">无匹配时的失败结果。</param>
+    /// <returns>是否成功选择策略。</returns>
+    internal static bool TrySelectJsonStrategy(string directory, IReadOnlyCollection<string> avatarNames,
+        CancellationToken ct, ILogger logger, [NotNullWhen(true)] out JsonCombatStrategy? strategy,
+        [NotNullWhen(false)] out SoloTaskResult<NoData>? failure)
+    {
+        if (JsonCombatStrategySelector.TrySelect(directory, avatarNames, ct, logger, out strategy))
+        {
+            failure = null;
+            return true;
+        }
+
+        failure = SoloTaskResult.Failed(SoloTaskReasons.StrategyNotFound,
+            "JSON 策略：未找到匹配当前队伍的战斗策略");
+        return false;
     }
 
     private bool _fightEndFlag;
