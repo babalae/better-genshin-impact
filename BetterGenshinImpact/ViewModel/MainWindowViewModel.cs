@@ -17,7 +17,6 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DeviceId;
 using Fischless.GameCapture;
-using Fischless.GameCapture.BitBlt;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 using System;
@@ -473,13 +472,8 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel
         // 检查兑换码更新
         await CheckRedeemCodeFeedsUpdateAsync();
 
-        //  Win11下 BitBlt截图方式不可用，需要关闭窗口优化功能
-        if (OsVersionHelper.IsWindows11_OrGreater
-            && Config.AutoFixWin11BitBlt
-            && Config.CaptureMode == nameof(CaptureModes.BitBlt))
-        {
-            BitBltRegistryHelper.SetDirectXUserGlobalSettings();
-        }
+        //  Win11下 BitBlt截图方式不可用，需要关闭原神的窗口化优化
+        WindowedOptimizationRegistryHelper.DisableIfEnabled(Config, _logger, Config.GenshinStartConfig.InstallPath);
 
         // 更新仓库
         // ScriptRepoUpdater.Instance.AutoUpdate();
