@@ -6,7 +6,7 @@ using BetterGenshinImpact.GameTask.QuestVoice.Core.Routing;
 using BetterGenshinImpact.GameTask.QuestVoice.Features.Routing;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask.QuestVoice;
-using BetterGenshinImpact.GameTask.QuestVoice.Core.Tts;
+using BetterGenshinImpact.GameTask.QuestVoice.Core.TTS;
 using Xunit;
 
 namespace BetterGenshinImpact.UnitTest.GameTaskTests.QuestVoiceTests;
@@ -85,9 +85,11 @@ public sealed class ManagedVoiceRoutingTests
         MakePresetCatalog(fixture);
         await fixture.WriteAsync();
         await File.WriteAllBytesAsync(Path.Combine(fixture.Root, "ocr.onnx"), [1]);
-        var config = new QuestVoiceConfig { ProviderId = "voicevox", RoutingEnabled = true, RoutingCatalogPath = fixture.CatalogPath,
-            UseRemoteService = true, RemoteServiceUrl = "https://remote.example.com/api/",
-            RemoteGptWeightsPath = "/unused", ServiceUrl = "http://localhost:9880/" };
+        var config = new QuestVoiceConfig { ProviderId = "voicevox", RoutingCatalogPath = fixture.CatalogPath };
+        var gpt = config.Engines["gpt-sovits"];
+        gpt.LocalUrl = "http://localhost:9880/";
+        gpt.RemoteUrl = "https://remote.example.com/api/";
+        gpt.UseRemote = true;
         var factory = new QuestVoiceSessionFactory(config, fixture.Root);
         var validation = await factory.ValidateAsync(default);
         Assert.True(validation.IsValid, validation.Detail);
