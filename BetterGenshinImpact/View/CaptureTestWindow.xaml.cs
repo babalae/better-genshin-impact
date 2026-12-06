@@ -1,11 +1,10 @@
-﻿using BetterGenshinImpact.GameTask;
+using BetterGenshinImpact.GameTask;
+using BetterGenshinImpact.GameTask.Common;
 using Fischless.GameCapture;
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.Extensions;
 using BetterGenshinImpact.Service;
 using Wpf.Ui.Violeta.Controls;
@@ -47,15 +46,14 @@ public partial class CaptureTestWindow
             return;
         }
 
+        // 测试窗口由调用方直接 new，没有注入入口，暂时读配置根（见 task-context-removal.md 第 5 节）
+        // 截图方式是 BitBlt 时关闭原神的窗口化优化，只对下次启动的游戏生效
+        WindowedOptimizationRegistryHelper.DisableIfEnabled(ConfigService.Config!, TaskControl.Logger,
+            SystemControl.GetProcessImagePath(hWnd));
+
         _capture = GameCaptureFactory.Create(captureMode);
         //_capture.IsClientEnabled = true;
-        // 测试窗口由调用方直接 new，没有注入入口，暂时读配置根（见 task-context-removal.md 第 5 节）
-        _capture.Start(hWnd,
-            new Dictionary<string, object>()
-            {
-                { "autoFixWin11BitBlt", OsVersionHelper.IsWindows11 && ConfigService.Config!.AutoFixWin11BitBlt }
-            }
-        );
+        _capture.Start(hWnd);
 
         CompositionTarget.Rendering += Loop;
     }

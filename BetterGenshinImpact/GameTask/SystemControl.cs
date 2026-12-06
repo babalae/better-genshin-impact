@@ -12,6 +12,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -82,9 +83,7 @@ public class SystemControl
 
         var cfg = Config.GenshinStartConfig;
         var workdir = Path.GetDirectoryName(path) ?? "";
-        var arg = BuildGenshinStartArguments(
-            cfg.GenshinStartArgs,
-            InstanceBootstrap.Current.Context.InstanceType == BetterGiInstanceType.ChildSession);
+        var arg = GetGenshinStartArguments();
 
         if (cfg.StartGameWithCmd)
         {
@@ -122,6 +121,16 @@ public class SystemControl
         }
 
         return FindGenshinImpactHandle();
+    }
+
+    /// <summary>
+    /// 本次启动游戏实际使用的启动参数（子会话会强制覆盖分辨率相关参数）
+    /// </summary>
+    public static string GetGenshinStartArguments()
+    {
+        return BuildGenshinStartArguments(
+            Config.GenshinStartConfig.GenshinStartArgs,
+            InstanceBootstrap.Current.Context.InstanceType == BetterGiInstanceType.ChildSession);
     }
 
     internal static string BuildGenshinStartArguments(string? configuredArguments, bool isChildSession)
@@ -228,6 +237,44 @@ public class SystemControl
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// 用 PROCESS_QUERY_LIMITED_INFORMATION 读取进程的 exe 完整路径，失败返回 null
+    /// </summary>
+    public static string? GetProcessImagePath(int pid)
+    {
+        try
+        {
+            using var hProcess = Kernel32.OpenProcess(new ACCESS_MASK(Kernel32.ProcessAccess.PROCESS_QUERY_LIMITED_INFORMATION), false, (uint)pid);
+            if (hProcess.IsInvalid)
+            {
+                return null;
+            }
+
+            var path = new StringBuilder(1024);
+            var size = (uint)path.Capacity;
+            return Kernel32.QueryFullProcessImageName(hProcess, 0, path, ref size) ? path.ToString() : null;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 窗口所属进程的 exe 完整路径，失败返回 null
+    /// </summary>
+    public static string? GetProcessImagePath(nint hWnd)
+    {
+        if (hWnd == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        _ = User32.GetWindowThreadProcessId(hWnd, out var pid);
+        return pid == 0 ? null : GetProcessImagePath((int)pid);
     }
 
     public static Process? GetProcessByHandle(nint hWnd)
