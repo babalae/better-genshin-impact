@@ -20,6 +20,11 @@ public class Rec : IOcrRecognizer
         BgiOnnxSessionFactory bgiOnnxFactory)
         : this(labels, config, new OrtOcrInferenceSession(bgiOnnxFactory.CreateInferenceSession(model, true)))
     {
+        // 按实际模型的输入、输出契约启用 DirectML batch，不依赖模型版本或注册对象。
+        // 固定 batch、非兼容张量布局及 CPU（包括强制 OCR 使用 CPU）仍逐行推理。
+        EnableBatchInference = bgiOnnxFactory.Runtime.Engine == InferenceDeviceType.DirectML
+            && !bgiOnnxFactory.CpuOcr
+            && _session is OrtOcrInferenceSession onnx && onnx.SupportsBatch(Config.Shape.Height);
     }
 
     /// <summary>注入任意推理会话（任意后端）的构造入口，预处理与解码完全共用。</summary>
@@ -36,6 +41,9 @@ public class Rec : IOcrRecognizer
     private readonly IOcrInferenceSession _session;
     private readonly IReadOnlyList<string> _labels;
     private readonly OcrVersionConfig Config;
+
+    /// <summary>允许同批文字行合并推理，是否补齐宽度由版本配置决定；关闭时逐行推理。</summary>
+    internal bool EnableBatchInference { get; set; }
 
     private readonly object _sessionLock = new();
     private bool _disposed;
@@ -62,7 +70,11 @@ public class Rec : IOcrRecognizer
     {
         if (srcs.Length == 0) return [];
 
-        var chooseBatchSize = batchSize != 0 ? batchSize : Math.Min(8, Environment.ProcessorCount);
+        // DirectML 将多行合并后提交给 GPU，默认分组大小不受 CPU 可用逻辑处理器数限制。
+        // 默认每组最多 8 行以控制单次输入规模；未启用批量推理时沿用原有分组策略。
+        // 显式传入的 batchSize 优先于上述默认值，0 表示使用默认值。
+        var defaultBatchSize = EnableBatchInference ? 8 : Math.Min(8, Environment.ProcessorCount);
+        var chooseBatchSize = batchSize != 0 ? batchSize : defaultBatchSize;
 
         return srcs
             .Select((x, i) => (mat: x, i))
@@ -101,7 +113,7 @@ public class Rec : IOcrRecognizer
         (int[], float[])[] resultTensors;
         try
         {
-            resultTensors = srcs
+            var inputs = srcs
                 // .AsParallel()
                 .Select(src =>
                 {
@@ -132,8 +144,52 @@ public class Rec : IOcrRecognizer
                             channel3.Dispose();
                         }
                     }
-                })
-                .Select(inputTensor =>
+                });
+
+            if (EnableBatchInference && srcs.Length > 1)
+            {
+                // 元数据只保证动态 batch；补零可能改变模型结果，未声明兼容时只合并连续等宽行。
+                var batchInputs = inputs.ToArray();
+                var rows = 3 * modelHeight;
+                var batches = new List<Tensor<float>>();
+                for (var start = 0; start < batchInputs.Length;)
+                {
+                    var end = batchInputs.Length;
+                    if (!Config.AllowBatchPadding)
+                    {
+                        end = start + 1;
+                        while (end < batchInputs.Length && batchInputs[end].Dimensions[3] == batchInputs[start].Dimensions[3]) end++;
+                    }
+                    var count = end - start;
+                    if (count == 1)
+                    {
+                        batches.Add(batchInputs[start]);
+                        start = end;
+                        continue;
+                    }
+
+                    // 保持原缩放比例和行顺序，合成 NCHW 后一次运行同一个动态会话。
+                    var batchWidth = Config.AllowBatchPadding
+                        ? batchInputs.Max(input => input.Dimensions[3]) : batchInputs[start].Dimensions[3];
+                    var imageLength = rows * batchWidth;
+                    var batchOwner = MemoryPool<float>.Shared.Rent(count * imageLength);
+                    owners.Add(batchOwner);
+                    var batchMemory = batchOwner.Memory[..(count * imageLength)];
+                    batchMemory.Span.Clear();
+                    for (var i = 0; i < count; i++)
+                    {
+                        var width = batchInputs[start + i].Dimensions[3];
+                        var source = ((DenseTensor<float>)batchInputs[start + i]).Buffer.Span;
+                        for (var row = 0; row < rows; row++)
+                            source.Slice(row * width, width).CopyTo(batchMemory.Span.Slice(i * imageLength + row * batchWidth, width));
+                    }
+                    batches.Add(new DenseTensor<float>(batchMemory, [count, 3, modelHeight, batchWidth]));
+                    start = end;
+                }
+                inputs = batches;
+            }
+
+            resultTensors = inputs.Select(inputTensor =>
                     {
                         lock (_sessionLock)
                         {
@@ -169,17 +225,8 @@ public class Rec : IOcrRecognizer
                     for (var n = 0; n < charCount; ++n)
                     {
                         var rowOffset = batchOffset + n * labelCount;
-                        var maxVal = float.MinValue;
-                        var maxIndex = 0;
-                        for (var c = 0; c < labelCount; c++)
-                        {
-                            var value = resultArray[rowOffset + c];
-                            if (value > maxVal)
-                            {
-                                maxVal = value;
-                                maxIndex = c;
-                            }
-                        }
+                        // 向量化扫描概率行；字符映射、空白去重及置信度计算保持原样。
+                        var (maxVal, maxIndex) = OcrArgMax.Find(resultArray.AsSpan(rowOffset, labelCount));
 
                         if (maxIndex > 0 && !(n > 0 && maxIndex == lastIndex))
                         {
