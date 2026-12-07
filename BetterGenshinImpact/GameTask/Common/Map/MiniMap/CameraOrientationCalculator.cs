@@ -27,6 +27,8 @@ public class CameraOrientationCalculator : IDisposable
     private const float SingleSideWeight = 0.15f;
     private const float GenerativeConsistencyWeight = 0.25f;
     private const float GenInnerRadius = 65.0f;
+    private const float ViolationAlphaScale = 0.90f;
+    private const float ViolationPenaltyScale = 100.0f;
     private const int GrayBins = 32;
     private const int LutSize = 256;
     private const float LutScale = 4.0f; // 0.25 残差步长，覆盖 [0, 63.75]
@@ -166,12 +168,14 @@ public class CameraOrientationCalculator : IDisposable
         Span<float> scoreL = stackalloc float[ThetaLength];
         Span<float> scoreR = stackalloc float[ThetaLength];
         Span<float> validWeights = stackalloc float[ThetaLength];
+        Span<float> viol = stackalloc float[ThetaLength];
         Span<float> genRay = stackalloc float[ThetaLength];
         Span<float> histOut = stackalloc float[GrayBins];
         Span<float> histIn = stackalloc float[GrayBins];
         scoreL.Clear();
         scoreR.Clear();
         validWeights.Clear();
+        viol.Clear();
         genRay.Clear();
         histOut.Clear();
         histIn.Clear();
@@ -194,12 +198,20 @@ public class CameraOrientationCalculator : IDisposable
                     int bin = s.ThetaBin;
                     byte* centerPix = srcPtr + s.Y * srcStride + s.X * channels;
 
-                    // 第一遍内圈统计：1D 32-bin 亮度逆 Alpha 联合直方图
+                    // 第一遍内圈统计：物理下界违背度 + 1D 32-bin 亮度逆 Alpha 联合直方图
                     if (s.InnerWeightNorm > 0.0f && (!hasMask || maskPtr[s.Y * maskStride + s.X] == 0))
                     {
                         float grayRaw = 0.114f * centerPix[0] + 0.587f * centerPix[1] + 0.299f * centerPix[2];
                         float vOut = Math.Clamp(grayRaw * s.Alpha1InvScale, 0.0f, 255.0f);
                         float vIn = ((grayRaw - s.WhiteAlpha) / MathF.Max(s.OneMinusAlpha, 0.1f)) * s.Alpha1InvScale;
+
+                        float minC = Math.Min(centerPix[0], Math.Min(centerPix[1], centerPix[2]));
+                        float minCOut = Math.Clamp(minC * s.Alpha1InvScale, 0.0f, 255.0f);
+                        float minExpected = s.WhiteAlpha * ViolationAlphaScale;
+                        if (minCOut < minExpected)
+                        {
+                            viol[bin] += ((minExpected - minCOut) * (1.0f / 255.0f)) * s.InnerWeightNorm;
+                        }
 
                         int bOut = Math.Clamp((int)(vOut * (1.0f / 8.0f)), 0, GrayBins - 1);
                         histOut[bOut] += s.InnerWeightNorm;
@@ -342,12 +354,15 @@ public class CameraOrientationCalculator : IDisposable
             }
         }
 
-        // 90° 扇形内部 1D 逆 Alpha 生成一致性滑动均值（前缀和 O(360)）
+        // 90° 扇形内部物理下界违背度 + 1D 逆 Alpha 生成一致性滑动均值（前缀和 O(360)）
+        Span<float> violPrefix = stackalloc float[ThetaLength * 2 + 1];
         Span<float> genPrefix = stackalloc float[ThetaLength * 2 + 1];
+        violPrefix[0] = 0.0f;
         genPrefix[0] = 0.0f;
         for (int i = 0; i < ThetaLength * 2; i++)
         {
             int idx = i >= ThetaLength ? i - ThetaLength : i;
+            violPrefix[i + 1] = violPrefix[i] + viol[idx];
             genPrefix[i + 1] = genPrefix[i] + genRay[idx];
         }
 
@@ -365,7 +380,7 @@ public class CameraOrientationCalculator : IDisposable
         }
         float invGenSpan = 1.0f / MathF.Max(gMax - gMin, 0.15f);
 
-        // 双线索联合打分：3通道边界物理残差 + 1D 32-bin 逆 Alpha 亮度生成一致性
+        // 双线索联合打分 + 物理下界可行性惩罚
         Span<float> edge360 = stackalloc float[ThetaLength];
         for (int t = 0; t < ThetaLength; t++)
         {
@@ -374,10 +389,14 @@ public class CameraOrientationCalculator : IDisposable
             int idxR = t + 45;
             if (idxR >= ThetaLength) idxR -= ThetaLength;
 
+            int start = t - 44;
+            if (start < 0) start += ThetaLength;
+            float sectorViol = (violPrefix[start + 89] - violPrefix[start]) * (1.0f / 89.0f);
             float genNorm = Math.Clamp((sectorGen[t] - gMin) * invGenSpan, 0.0f, 1.0f);
             float l = scoreL[idxL];
             float r = scoreR[idxR];
-            edge360[t] = MathF.Sqrt(l * r) + SingleSideWeight * (l + r) + GenerativeConsistencyWeight * genNorm;
+            edge360[t] = (MathF.Sqrt(l * r) + SingleSideWeight * (l + r) + GenerativeConsistencyWeight * genNorm)
+                       * MathF.Exp(-ViolationPenaltyScale * sectorViol);
         }
 
         // 零分配 Catmull-Rom 2 倍循环上采样到 0.5° 网格（720 格）
