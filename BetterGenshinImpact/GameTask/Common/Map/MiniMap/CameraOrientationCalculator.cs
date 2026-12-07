@@ -24,6 +24,10 @@ public class CameraOrientationCalculator : IDisposable
     private const float ResidualSigma = 7.0f;
     private const float MinPurity = 0.25f;
     private const float MinValidWeight = 0.35f;
+    private const float SingleSideWeight = 0.15f;
+    private const float GenerativeConsistencyWeight = 0.25f;
+    private const float GenInnerRadius = 65.0f;
+    private const int GrayBins = 32;
     private const int LutSize = 256;
     private const float LutScale = 4.0f; // 0.25 残差步长，覆盖 [0, 63.75]
     private static readonly float[] SmoothKernel = [0.15f, 0.20f, 0.30f, 0.20f, 0.15f];
@@ -35,7 +39,7 @@ public class CameraOrientationCalculator : IDisposable
         ushort thetaBin,
         float ux, float uy,
         float oneMinusAlpha, float whiteAlpha,
-        float weightNorm)
+        float weightNorm, float innerWeightNorm, float alpha1InvScale)
     {
         public readonly byte Y = y;
         public readonly byte X = x;
@@ -49,6 +53,8 @@ public class CameraOrientationCalculator : IDisposable
         public readonly float OneMinusAlpha = oneMinusAlpha;
         public readonly float WhiteAlpha = whiteAlpha;
         public readonly float WeightNorm = weightNorm;
+        public readonly float InnerWeightNorm = innerWeightNorm;
+        public readonly float Alpha1InvScale = alpha1InvScale;
     }
 
     private readonly RingSample[] _samples;
@@ -67,8 +73,10 @@ public class CameraOrientationCalculator : IDisposable
         const float center = Size / 2.0f;
         const float radToDeg = 180.0f / MathF.PI;
 
-        var rawList = new List<(byte y, byte x, byte ym, byte xm, byte yp, byte xp, ushort bin, float ux, float uy, float oma, float wa, float w)>(18000);
+        float[] alphaParams1 = [18.632f, 20.157f, 24.093f, 34.617f, 38.566f, 41.94f, 47.654f, 51.087f, 58.561f, 63.925f, 67.759f, 71.77f, 75.214f];
+        var rawList = new List<(byte y, byte x, byte ym, byte xm, byte yp, byte xp, ushort bin, float ux, float uy, float oma, float wa, float w, float wIn, float a1Inv)>(18000);
         var binWeightSum = new float[ThetaLength];
+        var binInnerWeightSum = new float[ThetaLength];
 
         for (int y = 1; y < Size - 1; y++)
         {
@@ -105,9 +113,14 @@ public class CameraOrientationCalculator : IDisposable
 
                 // 1/r 补偿笛卡尔网格外圈像素密度（2*pi*r）
                 float w = MathF.Pow(alpha, 1.5f) * invR;
+                float wIn = r <= GenInnerRadius ? invR : 0.0f;
+                int a1Idx = Array.BinarySearch(alphaParams1, r);
+                float a1Val = MathF.Min(229.0f + (a1Idx < 0 ? ~a1Idx : a1Idx), 255.0f);
+                float a1Inv = 255.0f / a1Val;
                 binWeightSum[bin] += w;
+                binInnerWeightSum[bin] += wIn;
 
-                rawList.Add(((byte)y, (byte)x, (byte)ym, (byte)xm, (byte)yp, (byte)xp, (ushort)bin, ux, uy, oma, wa, w));
+                rawList.Add(((byte)y, (byte)x, (byte)ym, (byte)xm, (byte)yp, (byte)xp, (ushort)bin, ux, uy, oma, wa, w, wIn, a1Inv));
             }
         }
 
@@ -116,9 +129,10 @@ public class CameraOrientationCalculator : IDisposable
         {
             var s = rawList[i];
             float denom = MathF.Max(binWeightSum[s.bin], 1e-6f);
+            float innerDenom = MathF.Max(binInnerWeightSum[s.bin], 1e-6f);
             _samples[i] = new RingSample(
                 s.y, s.x, s.ym, s.xm, s.yp, s.xp,
-                s.bin, s.ux, s.uy, s.oma, s.wa, s.w / denom);
+                s.bin, s.ux, s.uy, s.oma, s.wa, s.w / denom, s.wIn / innerDenom, s.a1Inv);
         }
 
         float invTwoSigmaSq = 1.0f / (2.0f * ResidualSigma * ResidualSigma);
@@ -152,9 +166,15 @@ public class CameraOrientationCalculator : IDisposable
         Span<float> scoreL = stackalloc float[ThetaLength];
         Span<float> scoreR = stackalloc float[ThetaLength];
         Span<float> validWeights = stackalloc float[ThetaLength];
+        Span<float> genRay = stackalloc float[ThetaLength];
+        Span<float> histOut = stackalloc float[GrayBins];
+        Span<float> histIn = stackalloc float[GrayBins];
         scoreL.Clear();
         scoreR.Clear();
         validWeights.Clear();
+        genRay.Clear();
+        histOut.Clear();
+        histIn.Clear();
 
         long srcStride = src.Step();
         long maskStride = hasMask ? mask!.Step() : 0;
@@ -171,18 +191,34 @@ public class CameraOrientationCalculator : IDisposable
                 for (int i = 0; i < count; i++)
                 {
                     RingSample s = samplePtr[i];
+                    int bin = s.ThetaBin;
+                    byte* centerPix = srcPtr + s.Y * srcStride + s.X * channels;
+
+                    // 第一遍内圈统计：1D 32-bin 亮度逆 Alpha 联合直方图
+                    if (s.InnerWeightNorm > 0.0f && (!hasMask || maskPtr[s.Y * maskStride + s.X] == 0))
+                    {
+                        float grayRaw = 0.114f * centerPix[0] + 0.587f * centerPix[1] + 0.299f * centerPix[2];
+                        float vOut = Math.Clamp(grayRaw * s.Alpha1InvScale, 0.0f, 255.0f);
+                        float vIn = ((grayRaw - s.WhiteAlpha) / MathF.Max(s.OneMinusAlpha, 0.1f)) * s.Alpha1InvScale;
+
+                        int bOut = Math.Clamp((int)(vOut * (1.0f / 8.0f)), 0, GrayBins - 1);
+                        histOut[bOut] += s.InnerWeightNorm;
+                        if (vIn >= 0.0f)
+                        {
+                            int bIn = Math.Clamp((int)(vIn * (1.0f / 8.0f)), 0, GrayBins - 1);
+                            histIn[bIn] += s.InnerWeightNorm;
+                        }
+                    }
 
                     if (hasMask && (maskPtr[s.Ym * maskStride + s.Xm] != 0 || maskPtr[s.Yp * maskStride + s.Xp] != 0))
                     {
                         continue;
                     }
 
-                    int bin = s.ThetaBin;
                     float w = s.WeightNorm;
                     validWeights[bin] += w;
 
                     // 零 OpenCV 4 邻域内联中心差分（快速亮度 B + 2G + R）
-                    byte* centerPix = srcPtr + s.Y * srcStride + s.X * channels;
                     byte* leftPix = centerPix - channels;
                     byte* rightPix = centerPix + channels;
                     byte* upPix = centerPix - srcStride;
@@ -252,6 +288,50 @@ public class CameraOrientationCalculator : IDisposable
             }
         }
 
+        // 第二遍轻量内圈投票：利用 1D 32-bin 逆 Alpha 直方图计算每条射线的区域生成一致性
+        unsafe
+        {
+            byte* srcPtr = (byte*)src.Data;
+            byte* maskPtr = hasMask ? (byte*)mask!.Data : null;
+            fixed (RingSample* samplePtr = _samples)
+            {
+                int count = _samples.Length;
+                for (int i = 0; i < count; i++)
+                {
+                    RingSample s = samplePtr[i];
+                    if (s.InnerWeightNorm <= 0.0f || (hasMask && maskPtr[s.Y * maskStride + s.X] != 0))
+                    {
+                        continue;
+                    }
+
+                    byte* centerPix = srcPtr + s.Y * srcStride + s.X * channels;
+                    float grayRaw = 0.114f * centerPix[0] + 0.587f * centerPix[1] + 0.299f * centerPix[2];
+                    float vOut = Math.Clamp(grayRaw * s.Alpha1InvScale, 0.0f, 255.0f);
+                    float vIn = ((grayRaw - s.WhiteAlpha) / MathF.Max(s.OneMinusAlpha, 0.1f)) * s.Alpha1InvScale;
+
+                    float vote;
+                    if (vIn < 0.0f)
+                    {
+                        vote = -1.0f;
+                    }
+                    else if (vOut > 250.0f)
+                    {
+                        vote = 0.5f;
+                    }
+                    else
+                    {
+                        int bOut = Math.Clamp((int)(vOut * (1.0f / 8.0f)), 0, GrayBins - 1);
+                        int bIn = Math.Clamp((int)(vIn * (1.0f / 8.0f)), 0, GrayBins - 1);
+                        float pOut = histOut[bOut];
+                        float pIn = histIn[bIn];
+                        vote = (pIn - pOut) / (pIn + pOut + 1e-3f);
+                    }
+
+                    genRay[s.ThetaBin] += vote * s.InnerWeightNorm;
+                }
+            }
+        }
+
         if (hasMask)
         {
             for (int t = 0; t < ThetaLength; t++)
@@ -262,7 +342,30 @@ public class CameraOrientationCalculator : IDisposable
             }
         }
 
-        // 90° 扇形边界配对：左边界在 theta - 45°，右边界在 theta + 45°
+        // 90° 扇形内部 1D 逆 Alpha 生成一致性滑动均值（前缀和 O(360)）
+        Span<float> genPrefix = stackalloc float[ThetaLength * 2 + 1];
+        genPrefix[0] = 0.0f;
+        for (int i = 0; i < ThetaLength * 2; i++)
+        {
+            int idx = i >= ThetaLength ? i - ThetaLength : i;
+            genPrefix[i + 1] = genPrefix[i] + genRay[idx];
+        }
+
+        Span<float> sectorGen = stackalloc float[ThetaLength];
+        float gMin = float.PositiveInfinity;
+        float gMax = float.NegativeInfinity;
+        for (int t = 0; t < ThetaLength; t++)
+        {
+            int start = t - 44;
+            if (start < 0) start += ThetaLength;
+            float gVal = (genPrefix[start + 89] - genPrefix[start]) * (1.0f / 89.0f);
+            sectorGen[t] = gVal;
+            if (gVal < gMin) gMin = gVal;
+            if (gVal > gMax) gMax = gVal;
+        }
+        float invGenSpan = 1.0f / MathF.Max(gMax - gMin, 0.15f);
+
+        // 双线索联合打分：3通道边界物理残差 + 1D 32-bin 逆 Alpha 亮度生成一致性
         Span<float> edge360 = stackalloc float[ThetaLength];
         for (int t = 0; t < ThetaLength; t++)
         {
@@ -271,9 +374,10 @@ public class CameraOrientationCalculator : IDisposable
             int idxR = t + 45;
             if (idxR >= ThetaLength) idxR -= ThetaLength;
 
+            float genNorm = Math.Clamp((sectorGen[t] - gMin) * invGenSpan, 0.0f, 1.0f);
             float l = scoreL[idxL];
             float r = scoreR[idxR];
-            edge360[t] = MathF.Sqrt(l * r) + 0.25f * (l + r);
+            edge360[t] = MathF.Sqrt(l * r) + SingleSideWeight * (l + r) + GenerativeConsistencyWeight * genNorm;
         }
 
         // 零分配 Catmull-Rom 2 倍循环上采样到 0.5° 网格（720 格）
@@ -326,7 +430,14 @@ public class CameraOrientationCalculator : IDisposable
         if (degree < 0.0f) degree += 360.0f;
         else if (degree >= 360.0f) degree -= 360.0f;
 
-        float confidence = Math.Clamp(maxVal, 0.0f, 1.0f);
+        float sumSmoothed = 0.0f;
+        for (int i = 0; i < ScaledLength; i++)
+        {
+            sumSmoothed += smoothed[i];
+        }
+        float meanSmoothed = sumSmoothed / ScaledLength;
+        float dominance = maxVal > 0.06f ? (maxVal / (maxVal + meanSmoothed * 2.0f + 1e-4f)) * 0.6f : 0.0f;
+        float confidence = Math.Clamp(MathF.Max(maxVal, dominance), 0.0f, 1.0f);
         return (degree, confidence);
     }
 
