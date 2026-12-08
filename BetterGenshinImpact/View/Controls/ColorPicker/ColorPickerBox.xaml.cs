@@ -12,7 +12,8 @@ namespace BetterGenshinImpact.View.Controls.ColorPicker;
 
 /// <summary>
 /// 取色器：按钮显示当前颜色，点击弹出饱和度/明度面板、色相条、透明度条、十六进制输入与常用颜色。
-/// 颜色值为 WPF 颜色字符串，读取时兼容 #RRGGBB、#AARRGGBB 与颜色名称，写回统一为 #AARRGGBB
+/// 颜色值格式由 ColorFormat 决定：默认为 WPF 颜色字符串，读取时兼容 #RRGGBB、#AARRGGBB 与颜色名称，写回统一为 #AARRGGBB；
+/// 设为 Rgba 时读写 #RRGGBBAA（兼容 #RRGGBB）
 /// </summary>
 public partial class ColorPickerBox : UserControl
 {
@@ -27,7 +28,17 @@ public partial class ColorPickerBox : UserControl
             new FrameworkPropertyMetadata(string.Empty, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, OnColorTextChanged));
 
     /// <summary>
-    /// 常用颜色，含几档半透明底色
+    /// 颜色值的字符串格式，默认 #AARRGGBB
+    /// </summary>
+    public static readonly DependencyProperty ColorFormatProperty =
+        DependencyProperty.Register(
+            nameof(ColorFormat),
+            typeof(ColorTextFormat),
+            typeof(ColorPickerBox),
+            new PropertyMetadata(ColorTextFormat.Argb, OnColorFormatChanged));
+
+    /// <summary>
+    /// 常用颜色，含几档半透明底色；预设值统一按 #AARRGGBB 书写，与 ColorFormat 无关
     /// </summary>
     private static readonly IReadOnlyList<ColorPreset> Presets =
     [
@@ -64,16 +75,26 @@ public partial class ColorPickerBox : UserControl
     {
         InitializeComponent();
         PresetList.ItemsSource = Presets;
+        UpdateHexToolTip();
         UpdateVisuals();
     }
 
     /// <summary>
-    /// 颜色值（#AARRGGBB）
+    /// 颜色值，格式见 ColorFormat
     /// </summary>
     public string ColorText
     {
         get => (string)GetValue(ColorTextProperty);
         set => SetValue(ColorTextProperty, value);
+    }
+
+    /// <summary>
+    /// 颜色值的字符串格式
+    /// </summary>
+    public ColorTextFormat ColorFormat
+    {
+        get => (ColorTextFormat)GetValue(ColorFormatProperty);
+        set => SetValue(ColorFormatProperty, value);
     }
 
     /// <summary>
@@ -87,12 +108,59 @@ public partial class ColorPickerBox : UserControl
             return;
         }
 
-        if (OverlayStyleHelper.TryParseColor(e.NewValue as string, out var color))
+        if (picker.TryParseColorText(e.NewValue as string, out var color))
         {
             picker.LoadColor(color);
         }
 
         picker.UpdateVisuals();
+    }
+
+    /// <summary>
+    /// 格式变化时按新格式重新解析当前颜色值
+    /// </summary>
+    private static void OnColorFormatChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var picker = (ColorPickerBox)d;
+        if (picker.TryParseColorText(picker.ColorText, out var color))
+        {
+            picker.LoadColor(color);
+        }
+
+        picker.UpdateHexToolTip();
+        picker.UpdateVisuals();
+    }
+
+    /// <summary>
+    /// 按 ColorFormat 解析颜色字符串
+    /// </summary>
+    private bool TryParseColorText(string? text, out Color color)
+    {
+        if (ColorFormat == ColorTextFormat.Rgba)
+        {
+            var parsed = OverlayStyleHelper.ParseRgbaHexColor(text);
+            color = parsed ?? default;
+            return parsed.HasValue;
+        }
+
+        return OverlayStyleHelper.TryParseColor(text, out color);
+    }
+
+    /// <summary>
+    /// 按 ColorFormat 输出颜色字符串
+    /// </summary>
+    private string FormatColor(Color color) => ColorFormat == ColorTextFormat.Rgba
+        ? $"#{color.R:X2}{color.G:X2}{color.B:X2}{color.A:X2}"
+        : $"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}";
+
+    /// <summary>
+    /// 输入框提示与当前格式保持一致
+    /// </summary>
+    private void UpdateHexToolTip()
+    {
+        HexTextBox.ToolTip = I18nService.Instance.Translate(ColorFormat == ColorTextFormat.Rgba
+            ? "格式为 #RRGGBBAA 或 #RRGGBB，AA 为不透明度"
+            : "格式为 #AARRGGBB 或 #RRGGBB，AA 为不透明度");
     }
 
     /// <summary>
@@ -164,7 +232,7 @@ public partial class ColorPickerBox : UserControl
         _isWritingColorText = true;
         try
         {
-            ColorText = ToHex(CurrentColor);
+            ColorText = FormatColor(CurrentColor);
         }
         finally
         {
@@ -173,8 +241,6 @@ public partial class ColorPickerBox : UserControl
 
         UpdateVisuals();
     }
-
-    private static string ToHex(Color color) => $"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}";
 
     /// <summary>
     /// 刷新色块、渐变层、拇指位置与文本
@@ -187,7 +253,7 @@ public partial class ColorPickerBox : UserControl
 
         TriggerSwatch.Background = swatch;
         PreviewSwatch.Background = swatch;
-        TriggerText.Text = string.IsNullOrWhiteSpace(ColorText) ? ToHex(color) : ColorText;
+        TriggerText.Text = string.IsNullOrWhiteSpace(ColorText) ? FormatColor(color) : ColorText;
         SvHueLayer.Background = CreateBrush(FromHsv(_hue, 1, 1, 1));
 
         var alphaGradient = new LinearGradientBrush(Color.FromArgb(0, opaque.R, opaque.G, opaque.B), opaque, 0);
@@ -196,7 +262,7 @@ public partial class ColorPickerBox : UserControl
 
         if (!HexTextBox.IsKeyboardFocusWithin)
         {
-            HexTextBox.Text = ToHex(color);
+            HexTextBox.Text = FormatColor(color);
         }
 
         AlphaPercentText.Text = string.Format(CultureInfo.InvariantCulture, "{0:0}%", _alpha * 100);
@@ -309,13 +375,13 @@ public partial class ColorPickerBox : UserControl
     /// </summary>
     private void ApplyHexText()
     {
-        if (OverlayStyleHelper.TryParseColor(HexTextBox.Text, out var color))
+        if (TryParseColorText(HexTextBox.Text, out var color))
         {
             LoadColor(color);
             CommitColor();
         }
 
-        HexTextBox.Text = ToHex(CurrentColor);
+        HexTextBox.Text = FormatColor(CurrentColor);
     }
 
     private void Preset_OnMouseLeftButtonUp(object sender, MouseButtonEventArgs e)

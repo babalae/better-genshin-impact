@@ -11,6 +11,7 @@
       xmlns:system="clr-namespace:System;assembly=System.Runtime"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
+      xmlns:colorPicker="clr-namespace:BetterGenshinImpact.View.Controls.ColorPicker"
       Title="HomePage"
       d:DataContext="{d:DesignInstance Type=pages:TriggerSettingsPageViewModel}"
       d:DesignHeight="950"
@@ -1871,28 +1872,15 @@
                                           Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
                                           Text="{i18n:T 支持6位或8位 Hex 格式颜色}"
                                           TextWrapping="Wrap" />
-                            <!-- 颜色预览 -->
-                            <Border Grid.Row="0"
-                                     Grid.RowSpan="2"
-                                     Grid.Column="1"
-                                     Width="24"
-                                     Height="24"
-                                     Margin="0,0,8,0"
-                                     VerticalAlignment="Center"
-                                     BorderBrush="#40000000"
-                                     BorderThickness="1"
-                                     CornerRadius="4">
-                                <Border.Background>
-                                    <SolidColorBrush Color="{Binding Config.SkillCdConfig.TextNormalColor, Converter={StaticResource StringToColorConverter}}" />
-                                </Border.Background>
-                            </Border>
-                            <!-- 颜色输入框 -->
-                            <ui:TextBox Grid.Row="0"
-                                        Grid.RowSpan="2"
-                                        Grid.Column="2"
-                                        MinWidth="120"
-                                        Margin="0,0,8,0"
-                                        Text="{Binding Config.SkillCdConfig.TextNormalColor, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <!-- 颜色选择，技能 CD 配置为 #RRGGBBAA 格式 -->
+                            <colorPicker:ColorPickerBox Grid.Row="0"
+                                                        Grid.RowSpan="2"
+                                                        Grid.Column="2"
+                                                        Width="160"
+                                                        Margin="0,0,8,0"
+                                                        VerticalAlignment="Center"
+                                                        ColorFormat="Rgba"
+                                                        ColorText="{Binding Config.SkillCdConfig.TextNormalColor, Mode=TwoWay}" />
                         </Grid>
                         <Grid Margin="16">
                             <Grid.RowDefinitions>
@@ -1914,28 +1902,15 @@
                                           Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
                                           Text="{i18n:T 支持6位或8位 Hex 格式颜色}"
                                           TextWrapping="Wrap" />
-                            <!-- 颜色预览 -->
-                            <Border Grid.Row="0"
-                                     Grid.RowSpan="2"
-                                     Grid.Column="1"
-                                     Width="24"
-                                     Height="24"
-                                     Margin="0,0,8,0"
-                                     VerticalAlignment="Center"
-                                     BorderBrush="#40000000"
-                                     BorderThickness="1"
-                                     CornerRadius="4">
-                                <Border.Background>
-                                    <SolidColorBrush Color="{Binding Config.SkillCdConfig.BackgroundNormalColor, Converter={StaticResource StringToColorConverter}}" />
-                                </Border.Background>
-                            </Border>
-                            <!-- 颜色输入框 -->
-                            <ui:TextBox Grid.Row="0"
-                                        Grid.RowSpan="2"
-                                        Grid.Column="2"
-                                        MinWidth="120"
-                                        Margin="0,0,8,0"
-                                        Text="{Binding Config.SkillCdConfig.BackgroundNormalColor, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <!-- 颜色选择，技能 CD 配置为 #RRGGBBAA 格式 -->
+                            <colorPicker:ColorPickerBox Grid.Row="0"
+                                                        Grid.RowSpan="2"
+                                                        Grid.Column="2"
+                                                        Width="160"
+                                                        Margin="0,0,8,0"
+                                                        VerticalAlignment="Center"
+                                                        ColorFormat="Rgba"
+                                                        ColorText="{Binding Config.SkillCdConfig.BackgroundNormalColor, Mode=TwoWay}" />
                         </Grid>
                         <Grid Margin="16">
                             <Grid.RowDefinitions>
@@ -1957,28 +1932,15 @@
                                           Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
                                           Text="{i18n:T 支持6位或8位 Hex 格式颜色}"
                                           TextWrapping="Wrap" />
-                            <!-- 颜色预览 -->
-                            <Border Grid.Row="0"
-                                     Grid.RowSpan="2"
-                                     Grid.Column="1"
-                                     Width="24"
-                                     Height="24"
-                                     Margin="0,0,8,0"
-                                     VerticalAlignment="Center"
-                                     BorderBrush="#40000000"
-                                     BorderThickness="1"
-                                     CornerRadius="4">
-                                <Border.Background>
-                                    <SolidColorBrush Color="{Binding Config.SkillCdConfig.TextReadyColor, Converter={StaticResource StringToColorConverter}}" />
-                                </Border.Background>
-                            </Border>
-                            <!-- 颜色输入框 -->
-                            <ui:TextBox Grid.Row="0"
-                                        Grid.RowSpan="2"
-                                        Grid.Column="2"
-                                        MinWidth="120"
-                                        Margin="0,0,8,0"
-                                        Text="{Binding Config.SkillCdConfig.TextReadyColor, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <!-- 颜色选择，技能 CD 配置为 #RRGGBBAA 格式 -->
+                            <colorPicker:ColorPickerBox Grid.Row="0"
+                                                        Grid.RowSpan="2"
+                                                        Grid.Column="2"
+                                                        Width="160"
+                                                        Margin="0,0,8,0"
+                                                        VerticalAlignment="Center"
+                                                        ColorFormat="Rgba"
+                                                        ColorText="{Binding Config.SkillCdConfig.TextReadyColor, Mode=TwoWay}" />
                         </Grid>
                         <Grid Margin="16">
                             <Grid.RowDefinitions>
@@ -2000,28 +1962,15 @@
                                           Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
                                           Text="{i18n:T 支持6位或8位 Hex 格式颜色}"
                                           TextWrapping="Wrap" />
-                            <!-- 颜色预览 -->
-                            <Border Grid.Row="0"
-                                     Grid.RowSpan="2"
-                                     Grid.Column="1"
-                                     Width="24"
-                                     Height="24"
-                                     Margin="0,0,8,0"
-                                     VerticalAlignment="Center"
-                                     BorderBrush="#40000000"
-                                     BorderThickness="1"
-                                     CornerRadius="4">
-                                <Border.Background>
-                                    <SolidColorBrush Color="{Binding Config.SkillCdConfig.BackgroundReadyColor, Converter={StaticResource StringToColorConverter}}" />
-                                </Border.Background>
-                            </Border>
-                            <!-- 颜色输入框 -->
-                            <ui:TextBox Grid.Row="0"
-                                        Grid.RowSpan="2"
-                                        Grid.Column="2"
-                                        MinWidth="120"
-                                        Margin="0,0,8,0"
-                                        Text="{Binding Config.SkillCdConfig.BackgroundReadyColor, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <!-- 颜色选择，技能 CD 配置为 #RRGGBBAA 格式 -->
+                            <colorPicker:ColorPickerBox Grid.Row="0"
+                                                        Grid.RowSpan="2"
+                                                        Grid.Column="2"
+                                                        Width="160"
+                                                        Margin="0,0,8,0"
+                                                        VerticalAlignment="Center"
+                                                        ColorFormat="Rgba"
+                                                        ColorText="{Binding Config.SkillCdConfig.BackgroundReadyColor, Mode=TwoWay}" />
                         </Grid>
                     </StackPanel>
                 </ui:CardExpander>

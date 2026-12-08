@@ -971,10 +971,12 @@
                                                       Text="{i18n:T 准星颜色}"
                                                       TextWrapping="Wrap" />
                                         <Rectangle Grid.Column="1" />
-                                        <TextBox Grid.Column="2"
-                                                 Width="100"
-                                                 VerticalAlignment="Center"
-                                                 Text="{Binding Config.MaskWindowConfig.CrosshairColor, Mode=TwoWay}" />
+                                        <!--  准星颜色配置为 #RRGGBBAA 格式  -->
+                                        <colorPicker:ColorPickerBox Grid.Column="2"
+                                                                    Width="160"
+                                                                    VerticalAlignment="Center"
+                                                                    ColorFormat="Rgba"
+                                                                    ColorText="{Binding Config.MaskWindowConfig.CrosshairColor, Mode=TwoWay}" />
                                     </Grid>
                                     <Grid Margin="0,4">
                                         <Grid.ColumnDefinitions>

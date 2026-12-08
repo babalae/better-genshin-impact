@@ -176,14 +176,14 @@
                                     BorderThickness="1"
                                     CornerRadius="6" />
                         </Grid>
+                        <!--  输入框提示随 ColorFormat 变化，在代码中设置  -->
                         <ui:TextBox x:Name="HexTextBox"
                                     Grid.Column="1"
                                     Margin="8,0"
                                     VerticalAlignment="Center"
                                     FontFamily="Cascadia Mono, Consolas, Courier New, monospace"
                                     KeyDown="HexTextBox_OnKeyDown"
-                                    LostKeyboardFocus="HexTextBox_OnLostKeyboardFocus"
-                                    ToolTip="{i18n:T 格式为 #AARRGGBB 或 #RRGGBB，AA 为不透明度}" />
+                                    LostKeyboardFocus="HexTextBox_OnLostKeyboardFocus" />
                         <TextBlock x:Name="AlphaPercentText"
                                    Grid.Column="2"
                                    MinWidth="40"
