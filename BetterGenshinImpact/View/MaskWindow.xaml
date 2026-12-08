@@ -124,7 +124,7 @@
                     Grid.Column="0"
                     Grid.ColumnSpan="6"
                     ClipToBounds="True">
-                <controls:MiniMapPointsCanvas Visibility="{Binding Config.MapMaskConfig.MiniMapMaskEnabled, Converter={StaticResource BooleanToVisibilityConverter}}"
+                <controls:MiniMapPointsCanvas Visibility="{Binding IsMiniMapMaskVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
                                               PointsSource="{Binding MapPoints}"
                                               LabelsSource="{Binding MapPointLabels}"
                                               Viewport="{Binding MiniMapViewport}"
@@ -582,6 +582,56 @@
                         </mask:MaskWindowTextPanelPreview.PanelFontSize>
                     </mask:MaskWindowTextPanelPreview>
                 </overlay:AdjustableOverlayItem>
+
+                <!-- 技能冷却计时器可移动范围：编辑模式下以虚线框提示，计时器只能在角色头像附近调整 -->
+                <Grid Canvas.Left="{Binding SkillCdDragArea.X, Mode=OneWay}"
+                      Canvas.Top="{Binding SkillCdDragArea.Y, Mode=OneWay}"
+                      Width="{Binding SkillCdDragArea.Width, Mode=OneWay}"
+                      Height="{Binding SkillCdDragArea.Height, Mode=OneWay}"
+                      IsHitTestVisible="False"
+                      Visibility="{Binding IsSkillCdLayoutVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Rectangle Fill="#1FFFFFFF"
+                               RadiusX="6"
+                               RadiusY="6"
+                               Stroke="#B3FFFFFF"
+                               StrokeDashArray="4 3"
+                               StrokeThickness="1" />
+                    <Border Margin="0,-26,0,0"
+                            Padding="8,2"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Top"
+                            Background="#B3000000"
+                            CornerRadius="4">
+                        <TextBlock FontSize="12"
+                                   Foreground="White"
+                                   Text="{i18n:T 技能冷却：可在虚线框内拖动}" />
+                    </Border>
+                </Grid>
+
+                <!-- 技能冷却计时器：运行时由绘制层按头像位置绘制，编辑模式下显示示例计时器供整体拖动，只保存相对头像的偏移 -->
+                <overlay:AdjustableOverlayItem x:Name="SkillCdWrapper"
+                                               MinWidth="0"
+                                               MinHeight="0"
+                                               Canvas.Left="{Binding SkillCdLayoutRect.X, Mode=OneWay}"
+                                               Canvas.Top="{Binding SkillCdLayoutRect.Y, Mode=OneWay}"
+                                               Width="{Binding SkillCdLayoutRect.Width, Mode=OneWay}"
+                                               Height="{Binding SkillCdLayoutRect.Height, Mode=OneWay}"
+                                               DragBounds="{Binding SkillCdDragArea, Mode=OneWay}"
+                                               IsEditEnabled="{Binding Config.MaskWindowConfig.OverlayLayoutEditEnabled}"
+                                               IsResizable="False"
+                                               LayoutKey="SkillCd"
+                                               Visibility="{Binding IsSkillCdLayoutVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <b:Interaction.Triggers>
+                        <b:EventTrigger EventName="LayoutCommitted">
+                            <b:InvokeCommandAction Command="{Binding OverlayLayoutCommittedCommand}"
+                                                   PassEventArgsToCommand="True" />
+                        </b:EventTrigger>
+                        <b:EventTrigger EventName="PreviewMouseRightButtonDown">
+                            <b:InvokeCommandAction Command="{Binding ExitOverlayLayoutEditModeCommand}" />
+                        </b:EventTrigger>
+                    </b:Interaction.Triggers>
+                    <mask:MaskWindowBadgePreview Badges="{Binding SkillCdPreviewBadges, Mode=OneWay}" />
+                </overlay:AdjustableOverlayItem>
             </Canvas>
 
             <Grid Grid.Row="0"
@@ -764,7 +814,7 @@
             <controls:PointsCanvas Grid.Row="0" Grid.Column="0" Grid.RowSpan="4" Grid.ColumnSpan="6"
                                    x:Name="PointsCanvasControl"
                                    x:FieldModifier="private"
-                                   Visibility="{Binding IsInBigMapUi, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                   Visibility="{Binding IsBigMapMaskVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
                                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                                    PointsSource="{Binding MapPoints}"
                                    LabelsSource="{Binding MapPointLabels}"
@@ -784,7 +834,7 @@
                   Grid.RowSpan="4"
                   Grid.ColumnSpan="6"
                   IsHitTestVisible="False"
-                  Visibility="{Binding IsMapPointsLoading, Converter={StaticResource BooleanToVisibilityConverter}}">
+                  Visibility="{Binding IsMapPointsLoadingVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <Border HorizontalAlignment="Center"
                         VerticalAlignment="Top"
                         Margin="0,16,0,0"
@@ -1070,7 +1120,7 @@
                   Panel.ZIndex="2001"
                   HorizontalAlignment="Stretch"
                   VerticalAlignment="Stretch"
-                  Visibility="{Binding IsInBigMapUi, Converter={StaticResource BooleanToVisibilityConverter}}">
+                  Visibility="{Binding IsBigMapMaskVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="108*" />

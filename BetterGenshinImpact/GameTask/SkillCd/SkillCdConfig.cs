@@ -34,41 +34,35 @@ public partial class SkillCdConfig : ObservableObject
     private bool _hideWhenZero = false;
     
     /// <summary>
-    /// 横坐标
+    /// 计时器中心相对头像中心的横向偏移（1080P 像素），在遮罩编辑模式下拖拽调整，范围见 <see cref="SkillCdOverlayLayout"/>
     /// </summary>
     [ObservableProperty]
-    private double _pX = 1520.0;
+    private double _offsetX = SkillCdOverlayLayout.DefaultOffsetX;
 
-    partial void OnPXChanged(double value)
+    partial void OnOffsetXChanged(double value)
     {
-        if (value < 0.0) PX = 0.0;
-        else if (value > 1920.0) PX = 1920.0;
+        var clamped = SkillCdOverlayLayout.ClampOffsetX(value);
+        if (!clamped.Equals(value))
+        {
+            OffsetX = clamped;
+        }
     }
-    
+
     /// <summary>
-    /// 纵坐标
+    /// 计时器中心相对头像中心的纵向偏移（1080P 像素），在遮罩编辑模式下拖拽调整
     /// </summary>
     [ObservableProperty]
-    private double _pY = 245.0;
+    private double _offsetY = SkillCdOverlayLayout.DefaultOffsetY;
 
-    partial void OnPYChanged(double value)
+    partial void OnOffsetYChanged(double value)
     {
-        if (value < 0.0) PY = 0.0;
-        else if (value > 1080.0) PY = 1080.0;
+        var clamped = SkillCdOverlayLayout.ClampOffsetY(value);
+        if (!clamped.Equals(value))
+        {
+            OffsetY = clamped;
+        }
     }
-    
-    /// <summary>
-    /// 计时器间隔
-    /// </summary>
-    [ObservableProperty]
-    private double _gap = 91.2;
 
-    partial void OnGapChanged(double value)
-    {
-        if (value < 0.0) Gap = 0.0;
-        else if (value > 200.0) Gap = 200.0;
-    }
-    
     /// <summary>
     /// 计时器缩放
     /// </summary>
@@ -77,64 +71,20 @@ public partial class SkillCdConfig : ObservableObject
 
     partial void OnScaleChanged(double value)
     {
-        if (value < 0.0) Scale = 0.0;
-        else if (value > 10.0) Scale = 10.0;
-    }
-
-    /// <summary>
-    /// CD大于0.8s时计时器背景色（默认白色 #FFFFFFFF）
-    /// </summary>
-    [ObservableProperty]
-    private string _backgroundNormalColor = "#FFFFFFFF";
-
-    partial void OnBackgroundNormalColorChanged(string value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
+        var clamped = SkillCdOverlayLayout.ClampScale(value);
+        if (!clamped.Equals(value))
         {
-            BackgroundNormalColor = "#FFFFFFFF";
+            Scale = clamped;
         }
     }
 
     /// <summary>
-    /// CD大于0.8s时计时器文本色（默认 #DA4A23）
+    /// 计时器位置恢复默认
     /// </summary>
-    [ObservableProperty]
-    private string _textNormalColor = "#DA4A23FF";
-
-    partial void OnTextNormalColorChanged(string value)
+    public void ResetLayout()
     {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            TextNormalColor = "#DA4A23FF";
-        }
-    }
-
-    /// <summary>
-    /// CD小于0.8s时计时器背景色（默认白色 #FFFFFFFF）
-    /// </summary>
-    [ObservableProperty]
-    private string _backgroundReadyColor = "#FFFFFFFF";
-
-    partial void OnBackgroundReadyColorChanged(string value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            BackgroundReadyColor = "#FFFFFFFF";
-        }
-    }
-
-    /// <summary>
-    /// CD小于0.8s时计时器文本色（默认 #5DCC17）
-    /// </summary>
-    [ObservableProperty]
-    private string _textReadyColor = "#5DCC17FF";
-
-    partial void OnTextReadyColorChanged(string value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            TextReadyColor = "#5DCC17FF";
-        }
+        OffsetX = SkillCdOverlayLayout.DefaultOffsetX;
+        OffsetY = SkillCdOverlayLayout.DefaultOffsetY;
     }
 }
 

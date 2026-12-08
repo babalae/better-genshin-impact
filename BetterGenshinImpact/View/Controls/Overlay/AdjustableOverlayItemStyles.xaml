@@ -107,6 +107,13 @@
                             <Setter TargetName="PART_Container" Property="Background" Value="{StaticResource OverlayEditBackgroundBrush}" />
                             <Setter TargetName="PART_EditOutline" Property="Visibility" Value="Visible" />
                             <Setter TargetName="PART_MoveThumb" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <!-- 只有允许调整大小时才显示边缘与角落的调整手柄 -->
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsEditEnabled" Value="True" />
+                                <Condition Property="IsResizable" Value="True" />
+                            </MultiTrigger.Conditions>
                             <Setter TargetName="PART_ResizeThumbTop" Property="Visibility" Value="Visible" />
                             <Setter TargetName="PART_ResizeThumbBottom" Property="Visibility" Value="Visible" />
                             <Setter TargetName="PART_ResizeThumbLeft" Property="Visibility" Value="Visible" />
@@ -115,7 +122,7 @@
                             <Setter TargetName="PART_ResizeThumbTopRight" Property="Visibility" Value="Visible" />
                             <Setter TargetName="PART_ResizeThumbBottomLeft" Property="Visibility" Value="Visible" />
                             <Setter TargetName="PART_ResizeThumbBottomRight" Property="Visibility" Value="Visible" />
-                        </Trigger>
+                        </MultiTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>

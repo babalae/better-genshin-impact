@@ -57,6 +57,39 @@ public sealed record MaskWindowDrawingTextPanel(
     IReadOnlyList<MaskWindowDrawingTextRange>? Highlights = null) : MaskWindowDrawingShape;
 
 /// <summary>
+/// 数值徽标（如技能 CD）：固定尺寸的圆角色块 + 居中粗体数字 + 可选的底边进度条。
+/// 字号、圆角、描边、进度条粗细等按徽标高度等比例计算，徽标尺寸固定，数值变化时不会左右跳动
+/// </summary>
+/// <param name="Bounds">徽标范围，单位为捕获像素</param>
+/// <param name="Text">显示文字</param>
+/// <param name="Style">徽标样式</param>
+/// <param name="Progress">底边进度条，为空时不绘制进度条，数字在色块内垂直居中</param>
+public sealed record MaskWindowDrawingBadge(
+    Rect Bounds,
+    string Text,
+    MaskWindowDrawingBadgeStyle Style,
+    MaskWindowDrawingProgress? Progress = null) : MaskWindowDrawingShape;
+
+/// <summary>
+/// 数值徽标样式
+/// </summary>
+/// <param name="Foreground">文字颜色</param>
+/// <param name="Background">色块颜色（含透明度）</param>
+/// <param name="Border">描边颜色</param>
+public sealed record MaskWindowDrawingBadgeStyle(
+    Color Foreground,
+    Color Background,
+    Color Border);
+
+/// <summary>
+/// 徽标底边进度条
+/// </summary>
+/// <param name="Value">进度，0～1，超出范围时按边界处理</param>
+/// <param name="Fill">已完成部分的颜色</param>
+/// <param name="Track">底槽颜色</param>
+public readonly record struct MaskWindowDrawingProgress(double Value, Color Fill, Color Track);
+
+/// <summary>
 /// 文字面板样式。内边距、圆角、行距等按字号等比例计算
 /// </summary>
 /// <param name="Foreground">正文颜色</param>

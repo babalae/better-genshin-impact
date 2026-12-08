@@ -1,38 +1,61 @@
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Mask;
-using BetterGenshinImpact.GameTask.AutoFight.Assets;
 using BetterGenshinImpact.GameTask.Runtime;
-using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Service;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Windows;
 using System.Windows.Media;
-using Point = System.Windows.Point;
 
 namespace BetterGenshinImpact.GameTask.SkillCd;
 
 /// <summary>
-/// 技能 CD 遮罩渲染器：按 SkillCd 模块的用户配置（坐标、Gap、HideWhenZero、颜色、缩放）生成全队 CD 文字。
+/// 技能 CD 遮罩渲染器：按 SkillCd 模块的用户配置（相对头像的偏移、缩放、HideWhenZero）生成全队 CD 徽标。
+/// 徽标为深色色块 + 白色粗体数字 + 底边进度条，进度条随冷却从红色渐变到绿色，就绪时进度条走满并显示为绿色。
 /// 供不同模块复用，样式在这里算好后写进图形，遮罩窗口的绘制层不需要认识技能 CD。
 /// </summary>
 public static class SkillCdOverlayRenderer
 {
     /// <summary>
-    /// 1080P 下技能 CD 文字的字号（捕获像素）
-    /// </summary>
-    private const double BaseFontSize1080P = 26;
-
-    /// <summary>
-    /// CD 小于该值时视为就绪，使用就绪配色
+    /// CD 小于该值时视为就绪，进度条直接走满
     /// </summary>
     private const double ReadyThresholdSeconds = 0.8;
 
-    private static readonly Color DefaultReadyTextColor = Color.FromRgb(93, 204, 23);
-    private static readonly Color DefaultNormalTextColor = Color.FromRgb(218, 74, 35);
+    /// <summary>
+    /// 冷却中与就绪：近乎不透明的深色块 + 白字，在亮色和暗色画面上都清晰；两者只靠进度条区分
+    /// </summary>
+    private static readonly MaskWindowDrawingBadgeStyle BadgeStyle = new(
+        Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF),
+        Color.FromArgb(0xEB, 0x11, 0x13, 0x17),
+        Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
 
     /// <summary>
-    /// 技能 CD 文字属于功能提示，不受「在遮罩上显示识别结果」开关影响
+    /// 未知（"?"）：深色块 + 灰字，进度条只显示底槽
+    /// </summary>
+    private static readonly MaskWindowDrawingBadgeStyle UnknownStyle = BadgeStyle with
+    {
+        Foreground = Color.FromArgb(0xFF, 0xA3, 0xA9, 0xB2)
+    };
+
+    /// <summary>
+    /// 进度条底槽颜色
+    /// </summary>
+    private static readonly Color ProgressTrackColor = Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF);
+
+    /// <summary>
+    /// 编辑模式下预览用的示例：冷却刚开始、冷却过半、就绪、未知各一个
+    /// </summary>
+    private static readonly SkillCdSlot?[] PreviewSlots =
+    [
+        new SkillCdSlot(12.3, 15),
+        new SkillCdSlot(4.5, 10),
+        new SkillCdSlot(0, 0),
+        new SkillCdSlot(double.NaN, 0),
+    ];
+
+    /// <summary>
+    /// 技能 CD 徽标属于功能提示，不受「在遮罩上显示识别结果」开关影响
     /// </summary>
     public static MaskWindowDrawingGroup CreateGroup(string drawKey)
     {
@@ -45,75 +68,106 @@ public static class SkillCdOverlayRenderer
     private static AllConfig Config => ConfigService.Config!;
 
     /// <summary>
-    /// 渲染/清理 CD 遮罩文字
+    /// 渲染/清理 CD 遮罩徽标
     /// </summary>
-    /// <param name="runtime">提供画面尺寸与缩放比例的运行环境</param>
+    /// <param name="runtime">提供画面尺寸的运行环境</param>
     /// <param name="drawingBoard">遮罩窗口绘制入口</param>
-    /// <param name="drawKey">遮罩文字分组名，调用方各自持有并负责清理</param>
-    /// <param name="slotCds">固定 4 槽的 CD 秒数：null 不绘制；NaN 表示未知，显示"?"；其余显示 F1 格式</param>
-    public static void Update(GameRuntime runtime, IMaskWindowDrawingBoard drawingBoard, string drawKey, double?[] slotCds)
+    /// <param name="drawKey">遮罩分组名，调用方各自持有并负责清理</param>
+    /// <param name="slots">固定 4 槽的 CD 显示数据（由 <see cref="SkillCdProgressTracker"/> 生成）：null 不绘制</param>
+    public static void Update(GameRuntime runtime, IMaskWindowDrawingBoard drawingBoard, string drawKey, IReadOnlyList<SkillCdSlot?> slots)
     {
         var group = CreateGroup(drawKey);
-        var systemInfo = runtime.SystemInfo;
-        var captureRect = systemInfo.ScaleMax1080PCaptureRect;
-        var sideRects = AutoFightAssets.Get(captureRect.Width, captureRect.Height).AvatarSideIconRectList;
+        var screen = runtime.SystemInfo.GameScreenSize;
         var config = Config.SkillCdConfig;
 
-        if (sideRects == null || sideRects.Count < 4)
+        // 徽标坐标使用整个游戏画面的捕获像素
+        var badges = CreateBadges(new Size(screen.Width, screen.Height), config, slots, config.HideWhenZero);
+        if (badges.Count == 0)
         {
             drawingBoard.Clear(group);
             return;
         }
 
-        double factor = (double)systemInfo.GameScreenSize.Width / systemInfo.ScaleMax1080PCaptureRect.Width;
+        drawingBoard.Set(group, badges);
+    }
 
-        // 使用配置中的坐标（保留一位小数）
-        double userPX = Math.Round(config.PX, 1);
-        double userPY = Math.Round(config.PY, 1);
-        double userGap = Math.Round(config.Gap, 1);
+    /// <summary>
+    /// 生成编辑模式下的预览徽标，坐标与 area 同单位
+    /// </summary>
+    /// <param name="area">游戏画面尺寸（遮罩窗口单位）</param>
+    /// <param name="config">技能 CD 配置</param>
+    public static IReadOnlyList<MaskWindowDrawingBadge> CreatePreviewBadges(Size area, SkillCdConfig config)
+    {
+        // 预览需要展示全部 4 个槽位，不受"冷却为0时隐藏"影响
+        return CreateBadges(area, config, PreviewSlots, hideWhenZero: false);
+    }
 
-        double basePx = userPX * factor;
-        double basePy = userPY * factor;
-        double intervalY = userGap * factor;
+    /// <summary>
+    /// 按槽位生成徽标：位置由 <see cref="SkillCdOverlayLayout"/> 计算，样式按冷却状态选择
+    /// </summary>
+    private static List<MaskWindowDrawingBadge> CreateBadges(Size area, SkillCdConfig config, IReadOnlyList<SkillCdSlot?> slots, bool hideWhenZero)
+    {
+        var rects = SkillCdOverlayLayout.GetBadgeRects(area, config.OffsetX, config.OffsetY, config.Scale);
+        var badges = new List<MaskWindowDrawingBadge>(SkillCdOverlayLayout.SlotCount);
 
-        var fontSize = BaseFontSize1080P * systemInfo.ScaleTo1080PRatio * config.Scale;
-        var readyStyle = new MaskWindowDrawingTextStyle(
-            OverlayStyleHelper.ParseRgbaHexColor(config.TextReadyColor) ?? DefaultReadyTextColor,
-            fontSize,
-            OverlayStyleHelper.ParseRgbaHexColor(config.BackgroundReadyColor) ?? Colors.White,
-            Numeric: true);
-        var normalStyle = new MaskWindowDrawingTextStyle(
-            OverlayStyleHelper.ParseRgbaHexColor(config.TextNormalColor) ?? DefaultNormalTextColor,
-            fontSize,
-            OverlayStyleHelper.ParseRgbaHexColor(config.BackgroundNormalColor) ?? Colors.White,
-            Numeric: true);
-
-        var texts = new List<MaskWindowDrawingShape>(4);
-
-        for (int i = 0; i < 4 && i < slotCds.Length; i++)
+        for (var i = 0; i < SkillCdOverlayLayout.SlotCount && i < slots.Count; i++)
         {
-            var cd = slotCds[i];
-            if (cd == null)
+            if (slots[i] is not { } slot || rects[i].Width <= 0 || rects[i].Height <= 0)
             {
                 continue;
             }
 
             // 如果启用了"冷却为0时隐藏"，且CD为0，则跳过
-            if (config.HideWhenZero && cd.Value <= 0)
+            if (hideWhenZero && !slot.IsUnknown && slot.Remaining <= 0)
             {
                 continue;
             }
 
-            var px = basePx;
-            var py = basePy + intervalY * i;
-
-            var text = double.IsNaN(cd.Value) ? "?" : cd.Value.ToString("F1");
-            // 按显示出来的数值判断是否就绪，与文字保持一致
-            var isReady = double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var shown)
-                          && Math.Abs(shown) < ReadyThresholdSeconds;
-            texts.Add(new MaskWindowDrawingText(text, new Point(px, py), isReady ? readyStyle : normalStyle));
+            badges.Add(CreateBadge(rects[i], slot));
         }
 
-        drawingBoard.Set(group, texts);
+        return badges;
+    }
+
+    /// <summary>
+    /// 单个徽标：未知显示"?"与空进度条；其余显示一位小数。
+    /// 按显示出来的数值判断是否就绪，与文字保持一致：就绪时进度条走满为绿色，样式与冷却中相同
+    /// </summary>
+    private static MaskWindowDrawingBadge CreateBadge(Rect bounds, SkillCdSlot slot)
+    {
+        if (slot.IsUnknown)
+        {
+            return new MaskWindowDrawingBadge(bounds, "?", UnknownStyle,
+                new MaskWindowDrawingProgress(0, ProgressTrackColor, ProgressTrackColor));
+        }
+
+        var text = Math.Max(0, slot.Remaining).ToString("F1", CultureInfo.InvariantCulture);
+        var isReady = double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var shown)
+                      && shown < ReadyThresholdSeconds;
+        var progress = isReady ? 1 : slot.Progress;
+        return new MaskWindowDrawingBadge(bounds, text, BadgeStyle,
+            new MaskWindowDrawingProgress(progress, GetProgressColor(progress), ProgressTrackColor));
+    }
+
+    /// <summary>
+    /// 进度条颜色：按色相从红（0°）经橙、黄过渡到绿（120°），避免 RGB 直接插值时中段发灰发褐。
+    /// 色相按进度的 1.5 次方变化，冷却前半段停留在红、橙色，临近就绪才快速转绿
+    /// </summary>
+    private static Color GetProgressColor(double progress)
+    {
+        const double saturation = 0.82;
+        var hue = 120 * Math.Pow(Math.Clamp(progress, 0, 1), 1.5);
+
+        // HSV（明度为 1）转 RGB：色相在 0～120° 之间，只涉及红绿两个分量
+        var chroma = saturation;
+        var secondary = chroma * (1 - Math.Abs(hue / 60 % 2 - 1));
+        var min = 1 - chroma;
+        var (r, g) = hue < 60 ? (chroma, secondary) : (secondary, chroma);
+        return Color.FromRgb(ToByte(r + min), ToByte(g + min), ToByte(min));
+    }
+
+    private static byte ToByte(double value)
+    {
+        return (byte)Math.Round(Math.Clamp(value, 0, 1) * 255);
     }
 }

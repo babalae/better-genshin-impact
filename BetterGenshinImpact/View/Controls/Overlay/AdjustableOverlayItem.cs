@@ -6,6 +6,9 @@ using System.Windows.Controls.Primitives;
 
 namespace BetterGenshinImpact.View.Controls.Overlay;
 
+/// <summary>
+/// 遮罩上可在编辑模式下拖拽移动、调整大小的区域，松开鼠标时通过 <see cref="LayoutCommitted"/> 提交布局
+/// </summary>
 public class AdjustableOverlayItem : ContentControl
 {
     public static readonly DependencyProperty LayoutKeyProperty =
@@ -21,6 +24,38 @@ public class AdjustableOverlayItem : ContentControl
             typeof(bool),
             typeof(AdjustableOverlayItem),
             new PropertyMetadata(false, OnIsEditEnabledChanged));
+
+    /// <summary>
+    /// 是否允许拖动边缘调整大小；为 false 时编辑模式下只能整体移动
+    /// </summary>
+    public static readonly DependencyProperty IsResizableProperty =
+        DependencyProperty.Register(
+            nameof(IsResizable),
+            typeof(bool),
+            typeof(AdjustableOverlayItem),
+            new PropertyMetadata(true));
+
+    /// <summary>
+    /// 拖动移动时允许的范围（与 Canvas 坐标同单位），为空时不限制
+    /// </summary>
+    public static readonly DependencyProperty DragBoundsProperty =
+        DependencyProperty.Register(
+            nameof(DragBounds),
+            typeof(Rect),
+            typeof(AdjustableOverlayItem),
+            new PropertyMetadata(Rect.Empty));
+
+    public bool IsResizable
+    {
+        get => (bool)GetValue(IsResizableProperty);
+        set => SetValue(IsResizableProperty, value);
+    }
+
+    public Rect DragBounds
+    {
+        get => (Rect)GetValue(DragBoundsProperty);
+        set => SetValue(DragBoundsProperty, value);
+    }
 
     public bool IsEditEnabled
     {
@@ -135,6 +170,19 @@ public class AdjustableOverlayItem : ContentControl
         var nextLeft = left + e.HorizontalChange;
         var nextTop = top + e.VerticalChange;
 
+        // 限制在允许范围内：范围比自身小时贴住范围左上角
+        var bounds = DragBounds;
+        if (!bounds.IsEmpty)
+        {
+            var width = Width;
+            var height = Height;
+            if (double.IsNaN(width) || width <= 0) width = ActualWidth;
+            if (double.IsNaN(height) || height <= 0) height = ActualHeight;
+
+            nextLeft = Clamp(nextLeft, bounds.Left, Math.Max(bounds.Left, bounds.Right - width));
+            nextTop = Clamp(nextTop, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - height));
+        }
+
         SetCurrentValue(Canvas.LeftProperty, nextLeft);
         SetCurrentValue(Canvas.TopProperty, nextTop);
         _hasPendingLayoutChanges = true;
@@ -142,7 +190,7 @@ public class AdjustableOverlayItem : ContentControl
 
     private void ResizeThumbOnDragDelta(object sender, DragDeltaEventArgs e)
     {
-        if (!IsEditEnabled)
+        if (!IsEditEnabled || !IsResizable)
         {
             return;
         }

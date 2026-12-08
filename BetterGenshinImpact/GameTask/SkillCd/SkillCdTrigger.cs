@@ -37,6 +37,11 @@ public class SkillCdTrigger : ITaskTrigger
     public bool IsExclusive => false;
 
     private readonly double[] _cds = new double[4];
+
+    /// <summary>
+    /// 记录每个槽位本轮冷却的总时长，供遮罩进度条使用
+    /// </summary>
+    private readonly SkillCdProgressTracker _progressTracker = new();
     private readonly bool[] _prevKeys = new bool[4];
     private bool _prevEKey = false;
     private DateTime _lastEKeyPress = DateTime.MinValue;
@@ -139,6 +144,7 @@ public class SkillCdTrigger : ITaskTrigger
                 _lastTeamAvatarNames[i] = string.Empty;
             }
 
+            _progressTracker.Reset();
             _prevEKey = false;
             _lastEKeyPress = DateTime.MinValue;
             _wasInContext = false;
@@ -672,6 +678,24 @@ public class SkillCdTrigger : ITaskTrigger
             }
         }
 
-        SkillCdOverlayRenderer.Update(_runtime, drawingBoard, OverlayKey, slotCds);
+        var slots = _progressTracker.Track(slotCds, GetKnownSkillCd);
+        SkillCdOverlayRenderer.Update(_runtime, drawingBoard, OverlayKey, slots);
+    }
+
+    /// <summary>
+    /// 槽位角色已知的战技冷却时长：优先自定义规则，其次默认配置，用作进度条的总时长
+    /// </summary>
+    private double? GetKnownSkillCd(int slot)
+    {
+        var name = _teamAvatarNames[slot];
+        var customRule = GetCustomCdRule(name);
+        if (customRule is > 0)
+        {
+            return customRule;
+        }
+
+        return !string.IsNullOrEmpty(name) && DefaultAutoFightConfig.CombatAvatarMap.TryGetValue(name, out var info)
+            ? info.SkillCd
+            : null;
     }
 }

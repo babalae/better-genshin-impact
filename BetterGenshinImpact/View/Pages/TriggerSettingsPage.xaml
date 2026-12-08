@@ -11,7 +11,6 @@
       xmlns:system="clr-namespace:System;assembly=System.Runtime"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
-      xmlns:colorPicker="clr-namespace:BetterGenshinImpact.View.Controls.ColorPicker"
       Title="HomePage"
       d:DataContext="{d:DesignInstance Type=pages:TriggerSettingsPageViewModel}"
       d:DesignHeight="950"
@@ -1723,257 +1722,80 @@
                                      Margin="0,0,8,0"
                                      IsChecked="{Binding Config.SkillCdConfig.HideWhenZero, Mode=TwoWay}" />
                 </Grid>
-                <ui:CardExpander Margin="16, 0, 16, 16"
-                                 ContentPadding="0">
-                    <ui:CardExpander.Header>
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <ui:TextBlock Grid.Row="0"
-                                          Grid.Column="0"
-                                          FontTypography="Body"
-                                          Text="{i18n:T 计时器样式调节}"
-                                          TextWrapping="Wrap" />
-                            <ui:TextBlock Grid.Row="1"
-                                          Grid.Column="0"
-                                          Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                          TextWrapping="Wrap"
-                                          Text="{i18n:T 调整计时器的横坐标、纵坐标、间隔、大小和颜色}" />
-                        </Grid>
-                    </ui:CardExpander.Header>
-                    <StackPanel>
-                        <Grid Margin="16">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <ui:TextBlock Grid.Row="0"
-                                          Grid.Column="0"
-                                          FontTypography="Body"
-                                          Text="{i18n:T 横坐标}"
-                                          TextWrapping="Wrap" />
-                            <ui:TextBlock Grid.Row="1"
-                                          Grid.Column="0"
-                                          Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                          TextWrapping="Wrap"
-                                          Text="{i18n:T 调整计时器在界面上的横坐标，范围：0-1920，默认值1520。}" />
-                            <ui:TextBox Grid.Row="0"
-                                        Grid.RowSpan="2"
-                                        Grid.Column="1"
-                                        MinWidth="90"
-                                        Margin="0,0,8,0"
-                                        Text="{Binding Config.SkillCdConfig.PX, Mode=TwoWay}" />
-                        </Grid>
-                        <Grid Margin="16">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <ui:TextBlock Grid.Row="0"
-                                          Grid.Column="0"
-                                          FontTypography="Body"
-                                          Text="{i18n:T 纵坐标}"
-                                          TextWrapping="Wrap" />
-                            <ui:TextBlock Grid.Row="1"
-                                          Grid.Column="0"
-                                          Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                          TextWrapping="Wrap"
-                                          Text="{i18n:T 调整计时器在界面上的纵坐标，范围：0-1080，默认值245。}" />
-                            <ui:TextBox Grid.Row="0"
-                                        Grid.RowSpan="2"
-                                        Grid.Column="1"
-                                        MinWidth="90"
-                                        Margin="0,0,8,0"
-                                        Text="{Binding Config.SkillCdConfig.PY, Mode=TwoWay}" />
-                        </Grid>
-                        <Grid Margin="16">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <ui:TextBlock Grid.Row="0"
-                                          Grid.Column="0"
-                                          FontTypography="Body"
-                                          Text="{i18n:T 计时器间隔}"
-                                          TextWrapping="Wrap" />
-                            <ui:TextBlock Grid.Row="1"
-                                          Grid.Column="0"
-                                          Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                          TextWrapping="Wrap"
-                                          Text="{i18n:T 调整计时器之间的间隔，范围：0-200，默认值91.2。}" />
-                            <ui:TextBox Grid.Row="0"
-                                        Grid.RowSpan="2"
-                                        Grid.Column="1"
-                                        MinWidth="90"
-                                        Margin="0,0,8,0"
-                                        Text="{Binding Config.SkillCdConfig.Gap, Mode=TwoWay}" />
-                        </Grid>
-                        <Grid Margin="16">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <ui:TextBlock Grid.Row="0"
-                                          Grid.Column="0"
-                                          FontTypography="Body"
-                                          Text="{i18n:T 计时器大小}"
-                                          TextWrapping="Wrap" />
-                            <ui:TextBlock Grid.Row="1"
-                                          Grid.Column="0"
-                                          Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                          TextWrapping="Wrap"
-                                          Text="{i18n:T 调整计时器大小，范围：0-10，默认值1。}" />
-                            <ui:TextBox Grid.Row="0"
-                                        Grid.RowSpan="2"
-                                        Grid.Column="1"
-                                        MinWidth="90"
-                                        Margin="0,0,8,0"
-                                        Text="{Binding Config.SkillCdConfig.Scale, Mode=TwoWay}" />
-                        </Grid>
-                        <Grid Margin="16">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <ui:TextBlock Grid.Row="0"
-                                          Grid.Column="0"
-                                          FontTypography="Body"
-                                          Text="{i18n:T CD ≥ 0.8s 时数字颜色}"
-                                          TextWrapping="Wrap" />
-                            <ui:TextBlock Grid.Row="1"
-                                          Grid.Column="0"
-                                          Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                          Text="{i18n:T 支持6位或8位 Hex 格式颜色}"
-                                          TextWrapping="Wrap" />
-                            <!-- 颜色选择，技能 CD 配置为 #RRGGBBAA 格式 -->
-                            <colorPicker:ColorPickerBox Grid.Row="0"
-                                                        Grid.RowSpan="2"
-                                                        Grid.Column="2"
-                                                        Width="160"
-                                                        Margin="0,0,8,0"
-                                                        VerticalAlignment="Center"
-                                                        ColorFormat="Rgba"
-                                                        ColorText="{Binding Config.SkillCdConfig.TextNormalColor, Mode=TwoWay}" />
-                        </Grid>
-                        <Grid Margin="16">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <ui:TextBlock Grid.Row="0"
-                                          Grid.Column="0"
-                                          FontTypography="Body"
-                                          Text="{i18n:T CD ≥ 0.8s 时背景颜色}"
-                                          TextWrapping="Wrap" />
-                            <ui:TextBlock Grid.Row="1"
-                                          Grid.Column="0"
-                                          Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                          Text="{i18n:T 支持6位或8位 Hex 格式颜色}"
-                                          TextWrapping="Wrap" />
-                            <!-- 颜色选择，技能 CD 配置为 #RRGGBBAA 格式 -->
-                            <colorPicker:ColorPickerBox Grid.Row="0"
-                                                        Grid.RowSpan="2"
-                                                        Grid.Column="2"
-                                                        Width="160"
-                                                        Margin="0,0,8,0"
-                                                        VerticalAlignment="Center"
-                                                        ColorFormat="Rgba"
-                                                        ColorText="{Binding Config.SkillCdConfig.BackgroundNormalColor, Mode=TwoWay}" />
-                        </Grid>
-                        <Grid Margin="16">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <ui:TextBlock Grid.Row="0"
-                                          Grid.Column="0"
-                                          FontTypography="Body"
-                                          Text="{i18n:T CD &lt; 0.8s 时数字颜色}"
-                                          TextWrapping="Wrap" />
-                            <ui:TextBlock Grid.Row="1"
-                                          Grid.Column="0"
-                                          Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                          Text="{i18n:T 支持6位或8位 Hex 格式颜色}"
-                                          TextWrapping="Wrap" />
-                            <!-- 颜色选择，技能 CD 配置为 #RRGGBBAA 格式 -->
-                            <colorPicker:ColorPickerBox Grid.Row="0"
-                                                        Grid.RowSpan="2"
-                                                        Grid.Column="2"
-                                                        Width="160"
-                                                        Margin="0,0,8,0"
-                                                        VerticalAlignment="Center"
-                                                        ColorFormat="Rgba"
-                                                        ColorText="{Binding Config.SkillCdConfig.TextReadyColor, Mode=TwoWay}" />
-                        </Grid>
-                        <Grid Margin="16">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <ui:TextBlock Grid.Row="0"
-                                          Grid.Column="0"
-                                          FontTypography="Body"
-                                          Text="{i18n:T CD &lt; 0.8s 时背景颜色}"
-                                          TextWrapping="Wrap" />
-                            <ui:TextBlock Grid.Row="1"
-                                          Grid.Column="0"
-                                          Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                          Text="{i18n:T 支持6位或8位 Hex 格式颜色}"
-                                          TextWrapping="Wrap" />
-                            <!-- 颜色选择，技能 CD 配置为 #RRGGBBAA 格式 -->
-                            <colorPicker:ColorPickerBox Grid.Row="0"
-                                                        Grid.RowSpan="2"
-                                                        Grid.Column="2"
-                                                        Width="160"
-                                                        Margin="0,0,8,0"
-                                                        VerticalAlignment="Center"
-                                                        ColorFormat="Rgba"
-                                                        ColorText="{Binding Config.SkillCdConfig.BackgroundReadyColor, Mode=TwoWay}" />
-                        </Grid>
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:TextBlock Grid.Row="0"
+                                  Grid.Column="0"
+                                  FontTypography="Body"
+                                  Text="{i18n:T 计时器大小}"
+                                  TextWrapping="Wrap" />
+                    <ui:TextBlock Grid.Row="1"
+                                  Grid.Column="0"
+                                  Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
+                                  TextWrapping="Wrap"
+                                  Text="{i18n:T 调整头像旁冷却计时器的大小，计时器会随游戏分辨率自动缩放}" />
+                    <StackPanel Grid.Row="0"
+                                Grid.RowSpan="2"
+                                Grid.Column="1"
+                                Margin="16,0,8,0"
+                                VerticalAlignment="Center"
+                                Orientation="Horizontal">
+                        <Slider Width="180"
+                                VerticalAlignment="Center"
+                                IsSnapToTickEnabled="True"
+                                Maximum="2"
+                                Minimum="0.6"
+                                TickFrequency="0.1"
+                                Value="{Binding Config.SkillCdConfig.Scale, Mode=TwoWay}" />
+                        <TextBlock MinWidth="44"
+                                   Margin="12,0,0,0"
+                                   VerticalAlignment="Center"
+                                   FontFamily="Cascadia Mono, Consolas, Courier New, monospace"
+                                   FontSize="14"
+                                   Text="{Binding Config.SkillCdConfig.Scale, Mode=OneWay, StringFormat={}{0:0.0}x}" />
                     </StackPanel>
-                </ui:CardExpander>
+                </Grid>
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:TextBlock Grid.Row="0"
+                                  Grid.Column="0"
+                                  FontTypography="Body"
+                                  Text="{i18n:T 计时器位置}"
+                                  TextWrapping="Wrap" />
+                    <ui:TextBlock Grid.Row="1"
+                                  Grid.Column="0"
+                                  Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
+                                  TextWrapping="Wrap"
+                                  Text="{i18n:T 进入遮罩编辑模式后，在游戏画面上拖动示例计时器调整位置（仅可在角色头像附近移动），右键示例退出编辑}" />
+                    <ui:Button Grid.Row="0"
+                               Grid.RowSpan="2"
+                               Grid.Column="1"
+                               Margin="16,0,8,0"
+                               Command="{Binding EnterSkillCdLayoutEditCommand}"
+                               Content="{i18n:T 拖拽调整}"
+                               Icon="{ui:SymbolIcon ArrowMove24}" />
+                    <ui:Button Grid.Row="0"
+                               Grid.RowSpan="2"
+                               Grid.Column="2"
+                               Margin="0,0,8,0"
+                               Command="{Binding ResetSkillCdLayoutCommand}"
+                               Content="{i18n:T 重置位置}" />
+                </Grid>
             </StackPanel>
         </ui:CardExpander>
 

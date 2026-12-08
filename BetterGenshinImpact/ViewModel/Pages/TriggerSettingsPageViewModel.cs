@@ -186,6 +186,24 @@ public partial class TriggerSettingsPageViewModel : ViewModel
         window.ShowDialog();
     }
 
+    /// <summary>
+    /// 进入遮罩编辑模式，在游戏画面上拖动示例计时器调整技能冷却提示的位置
+    /// </summary>
+    [RelayCommand]
+    private void OnEnterSkillCdLayoutEdit()
+    {
+        Config.MaskWindowConfig.OverlayLayoutEditEnabled = true;
+    }
+
+    /// <summary>
+    /// 技能冷却计时器位置恢复默认
+    /// </summary>
+    [RelayCommand]
+    private void OnResetSkillCdLayout()
+    {
+        Config.SkillCdConfig.ResetLayout();
+    }
+
     [RelayCommand]
     private void ToggleVoiceDiagnosticRecording()
     {

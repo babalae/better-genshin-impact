@@ -392,7 +392,7 @@ public partial class CheckFightFinish : Behaviour
 
 /// <summary>
 /// 全队 E 技能 CD 遮罩显示：复用 SkillCd 模块的 <see cref="SkillCdOverlayRenderer"/>
-/// 渲染全队角色的战技 CD 文字（含未知状态"?"），坐标与样式跟随 SkillCdConfig 用户配置
+/// 渲染全队角色的战技 CD 徽标（含未知状态"?"），位置（相对头像的偏移）与大小跟随 SkillCdConfig 用户配置
 /// CD 由时间戳推算，每次刷新即为当前时刻值，以固定间隔的后台循环形式运行，与行为树 Tick 解耦
 /// </summary>
 public static class TeamSkillCdOverlay
@@ -410,6 +410,8 @@ public static class TeamSkillCdOverlay
     /// <param name="combatScenes">提供队伍成员 CD 的战斗场景</param>
     public static async Task LoopAsync(GameRuntime runtime, IMaskWindowDrawingBoard drawingBoard, CancellationToken ct, CombatScenes combatScenes)
     {
+        // 记录每个槽位本轮冷却的总时长，供遮罩进度条使用
+        var progressTracker = new SkillCdProgressTracker();
         while (!ct.IsCancellationRequested)
         {
             var avatars = combatScenes.GetAvatars();
@@ -421,7 +423,11 @@ public static class TeamSkillCdOverlay
                 slotCds[i] = seconds == null ? double.NaN : (seconds.Value > 0 ? seconds.Value : null);
             }
 
-            SkillCdOverlayRenderer.Update(runtime, drawingBoard, OverlayKey, slotCds);
+            // 进度条总时长：优先手动配置的技能 CD，其次角色默认 CD
+            var slots = progressTracker.Track(slotCds, i => i < avatars.Count
+                ? avatars[i].ManualSkillCd > 0 ? avatars[i].ManualSkillCd : avatars[i].CombatAvatar.SkillCd
+                : null);
+            SkillCdOverlayRenderer.Update(runtime, drawingBoard, OverlayKey, slots);
 
             await Task.Delay(RefreshIntervalMs, ct);
         }

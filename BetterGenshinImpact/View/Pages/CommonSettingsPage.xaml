@@ -535,7 +535,7 @@
                     <ui:TextBlock Grid.Row="1"
                                   Grid.Column="0"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="{i18n:T 开启后可以拖拽调整日志、状态栏、指标栏与剧情简介的位置，并调整大小}"
+                                  Text="{i18n:T 开启后可以拖拽调整日志、状态栏、指标栏、剧情简介与技能冷却计时器的位置，并调整大小}"
                                   TextWrapping="Wrap" />
                     <ui:ToggleSwitch Grid.Row="0"
                                      Grid.RowSpan="2"

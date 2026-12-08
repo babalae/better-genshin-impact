@@ -7,7 +7,7 @@ using BetterGenshinImpact.Core.Mask;
 namespace BetterGenshinImpact.View.Mask;
 
 /// <summary>
-/// 遮罩窗口的绘制层：渲染 <see cref="IMaskWindowDrawingBoard"/> 的快照（识别框、线、文字、技能 CD）。
+/// 遮罩窗口的绘制层：渲染 <see cref="IMaskWindowDrawingBoard"/> 的快照（识别框、线、文字、文字面板、数值徽标）。
 /// 只在绑定的快照或样式变化时重绘这一层，不会触发整个窗口重绘。
 /// </summary>
 public sealed class MaskWindowDrawingLayer : FrameworkElement
@@ -34,7 +34,7 @@ public sealed class MaskWindowDrawingLayer : FrameworkElement
             new FrameworkPropertyMetadata(MaskWindowDrawingStyle.Default, FrameworkPropertyMetadataOptions.AffectsRender));
 
     /// <summary>
-    /// 技能 CD 样式的内边距与圆角相对字号的比例（原实现为 26 号字配 6/2/5 的边距与圆角）
+    /// 带底色文字的内边距与圆角相对字号的比例（原实现为 26 号字配 6/2/5 的边距与圆角）
     /// </summary>
     private const double BadgePaddingXRatio = 6d / 26d;
     private const double BadgePaddingYRatio = 2d / 26d;
@@ -107,6 +107,9 @@ public sealed class MaskWindowDrawingLayer : FrameworkElement
                         break;
                     case MaskWindowDrawingTextPanel panel:
                         DrawTextPanel(dc, panel, metrics, pixelsPerDip, RenderSize);
+                        break;
+                    case MaskWindowDrawingBadge badge:
+                        DrawBadge(dc, badge, metrics, pixelsPerDip);
                         break;
                 }
             }
@@ -201,6 +204,19 @@ public sealed class MaskWindowDrawingLayer : FrameworkElement
         Rect? visibleArea = layerSize.Width > 0 && layerSize.Height > 0 ? new Rect(layerSize) : null;
         MaskWindowTextPanelRenderer.Draw(dc, panel, bounds, panel.Style.FontSize * metrics.DipToUnit,
             metrics.DipToUnit, pixelsPerDip, visibleArea);
+    }
+
+    /// <summary>
+    /// 绘制数值徽标：范围从捕获像素换算到本层单位，细线按 DIP 换算
+    /// </summary>
+    private static void DrawBadge(DrawingContext dc, MaskWindowDrawingBadge badge, MaskWindowLayerMetrics metrics, double pixelsPerDip)
+    {
+        var bounds = new Rect(
+            badge.Bounds.X * metrics.PixelToUnitX,
+            badge.Bounds.Y * metrics.PixelToUnitY,
+            badge.Bounds.Width * metrics.PixelToUnitX,
+            badge.Bounds.Height * metrics.PixelToUnitY);
+        MaskWindowBadgeRenderer.Draw(dc, badge, bounds, metrics.DipToUnit, pixelsPerDip);
     }
 
     private Pen GetPen(MaskWindowDrawingStroke stroke, MaskWindowLayerMetrics metrics)

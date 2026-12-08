@@ -468,6 +468,7 @@ public partial class CommonSettingsPageViewModel : ViewModel
 
         c.ResetOverlayMetricsLayout();
         c.ResetSynopsisLayout();
+        Config.SkillCdConfig.ResetLayout();
 
         OnRefreshMaskSettings();
     }
