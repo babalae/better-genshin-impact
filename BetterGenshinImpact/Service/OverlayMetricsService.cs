@@ -59,6 +59,15 @@ public sealed class OverlayMetricsService : IDisposable
     private DateTime _lastPublishTime = DateTime.MinValue;
     private DateTime _lastHardwareRefreshTime = DateTime.MinValue;
 
+    // 数值占位用的数字空格（U+2007），宽度与一个数字相同，补齐后各指标的数值宽度保持一致。
+    private const char FigureSpace = '\u2007';
+
+    /// <summary>
+    /// 各指标数值出现过的最大字符数。数值文本按此左补齐，使指标栏被撑宽后不再随数值变短而缩回；
+    /// 切换指标栏或勾选项时清空重新计算。
+    /// </summary>
+    private readonly Dictionary<OverlayMetricItem, int> _maxValueLengths = new();
+
     public event EventHandler<OverlayMetricsSnapshot>? MetricsUpdated;
 
     public OverlayMetricsSnapshot CurrentSnapshot { get; private set; } = OverlayMetricsSnapshot.Empty;
@@ -139,6 +148,11 @@ public sealed class OverlayMetricsService : IDisposable
             or nameof(MaskWindowConfig.OverlayMetricItems))
         {
             SyncEnabledState();
+            lock (_locker)
+            {
+                _maxValueLengths.Clear();
+            }
+
             TryPublish(force: true, refreshHardware: false);
         }
     }
@@ -253,23 +267,38 @@ public sealed class OverlayMetricsService : IDisposable
             return OverlayMetricsSnapshot.Empty;
         }
 
-        var items = new List<OverlayMetricDisplayItem>();
-        AddMetric(items, config, OverlayMetricItem.GameFps, _gameFps, value => $"{value:0}");
-        AddMetric(items, config, OverlayMetricItem.ProcessingCost, _processingCostMs, value => $"{value:0}ms");
-        AddMetric(items, config, OverlayMetricItem.PeakProcessingCost, _peakProcessingCostMs, value => $"{value:0}ms");
-        AddMetric(items, config, OverlayMetricItem.CaptureCost, _captureCostMs, value => $"{value:0}ms");
-        AddMetric(items, config, OverlayMetricItem.TriggerCost, _triggerCostMs, value => $"{value:0}ms");
-        AddMetric(items, config, OverlayMetricItem.SkippedTicks, skippedPerSecond, value => $"{value:0}次/秒");
-        AddMetric(items, config, OverlayMetricItem.GpuUsage, _gpuUsage, value => $"{value:0}%");
-        AddMetric(items, config, OverlayMetricItem.CpuUsage, _cpuUsage, value => $"{value:0}%");
-        AddMetric(items, config, OverlayMetricItem.MemoryUsage, _memoryUsage, value => $"{value:0}%");
-        AddMetric(items, config, OverlayMetricItem.BgiMemoryUsage, GetBgiMemoryMb(), value => FormatMemory(value));
-        AddMetric(items, config, OverlayMetricItem.BgiCpuUsage, GetBgiCpuPercent(), value => $"{value:F1}%");
+        var triggerIntervalMs = _configService?.Get().TriggerInterval ?? 0;
+        var items = new List<(OverlayMetricItem Item, OverlayMetricDisplayItem Display)>();
+        AddMetric(items, config, triggerIntervalMs, OverlayMetricItem.GameFps, _gameFps, value => $"{value:0}");
+        AddMetric(items, config, triggerIntervalMs, OverlayMetricItem.ProcessingCost, _processingCostMs, value => $"{value:0}ms");
+        AddMetric(items, config, triggerIntervalMs, OverlayMetricItem.PeakProcessingCost, _peakProcessingCostMs, value => $"{value:0}ms");
+        AddMetric(items, config, triggerIntervalMs, OverlayMetricItem.CaptureCost, _captureCostMs, value => $"{value:0}ms");
+        AddMetric(items, config, triggerIntervalMs, OverlayMetricItem.TriggerCost, _triggerCostMs, value => $"{value:0}ms");
+        AddMetric(items, config, triggerIntervalMs, OverlayMetricItem.SkippedTicks, skippedPerSecond, value => $"{value:0}次/秒");
+        AddMetric(items, config, triggerIntervalMs, OverlayMetricItem.GpuUsage, _gpuUsage, value => $"{value:0}%");
+        AddMetric(items, config, triggerIntervalMs, OverlayMetricItem.CpuUsage, _cpuUsage, value => $"{value:0}%");
+        AddMetric(items, config, triggerIntervalMs, OverlayMetricItem.MemoryUsage, _memoryUsage, value => $"{value:0}%");
+        AddMetric(items, config, triggerIntervalMs, OverlayMetricItem.BgiMemoryUsage, GetBgiMemoryMb(), value => FormatMemory(value));
+        AddMetric(items, config, triggerIntervalMs, OverlayMetricItem.BgiCpuUsage, GetBgiCpuPercent(), value => $"{value:F1}%");
 
-        return items.Count == 0 ? OverlayMetricsSnapshot.Empty : new OverlayMetricsSnapshot(items);
+        if (items.Count == 0)
+        {
+            return OverlayMetricsSnapshot.Empty;
+        }
+
+        // 按分组聚合（GroupBy 保留首次出现的顺序），第一组之后的每组前面显示分隔线。
+        var groups = items
+            .GroupBy(entry => OverlayMetricItemDefaults.GetGroup(entry.Item))
+            .Select((group, index) => new OverlayMetricDisplayGroup(
+                OverlayMetricItemDefaults.GetGroupName(group.Key),
+                group.Select(entry => entry.Display).ToList(),
+                index > 0))
+            .ToList();
+        return new OverlayMetricsSnapshot(groups);
     }
 
-    private static void AddMetric(List<OverlayMetricDisplayItem> items, MaskWindowConfig config, OverlayMetricItem item, double? value, Func<double, string> formatter)
+    private void AddMetric(List<(OverlayMetricItem Item, OverlayMetricDisplayItem Display)> items, MaskWindowConfig config,
+        int triggerIntervalMs, OverlayMetricItem item, double? value, Func<double, string> formatter)
     {
         // 传感器不可用或数值未产生时直接跳过，遮罩不要显示 N/A 或空占位。
         if (!config.IsOverlayMetricEnabled(item) || value == null || double.IsNaN(value.Value) || double.IsInfinity(value.Value))
@@ -277,7 +306,54 @@ public sealed class OverlayMetricsService : IDisposable
             return;
         }
 
-        items.Add(new OverlayMetricDisplayItem(OverlayMetricItemDefaults.GetDisplayName(item), formatter(value.Value)));
+        // 无法预知数值上限，只能记住出现过的最长文本并左补齐：指标栏只会被撑宽，不会缩回，数值也保持右对齐。
+        var text = formatter(value.Value);
+        var maxLength = Math.Max(text.Length, _maxValueLengths.GetValueOrDefault(item));
+        _maxValueLengths[item] = maxLength;
+
+        var display = new OverlayMetricDisplayItem(OverlayMetricItemDefaults.GetOverlayName(item), text.PadLeft(maxLength, FigureSpace),
+            GetLevel(item, value.Value, triggerIntervalMs));
+        items.Add((item, display));
+    }
+
+    /// <summary>
+    /// 计算指标的告警级别。只对有明确判断标准的指标着色，帧率和 BGI 自身占用因用户设置差异大，始终视为正常。
+    /// </summary>
+    private static OverlayMetricLevel GetLevel(OverlayMetricItem item, double value, int triggerIntervalMs)
+    {
+        switch (item)
+        {
+            // 耗时指标以触发间隔为基准：超过一个间隔会导致下一轮被跳过，超过两个间隔视为异常。
+            case OverlayMetricItem.ProcessingCost:
+            case OverlayMetricItem.PeakProcessingCost:
+            case OverlayMetricItem.CaptureCost:
+            case OverlayMetricItem.TriggerCost:
+                if (triggerIntervalMs <= 0)
+                {
+                    return OverlayMetricLevel.Normal;
+                }
+
+                return value >= triggerIntervalMs * 2 ? OverlayMetricLevel.Critical
+                    : value >= triggerIntervalMs ? OverlayMetricLevel.Warning
+                    : OverlayMetricLevel.Normal;
+
+            // 出现跳过即提示，每秒跳过 5 次及以上视为异常。
+            case OverlayMetricItem.SkippedTicks:
+                return value >= 5 ? OverlayMetricLevel.Critical
+                    : value >= 1 ? OverlayMetricLevel.Warning
+                    : OverlayMetricLevel.Normal;
+
+            // 系统硬件占用接近满载时提示。
+            case OverlayMetricItem.CpuUsage:
+            case OverlayMetricItem.GpuUsage:
+            case OverlayMetricItem.MemoryUsage:
+                return value >= 95 ? OverlayMetricLevel.Critical
+                    : value >= 85 ? OverlayMetricLevel.Warning
+                    : OverlayMetricLevel.Normal;
+
+            default:
+                return OverlayMetricLevel.Normal;
+        }
     }
 
     private void RecordPeakProcessingCost(double processingCostMs, DateTime now)

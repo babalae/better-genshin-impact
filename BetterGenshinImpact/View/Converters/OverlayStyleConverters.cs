@@ -112,6 +112,32 @@ public sealed class OverlayScaledSizeConverter : IMultiValueConverter
     }
 }
 
+/// <summary>
+/// 将遮罩缩放参数转换为整体缩放变换，供按固定基础尺寸排版的遮罩元素（如顶部指标栏）整体缩放。
+/// 绑定顺序：ScaleTo1080PRatio、DisplayDpiScale、是否启用遮罩缩放。
+/// </summary>
+public sealed class OverlayScaleTransformConverter : IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object? parameter, CultureInfo culture)
+    {
+        if (values.Length < 3
+            || values[0] is not double scaleTo1080pRatio
+            || values[1] is not double displayDpiScale
+            || values[2] is not bool scalingEnabled)
+        {
+            return Transform.Identity;
+        }
+
+        var scale = MaskWindowConfig.ComputeEffectiveScale(scaleTo1080pRatio, displayDpiScale, scalingEnabled);
+        return new ScaleTransform(scale, scale);
+    }
+
+    public object[] ConvertBack(object? value, Type[] targetTypes, object? parameter, CultureInfo culture)
+    {
+        throw new NotSupportedException();
+    }
+}
+
 public sealed class DoubleToGridLengthConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)

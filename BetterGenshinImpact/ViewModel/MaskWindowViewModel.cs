@@ -136,9 +136,9 @@ namespace BetterGenshinImpact.ViewModel
 
         [ObservableProperty] private string _overlayMetricsText = string.Empty;
 
-        [ObservableProperty] private IReadOnlyList<OverlayMetricDisplayItem> _overlayMetricDisplayItems = [];
+        [ObservableProperty] private IReadOnlyList<OverlayMetricDisplayGroup> _overlayMetricDisplayGroups = [];
 
-        public bool HasOverlayMetricsText => OverlayMetricDisplayItems.Count > 0;
+        public bool HasOverlayMetricsText => OverlayMetricDisplayGroups.Count > 0;
 
         public bool IsOverlayMetricsVisible => Config?.MaskWindowConfig.ShowOverlayMetrics == true && HasOverlayMetricsText;
         
@@ -545,7 +545,6 @@ namespace BetterGenshinImpact.ViewModel
         private void RefreshSettings()
         {
             Config.MaskWindowConfig.EnsureOverlayMetricItems();
-            Config.MaskWindowConfig.MigrateLegacyOverlayMetricsLayout();
             RecalculateScaleTo1080PRatio();
             RefreshDisplayDpiScale();
             OnPropertyChanged(nameof(Config));
@@ -713,7 +712,7 @@ namespace BetterGenshinImpact.ViewModel
             {
                 _overlayMetricsService.MetricsUpdated += OverlayMetricsServiceOnMetricsUpdated;
                 _metricsSubscribed = true;
-                OverlayMetricDisplayItems = _overlayMetricsService.CurrentSnapshot.Items;
+                OverlayMetricDisplayGroups = _overlayMetricsService.CurrentSnapshot.Groups;
                 OverlayMetricsText = _overlayMetricsService.CurrentSnapshot.CombinedText;
             }
 
@@ -820,7 +819,7 @@ namespace BetterGenshinImpact.ViewModel
             var snapshot = Interlocked.Exchange(ref _pendingMetricsSnapshot, null);
             if (snapshot != null)
             {
-                OverlayMetricDisplayItems = snapshot.Items;
+                OverlayMetricDisplayGroups = snapshot.Groups;
                 OverlayMetricsText = snapshot.CombinedText;
             }
 
@@ -867,12 +866,6 @@ namespace BetterGenshinImpact.ViewModel
                     Config.MaskWindowConfig.StatusListTopRatio = topRatio;
                     Config.MaskWindowConfig.StatusListWidthRatio = widthRatio;
                     Config.MaskWindowConfig.StatusListHeightRatio = heightRatio;
-                    break;
-                case "Metrics":
-                    Config.MaskWindowConfig.MetricsLeftRatio = leftRatio;
-                    Config.MaskWindowConfig.MetricsTopRatio = topRatio;
-                    Config.MaskWindowConfig.MetricsWidthRatio = widthRatio;
-                    Config.MaskWindowConfig.MetricsHeightRatio = heightRatio;
                     break;
                 case "Synopsis":
                     Config.MaskWindowConfig.SynopsisLeftRatio = leftRatio;
@@ -937,7 +930,7 @@ namespace BetterGenshinImpact.ViewModel
             OnPropertyChanged(nameof(IsOverlayMetricsVisible));
         }
 
-        partial void OnOverlayMetricDisplayItemsChanged(IReadOnlyList<OverlayMetricDisplayItem> value)
+        partial void OnOverlayMetricDisplayGroupsChanged(IReadOnlyList<OverlayMetricDisplayGroup> value)
         {
             OnPropertyChanged(nameof(HasOverlayMetricsText));
             OnPropertyChanged(nameof(IsOverlayMetricsVisible));
