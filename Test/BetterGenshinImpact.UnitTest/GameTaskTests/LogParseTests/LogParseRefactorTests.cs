@@ -166,10 +166,24 @@ public sealed class LogParseRefactorTests(ITestOutputHelper output)
         string benchCacheDir = Path.Combine(snapshot, "cache");
         try
         {
-            // 两次扫描只读同一快照，运行中的 BetterGI 可以继续写入源日志。
+            // 两次扫描只读同一快照，运行中的 BetterGI 可以继续写入或滚动清理源日志。
             foreach (var (source, _) in files)
-                File.Copy(source, Path.Combine(snapshot, Path.GetFileName(source)));
+            {
+                try
+                {
+                    File.Copy(source, Path.Combine(snapshot, Path.GetFileName(source)));
+                }
+                catch (FileNotFoundException)
+                {
+                    // 源日志卷在枚举后被保留策略清理，跳过该卷继续使用其余快照样本。
+                }
+            }
             files = LogParse.GetLogFiles(snapshot);
+            if (files.Count == 0)
+            {
+                output.WriteLine("枚举后源日志卷均已消失，跳过真实日志基准测试。");
+                return;
+            }
 
             // 1. 冷启动（无缓存，按分卷顺序流式扫描）
             var swCold = Stopwatch.StartNew();
@@ -287,7 +301,6 @@ public sealed class LogParseRefactorTests(ITestOutputHelper output)
 
     /// <summary>破损实例字段仍走旧日志的回退路径。</summary>
     [Theory]
-    [InlineData("WebView(坏]名):S1:P2:T3")]
     [InlineData("WebView(坏\t名):S1:P2:T3")]
     [InlineData("WebView(小号):S1:P:T3")]
     [InlineData("WebView(小号):S1:P2:T3x")]
@@ -524,7 +537,7 @@ public sealed class LogParseRefactorTests(ITestOutputHelper output)
         finally { Directory.Delete(folder, true); }
     }
 
-    /// <summary>读取分卷中途遇到锁时，前半卷已处理的正文也不能污染后续任务。</summary>
+    /// <summary>跳过不可读分卷时保留缺口前已确认结果，并清空未知活跃状态等待后续新组标记。</summary>
     [Fact]
     public async Task FailedVolumeShouldDiscardPartialChangesAndContinue()
     {
@@ -536,15 +549,20 @@ public sealed class LogParseRefactorTests(ITestOutputHelper output)
             string locked = Path.Combine(root, "b.log");
             string missing = Path.Combine(root, "c.log");
             string last = Path.Combine(root, "d.log");
-            File.WriteAllText(first, "[12:00:00.000] [INF]\n配置组 \"组\" 加载完成，共1个脚本\n→ 开始执行JS脚本: \"任务\"\n");
+            File.WriteAllText(first, "[12:00:00.000] [INF]\n配置组 \"组甲\" 加载完成，共1个脚本\n→ 开始执行JS脚本: \"任务甲\"\n交互或拾取：\"首卷\"\n");
             File.WriteAllText(locked, "交互或拾取：\"失败卷\"\n" + new string(' ', 250_000) + "\n");
-            File.WriteAllText(last, "交互或拾取：\"成功卷\"\n配置组 \"组\" 执行结束\n");
+            File.WriteAllText(last, "交互或拾取：\"缺口拾取\"\n[12:05:00.000] [INF]\n配置组 \"组乙\" 加载完成，共1个脚本\n→ 开始执行JS脚本: \"任务乙\"\n交互或拾取：\"新卷\"\n配置组 \"组乙\" 执行结束\n");
             using var locker = new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
             locker.Lock(100_000, 1);
             var groups = await LogIndexStore.LoadOrParseFilesAsync(
                 [(first, date), (locked, date), (missing, date), (last, date)], Path.Combine(root, "cache"));
-            var task = Assert.Single(Assert.Single(groups).ConfigTaskList);
-            Assert.Equal("成功卷", Assert.Single(task.Picks).Key);
+            Assert.Equal(2, groups.Count);
+            var taskA = Assert.Single(groups[0].ConfigTaskList);
+            Assert.Equal("组甲", groups[0].Name);
+            Assert.Equal("首卷", Assert.Single(taskA.Picks).Key);
+            var taskB = Assert.Single(groups[1].ConfigTaskList);
+            Assert.Equal("组乙", groups[1].Name);
+            Assert.Equal("新卷", Assert.Single(taskB.Picks).Key);
         }
         finally { Directory.Delete(root, true); }
     }
@@ -674,6 +692,78 @@ public sealed class LogParseRefactorTests(ITestOutputHelper output)
         Assert.Null(stats.LastSmallTime);
         stats.ActionItems[1].Time = "2026-12-02 12:00:00";
         Assert.Equal(stats.ActionItems[1].Time, stats.LastSmallTime);
+    }
+
+    /// <summary>具名实例名称包含右方括号时，日志头不得被提前截断或串入主实例。</summary>
+    [Fact]
+    public void NamedInstanceWithClosingBracketShouldNotLeakIntoPrimary()
+    {
+        string root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string path = Path.Combine(root, "better-genshin-impact20261202.log");
+            File.WriteAllText(path, string.Join('\n',
+                "[12:00:00.000] [INF] [Primary:S1:P11:T1] BetterGenshinImpact.Source",
+                "配置组 \"主组\" 加载完成，共1个脚本",
+                "→ 开始执行JS脚本: \"主任务\"",
+                "[12:00:05.000] [INF] [WebView(小号]A):S1:P22:T2] BetterGenshinImpact.Source",
+                "配置组 \"副组\" 加载完成，共1个脚本",
+                "→ 开始执行JS脚本: \"副任务\"",
+                "交互或拾取：\"副拾取\"",
+                "[12:00:08.000] [ERR] [WebView(小号]A):S1:P22:T2] BetterGenshinImpact.Source",
+                "执行脚本时发生异常: \"副实例异常\"",
+                "[12:00:10.000] [INF] [Primary:S1:P11:T1] BetterGenshinImpact.Source",
+                "交互或拾取：\"主拾取\"",
+                "配置组 \"主组\" 执行结束",
+                "[12:00:12.000] [INF] [WebView(小号]A):S1:P22:T2] BetterGenshinImpact.Source",
+                "配置组 \"副组\" 执行结束",
+                ""));
+            var groups = LogLineScanner.ScanFile(path, "2026-12-02").BuildFinalGroups();
+            Assert.Equal(2, groups.Count);
+            var primary = Assert.Single(groups, g => g.InstanceId == "Primary:S1:P11:T1");
+            var web = Assert.Single(groups, g => g.InstanceId == "WebView(小号]A):S1:P22:T2");
+            Assert.Equal("主拾取", Assert.Single(Assert.Single(primary.ConfigTaskList).Picks).Key);
+            Assert.Equal(0, Assert.Single(primary.ConfigTaskList).Fault.ErrCount);
+            Assert.Equal("副拾取", Assert.Single(Assert.Single(web.ConfigTaskList).Picks).Key);
+            Assert.Equal(1, Assert.Single(web.ConfigTaskList).Fault.ErrCount);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    /// <summary>启用合并同名组时，KPI 任务数、异常数与总耗时仍按合并前的原始运行计算。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MergedGroupsShouldKeepOriginalTaskFaultAndDurationKpi(bool merge)
+    {
+        var t0 = new DateTime(2026, 12, 2, 12, 0, 0);
+        var run1 = new LogParse.ConfigGroupEntity
+        {
+            Name = "锄地",
+            InstanceId = "Primary:S1:P1:T1",
+            StartDate = t0,
+            EndDate = t0.AddMinutes(1),
+            ConfigTaskList = [new() { Name = "路线A.json", StartDate = t0, EndDate = t0.AddMinutes(1) }]
+        };
+        var faultTask = new LogParse.ConfigGroupEntity.ConfigTask { Name = "路线A.json", StartDate = t0.AddMinutes(10), EndDate = t0.AddMinutes(11) };
+        faultTask.Fault.ErrCount = 1;
+        var run2 = new LogParse.ConfigGroupEntity
+        {
+            Name = "锄地",
+            InstanceId = "Primary:S1:P1:T1",
+            StartDate = t0.AddMinutes(10),
+            EndDate = t0.AddMinutes(11),
+            ConfigTaskList = [faultTask]
+        };
+
+        var payload = LogParse.BuildDashboardPayload([run1, run2], null,
+            new() { RangeValue = "All", MergerStatsSwitch = merge, HoeingStatsSwitch = false }, "锄地", 1, 0);
+
+        Assert.Equal(2, payload.Kpi.GroupCount);
+        Assert.Equal(2, payload.Kpi.TaskCount);
+        Assert.Equal(1, payload.Kpi.FaultTaskCount);
+        Assert.Equal(120, payload.Kpi.TotalDurationSeconds);
+        Assert.Equal(merge ? 1 : 2, payload.Groups.Count);
     }
 
     // 本地固定响应，不发送网络请求。

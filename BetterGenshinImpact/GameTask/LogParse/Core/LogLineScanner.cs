@@ -299,19 +299,32 @@ public static class LogLineScanner
         ReadOnlySpan<char> levelSpan = line.Slice(levelStart, levelEnd);
         isError = levelSpan.SequenceEqual("ERR") || levelSpan.SequenceEqual("FTL");
 
-        // 可选的第三段实例标识: [Primary:S1:P11084:T1796175197411]
+        // 可选的第三段实例标识: [Primary:S1:P11084:T1796175197411] 或 [WebView(小号]A):S1:P22:T2]
         int afterLevel = levelStart + levelEnd + 1;
         if (afterLevel + 2 < line.Length && line[afterLevel] == ' ' && line[afterLevel + 1] == '[')
         {
             int instStart = afterLevel + 2;
-            int instRelEnd = line[instStart..].IndexOf(']');
-            if (instRelEnd > 0)
+            int searchPos = instStart;
+            while (searchPos < line.Length)
             {
-                ReadOnlySpan<char> candidate = line.Slice(instStart, instRelEnd);
-                if (IsValidInstanceId(candidate))
+                int relClose = line[searchPos..].IndexOf(']');
+                if (relClose < 0)
                 {
-                    instanceId = candidate;
+                    break;
                 }
+
+                int closeIdx = searchPos + relClose;
+                if (closeIdx > instStart && (closeIdx + 1 == line.Length || line[closeIdx + 1] == ' '))
+                {
+                    ReadOnlySpan<char> candidate = line.Slice(instStart, closeIdx - instStart);
+                    if (IsValidInstanceId(candidate))
+                    {
+                        instanceId = candidate;
+                        break;
+                    }
+                }
+
+                searchPos = closeIdx + 1;
             }
         }
 
@@ -333,7 +346,7 @@ public static class LogLineScanner
 
     private static bool IsValidInstanceId(ReadOnlySpan<char> span)
     {
-        // 从右读固定数字后缀，实例名内部可以包含冒号、括号和非 ASCII 字符。
+        // 从右读固定数字后缀，实例名内部可以包含冒号、括号、右方括号和非 ASCII 字符。
         foreach (char tag in "TPS")
         {
             int digits = span.Length;
@@ -348,7 +361,7 @@ public static class LogLineScanner
         {
             if (span[^1] != ')') return false;
             foreach (char c in span[nameStart..])
-                if (char.IsControl(c) || c == ']') return false;
+                if (char.IsControl(c)) return false;
             span = span[..nameStart];
         }
         if (span.IsEmpty || !char.IsAsciiLetter(span[0])) return false;

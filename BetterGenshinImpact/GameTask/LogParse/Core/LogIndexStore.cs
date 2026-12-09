@@ -71,6 +71,10 @@ public static class LogIndexStore
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     Log.Warning(ex, "跳过无法读取的日志分卷 {LogPath}", path);
+                    // 保留缺口前已确认的结果，清空未知活跃状态，让缺口后的分卷等待新组/新任务标记。
+                    groups.AddRange(carry.BuildFinalGroups());
+                    carry = new LogLineScanner.FileScanResult();
+                    revision = Digest(revision + key + "|skipped");
                     continue;
                 }
                 if (!ReferenceEquals(scan, cached) || previousOffset != scan.ParsedByteOffset ||

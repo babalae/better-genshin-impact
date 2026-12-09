@@ -105,8 +105,11 @@ public class TravelsDiaryDetailManager
                 var cached = ReadMonth(path);
                 // 只有在该月结束后成功同步过的历史月份才可跳过。
                 if (IsMonthComplete(cached?.RequestStartedAt, year, month, ServerTimeHelper.GetServerTimeOffset())) continue;
-                var boundary = cached?.Data.List.FirstOrDefault();
-                bool incremental = MoraRangeMatcher.TryParseTimestamp(boundary?.Time, out long threshold);
+                // 缺少新版同步元数据的旧缓存先全量拉取一次，避免沿用旧版同秒漏数边界后被永久标记为完整。
+                bool hasSyncMetadata = cached?.RequestStartedAt is not null;
+                var boundary = hasSyncMetadata ? cached!.Data.List.FirstOrDefault() : null;
+                long threshold = 0;
+                bool incremental = hasSyncMetadata && MoraRangeMatcher.TryParseTimestamp(boundary?.Time, out threshold);
                 var requestStartedAt = DateTimeOffset.UtcNow;
                 var response = await ys.GetTravelsDiaryDetailAsync(gameInfo, cookie, month, 2,
                     cancellationToken: cancellationToken, lastActionItem: boundary).ConfigureAwait(false);

@@ -327,6 +327,18 @@ namespace BetterGenshinImpact.GameTask.LogParse
             var kpi = payload.Kpi;
 
             kpi.GroupCount = selectedRuns.Count;
+            foreach (var run in selectedRuns)
+            {
+                kpi.TaskCount += run.ConfigTaskList.Count;
+                kpi.TotalDurationSeconds += Math.Max(0, (run.EndDate - run.StartDate)?.TotalSeconds ?? 0);
+                foreach (var task in run.ConfigTaskList)
+                {
+                    if (task.Fault.HasAnyFault)
+                    {
+                        kpi.FaultTaskCount++;
+                    }
+                }
+            }
             if (matcher != null)
             {
                 foreach (var (start, end) in GetRunIntervals(selectedRuns))
@@ -365,7 +377,6 @@ namespace BetterGenshinImpact.GameTask.LogParse
                     if (hasFault)
                     {
                         groupDto.FaultTaskCount++;
-                        kpi.FaultTaskCount++;
                     }
 
                     foreach (var kv in task.Picks)
@@ -415,8 +426,6 @@ namespace BetterGenshinImpact.GameTask.LogParse
                     .ToList();
 
                 payload.Groups.Add(groupDto);
-                kpi.TaskCount += group.ConfigTaskList.Count;
-                kpi.TotalDurationSeconds += groupSec;
             }
 
             kpi.TotalDurationSeconds = Math.Round(kpi.TotalDurationSeconds, 2);
