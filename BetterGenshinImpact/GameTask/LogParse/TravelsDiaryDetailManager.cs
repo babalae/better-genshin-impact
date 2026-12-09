@@ -3,199 +3,114 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
+using BetterGenshinImpact.Infrastructure.Storage;
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.GameTask.LogParse.Core;
 using BetterGenshinImpact.Helpers;
-using Wpf.Ui.Violeta.Controls;
 
 namespace BetterGenshinImpact.GameTask.LogParse;
 
 public class TravelsDiaryDetailManager
 {
-    public static List<(int year, int month)> GetInvolvedMonths(List<LogParse.ConfigGroupEntity> configGroups)
-    {
-        // HashSet 用于存储不重复的年份和月份
-        HashSet<(int year, int month)> involvedMonths = new HashSet<(int year, int month)>();
-
-        foreach (var group in configGroups)
-        {
-            // 如果 StartDate 有值，添加对应的年份和月份
-            if (group.StartDate.HasValue)
-            {
-                involvedMonths.Add((group.StartDate.Value.Year, group.StartDate.Value.Month));
-            }
-
-            // 如果 EndDate 有值，添加对应的年份和月份
-            if (group.EndDate.HasValue)
-            {
-                involvedMonths.Add((group.EndDate.Value.Year, group.EndDate.Value.Month));
-            }
-        }
-
-        // 返回按年份和月份排序的列表
-        return involvedMonths.OrderBy(m => m.year).ThenBy(m => m.month).ToList();
-    }
-
+    // 防止不同看板同时更新同一月的读改写过程。
+    private static readonly SemaphoreSlim SyncGate = new(1, 1);
     public static string basePath = Global.Absolute(@"log\logparse");
 
+    public static List<(int year, int month)> GetInvolvedMonths(List<LogParse.ConfigGroupEntity> configGroups, int delaySeconds = 0)
+    {
+        var months = new HashSet<(int year, int month)>();
+        long offset = delaySeconds * TimeSpan.TicksPerSecond;
+        foreach (var group in configGroups)
+        {
+            if ((group.StartDate ?? group.EndDate) is not { } from) continue;
+            DateTime to = group.EndDate ?? from;
+            var start = new DateTime(Math.Clamp(from.Ticks + offset, 0, DateTime.MaxValue.Ticks));
+            var end = new DateTime(Math.Clamp(to.Ticks + offset, 0, DateTime.MaxValue.Ticks));
+            var month = new DateTime(start.Year, start.Month, 1);
+            while (month <= end)
+            {
+                months.Add((month.Year, month.Month));
+                if (month.Year == end.Year && month.Month == end.Month) break;
+                month = month.AddMonths(1);
+            }
+        }
+        return months.OrderBy(m => m.year).ThenBy(m => m.month).ToList();
+    }
+
+    // UID 来自接口或用户可编辑的旧配置，必须是单段数字路径。
+    private static string DiaryDirectory(GameInfo gameInfo)
+    {
+        string uid = gameInfo.GameUid;
+        if (string.IsNullOrEmpty(uid) || !uid.All(char.IsAsciiDigit))
+            throw new InvalidDataException("无效的原神角色 UID");
+        return Path.Combine(basePath, uid, "travelsdiarydetail");
+    }
+
+    // 兼容既有本地 JSON；损坏的月份在下一次同步时重新下载。
+    private static List<ActionItem>? ReadMonth(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            var list = JsonSerializer.Deserialize<ApiResponse<ActionItem>>(stream)?.Data?.List;
+            return list;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or JsonException)
+        {
+            return null;
+        }
+    }
+
     public static List<ActionItem> loadAllActionItems(GameInfo gameInfo, List<LogParse.ConfigGroupEntity> configGroups)
+        => loadAllActionItems(gameInfo, GetInvolvedMonths(configGroups));
+
+    public static List<ActionItem> loadAllActionItems(GameInfo gameInfo, List<(int year, int month)> ms)
     {
-      return loadAllActionItems(gameInfo,GetInvolvedMonths(configGroups));
+        string dir = DiaryDirectory(gameInfo);
+        return ms.Distinct().SelectMany(m => ReadMonth(Path.Combine(dir, $"{m.year}_{m.month}.json")) ?? [])
+            .Where(item => item != null && item.ActionId is 37 or 28 or 39 && MoraRangeMatcher.TryParseTimestamp(item.Time, out _))
+            .OrderBy(item => item.Time, StringComparer.Ordinal).ToList();
     }
 
-    public static List<ActionItem> loadAllActionItems(GameInfo gameInfo,List<(int year, int month)> ms)
+    /// <summary>同步最近三个月，失败时由调用方显示错误，完整获取的月份才替换磁盘文件。</summary>
+    public static async Task<GameInfo> UpdateTravelsDiaryDetailManager(string cookie, CancellationToken cancellationToken = default)
     {
-        //List<(int year, int month)> ms = GetInvolvedMonths(configGroups);
-        string tddPath = Global.Absolute(@$"{basePath}\{gameInfo.GameUid}\travelsdiarydetail");
-        List<ActionItem> actionItems = new List<ActionItem>();
-        foreach (var m in ms)
-        {
-            string tddfile = Global.Absolute($@"{tddPath}\{m.year}_{m.month}.json");
-            if (File.Exists(tddfile))
-            {
-                var _temp = JsonSerializer.Deserialize<ApiResponse<ActionItem>>(File.ReadAllText(tddfile));
-                if (_temp != null)
-                {
-                    //统计杀怪或突发事件奖励
-                    actionItems.AddRange(_temp.Data.List.Where(item => item.ActionId == 37 || item.ActionId == 28 || item.ActionId == 39));
-                }
-            }
-        }
-
-        return actionItems.OrderBy(m => DateTime.Parse(m.Time)).ToList();
-    }
-
-    /*
-     * 增量更新，米游社札记摩拉记录
-     */
-    public static async Task<GameInfo> UpdateTravelsDiaryDetailManager(string cookie)
-    {
-        List<(int year, int month)> months = GetCurrentAndPreviousTwoMonths();
-        months.Reverse();
-
-        YsClient ys = new YsClient();
-        ApiResponse<GameInfo> apiResponse;
+        await SyncGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            apiResponse = await ys.GetGenshinGameRolesAsync(cookie);
-        }
-        catch (NoLoginException)
-        {
-            Toast.Warning("cookie 未登录或已失效，请重新获取后重试");
-
-            throw;
-        }
-
-        if (apiResponse.Data?.List == null || apiResponse.Data.List.Count == 0)
-        {
-            throw new InvalidOperationException("cookie 可用，但未查询到绑定的原神角色");
-        }
-
-        GameInfo gameInfo = apiResponse.Data.List[0];
-        string tddPath = Global.Absolute(@$"{basePath}\{gameInfo.GameUid}\travelsdiarydetail");
-
-        try
-        {
-            for (int i = 0; i < months.Count; i++)
+            using var ys = new YsClient();
+            var roles = await ys.GetGenshinGameRolesAsync(cookie, cancellationToken).ConfigureAwait(false);
+            var gameInfo = roles.Data.List?.FirstOrDefault() ?? throw new InvalidOperationException("未查询到绑定的原神角色");
+            string dir = DiaryDirectory(gameInfo);
+            // 目录由多进程共享，独占句柄跨 await 仍生效，进程退出时系统释放。
+            Directory.CreateDirectory(dir);
+            using var accountLock = new FileStream(Path.Combine(dir, ".sync.lock"), FileMode.OpenOrCreate,
+                FileAccess.Write, FileShare.None);
+            foreach (var (year, month) in GetCurrentAndPreviousTwoMonths())
             {
-                var month = months[i];
-                string tddfile = Global.Absolute($@"{tddPath}\{month.year}_{month.month}.json");
-                var fileExists = File.Exists(tddfile);
-
-                //文件存在，进行增量更新
-                if (i > 0 && fileExists)
-                {
-                    bool canUpdate = true;
-                    //上个月的如果这个月更新过，就不再更新了
-                    if (i == 1 && IsFileModifiedThisMonth(tddfile))
-                    {
-                        canUpdate = false;
-                    }
-
-                    if (canUpdate)
-                    {
-                        // 读取文件内容
-                        string jsonString2 = File.ReadAllText(tddfile);
-                        //文件内容
-                        var _temp = JsonSerializer.Deserialize<ApiResponse<ActionItem>>(jsonString2);
-                        ActionItem? lastItem = _temp?.Data?.List is { Count: > 0 } ? _temp.Data.List[0] : null;
-                        var _temp2 = await ys.GetTravelsDiaryDetailAsync(gameInfo, cookie, month.month, 2, 100, default,
-                            lastItem);
-                        if (_temp2.Data?.List == null)
-                        {
-                            continue;
-                        }
-
-                        if (_temp?.Data?.List != null)
-                        {
-                            _temp2.Data.List.AddRange(_temp.Data.List);
-                        }
-                        writeFile(tddfile, _temp2);
-                    }
-                }
-
-                //文件不存在，全量更新
-                if (!fileExists)
-                {
-                    var _temp2 = await ys.GetTravelsDiaryDetailAsync(gameInfo, cookie, month.month, 2);
-                    writeFile(tddfile, _temp2);
-                    Toast.Information($"{month.year}_{month.month}数据获取成功！");
-
-                }
-                /*else
-                {
-                    var _temp = JsonSerializer.Deserialize<ApiResponse<ActionItem>>(File.ReadAllText(tddfile));
-
-                }*/
+                string path = Path.Combine(dir, $"{year}_{month}.json");
+                var cached = ReadMonth(path);
+                // 只有在该月结束后成功同步过的历史月份才可跳过。
+                var end = new DateTimeOffset(year, month, 1, 0, 0, 0, ServerTimeHelper.GetServerTimeOffset()).AddMonths(1);
+                if (cached != null && File.GetLastWriteTimeUtc(path) >= end.UtcDateTime) continue;
+                var boundary = cached?.FirstOrDefault();
+                bool incremental = MoraRangeMatcher.TryParseTimestamp(boundary?.Time, out long threshold);
+                var response = await ys.GetTravelsDiaryDetailAsync(gameInfo, cookie, month, 2,
+                    cancellationToken: cancellationToken, lastActionItem: boundary).ConfigureAwait(false);
+                if (incremental)
+                    response.Data.List.AddRange(cached!.Where(item => item != null &&
+                        MoraRangeMatcher.TryParseTimestamp(item.Time, out long ticks) && ticks < threshold));
+                cancellationToken.ThrowIfCancellationRequested();
+                AtomicFile.WriteAllText(path, JsonSerializer.Serialize(response));
             }
+            return gameInfo;
         }
-        catch (NoLoginException e)
+        finally
         {
-            Toast.Warning("token未登录，请重新登录获取，此次将不新最新数据！");
-
-
+            SyncGate.Release();
         }
-
-        return gameInfo;
-    }
-
-    static void writeFile(string path, ApiResponse<ActionItem> apiResponse)
-    {
-        var options = new JsonSerializerOptions
-        {
-            WriteIndented = true // 启用格式化（缩进）
-        };
-        string jsonString = JsonSerializer.Serialize(apiResponse, options);
-        string directory = Path.GetDirectoryName(path);
-
-        // 如果目录不存在，则创建它
-        if (!Directory.Exists(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        // 将格式化后的 JSON 写入文件
-        File.WriteAllText(path, jsonString);
-    }
-
-    static bool IsFileModifiedThisMonth(string filePath)
-    {
-        if (!File.Exists(filePath))
-        {
-            throw new FileNotFoundException("文件未找到", filePath);
-        }
-
-        // File.GetLastWriteTime 返回 DateTime 类型为 DateTimeKind.Local
-        DateTimeOffset lastModified =
-            new DateTimeOffset(File.GetLastWriteTime(filePath)).ToOffset(ServerTimeHelper.GetServerTimeOffset());
-        
-        // 获取当前月份的开始和结束日期
-        DateTimeOffset now = ServerTimeHelper.GetServerTimeNow();
-        DateTimeOffset startOfMonth = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, now.Offset);
-        DateTimeOffset endOfMonth = startOfMonth.AddMonths(1).AddDays(-1);
-
-        // 判断文件最后修改时间是否在本月
-        return lastModified >= startOfMonth && lastModified <= endOfMonth;
     }
 
     static List<(int year, int month)> GetCurrentAndPreviousTwoMonths()
@@ -243,11 +158,9 @@ public class TravelsDiaryDetailManager
                         <body>
                             <div class='content'>
                                 <h1>锄地统计说明</h1>
-                                <p>锄地统计基于米游社旅行札记（不实时，有误差但不大），需要获取米游社cookie，参照下面地址获取：</p>
-                                <p><a href='https://www.bilibili.com/video/BV1Cr4y1e7wJ' target='_blank'>点此查看如何获取米游社Cookie</a></p>
-                                <p>PC端获取一样，登录后，按F12，输入上面页面中的代码(javascript:(function(){prompt('', document.cookie)})();)，能更快的拿到。</p>
-                                <p>按步骤获取cookie，填入前面文本框。一次可管好多天，如果提示未登录，再次获取即可。</p>
-                                <p>首次获取是全量获取最近3个月的数据，会比较慢，后续增量更新会快。</p>
+                                <p>锄地统计基于米游社旅行札记（不实时，有误差但不大），需要包含 <code>cookie_token_v2</code> 与 <code>ltoken_v2</code>（HttpOnly）的完整米游社 Cookie。</p>
+                                <p><b>推荐方式：</b>直接在「日志分析」看板顶部点击 <b>「一键登录米游社」</b>，扫码登录后将自动提取完整 Cookie，无需手动按 F12。</p>
+                                <p>首次获取是全量获取最近 3 个月的数据，会比较慢；后续增量更新将自动后台完成。</p>
                             </div>
                         </body>
                         </html>";

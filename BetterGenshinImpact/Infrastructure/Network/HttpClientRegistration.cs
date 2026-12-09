@@ -22,6 +22,7 @@ public static class HttpClientRegistration
 
         AddClient(services, proxy, HttpClientNames.Default, TimeSpan.FromSeconds(30));
         AddClient(services, proxy, HttpClientNames.GameApi, TimeSpan.FromSeconds(30));
+        AddClient(services, proxy, HttpClientNames.TravelsDiary, TimeSpan.FromSeconds(30), allowAutoRedirect: false);
         AddClient(services, proxy, HttpClientNames.Images, TimeSpan.FromSeconds(15));
         AddClient(services, proxy, HttpClientNames.Download, Timeout.InfiniteTimeSpan, automaticDecompression: false);
         AddClient(services, proxy, HttpClientNames.Notification, TimeSpan.FromSeconds(30));
