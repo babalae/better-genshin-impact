@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text;
 using BetterGenshinImpact.GameTask.LogParse;
 using BetterGenshinImpact.GameTask.LogParse.Core;
@@ -161,9 +162,15 @@ public sealed class LogParseRefactorTests(ITestOutputHelper output)
             return;
         }
 
-        string benchCacheDir = Path.Combine(Path.GetTempPath(), $"bgi_bench_{Guid.NewGuid():N}");
+        string snapshot = Directory.CreateTempSubdirectory("bgi_bench_").FullName;
+        string benchCacheDir = Path.Combine(snapshot, "cache");
         try
         {
+            // 两次扫描只读同一快照，运行中的 BetterGI 可以继续写入源日志。
+            foreach (var (source, _) in files)
+                File.Copy(source, Path.Combine(snapshot, Path.GetFileName(source)));
+            files = LogParse.GetLogFiles(snapshot);
+
             // 1. 冷启动（无缓存，按分卷顺序流式扫描）
             var swCold = Stopwatch.StartNew();
             var coldGroups = await LogIndexStore.LoadOrParseFilesAsync(files, benchCacheDir);
@@ -185,7 +192,7 @@ public sealed class LogParseRefactorTests(ITestOutputHelper output)
         }
         finally
         {
-            if (Directory.Exists(benchCacheDir)) Directory.Delete(benchCacheDir, true);
+            Directory.Delete(snapshot, true);
         }
     }
     /// <summary>持续写入中文半行、同长度替换、同名跨目录及轮转后的结果必须与新日志一致。</summary>
@@ -244,31 +251,53 @@ public sealed class LogParseRefactorTests(ITestOutputHelper output)
         Assert.Equal(new[] { ("2026-12-02", 80), ("2026-12-01", 40) },
             matcher.SummarizeByCustomDay(5).Select(x => (x.Name, x.AllMora)));
         var stats = new MoraStatistics { ActionItems = items };
-        Assert.Equal(120, stats.AllMora);
+        Assert.Equal(160, stats.AllMora);
         items[0].Num = 60;
-        Assert.Equal(140, stats.AllMora);
+        Assert.Equal(180, stats.AllMora);
     }
     /// <summary>交错实例跨零点、无实例旧格式头及残缺的配置组结束行。</summary>
-    [Fact]
-    public void InterleavedInstancesShouldKeepSeparateTasksAcrossMidnight()
+    [Theory]
+    [InlineData("Worker:S2:P2:T2")]
+    [InlineData("WebView(小号A):S1:P1234:T1796175197411")]
+    [InlineData("WebView(小号 (测试) :S3:P4:T5 + ☆):S1:P1234:T1796175197411")]
+    public void InterleavedInstancesShouldKeepSeparateTasksAcrossMidnight(string secondInstance)
     {
         const string day = "2026-12-02";
         var groups = LogParse.Parse([
             ("[23:59:50.000] [INF] [Primary:S1:P1:T1]", day), ("配置组 \"组\" 加载完成，共1个脚本", day),
             ("→ 开始执行JS脚本: \"甲\"", day), ("配置组 \" 执行结束", day),
-            ("[23:59:52.000] [INF] [Worker:S2:P2:T2]", day), ("配置组 \"组\" 加载完成，共1个脚本", day),
+            ($"[23:59:52.000] [INF] [{secondInstance}]", day), ("配置组 \"组\" 加载完成，共1个脚本", day),
             ("→ 开始执行JS脚本: \"乙\"", day), ("[00:00:01.000] [ERR]", day), ("疑似卡死，尝试脱离...", day),
             ("→ 脚本执行结束: \"乙\"", day), ("[00:00:03.000] [INF] [Primary:S1:P1:T1]", day),
             ("交互或拾取：\"甲物\"", day), ("→ 脚本执行结束: \"甲\"", day)]);
         Assert.Equal(2, new ConfigGroupMerger().MergeConfigGroups(groups).Count);
         var a = Assert.Single(groups[0].ConfigTaskList);
         var b = Assert.Single(groups[1].ConfigTaskList);
+        Assert.Equal("Primary:S1:P1:T1", groups[0].InstanceId);
+        Assert.Equal(secondInstance, groups[1].InstanceId);
+        Assert.Equal("甲", a.Name);
+        Assert.Equal("乙", b.Name);
         Assert.Equal(1, a.Picks["甲物"]);
         Assert.Empty(a.ErrorSnippets);
         Assert.Empty(b.Picks);
         Assert.Equal(1, b.Fault.StuckCount);
         Assert.Equal(new DateTime(2026, 12, 3, 0, 0, 3), a.EndDate);
         Assert.Equal(new DateTime(2026, 12, 3, 0, 0, 1), b.EndDate);
+    }
+
+    /// <summary>破损实例字段仍走旧日志的回退路径。</summary>
+    [Theory]
+    [InlineData("WebView(坏]名):S1:P2:T3")]
+    [InlineData("WebView(坏\t名):S1:P2:T3")]
+    [InlineData("WebView(小号):S1:P:T3")]
+    [InlineData("WebView(小号):S1:P2:T3x")]
+    [InlineData("WebView(小号:S1:P2:T3")]
+    public void HeaderShouldIgnoreMalformedInstance(string field)
+    {
+        Assert.True(LogLineScanner.TryParseLogHeader($"[12:00:00.000] [ERR] [{field}]", new DateOnly(2026, 12, 2),
+            out _, out var instance, out bool isError));
+        Assert.True(instance.IsEmpty);
+        Assert.True(isError);
     }
 
     /// <summary>边界任务合并保留两个分卷的定位、故障和拾取，且不会修改原对象。</summary>
@@ -297,6 +326,15 @@ public sealed class LogParseRefactorTests(ITestOutputHelper output)
         Assert.Equal(2, task.Picks["花"]);
         Assert.Equal(0, groups[0].ConfigTaskList[0].Fault.ReviveCount);
         Assert.Single(task.ErrorSnippets);
+
+        // 多次合并仍保留最早五条，原任务的样本与首错行号保持独立。
+        groups[1].ConfigTaskList[0].ErrorSnippets = ["1", "2", "3", "4"];
+        groups[1].ConfigTaskList[0].FirstErrorLineNumber = 4;
+        groups[0].ConfigTaskList[0].ErrorSnippets = ["5", "6", "7"];
+        var capped = Assert.Single(Assert.Single(new ConfigGroupMerger().MergeConfigGroups(groups)).ConfigTaskList);
+        Assert.Equal(new[] { "1", "2", "3", "4", "5" }, capped.ErrorSnippets);
+        Assert.Equal(4, capped.FirstErrorLineNumber);
+        Assert.Equal(4, groups[1].ConfigTaskList[0].ErrorSnippets.Count);
     }
 
     /// <summary>延时可把查询推入相邻月份，跨度内的每个中间月份也要加载。</summary>
@@ -307,6 +345,18 @@ public sealed class LogParseRefactorTests(ITestOutputHelper output)
             EndDate = new(2026, 3, 31, 23, 59, 59) };
         Assert.Equal(new[] { (2026, 1), (2026, 2), (2026, 3), (2026, 4) },
             TravelsDiaryDetailManager.GetInvolvedMonths([group], 2));
+    }
+
+    /// <summary>月末前开始的请求和旧缓存均需再同步，服务器次月零点起才算完整。</summary>
+    [Fact]
+    public void MonthCompletenessShouldUseRequestStartAtServerMidnight()
+    {
+        var offset = TimeSpan.FromHours(8);
+        var midnight = new DateTimeOffset(2027, 1, 1, 0, 0, 0, offset).ToUniversalTime();
+        Assert.False(TravelsDiaryDetailManager.IsMonthComplete(null, 2026, 12, offset));
+        Assert.False(TravelsDiaryDetailManager.IsMonthComplete(midnight.AddTicks(-1), 2026, 12, offset));
+        Assert.True(TravelsDiaryDetailManager.IsMonthComplete(midnight, 2026, 12, offset));
+        Assert.True(TravelsDiaryDetailManager.IsMonthComplete(midnight.AddHours(1), 2026, 12, offset));
     }
 
     /// <summary>同秒记录跨页时全部保留，读取到更早的记录才结束。</summary>
@@ -472,6 +522,158 @@ public sealed class LogParseRefactorTests(ITestOutputHelper output)
             Assert.Equal(1, Assert.Single(Assert.Single(state.BuildFinalGroups()).ConfigTaskList).Picks["花"]);
         }
         finally { Directory.Delete(folder, true); }
+    }
+
+    /// <summary>读取分卷中途遇到锁时，前半卷已处理的正文也不能污染后续任务。</summary>
+    [Fact]
+    public async Task FailedVolumeShouldDiscardPartialChangesAndContinue()
+    {
+        string root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            const string date = "2026-12-02";
+            string first = Path.Combine(root, "a.log");
+            string locked = Path.Combine(root, "b.log");
+            string missing = Path.Combine(root, "c.log");
+            string last = Path.Combine(root, "d.log");
+            File.WriteAllText(first, "[12:00:00.000] [INF]\n配置组 \"组\" 加载完成，共1个脚本\n→ 开始执行JS脚本: \"任务\"\n");
+            File.WriteAllText(locked, "交互或拾取：\"失败卷\"\n" + new string(' ', 250_000) + "\n");
+            File.WriteAllText(last, "交互或拾取：\"成功卷\"\n配置组 \"组\" 执行结束\n");
+            using var locker = new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+            locker.Lock(100_000, 1);
+            var groups = await LogIndexStore.LoadOrParseFilesAsync(
+                [(first, date), (locked, date), (missing, date), (last, date)], Path.Combine(root, "cache"));
+            var task = Assert.Single(Assert.Single(groups).ConfigTaskList);
+            Assert.Equal("成功卷", Assert.Single(task.Picks).Key);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    /// <summary>完整前缀缺少行数时，追加行的首错定位须从原始文件重建。</summary>
+    [Theory]
+    [InlineData("ParsedLineCount", true)]
+    [InlineData("ParsedLineCount", false)]
+    [InlineData("ParsedByteOffset", true)]
+    [InlineData("PrefixHash", true)]
+    public async Task IncompleteShardShouldRescanBeforeAppend(string field, bool remove)
+    {
+        string root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string path = Path.Combine(root, "a.log");
+            string cache = Path.Combine(root, "cache");
+            var files = new[] { (path, "2026-12-02") };
+            File.WriteAllText(path, "[12:00:00.000] [INF]\n配置组 \"组\" 加载完成，共1个脚本\n→ 开始执行JS脚本: \"任务\"\n");
+            await LogIndexStore.LoadOrParseFilesAsync(files, cache);
+            string shard = Assert.Single(Directory.GetFiles(cache));
+            var json = JsonNode.Parse(File.ReadAllText(shard))!;
+            var scan = json["Scan"]!.AsObject();
+            if (remove) Assert.True(scan.Remove(field));
+            else scan[field] = 0;
+            File.WriteAllText(shard, json.ToJsonString());
+            File.AppendAllText(path, "疑似卡死，尝试脱离...\n");
+            var groups = await LogIndexStore.LoadOrParseFilesAsync(files, cache);
+            Assert.Equal(4, Assert.Single(Assert.Single(groups).ConfigTaskList).FirstErrorLineNumber);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    /// <summary>历史卷热读只访问抽样区，修改时间变化时仍须检测中间的等长覆盖。</summary>
+    [Fact]
+    public void HistoricalScanShouldSkipMiddleReadsUntilTimestampChanges()
+    {
+        string root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string path = Path.Combine(root, "history.log");
+            const string date = "2020-01-01";
+            string padding = new string(' ', 90_000) + "\n";
+            string body = padding + "[12:00:00.000] [INF]\n配置组 \"甲\" 加载完成，共1个脚本\n" + padding;
+            File.WriteAllText(path, body);
+            var stamp = new DateTime(2020, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(path, stamp);
+            var cold = LogLineScanner.ScanFile(path, date);
+            using (var locker = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+            {
+                locker.Lock(80_000, 1);
+                Assert.Same(cold, LogLineScanner.ScanFile(path, date, cold));
+            }
+            File.WriteAllText(path, body.Replace("甲", "乙"));
+            File.SetLastWriteTimeUtc(path, stamp.AddMinutes(1));
+            var replacement = LogLineScanner.ScanFile(path, date, cold);
+            Assert.Equal("乙", Assert.Single(replacement.BuildFinalGroups()).Name);
+
+            // 即使还原修改时间，首尾抽样发生变化也要回退到完整前缀校验。
+            string changed = "x" + body[1..].Replace("甲", "丙");
+            File.WriteAllText(path, changed);
+            File.SetLastWriteTimeUtc(path, stamp.AddMinutes(1));
+            var sampled = LogLineScanner.ScanFile(path, date, replacement);
+            Assert.Equal("丙", Assert.Single(sampled.BuildFinalGroups()).Name);
+
+            // 当日卷始终校验完整前缀，文件中间等长覆盖且时间戳相同也可识别。
+            string today = DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            var active = LogLineScanner.ScanFile(path, today);
+            File.WriteAllText(path, changed.Replace("丙", "丁"));
+            File.SetLastWriteTimeUtc(path, stamp.AddMinutes(1));
+            Assert.Equal("丁", Assert.Single(LogLineScanner.ScanFile(path, today, active).BuildFinalGroups()).Name);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    /// <summary>看板使用原始运行区间，重叠端点只计一次，同名合并后的间隙也不计入 KPI。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DashboardShouldCountSelectedRunsAndUnionTheirIntervals(bool merge)
+    {
+        string root = Directory.CreateTempSubdirectory().FullName;
+        string original = TravelsDiaryDetailManager.basePath;
+        try
+        {
+            TravelsDiaryDetailManager.basePath = root;
+            var role = new GameInfo { GameUid = "12345" };
+            string dir = Directory.CreateDirectory(Path.Combine(root, role.GameUid, "travelsdiarydetail")).FullName;
+            var start = new DateTime(2026, 12, 2, 12, 0, 0);
+            ActionItem Item(int second, int amount) => new() { Time = start.AddSeconds(second).ToString("yyyy-MM-dd HH:mm:ss"),
+                ActionId = 37, Num = amount };
+            var diary = new ApiResponse<ActionItem> { Data = new() { List = [Item(6, 600), Item(11, 40), Item(21, 80), Item(41, 20), Item(48, 200)] } };
+            File.WriteAllText(Path.Combine(dir, "2026_12.json"), JsonSerializer.Serialize(diary));
+            LogParse.ConfigGroupEntity Group(string name, string instance, int from, int to) => new() {
+                Name = name, InstanceId = instance, StartDate = start.AddSeconds(from), EndDate = start.AddSeconds(to),
+                ConfigTaskList = [new()] };
+            var groups = new List<LogParse.ConfigGroupEntity> { Group("组", "主", 0, 10), Group("组", "网页", 5, 10),
+                Group("组", "网页", 10, 15), Group("组", "网页", 30, 40), Group("其他", "主", 45, 50) };
+            var payload = LogParse.BuildDashboardPayload(groups, role, new() { RangeValue = "CurrentConfig",
+                MergerStatsSwitch = merge, HoeingStatsSwitch = true, HoeingDelay = "1" }, "组", 1, 0);
+            Assert.Equal(4, payload.Kpi.GroupCount);
+            Assert.Equal(merge ? 2 : 4, payload.Groups.Count);
+            Assert.Equal(660, payload.Kpi.TotalMonsterMora);
+            Assert.Equal(1, payload.Kpi.TotalEliteGameCount);
+            Assert.Equal(2, payload.Kpi.TotalSmallCount);
+            Assert.Equal(640, payload.Groups.Single(g => g.StartTime.EndsWith("12:00:00")).MonsterMora);
+            Assert.Equal(merge ? 740 : 640, payload.Groups.Single(g => g.StartTime.EndsWith("12:00:05")).MonsterMora);
+        }
+        finally
+        {
+            TravelsDiaryDetailManager.basePath = original;
+            Directory.Delete(root, true);
+        }
+    }
+
+    /// <summary>缺少时间的记录仍计入金额和次数，最近时间只取有效值。</summary>
+    [Fact]
+    public void UndatedItemsShouldCountTowardsAmountsAndCounts()
+    {
+        var stats = new MoraStatistics { ActionItems = [new() { ActionId = 37, Num = 1200 },
+            new() { ActionId = 37, Num = 40, Time = "bad" }, new() { ActionId = 39, Num = 80 }, null!] };
+        Assert.Equal(1320, stats.AllMora);
+        Assert.Equal(1240, stats.TotalMoraKillingMonstersMora);
+        Assert.Equal(2, stats.EliteGameStatistics);
+        Assert.Equal(1, stats.SmallMonsterStatistics);
+        Assert.Null(stats.LastEliteTime);
+        Assert.Null(stats.LastSmallTime);
+        stats.ActionItems[1].Time = "2026-12-02 12:00:00";
+        Assert.Equal(stats.ActionItems[1].Time, stats.LastSmallTime);
     }
 
     // 本地固定响应，不发送网络请求。

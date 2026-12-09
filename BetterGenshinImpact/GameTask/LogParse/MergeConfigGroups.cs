@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using BetterGenshinImpact.GameTask.LogParse.Core;
 
 namespace BetterGenshinImpact.GameTask.LogParse;
 
@@ -63,6 +64,10 @@ public class ConfigGroupMerger
 
         if (lastTask.Name == firstTask.Name)
         {
+            // lastTask 已独立克隆，只追加仍有空位的早期摘要。
+            lastTask.ErrorSnippets.AddRange(firstTask.ErrorSnippets.Take(
+                LogLineScanner.MaxErrorSnippetsPerTask - lastTask.ErrorSnippets.Count));
+
             // 创建新的合并任务
             var mergedTask = new LogParse.ConfigGroupEntity.ConfigTask
             {
@@ -76,7 +81,7 @@ public class ConfigGroupMerger
                 StartLineNumber = lastTask.StartLineNumber,
                 FirstErrorLineNumber = lastTask.FirstErrorLineNumber > 0 ? lastTask.FirstErrorLineNumber : firstTask.FirstErrorLineNumber,
                 Picks = MergePickDictionaries(lastTask.Picks, firstTask.Picks),
-                ErrorSnippets = lastTask.ErrorSnippets.Concat(firstTask.ErrorSnippets).ToList(),
+                ErrorSnippets = lastTask.ErrorSnippets,
                 Fault = CombineFaults(lastTask.Fault, firstTask.Fault)
             };
 
@@ -179,7 +184,7 @@ public class ConfigGroupMerger
             StartLineNumber = task.StartLineNumber,
             FirstErrorLineNumber = task.FirstErrorLineNumber,
             Picks = new Dictionary<string, int>(task.Picks),
-            ErrorSnippets = new List<string>(task.ErrorSnippets),
+            ErrorSnippets = task.ErrorSnippets.Take(LogLineScanner.MaxErrorSnippetsPerTask).ToList(),
             Fault = CombineFaults(task.Fault, new())
         };
     }

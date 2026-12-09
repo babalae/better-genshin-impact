@@ -10,6 +10,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Core.Config;
+using Serilog;
 using static BetterGenshinImpact.GameTask.LogParse.LogParse;
 
 namespace BetterGenshinImpact.GameTask.LogParse.Core;
@@ -19,7 +20,7 @@ namespace BetterGenshinImpact.GameTask.LogParse.Core;
 /// </summary>
 public static class LogIndexStore
 {
-    private const int CacheSchemaVersion = 4;
+    private const int CacheSchemaVersion = 5;
 
     private static readonly JsonSerializerOptions CacheJsonOptions = new()
     {
@@ -52,13 +53,28 @@ public static class LogIndexStore
                          .ThenBy(f => f.FileName, StringComparer.OrdinalIgnoreCase))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!File.Exists(path)) continue;
                 string key = Digest(Path.GetFullPath(path).ToUpperInvariant() + "|" + date);
                 string cachePath = Path.Combine(cacheDirectory ?? DefaultCacheDirectory, key + ".idx.json");
                 var cached = ReadCache(cachePath, revision);
                 long previousOffset = cached?.ParsedByteOffset ?? -1;
-                var scan = LogLineScanner.ScanFile(path, date, cached, carry, cancellationToken);
-                if (!ReferenceEquals(scan, cached) || previousOffset != scan.ParsedByteOffset)
+                long? previousStamp = cached?.LastWriteUtcTicks;
+                string? previousSample = cached?.SampleHash;
+                long? previousSize = cached?.FileSize;
+                LogLineScanner.FileScanResult scan;
+                try
+                {
+                    // 扫描器直接修改活跃任务；只有成功读完分卷才能提交这些变更。
+                    var snapshot = JsonSerializer.Deserialize<LogLineScanner.FileScanResult>(
+                        JsonSerializer.SerializeToUtf8Bytes(carry, CacheJsonOptions), CacheJsonOptions)!;
+                    scan = LogLineScanner.ScanFile(path, date, cached, snapshot, cancellationToken);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Log.Warning(ex, "跳过无法读取的日志分卷 {LogPath}", path);
+                    continue;
+                }
+                if (!ReferenceEquals(scan, cached) || previousOffset != scan.ParsedByteOffset ||
+                    previousStamp != scan.LastWriteUtcTicks || previousSize != scan.FileSize || previousSample != scan.SampleHash)
                 {
                     try
                     {
@@ -120,6 +136,11 @@ public static class LogIndexStore
             var index = JsonSerializer.Deserialize<CachedLogIndex>(stream, CacheJsonOptions);
             if (index?.Version != CacheSchemaVersion || index.ParentRevision != revision ||
                 index.Scan?.Instances == null || index.Scan.CurrentInstance == null) return null;
+            var scan = index.Scan;
+            if (scan.ParsedByteOffset < 0 || scan.ParsedByteOffset > scan.FileSize ||
+                scan.ParsedLineCount < 0 || scan.ParsedLineCount > scan.ParsedByteOffset ||
+                (scan.ParsedByteOffset == 0) != (scan.ParsedLineCount == 0) ||
+                scan.PrefixHash is not { Length: 64 } || !scan.PrefixHash.All(char.IsAsciiHexDigit)) return null;
             foreach (var state in index.Scan.Instances.Values)
             {
                 if (state?.Groups == null || state.ActiveGroupIndex < -1 || state.ActiveGroupIndex >= state.Groups.Count ||

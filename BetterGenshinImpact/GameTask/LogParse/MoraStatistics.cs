@@ -19,7 +19,7 @@ namespace BetterGenshinImpact.GameTask.LogParse
             set => _actionItems = value ?? [];
         }
 
-        // 兼容可原地修改的公开列表，当前快照只统计时间有效的记录。
+        // 兼容可原地修改的公开列表，无有效时间的条目也计入金额及次数。
         public MoraSummary Summary
         {
             get
@@ -27,8 +27,12 @@ namespace BetterGenshinImpact.GameTask.LogParse
                 var entries = new ActionEntry[_actionItems.Count];
                 int count = 0;
                 foreach (var item in _actionItems)
-                    if (item != null && MoraRangeMatcher.TryParseTimestamp(item.Time, out long ticks))
-                        entries[count++] = new ActionEntry(ticks, item.ActionId, item.Num);
+                {
+                    if (item == null) continue;
+                    // -1 不参与最近时间比较，仍保留金额和行为类别。
+                    long time = MoraRangeMatcher.TryParseTimestamp(item.Time, out long ticks) ? ticks : -1;
+                    entries[count++] = new ActionEntry(time, item.ActionId, item.Num);
+                }
                 return MoraSummary.Aggregate(entries.AsSpan(0, count), Name);
             }
         }

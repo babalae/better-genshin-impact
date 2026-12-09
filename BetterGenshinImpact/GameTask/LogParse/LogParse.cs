@@ -269,18 +269,17 @@ namespace BetterGenshinImpact.GameTask.LogParse
 
             // 先按完整执行顺序判断相邻关系，再筛选配置组。
             validGroups = validGroups.OrderBy(g => g.StartDate).Reverse().ToList();
+            bool IsSelected(ConfigGroupEntity group) => prefs.RangeValue != "CurrentConfig" ||
+                string.IsNullOrEmpty(selectedGroupName) || group.Name == selectedGroupName;
+
+            // KPI 只使用真实执行的区间，合并展示行可能包含两次运行之间的空档。
+            var selectedRuns = validGroups.Where(IsSelected).ToList();
+            var workingGroups = selectedRuns;
             if (prefs.MergerStatsSwitch)
             {
-                validGroups = new ConfigGroupMerger().MergeConfigGroups(validGroups);
-                validGroups.Reverse();
+                workingGroups = new ConfigGroupMerger().MergeConfigGroups(validGroups).Where(IsSelected).ToList();
+                workingGroups.Reverse();
             }
-            IEnumerable<ConfigGroupEntity> filtered = validGroups;
-            if (prefs.RangeValue == "CurrentConfig" && !string.IsNullOrEmpty(selectedGroupName))
-            {
-                filtered = filtered.Where(g => g.Name == selectedGroupName);
-            }
-
-            var workingGroups = filtered.ToList();
             int delaySeconds = int.TryParse(prefs.HoeingDelay, out int parsedDelay) ? parsedDelay : 0;
             MoraRangeMatcher? matcher = null;
             if (prefs.HoeingStatsSwitch && gameInfo != null && workingGroups.Count > 0)
@@ -327,6 +326,17 @@ namespace BetterGenshinImpact.GameTask.LogParse
             var globalPicks = new Dictionary<string, int>(StringComparer.Ordinal);
             var kpi = payload.Kpi;
 
+            kpi.GroupCount = selectedRuns.Count;
+            if (matcher != null)
+            {
+                foreach (var (start, end) in GetRunIntervals(selectedRuns))
+                {
+                    var summary = matcher.QueryRange(start, end, delaySeconds);
+                    kpi.TotalMonsterMora += summary.TotalMonsterMora;
+                    kpi.TotalEliteGameCount += summary.EliteGameCount;
+                    kpi.TotalSmallCount += summary.SmallMonsterCount;
+                }
+            }
             foreach (var group in workingGroups)
             {
                 double groupSec = Math.Max(0, (group.EndDate - group.StartDate)?.TotalSeconds ?? 0);
@@ -405,12 +415,8 @@ namespace BetterGenshinImpact.GameTask.LogParse
                     .ToList();
 
                 payload.Groups.Add(groupDto);
-                kpi.GroupCount++;
                 kpi.TaskCount += group.ConfigTaskList.Count;
                 kpi.TotalDurationSeconds += groupSec;
-                kpi.TotalMonsterMora += groupMs.TotalMonsterMora;
-                kpi.TotalEliteGameCount += groupMs.EliteGameCount;
-                kpi.TotalSmallCount += groupMs.SmallMonsterCount;
             }
 
             kpi.TotalDurationSeconds = Math.Round(kpi.TotalDurationSeconds, 2);
@@ -423,6 +429,25 @@ namespace BetterGenshinImpact.GameTask.LogParse
             sw.Stop();
             payload.ParseElapsedMs = Math.Round(parseElapsedMs + sw.Elapsed.TotalMilliseconds, 2);
             return payload;
+        }
+
+        // selectedRuns 按开始时间倒序排列。正序合并闭区间，共用端点的两组也只查一次。
+        private static IEnumerable<(DateTime Start, DateTime End)> GetRunIntervals(List<ConfigGroupEntity> selectedRuns)
+        {
+            (DateTime Start, DateTime End)? pending = null;
+            for (int i = selectedRuns.Count - 1; i >= 0; i--)
+            {
+                var group = selectedRuns[i];
+                if (group.StartDate is not { } start || group.EndDate is not { } end || end < start) continue;
+                if (pending is { } current && start <= current.End)
+                {
+                    if (end > current.End) pending = (current.Start, end);
+                    continue;
+                }
+                if (pending.HasValue) yield return pending.Value;
+                pending = (start, end);
+            }
+            if (pending.HasValue) yield return pending.Value;
         }
 
         public static List<(string FileName, string Date)> GetLogFiles(string folderPath)

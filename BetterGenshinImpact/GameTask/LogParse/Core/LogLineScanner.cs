@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
+using System.Text.Json.Serialization;
 using System.Text;
 using static BetterGenshinImpact.GameTask.LogParse.LogParse;
 using static BetterGenshinImpact.GameTask.LogParse.LogParse.ConfigGroupEntity;
@@ -17,7 +18,8 @@ namespace BetterGenshinImpact.GameTask.LogParse.Core;
 /// </summary>
 public static class LogLineScanner
 {
-    private const int MaxErrorSnippetsPerTask = 5;
+    // 扫描和合并任务共用同一异常摘要上限。
+    internal const int MaxErrorSnippetsPerTask = 5;
     private const int StreamBufferSize = 65536;
 
     // 常用前缀与字面量常量（避免重复分配）
@@ -45,12 +47,17 @@ public static class LogLineScanner
     public sealed class FileScanResult
     {
         // 已提交前缀摘要及最近的日志头，用于确认续读位置和识别跨零点。
+        [JsonRequired]
         public string PrefixHash { get; set; } = string.Empty;
         public DateTime? LastTimestamp { get; set; }
         public string FileDate { get; set; } = string.Empty;
         public long FileSize { get; set; }
+        // 完整历史分卷首尾样本的 SHA256，用于跳过未变化的前缀。
+        public string SampleHash { get; set; } = string.Empty;
         public long LastWriteUtcTicks { get; set; }
+        [JsonRequired]
         public long ParsedByteOffset { get; set; }
+        [JsonRequired]
         public int ParsedLineCount { get; set; }
         public string CurrentInstance { get; set; } = string.Empty;
         public Dictionary<string, InstanceParseState> Instances { get; set; } = new(StringComparer.Ordinal);
@@ -100,6 +107,16 @@ public static class LogLineScanner
         var fileDate = DateOnly.ParseExact(fileDateStr, "yyyy-MM-dd", CultureInfo.InvariantCulture);
         using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         long length = stream.Length;
+        long lastWriteTicks = File.GetLastWriteTimeUtc(stream.SafeFileHandle).Ticks;
+        var today = DateTime.Today;
+        bool historical = fileDate < DateOnly.FromDateTime(today) &&
+            new DateTime(lastWriteTicks, DateTimeKind.Utc).ToLocalTime() < today;
+        string sampleHash = historical ? HashFileEnds(stream, length) : string.Empty;
+        // 仅已完整提交且长度、时间、抽样均相同的历史卷可以直接复用。
+        if (historical && cached?.FileDate == fileDateStr && cached.ParsedByteOffset == length &&
+            cached.FileSize == length && cached.LastWriteUtcTicks == lastWriteTicks && cached.SampleHash == sampleHash)
+            return cached;
+
         byte[] buffer = new byte[StreamBufferSize];
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var result = initial;
@@ -125,7 +142,8 @@ public static class LogLineScanner
 
         result.FileDate = fileDateStr;
         result.FileSize = length;
-        result.LastWriteUtcTicks = File.GetLastWriteTimeUtc(filePath).Ticks;
+        result.LastWriteUtcTicks = lastWriteTicks;
+        result.SampleHash = sampleHash;
         string fileName = Path.GetFileName(filePath);
         // 从尾部找到最后一个换行，超长的未写完末行也不进入内存。
         long start = stream.Position;
@@ -178,6 +196,20 @@ public static class LogLineScanner
         }
         result.PrefixHash = Convert.ToHexString(hash.GetCurrentHash());
         return result;
+    }
+
+    // 各取首尾最多 4 KiB。短文件只读一次，并为后续完整前缀校验复位。
+    private static string HashFileEnds(FileStream stream, long length)
+    {
+        const int sampleSize = 4096;
+        int head = (int)Math.Min(length, sampleSize);
+        int tail = (int)Math.Min(length - head, sampleSize);
+        Span<byte> sample = stackalloc byte[head + tail];
+        stream.ReadExactly(sample[..head]);
+        stream.Position = length - tail;
+        stream.ReadExactly(sample[head..]);
+        stream.Position = 0;
+        return Convert.ToHexString(SHA256.HashData(sample));
     }
 
     // 文件流与内存入口共用实例选择、午夜换日及正文处理。
@@ -301,26 +333,28 @@ public static class LogLineScanner
 
     private static bool IsValidInstanceId(ReadOnlySpan<char> span)
     {
-        // 格式形如 Primary:S1:P11084:T1796175197411
-        if (span.Length < 8 || !char.IsAsciiLetter(span[0]))
+        // 从右读固定数字后缀，实例名内部可以包含冒号、括号和非 ASCII 字符。
+        foreach (char tag in "TPS")
         {
-            return false;
+            int digits = span.Length;
+            while (digits > 0 && char.IsAsciiDigit(span[digits - 1])) digits--;
+            if (digits == span.Length || digits < 2 || span[digits - 1] != tag || span[digits - 2] != ':')
+                return false;
+            span = span[..(digits - 2)];
         }
 
-        int partsStart = span.IndexOf(':');
-        if (partsStart < 1) return false;
-        foreach (char c in span[..partsStart])
-            if (!char.IsAsciiLetterOrDigit(c)) return false;
-        var parts = span[partsStart..];
-        foreach (char tag in "SPT")
+        int nameStart = span.IndexOf('(');
+        if (nameStart >= 0)
         {
-            if (parts.Length < 3 || parts[0] != ':' || parts[1] != tag) return false;
-            int end = 2;
-            while (end < parts.Length && char.IsAsciiDigit(parts[end])) end++;
-            if (end == 2) return false;
-            parts = parts[end..];
+            if (span[^1] != ')') return false;
+            foreach (char c in span[nameStart..])
+                if (char.IsControl(c) || c == ']') return false;
+            span = span[..nameStart];
         }
-        return parts.IsEmpty;
+        if (span.IsEmpty || !char.IsAsciiLetter(span[0])) return false;
+        foreach (char c in span)
+            if (!char.IsAsciiLetterOrDigit(c)) return false;
+        return true;
     }
 
     private static void ProcessBodyLine(

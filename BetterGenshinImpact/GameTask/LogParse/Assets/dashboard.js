@@ -99,6 +99,7 @@ function applyPrefsToUI(prefs) {
 }
 
 function requestQuery() {
+  if (!state.payload?.prefs) return;
   $('perfBadge').textContent = '解析中...';
   postHost({ type: 'query', version: ++state.version, prefs: collectPrefsFromUI() });
 }
@@ -263,7 +264,8 @@ function renderDailyChart(p) {
     const opacity = state.selectedDateFilter && !isSelected ? '0.32' : '0.94';
 
     return `
-      <g class="chart-bar" data-idx="${i}" data-date="${escapeHtml(r.date)}">
+      <g class="chart-bar" data-idx="${i}" data-date="${escapeHtml(r.date)}" tabindex="0" role="button"
+         aria-label="${escapeHtml(r.date)}，${metricCfg.title} ${val}，按日筛选" aria-pressed="${isSelected}">
         <rect x="${x}" y="${y}" width="${barW}" height="${bh}" rx="5" fill="${fill}" opacity="${opacity}"></rect>
         <text x="${x + barW / 2}" y="${y - 5}" text-anchor="middle" font-size="10" fill="var(--muted)">${metricCfg.fmt(val)}</text>
         <text x="${x + barW / 2}" y="${h - 8}" text-anchor="middle" font-size="10" fill="${isSelected ? 'var(--primary)' : 'var(--muted)'}" font-weight="${isSelected ? '700' : '400'}">${escapeHtml(label)}</text>
@@ -296,13 +298,22 @@ function renderDailyChart(p) {
     el.addEventListener('mousemove', positionTooltip);
     el.addEventListener('mouseleave', () => tooltip.classList.add('hidden'));
 
-    el.addEventListener('click', () => {
+    const toggleDate = () => {
       const date = el.getAttribute('data-date') || '';
       state.selectedDateFilter = state.selectedDateFilter === date ? '' : date;
       tooltip.classList.add('hidden');
       renderDailyChart(state.payload);
       renderGroupControls(state.payload);
       renderGroups(state.payload);
+    };
+    el.addEventListener('click', toggleDate);
+    el.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      if (event.repeat) return;
+      toggleDate();
+      // 重绘会替换柱子，键盘焦点应回到同一天。
+      $('dailyChart').querySelector(`[data-idx="${idx}"]`)?.focus();
     });
   });
 }
@@ -869,6 +880,7 @@ function buildCsvReport() {
 
 let delayTimer = null;
 $('numDelay').addEventListener('input', () => {
+  if (!state.payload?.prefs) return;
   state.version++;
   clearTimeout(delayTimer);
   delayTimer = setTimeout(requestQuery, 200);
@@ -926,9 +938,14 @@ $('btnSaveManualCookie').addEventListener('click', () => {
   postHost({ type: 'saveCookie', version: ++state.version, cookie: val });
 });
 
-$('btnRefresh').addEventListener('click', requestQuery);
+$('btnRefresh').addEventListener('click', () => {
+  if (state.payload?.prefs) requestQuery();
+  else postHost({ type: 'ready', version: state.version });
+});
 $('btnMysLogin').addEventListener('click', () => postHost({ type: 'openMiyousheLogin', version: ++state.version }));
-$('btnSyncMys').addEventListener('click', () => postHost({ type: 'syncMiyoushe', version: ++state.version, prefs: collectPrefsFromUI() }));
+$('btnSyncMys').addEventListener('click', () => {
+  if (state.payload?.prefs) postHost({ type: 'syncMiyoushe', version: ++state.version, prefs: collectPrefsFromUI() });
+});
 $('btnCopyMd').addEventListener('click', () => postHost({ type: 'exportReport', format: 'clipboard', content: buildMarkdownReport() }));
 $('btnExportCsv').addEventListener('click', () => postHost({ type: 'exportReport', format: 'csv', content: buildCsvReport() }));
 $('btnCloseDrawer').addEventListener('click', closeDrawer);
