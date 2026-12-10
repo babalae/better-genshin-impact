@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.Core.Recognition.Ncnn;
 using BetterGenshinImpact.Core.Recognition.ONNX;
 using BetterGenshinImpact.Core.Recognition.OCR.Paddle;
@@ -85,6 +86,11 @@ public partial class HardwareAccelerationViewModel : ObservableObject, IViewMode
         _ => "OCR 与其他 CPU 模型使用相同的全局线程数；全局线程数为 0 时由 ONNX Runtime 自动选择。"
     });
     public string CurrentRuntimeText => _runtime.Current.Description;
+    /// <summary>
+    ///     业务实际使用的后端（含 ncnn 及其计算设备）。与首页状态行、启动日志共用同一份解析，
+    ///     避免「设置页选的是 ncnn、这里却只显示 ONNX 侧的 CPU」。
+    /// </summary>
+    public string CurrentBackendText => InferenceBackendSummary.Describe(Config, _runtime.Current);
     public string CurrentEngineName => _runtime.Current.Engine == InferenceDeviceType.Cpu ? "CPU" : _runtime.Current.Engine.ToString();
     /// <summary>首页摘要：OCR 的实际生效后端（直接问路由器，与业务路径同一解析）。</summary>
     public string CurrentOcrText => InferenceBackendRouter.ResolveOcr(PaddleOcrService.PaddleOcrModelType.V6) switch
@@ -280,6 +286,7 @@ public partial class HardwareAccelerationViewModel : ObservableObject, IViewMode
         }
         if (_disposed) return;
         OnPropertyChanged(nameof(CurrentRuntimeText)); OnPropertyChanged(nameof(CurrentEngineName));
+        OnPropertyChanged(nameof(CurrentBackendText));
         OnPropertyChanged(nameof(CurrentOcrText));
         OnPropertyChanged(nameof(CurrentValidationText));
         OnPropertyChanged(nameof(HasPendingChanges)); OnPropertyChanged(nameof(PendingText));

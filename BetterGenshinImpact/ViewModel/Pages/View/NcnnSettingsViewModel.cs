@@ -142,10 +142,9 @@ public sealed partial class NcnnSettingsViewModel : ObservableObject
         ? $"ncnn · {NcnnDeviceText}"
         : $"ONNX Runtime · {_owner?.SelectedEngine?.Name ?? "ONNX Runtime"} · {_owner?.SelectedEngine?.SelectedDevice?.Name ?? "尚无可用设备"}")}";
 
+    /// <summary>设备文案与后端摘要共用一处实现，避免两处措辞漂移。</summary>
     internal static string SavedNcnnDeviceText(NcnnConfig config) =>
-        config.ComputeMode == NcnnComputeMode.Cpu
-            ? $"CPU · {config.DetTuning.Threads} 线程"
-            : $"Vulkan 设备 #{config.GpuIndex} · {config.DetTuning.GpuThreads} 线程";
+        BetterGenshinImpact.Core.Recognition.InferenceBackendSummary.DescribeNcnnDevice(config);
 
     public string OcrOverrideHint => IsNcnnBackend
         ? "当前全局为 ncnn；关闭后 OCR 由 ONNX Runtime 承担。"

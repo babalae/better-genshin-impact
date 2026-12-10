@@ -39,6 +39,11 @@ public sealed class BgiOnnxSessionFactory
     private readonly ILogger<BgiOnnxFactory> _logger;
     private readonly ProviderType[] _providerTypes;
     private readonly ResolvedInferenceRuntime _runtime;
+    /// <summary>
+    ///     绕过业务后端路由，直接使用所选 ONNX 引擎。验证必须测试"用户选择的引擎本身"，
+    ///     否则 ncnn 侧的配置问题会被误判成 ONNX 引擎故障。
+    /// </summary>
+    private readonly bool _disableBackendRouting;
 
     /// <summary>
     ///     缓存模型路径对应的目录；会话始终加载原始模型，不再使用嵌入缓存文件。
@@ -48,20 +53,25 @@ public sealed class BgiOnnxSessionFactory
     private readonly ConcurrentDictionary<BgiOnnxModel, string?> _cachedModelPaths = new();
 
 
-    internal BgiOnnxSessionFactory(ILogger<BgiOnnxFactory> logger, ResolvedInferenceRuntime runtime)
+    internal BgiOnnxSessionFactory(ILogger<BgiOnnxFactory> logger, ResolvedInferenceRuntime runtime,
+        bool disableBackendRouting = false)
     {
         _logger = logger;
         _runtime = runtime;
+        _disableBackendRouting = disableBackendRouting;
         _providerTypes = GetProviderType(runtime.Engine);
-        _logger.LogInformation("[ONNX]当前引擎 {Engine}，设备 {Device}，OCR 强制 CPU：{CpuOcr}",
+        _logger.LogInformation("[ONNX]侧引擎 {Engine}，设备 {Device}，OCR 强制 CPU：{CpuOcr}",
             runtime.Engine, runtime.Device.Name, runtime.CpuOcr);
     }
 
     public ResolvedInferenceRuntime Runtime => _runtime;
 
+    /// <summary>本工厂是否绕过 ncnn 等业务后端路由；OCR 装配据此决定是否走独立后端。</summary>
+    public bool DisableBackendRouting => _disableBackendRouting;
+
     // OCR 验证使用独立会话，必须实际加载所选 provider；不改变业务 OCR 的 CPU 设置。
     internal BgiOnnxSessionFactory ForOcrValidation()
-        => new(_logger, Runtime with { CpuOcr = false });
+        => new(_logger, Runtime with { CpuOcr = false }, _disableBackendRouting);
 
     public ProviderType[] ProviderTypes => (ProviderType[])_providerTypes.Clone();
     public int DmlDeviceId => Runtime.Device.Index;
@@ -117,7 +127,8 @@ public sealed class BgiOnnxSessionFactory
         // 后端按「逐用途开关 + 已登记内置模型」路由：脚本自定义模型从未承诺有转换产物，
         // 不会进入 ncnn；全局配置未初始化（如单元测试）时按 ONNX 处理，
         // SessionOptions 仍然创建并转交，脚本 API 保持可用。
-        var backend = InferenceBackendRouter.CreateYoloBackend(model, _logger);
+        // 验证用的工厂会关闭路由，确保测的是所选 ONNX 引擎本身。
+        var backend = _disableBackendRouting ? null : InferenceBackendRouter.CreateYoloBackend(model, _logger);
         var options = CreateSessionOptions(model, EnableCache);
         try
         {

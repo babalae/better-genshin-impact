@@ -52,21 +52,22 @@ public static class InferenceBackendRouter
 
     /// <summary>解析 OCR 的实际生效后端（不创建任何会话，供诊断展示与装配共用）。</summary>
     public static OcrBackend ResolveOcr(PaddleOcrService.PaddleOcrModelType modelType)
-    {
-        var config = TryGetConfig();
-        return config != null && config.Ncnn.UseOcr && HasNcnnOcrArtifacts(modelType)
-            ? OcrBackend.Ncnn
-            : OcrBackend.Onnx;
-    }
+        => TryGetConfig() is { } config ? ResolveOcr(config, modelType) : OcrBackend.Onnx;
+
+    /// <summary>
+    ///     按指定配置解析 OCR 后端。摘要等无法依赖全局配置的场合直接传配置，
+    ///     保证展示与装配走同一判据。
+    /// </summary>
+    public static OcrBackend ResolveOcr(HardwareAccelerationConfig config, PaddleOcrService.PaddleOcrModelType modelType)
+        => config.Ncnn.UseOcr && HasNcnnOcrArtifacts(modelType) ? OcrBackend.Ncnn : OcrBackend.Onnx;
 
     /// <summary>解析 YOLO 的实际生效后端（不创建任何会话）。</summary>
     public static YoloBackend ResolveYolo(BgiOnnxModel model)
-    {
-        var config = TryGetConfig();
-        return config != null && config.Ncnn.UseYolo && NcnnYoloBackend.IsRegistered(model)
-            ? YoloBackend.Ncnn
-            : YoloBackend.Onnx;
-    }
+        => TryGetConfig() is { } config ? ResolveYolo(config, model) : YoloBackend.Onnx;
+
+    /// <summary>按指定配置解析 YOLO 后端（判据同装配：开关 + 已登记模型）。</summary>
+    public static YoloBackend ResolveYolo(HardwareAccelerationConfig config, BgiOnnxModel model)
+        => config.Ncnn.UseYolo && NcnnYoloBackend.IsRegistered(model) ? YoloBackend.Ncnn : YoloBackend.Onnx;
 
     /// <summary>
     ///     装配 OCR 后端组合（Det + Rec + 后端名）。ONNX 时返回 null，调用方走模型自身的 Build。
