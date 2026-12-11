@@ -21,7 +21,12 @@ public sealed class OverlayMetricsService : IDisposable
     private static readonly TimeSpan PublishInterval = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan HardwareRefreshInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan GpuQueryResetInterval = TimeSpan.FromSeconds(3);
-    private static readonly TimeSpan PeakProcessingCostWindow = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// 跳过次数的统计窗口：遮罩显示最近这段时间内的跳过次数。
+    /// 固定窗口计数而不是按两次发布的间隔折算速率，避免强制刷新时间隔过短把偶发跳过放大成很大的数值。
+    /// </summary>
+    private static readonly TimeSpan SkippedTickWindow = TimeSpan.FromSeconds(1);
 
     private readonly ILogger<OverlayMetricsService> _logger = App.GetLogger<OverlayMetricsService>();
     private readonly IConfigService? _configService = App.GetService<IConfigService>();
@@ -38,9 +43,7 @@ public sealed class OverlayMetricsService : IDisposable
 
     private double? _gameFps;
     private double? _processingCostMs;
-    private double? _peakProcessingCostMs;
     private double? _captureCostMs;
-    private double? _triggerCostMs;
     private double? _cpuUsage;
     private double? _gpuUsage;
     private double? _memoryUsage;
@@ -53,9 +56,10 @@ public sealed class OverlayMetricsService : IDisposable
     /// </summary>
     private IGameWindow? _gameWindow;
 
-    private long _skippedTicks;
-    private long _lastPublishedSkippedTicks;
-    private readonly Queue<(DateTime Time, double Value)> _processingCostSamples = new();
+    /// <summary>
+    /// 统计窗口内每次跳过调度的时间，发布时清理过期项后取数量
+    /// </summary>
+    private readonly Queue<DateTime> _skippedTickTimes = new();
     private DateTime _lastPublishTime = DateTime.MinValue;
     private DateTime _lastHardwareRefreshTime = DateTime.MinValue;
 
@@ -113,13 +117,13 @@ public sealed class OverlayMetricsService : IDisposable
 
         lock (_locker)
         {
-            _skippedTicks++;
+            _skippedTickTimes.Enqueue(DateTime.UtcNow);
         }
 
         TryPublish();
     }
 
-    public void RecordDispatcherTick(double processingCostMs, double captureCostMs, double triggerCostMs)
+    public void RecordDispatcherTick(double processingCostMs, double captureCostMs)
     {
         if (!IsEnabled)
         {
@@ -128,10 +132,8 @@ public sealed class OverlayMetricsService : IDisposable
 
         lock (_locker)
         {
-            RecordPeakProcessingCost(processingCostMs, DateTime.UtcNow);
             _processingCostMs = Smooth(_processingCostMs, processingCostMs);
             _captureCostMs = Smooth(_captureCostMs, captureCostMs);
-            _triggerCostMs = Smooth(_triggerCostMs, triggerCostMs);
         }
 
         TryPublish();
@@ -171,14 +173,10 @@ public sealed class OverlayMetricsService : IDisposable
             // 关闭时清空瞬态采样值，重新打开后由新采样自然回填，避免短暂展示关闭前的旧数据。
             lock (_locker)
             {
-                _processingCostSamples.Clear();
                 _gameFps = null;
                 _processingCostMs = null;
-                _peakProcessingCostMs = null;
                 _captureCostMs = null;
-                _triggerCostMs = null;
-                _skippedTicks = 0;
-                _lastPublishedSkippedTicks = 0;
+                _skippedTickTimes.Clear();
             }
         }
     }
@@ -210,15 +208,8 @@ public sealed class OverlayMetricsService : IDisposable
         OverlayMetricsSnapshot snapshot;
         lock (_locker)
         {
-            var elapsedSeconds = _lastPublishTime == DateTime.MinValue
-                ? PublishInterval.TotalSeconds
-                : Math.Max(0.001, (now - _lastPublishTime).TotalSeconds);
-            var skippedDelta = _skippedTicks - _lastPublishedSkippedTicks;
-            var skippedPerSecond = skippedDelta / elapsedSeconds;
-
-            snapshot = BuildSnapshot(config, skippedPerSecond);
+            snapshot = BuildSnapshot(config, CountRecentSkippedTicks(now));
             CurrentSnapshot = snapshot;
-            _lastPublishedSkippedTicks = _skippedTicks;
             _lastPublishTime = now;
         }
 
@@ -260,7 +251,7 @@ public sealed class OverlayMetricsService : IDisposable
         }
     }
 
-    private OverlayMetricsSnapshot BuildSnapshot(MaskWindowConfig config, double skippedPerSecond)
+    private OverlayMetricsSnapshot BuildSnapshot(MaskWindowConfig config, int skippedTicks)
     {
         if (!config.ShowOverlayMetrics)
         {
@@ -271,10 +262,9 @@ public sealed class OverlayMetricsService : IDisposable
         var items = new List<(OverlayMetricItem Item, OverlayMetricDisplayItem Display)>();
         AddMetric(items, config, triggerIntervalMs, OverlayMetricItem.GameFps, _gameFps, value => $"{value:0}");
         AddMetric(items, config, triggerIntervalMs, OverlayMetricItem.ProcessingCost, _processingCostMs, value => $"{value:0}ms");
-        AddMetric(items, config, triggerIntervalMs, OverlayMetricItem.PeakProcessingCost, _peakProcessingCostMs, value => $"{value:0}ms");
         AddMetric(items, config, triggerIntervalMs, OverlayMetricItem.CaptureCost, _captureCostMs, value => $"{value:0}ms");
-        AddMetric(items, config, triggerIntervalMs, OverlayMetricItem.TriggerCost, _triggerCostMs, value => $"{value:0}ms");
-        AddMetric(items, config, triggerIntervalMs, OverlayMetricItem.SkippedTicks, skippedPerSecond, value => $"{value:0}次/秒");
+        // 单位只用 ASCII：数值字体是等宽英文字体，中文单位会回退到 MiSans，宽度和其他指标不一致。
+        AddMetric(items, config, triggerIntervalMs, OverlayMetricItem.SkippedTicks, skippedTicks, value => $"{value:0}/s");
         AddMetric(items, config, triggerIntervalMs, OverlayMetricItem.GpuUsage, _gpuUsage, value => $"{value:0}%");
         AddMetric(items, config, triggerIntervalMs, OverlayMetricItem.CpuUsage, _cpuUsage, value => $"{value:0}%");
         AddMetric(items, config, triggerIntervalMs, OverlayMetricItem.MemoryUsage, _memoryUsage, value => $"{value:0}%");
@@ -325,9 +315,7 @@ public sealed class OverlayMetricsService : IDisposable
         {
             // 耗时指标以触发间隔为基准：超过一个间隔会导致下一轮被跳过，超过两个间隔视为异常。
             case OverlayMetricItem.ProcessingCost:
-            case OverlayMetricItem.PeakProcessingCost:
             case OverlayMetricItem.CaptureCost:
-            case OverlayMetricItem.TriggerCost:
                 if (triggerIntervalMs <= 0)
                 {
                     return OverlayMetricLevel.Normal;
@@ -356,19 +344,18 @@ public sealed class OverlayMetricsService : IDisposable
         }
     }
 
-    private void RecordPeakProcessingCost(double processingCostMs, DateTime now)
+    /// <summary>
+    /// 清理统计窗口外的跳过记录，返回最近一个窗口内的跳过次数。调用方需持有 _locker。
+    /// </summary>
+    private int CountRecentSkippedTicks(DateTime now)
     {
-        _processingCostSamples.Enqueue((now, processingCostMs));
-
-        var cutoff = now - PeakProcessingCostWindow;
-        while (_processingCostSamples.Count > 0 && _processingCostSamples.Peek().Time < cutoff)
+        var cutoff = now - SkippedTickWindow;
+        while (_skippedTickTimes.Count > 0 && _skippedTickTimes.Peek() < cutoff)
         {
-            _processingCostSamples.Dequeue();
+            _skippedTickTimes.Dequeue();
         }
 
-        _peakProcessingCostMs = _processingCostSamples.Count == 0
-            ? null
-            : _processingCostSamples.Max(sample => sample.Value);
+        return _skippedTickTimes.Count;
     }
 
     private void RefreshHardwareMetrics(MaskWindowConfig config, DateTime now)
@@ -605,9 +592,9 @@ public sealed class OverlayMetricsService : IDisposable
     {
         try
         {
-            // PrivateMemorySize64 反映进程实际私有内存，比 WorkingSet 更接近真实占用。
-            using var process = Process.GetCurrentProcess();
-            return process.PrivateMemorySize64 / 1024.0 / 1024.0;
+            // 使用专用工作集，与任务管理器默认“内存”列口径一致。
+            // 不再使用 PrivateMemorySize64（提交大小），它包含已提交未使用及已换出的页，会明显大于任务管理器显示值。
+            return ProcessPrivateWorkingSetReader.GetCurrentProcessBytes() / 1024.0 / 1024.0;
         }
         catch
         {

@@ -13,8 +13,6 @@ public class DispatcherTickMetrics
 
     public double CaptureCostMs { get; private set; }
 
-    public double TriggerCostMs { get; private set; }
-
     public void Begin()
     {
         _tickStart = Stopwatch.GetTimestamp();
@@ -30,16 +28,6 @@ public class DispatcherTickMetrics
         }
 
         CaptureCostMs = Stopwatch.GetElapsedTime(_captureStart).TotalMilliseconds;
-    }
-
-    public void AddTriggerCost(long triggerStart)
-    {
-        if (!IsEnabled)
-        {
-            return;
-        }
-
-        TriggerCostMs += Stopwatch.GetElapsedTime(triggerStart).TotalMilliseconds;
     }
 
     public void EndProcessing()
@@ -61,7 +49,6 @@ public class DispatcherTickMetrics
 
         metricsService?.RecordDispatcherTick(
             ProcessingCostMs,
-            CaptureCostMs,
-            TriggerCostMs);
+            CaptureCostMs);
     }
 }

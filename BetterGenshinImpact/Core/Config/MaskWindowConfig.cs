@@ -503,7 +503,7 @@ public partial class MaskWindowConfig : ObservableObject
     public void ResetOverlayStyle()
     {
         TextOpacity = 1.0;
-        OverlayScalingEnabled = true;
+        OverlayScalingEnabled = false;
         LogFontScale = 1.0;
         OverlayWindowBackgroundColor = DefaultOverlayWindowBackgroundColor;
         WineOverlayBackgroundColor = DefaultWineOverlayBackgroundColor;
@@ -557,15 +557,7 @@ public partial class MaskWindowConfig : ObservableObject
         // 旧配置可能缺少新指标或残留废弃指标，这里统一补默认项并移除非法 key，避免 UI 渲染任意字符串。
         OverlayMetricItems ??= [];
 
-        // TriggerInterval 第一版展示的是配置值，现已替换为 PeakProcessingCost；保留用户原来的勾选状态。
-        const string legacyTriggerIntervalKey = "TriggerInterval";
-        var peakProcessingCostKey = OverlayMetricItem.PeakProcessingCost.ToString();
-        if (OverlayMetricItems.TryGetValue(legacyTriggerIntervalKey, out var legacyEnabled)
-            && !OverlayMetricItems.ContainsKey(peakProcessingCostKey))
-        {
-            OverlayMetricItems[peakProcessingCostKey] = legacyEnabled;
-        }
-
+        // 已废弃的 TriggerInterval、PeakProcessingCost、TriggerCost 不做迁移，由下方的非法 key 清理移除。
         foreach (var item in OverlayMetricItemDefaults.AllItems)
         {
             var key = item.ToString();

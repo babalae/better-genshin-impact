@@ -510,7 +510,7 @@ namespace BetterGenshinImpact.GameTask
 
                 var speedTimer = new SpeedTimer();
                 // 从真正开始截图处计时，前面的窗口状态检查不计入 BetterGI 本轮处理耗时。
-                // 仅在遮罩指标开启时启动采样：未 Begin 时 EndCapture/AddTriggerCost/Publish 均按设计空转。
+                // 仅在遮罩指标开启时启动采样：未 Begin 时 EndCapture/EndProcessing/Publish 均按设计空转。
                 if (_metricsService is { IsEnabled: true })
                 {
                     tickMetrics.Begin();
@@ -579,10 +579,7 @@ namespace BetterGenshinImpact.GameTask
                         if ((PrevGameUiCategory != content.CurrentGameUiCategory || (DateTime.Now - PrevGameUiChangeTime).TotalSeconds <= 30) // UI变化了后的30s内则所有触发器执行一遍
                             || trigger.SupportsGameUiCategory(content.CurrentGameUiCategory))
                         {
-                            // 触发器耗时只累计触发器执行本体，便于和截图耗时、总处理耗时拆开观察。
-                            var triggerStart = Stopwatch.GetTimestamp();
                             trigger.OnCapture(content);
-                            tickMetrics.AddTriggerCost(triggerStart);
                             speedTimer.Record(trigger.Name);
                         }
                     }
