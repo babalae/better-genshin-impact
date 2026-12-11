@@ -5,7 +5,7 @@ using BetterGenshinImpact.Core.Script.Project;
 using BetterGenshinImpact.Core.Script.Settings;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.AutoPathing.Model;
-using BetterGenshinImpact.GameTask.LogParse;
+using BetterGenshinImpact.GameTask.LogParse.Bridge;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Model;
@@ -148,343 +148,33 @@ public partial class ScriptControlViewModel : ViewModel
     }
 
     [RelayCommand]
-    private async Task OpenLogParse()
+    private void OpenLogParse()
     {
         if (SelectedScriptGroup == null)
         {
             return;
         }
 
-        GameInfo? gameInfo = null;
-        var config = LogParse.LoadConfig();
-
-        OtherConfig.Miyoushe mcfg = _config.OtherConfig.MiyousheConfig;
-        if (mcfg.LogSyncCookie && !string.IsNullOrEmpty(mcfg.Cookie))
+        WebpageWindow win = new()
         {
-            config.Cookie = mcfg.Cookie;
-        }
-
-        if (!string.IsNullOrEmpty(config.Cookie))
-        {
-            config.CookieDictionary.TryGetValue(config.Cookie, out gameInfo);
-        }
-
-
-
-        LogParseConfig.ScriptGroupLogParseConfig? sgpc;
-        if (!config.ScriptGroupLogDictionary.TryGetValue(SelectedScriptGroup.Name, out sgpc))
-        {
-            sgpc = new LogParseConfig.ScriptGroupLogParseConfig();
-        }
-
-
-        // 创建 StackPanel
-        var stackPanel = new StackPanel
-        {
-            Orientation = Orientation.Vertical,
-            Margin = new Thickness(10)
-        };
-
-        // 创建 ComboBox
-        var rangeComboBox = new ComboBox
-        {
-            Width = 200,
-            Margin = new Thickness(0, 0, 0, 10),
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        var rangeComboBoxItems = new List<object>
-        {
-            new { Text = "当前配置组", Value = "CurrentConfig" },
-            new { Text = "所有", Value = "All" }
-        };
-        rangeComboBox.DisplayMemberPath = "Text"; // 显示的文本
-        rangeComboBox.SelectedValuePath = "Value"; // 绑定的值
-        rangeComboBox.ItemsSource = rangeComboBoxItems;
-        rangeComboBox.SelectedIndex = 0; // 默认选中第一个项
-        stackPanel.Children.Add(rangeComboBox);
-
-
-        var dayRangeComboBox = new ComboBox
-        {
-            Width = 200,
-            Margin = new Thickness(0, 0, 0, 10),
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        // 定义范围选项数据
-        var dayRangeComboBoxItems = new List<object>
-        {
-            new { Text = "1天" , Value = "1" },
-            new { Text = "3天", Value = "3" },
-            new { Text = "7天", Value = "7" },
-            new { Text = "15天", Value = "15" },
-            new { Text = "31天", Value = "31" },
-            new { Text = "61天", Value = "61" },
-            new { Text = "92天", Value = "92" },
-            new { Text = "所有", Value = "All" }
-        };
-        dayRangeComboBox.ItemsSource = dayRangeComboBoxItems;
-        dayRangeComboBox.DisplayMemberPath = "Text"; // 显示的文本
-        dayRangeComboBox.SelectedValuePath = "Value"; // 绑定的值
-        dayRangeComboBox.SelectedIndex = 0;
-        stackPanel.Children.Add(dayRangeComboBox);
-
-        CheckBox mergerStatsSwitch = new CheckBox
-        {
-            Content = "合并相邻同名配置组",
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        stackPanel.Children.Add(mergerStatsSwitch);
-
-        // 开关控件：ToggleButton 或 CheckBox
-        CheckBox faultStatsSwitch = new CheckBox
-        {
-            Content = "异常情况统计",
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        stackPanel.Children.Add(faultStatsSwitch);
-
-        // 开关控件：ToggleButton 或 CheckBox
-        CheckBox hoeingStatsSwitch = new CheckBox
-        {
-            Content = "统计锄地摩拉怪物数",
-            VerticalAlignment = VerticalAlignment.Center
-        };
-
-        //firstRow.Children.Add(toggleSwitch);
-
-        // 将第一行添加到 StackPanel
-        stackPanel.Children.Add(hoeingStatsSwitch);
-
-        // 第二行：文本框和“？”按钮
-        StackPanel secondRow = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Margin = new Thickness(0, 0, 0, 10)
-        };
-
-        // 文本框
-        TextBox cookieTextBox = new TextBox
-        {
-            Width = 200,
-            Margin = new Thickness(0, 0, 10, 0)
-        };
-        secondRow.Children.Add(cookieTextBox);
-
-        // “？”按钮
-        Button questionButton = new Button
-        {
-            Content = "?",
-            Width = 30,
-            Height = 30
-        };
-
-        secondRow.Children.Add(questionButton);
-
-        StackPanel threeRow = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Margin = new Thickness(0, 0, 0, 10)
-        };
-
-        // 创建一个 TextBlock
-        TextBlock hoeingDelayBlock = new TextBlock
-        {
-            Text = "锄地延时(秒)：",
-            VerticalAlignment = VerticalAlignment.Center,
-            FontSize = 16,
-            Margin = new Thickness(0, 0, 10, 0)
-        };
-
-
-        TextBox hoeingDelayTextBox = new TextBox
-        {
-            Width = 100,
-            FontSize = 16,
-            VerticalContentAlignment = VerticalAlignment.Center
-        };
-
-        threeRow.Children.Add(hoeingDelayBlock);
-        threeRow.Children.Add(hoeingDelayTextBox);
-
-
-        // 将第二行添加到 StackPanel
-        stackPanel.Children.Add(secondRow);
-        stackPanel.Children.Add(threeRow);
-        //PrimaryButtonText
-        var uiMessageBox = new Wpf.Ui.Controls.MessageBox
-        {
-            Title = "日志分析",
-            Content = stackPanel,
-            CloseButtonText = "取消",
-            PrimaryButtonText = "确定",
+            Title = $"日志分析看板 - {SelectedScriptGroup.Name}",
+            Width = 1220,
+            Height = 780,
+            MinWidth = 900,
+            MinHeight = 600,
             Owner = Application.Current.MainWindow,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
-        uiMessageBox.SourceInitialized += (s, e) => WindowHelper.TryApplySystemBackdrop(uiMessageBox);
-        WindowHelper.CenterOnVisibleOwner(uiMessageBox);
 
-        void OnQuestionButtonOnClick(object sender, RoutedEventArgs args)
-        {
-            WebpageWindow cookieWin = new()
-            {
-                Title = "日志分析",
-                Width = 800,
-                Height = 600,
-                Owner = uiMessageBox,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner
-            };
-            cookieWin.NavigateToHtml(TravelsDiaryDetailManager.generHtmlMessage());
-            cookieWin.Show();
-        }
+        var bridge = new LogAnalysisHostBridge(
+            win,
+            LogPath,
+            SelectedScriptGroup.Name,
+            _config.OtherConfig.MiyousheConfig,
+            _logger);
 
-        questionButton.Click += OnQuestionButtonOnClick;
-
-        //对象赋值
-        rangeComboBox.SelectedValue = sgpc.RangeValue;
-        dayRangeComboBox.SelectedValue = sgpc.DayRangeValue;
-        cookieTextBox.Text = config.Cookie;
-        hoeingStatsSwitch.IsChecked = sgpc.HoeingStatsSwitch;
-        faultStatsSwitch.IsChecked = sgpc.FaultStatsSwitch;
-        mergerStatsSwitch.IsChecked = sgpc.MergerStatsSwitch;
-
-        hoeingDelayTextBox.Text = sgpc.HoeingDelay;
-
-        MessageBoxResult result = await uiMessageBox.ShowDialogAsync();
-
-
-        if (result == MessageBoxResult.Primary)
-        {
-            string rangeValue = ((dynamic)rangeComboBox.SelectedItem).Value;
-            string dayRangeValue = ((dynamic)dayRangeComboBox.SelectedItem).Value;
-            string cookieValue = cookieTextBox.Text;
-
-            //保存配置文件
-            sgpc.DayRangeValue = dayRangeValue;
-            sgpc.RangeValue = rangeValue;
-            sgpc.HoeingStatsSwitch = hoeingStatsSwitch.IsChecked ?? false;
-            sgpc.FaultStatsSwitch = faultStatsSwitch.IsChecked ?? false;
-            sgpc.MergerStatsSwitch = mergerStatsSwitch.IsChecked ?? false;
-            sgpc.HoeingDelay = hoeingDelayTextBox.Text;
-
-            config.Cookie = cookieValue;
-            config.ScriptGroupLogDictionary[SelectedScriptGroup.Name] = sgpc;
-
-            if (mcfg.LogSyncCookie && !string.IsNullOrEmpty(cookieValue))
-            {
-                mcfg.Cookie = cookieValue;
-            }
-
-            LogParse.WriteConfigFile(config);
-
-
-            WebpageWindow win = new()
-            {
-                Title = "日志分析",
-                Width = 800,
-                Height = 600,
-                Owner = Application.Current.MainWindow,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner
-            };
-
-            void OnHtmlGenerationStatusChanged(string status)
-            {
-                Application.Current.Dispatcher.Invoke(() =>
-                {
-                    Toast.Information(status, time: 5000);
-                });
-            }
-
-            LogParse.HtmlGenerationStatusChanged += OnHtmlGenerationStatusChanged;
-            Toast.Information("正在准备数据...");
-            List<(string FileName, string Date)> fs = LogParse.GetLogFiles(LogPath);
-            if (dayRangeValue != "All")
-            {
-                int n = int.Parse(dayRangeValue);
-                if (n < fs.Count)
-                {
-                    fs = fs.GetRange(fs.Count - n, n);
-                }
-            }
-
-
-            //最终确定是否打开锄地开关
-            bool hoeingStats = false;
-
-            if ((hoeingStatsSwitch.IsChecked ?? false) && string.IsNullOrEmpty(cookieValue))
-            {
-                Toast.Warning("未填写cookie，此次将不启用锄地统计！");
-            }
-
-            //真正存储的gameinfo
-            GameInfo? realGameInfo = gameInfo;
-            //统计锄地开关打开，并且不为cookie不为空
-            if ((hoeingStatsSwitch.IsChecked ?? false) && !string.IsNullOrEmpty(cookieValue))
-            {
-                try
-                {
-                    Toast.Information("正在从米游社获取旅行札记数据，请耐心等待！");
-                    gameInfo = await TravelsDiaryDetailManager.UpdateTravelsDiaryDetailManager(cookieValue);
-                    Toast.Success($"米游社数据获取成功，开始进行解析，请耐心等待！");
-                }
-                catch (Exception e)
-                {
-                    _logger.LogWarning(e, "日志分析获取米游社数据失败：{Msg}", e.Message);
-                    if (realGameInfo != null)
-                    {
-                        Toast.Warning($"访问米游社失败：{e.Message}，此次锄地统计不更新最新数据");
-                    }
-                    else
-                    {
-                        Toast.Warning($"访问米游社失败：{e.Message}，此次不启用锄地统计");
-                    }
-                }
-            }
-
-            if (gameInfo != null)
-            {
-                realGameInfo = gameInfo;
-
-                config.CookieDictionary[cookieValue] = realGameInfo;
-                LogParse.WriteConfigFile(config);
-            }
-
-            if ((hoeingStatsSwitch.IsChecked ?? false) && realGameInfo != null)
-            {
-                hoeingStats = true;
-            }
-
-            var configGroupEntities = LogParse.ParseFile(fs);
-            if (rangeValue == "CurrentConfig")
-            {
-                //Toast.Success(_selectedScriptGroup.Name);
-                configGroupEntities = configGroupEntities.Where(item => SelectedScriptGroup.Name == item.Name).ToList();
-            }
-
-            if (configGroupEntities.Count == 0)
-            {
-                Toast.Warning("未解析出日志记录！");
-                LogParse.HtmlGenerationStatusChanged -= OnHtmlGenerationStatusChanged;
-            }
-            else
-            {
-                configGroupEntities.Reverse();
-                try
-                {
-                    // 生成HTML并加载
-                    win.NavigateToHtml(LogParse.GenerHtmlByConfigGroupEntity(configGroupEntities,
-                    hoeingStats ? realGameInfo : null, sgpc));
-                    win.ShowDialog();
-                    // 取消订阅事件
-                    LogParse.HtmlGenerationStatusChanged -= OnHtmlGenerationStatusChanged;
-
-                }
-                catch (Exception ex)
-                {
-                    LogParse.HtmlGenerationStatusChanged -= OnHtmlGenerationStatusChanged;
-                    Toast.Error($"生成日志分析时出错: {ex.Message}");
-                }
-            }
-        }
+        bridge.AttachAndNavigate();
+        win.Show();
     }
 
     static string[] GetJsonFiles(string folderPath)

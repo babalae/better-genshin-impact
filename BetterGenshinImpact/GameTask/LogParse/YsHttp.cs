@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using BetterGenshinImpact.Infrastructure.Network;
+using BetterGenshinImpact.GameTask.LogParse.Core;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -15,7 +16,7 @@ namespace BetterGenshinImpact.GameTask.LogParse
 {
     public class ApiResponse<T>
     {
-        [JsonPropertyName("retcode")] public int Retcode { get; set; }
+        [JsonRequired, JsonPropertyName("retcode")] public int Retcode { get; set; }
 
         [JsonPropertyName("message")] public string Message { get; set; }
         public Data<T> Data { get; set; }
@@ -73,7 +74,7 @@ namespace BetterGenshinImpact.GameTask.LogParse
         [JsonPropertyName("is_official")] public bool IsOfficial { get; set; }
     }
 
-    public class YsClient
+    public class YsClient : IDisposable
     {
         protected const string Accept = "Accept";
         protected const string Cookie = "Cookie";
@@ -101,25 +102,34 @@ namespace BetterGenshinImpact.GameTask.LogParse
 
         protected string CreateSecret2(string url)
         {
-            int t = (int)DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            long t = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             string r = Random.Shared.Next(100000, 200000).ToString();
             string b = "";
             string q = "";
             string[] urls = url.Split('?');
             if (urls.Length == 2)
             {
-                string[] queryParams = urls[1].Split('&').OrderBy(x => x).ToArray();
+                string[] queryParams = urls[1].Split('&').OrderBy(x => x, StringComparer.Ordinal).ToArray();
                 q = string.Join("&", queryParams);
             }
 
             var bytes = MD5.HashData(Encoding.UTF8.GetBytes($"salt={ApiSalt2}&t={t}&r={r}&b={b}&q={q}"));
-            var check = Convert.ToHexString(bytes).ToLower();
+            var check = Convert.ToHexStringLower(bytes);
             string result = $"{t},{r},{check}";
             return result;
         }
 
         // 游戏接口客户端，跟随网络与代理设置
-        protected readonly HttpClient _httpClient = App.GetService<IHttpClientFactory>()!.CreateClient(HttpClientNames.GameApi);
+        protected readonly HttpClient _httpClient;
+
+        // 客户端使用项目统一的游戏 API 配置，工厂管理底层连接池。
+        public YsClient() : this(App.GetService<IHttpClientFactory>()!.CreateClient(HttpClientNames.TravelsDiary)) { }
+
+        // 允许测试通过本地消息处理器验证分页和失败响应。
+        internal YsClient(HttpClient client) => _httpClient = client;
+
+        /// <summary>释放本次同步持有的客户端。</summary>
+        public void Dispose() => _httpClient.Dispose();
 
         protected virtual async Task<ApiResponse<T>> CommonSendAsync<T>(HttpRequestMessage request,
             CancellationToken cancellationToken = default)
@@ -127,7 +137,7 @@ namespace BetterGenshinImpact.GameTask.LogParse
             request.Version = HttpVersion.Version20;
             request.Headers.Add(Accept, Application_Json);
             request.Headers.Add(UserAgent, UAContent);
-            var response = await _httpClient.SendAsync(request, cancellationToken);
+            using var response = await _httpClient.SendAsync(request, cancellationToken);
             response.EnsureSuccessStatusCode();
 
             var content = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -188,7 +198,7 @@ namespace BetterGenshinImpact.GameTask.LogParse
             }
 
             var url = "https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie?game_biz=hk4e_cn";
-            var request = new HttpRequestMessage(HttpMethod.Get, url);
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.Add(Cookie, cookie);
             request.Headers.Add(DS, CreateSecret2(url));
             request.Headers.Add(X_Request_With, com_mihoyo_hyperion);
@@ -212,7 +222,7 @@ namespace BetterGenshinImpact.GameTask.LogParse
         {
             var url =
                 $"https://hk4e-api.mihoyo.com/event/ys_ledger/monthInfo?month={month}&bind_uid={role.GameUid}&bind_region={role.Region}&bbs_presentation_style=fullscreen&bbs_auth_required=true&utm_source=bbs&utm_medium=mys&utm_campaign=icon";
-            var request = new HttpRequestMessage(HttpMethod.Get, url);
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.Add(Cookie, cookie);
             request.Headers.Add(Referer, "https://webstatic.mihoyo.com/");
             request.Headers.Add(X_Request_With, com_mihoyo_hyperion);
@@ -232,9 +242,11 @@ namespace BetterGenshinImpact.GameTask.LogParse
         public async Task<ApiResponse<ActionItem>> GetTravelsDiaryDetailByPageAsync(GameInfo role, string cookie,
             int month, int type, int page, int limit = 100, CancellationToken cancellationToken = default)
         {
+            if (limit is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(limit));
+            if (page < 1) throw new ArgumentOutOfRangeException(nameof(page));
             var url =
                 $"https://hk4e-api.mihoyo.com/event/ys_ledger/monthDetail?page={page}&month={month}&limit={limit}&type={type}&bind_uid={role.GameUid}&bind_region={role.Region}&bbs_presentation_style=fullscreen&bbs_auth_required=true&utm_source=bbs&utm_medium=mys&utm_campaign=icon";
-            var request = new HttpRequestMessage(HttpMethod.Get, url);
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.Add(Cookie, cookie);
             request.Headers.Add(Referer, "https://webstatic.mihoyo.com/");
             request.Headers.Add(X_Request_With, com_mihoyo_hyperion);
@@ -257,58 +269,44 @@ namespace BetterGenshinImpact.GameTask.LogParse
         /// <param name="cancellationToken"></param>
         /// <returns>返回该月所有收入记录</returns>
         public async Task<ApiResponse<ActionItem>> GetTravelsDiaryDetailAsync(GameInfo role, string cookie, int month,
-            int type, int limit = 100, CancellationToken cancellationToken = default, ActionItem lastActionItem = null)
+            int type, int limit = 100, CancellationToken cancellationToken = default, ActionItem? lastActionItem = null)
         {
-            var data = await GetTravelsDiaryDetailByPageAsync(role, cookie, month, type, 1, limit, cancellationToken);
-            if (data.Data?.List == null || data.Data.List.Count == 0)
+            bool incremental = MoraRangeMatcher.TryParseTimestamp(lastActionItem?.Time, out long threshold);
+            ApiResponse<ActionItem>? result = null;
+            long previousTime = long.MaxValue;
+            string? previousPage = null;
+            for (int page = 1; ; page++)
             {
-                return data;
-            }
-
-            if (lastActionItem != null)
-            {
-                var lastTime = DateTime.Parse(data.Data.List[^1].Time);
-                if (lastTime <= DateTime.Parse(lastActionItem.Time))
+                cancellationToken.ThrowIfCancellationRequested();
+                var response = await GetTravelsDiaryDetailByPageAsync(role, cookie, month, type, page, limit, cancellationToken);
+                var rows = response.Data.List ?? throw new InvalidOperationException("旅行札记缺少记录列表");
+                if (month != 0 && response.Data.DataMonth != 0 && response.Data.DataMonth != month)
+                    throw new InvalidOperationException("旅行札记返回月份不匹配");
+                if (rows.Count > limit || (response.Data.Page != 0 && response.Data.Page != page))
+                    throw new InvalidOperationException("旅行札记返回的页码或记录数异常");
+                if (result == null)
                 {
-                    data.Data.List = data.Data.List
-                        .Where(item => DateTime.Parse(item.Time) > DateTime.Parse(lastActionItem.Time)).ToList();
-                    return data;
+                    result = response;
+                    result.Data.List = [];
                 }
-            }
-
-            if (data.Data.List.Count < limit)
-            {
-                return data;
-            }
-
-            for (int i = 2;; i++)
-            {
-                var addData =
-                    await GetTravelsDiaryDetailByPageAsync(role, cookie, month, type, i, limit, cancellationToken);
-                if (addData.Data?.List == null || addData.Data.List.Count == 0)
+                // 部分返回不含页码。重复满页时终止并保留已有缓存。
+                if (response.Data.Page == 0 && rows.Count == limit)
                 {
-                    break;
+                    string current = JsonSerializer.Serialize(rows);
+                    if (current == previousPage) throw new InvalidOperationException("旅行札记重复返回同一页");
+                    previousPage = current;
                 }
-
-                data.Data.List.AddRange(addData.Data.List);
-                if (lastActionItem != null)
+                foreach (var row in rows)
                 {
-                    var lastTime = DateTime.Parse(data.Data.List[^1].Time);
-                    if (lastTime <= DateTime.Parse(lastActionItem.Time))
-                    {
-                        data.Data.List = data.Data.List
-                            .Where(item => DateTime.Parse(item.Time) > DateTime.Parse(lastActionItem.Time)).ToList();
-                        return data;
-                    }
+                    if (row == null || !MoraRangeMatcher.TryParseTimestamp(row.Time, out long ticks) || ticks > previousTime)
+                        throw new InvalidOperationException("旅行札记时间无效或顺序异常");
+                    previousTime = ticks;
+                    // 同一秒可以有多笔收入，整秒重新拉取并替换缓存中的边界记录。
+                    if (incremental && ticks < threshold) return result;
+                    result.Data.List.Add(row);
                 }
-
-                if (addData.Data.List.Count < limit)
-                {
-                    break;
-                }
+                if (rows.Count < limit) return result;
             }
-
-            return data;
         }
     }
 }

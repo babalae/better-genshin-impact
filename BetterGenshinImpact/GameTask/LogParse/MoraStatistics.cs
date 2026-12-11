@@ -1,92 +1,74 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using BetterGenshinImpact.GameTask.LogParse.Core;
 
 namespace BetterGenshinImpact.GameTask.LogParse
 {
     public class MoraStatistics
     {
-        public string Name;
+        public string Name = string.Empty;
         public DateTime Date;
         public DateTime? StatisticsStart;
         public DateTime? StatisticsEnd;
-        public List<ActionItem> ActionItems { get; set; } = new List<ActionItem>();
+
+        private List<ActionItem> _actionItems = new();
+        public List<ActionItem> ActionItems
+        {
+            get => _actionItems;
+            set => _actionItems = value ?? [];
+        }
+
+        // 兼容可原地修改的公开列表，无有效时间的条目也计入金额及次数。
+        public MoraSummary Summary
+        {
+            get
+            {
+                var entries = new ActionEntry[_actionItems.Count];
+                int count = 0;
+                foreach (var item in _actionItems)
+                {
+                    if (item == null) continue;
+                    // -1 不参与最近时间比较，仍保留金额和行为类别。
+                    long time = MoraRangeMatcher.TryParseTimestamp(item.Time, out long ticks) ? ticks : -1;
+                    entries[count++] = new ActionEntry(time, item.ActionId, item.Num);
+                }
+                return MoraSummary.Aggregate(entries.AsSpan(0, count), Name);
+            }
+        }
+
         public MoraStatistics GetFilterMoraStatistics(Func<ActionItem, bool> predicate)
         {
             MoraStatistics moraStatistics = new MoraStatistics();
-            moraStatistics.ActionItems.AddRange(ActionItems.Where(predicate));
+            moraStatistics.ActionItems.AddRange(ActionItems.Where(item => item != null && predicate(item)));
             return moraStatistics;
         }
 
-        public List<ActionItem> MonsterActionItems => ActionItems.Where(item => item.ActionId == 37).ToList();
+        public List<ActionItem> MonsterActionItems => ActionItems.Where(item => item != null && item.ActionId == 37).ToList();
 
         public List<ActionItem> EliteMonsterActionItems =>
-            MonsterActionItems.Where(item => (item.Num >= 200)).ToList();
+            ActionItems.Where(item => item != null && item.ActionId == 37 && item.Num >= 200).ToList();
 
         public List<ActionItem> SmallMonsterActionItems =>
-            MonsterActionItems.Except(EliteMonsterActionItems).ToList();
-        public string EmergencyBonus
-        {
-            get
-            {
-                var ls = ActionItems.Where(item => item.ActionId == 28).ToList();
-                var count = ls.Count();
-                if (count == 0)
-                {
-                    return "";
-                }
+            ActionItems.Where(item => item != null && item.ActionId == 37 && item.Num < 200).ToList();
 
-                return ls.Sum(item=>item.Num)+(count>=10?"":$"({count}/10)");
-            }
-        }
-        public string ChestReward
-        {
-            get
-            {
-                var ls = ActionItems.Where(item => item.ActionId == 39).ToList();
-                var count = ls.Count();
-                if (count == 0)
-                {
-                    return "";
-                }
+        public string EmergencyBonus => Summary.EmergencyBonusText;
+        public string ChestReward => Summary.ChestRewardText;
 
-                return ls.Sum(item=>item.Num)+(count>=10?"":$"({count}/10)");
-            }
-        }
+        public string? LastEliteTime => string.IsNullOrEmpty(Summary.LastEliteTime) ? null : Summary.LastEliteTime;
+        public string? LastSmallTime => string.IsNullOrEmpty(Summary.LastSmallTime) ? null : Summary.LastSmallTime;
 
-        public string LastEliteTime => EliteMonsterActionItems.MaxBy(item => item?.Time)?.Time ?? null;
-        public string LastSmallTime => SmallMonsterActionItems.MaxBy(item => item?.Time)?.Time ?? null;
+        public string EliteDetails => Summary.EliteDetails;
+        public int EliteStatistics => Summary.EliteCount;
+        public int EliteGameStatistics => Summary.EliteGameCount;
+        public int EliteMora => Summary.EliteMora;
 
-        public string EliteDetails => string.Join(", ", EliteMonsterActionItems
-            .GroupBy(item => item.Num).OrderBy(item => item.Key) // 按 Num 属性分组
-            .Select(group => $"{group.Key}*{group.Count()}"));
+        public int SmallMonsterStatistics => Summary.SmallMonsterCount;
+        public int SmallMonsterMora => Summary.SmallMonsterMora;
+        public string SmallMonsterDetails => Summary.SmallMonsterDetails;
 
-        public int EliteStatistics => EliteMonsterActionItems?.Count ?? 0;
-
-        //游戏里的上限计算
-        public int EliteGameStatistics => EliteMonsterActionItems.Sum(item =>
-        {
-            if (item?.Num >= 3000)
-            {
-                return 3;
-            }
-
-            if (item.Num >= 1200)
-            {
-                return 2;
-            }
-
-            return 1;
-        });
-
-        public int EliteMora => EliteMonsterActionItems?.Sum(item => item.Num) ?? 0;
-        public int SmallMonsterStatistics => SmallMonsterActionItems?.Count ?? 0;
-        public int SmallMonsterMora => SmallMonsterActionItems?.Sum(item => item.Num) ?? 0;
-        public string SmallMonsterDetails => string.Join(", ", SmallMonsterActionItems
-            .GroupBy(item => item.Num/10).OrderBy(item => item.Key) // 按 Num 属性分组
-            .Select(group => $"{group.Key}*{group.Count()}"));
-        public int TotalMoraKillingMonstersMora => MonsterActionItems.Sum(item => item.Num);
-        public int OtherMora => ActionItems.Except(MonsterActionItems).Sum(item => item.Num);
-        public int AllMora => ActionItems.Sum(item => item.Num);
+        public int TotalMoraKillingMonstersMora => Summary.TotalMonsterMora;
+        public int OtherMora => Summary.OtherMora;
+        public int AllMora => Summary.AllMora;
     }
 }
