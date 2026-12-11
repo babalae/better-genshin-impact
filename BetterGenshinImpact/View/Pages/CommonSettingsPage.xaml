@@ -1524,6 +1524,16 @@
             </ui:CardControl.Header>
         </ui:CardControl>
 
+        <ui:CardControl Margin="0,0,0,12" Icon="{ui:SymbolIcon DataTreemap24}">
+            <ui:CardControl.Header>
+                <ui:TextBlock FontTypography="Body"
+                              Text="{i18n:T 实验性天气定位兜底（局部模板匹配失准时按高通地形结构重试）}"
+                              TextWrapping="Wrap" />
+            </ui:CardControl.Header>
+            <ui:ToggleSwitch Margin="0,0,36,0"
+                             IsChecked="{Binding Config.PathingConditionConfig.UseWeatherResilientMiniMapMatch, Mode=TwoWay}" />
+        </ui:CardControl>
+
         <!--  大地图传送相关设置  -->
         <ui:CardExpander Margin="0,0,0,12" ContentPadding="0">
             <ui:CardExpander.Icon>
