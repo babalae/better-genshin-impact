@@ -7,6 +7,7 @@
              xmlns:vm="clr-namespace:BetterGenshinImpact.ViewModel.Pages"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
+             xmlns:converters="clr-namespace:BetterGenshinImpact.View.Converters"
              d:DataContext="{d:DesignInstance Type=vm:QuestVoiceCardViewModel}"
              Foreground="{DynamicResource TextFillColorPrimaryBrush}"
              mc:Ignorable="d"
@@ -15,6 +16,12 @@
     <!-- 卡片作为子视图嵌入实时触发页：构造时尚未加入父页面资源树，样式在本视图内定义。 -->
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="QuestVoiceCardBoolVisibility" />
+        <converters:BooleanToVisibilityRevertConverter x:Key="QuestVoiceCardBoolCollapsed" />
+        <!-- 行标签 -->
+        <Style x:Key="QuestVoiceCardLabel" TargetType="ui:TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+        </Style>
         <Style x:Key="OverallStatusDotStyle" TargetType="Ellipse">
             <Setter Property="Width" Value="10" />
             <Setter Property="Height" Value="10" />
@@ -30,23 +37,6 @@
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static qv:QuestVoiceStageState.Failed}">
                     <Setter Property="Fill" Value="{DynamicResource SystemFillColorCriticalBrush}" />
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style x:Key="OverallStatusTextStyle" TargetType="ui:TextBlock">
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="FontTypography" Value="BodyStrong" />
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static qv:QuestVoiceStageState.InProgress}">
-                    <Setter Property="Foreground" Value="{DynamicResource SystemAccentColorPrimaryBrush}" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static qv:QuestVoiceStageState.Completed}">
-                    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static qv:QuestVoiceStageState.Failed}">
-                    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
@@ -114,6 +104,7 @@
         <ui:CardExpander.Icon>
             <ui:SymbolIcon Symbol="Speaker224" />
         </ui:CardExpander.Icon>
+        <!-- 标题：开关 + 一行状态摘要 -->
         <ui:CardExpander.Header>
             <Grid>
                 <Grid.RowDefinitions>
@@ -125,143 +116,180 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <ui:TextBlock Grid.Row="0" Grid.Column="0" FontTypography="Body" Text="{i18n:T 自动配音（实验性）}" TextWrapping="Wrap" />
-                <ui:TextBlock Grid.Row="1" Grid.Column="0" Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                              Text="{i18n:T 识别剧情对白的人物和台词，用语音朗读；截图器启动后自动开始，独立任务运行时暂停}" TextWrapping="Wrap" />
+                <StackPanel Grid.Row="1" Grid.Column="0" Orientation="Horizontal">
+                    <Ellipse Width="8" Height="8" Style="{StaticResource OverallStatusDotStyle}" Tag="{Binding Status.OverallStatusState, Mode=OneWay}" />
+                    <ui:TextBlock Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis">
+                        <Run Text="{Binding Status.OverallStatus, Mode=OneWay}" />
+                        <Run Text=" · " />
+                        <Run Text="{Binding EngineSummary, Mode=OneWay}" />
+                    </ui:TextBlock>
+                </StackPanel>
                 <ui:ToggleSwitch Grid.Row="0" Grid.RowSpan="2" Grid.Column="1" Margin="0,0,24,0"
                                  IsChecked="{Binding Config.Enabled, Mode=TwoWay}" />
             </Grid>
         </ui:CardExpander.Header>
         <StackPanel>
-            <!-- 状态 -->
-            <Grid Margin="16">
+            <!-- 问题提示：运行错误、命令错误、语音服务需要手动重启 -->
+            <StackPanel Margin="16,12,16,0">
+                <ui:TextBlock Margin="0,0,0,8" Foreground="{DynamicResource SystemFillColorCriticalBrush}" TextWrapping="Wrap"
+                              Text="{Binding Status.Error, Mode=OneWay}"
+                              Visibility="{Binding Status.HasError, Mode=OneWay, Converter={StaticResource QuestVoiceCardBoolVisibility}}" />
+                <ui:TextBlock Margin="0,0,0,8" Foreground="{DynamicResource SystemFillColorCriticalBrush}" TextWrapping="Wrap"
+                              Text="{Binding CommandError, Mode=OneWay}"
+                              Visibility="{Binding HasCommandError, Mode=OneWay, Converter={StaticResource QuestVoiceCardBoolVisibility}}" />
+                <Border Margin="0,0,0,8" Padding="12,8" CornerRadius="6"
+                        Background="{DynamicResource SystemFillColorCautionBackgroundBrush}"
+                        Visibility="{Binding Status.BackendUnknown, Mode=OneWay, Converter={StaticResource QuestVoiceCardBoolVisibility}}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ui:TextBlock VerticalAlignment="Center" TextWrapping="Wrap"
+                                      Text="{i18n:T 语音服务可能已停止响应。请手动重启 GPT-SoVITS，然后点击“已重启”。}" />
+                        <ui:Button Grid.Column="1" Margin="12,0,0,0" Content="{i18n:T 已重启}"
+                                   Command="{Binding ConfirmBackendRestartedCommand, Mode=OneWay}" />
+                    </Grid>
+                </Border>
+            </StackPanel>
+
+            <!-- 当前剧情 -->
+            <Grid Margin="16,8,16,12">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="88" />
+                    <ColumnDefinition Width="80" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <ui:TextBlock Grid.Column="0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="状态" />
+                <ui:TextBlock Style="{StaticResource QuestVoiceCardLabel}" Text="{i18n:T 剧情}" />
                 <StackPanel Grid.Column="1">
-                    <StackPanel Orientation="Horizontal">
-                        <Ellipse Style="{StaticResource OverallStatusDotStyle}" Tag="{Binding Status.OverallStatusState, Mode=OneWay}" />
-                        <ui:TextBlock Style="{StaticResource OverallStatusTextStyle}" Tag="{Binding Status.OverallStatusState, Mode=OneWay}"
-                                      Text="{Binding Status.OverallStatus, Mode=OneWay}" />
+                    <ui:TextBlock TextTrimming="CharacterEllipsis" Text="{Binding Story.SelectionLabel, Mode=OneWay}"
+                                  ToolTip="{Binding Story.SelectionLabel, Mode=OneWay}" />
+                    <ui:TextBlock Margin="0,2,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"
+                                  Text="{i18n:T 未选择剧情时直接朗读识别到的文字。}"
+                                  Visibility="{Binding Story.HasSelection, Mode=OneWay, Converter={StaticResource QuestVoiceCardBoolCollapsed}}" />
+                    <ui:TextBlock Margin="0,2,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"
+                                  Text="{Binding Story.SelectionSummary, Mode=OneWay}"
+                                  Visibility="{Binding Story.HasSelection, Mode=OneWay, Converter={StaticResource QuestVoiceCardBoolVisibility}}" />
+                    <!-- 后台预合成进度 -->
+                    <StackPanel Margin="0,8,0,0"
+                                Visibility="{Binding Story.IsGenerating, Mode=OneWay, Converter={StaticResource QuestVoiceCardBoolVisibility}}">
+                        <ProgressBar Height="4" Minimum="0" Maximum="100" Value="{Binding Story.ProgressPercent, Mode=OneWay}" />
+                        <ui:TextBlock Margin="0,4,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"
+                                      Text="{Binding Story.PreSynthesisStatus, Mode=OneWay}" ToolTip="{Binding Story.PreSynthesisStatus, Mode=OneWay}" />
                     </StackPanel>
-                    <ui:TextBlock Margin="0,4,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap">
+                </StackPanel>
+                <StackPanel Grid.Column="2" Margin="12,0,0,0" Orientation="Horizontal" VerticalAlignment="Top">
+                    <ui:Button Margin="0,0,8,0" Content="{i18n:T 停止预合成}" Icon="{ui:SymbolIcon Stop24}"
+                               Command="{Binding Story.StopPreSynthesisCommand, Mode=OneWay}"
+                               Visibility="{Binding Story.IsGenerating, Mode=OneWay, Converter={StaticResource QuestVoiceCardBoolVisibility}}" />
+                    <ui:Button Content="{i18n:T 选择剧情}" Icon="{ui:SymbolIcon BookOpen24}"
+                               Command="{Binding OpenSettingsCommand, Mode=OneWay}" CommandParameter="Story" />
+                </StackPanel>
+            </Grid>
+            <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+
+            <!-- 正在朗读 -->
+            <Grid Margin="16,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="80" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <ui:TextBlock Style="{StaticResource QuestVoiceCardLabel}" Text="{i18n:T 正在朗读}" />
+                <StackPanel Grid.Column="1">
+                    <ui:TextBlock TextWrapping="Wrap">
+                        <Run FontWeight="SemiBold" Text="{Binding Status.Character, Mode=OneWay}" />
+                        <Run Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text=" · " />
+                        <Run Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding Status.Voice, Mode=OneWay}" />
+                    </ui:TextBlock>
+                    <ui:TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Text="{Binding Status.Dialogue, Mode=OneWay}" />
+                    <ui:TextBlock Margin="0,4,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"
+                                  Text="{Binding Status.DialogueState, Mode=OneWay}" />
+                </StackPanel>
+            </Grid>
+            <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+
+            <!-- 运行详情：排查问题时展开 -->
+            <Expander Margin="16,8" Header="{i18n:T 运行详情}">
+                <StackPanel Margin="0,8,0,0">
+                    <!-- 处理流程：对话界面 → 识别文字 → 角色 → 声线 → 合成 → 播放 -->
+                    <Grid Margin="0,4,0,8">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2" Margin="40,0" Style="{StaticResource StageConnectorStyle}" Tag="{Binding Status.SceneStage, Mode=OneWay}" />
+                        <Border Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2" Margin="40,0" Style="{StaticResource StageConnectorStyle}" Tag="{Binding Status.OcrStage, Mode=OneWay}" />
+                        <Border Grid.Row="0" Grid.Column="2" Grid.ColumnSpan="2" Margin="40,0" Style="{StaticResource StageConnectorStyle}" Tag="{Binding Status.SpeakerStage, Mode=OneWay}" />
+                        <Border Grid.Row="0" Grid.Column="3" Grid.ColumnSpan="2" Margin="40,0" Style="{StaticResource StageConnectorStyle}" Tag="{Binding Status.RoutingStage, Mode=OneWay}" />
+                        <Border Grid.Row="0" Grid.Column="4" Grid.ColumnSpan="2" Margin="40,0" Style="{StaticResource StageConnectorStyle}" Tag="{Binding Status.TtsStage, Mode=OneWay}" />
+                        <Ellipse Grid.Row="0" Grid.Column="0" Style="{StaticResource StageNodeCircleStyle}" Tag="{Binding Status.SceneStage, Mode=OneWay}" />
+                        <Ellipse Grid.Row="0" Grid.Column="1" Style="{StaticResource StageNodeCircleStyle}" Tag="{Binding Status.OcrStage, Mode=OneWay}" />
+                        <Ellipse Grid.Row="0" Grid.Column="2" Style="{StaticResource StageNodeCircleStyle}" Tag="{Binding Status.SpeakerStage, Mode=OneWay}" />
+                        <Ellipse Grid.Row="0" Grid.Column="3" Style="{StaticResource StageNodeCircleStyle}" Tag="{Binding Status.RoutingStage, Mode=OneWay}" />
+                        <Ellipse Grid.Row="0" Grid.Column="4" Style="{StaticResource StageNodeCircleStyle}" Tag="{Binding Status.TtsStage, Mode=OneWay}" />
+                        <Ellipse Grid.Row="0" Grid.Column="5" Style="{StaticResource StageNodeCircleStyle}" Tag="{Binding Status.PlaybackStage, Mode=OneWay}" />
+                        <ui:TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource StageLabelStyle}" Tag="{Binding Status.SceneStage, Mode=OneWay}" Text="{i18n:T 对话界面}" />
+                        <ui:TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource StageLabelStyle}" Tag="{Binding Status.OcrStage, Mode=OneWay}" Text="{i18n:T 识别文字}" />
+                        <ui:TextBlock Grid.Row="1" Grid.Column="2" Style="{StaticResource StageLabelStyle}" Tag="{Binding Status.SpeakerStage, Mode=OneWay}" Text="{i18n:T 角色}" />
+                        <ui:TextBlock Grid.Row="1" Grid.Column="3" Style="{StaticResource StageLabelStyle}" Tag="{Binding Status.RoutingStage, Mode=OneWay}" Text="{i18n:T 声线}" />
+                        <ui:TextBlock Grid.Row="1" Grid.Column="4" Style="{StaticResource StageLabelStyle}" Tag="{Binding Status.TtsStage, Mode=OneWay}" Text="{i18n:T 合成}" />
+                        <ui:TextBlock Grid.Row="1" Grid.Column="5" Style="{StaticResource StageLabelStyle}" Tag="{Binding Status.PlaybackStage, Mode=OneWay}" Text="{i18n:T 播放}" />
+                    </Grid>
+                    <ui:TextBlock Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
+                                  Text="{Binding Status.StageSummary, Mode=OneWay}" />
+                    <ui:TextBlock Margin="0,4,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap">
                         <Run Text="{Binding Status.Session, Mode=OneWay}" />
                         <Run Text=" · " />
                         <Run Text="{Binding Status.Game, Mode=OneWay}" />
                     </ui:TextBlock>
-                    <ui:TextBlock Margin="0,4,0,0" Foreground="{DynamicResource SystemFillColorCriticalBrush}" TextWrapping="Wrap"
-                                  Text="{Binding Status.Error, Mode=OneWay}"
-                                  Visibility="{Binding Status.HasError, Mode=OneWay, Converter={StaticResource QuestVoiceCardBoolVisibility}}" />
-                    <ui:TextBlock Margin="0,4,0,0" Foreground="{DynamicResource SystemFillColorCriticalBrush}" TextWrapping="Wrap"
-                                  Text="{Binding CommandError, Mode=OneWay}"
-                                  Visibility="{Binding HasCommandError, Mode=OneWay, Converter={StaticResource QuestVoiceCardBoolVisibility}}" />
                     <ui:TextBlock Margin="0,4,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"
                                   Text="{Binding Status.Validation, Mode=OneWay}" />
-                </StackPanel>
-                <ui:Button Grid.Column="2" Margin="12,0,8,0" VerticalAlignment="Top" Content="确认后端已重启"
-                           Command="{Binding ConfirmBackendRestartedCommand, Mode=OneWay}"
-                           Visibility="{Binding Status.BackendUnknown, Mode=OneWay, Converter={StaticResource QuestVoiceCardBoolVisibility}}" />
-            </Grid>
-            <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
-            <!-- 进度：对话界面 → OCR → 角色 → 声线 → 合成 → 播放 -->
-            <Grid Margin="16,12,16,8">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <Border Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2" Margin="40,0" Style="{StaticResource StageConnectorStyle}" Tag="{Binding Status.SceneStage, Mode=OneWay}" />
-                <Border Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2" Margin="40,0" Style="{StaticResource StageConnectorStyle}" Tag="{Binding Status.OcrStage, Mode=OneWay}" />
-                <Border Grid.Row="0" Grid.Column="2" Grid.ColumnSpan="2" Margin="40,0" Style="{StaticResource StageConnectorStyle}" Tag="{Binding Status.SpeakerStage, Mode=OneWay}" />
-                <Border Grid.Row="0" Grid.Column="3" Grid.ColumnSpan="2" Margin="40,0" Style="{StaticResource StageConnectorStyle}" Tag="{Binding Status.RoutingStage, Mode=OneWay}" />
-                <Border Grid.Row="0" Grid.Column="4" Grid.ColumnSpan="2" Margin="40,0" Style="{StaticResource StageConnectorStyle}" Tag="{Binding Status.TtsStage, Mode=OneWay}" />
-                <Ellipse Grid.Row="0" Grid.Column="0" Style="{StaticResource StageNodeCircleStyle}" Tag="{Binding Status.SceneStage, Mode=OneWay}" />
-                <Ellipse Grid.Row="0" Grid.Column="1" Style="{StaticResource StageNodeCircleStyle}" Tag="{Binding Status.OcrStage, Mode=OneWay}" />
-                <Ellipse Grid.Row="0" Grid.Column="2" Style="{StaticResource StageNodeCircleStyle}" Tag="{Binding Status.SpeakerStage, Mode=OneWay}" />
-                <Ellipse Grid.Row="0" Grid.Column="3" Style="{StaticResource StageNodeCircleStyle}" Tag="{Binding Status.RoutingStage, Mode=OneWay}" />
-                <Ellipse Grid.Row="0" Grid.Column="4" Style="{StaticResource StageNodeCircleStyle}" Tag="{Binding Status.TtsStage, Mode=OneWay}" />
-                <Ellipse Grid.Row="0" Grid.Column="5" Style="{StaticResource StageNodeCircleStyle}" Tag="{Binding Status.PlaybackStage, Mode=OneWay}" />
-                <ui:TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource StageLabelStyle}" Tag="{Binding Status.SceneStage, Mode=OneWay}" Text="对话界面" />
-                <ui:TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource StageLabelStyle}" Tag="{Binding Status.OcrStage, Mode=OneWay}" Text="OCR" />
-                <ui:TextBlock Grid.Row="1" Grid.Column="2" Style="{StaticResource StageLabelStyle}" Tag="{Binding Status.SpeakerStage, Mode=OneWay}" Text="角色" />
-                <ui:TextBlock Grid.Row="1" Grid.Column="3" Style="{StaticResource StageLabelStyle}" Tag="{Binding Status.RoutingStage, Mode=OneWay}" Text="声线" />
-                <ui:TextBlock Grid.Row="1" Grid.Column="4" Style="{StaticResource StageLabelStyle}" Tag="{Binding Status.TtsStage, Mode=OneWay}" Text="合成" />
-                <ui:TextBlock Grid.Row="1" Grid.Column="5" Style="{StaticResource StageLabelStyle}" Tag="{Binding Status.PlaybackStage, Mode=OneWay}" Text="播放" />
-            </Grid>
-            <ui:TextBlock Margin="16,0,16,12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
-                          Text="{Binding Status.StageSummary, Mode=OneWay}" />
-            <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
-            <!-- 当前处理内容 -->
-            <Grid Margin="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="88" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <ui:TextBlock Grid.Column="0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="当前" />
-                <StackPanel Grid.Column="1">
-                    <ui:TextBlock TextWrapping="Wrap">
-                        <Run Text="{Binding Status.Character, Mode=OneWay}" FontWeight="SemiBold" />
-                        <Run Text=" · " />
-                        <Run Text="{Binding Status.Voice, Mode=OneWay}" />
-                    </ui:TextBlock>
-                    <ui:TextBlock Margin="0,4,0,0" Text="{Binding Status.Dialogue, Mode=OneWay}" TextWrapping="Wrap" />
-                    <ui:TextBlock Margin="0,4,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap">
-                        <Run Text="{Binding Status.DialogueState, Mode=OneWay}" />
-                        <Run Text=" · 合成：" />
-                        <Run Text="{Binding Status.Tts, Mode=OneWay}" />
-                        <Run Text=" · 播放：" />
-                        <Run Text="{Binding Status.Playback, Mode=OneWay}" />
-                    </ui:TextBlock>
-                </StackPanel>
-            </Grid>
-            <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
-            <!-- 最近事件 -->
-            <Grid Margin="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="88" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <ui:TextBlock Grid.Column="0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="最近事件" />
-                <StackPanel Grid.Column="1">
+
+                    <!-- 最近事件 -->
+                    <ui:TextBlock Margin="0,12,0,4" FontWeight="SemiBold" Text="{i18n:T 最近事件}" />
                     <ItemsControl ItemsSource="{Binding Status.RecentEvents, Mode=OneWay}"
                                   Visibility="{Binding Status.HasRecentEvents, Mode=OneWay, Converter={StaticResource QuestVoiceCardBoolVisibility}}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <ui:TextBlock Margin="0,2" Text="{Binding Mode=OneWay}" TextWrapping="Wrap" />
+                                <ui:TextBlock Margin="0,2" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
+                                              Text="{Binding Mode=OneWay}" />
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <ui:TextBlock Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="暂无最近运行事件（最多保留 8 条）。" TextWrapping="Wrap">
-                        <ui:TextBlock.Style>
-                            <Style TargetType="ui:TextBlock">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Status.HasRecentEvents, Mode=OneWay}" Value="False">
-                                        <Setter Property="Visibility" Value="Visible" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </ui:TextBlock.Style>
-                    </ui:TextBlock>
+                    <ui:TextBlock Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="{i18n:T 暂无}"
+                                  Visibility="{Binding Status.HasRecentEvents, Mode=OneWay, Converter={StaticResource QuestVoiceCardBoolCollapsed}}" />
+
+                    <WrapPanel Margin="0,12,0,0">
+                        <ui:Button Margin="0,0,8,4" Content="{i18n:T 检查配置}" Icon="{ui:SymbolIcon CheckmarkCircle24}"
+                                   Command="{Binding ValidateCommand, Mode=OneWay}" />
+                        <ui:Button Margin="0,0,8,4" Content="{i18n:T 打开日志}" Icon="{ui:SymbolIcon Document24}"
+                                   Command="{Binding OpenLogFileCommand, Mode=OneWay}" />
+                        <ui:Button Margin="0,0,8,4" Content="{i18n:T 打开日志目录}" Icon="{ui:SymbolIcon FolderOpen24}"
+                                   Command="{Binding OpenLogFolderCommand, Mode=OneWay}" />
+                    </WrapPanel>
                 </StackPanel>
-            </Grid>
+            </Expander>
             <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
-            <!-- 操作 -->
-            <WrapPanel Margin="16,12">
-                <ui:Button Margin="0,0,8,4" Appearance="Primary" Content="设置…" Icon="{ui:SymbolIcon Settings24}" Command="{Binding OpenSettingsCommand, Mode=OneWay}" />
-                <ui:Button Margin="0,0,8,4" Content="校验配置" Icon="{ui:SymbolIcon CheckmarkCircle24}" Command="{Binding ValidateCommand, Mode=OneWay}" />
-                <ui:Button Margin="0,0,8,4" Content="打开日志" Icon="{ui:SymbolIcon Document24}" Command="{Binding OpenLogFileCommand, Mode=OneWay}" />
-                <ui:Button Margin="0,0,8,4" Content="打开日志目录" Icon="{ui:SymbolIcon FolderOpen24}" Command="{Binding OpenLogFolderCommand, Mode=OneWay}" />
-            </WrapPanel>
+
+            <!-- 唯一的设置入口 -->
+            <Grid Margin="16,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ui:TextBlock VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"
+                              Text="{i18n:T 截图器启动后自动开始；独立任务运行时暂停。}" />
+                <ui:Button Grid.Column="1" Margin="12,0,0,0" Appearance="Primary" Content="{i18n:T 设置}" Icon="{ui:SymbolIcon Settings24}"
+                           Command="{Binding OpenSettingsCommand, Mode=OneWay}" />
+            </Grid>
         </StackPanel>
     </ui:CardExpander>
 </UserControl>
