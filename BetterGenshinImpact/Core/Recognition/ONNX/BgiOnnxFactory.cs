@@ -53,8 +53,6 @@ public sealed class BgiOnnxSessionFactory
         _logger = logger;
         _runtime = runtime;
         _providerTypes = GetProviderType(runtime.Engine);
-        _logger.LogInformation("[ONNX]当前引擎 {Engine}，设备 {Device}，OCR 强制 CPU：{CpuOcr}",
-            runtime.Engine, runtime.Device.Name, runtime.CpuOcr);
     }
 
     public ResolvedInferenceRuntime Runtime => _runtime;
