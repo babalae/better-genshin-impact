@@ -494,6 +494,7 @@
   "地图移动过程中是否缩放地图": "Zoom the map while moving",
   "地图追踪": "Map Tracking",
   "地图追踪任务": "Map Tracking Task",
+  "实验性天气定位兜底（局部模板匹配失准时按高通地形结构重试）": "Experimental weather fallback (retry unreliable local template matches using high-pass terrain detail)",
   "地图追踪优先使用的特征匹配方式": "Preferred Feature Matching for Map Tracking",
   "地图追踪开发者工具": "Map Tracking Developer Tools",
   "地图追踪行走配置（不启用则使用地图追踪内的条件配置）": "Map Tracking Travel Settings (if disabled, uses the condition settings inside map tracking)",

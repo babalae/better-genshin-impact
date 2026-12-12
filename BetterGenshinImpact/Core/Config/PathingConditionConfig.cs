@@ -18,6 +18,10 @@ public partial class PathingConditionConfig : ObservableObject
 {
     [ObservableProperty]
     private string _mapMatchingMethod = "TemplateMatch";
+
+    // 实验性天气定位兜底，仅对模板匹配的局部搜索生效。
+    [ObservableProperty]
+    private bool _useWeatherResilientMiniMapMatch = false;
     
     // 地图追踪条件配置
     [ObservableProperty]
