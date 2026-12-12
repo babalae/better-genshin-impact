@@ -190,7 +190,7 @@ jobs:
       - name: 📦 Gen Updater by kachina-builder
         run: |
           cd dist
-          ..\kachina-builder.exe pack -c ..\Build\kachina.config.json -o BetterGI/BetterGI.update.exe
+          ..\kachina-builder.exe pack -c ..\Build\kachina.config.json -t ..\Build\kachina\left.webp --icon ..\Build\kachina\icon.ico -o BetterGI/BetterGI.update.exe
       # 打包上传
       - name: 📦 Generate archive
         run: |
@@ -237,7 +237,7 @@ jobs:
         with:
           repository: "babalae/better-genshin-impact"
           latest: true
-          fileName: "BetterGI_v*.7z"
+          fileName: "BetterGI.Install.*.exe"
           out-file-path: 'last'
       - name: 📥 Get 2nd and 3rd release
         id: release_tags
@@ -265,49 +265,38 @@ jobs:
         with:
           repository: "babalae/better-genshin-impact"
           tag: ${{ steps.release_tags.outputs.second_release_tag }}
-          fileName: "BetterGI_v*.7z"
+          fileName: "BetterGI.Install.*.exe"
           out-file-path: '2nd'
       - name: 📥 Download 3rd last release
         uses: robinraju/release-downloader@v1.8
         with:
           repository: "babalae/better-genshin-impact"
           tag: ${{ steps.release_tags.outputs.third_release_tag }}
-          fileName: "BetterGI_v*.7z"
+          fileName: "BetterGI.Install.*.exe"
           out-file-path: '3rd'
-      - name: Unpack releases
-        run: |
-          cd last
-          7z x "BetterGI*.7z" -otemp
-          if (Test-Path -Path ".\temp\BetterGI" -PathType Container) {
-              Move-Item -Path ".\temp\BetterGI" -Destination ".\BetterGI"
-          } else {
-              Rename-Item -Path ".\temp" -NewName ".\BetterGI"
-          }
-          cd ..
-          cd 2nd
-          7z x "BetterGI*.7z" -otemp
-          if (Test-Path -Path ".\temp\BetterGI" -PathType Container) {
-              Move-Item -Path ".\temp\BetterGI" -Destination ".\BetterGI"
-          } else {
-              Rename-Item -Path ".\temp" -NewName ".\BetterGI"
-          }
-          cd ..
-          cd 3rd
-          7z x "BetterGI*.7z" -otemp
-          if (Test-Path -Path ".\temp\BetterGI" -PathType Container) {
-              Move-Item -Path ".\temp\BetterGI" -Destination ".\BetterGI"
-          } else {
-              Rename-Item -Path ".\temp" -NewName ".\BetterGI"
-          }
-          cd ..
-          ls .\last
-          ls .\2nd
-          ls .\3rd
       - name: 📦 Pack kachina-builder
         run: |
           cd dist
-          ..\kachina-builder.exe gen -j 6 -i BetterGI -m metadata.json -o hashed -r babalae/bettergi -t ${{ needs.validate.outputs.version }} --diff-vers ..\last\BetterGI --diff-vers ..\2nd\BetterGI --diff-vers ..\3rd\BetterGI --diff-ignore *[.txt,.onnx] -u .\BetterGI\BetterGI.update.exe
-          ..\kachina-builder.exe pack -c ../Build/kachina.config.json -m metadata.json -d hashed -o BetterGI.Install.${{ needs.validate.outputs.version }}.exe
+          function Resolve-OldInstaller([string]$dir) {
+            $items = @(Get-ChildItem -Path $dir -Filter "BetterGI.Install.*.exe" -File)
+            if ($items.Count -ne 1) {
+              Write-Error "Expected exactly 1 BetterGI.Install.*.exe in $dir, found $($items.Count)"
+              exit 1
+            }
+            return $items[0].FullName
+          }
+          $lastExe = Resolve-OldInstaller "..\last"
+          $secondExe = Resolve-OldInstaller "..\2nd"
+          $thirdExe = Resolve-OldInstaller "..\3rd"
+          ..\kachina-builder.exe gen -j 6 -i BetterGI -m metadata.json -o hashed -r babalae/bettergi -t ${{ needs.validate.outputs.version }} --diff-vers $lastExe --diff-vers $secondExe --diff-vers $thirdExe --diff-ignore "*.png" --diff-ignore "*.webp" --diff-ignore "*.jpg" --diff-ignore "*.jpeg" -u .\BetterGI\BetterGI.update.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ..\kachina-builder.exe pack -c ..\Build\kachina.config.json -t ..\Build\kachina\left.webp --icon ..\Build\kachina\icon.ico -m metadata.json -d hashed -o BetterGI.Install.${{ needs.validate.outputs.version }}.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: ✂️ Split installer for DFS2
+        run: |
+          cd dist
+          ..\kachina-builder.exe split -i BetterGI.Install.${{ needs.validate.outputs.version }}.exe -o split -n v${{ needs.validate.outputs.version }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: BetterGI_Install
@@ -316,6 +305,10 @@ jobs:
         with:
           name: BetterGI_OnlineInst
           path: dist/BetterGI/BetterGI.update.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BetterGI_Split
+          path: dist/split
 
   build_setup:
     runs-on: windows-latest
@@ -583,24 +576,58 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          path: artifacts
+          name: BetterGI_Split
+          path: artifacts/BetterGI_Split
           github-token: ${{ secrets.GITHUB_TOKEN }}
-  
+
+      - uses: actions/download-artifact@v4
+        if: ${{ !contains(needs.validate.outputs.version, '-') }}
+        with:
+          name: BetterGI_Install
+          path: artifacts/BetterGI_Install
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Prepare files for upload
         run: |
-          mkdir -p upload_files
-          # 只复制 7z 文件和 Install.exe 文件
-          find artifacts -name "*.7z" -exec cp {} upload_files/ \;
-          find artifacts -name "BetterGI.Install.*.exe" -exec cp {} upload_files/ \;
-          echo "📦 准备上传的文件:"
-          ls -la upload_files/
-      
+          set -e
+          echo "✂️ 准备上传的分片清单与 CAS 块:"
+          ls -la artifacts/BetterGI_Split/
+          echo "CAS blocks: $(find artifacts/BetterGI_Split/cas -maxdepth 1 -type f | wc -l)"
+          if [ "${{ contains(needs.validate.outputs.version, '-') }}" != "true" ]; then
+            echo "📦 准备上传的安装包:"
+            ls -la artifacts/BetterGI_Install/
+          fi
+
       - name: Upload to Steambird
         env:
           TUS_USER: "bgi"
           TUS_PASS: ${{ secrets.TUS_PASS }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          IS_PRERELEASE: ${{ contains(needs.validate.outputs.version, '-') }}
         run: |
-          wget https://uploads.steambird.pub/upload.sh
-          chmod +x upload.sh
-          ./upload.sh https://uploads.steambird.pub/dav/bgi/ upload_files/BetterGI.Install.*.exe
+          set -e
+          if [ -z "$TUS_PASS" ]; then
+            echo "❌ TUS_PASS secret is empty"
+            exit 1
+          fi
+          if [ ! -d "artifacts/BetterGI_Split/cas" ] || [ ! -f "artifacts/BetterGI_Split/v${VERSION}.json" ]; then
+            echo "❌ Expected DFS2 split artifacts missing (cas/ or v${VERSION}.json)"
+            exit 1
+          fi
+          if [ "$IS_PRERELEASE" != "true" ] && [ ! -f "artifacts/BetterGI_Install/BetterGI.Install.${VERSION}.exe" ]; then
+            echo "❌ Expected installer missing: artifacts/BetterGI_Install/BetterGI.Install.${VERSION}.exe"
+            exit 1
+          fi
+          if ! command -v rclone >/dev/null 2>&1; then
+            curl -fsSL https://rclone.org/install.sh | sudo bash
+          fi
+          export RCLONE_WEBDAV_URL="https://uploads.steambird.pub/dav/bgi/"
+          export RCLONE_WEBDAV_VENDOR="infinitescale"
+          export RCLONE_WEBDAV_USER="$TUS_USER"
+          export RCLONE_WEBDAV_PASS="$(rclone obscure "$TUS_PASS")"
+          rclone copy artifacts/BetterGI_Split/cas/ :webdav:/cas/ --ignore-existing --transfers=4 --stats-one-line -v
+          rclone copy artifacts/BetterGI_Split/ :webdav:/ --include "v${VERSION}.json" --max-depth 1 --checksum --transfers=4 --stats-one-line -v
+          if [ "$IS_PRERELEASE" != "true" ]; then
+            rclone copy artifacts/BetterGI_Install/ :webdav:/ --include "BetterGI.Install.${VERSION}.exe" --max-depth 1 --checksum --transfers=4 --stats-one-line -v
+          fi
 
