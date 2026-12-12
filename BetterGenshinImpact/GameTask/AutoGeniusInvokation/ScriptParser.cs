@@ -1,4 +1,4 @@
-﻿using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask.AutoFight.Config;
 using BetterGenshinImpact.GameTask.AutoGeniusInvokation.Config;
 using BetterGenshinImpact.GameTask.AutoGeniusInvokation.Model;
@@ -8,7 +8,6 @@ using BetterGenshinImpact.View.Windows;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Windows.Forms;
 
 namespace BetterGenshinImpact.GameTask.AutoGeniusInvokation;
@@ -157,10 +156,18 @@ public class ScriptParser
         character.Index = int.Parse(RegexHelper.ExcludeNumberRegex().Replace(parts[0].Trim(), ""));
         MyAssert(character.Index >= 1 && character.Index <= 3, "角色序号必须在1-3之间");
 
-        if (parts[1].Contains('|'))
+        var nameAndElement = parts[1].Split('|');
+        character.Name = nameAndElement[0];
+        // 自定义骰子消耗仍可使用卡牌的充能要求。未收录的自定义角色保留原行为。
+        if (!DefaultTcgConfig.CharacterCardMap.TryGetValue(character.Name, out var characterCard) &&
+            DefaultAutoFightConfig.CombatAvatarAliasToNameMap.TryGetValue(character.Name, out var standardName))
         {
-            var nameAndElement = parts[1].Split('|');
-            character.Name = nameAndElement[0];
+            DefaultTcgConfig.CharacterCardMap.TryGetValue(standardName, out characterCard);
+        }
+
+        character.Energy = characterCard?.Energy ?? 0;
+        if (nameAndElement.Length > 1)
+        {
             character.Element = nameAndElement[1][..1].ChineseToElementalType();
 
             // 技能
@@ -178,21 +185,12 @@ public class ScriptParser
         else
         {
             // 没有配置直接使用默认配置
-            character.Name = parts[1];
-            var standardName = DefaultTcgConfig.CharacterCardMap.Keys.FirstOrDefault(x => x.Equals(character.Name));
-            if (string.IsNullOrEmpty(standardName))
+            if (characterCard == null)
             {
-                standardName = DefaultAutoFightConfig.AvatarAliasToStandardName(character.Name);
+                throw new System.Exception($"角色【{character.Name}】暂无默认卡牌定义配置，请自行进行角色定义");
             }
 
-            if (DefaultTcgConfig.CharacterCardMap.TryGetValue(standardName, out var characterCard))
-            {
-                CharacterCard.CopyCardProperty(character, characterCard);
-            }
-            else
-            {
-                throw new System.Exception($"角色【{standardName}】暂无默认卡牌定义配置，请自行进行角色定义");
-            }
+            CharacterCard.CopyCardProperty(character, characterCard);
         }
 
         return character;
