@@ -117,7 +117,7 @@ public class AutoFightParam : BaseTaskParam
         var strategy = CombatStrategyResolver.Parse(strategyName);
         return (strategy.Path, strategy.Kind switch
         {
-            CombatStrategyKind.Json => "json",
+            CombatStrategyKind.Json or CombatStrategyKind.AutoSelectJson => "json",
             CombatStrategyKind.Combo => "combo",
             CombatStrategyKind.KeyMouse => "keymouse",
             _ => "txt",

@@ -18,8 +18,10 @@ public enum CombatStrategyKind
     Combo = 8,
     /// <summary>键鼠录制宏。</summary>
     KeyMouse = 16,
+    /// <summary>根据队伍匹配目录内的 JSON 策略。</summary>
+    AutoSelectJson = 32,
     /// <summary>全部策略类型。</summary>
-    All = AutoSelect | Txt | Json | Combo | KeyMouse,
+    All = AutoSelect | AutoSelectJson | Txt | Json | Combo | KeyMouse,
     /// <summary>首领、幽境和地脉花允许的策略类型。</summary>
     WithoutCombo = All & ~Combo,
 }
