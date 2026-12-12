@@ -194,6 +194,7 @@ public class Duel
 
                     var alreadyExecutedActionIndex = new List<int>();
                     var alreadyExecutedActionCommand = new List<ActionCommand>();
+                    var burstDeferred = false;
                     var i = 0;
                     for (i = 0; i < ActionCommandQueue.Count; i++)
                     {
@@ -214,6 +215,12 @@ public class Duel
                         // 1. 判断切人
                         if (CurrentCharacter.Index != actionCommand.Character.Index)
                         {
+                            // 暂缓元素爆发后只找本角色后续的指令，避免下一次行动又切回来。
+                            if (burstDeferred)
+                            {
+                                continue;
+                            }
+
                             if (CurrentDiceCount >= 1)
                             {
                                 actionCommand.SwitchLater(_control);
@@ -237,6 +244,18 @@ public class Duel
                         }
 
                         // 2. 判断使用技能
+                        if (actionCommand.RequiresEnergy && CurrentCharacter.EnergyByRecognition < CurrentCharacter.Energy)
+                        {
+                            if (!burstDeferred)
+                            {
+                                _logger.LogInformation("充能不足，暂缓{Action}（{Energy}/{Required}）", actionCommand,
+                                    CurrentCharacter.EnergyByRecognition, CurrentCharacter.Energy);
+                            }
+
+                            burstDeferred = true;
+                            continue;
+                        }
+
                         if (actionCommand.GetAllDiceUseCount() + actionCommand.DiceDelta > CurrentDiceCount)// 判断条件加上 DiceDelta 骰子变化
                         {
                             _logger.LogInformation("骰子不足以进行下一步：{Action}", actionCommand);
@@ -269,7 +288,7 @@ public class Duel
                             }
                             else
                             {
-                                _logger.LogWarning("→指令执行失败(可能是手牌不够)：{Action}", actionCommand);
+                                _logger.LogWarning("→指令执行失败：{Action}", actionCommand);
                                 _control.Sleep(1000);
                                 _control.ClickGameWindowCenter();
                             }

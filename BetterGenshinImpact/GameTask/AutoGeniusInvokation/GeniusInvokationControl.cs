@@ -743,6 +743,47 @@ public class GeniusInvokationControl
     }
 
     /// <summary>
+    /// 元素骰子充足不代表元素爆发已施放。通过阶段变化或连续两次的骰子读数确认结果。
+    /// </summary>
+    public bool ConfirmBurst(int diceBefore, int diceCost)
+    {
+        var expected = diceBefore - diceCost;
+        var previousSpent = false;
+        var unchangedCount = 0;
+        for (var i = 0; i < 4; i++)
+        {
+            Sleep(350);
+            using var ra = CaptureGameRectArea();
+            if (!ra.Find(GetRecognitionObject("InOpponentAction", ra)).IsEmpty() ||
+                !ra.Find(GetRecognitionObject("EndPhase", ra)).IsEmpty() ||
+                !ra.Find(GetRecognitionObject("ExitDuelButton", ra)).IsEmpty())
+            {
+                return true;
+            }
+
+            var dice = GetDiceCountByOcr(ra.CacheGreyMat);
+            var spent = dice >= 0 && dice < diceBefore && dice == expected;
+            if (spent && previousSpent)
+            {
+                return true;
+            }
+
+            previousSpent = spent;
+            var unchanged = dice == diceBefore && !ra.Find(GetRecognitionObject("RoundEndButton", ra)).IsEmpty();
+            unchangedCount = unchanged ? unchangedCount + 1 : 0;
+        }
+
+        // 等到最后再判失败，避免把动画开始前的短暂停顿当作未施放。
+        if (unchangedCount >= 2)
+        {
+            _logger.LogWarning("仍在我方行动且骰子未减少，保留元素爆发指令");
+            return false;
+        }
+
+        throw new RetryException("无法确认元素爆发是否施放，停止执行以免重复操作");
+    }
+
+    /// <summary>
     /// 使用技能（元素骰子不够的情况下，自动烧牌）
     /// </summary>
     /// <param name="skillIndex">技能编号,从右往左数,从1开始</param>
@@ -1332,6 +1373,14 @@ public class GeniusInvokationControl
     public int GetDiceCountByOcr()
     {
         using var srcMat = CaptureGameGreyMat();
+        return GetDiceCountByOcr(srcMat);
+    }
+
+    /// <summary>
+    /// 从指定的灰度图读取骰子数，便于和同一帧的行动阶段交叉确认。
+    /// </summary>
+    private int GetDiceCountByOcr(Mat srcMat)
+    {
         using var diceCountMap = new Mat(srcMat, _config.MyDiceCountRect);
         var text = OcrFactory.Paddle.OcrWithoutDetector(diceCountMap);
         text = text.Replace(" ", "")
