@@ -2,6 +2,7 @@ using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Recognition.OCR;
 using BetterGenshinImpact.GameTask.AutoFight.Assets;
 using BetterGenshinImpact.GameTask.AutoFight.Config;
+using BetterGenshinImpact.GameTask.AutoFight.Script;
 using BetterGenshinImpact.GameTask.AutoFight.Model;
 using BetterGenshinImpact.GameTask.Common;
 using BetterGenshinImpact.GameTask.Common.BgiVision;
@@ -35,15 +36,16 @@ public class SkillCdTrigger : ITaskTrigger
     public int Priority => 10;
     public bool IsExclusive => false;
 
-    private readonly double[] _cds = new double[4];
     private readonly bool[] _prevKeys = new bool[4];
     private bool _prevEKey = false;
     private DateTime _lastEKeyPress = DateTime.MinValue;
-    private readonly DateTime[] _lastSetTime = new DateTime[4];
+    private DateTime _previousEKeyPoll;
+    private DateTime _lastEKeyPoll;
+    private ESkillCdTracker.Attempt? _pressedAttempt;
+    private bool _readNextFrame;
     private string[] _teamAvatarNames = new string[4];
     private Rect[] _teamIndexRects = new Rect[4];
 
-    private DateTime _lastTickTime = DateTime.Now;
     private DateTime _contextEnterTime = DateTime.MinValue;
     /// <summary>
     /// 离开场景时间，用于0.8秒防抖避免识别失误导致UI闪烁（仅影响UI渲染，不影响CD计时）
@@ -95,34 +97,37 @@ public class SkillCdTrigger : ITaskTrigger
 
     private ImageRegion? _lastImage = null; // 上一帧
     private ImageRegion? _penultimateImage = null; // 上上帧（倒数第二帧）
+    private DateTime _lastImageTime;
+    private DateTime _penultimateImageTime;
     private readonly object _stateLock = new();
     private readonly ILogger _logger = TaskControl.Logger;
     private readonly AvatarActiveCheckContext _activeCheckContext = new();
 
     /// <summary>
-    /// 启用时清空帧缓存和全部 CD 状态，从零开始计时
+    /// 启用时清空帧缓存和角色识别状态
     /// </summary>
     public void OnEnabled(object? options)
     {
         DisposeFrameCache();
+        ESkillCdTracker.ClearHudEstimates();
         lock (_stateLock)
         {
             for (int i = 0; i < 4; i++)
             {
-                _cds[i] = 0;
                 _prevKeys[i] = false;
                 _teamAvatarNames[i] = string.Empty;
                 _teamIndexRects[i] = default;
-                _lastSetTime[i] = DateTime.MinValue;
                 _lastTeamAvatarNames[i] = string.Empty;
             }
 
             _prevEKey = false;
             _lastEKeyPress = DateTime.MinValue;
+            _lastEKeyPoll = default;
+            _pressedAttempt = null;
+            _readNextFrame = false;
             _wasInContext = false;
             _contextEnterTime = DateTime.MinValue;
             _contextLeaveTime = DateTime.MinValue;
-            _lastTickTime = DateTime.Now;
             _lastActiveIndex = -1;
             _lastSwitchFromSlot = -1;
             _lastSwitchTime = DateTime.MinValue;
@@ -136,6 +141,10 @@ public class SkillCdTrigger : ITaskTrigger
     /// </summary>
     public void OnDisabled()
     {
+        lock (_stateLock)
+        {
+            _contextEnterTime = DateTime.MinValue;
+        }
         TaskContext.Instance().Runtime?.MaskWindowDrawingBoard.Clear(OverlayKey);
         DisposeFrameCache();
     }
@@ -144,6 +153,7 @@ public class SkillCdTrigger : ITaskTrigger
     {
         _lastImage?.Dispose();
         _lastImage = null;
+        _lastImageTime = default;
         _penultimateImage?.Dispose();
         _penultimateImage = null;
     }
@@ -157,26 +167,11 @@ public class SkillCdTrigger : ITaskTrigger
         // 被外部任务挂起：整体跳过（不渲染、不计时、不做识别），数据由接管方维护
         if (_suspended)
         {
+            _readNextFrame = false;
             return;
         }
 
-        var now = DateTime.Now;
-
-        var delta = (now - _lastTickTime).TotalSeconds;
-        _lastTickTime = now;
-
-        // CD计时器持续运行
-        if (delta >= 0 && delta < 5)
-        {
-            for (int i = 0; i < 4; i++)
-            {
-                if (_cds[i] > 0)
-                {
-                    _cds[i] -= delta;
-                    if (_cds[i] < 0) _cds[i] = 0;
-                }
-            }
-        }
+        var now = DateTime.UtcNow;
 
         // 场景检测（带0.5秒防抖，仅影响UI渲染）
         bool rawInContext = Bv.IsInMainUi(content.CaptureRectArea) || Bv.IsInDomain(content.CaptureRectArea);
@@ -214,30 +209,38 @@ public class SkillCdTrigger : ITaskTrigger
             {
                 drawingBoard.Clear(OverlayKey);
                 _wasInContext = false;
-                _contextEnterTime = DateTime.MinValue;
+                lock (_stateLock)
+                {
+                    _contextEnterTime = DateTime.MinValue;
+                }
+                _prevEKey = false;
+                _lastEKeyPress = DateTime.MinValue;
+                _lastEKeyPoll = default;
+                _pressedAttempt = null;
+                _readNextFrame = false;
                 _lastActiveIndex = -1;
             }
 
-            _lastImage?.Dispose();
-            _lastImage = null;
-            _penultimateImage?.Dispose();
-            _penultimateImage = null;
+            DisposeFrameCache();
             return;
         }
 
         if (!_wasInContext)
         {
             // 进入场景时同步队伍信息并检测队伍变化
-            _contextEnterTime = now;
+            lock (_stateLock)
+            {
+                _contextEnterTime = now;
+                _isSyncingTeam = true;
+            }
             _lastSyncTime = DateTime.MinValue;
             _wasInContext = true;
-            _isSyncingTeam = true;
             
             Task.Run(async () =>
             {
                 // 确保画面加载完成，提高识别成功率
                 await Task.Delay(500);
-                var delaySinceLastPressIndex = (DateTime.Now - _lastPressIndexTime).TotalSeconds;
+                var delaySinceLastPressIndex = (DateTime.UtcNow - _lastPressIndexTime).TotalSeconds;
                 if (delaySinceLastPressIndex < 1.1)
                 {
                     // 刚按过换人键，人物头像还在读秒，此时yolo识别可能会失败
@@ -270,6 +273,7 @@ public class SkillCdTrigger : ITaskTrigger
                             
                             lock (_stateLock)
                             {
+                                if (_contextEnterTime != now) return;
                                 if (teamChanged)
                                 {
                                     bool wasFullTeam = _lastTeamAvatarNames.All(n => !string.IsNullOrEmpty(n));
@@ -282,11 +286,7 @@ public class SkillCdTrigger : ITaskTrigger
                                             string.Join(",", newTeamNames));
                                     }
                                     
-                                    for (int i = 0; i < 4; i++)
-                                    {
-                                        _cds[i] = 0;
-                                        _lastSetTime[i] = DateTime.MinValue;
-                                    }
+                                    ESkillCdTracker.ClearHudEstimates();
                                     _lastActiveIndex = -1;
                                 }
                                 
@@ -302,6 +302,7 @@ public class SkillCdTrigger : ITaskTrigger
                         {
                             lock (_stateLock)
                             {
+                                if (_contextEnterTime != now) return;
                                 // 同步失败/无人时清空UI，但保留数据
                                 for (int i = 0; i < 4; i++)
                                 {
@@ -315,6 +316,7 @@ public class SkillCdTrigger : ITaskTrigger
                     {
                         lock (_stateLock)
                         {
+                            if (_contextEnterTime != now) return;
                             for (int i = 0; i < 4; i++)
                             {
                                 _teamAvatarNames[i] = string.Empty;
@@ -328,7 +330,7 @@ public class SkillCdTrigger : ITaskTrigger
                     scenes?.Dispose();
                     lock (_stateLock)
                     {
-                        _isSyncingTeam = false; // 无论成功失败，同步结束，允许渲染
+                        if (_contextEnterTime == now) _isSyncingTeam = false;
                     }
                 }
             });
@@ -346,7 +348,15 @@ public class SkillCdTrigger : ITaskTrigger
 
         short eKeyState = User32.GetAsyncKeyState(elementalSkillKey);
         bool isEDown = (eKeyState & 0x8000) != 0;
-        if (isEDown && !_prevEKey) _lastEKeyPress = now;
+        var polledAt = DateTime.UtcNow;
+        if (isEDown && !_prevEKey)
+        {
+            _previousEKeyPoll = _lastEKeyPoll == default ? _contextEnterTime : _lastEKeyPoll;
+            _lastEKeyPress = polledAt;
+            _pressedAttempt = null;
+            _readNextFrame = false;
+        }
+        _lastEKeyPoll = polledAt;
         _prevEKey = isEDown;
 
         // 监听换人操作 (数字键 1-4)
@@ -357,33 +367,34 @@ public class SkillCdTrigger : ITaskTrigger
             bool isDown = (keyState & 0x8000) != 0;
             if (isDown && !_prevKeys[i]) pressedIndex = i;
             _prevKeys[i] = isDown;
-            _lastPressIndexTime = DateTime.Now;
         }
 
-        if (_lastImage != null)
+        bool justUsedE = (polledAt - _lastEKeyPress).TotalSeconds < 1.1 &&
+                         (_pressedAttempt != null || _lastPressIndexTime < _lastEKeyPress);
+        if (pressedIndex >= 0) _lastPressIndexTime = polledAt;
+        bool triggeredByE = (isEDown || _readNextFrame) && TaskContext.Instance().Config.SkillCdConfig.TriggerOnSkillUse;
+        _readNextFrame = false;
+        if (!_isSyncingTeam && (pressedIndex >= 0 || triggeredByE))
         {
-            if (pressedIndex != -1)
+            var frame = _penultimateImage ?? _lastImage;
+            var sampledAt = _penultimateImage != null ? _penultimateImageTime : _lastImageTime;
+            // 换人使用切换前的画面。若缓存帧早于这次 E，单独用当前帧处理 E，避免认错角色。
+            if (triggeredByE && (pressedIndex < 0 || sampledAt < _lastEKeyPress))
             {
-                ImageRegion frameToUse = _penultimateImage ?? _lastImage;
-                if (frameToUse != null)
-                {
-                    HandleActionTrigger(frameToUse, pressedIndex);
-                }
+                frame = content.CaptureRectArea;
+                sampledAt = now;
+                pressedIndex = -1;
             }
-
-            if (_prevEKey && TaskContext.Instance().Config.SkillCdConfig.TriggerOnSkillUse)
+            if (frame != null)
             {
-                ImageRegion frameToUse = _penultimateImage ?? _lastImage;
-                if (frameToUse != null)
-                {
-                    HandleActionTrigger(frameToUse, pressedIndex);
-                }
+                HandleActionTrigger(frame, sampledAt, pressedIndex, triggeredByE, justUsedE);
             }
         }
 
         // 更新帧缓存队列
         _penultimateImage?.Dispose();
         _penultimateImage = _lastImage; // 把上一帧移到倒数第二帧
+        _penultimateImageTime = _lastImageTime;
         
         // 记录当前帧为上一帧（深拷贝，避免current用完会被dispose）
         _lastImage = new ImageRegion(
@@ -391,6 +402,7 @@ public class SkillCdTrigger : ITaskTrigger
             content.CaptureRectArea.X,
             content.CaptureRectArea.Y
         );
+        _lastImageTime = now;
 
         UpdateOverlay(drawingBoard);
     }
@@ -418,54 +430,42 @@ public class SkillCdTrigger : ITaskTrigger
     /// <summary>
     /// 处理按键切换角色时的CD记录
     /// </summary>
-    private void HandleActionTrigger(ImageRegion frame, int pressedTarget)
+    private void HandleActionTrigger(ImageRegion frame, DateTime sampledAt, int pressedTarget, bool triggeredByE, bool justUsedE)
     {
         int activeIdx = IdentifyActiveIndex(frame, new AvatarActiveCheckContext());
-        if (activeIdx <= 0) return;
+        if (activeIdx <= 0 || activeIdx > _teamAvatarNames.Length) return;
 
         int slot = activeIdx - 1;
         
         // 记录被切走角色的CD
         if (slot != pressedTarget)
         {
-            double ocrVal = RecognizeSkillCd(frame);
+            string name = _teamAvatarNames[slot];
+            if (string.IsNullOrEmpty(name) || name == "未知角色") return;
+            if (pressedTarget < 0 && _pressedAttempt != null && _pressedAttempt.Name != name) return;
+
+            if (_pressedAttempt == null && justUsedE && (triggeredByE || sampledAt >= _lastEKeyPress))
+            {
+                _pressedAttempt = ESkillCdTracker.BeginHudAttempt(name, _previousEKeyPoll, _lastEKeyPress);
+            }
+            bool samePress = (triggeredByE || justUsedE) && _pressedAttempt?.Name == name;
+            var attempt = samePress ? _pressedAttempt! : ESkillCdTracker.Current(name);
+            if (samePress && sampledAt < attempt.StartedAt)
+            {
+                // 当前帧先于本轮按键采样。延后这一次读取，即使点按已经松开也能取到施放后的帧。
+                _readNextFrame = triggeredByE;
+                return;
+            }
+            var ocrVal = ESkillCdTracker.ObserveSeconds(attempt, sampledAt, () => RecognizeSkillCd(frame), reuse: samePress);
             if (ocrVal > 0)
             {
-                _cds[slot] = ocrVal;
-                _lastSetTime[slot] = DateTime.Now;
-                
                 // 记录切人保护
                 _lastSwitchFromSlot = slot;
                 _lastSwitchTime = DateTime.Now;
             }
-            else
+            else if (samePress && justUsedE)
             {
-                // OCR识别失败，尝试兜底
-                bool justUsedE = (DateTime.Now - _lastEKeyPress).TotalSeconds < 1.1;
-                bool isVisualReady = Bv.IsSkillReady(frame, activeIdx, false);
-
-                if (isVisualReady)
-                {
-                    if (justUsedE)
-                    {
-                        ApplyFallbackCd(slot);
-                    }
-                    else if (_cds[slot] > 0)
-                    {
-                         // 保留原CD
-                    }
-                    else
-                    {
-                        _cds[slot] = 0;
-                    }
-                }
-                else
-                {
-                    if (justUsedE)
-                    {
-                        ApplyFallbackCd(slot);
-                    }
-                }
+                ApplyFallbackCd(attempt);
             }
         }
         
@@ -537,29 +537,13 @@ public class SkillCdTrigger : ITaskTrigger
     /// <summary>
     /// 应用角色的冷却时间
     /// </summary>
-    private void ApplyFallbackCd(int slot)
+    private void ApplyFallbackCd(ESkillCdTracker.Attempt attempt)
     {
-        var name = _teamAvatarNames[slot];
-        
-        // 1. 优先自定义规则
-        double? customRule = GetCustomCdRule(name);
-        if (customRule.HasValue)
-        {
-            _cds[slot] = customRule.Value;
-            _lastSetTime[slot] = DateTime.Now;
-            return;
-        }
-
-        // 2. 默认兜底
-        if (!string.IsNullOrEmpty(name) && DefaultAutoFightConfig.CombatAvatarMap.TryGetValue(name, out var info))
-        {
-            _cds[slot] = info.SkillCd;
-            _lastSetTime[slot] = DateTime.Now;
-        }
-        else
-        {
-            _cds[slot] = 0;
-        }
+        // 优先采用 HUD 的自定义规则，未配置则采用角色的点按 CD。
+        var name = attempt.Name;
+        double seconds = GetCustomCdRule(name) ??
+            (DefaultAutoFightConfig.CombatAvatarMap.TryGetValue(name, out var info) ? info.SkillCd : 0);
+        ESkillCdTracker.RecordHudEstimate(attempt, seconds);
     }
 
     private Dictionary<string, double?> ParseCustomCdConfig()
@@ -604,11 +588,6 @@ public class SkillCdTrigger : ITaskTrigger
             var match = Regex.Match(text, @"\d+(\.\d+)?");
             if (match.Success && double.TryParse(match.Value, out var val))
             {
-                // 减去两帧的时间作为补偿
-                int intervalMs = TaskContext.Instance().Config.TriggerInterval;
-                double compensation = (intervalMs * 2) / 1000.0;
-                val -= compensation;
-
                 return (val > 0 && val < 60) ? val : 0;
             }
         }
@@ -646,7 +625,7 @@ public class SkillCdTrigger : ITaskTrigger
         {
             if (!string.IsNullOrEmpty(_teamAvatarNames[i]))
             {
-                slotCds[i] = _cds[i];
+                slotCds[i] = ESkillCdTracker.GetHudRemainingCd(_teamAvatarNames[i]);
             }
         }
 

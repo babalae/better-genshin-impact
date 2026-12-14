@@ -183,12 +183,13 @@ public class PickUpCollectHandler : IActionHandler
             foreach (var pickUpActionStr in actionsToUse)
             {
                 var pickUpAction = CombatScriptParser.ParseContext(pickUpActionStr);
+                ESkillCdTracker.Attempt? skillAttempt = null;
                 foreach (var command in pickUpAction.CombatCommands)
                 {
                     var avatar = combatScenes.SelectAvatar(command.Name);
                     if (avatar != null)
                     {
-                        command.Execute(combatScenes);
+                        skillAttempt = command.ExecuteWithSkillAttempt(combatScenes) ?? skillAttempt;
                         foundAvatar = true;
                     }
                 }
@@ -198,7 +199,8 @@ public class PickUpCollectHandler : IActionHandler
                     if (selectedAvatar is not null)
                     { 
                         Sleep(200);//等待CD显示
-                        selectedAvatar.AfterUseSkill();
+                        if (skillAttempt != null && skillAttempt.Name == selectedAvatar.Name) selectedAvatar.AfterUseSkill(skillAttempt);
+                        else selectedAvatar.AfterUseSkill();
                     }
                     break;
                 }

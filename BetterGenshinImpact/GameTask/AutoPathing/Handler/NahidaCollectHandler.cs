@@ -1,4 +1,5 @@
 ﻿using BetterGenshinImpact.Core.Input;
+using BetterGenshinImpact.GameTask.AutoFight.Script;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -50,6 +51,7 @@ public class NahidaCollectHandler : IActionHandler
         await Delay(200, ct);
 
         // 按住E技能 无死角扫码
+        var skillAttempt = ESkillCdTracker.BeginAttempt(nahida.Name);
         InputHub.Foreground.SimulateAction(GIActions.ElementalSkill, KeyType.KeyDown);
         try
         {
@@ -83,7 +85,7 @@ public class NahidaCollectHandler : IActionHandler
             if (!ct.IsCancellationRequested)
             {
                 await Delay(200, ct);
-                var cd = nahida.AfterUseSkill();
+                var cd = nahida.AfterUseSkill(skillAttempt);
                 Logger.LogInformation("{Nhd} 长按E转圈,cd:{Cd}", "纳西妲", Math.Round(cd, 2));
             }
         }
