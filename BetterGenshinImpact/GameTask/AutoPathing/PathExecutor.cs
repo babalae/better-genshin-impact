@@ -1005,13 +1005,18 @@ public partial class PathExecutor
                 _lastKnownValidPosition = position;
                 if (!hasConfirmedValidPosition)
                 {
+                    targetOrientation = Navigation.GetTargetOrientation(waypoint, position);
+                    if (!await WaitUntilRotatedTo(targetOrientation, 5))
+                    {
+                        // 转向失败时保持停止并在下一轮重新尝试，避免未朝向目标就恢复前进
+                        await _runtime.Delay(hurryFrameInterval, ct);
+                        continue;
+                    }
+
                     hasConfirmedValidPosition = true;
                     num = 0;
-                    moveToStartTime = DateTime.UtcNow;
                     lastPositionRecord = DateTime.UtcNow;
                     prevPositions.Clear();
-                    targetOrientation = Navigation.GetTargetOrientation(waypoint, position);
-                    await WaitUntilRotatedTo(targetOrientation, 5);
                     InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
                     // 避免复用转向前的旧 screen 触发 RotateToApproach 导致恢复当帧转向超调，按正常帧间隔进入下一轮重新截图。
                     await _runtime.Delay(hurryFrameInterval, ct);
@@ -1507,14 +1512,14 @@ public partial class PathExecutor
         return (position,time);
     }
 
-    private async Task WaitUntilRotatedTo(int targetOrientation, int maxDiff)
+    private async Task<bool> WaitUntilRotatedTo(int targetOrientation, int maxDiff)
     {
         if (await _rotateTask.WaitUntilRotatedTo(targetOrientation, maxDiff))
         {
-            return;
+            return true;
         }
         await ResolveAnomalies();
-        await _rotateTask.WaitUntilRotatedTo(targetOrientation, maxDiff);
+        return await _rotateTask.WaitUntilRotatedTo(targetOrientation, maxDiff);
     }
 
     /**
