@@ -106,7 +106,52 @@ public partial class PathExecutor
     private DateTime _useGadgetLastUseTime = DateTime.MinValue;
 
     private const int RetryTimes = 2;
+    internal const double DistanceTooFarThreshold = 500;
     private int _inTrap = 0;
+    private Point2f _lastKnownValidPosition;
+
+    internal enum TooFarRecoveryAction
+    {
+        ResetToPosition,
+        ResetGlobal
+    }
+
+    internal static bool IsPositionWithinTrackRange(Point2f position, Waypoint waypoint)
+    {
+        return position != default && Navigation.GetDistance(waypoint, position) <= DistanceTooFarThreshold;
+    }
+
+    internal static Point2f ResolveInitialValidPosition(
+        Point2f initialPosition,
+        Point2f fallbackAnchor,
+        Waypoint waypoint)
+    {
+        if (IsPositionWithinTrackRange(initialPosition, waypoint))
+        {
+            return initialPosition;
+        }
+
+        if (IsPositionWithinTrackRange(fallbackAnchor, waypoint))
+        {
+            return fallbackAnchor;
+        }
+
+        return default;
+    }
+
+    internal static (TooFarRecoveryAction Action, Point2f TargetPosition) DecideTooFarRecovery(
+        int retryCount,
+        Point2f prevNotTooFarPosition,
+        Waypoint waypoint)
+    {
+        // 偶数轮（如第 20/40 次）或已记录坐标本身不在有效范围内时，触发全局匹配以恢复分层切图或大范围漂移。
+        if (!IsPositionWithinTrackRange(prevNotTooFarPosition, waypoint) || retryCount % 20 == 0)
+        {
+            return (TooFarRecoveryAction.ResetGlobal, default);
+        }
+
+        return (TooFarRecoveryAction.ResetToPosition, prevNotTooFarPosition);
+    }
 
 
     //记录当前相关点位数组
@@ -210,11 +255,15 @@ public partial class PathExecutor
                 try
                 {
                     await ResolveAnomalies(); // 异常场景处理
+                    prePosition = default;
+                    _lastKnownValidPosition = default;
 
                     // 如果首个点是非TP点位，强制设置在这个点位附近优先做局部匹配
                     if (waypoints[0].Type != WaypointType.Teleport.Code)
                     {
-                        Navigation.SetPrevPosition((float)waypoints[0].X, (float)waypoints[0].Y);
+                        var firstPos = new Point2f((float)waypoints[0].X, (float)waypoints[0].Y);
+                        Navigation.SetPrevPosition(firstPos.X, firstPos.Y);
+                        _lastKnownValidPosition = firstPos;
                     }
 
                     foreach (var waypoint in waypoints) // 一条路径
@@ -780,6 +829,8 @@ public partial class PathExecutor
         var (tpX, tpY) = await tpTask.Tp(waypoint.GameX, waypoint.GameY, waypoint.MapName, forceTp);
         var (tprX, tprY) = MapManager.GetMap(waypoint.MapName, waypoint.MapMatchMethod)
             .ConvertGenshinMapCoordinatesToImageCoordinates(new Point2f((float)tpX, (float)tpY));
+        _lastKnownValidPosition = new Point2f(tprX, tprY);
+        prePosition = default;
         Navigation.SetPrevPosition(tprX, tprY); // 通过上一个位置直接进行局部特征匹配
         await _runtime.Delay(500, ct); // 多等一会
     }
@@ -812,29 +863,51 @@ public partial class PathExecutor
         {
             (position, additionalTimeInMs) = await GetPositionAndTime(initialScreen, waypoint);
         }
-        var targetOrientation = Navigation.GetTargetOrientation(waypoint, position);
+        var hasConfirmedValidPosition = IsPositionWithinTrackRange(position, waypoint);
+        var prevNotTooFarPosition = ResolveInitialValidPosition(position, _lastKnownValidPosition, waypoint);
+        int targetOrientation = 0;
         Logger.LogDebug("粗略接近途经点，位置({x2},{y2})", $"{waypoint.GameX:F1}", $"{waypoint.GameY:F1}");
-        await WaitUntilRotatedTo(targetOrientation, 5);
+        if (hasConfirmedValidPosition)
+        {
+            _lastKnownValidPosition = position;
+            targetOrientation = Navigation.GetTargetOrientation(waypoint, position);
+            await WaitUntilRotatedTo(targetOrientation, 5);
+        }
+        else
+        {
+            // 初始定位已超出有效范围（如跨区传送到地下分层锚点时小地图尚未切层），避免用错误坐标反向转向或污染恢复锚点。
+            prePosition = default;
+            if (prevNotTooFarPosition != default)
+            {
+                Navigation.SetPrevPosition(prevNotTooFarPosition.X, prevNotTooFarPosition.Y);
+            }
+            else
+            {
+                Navigation.Reset();
+            }
+        }
         moveToStartTime = DateTime.UtcNow;
         var lastPositionRecord = DateTime.UtcNow;
         var fastMode = false;
         var prevPositions = new List<Point2f>();
         var fastModeColdTime = DateTime.MinValue;
-        var prevNotTooFarPosition = position;
         int num = 0, distanceTooFarRetryCount = 0, consecutiveRotationCountBeyondAngle = 0;
         // 连续偏角>5°持续状态的起始时间（配合帧数下限使用，替代原纯帧计数）
         DateTime beyondAngleStartTime = DateTime.MinValue;
         var hurryOnState = new HurryOnState();
 
-        // 按下w，一直走
-        InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
+        // 仅在确认初始定位有效后按下w，避免定位未就绪时盲走撞墙或坠崖
+        if (hasConfirmedValidPosition)
+        {
+            InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
+        }
         // 赶路帧间隔：始终使用配置值（5-150 钳制），不依赖是否配置赶路角色（空选也可用）
         // 选瓦雷莎时钳制上限 50ms：夜魂疾冲的 E 窗口检测依赖高频帧，间隔再大也不生效
         var hurryFrameIntervalUpper = _hurryOnAvatar == "瓦雷莎" ? 50 : 150;
         var hurryFrameInterval = Math.Clamp(PartyConfig.HurryOnFrameInterval, 5, hurryFrameIntervalUpper);
         while (!ct.IsCancellationRequested)
         {
-            if (!InputHub.Foreground.IsKeyDown(GIActions.MoveForward.ToActionKey().ToVK()))
+            if (hasConfirmedValidPosition && !InputHub.Foreground.IsKeyDown(GIActions.MoveForward.ToActionKey().ToVK()))
             {
                 InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
             }
@@ -854,7 +927,7 @@ public partial class PathExecutor
              (position, additionalTimeInMs) = await GetPositionAndTime(screen, waypoint);
              if (additionalTimeInMs>0)
              {
-                 if (!InputHub.Foreground.IsKeyDown(GIActions.MoveForward.ToActionKey().ToVK()))
+                 if (hasConfirmedValidPosition && !InputHub.Foreground.IsKeyDown(GIActions.MoveForward.ToActionKey().ToVK()))
                  {
                      InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
                  }
@@ -863,13 +936,13 @@ public partial class PathExecutor
              }
             var distance = Navigation.GetDistance(waypoint, position);
             Debug.WriteLine($"接近目标点中，距离为{distance}");
-            if (distance < 4)
+            if (position != default && distance < 4)
             {
                 Logger.LogDebug("到达路径点附近");
                 break;
             }
 
-            if (distance > 500)
+            if (position == default || distance > DistanceTooFarThreshold)
             {
                 if (pathExecutorSuspend.CheckAndResetSuspendPoint())
                 {
@@ -900,9 +973,23 @@ public partial class PathExecutor
                         // 取余减少判断频率
                         if (distanceTooFarRetryCount % 10 == 0)
                         {
+                            if (InputHub.Foreground.IsKeyDown(GIActions.MoveForward.ToActionKey().ToVK()))
+                            {
+                                InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyUp);
+                            }
                             await ResolveAnomalies(screen);
-                            Logger.LogInformation($"重置到上次正确识别的坐标 ({prevNotTooFarPosition.X},{prevNotTooFarPosition.Y})");
-                            Navigation.SetPrevPosition(prevNotTooFarPosition.X, prevNotTooFarPosition.Y);
+                            prePosition = default;
+                            var (recoveryAction, recoveryTarget) = DecideTooFarRecovery(distanceTooFarRetryCount, prevNotTooFarPosition, waypoint);
+                            if (recoveryAction == TooFarRecoveryAction.ResetToPosition)
+                            {
+                                Logger.LogInformation($"重置到上次正确识别的坐标 ({recoveryTarget.X},{recoveryTarget.Y})");
+                                Navigation.SetPrevPosition(recoveryTarget.X, recoveryTarget.Y);
+                            }
+                            else
+                            {
+                                Logger.LogInformation("上次正确坐标不可用或局部重置未恢复，清空局部位置以触发全局地图匹配");
+                                Navigation.Reset();
+                            }
                             // 淡入淡出特效
                             await _runtime.Delay(500, ct);
                         }
@@ -910,9 +997,21 @@ public partial class PathExecutor
                         continue;
                     }
                 }
-            } else
+            }
+            else
             {
                 prevNotTooFarPosition = position;
+                _lastKnownValidPosition = position;
+                if (!hasConfirmedValidPosition)
+                {
+                    hasConfirmedValidPosition = true;
+                    moveToStartTime = DateTime.UtcNow;
+                    lastPositionRecord = DateTime.UtcNow;
+                    prevPositions.Clear();
+                    var recoveredOrientation = Navigation.GetTargetOrientation(waypoint, position);
+                    await WaitUntilRotatedTo(recoveredOrientation, 5);
+                    InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
+                }
             }
 
             // 非攀爬状态下，检测是否卡死（脱困触发器）
@@ -1359,6 +1458,15 @@ public partial class PathExecutor
                 try
                 {
                     position =MapManager.GetMap(waypoint.MapName, waypoint.MapMatchMethod).ConvertGenshinMapCoordinatesToImageCoordinates(tpTask.GetPositionFromBigMap(waypoint.MapName));
+                    if (position != default)
+                    {
+                        Navigation.SetPrevPosition(position.X, position.Y);
+                        if (IsPositionWithinTrackRange(position, waypoint))
+                        {
+                            prePosition = position;
+                            preTime = DateTime.Now;
+                        }
+                    }
                 }
                 catch (Exception e)
                 {
@@ -1384,7 +1492,7 @@ public partial class PathExecutor
            // }
 
         }
-        else
+        else if (IsPositionWithinTrackRange(position, waypoint))
         {
             prePosition = position;
             preTime = DateTime.Now;
