@@ -973,6 +973,7 @@ public partial class PathExecutor
                         // 取余减少判断频率
                         if (distanceTooFarRetryCount % 10 == 0)
                         {
+                            hasConfirmedValidPosition = false;
                             if (InputHub.Foreground.IsKeyDown(GIActions.MoveForward.ToActionKey().ToVK()))
                             {
                                 InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyUp);
