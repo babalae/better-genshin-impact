@@ -45,7 +45,7 @@ public partial class TpTask
             view = await PrepareTeleportClickView(target, keepViewBeforeZoom: true);
         }
 
-        await ClickNovokitezhgradIconPair(target, view, targetIsDomain);
+        await ClickZoomedNovokitezhgradTarget(target, view, targetIsDomain);
     }
 
     /// <summary>点击前用新帧确认地图仍处于缩略状态，且投影位置附近只有一个匹配的秘境图标。</summary>
@@ -72,7 +72,7 @@ public partial class TpTask
     }
 
     /// <summary>新基捷城的秘境和分层锚点互为参照。预测只用于搜索，点击必须落在实际匹配的图标上。</summary>
-    private async Task ClickNovokitezhgradIconPair(TeleportTargetContext target, TeleportClickView view, bool targetIsDomain)
+    private async Task ClickZoomedNovokitezhgradTarget(TeleportTargetContext target, TeleportClickView view, bool targetIsDomain)
     {
         var domain = targetIsDomain ? target.TargetTp : target.NearTp;
         var waypoint = targetIsDomain ? target.NearTp : target.TargetTp;
@@ -80,7 +80,8 @@ public partial class TpTask
         var waypointTemplate = GetMapIconTemplate("TeleportWaypoint.png");
 
         // 给地图缩放和图标淡入留出时间。每次都在同一帧内同时验证两个图标。
-        for (var attempt = 0; attempt < 3; attempt++)
+        const int maxAttempts = 3;
+        for (var attempt = 0; attempt < maxAttempts; attempt++)
         {
             await _runtime.Delay(120, ct);
             using var frame = _runtime.CaptureToRectArea();
@@ -99,21 +100,30 @@ public partial class TpTask
             var pixelsPerUnit = _tpConfig.MapScaleFactor * _zoomOutMax1080PRatio / zoom;
             // 提瓦特世界坐标的正方向与屏幕坐标相反。
             var offset = new Point2d((waypoint.X - domain.X) * pixelsPerUnit, (waypoint.Y - domain.Y) * pixelsPerUnit);
-            var pair = NovokitezhgradMapIcons.FindPair(frame.CacheGreyMat, domainTemplate, waypointTemplate,
+            // 最后一帧才允许单图标回退，偏差限制在 1080p 下约一个秘境图标的宽度内。
+            double? singleRadius = attempt == maxAttempts - 1 ? 24 * _zoomOutMax1080PRatio : null;
+            var match = NovokitezhgradMapIcons.FindTarget(frame.CacheGreyMat, domainTemplate, waypointTemplate,
                 new Point2d(predicted.ClickX, predicted.ClickY), offset, targetIsDomain,
-                AbsoluteMapIconMaxCorrection * _zoomOutMax1080PRatio);
-            if (pair == null || !IsGameRegionPointInClickableArea(pair.Value.X, pair.Value.Y, view.RequiredVisibleRadius))
+                AbsoluteMapIconMaxCorrection * _zoomOutMax1080PRatio, singleRadius);
+            if (match == null || !IsGameRegionPointInClickableArea(match.Value.X, match.Value.Y, view.RequiredVisibleRadius))
             {
                 continue;
             }
 
-            var hit = pair.Value;
+            var hit = match.Value;
             frame.ClickTo(hit.X, hit.Y);
-            Logger.LogDebug("图标配对成功 目标={Id} 缩放={Zoom:F2} 匹配={Hit}", target.TargetTp.Id, zoom, hit);
+            if (hit.DomainScore.HasValue && hit.WaypointScore.HasValue)
+            {
+                Logger.LogDebug("图标配对成功 目标={Id} 缩放={Zoom:F2} 匹配={Hit}", target.TargetTp.Id, zoom, hit);
+            }
+            else
+            {
+                Logger.LogDebug("单图标回退成功 目标={Id} 缩放={Zoom:F2} 匹配={Hit}", target.TargetTp.Id, zoom, hit);
+            }
             return;
         }
 
-        throw new TpPointNotActivate("未能在安全区内确认影蚀的遗伤和相邻锚点，跳过点击");
+        throw new TpPointNotActivate($"未能在安全区内确认新基捷城目标图标 {target.TargetTp.Id}，跳过点击");
     }
 
     /// <summary>按资源文件名复用快速传送已加载并按分辨率缩放的灰度模板。</summary>

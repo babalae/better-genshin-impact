@@ -7,8 +7,8 @@ namespace BetterGenshinImpact.GameTask.AutoTrackPath;
 /// <summary>仅用于识别影蚀的遗伤与其左上方的分层锚点。</summary>
 internal static class NovokitezhgradMapIcons
 {
-    /// <summary>命中的目标图标中心及两个模板的匹配分数，供诊断日志核对。</summary>
-    internal readonly record struct PairHit(double X, double Y, double DomainScore, double WaypointScore);
+    /// <summary>命中的目标图标中心及模板匹配分数。单图标回退时，缺失的参照图标分数为空。</summary>
+    internal readonly record struct IconHit(double X, double Y, double? DomainScore, double? WaypointScore);
 
     /// <summary>秘境共用图标，只在目标坐标附近搜索。匹配不唯一或偏移过大时放弃直点。</summary>
     internal static (double X, double Y, double Score)? FindOverviewDomain(
@@ -31,9 +31,9 @@ internal static class NovokitezhgradMapIcons
         return double.Hypot(centerX - x, centerY - y) <= radius ? (centerX, centerY, match.Score) : null;
     }
 
-    /// <summary>在预测位置附近搜索唯一符合方向和间距的组合，缺失或有歧义时返回空。</summary>
-    internal static PairHit? FindPair(Mat frame, Mat domain, Mat waypoint, Point2d predicted,
-        Point2d offset, bool targetIsDomain, double radius)
+    /// <summary>优先搜索唯一符合方向和间距的组合。指定单图标半径时，允许参照图标被遮挡。</summary>
+    internal static IconHit? FindTarget(Mat frame, Mat domain, Mat waypoint, Point2d predicted,
+        Point2d offset, bool targetIsDomain, double radius, double? singleRadius)
     {
         // 根据两点的相对位置，把搜索限制在对应图标附近，避免匹配到同类图标。
         var domainCenter = targetIsDomain ? predicted : predicted + offset;
@@ -55,7 +55,21 @@ internal static class NovokitezhgradMapIcons
         using var waypointCore = new Mat(waypoint, core);
         var domains = MatchTemplateHelper.FindMatches(region, domain, TemplateMatchModes.CCoeffNormed, null, 0.78, 8);
         var waypoints = MatchTemplateHelper.FindMatches(region, waypointCore, TemplateMatchModes.CCoeffNormed, null, 0.80, 8);
-        PairHit? result = null;
+        // 角色停在相邻点时，玩家箭头可能盖住参照图标。只在参照缺失时回退，配对冲突仍拒绝点击。
+        var targets = targetIsDomain ? domains : waypoints;
+        var references = targetIsDomain ? waypoints : domains;
+        if (singleRadius.HasValue && references.Count == 0 && targets.Count == 1 && targets[0].Score >= 0.80)
+        {
+            var match = targets[0];
+            var x = left + match.Location.X + (targetIsDomain ? domain.Width / 2d : waypoint.Width / 2d - core.X);
+            var y = top + match.Location.Y + (targetIsDomain ? domain.Height / 2d : waypoint.Height / 2d - core.Y);
+            if (double.Hypot(x - predicted.X, y - predicted.Y) <= singleRadius.Value)
+            {
+                return targetIsDomain ? new IconHit(x, y, match.Score, null) : new IconHit(x, y, null, match.Score);
+            }
+        }
+
+        IconHit? result = null;
         foreach (var d in domains)
         {
             var dx = left + d.Location.X + domain.Width / 2d;
@@ -78,7 +92,7 @@ internal static class NovokitezhgradMapIcons
                     return null;
                 }
 
-                result = new PairHit(x, y, d.Score, w.Score);
+                result = new IconHit(x, y, d.Score, w.Score);
             }
         }
 
