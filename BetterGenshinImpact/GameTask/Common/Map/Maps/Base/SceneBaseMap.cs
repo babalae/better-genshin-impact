@@ -1,11 +1,12 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using BetterGenshinImpact.Core.Recognition.OpenCv;
 using BetterGenshinImpact.Core.Recognition.OpenCv.FeatureMatch;
+using BetterGenshinImpact.GameTask.Common.Map.MiniMap;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
+using Application = System.Windows.Application;
 
 namespace BetterGenshinImpact.GameTask.Common.Map.Maps.Base;
 
@@ -48,6 +49,22 @@ public abstract class SceneBaseMap : ISceneMap
     /// </summary>
     private readonly float _mapImageBlockWidthScale = 0;
 
+    /// <summary>每游戏单位对应的底图像素数</summary>
+    internal float MapImageScale => _mapImageBlockWidthScale;
+
+    /// <summary>分组分层列表，首次使用时读取清单</summary>
+    private readonly Lazy<IReadOnlyList<BaseMapLayer>> _groupLayers;
+
+    /// <summary>小地图 SIFT 定位器</summary>
+    private readonly MiniMapSiftLocator _miniMapSiftLocator;
+
+    /// <summary>
+    /// 分组分层列表，没有分层的地图为空。与整图层 <see cref="Layers"/> 分开，只用于小地图匹配，特征按需加载
+    /// </summary>
+    internal IReadOnlyList<BaseMapLayer> GroupLayers => _groupLayers.Value;
+
+    /// <summary>地图加载和定位日志。纯图像匹配可以脱离 WPF 运行，此时为 null，不要为日志启动应用宿主</summary>
+    internal static ILogger? Logger => Application.Current is App ? TaskControl.Logger : null;
 
     // ReSharper disable once ConvertToPrimaryConstructor
     protected SceneBaseMap(MapTypes type, Size mapSize, Point2f mapOriginInImageCoordinate, int mapImageBlockWidth, int splitRow, int splitCol)
@@ -58,6 +75,8 @@ public abstract class SceneBaseMap : ISceneMap
         _mapImageBlockWidthScale = mapImageBlockWidth / 1024f;
         SplitRow = splitRow;
         SplitCol = splitCol;
+        _groupLayers = new Lazy<IReadOnlyList<BaseMapLayer>>(() => BaseMapLayer.LoadGroupLayers(this));
+        _miniMapSiftLocator = new MiniMapSiftLocator(this);
     }
 
     /// <summary>
@@ -77,9 +96,9 @@ public abstract class SceneBaseMap : ISceneMap
                 {
                     if (_layers.Count == 0)
                     {
-                        TaskControl.Logger.LogInformation("[SIFT]地图特征点加载中，预计耗时2秒，请等待...");
+                        Logger?.LogInformation("[SIFT]地图特征点加载中，预计耗时2秒，请等待...");
                         _layers = BaseMapLayer.LoadLayers(this);
-                        TaskControl.Logger.LogInformation("地图特征点加载完成！");
+                        Logger?.LogInformation("地图特征点加载完成！");
                     }
                 }
             }
@@ -160,56 +179,23 @@ public abstract class SceneBaseMap : ISceneMap
 
     public virtual Point2f GetMiniMapPosition(Mat greyMiniMapMat)
     {
-        // 从表到里逐层匹配
-        foreach (var layer in Layers)
-        {
-            try
-            {
-                var result = SiftMatcher.KnnMatch(layer.TrainKeyPoints, layer.TrainDescriptors, greyMiniMapMat);
-                if (result != default)
-                {
-                    return result;
-                }
-            }
-            catch (Exception e)
-            {
-                Debug.WriteLine($"地图{Type}层数{layer.Floor},特征匹配失败:{e.Message}");
-            }
-        }
-
-        return default;
+        return _miniMapSiftLocator.LocateGlobal(greyMiniMapMat, true)?.ImagePosition ?? default;
     }
 
     public virtual Point2f GetMiniMapPosition(Mat greyMiniMapMat, float prevX, float prevY)
     {
-        if (prevX <= 0 && prevY <= 0)
-        {
-            return GetMiniMapPosition(greyMiniMapMat);
-        }
+        return LocateMiniMap(greyMiniMapMat, new MiniMapMatchResult(new Point2f(prevX, prevY), null))?.ImagePosition ?? default;
+    }
 
-        foreach (var layer in Layers)
-        {
-            try
-            {
-                var (keyPoints, descriptors) = (layer.TrainKeyPoints, layer.TrainDescriptors);
-                if (SplitRow > 0 || SplitCol > 0)
-                {
-                    (keyPoints, descriptors) = layer.ChooseBlocks(prevX, prevY);
-                }
-
-                var result = SiftMatcher.KnnMatch(keyPoints, descriptors, greyMiniMapMat, null, DescriptorMatcherType.BruteForce);
-                if (result != default)
-                {
-                    return result;
-                }
-            }
-            catch (Exception e)
-            {
-                Debug.WriteLine($"地图{Type}层数{layer.Floor},特征匹配失败:{e.Message}");
-            }
-        }
-
-        return default;
+    /// <summary>SIFT 定位小地图，返回坐标、层比例和命中的层，失败返回 null。有上一个点位时只在附近匹配</summary>
+    /// <param name="miniMap">小地图外接正方形，彩色图才能使用区域分类</param>
+    /// <param name="previous">上一次成功的结果，没有时为 null</param>
+    /// <param name="allowFullSearch">没有上一个点位且分类的分区全部失败时，是否全图匹配</param>
+    internal MiniMapMatchResult? LocateMiniMap(Mat miniMap, MiniMapMatchResult? previous, bool allowFullSearch = true)
+    {
+        return previous == null || (previous.ImagePosition.X <= 0 && previous.ImagePosition.Y <= 0)
+            ? _miniMapSiftLocator.LocateGlobal(miniMap, allowFullSearch)
+            : _miniMapSiftLocator.LocateNearby(miniMap, previous);
     }
 
     #region 坐标系转换

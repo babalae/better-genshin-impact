@@ -363,7 +363,8 @@ public class MapMaskTrigger : ITaskTrigger
         using var imageRegion = new ImageRegion(workItem.Mat, 0, 0);
         workItem.Mat = null;
 
-        _navigationInstance.GetPositionStable(imageRegion, nameof(MapTypes.Teyvat), workItem.MapMatchingMethod, out var result);
+        // 遮罩会持续收到新帧，分类的分区都匹配失败时等下一帧，不做耗时数秒的全图匹配
+        _navigationInstance.GetPositionStable(imageRegion, nameof(MapTypes.Teyvat), workItem.MapMatchingMethod, out var result, allowFullSearch: false);
         if (result != null)
         {
             var sceneMap = MapManager.GetMap(MapTypes.Teyvat, workItem.MapMatchingMethod);
@@ -378,7 +379,7 @@ public class MapMaskTrigger : ITaskTrigger
     /// <summary>将小地图定位中心及显示范围转换为场景原生图像视口。</summary>
     internal static Rect CreateMiniMapViewport(MiniMapMatchResult result, ISceneMap map)
     {
-        // 将预处理放大的小地图像素按成功层的比例换算成游戏单位，SIFT 沿用普通地图比例。
+        // 将预处理放大的小地图像素按成功层的比例换算成游戏单位。
         var layerScale = result.LayerScale ?? 1;
         var worldUnitsPerScreenPixel = (double)MiniMapMatchConfig.ExactSize / MiniMapMatchConfig.OriginalSize / layerScale;
 

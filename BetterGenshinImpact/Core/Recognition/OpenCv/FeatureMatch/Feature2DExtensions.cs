@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using BetterGenshinImpact.Core.Recognition.OpenCv.Model;
@@ -197,6 +197,63 @@ public static class Feature2DExtensions
         speedTimer.DebugPrint();
         // 返回小地图在大地图中的中心坐标
         return transformedCenter[0];
+    }
+
+    /// <summary>提取查询图特征，供同一张图与多组训练特征匹配时复用。</summary>
+    internal static QueryFeatures ExtractQueryFeatures(this Feature2D feature2D, Mat queryMat)
+    {
+        var descriptors = new Mat();
+        feature2D.DetectAndCompute(queryMat, null, out var keyPoints, descriptors);
+        return new QueryFeatures(keyPoints, descriptors, queryMat.Size());
+    }
+
+    /// <summary>
+    /// 使用已提取的查询特征匹配，返回变换和内点数，匹配点不足时返回 null。
+    /// 匹配规则与 <see cref="KnnMatch"/> 一致，结果是否可信由调用方校验
+    /// </summary>
+    /// <param name="query">查询图特征。</param>
+    /// <param name="trainKeyPoints">训练图特征点。</param>
+    /// <param name="trainDescriptors">训练图描述子，32 位浮点或 8 位整数。</param>
+    /// <param name="matcherType">描述符匹配器的类型。FlannBased 只支持 32 位浮点。</param>
+    internal static FeatureTransform? KnnMatchTransform(QueryFeatures query, KeyPoint[] trainKeyPoints, Mat trainDescriptors,
+        DescriptorMatcherType matcherType = DescriptorMatcherType.BruteForce)
+    {
+        if (query.IsEmpty || trainDescriptors.Rows < 2)
+        {
+            return null;
+        }
+
+        // 应用比例测试来过滤匹配点
+        var matches = GetMatcher(matcherType).KnnMatch(query.GetDescriptors(trainDescriptors.Type()), trainDescriptors, k: 2);
+        var goodMatches = matches
+            .Where(match => match.Length == 2 && match[0].Distance < 0.75 * match[1].Distance)
+            .Select(match => match[0])
+            .ToList();
+        if (goodMatches.Count < 7)
+        {
+            return null;
+        }
+
+        // 使用RANSAC找到变换矩阵
+        var srcPts = goodMatches.Select(m => query.KeyPoints[m.QueryIdx].Pt).ToList().ToPoint2d();
+        var dstPts = goodMatches.Select(m => trainKeyPoints[m.TrainIdx].Pt).ToList().ToPoint2d();
+        using var mask = new Mat();
+        using var hMat = Cv2.FindHomography(srcPts, dstPts, HomographyMethods.Ransac, 3.0, mask);
+        if (hMat.Empty())
+        {
+            return null;
+        }
+
+        // 用中心及其右侧、下侧各四分之一图宽处的点，求中心位置和两个方向的缩放
+        var center = new Point2f(query.ImageSize.Width / 2f, query.ImageSize.Height / 2f);
+        var step = query.ImageSize.Width / 4f;
+        var points = Cv2.PerspectiveTransform(
+            [center, new Point2f(center.X + step, center.Y), new Point2f(center.X, center.Y + step)], hMat);
+        return new FeatureTransform(
+            points[0],
+            new Point2f((points[1].X - points[0].X) / step, (points[1].Y - points[0].Y) / step),
+            new Point2f((points[2].X - points[0].X) / step, (points[2].Y - points[0].Y) / step),
+            Cv2.CountNonZero(mask));
     }
 
     public static Point2f KnnMatchLocal(

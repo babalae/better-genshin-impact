@@ -154,6 +154,33 @@ public class KeyPointFeatureBlockHelper
         return mergedKeyPointBlock;
     }
 
+    /// <summary>合并指定格子的特征。没有特征时返回的描述子为 null。</summary>
+    /// <param name="splitKeyPoints">切割后的特征块。</param>
+    /// <param name="matches">完整描述子。</param>
+    /// <param name="cells">格号，等于行 × 列数 + 列。</param>
+    public static KeyPointFeatureBlock MergeFeaturesInCells(KeyPointFeatureBlock[][] splitKeyPoints, Mat matches, IEnumerable<int> cells)
+    {
+        var merged = new KeyPointFeatureBlock();
+        var cols = splitKeyPoints[0].Length;
+        foreach (var cell in cells)
+        {
+            // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
+            if (splitKeyPoints[cell / cols][cell % cols] is { } block)
+            {
+                merged.KeyPointList.AddRange(block.KeyPointList);
+                merged.KeyPointIndexList.AddRange(block.KeyPointIndexList);
+            }
+        }
+
+        if (merged.KeyPointIndexList.Count > 0)
+        {
+            merged.Descriptor = new Mat(merged.KeyPointIndexList.Count, matches.Cols, MatType.CV_32FC1);
+            InitBlockMat(merged.KeyPointIndexList, merged.Descriptor, matches);
+        }
+
+        return merged;
+    }
+
     public static KeyPointFeatureBlock MergeNeighboringFeatures(KeyPointFeatureBlock[][] splitKeyPoints, Mat matches, int cellRow, int cellCol)
     {
         var matchesCols = matches.Cols; // SURF 64  SIFT 128

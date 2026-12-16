@@ -13,6 +13,7 @@
 - [BetterGI 输入层 InputHub 设计](input-hub.md)
 - [键鼠监听与热键重构](input-monitor-hotkey.md)（第 1 版，待确认；全局钩子收归 `GlobalInputMonitor`，热键收归 `HotkeyService`，键鼠监听支持组合键，热键输入控件改造）
 - [遮罩窗口（MaskWindow）统一设计](mask-window.md)
+- [小地图分层 SIFT 与区域分类定位设计](minimap-layered-sift.md)（第 1 版，主程序已实施，待游戏内验收）
 - [配置持久化链路（AllConfig 保存）优化](config-persistence.md)
 - [实时触发器生命周期与启停设计](realtime-trigger.md)
 - [TaskTriggerDispatcher 依赖注入改造设计](task-trigger-dispatcher-di.md)

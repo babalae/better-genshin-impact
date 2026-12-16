@@ -83,6 +83,12 @@ public class BgiOnnxModel
         Register("ItemIcon", @"Assets\Model\ItemV2\item.onnx");
 
     /// <summary>
+    /// 小地图区域分类模型，固定使用 CPU。与 minimap_routes.json 成对更新。
+    /// </summary>
+    public static readonly BgiOnnxModel MiniMapClassify =
+        Register("MiniMapClassify", @"Assets\Model\Map\minimap_classify.onnx");
+
+    /// <summary>
     /// Silero 人声检测模型
     /// </summary>
     public static readonly BgiOnnxModel SileroVad =
