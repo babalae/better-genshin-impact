@@ -79,6 +79,9 @@ public partial class TpTask
         var domainTemplate = GetMapIconTemplate("Domain.png");
         var waypointTemplate = GetMapIconTemplate("TeleportWaypoint.png");
 
+        // 地图可能已经放得足够大。用准备阶段认可的实际缩放检查画面是否稳定，仍按当前帧投影。
+        var preparedZoomLevel = view.AdjustedZoomLevel ?? view.ZoomLevel;
+
         // 给地图缩放和图标淡入留出时间。每次都在同一帧内同时验证两个图标。
         const int maxAttempts = 3;
         for (var attempt = 0; attempt < maxAttempts; attempt++)
@@ -91,7 +94,7 @@ public partial class TpTask
             }
 
             var zoom = GetBigMapZoomLevel(frame);
-            if (!IsZoomCloseEnough(zoom, target.FinalClickZoomLevel))
+            if (!IsZoomCloseEnough(zoom, preparedZoomLevel))
             {
                 continue;
             }

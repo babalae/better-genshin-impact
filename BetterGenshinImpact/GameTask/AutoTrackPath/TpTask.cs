@@ -219,6 +219,10 @@ public partial class TpTask : ITpTask
         public double ClickX { get; init; }
         public double ClickY { get; init; }
         public double ZoomLevel { get; init; }
+
+        /// <summary>保留缩放前的投影视图时，记录调整后实测的缩放级别。未调整时使用 ZoomLevel。</summary>
+        public double? AdjustedZoomLevel { get; set; }
+
         public double NearestNeighborScreenDistance { get; init; }
         public double SearchRadius { get; init; }
         public double RequiredVisibleRadius { get; init; }
@@ -649,6 +653,7 @@ public partial class TpTask : ITpTask
                 else if (keepViewBeforeZoom)
                 {
                     // 局部图标匹配用放大前的投影位置限定搜索范围，避免在低纹理区域重复全图定位。
+                    evaluation.View.AdjustedZoomLevel = adjustedZoomLevel;
                     return evaluation.View;
                 }
 
