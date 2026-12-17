@@ -13,6 +13,7 @@ using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Service.Instance;
 using Microsoft.Extensions.DependencyInjection;
+using BetterGenshinImpact.Service.ChildSession;
 using Wpf.Ui;
 
 namespace BetterGenshinImpact.Service;
@@ -145,6 +146,12 @@ public class ApplicationHostService(
                             var scheduler = App.GetService<ScriptControlViewModel>();
                             scheduler?.OnStartMultiScriptTaskProgressAsync(cmdOptions.GroupNames);
                         }
+                        break;
+
+                    case CommandLineAction.StartChildSession:
+                        // 命令行：创建桌面分身（默认隐藏窗口），并把后面的参数透传给分身里的 BetterGI。
+                        _ = _navigationWindow.Navigate(typeof(HomePage));
+                        _ = ChildSessionCli.RunStartAndHideAsync(cmdOptions.ChildSessionExtraArgs);
                         break;
 
                     case CommandLineAction.Start:
