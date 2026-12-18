@@ -9,6 +9,7 @@ using BetterGenshinImpact.GameTask.AutoFight.Model;
 using BetterGenshinImpact.GameTask.AutoFight.Script;
 using BetterGenshinImpact.GameTask.AutoGeniusInvokation.Exception;
 using BetterGenshinImpact.GameTask.AutoPick.Assets;
+using BetterGenshinImpact.GameTask.AutoPathing.Suspend;
 using BetterGenshinImpact.GameTask.Common.Map;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.Helpers;
@@ -365,7 +366,7 @@ public partial class AutoDomainTask : ISoloTask<Dictionary<string, int>>
 
             // 4. 走到石化古树处
             Logger.LogInformation("自动秘境：{Text}", "4. 走到石化古树处");
-            await WalkToPressF();
+            await WalkToPetrifiedTree();
 
             // 5. 快速领取奖励并判断是否有下一轮
             Logger.LogInformation("自动秘境：{Text}", "5. 领取奖励");
@@ -883,6 +884,187 @@ public partial class AutoDomainTask : ISoloTask<Dictionary<string, int>>
                 }
             }
         }), _ct);
+    }
+
+    /// <summary>
+    /// 走到石化古树处：使用实时古树检测闭环回正与失速绕行，避免被秘境中心实体挡偏或卡死。
+    /// </summary>
+    private async Task WalkToPetrifiedTree()
+    {
+        if (_ct.IsCancellationRequested)
+        {
+            return;
+        }
+
+        // 桌面端与 WebSdk（Viewport.DpiScale 恒为 1）均由闭环自适应增益直接收敛，不再保留无效 DPI 覆盖分支
+        var planner = new PetrifiedTreeApproachPlanner(_config.WalkToF);
+        using var host = new AutoDomainTreeApproachHost(this);
+        var runner = new PetrifiedTreeApproachRunner(planner, host);
+
+        await Task.Run(() => runner.RunAsync(_ct), _ct);
+    }
+
+    /// <summary>
+    /// 单帧截图视图适配器：复用同一帧完成交互键检测、古树推理与小地图朝向读取。
+    /// </summary>
+    private sealed class AutoDomainFrameCapture(AutoDomainTask owner) : IApproachFrameCapture
+    {
+        private readonly ImageRegion _region = Common.TaskControl.CaptureToRectArea();
+
+        public int Width => _region.Width;
+
+        public int Height => _region.Height;
+
+        public bool TryFindInteractKey(out VK interactKey)
+        {
+            var pickAssets = AutoPickAssets.Get(_region, TaskContext.Instance().Config.AutoPickConfig.PickKey);
+            using var fRectArea = _region.Find(pickAssets.PickRo);
+            if (fRectArea.IsEmpty())
+            {
+                interactKey = default;
+                return false;
+            }
+
+            interactKey = pickAssets.PickVk;
+            return true;
+        }
+
+        public TreeBounds? DetectTree()
+        {
+            var rect = owner.DetectTree(_region);
+            return rect != default ? new TreeBounds(rect.X, rect.Y, rect.Width, rect.Height) : null;
+        }
+
+        public float ComputeCameraAngle()
+        {
+            return CameraOrientation.Compute(_region.SrcMat);
+        }
+
+        public void Dispose()
+        {
+            _region.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// 自动秘境任务宿主适配器，将执行器动作映射为游戏截图、前台输入、暂停感知与超时传送重试。
+    /// </summary>
+    private sealed class AutoDomainTreeApproachHost : IPetrifiedTreeApproachHost, ISuspendable, IDisposable
+    {
+        private readonly AutoDomainTask _owner;
+        private readonly TimeProvider _timeProvider = TimeProvider.System;
+        private readonly object _suspendLock = new();
+        private readonly string _suspendKey = $"AutoDomainTreeApproach-{Guid.NewGuid():N}";
+        private bool _isSuspended;
+        private long _suspendStartTimestamp;
+        private TimeSpan _pendingSuspendedDuration;
+        private bool _hasPendingSuspend;
+
+        public AutoDomainTreeApproachHost(AutoDomainTask owner)
+        {
+            _owner = owner;
+            // 接入 TaskControl.TrySuspend 暂停通知：暂停时经当前后端主动释放 5 个移动键，恢复时兜底补发并扣除暂停时长
+            RunnerContext.Instance.SuspendableDictionary[_suspendKey] = this;
+        }
+
+        public bool IsSuspended
+        {
+            get
+            {
+                lock (_suspendLock)
+                {
+                    return _isSuspended;
+                }
+            }
+        }
+
+        public void Suspend()
+        {
+            var enteredSuspend = false;
+            lock (_suspendLock)
+            {
+                if (!_isSuspended)
+                {
+                    _isSuspended = true;
+                    _suspendStartTimestamp = _timeProvider.GetTimestamp();
+                    enteredSuspend = true;
+                }
+            }
+
+            if (enteredSuspend)
+            {
+                // 锁外主动通过当前后端释放全部 5 个移动键，确保 WebSdk/Gamepad 虚拟按键在暂停期间同样抬起
+                MovementKeySynchronizer.ReleaseAllActions(
+                    SimulateAction,
+                    ex => Logger.LogDebug(ex, "自动秘境：暂停时释放移动按键失败"));
+            }
+        }
+
+        public void Resume()
+        {
+            lock (_suspendLock)
+            {
+                if (_isSuspended)
+                {
+                    var elapsed = _timeProvider.GetElapsedTime(_suspendStartTimestamp);
+                    if (elapsed > TimeSpan.Zero)
+                    {
+                        _pendingSuspendedDuration += elapsed;
+                    }
+
+                    _isSuspended = false;
+                    _hasPendingSuspend = true;
+                }
+            }
+        }
+
+        public bool TryConsumeSuspendInterruption(out TimeSpan suspendedDuration)
+        {
+            lock (_suspendLock)
+            {
+                if (!_hasPendingSuspend)
+                {
+                    suspendedDuration = TimeSpan.Zero;
+                    return false;
+                }
+
+                suspendedDuration = _pendingSuspendedDuration;
+                _pendingSuspendedDuration = TimeSpan.Zero;
+                _hasPendingSuspend = false;
+                return true;
+            }
+        }
+
+        public IApproachFrameCapture CaptureFrame() => new AutoDomainFrameCapture(_owner);
+
+        public void SimulateAction(GIActions action, KeyType keyType) =>
+            InputHub.Foreground.SimulateAction(action, keyType);
+
+        public void MoveMouseBy(int dx, int dy) =>
+            InputHub.Foreground.Mouse.MoveMouseBy(dx, dy);
+
+        public void PressInteractKey(VK interactKey) =>
+            InputHub.Foreground.Keyboard.KeyPress(interactKey);
+
+        public Task DelayAsync(TimeSpan duration, CancellationToken ct) =>
+            Delay(Math.Max(0, (int)Math.Ceiling(duration.TotalMilliseconds)), ct);
+
+        public void ClearOverlay() =>
+            TaskContext.Instance().Runtime?.MaskWindowDrawingBoard.ClearAll();
+
+        public void LogInformation(string message) =>
+            Logger.LogInformation("{Text}", message);
+
+        public void OnTimedOutRecover()
+        {
+            Logger.LogWarning("自动秘境：{Text}", "前往目标位置处超时，如果选择了秘境名称，将在传送后重试秘境！");
+            Avatar.TpForRecover(_owner._ct, new RetryException("前往目标位置处超时，先传送到七天神像，然后重试秘境"));
+        }
+
+        public void Dispose()
+        {
+            RunnerContext.Instance.SuspendableDictionary.Remove(_suspendKey);
+        }
     }
 
     private Task StartFight(CombatScenes combatScenes, List<CombatCommand> combatCommands)
