@@ -86,7 +86,7 @@ public class ScanPickTask
         InputHub.Foreground.SimulateAction(GIActions.Drop);
         await ResetCamera(ct);
 
-        Logger.LogInformation("拾取跟踪 v6，常规扫描 {Seconds} 秒", sec);
+        Logger.LogInformation("拾取跟踪 v7，常规扫描 {Seconds} 秒", sec);
         Rect? previous = null;
         var promptFrames = 0;
         var stillFrames = 0;
@@ -190,6 +190,23 @@ public class ScanPickTask
                 await _runtime.Delay(250, ct);
                 continue;
             }
+            // 近处光柱被角色遮住时，另一侧的候选可能持续出现，单纯等两帧仍会来回横移。
+            // 先沿原目标的纵向补一步，再用下一帧决定是否真的需要反向。
+            if (!prompt && previous is { } prior && lastSide != 0)
+            {
+                var oldDx = (CenterX(prior) - _realCaptureRect.Width / 2.0) / scale;
+                var oldDy = 830 - prior.Bottom / scale;
+                if (ShouldProbeBeforeReversal(lastSide, oldDx, oldDy, dx, dy))
+                {
+                    Logger.LogDebug("拾取近处目标切换，纵向探测后复查");
+                    previous = null;
+                    stalledFrames = stillFrames = 0;
+                    pendingSide = -lastSide;
+                    await WalkByDirection(ct, oldDy < -70 ? GIActions.MoveBackward : GIActions.MoveForward, 200);
+                    await _runtime.Delay(230, ct);
+                    continue;
+                }
+            }
             previous = target;
             Logger.LogDebug("拾取跟踪 dx={Dx} bottom={Bottom} 候选={Count}", dx, bottom, pickItems.Count);
 
@@ -216,6 +233,12 @@ public class ScanPickTask
         InputHub.ReleaseAll();
         InputHub.Foreground.SimulateAction(GIActions.Drop);
     }
+
+    /// <summary>仅在失去近处目标并跳到另一侧光柱时补步，保留同一光柱的正常微调。</summary>
+    internal static bool ShouldProbeBeforeReversal(int lastSide, double oldDx, double oldDy, double dx, double dy) =>
+        Math.Sign(oldDx) == lastSide && Math.Sign(dx) == -lastSide &&
+        Math.Abs(oldDx) <= 320 && Math.Abs(oldDy) <= 180 &&
+        Math.Abs(dx - oldDx) >= 240 && ShouldStrafe(dx, dy);
 
     /// <summary>正常移动和脱困共用同一横移判定，避免脱困继续撞向障碍。</summary>
     private static bool ShouldStrafe(double dx, double dy) =>

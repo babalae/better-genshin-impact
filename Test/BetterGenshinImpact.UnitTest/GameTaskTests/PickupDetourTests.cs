@@ -17,4 +17,17 @@ public sealed class PickupDetourTests
     {
         Assert.Equal(expected, ScanPickTask.GetDetour(dx, dy).Direction);
     }
+
+    /// <summary>回放瀑布旁两侧光柱交替出现的坐标，并排除微调、同侧续跟及远处目标。</summary>
+    [Theory]
+    [InlineData(-1, -199.5, 96, 247.5, 62, true)]
+    [InlineData(1, 187, 62, -264.5, 94, true)]
+    [InlineData(-1, -100, 40, 110, 40, false)]
+    [InlineData(1, 180, 60, 280, 50, false)]
+    [InlineData(-1, -500, 96, 260, 40, false)]
+    [InlineData(-1, -199, 96, 100, 300, false)]
+    public void TargetChange_ProbesOnlyWhenCloseAndReversing(int side, double x, double y, double nextX, double nextY, bool expected)
+    {
+        Assert.Equal(expected, ScanPickTask.ShouldProbeBeforeReversal(side, x, y, nextX, nextY));
+    }
 }
