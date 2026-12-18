@@ -1,3 +1,4 @@
+using BetterGenshinImpact.GameTask.AutoPick.Assets;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Input;
 using System;
@@ -85,12 +86,60 @@ public class ScanPickTask
         InputHub.Foreground.SimulateAction(GIActions.Drop);
         await ResetCamera(ct);
 
-        while (!ct.IsCancellationRequested && timeoutStopwatch.Elapsed < finishTime)
+        Logger.LogInformation("拾取跟踪 v5，常规扫描 {Seconds} 秒", sec);
+        Rect? previous = null;
+        var promptFrames = 0;
+        var stillFrames = 0;
+        var stalledFrames = 0;
+        Rect? stallAnchor = null;
+        var tail = new PickupTail();
+        var scale = _realCaptureRect.Width / 1920.0;
+        var lastSide = 0;
+        var pendingSide = 0;
+        while (sec > 0 && !ct.IsCancellationRequested)
         {
-            var (hasItems, pickItems) = DetectPickableItems(predictor);
+            var (hasItems, pickItems, prompt) = DetectPickableItems(predictor);
+            // 到时只处理当前视野内的物品，停步给按键、动画和截图留出时间。
+            var overtime = timeoutStopwatch.Elapsed - finishTime;
+            if (overtime >= TimeSpan.Zero)
+            {
+                var wasActive = tail.Active;
+                if (!tail.Continue(overtime, hasItems, prompt))
+                {
+                    Logger.LogInformation("拾取结束当前视野候选={Count} 交互提示={Visible} 收尾={Tail} 超出常规时长={Ms}ms",
+                        pickItems.Count, prompt, tail.Active, (int)overtime.TotalMilliseconds);
+                    if (hasItems)
+                    {
+                        var lastTarget = SelectTarget(pickItems, previous, scale);
+                        Logger.LogInformation("拾取末帧候选位置 dx={Dx} bottom={Bottom}",
+                            CenterX(lastTarget) / scale - 960, lastTarget.Bottom / scale);
+                    }
+                    break;
+                }
+                if (!wasActive)
+                    Logger.LogInformation("拾取收尾开始 视野候选={Count} 交互提示={Visible}", pickItems.Count, prompt);
+                if (!wasActive || prompt || !hasItems)
+                {
+                    previous = null;
+                    await _runtime.Delay(wasActive ? 180 : 350, ct);
+                    continue;
+                }
+                // 定位只依据复查后的光柱，不在收尾阶段转动镜头搜索新目标。
+            }
+            if (!hasItems || prompt) lastSide = pendingSide = 0;
+            // 给原有白名单拾取器留出识别和连续拾取时间，不直接按交互键。
+            if (prompt && ++promptFrames <= 6)
+            {
+                previous = null;
+                Logger.LogDebug("拾取提示可见，停步等待自动拾取");
+                await _runtime.Delay(180, ct);
+                continue;
+            }
+            if (!prompt) promptFrames = 0;
             // Logger.LogInformation("存在可拾取物品: {0}", hasItems);
             if (!hasItems)
             {
+                previous = null;
                 InputHub.ReleaseAll();
                 await ResetCamera(ct);
                 for (var i = 0; i < 10 && timeoutStopwatch.Elapsed < finishTime; i++)
@@ -100,13 +149,13 @@ public class ScanPickTask
                         await WalkByDirection(ct, GIActions.MoveForward, 100);
                     InputHub.Foreground.SimulateAction(GIActions.Drop);
                     await _runtime.Delay(300, ct);
-                    (hasItems, pickItems) = DetectPickableItems(predictor);
-                    if (hasItems) break;
+                    (hasItems, pickItems, prompt) = DetectPickableItems(predictor);
+                    if (prompt || hasItems) break;
                 }
             }
 
             // 一整圈都没有发现物品时，不要提前结束扫描，继续按配置时长扫描
-            if (!hasItems)
+            if (!hasItems || (prompt && promptFrames == 0))
             {
                 continue;
             }
@@ -114,86 +163,125 @@ public class ScanPickTask
             // 扫圈中命中物品时相机已转到物品方向，保持当前视角直接移动；
             // 检测坐标只在当前视角下有效，回正相机会让物品移出视野、坐标失效
 
-            // Assume 1080p resolution
-            // approximate dist=(x-960)**2+14*(y-888.88)**2
+            // 按光柱底部中心选点。同一目标小幅位移时优先续跟，避免多个掉落物抢占方向。
 
-            pickItems = pickItems.OrderBy(rect => Math.Pow(rect.X - 960, 2) +
-                14 * Math.Pow(rect.Bottom - 888.88, 2)).ToList();
-            var toPickItem = pickItems[0];
-            Logger.LogDebug("Fetching: {0}", toPickItem);
-            Logger.LogDebug("Using coord: {0} {1}", toPickItem.X, toPickItem.Bottom);
-            MoveTowardsItem(toPickItem);
+            var target = SelectTarget(pickItems, previous, scale);
+            var dx = (CenterX(target) - _realCaptureRect.Width / 2.0) / scale;
+            var bottom = target.Bottom / scale;
+            var dy = 830 - bottom;
+            var near = Math.Abs(dx) <= 85 && Math.Abs(dy) <= 70;
+            stillFrames = near && previous.HasValue ? stillFrames + 1 : 0;
+            // 连续短按后光柱几乎不动，多为地形遮挡或远景误识别。横移一步重新观察。
+            // 比较整段位移，避免把连续缓慢靠近误判为停滞。
+            if (near || previous == null || stalledFrames == 0) stallAnchor = previous;
+            stalledFrames = !near && stallAnchor is { } last &&
+                            Math.Abs(CenterX(last) - CenterX(target)) < 14 * scale &&
+                            Math.Abs(last.Bottom - target.Bottom) < 18 * scale
+                ? stalledFrames + 1 : 0;
+            if (stalledFrames >= 4)
+            {
+                Logger.LogDebug("拾取目标位置停滞，侧移重测");
+                previous = null;
+                stalledFrames = 0;
+                lastSide = dx < 0 ? -1 : 1;
+                pendingSide = 0;
+                await WalkByDirection(ct, dx < 0 ? GIActions.MoveLeft : GIActions.MoveRight, 130);
+                await _runtime.Delay(250, ct);
+                continue;
+            }
+            previous = target;
+            Logger.LogDebug("拾取跟踪 dx={Dx} bottom={Bottom} 候选={Count}", dx, bottom, pickItems.Count);
 
-            await _runtime.Delay(200, ct);
-            InputHub.Foreground.SimulateAction(GIActions.Drop);
+            // 进入拾取范围先静止，若一直无提示再小步向前探测。
+            if (near) pendingSide = 0;
+            if (!near || stillFrames >= 2)
+            {
+                // 左右方向突然反转时先停一步，连续两帧确认后才允许反向。
+                var side = !near && Math.Abs(dx) > 85 && Math.Abs(dx) >= 1.4 * Math.Abs(dy)
+                    ? Math.Sign(dx) : 0;
+                if (side != 0 && lastSide == -side && pendingSide != side)
+                {
+                    pendingSide = side;
+                    Logger.LogDebug("拾取反向待确认，停步复测");
+                    await _runtime.Delay(180, ct);
+                    continue;
+                }
+                pendingSide = 0;
+                if (side != 0) lastSide = side;
+                await MoveTowardsItem(dx, dy, near, side != 0, ct);
+                stillFrames = 0;
+            }
+            await _runtime.Delay(230, ct);
         }
-        Logger.LogInformation("超时或视野内没有可拾取物品，结束扫描");
         InputHub.ReleaseAll();
         InputHub.Foreground.SimulateAction(GIActions.Drop);
     }
 
-    /// <summary>
-    /// Moves the character towards the specified item by controlling movement keys
-    /// </summary>
-    /// <param name="toPickItem">The item to move towards</param>
-    private static void MoveTowardsItem(Rect toPickItem)
+    /// <summary>光柱水平中心，避免宽框左边缘产生偏差。</summary>
+    private static double CenterX(Rect r) => r.X + r.Width / 2.0;
+
+    /// <summary>保留接近上次位置的候选，丢失后重新选择离角色最近的光柱。</summary>
+    private static Rect SelectTarget(List<Rect> items, Rect? previous, double scale)
     {
-        // 需要避免两个对向的键同时按下
-        // 左右转向不再受物品底边 y 坐标限制：无论远近都按物品中心相对屏幕中心（960）的横向偏移转向，
-        // 避免远处斜向掉落物只能直行靠近、无法拾取的问题
-        var itemCenterX = toPickItem.X + toPickItem.Width / 2.0;
-        if (itemCenterX < 880)
+        if (previous is { } last)
         {
-            InputHub.Foreground.SimulateAction(GIActions.MoveRight, KeyType.KeyUp);
-            InputHub.Foreground.SimulateAction(GIActions.MoveLeft, KeyType.KeyDown);
-        }
-        else if (itemCenterX > 1040)
-        {
-            InputHub.Foreground.SimulateAction(GIActions.MoveLeft, KeyType.KeyUp);
-            InputHub.Foreground.SimulateAction(GIActions.MoveRight, KeyType.KeyDown);
-        }
-        else
-        {
-            InputHub.Foreground.SimulateAction(GIActions.MoveLeft, KeyType.KeyUp);
-            InputHub.Foreground.SimulateAction(GIActions.MoveRight, KeyType.KeyUp);
+            var match = items.MinBy(r => Math.Pow(CenterX(r) - CenterX(last), 2) +
+                                         4 * Math.Pow(r.Bottom - last.Bottom, 2));
+            if (Math.Abs(CenterX(match) - CenterX(last)) < 240 * scale &&
+                Math.Abs(match.Bottom - last.Bottom) < 130 * scale)
+                return match;
         }
 
-        if (toPickItem.Bottom < 770)
-        {
-            InputHub.Foreground.SimulateAction(GIActions.MoveBackward, KeyType.KeyUp);
-            InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
-        }
-        else if (toPickItem.Bottom > 900)
-        {
-            InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyUp);
-            InputHub.Foreground.SimulateAction(GIActions.MoveBackward, KeyType.KeyDown);
-        }
-        else
-        {
-            InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyUp);
-            InputHub.Foreground.SimulateAction(GIActions.MoveBackward, KeyType.KeyUp);
-        }
+        return items.MinBy(r => Math.Pow(CenterX(r) - 960 * scale, 2) +
+                                4 * Math.Pow(r.Bottom - 830 * scale, 2));
     }
 
+    /// <summary>单轴短按后释放。左右转向不受底边限制，避免对向键同时按下或推理期间持续移动。</summary>
+    private async Task MoveTowardsItem(double dx, double dy, bool probe, bool horizontal, CancellationToken ct)
+    {
+
+        var direction = horizontal
+            ? (dx < 0 ? GIActions.MoveLeft : GIActions.MoveRight)
+            : (dy >= 0 || probe ? GIActions.MoveForward : GIActions.MoveBackward);
+        var distance = horizontal ? Math.Abs(dx) : Math.Abs(dy) * 1.6;
+        var duration = probe ? 50 : Math.Clamp((int)(distance * 0.30), 50, 155);
+        await WalkByDirection(ct, direction, duration);
+    }
     /// <summary>
     /// Detects pickable items in the current view
     /// </summary>
     /// <returns>A tuple containing whether items were found and the list of pickable items</returns>
-    private (bool hasItems, List<Rect> pickItems) DetectPickableItems(BgiYoloPredictor predictor)
+    private (bool hasItems, List<Rect> pickItems, bool prompt) DetectPickableItems(BgiYoloPredictor predictor)
     {
         using var ra = _runtime.CaptureToRectArea();
         var resultDic = predictor.Detect(ra);
         // 过滤出可拾取物品
         var pickItems = resultDic.Where(x => x.Key is "drops" or "ore")
-            .SelectMany(x => x.Value).ToList();
-        return (pickItems.Count > 0, pickItems);
+            .SelectMany(x => x.Value).Where(IsWorldTarget).ToList();
+        using var key = ra.Find(AutoPickAssets.Get(ra, _config.AutoPickConfig.PickKey).PickRo);
+        return (pickItems.Count > 0, pickItems, !key.IsEmpty());
     }
 
+    /// <summary>排除光柱底端落在小地图、顶部菜单、队伍头像及底部血条内的误检。</summary>
+    private bool IsWorldTarget(Rect rect)
+    {
+        var scale = _realCaptureRect.Width / 1920.0;
+        var x = CenterX(rect) / scale;
+        var y = rect.Bottom / scale;
+        var hud = (x < 305 && y < 275) || (x > 1300 && y < 116) ||
+                  (x > 1760 && y is > 248 and < 600) ||
+                  (x is > 725 and < 1195 && y > 1000);
+        if (hud) Logger.LogDebug("忽略界面候选 x={X} bottom={Y}", x, y);
+        return !hud;
+    }
+
+    /// <summary>记录移动方向，在短按结束或取消时确保松键。</summary>
     private async Task WalkByDirection(CancellationToken ct, GIActions act, int ms = 1000)
     {
+        Logger.LogDebug("拾取移动 {Direction} {Duration}ms", act, ms);
         InputHub.Foreground.SimulateAction(act, KeyType.KeyDown);
-        await _runtime.Delay(ms, ct);
-        InputHub.Foreground.SimulateAction(act, KeyType.KeyUp);
+        try { await Task.Delay(ms, ct); }
+        finally { InputHub.Foreground.SimulateAction(act, KeyType.KeyUp); }
     }
 
     // 回正 并下移视角
