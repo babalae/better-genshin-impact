@@ -86,7 +86,7 @@ public class ScanPickTask
         InputHub.Foreground.SimulateAction(GIActions.Drop);
         await ResetCamera(ct);
 
-        Logger.LogInformation("拾取跟踪 v5，常规扫描 {Seconds} 秒", sec);
+        Logger.LogInformation("拾取跟踪 v6，常规扫描 {Seconds} 秒", sec);
         Rect? previous = null;
         var promptFrames = 0;
         var stillFrames = 0;
@@ -171,7 +171,7 @@ public class ScanPickTask
             var dy = 830 - bottom;
             var near = Math.Abs(dx) <= 85 && Math.Abs(dy) <= 70;
             stillFrames = near && previous.HasValue ? stillFrames + 1 : 0;
-            // 连续短按后光柱几乎不动，多为地形遮挡或远景误识别。横移一步重新观察。
+            // 连续短按后光柱几乎不动，多为地形遮挡或远景误识别。换轴绕开障碍后重新观察。
             // 比较整段位移，避免把连续缓慢靠近误判为停滞。
             if (near || previous == null || stalledFrames == 0) stallAnchor = previous;
             stalledFrames = !near && stallAnchor is { } last &&
@@ -180,12 +180,13 @@ public class ScanPickTask
                 ? stalledFrames + 1 : 0;
             if (stalledFrames >= 4)
             {
-                Logger.LogDebug("拾取目标位置停滞，侧移重测");
+                var (direction, duration) = GetDetour(dx, dy);
+                Logger.LogDebug("拾取目标位置停滞，换轴重测 {Direction}", direction);
                 previous = null;
                 stalledFrames = 0;
-                lastSide = dx < 0 ? -1 : 1;
+                lastSide = direction == GIActions.MoveLeft ? -1 : direction == GIActions.MoveRight ? 1 : 0;
                 pendingSide = 0;
-                await WalkByDirection(ct, dx < 0 ? GIActions.MoveLeft : GIActions.MoveRight, 130);
+                await WalkByDirection(ct, direction, duration);
                 await _runtime.Delay(250, ct);
                 continue;
             }
@@ -197,8 +198,7 @@ public class ScanPickTask
             if (!near || stillFrames >= 2)
             {
                 // 左右方向突然反转时先停一步，连续两帧确认后才允许反向。
-                var side = !near && Math.Abs(dx) > 85 && Math.Abs(dx) >= 1.4 * Math.Abs(dy)
-                    ? Math.Sign(dx) : 0;
+                var side = ShouldStrafe(dx, dy) ? Math.Sign(dx) : 0;
                 if (side != 0 && lastSide == -side && pendingSide != side)
                 {
                     pendingSide = side;
@@ -215,6 +215,18 @@ public class ScanPickTask
         }
         InputHub.ReleaseAll();
         InputHub.Foreground.SimulateAction(GIActions.Drop);
+    }
+
+    /// <summary>正常移动和脱困共用同一横移判定，避免脱困继续撞向障碍。</summary>
+    private static bool ShouldStrafe(double dx, double dy) =>
+        Math.Abs(dx) > 85 && Math.Abs(dx) >= 1.4 * Math.Abs(dy);
+
+    /// <summary>横移受阻时，近处后撤留出绕行空间，远处向前靠近。纵向受阻时沿用侧移。</summary>
+    internal static (GIActions Direction, int Duration) GetDetour(double dx, double dy)
+    {
+        if (ShouldStrafe(dx, dy))
+            return (dy > 70 ? GIActions.MoveForward : GIActions.MoveBackward, 300);
+        return (dx < 0 ? GIActions.MoveLeft : GIActions.MoveRight, 130);
     }
 
     /// <summary>光柱水平中心，避免宽框左边缘产生偏差。</summary>
