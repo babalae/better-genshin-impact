@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Core.Script.Utils;
 using BetterGenshinImpact.GameTask.Common;
@@ -57,14 +58,19 @@ public class HtmlMask : IDisposable
     /// </summary>
     private static readonly ConcurrentDictionary<string, string> _requestWindowMap = new();
 
+    /// <summary>所属脚本的取消令牌，用于中止遮罩消息等待。</summary>
+    private readonly CancellationToken _ct;
+
     private readonly string _workDir;
     private readonly List<string> _openedWindows = [];
     private readonly object _openedWindowsLock = new();
     private bool _disposed;
 
-    public HtmlMask(string workDir)
+    /// <summary>创建关联到当前脚本执行的 HTML 遮罩。</summary>
+    public HtmlMask(string workDir, CancellationToken ct)
     {
         _workDir = workDir;
+        _ct = ct;
     }
 
     #region 窗口管理
@@ -228,6 +234,9 @@ public class HtmlMask : IDisposable
     /// <param name="timeoutMs">超时毫秒，0表示无限等待</param>
     public async Task<string?> Request(string windowId, string url, string jsonData, int timeoutMs = 0)
     {
+        var ct = _ct;
+        ct.ThrowIfCancellationRequested();
+
         var requestId = Guid.NewGuid().ToString("N");
         var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         _jsPendingRequests[requestId] = tcs;
@@ -247,9 +256,15 @@ public class HtmlMask : IDisposable
 
             HtmlMaskWindow.NotifyFlush(windowId);
 
+            await using var cancelRegistration = ct.Register(() =>
+            {
+                if (_jsPendingRequests.TryRemove(requestId, out var pending))
+                    pending.TrySetCanceled(ct);
+            });
+
             if (timeoutMs > 0)
             {
-                using var cts = new System.Threading.CancellationTokenSource(timeoutMs);
+                using var cts = new CancellationTokenSource(timeoutMs);
                 await using var registration = cts.Token.Register(() =>
                 {
                     if (_jsPendingRequests.TryRemove(requestId, out var pending))
@@ -260,7 +275,7 @@ public class HtmlMask : IDisposable
 
             return await tcs.Task;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             return null;
         }
@@ -278,6 +293,9 @@ public class HtmlMask : IDisposable
     /// <param name="timeoutMs">超时毫秒，0表示无限等待</param>
     public async Task<string?> Receive(string windowId, int timeoutMs = 0)
     {
+        var ct = _ct;
+        ct.ThrowIfCancellationRequested();
+
         if (!_fromHtmlQueues.TryGetValue(windowId, out var queue))
             return null;
 
@@ -293,7 +311,7 @@ public class HtmlMask : IDisposable
             if (timeoutMs > 0 && sw.ElapsedMilliseconds > timeoutMs)
                 return null;
 
-            await Task.Delay(50);
+            await Task.Delay(50, ct);
         }
     }
 

@@ -666,7 +666,7 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
             return;
         }
 
-        if (_instanceVisualIdentity.IsPrimary && _childSessionService.HasActiveChildSession())
+        if (_instanceVisualIdentity.IsPrimary && _childSessionService.HasActiveOwnedChildSession())
         {
             e.Cancel = true;
             ThemedMessageBox.Warning(

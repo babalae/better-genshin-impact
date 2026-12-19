@@ -37,6 +37,8 @@ internal sealed class RdpActiveXHost : AxHost
     private bool _credentialApplied;
     private bool _credentialUsedForCurrentAttempt;
 
+    internal event EventHandler? ConnectionStarting;
+
     internal event EventHandler<ChildSessionConnectionFailedEventArgs>? ConnectionFailed;
 
     internal event EventHandler? LoginCompleted;
@@ -127,6 +129,7 @@ internal sealed class RdpActiveXHost : AxHost
         _disconnectRequested = false;
         try
         {
+            ConnectionStarting?.Invoke(this, EventArgs.Empty);
             RunComStep("调用 RDP Connect()", () => InvokeComMethod(client, "Connect"));
         }
         catch

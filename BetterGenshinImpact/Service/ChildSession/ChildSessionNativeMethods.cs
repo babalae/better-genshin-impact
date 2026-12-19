@@ -140,62 +140,40 @@ internal static class ChildSessionNativeMethods
 
     internal static uint? TryGetChildSessionId()
     {
-        return WTSGetChildSessionId(out var sessionId) && sessionId != NoChildSessionId
-            ? sessionId
-            : null;
+        TryGetChildSessionId(out var sessionId);
+        return sessionId;
     }
 
-    internal static uint? TerminateChildSession()
+    // 查询失败时无法判断会话归属，不能将其视为「连接前没有子会话」。
+    internal static bool TryGetChildSessionId(out uint? sessionId)
     {
-        return TerminateChildSession(expectedSessionId: null, wait: true);
+        sessionId = null;
+        if (!WTSGetChildSessionId(out var id))
+        {
+            return Marshal.GetLastPInvokeError() == ErrorNotFound;
+        }
+
+        sessionId = id == NoChildSessionId ? null : id;
+        return true;
     }
 
-    internal static uint? TerminateChildSession(bool wait)
+    internal static uint? TerminateChildSession(uint expectedSessionId, bool wait)
     {
-        return TerminateChildSession(expectedSessionId: null, wait: wait);
-    }
-
-    /// <summary>
-    /// 仅当当前 Child Session 与预期标识一致时注销会话，避免旧界面操作误伤新会话。
-    /// </summary>
-    /// <param name="expectedSessionId">用户请求关闭的 Child Session 标识。</param>
-    internal static uint? TerminateChildSession(uint expectedSessionId)
-    {
-        return TerminateChildSession(expectedSessionId, wait: true);
-    }
-
-    /// <summary>
-    /// 查询并注销当前 Child Session，可选校验预期会话标识。
-    /// </summary>
-    /// <param name="expectedSessionId">需要匹配的会话标识；为空时注销当前 Child Session。</param>
-    /// <param name="wait">是否等待注销操作完成。</param>
-    private static uint? TerminateChildSession(uint? expectedSessionId, bool wait)
-    {
-        if (!WTSGetChildSessionId(out var childSessionId))
+        if (!TryGetChildSessionId(out var childSessionId))
         {
             var error = Marshal.GetLastPInvokeError();
-            if (error == ErrorNotFound)
-            {
-                return null;
-            }
-
             throw new Win32Exception(
                 error,
                 $"无法取得 RDP Child Session ID（Win32 错误 {error}）");
         }
 
-        if (childSessionId == NoChildSessionId)
+        // 断开 RDP 到实际注销之间，其他程序可能已创建了新的子会话。
+        if (childSessionId != expectedSessionId)
         {
             return null;
         }
 
-        if (expectedSessionId is { } expected && childSessionId != expected)
-        {
-            throw new InvalidOperationException(
-                $"桌面分身会话已从 {expected} 变更为 {childSessionId}，已取消注销操作。");
-        }
-
-        if (!WTSLogoffSession(CurrentServerHandle, childSessionId, wait))
+        if (!WTSLogoffSession(CurrentServerHandle, expectedSessionId, wait))
         {
             throw CreateLastWin32Exception($"无法注销 Child Session {childSessionId}");
         }
