@@ -1263,7 +1263,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
 
             if (UseBackgroundOperation && !SystemControl.IsGenshinImpactActive())
             {
-                content.CaptureRectArea.Derive(bbox).BackgroundClick();
+                content.CaptureRectArea.Derive(100, 100).BackgroundClick(); // 点击角色横幅外的区域才能跳过
             }
             else
             {
