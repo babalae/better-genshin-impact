@@ -226,7 +226,7 @@
         "nameEn": "chongyun",
         "type": "character",
         "name": "重云",
-        "hp": 10,
+        "hp": 11,
         "energy": 3,
         "element": "冰元素",
         "weapon": "双手剑",
@@ -295,7 +295,7 @@
         "nameEn": "kamisato_ayaka",
         "type": "character",
         "name": "神里绫华",
-        "hp": 10,
+        "hp": 11,
         "energy": 3,
         "element": "冰元素",
         "weapon": "单手剑",
@@ -372,7 +372,7 @@
         "nameEn": "eula",
         "type": "character",
         "name": "优菈",
-        "hp": 10,
+        "hp": 11,
         "energy": 2,
         "element": "冰元素",
         "weapon": "双手剑",
@@ -786,7 +786,7 @@
         "nameEn": "freminet",
         "type": "character",
         "name": "菲米尼",
-        "hp": 10,
+        "hp": 11,
         "energy": 2,
         "element": "冰元素",
         "weapon": "双手剑",
@@ -855,7 +855,7 @@
         "nameEn": "rosaria",
         "type": "character",
         "name": "罗莎莉亚",
-        "hp": 10,
+        "hp": 11,
         "energy": 2,
         "element": "冰元素",
         "weapon": "长柄武器",
@@ -1149,7 +1149,7 @@
         "nameEn": "mika",
         "type": "character",
         "name": "米卡",
-        "hp": 10,
+        "hp": 11,
         "energy": 2,
         "element": "冰元素",
         "weapon": "长柄武器",
@@ -1295,7 +1295,7 @@
         "nameEn": "xingqiu",
         "type": "character",
         "name": "行秋",
-        "hp": 10,
+        "hp": 11,
         "energy": 2,
         "element": "水元素",
         "weapon": "单手剑",
@@ -1364,7 +1364,7 @@
         "nameEn": "mona",
         "type": "character",
         "name": "莫娜",
-        "hp": 10,
+        "hp": 11,
         "energy": 3,
         "element": "水元素",
         "weapon": "法器",
@@ -2163,7 +2163,7 @@
         "nameEn": "dahlia",
         "type": "character",
         "name": "塔利雅",
-        "hp": 10,
+        "hp": 12,
         "energy": 2,
         "element": "水元素",
         "weapon": "单手剑",
@@ -2455,7 +2455,7 @@
         "nameEn": "xiangling",
         "type": "character",
         "name": "香菱",
-        "hp": 10,
+        "hp": 12,
         "energy": 2,
         "element": "火元素",
         "weapon": "长柄武器",
@@ -2938,7 +2938,7 @@
         "nameEn": "dehya",
         "type": "character",
         "name": "迪希雅",
-        "hp": 10,
+        "hp": 12,
         "energy": 2,
         "element": "火元素",
         "weapon": "双手剑",
@@ -5673,7 +5673,7 @@
         "nameEn": "lan_yan",
         "type": "character",
         "name": "蓝砚",
-        "hp": 10,
+        "hp": 11,
         "energy": 2,
         "element": "风元素",
         "weapon": "法器",
@@ -5819,7 +5819,7 @@
         "nameEn": "yumemizuki_mizuki",
         "type": "character",
         "name": "梦见月瑞希",
-        "hp": 10,
+        "hp": 12,
         "energy": 2,
         "element": "风元素",
         "weapon": "法器",
@@ -6034,7 +6034,7 @@
         "nameEn": "varka",
         "type": "character",
         "name": "法尔伽",
-        "hp": 12,
+        "hp": 11,
         "energy": 3,
         "element": "风元素",
         "weapon": "双手剑",
@@ -6958,6 +6958,83 @@
             {
                 "nameEn": "moonsign_benediction_unwithering_in_winter",
                 "name": "月兆祝赐·凌冬不凋",
+                "skillTag": [
+                    "被动技能"
+                ],
+                "cost": []
+            }
+        ]
+    },
+    {
+        "id": 1614,
+        "nameEn": "linnea",
+        "type": "character",
+        "name": "莉奈娅",
+        "hp": 11,
+        "energy": 2,
+        "element": "岩元素",
+        "weapon": "弓",
+        "skills": [
+            {
+                "nameEn": "capture_protocol",
+                "name": "捕获方案",
+                "skillTag": [
+                    "普通攻击"
+                ],
+                "cost": [
+                    {
+                        "id": 1106,
+                        "nameEn": "geo",
+                        "type": "岩元素",
+                        "count": 1
+                    },
+                    {
+                        "id": 1109,
+                        "nameEn": "unaligned_element",
+                        "type": "无色元素",
+                        "count": 2
+                    }
+                ]
+            },
+            {
+                "nameEn": "countermeasure_lumis_battle_cry",
+                "name": "对策·露米呀吼吼！",
+                "skillTag": [
+                    "元素战技"
+                ],
+                "cost": [
+                    {
+                        "id": 1106,
+                        "nameEn": "geo",
+                        "type": "岩元素",
+                        "count": 2
+                    }
+                ]
+            },
+            {
+                "nameEn": "memo_survival_guide_in_extreme_conditions",
+                "name": "备忘·绝境生存指南",
+                "skillTag": [
+                    "元素爆发"
+                ],
+                "cost": [
+                    {
+                        "id": 1106,
+                        "nameEn": "geo",
+                        "type": "岩元素",
+                        "count": 3
+                    },
+                    {
+                        "id": 1110,
+                        "nameEn": "energy",
+                        "type": "充能",
+                        "count": 2
+                    }
+                ]
+            },
+            {
+                "nameEn": "moonsign_benediction_habitat_survey",
+                "name": "月兆祝赐·栖地考察",
                 "skillTag": [
                     "被动技能"
                 ],
