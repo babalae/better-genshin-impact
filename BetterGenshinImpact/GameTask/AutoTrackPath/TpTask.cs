@@ -40,7 +40,7 @@ namespace BetterGenshinImpact.GameTask.AutoTrackPath;
 /// <summary>
 /// 传送任务，是 <see cref="ITpTask"/> 的内置实现。调用方通过 <see cref="ITpTaskFactory"/> 创建，不直接 new
 /// </summary>
-public class TpTask : ITpTask
+public partial class TpTask : ITpTask
 {
     /// <summary>
     /// 本次运行使用的运行环境
@@ -219,6 +219,10 @@ public class TpTask : ITpTask
         public double ClickX { get; init; }
         public double ClickY { get; init; }
         public double ZoomLevel { get; init; }
+
+        /// <summary>保留缩放前的投影视图时，记录调整后实测的缩放级别。未调整时使用 ZoomLevel。</summary>
+        public double? AdjustedZoomLevel { get; set; }
+
         public double NearestNeighborScreenDistance { get; init; }
         public double SearchRadius { get; init; }
         public double RequiredVisibleRadius { get; init; }
@@ -445,8 +449,18 @@ public class TpTask : ITpTask
         LogTeleportTarget(target);
         await SwitchToTeleportTargetMap(target);
 
-        var clickView = await PrepareTeleportClickView(target);
-        var fallbackCandidate = ClickTeleportTargetMapPoint(target, clickView);
+        // 新基捷城的相邻秘境和锚点单独定位，点击后的面板确认和传送等待仍走公共流程。
+        AbsoluteMapClickCandidate? fallbackCandidate = null;
+        if (ShouldUseNovokitezhgradIcons(target))
+        {
+            await ClickNovokitezhgradTarget(target);
+        }
+        else
+        {
+            var clickView = await PrepareTeleportClickView(target);
+            fallbackCandidate = ClickTeleportTargetMapPoint(target, clickView);
+        }
+
         await ClickTpPointAfterMapPointSelected(target, fallbackCandidate);
         await WaitForTeleportCompletion();
 
@@ -575,14 +589,17 @@ public class TpTask : ITpTask
                !string.Equals(s_lastSuccessfulTeleportMapName, MapTypes.Teyvat.ToString(), StringComparison.Ordinal);
     }
 
-    private async Task<TeleportClickView> PrepareTeleportClickView(TeleportTargetContext target)
+    private async Task<TeleportClickView> PrepareTeleportClickView(TeleportTargetContext target,
+        bool stopAtOverview = false, bool keepViewBeforeZoom = false)
     {
         return await PrepareTeleportClickView(
             target.MapName,
             target.TargetTp,
             target.X,
             target.Y,
-            target.FinalClickZoomLevel);
+            target.FinalClickZoomLevel,
+            stopAtOverview,
+            keepViewBeforeZoom);
     }
 
     private async Task<TeleportClickView> PrepareTeleportClickView(
@@ -590,7 +607,9 @@ public class TpTask : ITpTask
         GiTpPosition? targetTp,
         double targetX,
         double targetY,
-        double finalZoomLevel)
+        double finalZoomLevel,
+        bool stopAtOverview,
+        bool keepViewBeforeZoom)
     {
         var moveZoomAdjusted = false;
         var stopAtDisplayZoomLevel = false;
@@ -601,8 +620,10 @@ public class TpTask : ITpTask
             lastEvaluation = evaluation;
             if (evaluation.View != null)
             {
+                // 缩略地图上的目标已进入安全区时，可先尝试直接识别图标。
+                var overviewReady = stopAtOverview && IsZoomCloseEnough(evaluation.ZoomLevel, GetTeleportTravelZoomLevel());
                 var targetFinalZoomLevel = ClampTeleportFinalZoomLevel(finalZoomLevel, mapName);
-                if (stopAtDisplayZoomLevel || !ShouldAdjustTeleportFinalZoom(evaluation.View, targetFinalZoomLevel))
+                if (overviewReady || stopAtDisplayZoomLevel || !ShouldAdjustTeleportFinalZoom(evaluation.View, targetFinalZoomLevel))
                 {
                     return evaluation.View;
                 }
@@ -628,6 +649,12 @@ public class TpTask : ITpTask
                     }
 
                     stopAtDisplayZoomLevel = true;
+                }
+                else if (keepViewBeforeZoom)
+                {
+                    // 局部图标匹配用放大前的投影位置限定搜索范围，避免在低纹理区域重复全图定位。
+                    evaluation.View.AdjustedZoomLevel = adjustedZoomLevel;
+                    return evaluation.View;
                 }
 
                 continue;
