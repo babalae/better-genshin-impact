@@ -323,12 +323,6 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
         node.Document.RemoveNode(node);
         SelectedTask = TaskList.FirstOrDefault();
     }
-    /// <summary>撤销已提交的最近编辑（设置区的连续输入合并为一步），重建时重新读取本配置设置。</summary>
-    [RelayCommand]
-    private void UndoConfiguration()
-    {
-        SelectedConfiguration?.UndoCommand.Execute(null);
-    }
     /// <summary>
     /// 以当前配置在“运行于”选中的每个实例上各运行一次：主实例本地提交固定快照；子实例整次下发，由该实例固定快照并执行。
     /// 设置已即时写入计划，未生效的无效输入不阻止运行。子实例没有“运行于”选项，提交到本实例的队列。

@@ -136,9 +136,13 @@ public partial class PuloniaTaskPlanDocumentViewModel
         var maxResin = values.Value<int?>("max_resin") ?? 0;
         var text = maxResin > 0 ? $"体力用量：最多 {maxResin} 点" : "体力用量：全部";
         if (values.Value<bool?>("craft_condensed_first") == true) text += " · 优先合成浓缩";
+        // 秘境阶段可以跟随培养计划或指定秘境，指定时直接显示秘境名
+        var domainName = values.Value<string?>("domain_name") ?? AutoDomainTask.TrainingGuideOption;
+        var domain = domainName == AutoDomainTask.TrainingGuideOption ? "秘境养成"
+            : string.IsNullOrWhiteSpace(domainName) ? "秘境（未选择）" : domainName;
         var enabled = new (string Key, string Name, bool Default)[]
             {
-                ("boss", "首领", false), ("domain", "秘境养成", true), ("stygian", "幽境危战", true), ("ley_line", "地脉花", true)
+                ("boss", "首领", false), ("domain", domain, true), ("stygian", "幽境危战", true), ("ley_line", "地脉花", true)
             }
             .Where(item => values[item.Key] is JObject sub ? sub.Value<bool?>("enabled") ?? item.Default : item.Default)
             .Select(item => item.Name)

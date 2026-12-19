@@ -19,6 +19,9 @@ public static class ResinPlanBudget
     /// <summary>首领领取一次奖励的原粹点数。</summary>
     public const int BossClaimPoints = 40;
 
+    /// <summary>原粹树脂自然恢复上限。</summary>
+    public const int OriginalCapacity = 200;
+
     /// <summary>浓缩树脂持有上限。</summary>
     public const int CondensedCapacity = 5;
 
@@ -77,8 +80,27 @@ public static class ResinPlanBudget
     }
 
     /// <summary>
+    /// 按持有量推算一次树脂设置会用掉多少树脂，供设置页预览；库存到次数的换算与执行层一致。
+    /// </summary>
+    /// <param name="usage">树脂设置。</param>
+    /// <param name="stock">使用前的持有量。</param>
+    /// <returns>预计消耗。</returns>
+    public static ResinPlanCost EstimateCost(ResinUsage usage, ResinPlanStock stock)
+    {
+        var claims = ResinExecutionRules.AvailableClaims(usage,
+            new ResinKindValues<int> { Condensed = stock.KnownCondensed, Original = stock.Original });
+        // 指定总次数只用于首领，首领只用原粹
+        var original = usage.Mode == ResinUsageMode.RunCount ? Math.Min(usage.RunCount, claims.Original) : claims.Original;
+        var pointsPerClaim = usage.OriginalTier == OriginalResinTier.Only20 ? MinClaimPoints : OriginalHighTierPoints;
+        // 原粹不足 40 时最后一次按 20 档领取
+        var points = Math.Min(original * pointsPerClaim, stock.Original / MinClaimPoints * MinClaimPoints);
+        return new ResinPlanCost(claims.Condensed, original, points,
+            original > 0 && usage is { Mode: ResinUsageMode.Exhaust, OriginalTier: OriginalResinTier.Default });
+    }
+
+    /// <summary>
     /// 体力计划内首领的树脂能力：沿用首领的指定次数与刷至耗尽，只用原粹，不提供须臾、脆弱补充。
-    /// 首领子任务设置中的树脂编辑器按此能力展示。
+    /// 设置页的讨伐次数按此能力读取。
     /// </summary>
     public static ResinUsageCapability BossCapability { get; } = new()
     {

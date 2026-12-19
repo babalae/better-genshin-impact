@@ -81,8 +81,17 @@ public static class CachePartitions
     };
 
     /// <summary>
+    /// 体力计划的活动日历（移涌活动的开放时间）
+    /// </summary>
+    public static readonly CachePartition EventCalendar = new("event-calendar", "活动日历", TimeSpan.FromDays(1))
+    {
+        Description = "体力计划使用的移涌活动开放时间",
+        CleanupEffect = "打开体力计划设置时重新获取",
+    };
+
+    /// <summary>
     /// 全部分区，供存储区域登记和缓存维护使用
     /// </summary>
     public static IReadOnlyList<CachePartition> All { get; } =
-        [MapIcons, MapPointImages, KongyingTavern, MusicArtwork, MarkdownImages, PluginStore];
+        [MapIcons, MapPointImages, KongyingTavern, MusicArtwork, MarkdownImages, PluginStore, EventCalendar];
 }

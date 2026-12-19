@@ -43,15 +43,15 @@ internal sealed class ResinPlanRun
     /// <summary>子任务即将执行，之后的持有量需要重新读取。</summary>
     public void MarkStockStale() => StockStale = true;
 
-    /// <summary>追加一个阶段记录。</summary>
-    /// <param name="stage">阶段。</param>
-    /// <param name="name">阶段中文名称。</param>
-    /// <param name="taskId">调用的子任务标识。</param>
-    /// <param name="target">本步对象。</param>
+    /// <summary>按排程步骤追加一个阶段记录。</summary>
+    /// <param name="item">排程步骤。</param>
     /// <returns>新的阶段记录，默认结果为跳过。</returns>
-    public ResinPlanStep AddStep(ResinPlanStage stage, string name, string taskId, string target)
+    public ResinPlanStep AddStep(ResinPlanItem item)
     {
-        var step = new ResinPlanStep { Stage = stage, Name = name, TaskId = taskId, Target = target };
+        var step = new ResinPlanStep
+        {
+            Stage = item.Stage, Name = item.Name, TaskId = item.TaskId, Target = item.Target, RewardsRecognized = item.RewardsRecognized
+        };
         Data.Steps.Add(step);
         return step;
     }

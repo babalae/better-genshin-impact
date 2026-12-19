@@ -21,6 +21,8 @@ using BetterGenshinImpact.GameTask.SoloTask;
 using BetterGenshinImpact.GameTask.SoloTask.Execution;
 using BetterGenshinImpact.GameTask.AutoSkip.Audio;
 using BetterGenshinImpact.GameTask.Music.Service;
+using BetterGenshinImpact.GameTask.ResinPlan;
+using BetterGenshinImpact.GameTask.ResinPlan.Calendar;
 using BetterGenshinImpact.GameTask.QuestVoice;
 using BetterGenshinImpact.GameTask.QuestVoice.Features.Diagnostics;
 using BetterGenshinImpact.GameTask.QuestVoice.Features.Routing;
@@ -492,6 +494,9 @@ public partial class App : Application
                     BetterGenshinImpact.View.Windows.Pulonia.PuloniaTaskSettingsDialogs>();
                 // 树脂设置公共弹窗；各宿主页面在后续接入时只依赖视图模型层接口。
                 services.AddSingleton<BetterGenshinImpact.ViewModel.Resin.IResinSettingsDialogs, ResinSettingsDialogs>();
+                // 体力计划的活动日历与时钟：设置页预览和运行共用；时钟只在附加调试器时可以改成模拟时间。
+                services.AddSingleton<ResinEventCalendarService>();
+                services.AddSingleton<ResinPlanClock>();
                 // 体力计划子任务设置弹窗；设置视图模型只依赖接口，隔离环境下不打开窗口。
                 services.AddSingleton<BetterGenshinImpact.ViewModel.SoloTaskSettings.IResinPlanSettingsDialogs, ResinPlanSettingsDialogs>();
                 services.AddSingleton<IMusicScoreParser, MusicScoreParser>();

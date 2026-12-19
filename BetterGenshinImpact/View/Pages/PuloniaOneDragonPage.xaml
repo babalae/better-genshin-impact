@@ -49,17 +49,21 @@
   </ResourceDictionary>
  </UserControl.Resources>
  <Grid Margin="22,16,8,12" IsEnabled="{Binding ViewModel.IsReady, Mode=OneWay}">
-  <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="300" MinWidth="240"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+  <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="300" MinWidth="264"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
   <!-- 左侧沿用老一条龙的平面任务清单；分组和引用作为一行，拖拽只排序。 -->
   <DockPanel>
    <Grid DockPanel.Dock="Top" Margin="0,0,10,10">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <TextBlock Text="任务列表" FontSize="16" FontWeight="Bold" VerticalAlignment="Center"/>
     <!-- 开始按钮携带本入口配置，不能取历史或普通任务计划菜单的选择。 -->
     <ui:Button Grid.Column="1" Margin="0,0,6,0" Appearance="Primary" Icon="{ui:SymbolIcon Play24}" Command="{Binding ViewModel.RunCommand, Mode=OneWay}" ToolTip="开始一条龙"/>
     <!-- 停止当前配置的活动运行，无论它在主实例还是子实例上执行。 -->
     <ui:Button Grid.Column="2" Margin="0,0,6,0" Icon="{ui:SymbolIcon Stop24}" Command="{Binding ViewModel.StopCurrentRunCommand, Mode=OneWay}" ToolTip="停止当前配置"/>
-    <ui:DropDownButton Grid.Column="3" Icon="{ui:SymbolIcon MoreHorizontal24}" ToolTip="更多操作">
+    <!-- 撤销当前配置最近一次编辑（删除、排序、设置修改等）；没有可撤销的编辑或未选择配置时禁用，禁用时仍显示提示。 -->
+    <ui:Button Grid.Column="3" Margin="0,0,6,0" Icon="{ui:SymbolIcon ArrowUndo24}" Command="{Binding ViewModel.SelectedConfiguration.UndoCommand, Mode=OneWay}"
+     IsEnabled="{Binding ViewModel.SelectedConfiguration, Converter={StaticResource NotNullConverter}, Mode=OneWay}"
+     ToolTip="撤销上次编辑" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="撤销"/>
+    <ui:DropDownButton Grid.Column="4" Icon="{ui:SymbolIcon MoreHorizontal24}" ToolTip="更多操作">
      <ui:DropDownButton.Flyout><ContextMenu>
       <MenuItem Header="引用已有任务计划…" Command="{Binding Data.AddPlanReferenceCommand, Source={StaticResource DragonProxy}, Mode=OneWay}"/>
       <MenuItem Header="添加任务" ItemsSource="{Binding Data.AddTaskMenu, Source={StaticResource DragonProxy}, Mode=OneWay}"
@@ -71,7 +75,6 @@
                 ToolTip="到账户页查看这份配置用到的路线 CD 记录，可在那里清除记录"/>
       <MenuItem Header="账户管理" Command="{Binding Data.ManageGenshinAccountsCommand, Source={StaticResource DragonProxy}, Mode=OneWay}"/>
       <MenuItem Header="定时与热键" Command="{Binding Data.ShowTriggersCommand, Source={StaticResource DragonProxy}, Mode=OneWay}"/>
-      <MenuItem Header="撤销最近编辑" Command="{Binding Data.UndoConfigurationCommand, Source={StaticResource DragonProxy}, Mode=OneWay}"/>
       <Separator/>
       <!-- 配置级共享设置写在配置根节点，传给清单中的全部任务；方案可被多份配置和任务计划复用。 -->
       <MenuItem Header="配置共享设置…" ToolTip="修改会传给这份配置中的全部任务，任务自身的修改优先"

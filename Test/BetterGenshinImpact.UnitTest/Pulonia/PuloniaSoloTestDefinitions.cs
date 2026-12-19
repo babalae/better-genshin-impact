@@ -84,6 +84,7 @@ internal static class PuloniaSoloTestDefinitions
         new JObject
         {
             ["max_resin"] = 0, ["craft_condensed_first"] = false, ["event_priority"] = true, ["event_strict_resin"] = false,
+            ["domain_name"] = AutoDomainTask.TrainingGuideOption, ["sunday_selected_value"] = "",
             ["domain"] = new JObject { ["enabled"] = true, ["param"] = new JObject
                 { ["resin_usage"] = Defaults(ResinCapabilities.Domain.Defaults), ["party_name"] = "", ["domain_name"] = "" } },
             ["boss"] = new JObject { ["enabled"] = false, ["param"] = new JObject

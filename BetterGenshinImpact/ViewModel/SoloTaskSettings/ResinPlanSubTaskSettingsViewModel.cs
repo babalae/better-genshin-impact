@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using BetterGenshinImpact.GameTask.AutoFight.Strategy;
-using BetterGenshinImpact.GameTask.SoloTask;
 using BetterGenshinImpact.Pulonia.Executors;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
@@ -14,7 +13,7 @@ using Newtonsoft.Json.Linq;
 namespace BetterGenshinImpact.ViewModel.SoloTaskSettings;
 
 /// <summary>
-/// 体力计划子任务设置弹窗的草稿：按子任务参数 Schema 生成设置卡片，隐藏由体力计划决定的字段。
+/// 体力计划子任务设置弹窗的草稿：按子任务参数 Schema 生成设置卡片，隐藏由体力计划决定或已在设置页选择的字段。
 /// 战斗策略与任务优先读取的隐藏字段联动，保持与该任务专属设置页相同的写入方式。
 /// </summary>
 public sealed partial class ResinPlanSubTaskSettingsViewModel : ObservableObject
@@ -51,10 +50,8 @@ public sealed partial class ResinPlanSubTaskSettingsViewModel : ObservableObject
         _spec = spec;
         _schema = schema;
         _original = (JObject)parameters.DeepClone();
-        Title = $"体力计划 · {spec.DisplayName}设置";
-        Description = spec.ResinCapability is null
-            ? "树脂使用、秘境选择与奖励识别由体力计划决定，这里不显示；未修改的设置保持原值。"
-            : "讨伐次数按下方树脂使用设置（指定次数或刷至耗尽），并受体力用量限制；体力计划只使用原粹树脂。未修改的设置保持原值。";
+        Title = $"体力计划 · {spec.DisplayName}的队伍与战斗";
+        Description = "体力用在哪里在体力计划页面直接选择，这里只设置队伍、战斗策略等执行细节；未修改的设置保持原值。";
 
         // 1. 只展示用户可以决定的字段
         var visible = (JObject)schema.DeepClone();
@@ -66,14 +63,8 @@ public sealed partial class ResinPlanSubTaskSettingsViewModel : ObservableObject
             }
         }
 
-        // 2. 树脂使用只展示体力计划会采用的部分（例如首领去掉须臾、脆弱补充）；未修改时保留原值
+        // 2. 任务优先读取联动字段时，策略卡片显示实际生效的策略
         var values = (JObject)_original.DeepClone();
-        if (spec.ReadResinUsage(values) is { } resin)
-        {
-            values["resin_usage"] = JObject.Parse(SoloTaskJson.Serialize(resin));
-        }
-
-        // 3. 任务优先读取联动字段时，策略卡片显示实际生效的策略
         if (spec is { StrategyField: { } strategyField, StrategyMirrorField: { } mirrorField }
             && values[mirrorField] is JValue { Value: string mirror } && !string.IsNullOrWhiteSpace(mirror))
         {
@@ -82,7 +73,7 @@ public sealed partial class ResinPlanSubTaskSettingsViewModel : ObservableObject
 
         var definition = new PuloniaTaskDefinition
         {
-            TaskType = spec.FieldTaskType ?? PuloniaSoloTaskExecutor.ToTaskType(spec.TaskId),
+            TaskType = PuloniaSoloTaskExecutor.ToTaskType(spec.TaskId),
             DisplayName = spec.DisplayName,
             ParameterSchema = visible
         };

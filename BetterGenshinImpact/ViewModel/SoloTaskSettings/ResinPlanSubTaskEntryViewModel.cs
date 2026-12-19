@@ -1,5 +1,4 @@
 using System.Linq;
-using BetterGenshinImpact.GameTask.Common.Resin;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Newtonsoft.Json.Linq;
@@ -41,7 +40,7 @@ public sealed partial class ResinPlanSubTaskEntryViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(Summary))]
     private JObject _param;
 
-    /// <summary>卡片摘要：列出已填写的关键设置。</summary>
+    /// <summary>卡片摘要：列出已填写的队伍与战斗策略。</summary>
     public string Summary
     {
         get
@@ -51,12 +50,6 @@ public sealed partial class ResinPlanSubTaskEntryViewModel : ObservableObject
                 .Where(item => item.Value.Length > 0)
                 .Select(item => $"{item.Label}：{item.Value}")
                 .ToList();
-            // 树脂使用由子任务自己决定时（首领），摘要同时显示次数，卡片上即可看到讨伐几次
-            if (Spec.ReadResinUsage(Param) is { } resin && Spec.ResinCapability is { } capability)
-            {
-                parts.Add("树脂：" + ResinUsageText.Summary(resin, capability));
-            }
-
             return parts.Count == 0 ? "使用默认设置" : string.Join(" · ", parts);
         }
     }
@@ -79,6 +72,26 @@ public sealed partial class ResinPlanSubTaskEntryViewModel : ObservableObject
         _originalParam = _original?["param"] as JObject ?? new JObject();
         _enabled = _originalEnabled;
         _param = (JObject)_originalParam.DeepClone();
+    }
+
+    /// <summary>读取一个文本或数字参数，供设置页直接展示。</summary>
+    /// <param name="field">参数名。</param>
+    /// <returns>参数文字；缺失或为 null 时为空字符串。</returns>
+    public string GetText(string field) => Param[field] is JValue { Value: { } value } ? value.ToString() ?? string.Empty : string.Empty;
+
+    /// <summary>修改一个参数；值没有变化时不产生编辑。</summary>
+    /// <param name="field">参数名。</param>
+    /// <param name="value">新值。</param>
+    public void SetValue(string field, JToken value)
+    {
+        if (JToken.DeepEquals(Param[field], value))
+        {
+            return;
+        }
+
+        var edited = (JObject)Param.DeepClone();
+        edited[field] = value;
+        Param = edited;
     }
 
     /// <summary>打开子任务设置弹窗；确定后只更新本页草稿，提交仍由宿主负责。</summary>
