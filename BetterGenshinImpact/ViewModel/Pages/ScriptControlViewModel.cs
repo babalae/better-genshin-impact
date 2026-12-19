@@ -10,6 +10,7 @@ using BetterGenshinImpact.GameTask.TaskProgress;
 using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Model;
 using BetterGenshinImpact.Service.Interface;
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.View.Controls.Webview;
 using BetterGenshinImpact.View.Pages.View;
 using BetterGenshinImpact.View.Windows;
@@ -65,6 +66,77 @@ public partial class ScriptControlViewModel : ViewModel
     /// </summary>
     [ObservableProperty]
     private ScriptGroup? _selectedScriptGroup = null;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StartMultiScriptGroupCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ContinueMultiScriptGroupCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StartScriptGroupCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ShowRunQueueCommand))]
+    private ScriptGroupRunQueue? _runQueue;
+
+    private bool CanStartGroup() => RunQueue == null;
+    private bool CanShowRunQueue() => RunQueue is { Items.Count: > 0 };
+
+    private Wpf.Ui.Controls.MessageBox? _runQueueWindow;
+
+    partial void OnRunQueueChanged(ScriptGroupRunQueue? value)
+    {
+        if (value == null) _runQueueWindow?.TemplateButtonCommand.Execute(Wpf.Ui.Controls.MessageBoxButton.Close);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanShowRunQueue))]
+    private async Task ShowRunQueueAsync()
+    {
+        var window = new Wpf.Ui.Controls.MessageBox
+        {
+            Title = I18nService.Instance.Translate("任务队列"),
+            Content = new ScriptGroupQueueView(this),
+            CloseButtonText = I18nService.Instance.Translate("关闭"),
+            Owner = Application.Current.MainWindow,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        WindowHelper.CenterOnVisibleOwner(window);
+        _runQueueWindow = window;
+        try
+        {
+            await window.ShowDialogAsync();
+        }
+        finally
+        {
+            _runQueueWindow = null;
+        }
+    }
+
+    private static bool CanAppendToRunQueue(ScriptGroup? group) => group != null;
+
+    [RelayCommand(CanExecute = nameof(CanAppendToRunQueue))]
+    private void AppendToRunQueue(ScriptGroup? group)
+    {
+        if (group != null)
+            EditQueue(queue => queue.Append(group));
+    }
+
+    [RelayCommand]
+    private void RemoveFromRunQueue(ScriptGroupQueueItem? item)
+    {
+        if (item != null)
+            EditQueue(queue => queue.Remove(item));
+    }
+
+    private void EditQueue(Action<ScriptGroupRunQueue> edit)
+    {
+        if (RunQueue == null) return;
+        try
+        {
+            edit(RunQueue);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _logger.LogError(e, "保存本次队列失败");
+            _snackbarService.Show(I18nService.Instance.Translate("保存本次队列失败"), e.Message,
+                ControlAppearance.Danger, null, TimeSpan.FromSeconds(4));
+        }
+    }
 
     public readonly string ScriptGroupPath = Global.Absolute(@"User\ScriptGroup");
     public readonly string LogPath = Global.Absolute(@"log");
@@ -1966,7 +2038,7 @@ public partial class ScriptControlViewModel : ViewModel
         ScriptGroups.Add(group);
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanStartGroup))]
     public async Task OnStartScriptGroupAsync()
     {
         if (SelectedScriptGroup == null)
@@ -2118,7 +2190,7 @@ public partial class ScriptControlViewModel : ViewModel
         return group.Projects.Select(g => g).ToList();
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanStartGroup))]
     public async Task OnContinueMultiScriptGroupAsync()
     {
 
@@ -2134,7 +2206,7 @@ public partial class ScriptControlViewModel : ViewModel
         stackPanel.Children.Add(separator);
 
         List<TaskProgress> taskProgresses = TaskProgressManager.LoadAllTaskProgress();
-        var checkBox = new ComboBox(); ;
+        var checkBox = new ComboBox();
         stackPanel.Children.Add(checkBox);
         ObservableCollection<KeyValuePair<string, string>> kvs = new ObservableCollection<KeyValuePair<string, string>>();
         foreach (var taskProgress in taskProgresses)
@@ -2154,9 +2226,21 @@ public partial class ScriptControlViewModel : ViewModel
         checkBox.SelectedValuePath = "Key";
         checkBox.DisplayMemberPath = "Value";
         checkBox.ItemsSource = kvs;
+        var startGroup = new ComboBox { Margin = new Thickness(0, 4, 0, 0) };
+        stackPanel.Children.Add(new TextBlock
+        {
+            Text = I18nService.Instance.Translate("恢复起点"), Margin = new Thickness(0, 12, 0, 0)
+        });
+        stackPanel.Children.Add(startGroup);
+        checkBox.SelectionChanged += (_, _) =>
+        {
+            var record = taskProgresses.Find(p => p.Name == checkBox.SelectedValue as string);
+            var groups = record == null ? [] : ResolveRecordedGroups(record);
+            startGroup.ItemsSource = new[] { I18nService.Instance.Translate("按保存的进度继续") }
+                .Concat(groups.Select((g, i) => $"{i + 1}. {g.Name}")).ToList();
+            startGroup.SelectedIndex = 0;
+        };
         checkBox.SelectedIndex = 0;
-        //SelectedValuePath="Key"
-        // DisplayMemberPath="Value"
         var uiMessageBox = new Wpf.Ui.Controls.MessageBox
         {
             Title = "选择需要继续执行的进度记录",
@@ -2188,12 +2272,19 @@ public partial class ScriptControlViewModel : ViewModel
             {
                 return;
             }
-            await OnContinueTaskProgressAsync(Convert.ToString(val), taskProgresses);
+            await OnContinueTaskProgressAsync(Convert.ToString(val)!, taskProgresses, startGroup.SelectedIndex - 1);
 
         }
     }
 
-    public async Task OnContinueTaskProgressAsync(string name, List<TaskProgress>? taskProgresses = null)
+    private List<ScriptGroup> ResolveRecordedGroups(TaskProgress progress)
+    {
+        if (ScriptGroups.Count == 0) ReadScriptGroup();
+        return progress.ScriptGroupNames.Count == 0 ? ScriptGroups.ToList() : progress.ScriptGroupNames
+            .Select(name => ScriptGroups.FirstOrDefault(g => g.Name == name)).OfType<ScriptGroup>().ToList();
+    }
+
+    public async Task OnContinueTaskProgressAsync(string name, List<TaskProgress>? taskProgresses = null, int startIndex = -1)
     {
         if (taskProgresses == null)
         {
@@ -2216,17 +2307,12 @@ public partial class ScriptControlViewModel : ViewModel
 
         if (taskProgress != null)
         {
-            if (ScriptGroups.Count == 0)
+            var sg = ResolveRecordedGroups(taskProgress);
+            if (startIndex >= 0 && startIndex < sg.Count)
             {
-                ReadScriptGroup();
+                await StartGroups(sg, taskProgress, explicitStart: startIndex);
+                return;
             }
-
-            var sg = taskProgress.ScriptGroupNames.Count == 0
-                ? ScriptGroups.ToList()
-                : taskProgress.ScriptGroupNames
-                    .Select(name => ScriptGroups.FirstOrDefault(g => g.Name == name))
-                    .OfType<ScriptGroup>()
-                    .ToList();
             TaskProgressManager.GenerNextProjectInfo(taskProgress, sg);
             if (taskProgress.Next == null)
             {
@@ -2268,7 +2354,7 @@ public partial class ScriptControlViewModel : ViewModel
         await OnContinueTaskProgressAsync(taskProgressName);
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanStartGroup))]
     public async Task OnStartMultiScriptGroupAsync()
     {
         // 创建一个 StackPanel 来包含全选按钮和所有配置组的 CheckBox
@@ -2434,67 +2520,87 @@ public partial class ScriptControlViewModel : ViewModel
         }
     }
 
-    public async Task StartGroups(List<ScriptGroup> scriptGroups, TaskProgress? taskProgress = null, bool loop = false)
+    public async Task StartGroups(List<ScriptGroup> scriptGroups, TaskProgress? taskProgress = null,
+        bool loop = false, int? explicitStart = null)
     {
-        _logger.LogInformation("开始连续执行选中配置组:{Names}", string.Join(",", scriptGroups.Select(x => x.Name)));
+        if (RunQueue != null || StartScriptGroupCommand.IsRunning || scriptGroups.Count == 0) return;
+
+        int start = explicitStart ?? taskProgress?.Next?.GroupIndex
+            ?? scriptGroups.IndexOf(GetNextScriptGroups(scriptGroups)[0]);
+        taskProgress ??= new TaskProgress { Loop = loop };
+        bool resumeProject = explicitStart == null && taskProgress.Next != null;
+        taskProgress.ScriptGroupNames = scriptGroups.Select(g => g.Name).ToList();
+        var queue = new ScriptGroupRunQueue(scriptGroups, start,
+            names => TaskProgressManager.SaveQueueOrder(taskProgress, names));
+        var stopVersion = CancellationContext.Instance.ManualStopVersion;
+        RunQueue = queue;
         try
         {
+            _logger.LogInformation("开始连续执行选中配置组:{Names}", string.Join(",", taskProgress.ScriptGroupNames));
             RunnerContext.Instance.IsContinuousRunGroup = true;
-            if (taskProgress == null)
-            {
-                taskProgress = new()
-                {
-                    ScriptGroupNames = scriptGroups.Select(x => x.Name).ToList()
-                    ,
-                    Loop = loop
-                };
-            }
-
             RunnerContext.Instance.taskProgress = taskProgress;
-            var sg = GetNextScriptGroups(scriptGroups);
-            foreach (var scriptGroup in sg)
+
+            while (stopVersion == CancellationContext.Instance.ManualStopVersion)
             {
-                if (taskProgress.Next != null)
+                var item = queue.TakeNext();
+                if (item == null)
                 {
-                    if (scriptGroup.Name != taskProgress.Next.GroupName)
+                    taskProgress.LoopCount++;
+                    if (taskProgress.Loop && queue.Items.Count > 0)
                     {
+                        queue.StartNextLap();
                         continue;
                     }
+
+                    if (taskProgress.ConsecutiveFailureCount == 0)
+                    {
+                        taskProgress.EndTime = DateTime.Now;
+                        TaskProgressManager.SaveTaskProgress(taskProgress);
+                    }
+                    break;
                 }
-                taskProgress.CurrentScriptGroupName = scriptGroup.Name;
+
+                if (!resumeProject || taskProgress.Next?.Index == 0)
+                {
+                    taskProgress.LastScriptGroupName = null;
+                    taskProgress.LastSuccessScriptGroupProjectInfo = null;
+                    taskProgress.Next = null;
+                }
+                taskProgress.QueueGroupIndex = queue.CurrentIndex;
+                taskProgress.QueueGroupFinished = false;
+                taskProgress.CurrentScriptGroupName = item.Name;
+                taskProgress.CurrentScriptGroupProjectInfo = null;
                 TaskProgressManager.SaveTaskProgress(taskProgress);
-                await _scriptService.RunMulti(GetNextProjects(scriptGroup), scriptGroup.Name, taskProgress);
+
+                var projects = GetNextProjects(item.Group);
+                if (explicitStart != null)
+                {
+                    // 手动指定组起点时从组头开始，消费这一次的组内书签。
+                    foreach (var project in projects) project.SkipFlag = false;
+                    explicitStart = null;
+                }
+                await _scriptService.RunMulti(projects, item.Name, taskProgress);
+                if (stopVersion != CancellationContext.Instance.ManualStopVersion) break;
+
+                resumeProject = false;
+                item.State = ScriptGroupQueueState.Finished;
+                taskProgress.QueueGroupFinished = taskProgress.ConsecutiveFailureCount == 0;
+                TaskProgressManager.SaveTaskProgress(taskProgress);
                 await Task.Delay(2000);
             }
-
-            taskProgress.LoopCount++;
-            if (taskProgress is { Loop: true })
-            {
-                taskProgress.LastScriptGroupName = null;
-                taskProgress.LastSuccessScriptGroupProjectInfo = null;
-                taskProgress.Next = null;
-                await StartGroups(scriptGroups, taskProgress);
-            }
-            else
-            {
-                //只有最后一次成功才算
-                if (taskProgress.ConsecutiveFailureCount == 0)
-                {
-                    taskProgress.EndTime = DateTime.Now;
-                    TaskProgressManager.SaveTaskProgress(taskProgress);
-                }
-
-            }
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.LogInformation("本次队列已停止");
         }
         catch (Exception e)
         {
-            Debug.WriteLine(e.Message);
+            _logger.LogWarning(e, "配置组队列执行中断");
         }
         finally
         {
             RunnerContext.Instance.Reset();
+            RunQueue = null;
         }
-
-
     }
 }
