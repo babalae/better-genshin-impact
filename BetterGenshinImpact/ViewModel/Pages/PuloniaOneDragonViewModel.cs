@@ -21,7 +21,6 @@ using BetterGenshinImpact.ViewModel.Windows.Pulonia;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Win32;
-using Wpf.Ui;
 
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -92,8 +91,8 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
     /// <summary>触发设置窗口的实例目录；测试直接构造时为空，窗口按会话建立只含本地目录的实例目录。</summary>
     private readonly PuloniaTriggerInstanceCatalog? _triggerInstances;
     // 所有实例都能提交运行：子实例界面提交的运行在本实例执行；只有主实例能经“运行于”下发到子实例。
-    /// <summary>页面导航，用于跳转到账户页；测试直接构造时为空。</summary>
-    private readonly INavigationService? _navigation;
+    /// <summary>执行记录窗口与账户窗口的入口；测试直接构造时为空。</summary>
+    private readonly IPuloniaWindowService? _windows;
 
     /// <summary>注入共用编辑会话，界面只维护选择和右侧设置区，设置修改即时写入计划。</summary>
     /// <param name="session">与任务计划入口共享的编辑会话</param>
@@ -104,21 +103,20 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
     /// <param name="instances">多实例服务，提供运行实例选项</param>
     /// <param name="triggerHost">调度宿主，为触发设置窗口提供运行反馈</param>
     /// <param name="settingsDialogs">共享设置、方案与路线 CD 窗口入口；测试直接构造时为空</param>
-    /// <param name="navigation">页面导航，用于跳转到账户页；测试直接构造时为空</param>
-    /// <param name="accountsPage">账户页视图模型，“查看路线 CD”在导航前记下要查看的账户和配置；测试直接构造时为空</param>
+    /// <param name="windows">执行记录窗口与账户窗口的入口；测试直接构造时为空</param>
     /// <param name="runOverview">跨实例运行视图；为空时按本实例建立（测试用）</param>
     /// <param name="triggerInstances">触发设置窗口的实例目录（执行实例选项与其他实例的游标）；测试直接构造时为空</param>
     /// <param name="combatTeams">战斗队伍目录与窗口入口；测试直接构造时为空</param>
     public PuloniaOneDragonViewModel(PuloniaPlanEditingSession session, IPuloniaTaskService service,
         PuloniaTaskResourceCatalog catalog, PuloniaTaskStore store, SoloTaskRegistry registry,
         InstanceService? instances = null, PuloniaTaskTriggerHost? triggerHost = null,
-        IPuloniaTaskSettingsDialogs? settingsDialogs = null, INavigationService? navigation = null,
-        PuloniaAccountsPageViewModel? accountsPage = null, PuloniaRunOverview? runOverview = null,
+        IPuloniaTaskSettingsDialogs? settingsDialogs = null, IPuloniaWindowService? windows = null,
+        PuloniaRunOverview? runOverview = null,
         PuloniaTriggerInstanceCatalog? triggerInstances = null, ICombatTeamService? combatTeams = null)
     {
         Session = session; _service = service; _catalog = catalog; _store = store; _registry = registry;
-        _triggerHost = triggerHost; _settingsDialogs = settingsDialogs; _navigation = navigation;
-        _accountsPage = accountsPage; _triggerInstances = triggerInstances;
+        _triggerHost = triggerHost; _settingsDialogs = settingsDialogs; _windows = windows;
+        _triggerInstances = triggerInstances;
         _combatTeams = combatTeams;
         DefaultCombatTeam = new PuloniaDefaultCombatTeamViewModel(combatTeams);
         RunTargets = new PuloniaRunTargetsViewModel(session, instances);
@@ -136,6 +134,8 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
         if (!_isListening)
         {
             _isListening = true; _service.RunChanged += OnRunChanged;
+            Session.OpenPlanRequested += OnOpenPlanRequested;
+            Session.AccountService.AccountsChanged += OnAccountsChanged;
             if (Session.RunDispatcher is { } dispatcher) dispatcher.Changed += OnDispatchedRunsChanged;
         }
         // “运行于”订阅子实例上下线并重读一次
@@ -143,13 +143,11 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
         // 首领讨伐的累计次数与“查看路线 CD”按统筹设计 5.6 选账户：先确保会话已读取账户目录与本实例最近一次运行的账户
         await Session.EnsureCooldownAccountsAsync();
         await EnsurePageLoadedAsync();
-        // 账户页等其他页面请求打开的配置：加载完成后选中
-        if (Session.TakeOpenPlanRequest(Configurations) is { } requested)
-            SelectedConfiguration = requested;
+        // 账户窗口请求打开的配置：加载完成后选中；本页显示期间收到新的请求时立即选中
+        OnOpenPlanRequested(this, EventArgs.Empty);
         if (!_isListening || !IsReady) return;
-        // 每次进入都重新读取账户目录：账户可能刚在账户页或其他实例中修改
-        try { await RefreshGenshinAccountsAsync(); }
-        catch (Exception ex) { AccountMessage = "账户目录读取失败，运行前请修复：" + ex.Message; }
+        // 每次进入都重新读取账户目录：账户可能刚在其他实例中修改；本页显示期间随账户窗口的保存更新
+        await RefreshGenshinAccountsAsync();
         await RefreshExecutionStatusAsync();
     }
 
@@ -175,9 +173,16 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
     public override Task OnNavigatedFromAsync()
     {
         _isListening = false; _service.RunChanged -= OnRunChanged;
+        Session.OpenPlanRequested -= OnOpenPlanRequested;
+        Session.AccountService.AccountsChanged -= OnAccountsChanged;
         if (Session.RunDispatcher is { } dispatcher) dispatcher.Changed -= OnDispatchedRunsChanged;
         RunTargets.Deactivate();
         return base.OnNavigatedFromAsync();
+    }
+    /// <summary>选中其他界面请求打开的配置；请求的是普通计划时保留给任务计划页。</summary>
+    private void OnOpenPlanRequested(object? sender, EventArgs e)
+    {
+        if (Session.TakeOpenPlanRequest(Configurations) is { } requested) SelectedConfiguration = requested;
     }
     /// <summary>下发到子实例的运行状态或连接变化：只调度一次状态查询，事件可能来自管道后台线程。</summary>
     private void OnDispatchedRunsChanged(object? sender, EventArgs e) => QueueStatusRefresh();
@@ -355,20 +360,9 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
         new PromptDialog("", "一条龙触发设置", new PuloniaTaskTriggerView { DataContext = triggers }, null)
         { Owner = Application.Current.MainWindow, Width = 1000, Height = 720, SizeToContent = SizeToContent.Manual }.ShowDialog();
     }
-    /// <summary>次级入口展示当前配置的运行历史；窗口使用自己的记录实例，不改写任务计划页的记录范围。</summary>
+    /// <summary>打开执行记录窗口，只看当前配置的记录；窗口中可以改为查看全部计划。</summary>
     [RelayCommand]
-    private async Task ShowHistoryAsync()
-    {
-        // 窗口只显示运行记录，关闭时解除订阅；路线 CD 通过“更多 → 查看路线 CD”在账户页查看
-        // 与执行记录页一样显示所有实例的运行；主实例下发的运行可以从窗口中停止
-        using var history = new PuloniaTaskHistoryViewModel(_service, _store, _runOverview, Session.RunDispatcher)
-        {
-            PlanFilterId = SelectedConfiguration?.Id
-        };
-        await history.RefreshAsync();
-        new PromptDialog("", "一条龙执行记录", new PuloniaOneDragonHistoryView { DataContext = history }, null)
-        { Owner = Application.Current.MainWindow, Width = 1100, Height = 750, SizeToContent = SizeToContent.Manual }.ShowDialog();
-    }
+    private void ShowHistory() => _windows?.ShowHistory(SelectedConfiguration?.Id);
     /// <summary>高级参数和来源保留为次级窗口，主配置使用老样式卡片。</summary>
     [RelayCommand]
     private void ConfigureNode(PuloniaTaskNodeViewModel? node)

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using Wpf.Ui.Controls;
@@ -123,14 +125,18 @@ public static class PuloniaTaskHistoryText
     public static string UidTail(string uid) => "UID 尾号 " + (uid.Length <= 4 ? uid : uid[^4..]);
 
     /// <summary>
-    /// 失败后行为的中文说明，与执行时的取值一一对应；未设置按停止整个计划。
+    /// 把获得物合并为一行，同名累加，例如“获得 原石 ×60、大英雄的经验 ×12”；数量没有识别出来时只显示名称。
     /// </summary>
-    public static string FailureBehavior(string? behavior) => behavior switch
+    /// <param name="prefix">开头的文字。</param>
+    /// <param name="gains">一个或多个任务识别到的获得物。</param>
+    /// <returns>没有获得物时为空。</returns>
+    public static string? Gains(string prefix, IEnumerable<PuloniaTaskGain> gains)
     {
-        "continue" => "继续执行后续任务",
-        "skip_group" => "跳过所在分组",
-        _ => "停止整个计划"
-    };
+        var lines = gains.GroupBy(gain => gain.Name, StringComparer.Ordinal)
+            .Select(group => group.Sum(gain => gain.Count ?? 0) is var total and > 0 ? $"{group.Key} ×{total}" : group.Key)
+            .ToArray();
+        return lines.Length == 0 ? null : prefix + string.Join("、", lines);
+    }
 
     /// <summary>
     /// 按本地时区显示时间，缺失时间不推算。

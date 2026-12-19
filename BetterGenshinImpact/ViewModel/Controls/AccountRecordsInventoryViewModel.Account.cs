@@ -6,10 +6,10 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace BetterGenshinImpact.ViewModel.Controls;
 
-/// <summary>库存跟随账户页所选账户：页签显示时才读取，隐藏期间只记下账户。</summary>
+/// <summary>库存跟随账户窗口所选账户：页签显示时才读取，隐藏期间只记下账户。</summary>
 public partial class AccountRecordsInventoryViewModel
 {
-    /// <summary>账户页当前所选账户的已保存资料；账户尚未保存时为空。</summary>
+    /// <summary>账户窗口当前所选账户的已保存资料；账户尚未保存时为空。</summary>
     private PuloniaGenshinAccountProfile? _account;
 
     /// <summary>页签是否正在显示。</summary>

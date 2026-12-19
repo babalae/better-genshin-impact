@@ -7,7 +7,6 @@ using System.Windows.Threading;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Remote;
 using BetterGenshinImpact.Pulonia.Services;
-using BetterGenshinImpact.View.Pages;
 using BetterGenshinImpact.View.Windows;
 using BetterGenshinImpact.ViewModel.Pages.Pulonia;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -36,6 +35,9 @@ public partial class MainWindowViewModel
 
     /// <summary>主实例下发运行的跟踪器；子实例运行状态读不出时据此显示。</summary>
     private readonly PuloniaRunDispatcher _puloniaRunDispatcher;
+
+    /// <summary>执行记录窗口与账户窗口的入口。</summary>
+    private readonly IPuloniaWindowService _puloniaWindows;
 
     /// <summary>合并运行、账户、子实例变化和定时器的刷新请求，在 UI 线程逐次执行。</summary>
     private PuloniaCoalescedRefresh? _activityRefresh;
@@ -133,12 +135,20 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private void OpenCapsule() => IsCapsuleOpen = true;
 
-    /// <summary>跳转到账户页。</summary>
+    /// <summary>打开执行记录窗口，显示全部计划的记录。</summary>
+    [RelayCommand]
+    private void ShowHistory()
+    {
+        IsCapsuleOpen = false;
+        _puloniaWindows.ShowHistory();
+    }
+
+    /// <summary>打开账户窗口。</summary>
     [RelayCommand]
     private void ManageAccounts()
     {
         IsCapsuleOpen = false;
-        _navigationService.Navigate(typeof(PuloniaAccountsPage));
+        _puloniaWindows.ShowAccounts();
     }
 
     /// <summary>停止本窗口正在执行的运行，等待当前任务退出；期间按钮不可用。</summary>

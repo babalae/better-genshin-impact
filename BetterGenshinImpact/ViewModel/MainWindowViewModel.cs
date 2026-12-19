@@ -10,6 +10,7 @@ using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Model;
 using BetterGenshinImpact.Pulonia.Remote;
 using BetterGenshinImpact.Pulonia.Services;
+using BetterGenshinImpact.ViewModel.Pages.Pulonia;
 using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.View;
 using BetterGenshinImpact.View.Pages;
@@ -227,7 +228,8 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
         IPuloniaAccountService puloniaAccounts,
         IPuloniaTaskService puloniaTaskService,
         PuloniaRunOverview puloniaRunOverview,
-        PuloniaRunDispatcher puloniaRunDispatcher)
+        PuloniaRunDispatcher puloniaRunDispatcher,
+        IPuloniaWindowService puloniaWindows)
     {
         DownloadCenter = downloadCenter;
         _guideWindowService = guideWindowService;
@@ -236,6 +238,7 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
         _puloniaTaskService = puloniaTaskService;
         _puloniaRunOverview = puloniaRunOverview;
         _puloniaRunDispatcher = puloniaRunDispatcher;
+        _puloniaWindows = puloniaWindows;
         _inferenceDiagnostics = inferenceDiagnostics;
         _inferenceRuntime = inferenceRuntime;
         _navigationService = navigationService;

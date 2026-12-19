@@ -21,7 +21,6 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using GongSolutions.Wpf.DragDrop;
 using Newtonsoft.Json.Linq;
-using Wpf.Ui;
 
 namespace BetterGenshinImpact.ViewModel.Pages;
 
@@ -121,15 +120,14 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
     /// <param name="triggerHost">调度宿主；为空时只显示触发配置。</param>
     /// <param name="soloTaskRegistry">独立任务注册表。</param>
     /// <param name="settingsDialogs">公共设置、路线 CD 与运行预览窗口入口。</param>
-    /// <param name="accountsPage">账户页视图模型：“查看路线 CD”在导航前记下要查看的账户与计划；为空时入口不可用。</param>
-    /// <param name="navigation">页面导航，用于跳转到账户页；测试直接构造时为空。</param>
+    /// <param name="windows">账户窗口入口；为空时“查看路线 CD”和“管理账户”不可用。</param>
     /// <param name="instances">多实例服务，为“运行于”列出在线子实例；为空时只在本实例运行。</param>
     /// <param name="triggerInstances">触发设置的实例目录（执行实例选项与其他实例的游标）；测试直接构造时为空。</param>
     /// <param name="combatTeams">战斗队伍目录与窗口入口；测试直接构造时为空。</param>
     public PuloniaTaskPlanViewModel(PuloniaPlanEditingSession session, PuloniaTaskHistoryViewModel history,
         PuloniaTaskTriggerHost? triggerHost = null, SoloTaskRegistry? soloTaskRegistry = null,
-        IPuloniaTaskSettingsDialogs? settingsDialogs = null, PuloniaAccountsPageViewModel? accountsPage = null,
-        INavigationService? navigation = null, InstanceService? instances = null,
+        IPuloniaTaskSettingsDialogs? settingsDialogs = null, IPuloniaWindowService? windows = null,
+        InstanceService? instances = null,
         PuloniaTriggerInstanceCatalog? triggerInstances = null, ICombatTeamService? combatTeams = null)
     {
         Session = session;
@@ -139,8 +137,7 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
         RunTargets = new PuloniaRunTargetsViewModel(session, instances);
         _soloTaskRegistry = soloTaskRegistry;
         _settingsDialogs = settingsDialogs;
-        _accountsPage = accountsPage;
-        _navigation = navigation;
+        _windows = windows;
         TriggerSettings = new PuloniaPlanTriggersViewModel(session, triggerHost, triggerInstances);
         // 能力定义在服务建立后不再变化，菜单只需生成一次
         AddTaskMenu = PuloniaTaskMenuBuilder.Build(session.TaskService.Definitions);
@@ -163,10 +160,13 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
         // “运行于”订阅子实例上下线并重读一次
         RunTargets.Activate();
         await InitializeAsync();
-        // 账户页等其他页面请求打开的计划：加载完成后选中
-        if (Session.TakeOpenPlanRequest(Session.Documents) is { } requested)
-            SelectedDocument = requested;
-        // 每次进入都重新读取账户目录：账户可能刚在账户页或其他实例中修改
+        // 账户窗口请求打开的计划：加载完成后选中；本页显示期间收到新的请求时立即选中
+        Session.OpenPlanRequested -= OnOpenPlanRequested;
+        Session.OpenPlanRequested += OnOpenPlanRequested;
+        OnOpenPlanRequested(this, EventArgs.Empty);
+        // 每次进入都重新读取账户目录：账户可能刚在其他实例中修改；本页显示期间随账户窗口的保存更新
+        Session.AccountService.AccountsChanged -= OnAccountsChanged;
+        Session.AccountService.AccountsChanged += OnAccountsChanged;
         await RefreshRunAccountsAsync();
         History.PlanFilterId = SelectedDocument?.Id;
         await History.RefreshAsync();
@@ -178,10 +178,19 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
     public override Task OnNavigatedFromAsync()
     {
         Session.StopCooldownMonitor(this);
+        Session.OpenPlanRequested -= OnOpenPlanRequested;
+        Session.AccountService.AccountsChanged -= OnAccountsChanged;
         RunTargets.Deactivate();
         // “CD 按账户”的临时选择只属于本页；会话与新一条龙页共用，离开时恢复按计划设置
         ResetCooldownViewAccount();
         return base.OnNavigatedFromAsync();
+    }
+
+    /// <summary>选中其他界面请求打开的计划；请求的是一条龙配置时保留给新一条龙页。</summary>
+    private void OnOpenPlanRequested(object? sender, EventArgs e)
+    {
+        if (Session.TakeOpenPlanRequest(Session.Documents) is { } requested)
+            SelectedDocument = requested;
     }
 
     /// <summary>

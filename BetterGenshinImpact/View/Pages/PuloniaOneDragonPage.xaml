@@ -71,10 +71,10 @@
                 ItemContainerStyle="{StaticResource AddTaskMenuItemStyle}"/>
       <Separator/>
       <MenuItem Header="执行记录" Command="{Binding Data.ShowHistoryCommand, Source={StaticResource DragonProxy}, Mode=OneWay}"/>
-      <!-- 跳到账户页的“路线 CD”，选中这份配置按运行账户设置选出的账户，并按这份配置筛选。 -->
+      <!-- 打开账户窗口的“路线 CD”，选中这份配置按运行账户设置选出的账户，并按这份配置筛选。 -->
       <MenuItem Header="查看路线 CD" Command="{Binding Data.ShowRouteCooldownsCommand, Source={StaticResource DragonProxy}, Mode=OneWay}"
-                ToolTip="到账户页查看这份配置用到的路线 CD 记录，可在那里清除记录"/>
-      <MenuItem Header="账户管理" Command="{Binding Data.ManageGenshinAccountsCommand, Source={StaticResource DragonProxy}, Mode=OneWay}"/>
+                ToolTip="查看或清除这份配置用到的路线 CD 记录"/>
+      <MenuItem Header="管理账户" Command="{Binding Data.ManageGenshinAccountsCommand, Source={StaticResource DragonProxy}, Mode=OneWay}"/>
       <MenuItem Header="定时与热键" Command="{Binding Data.ShowTriggersCommand, Source={StaticResource DragonProxy}, Mode=OneWay}"/>
       <Separator/>
       <!-- 配置级共享设置写在配置根节点，传给清单中的全部任务；方案可被多份配置和任务计划复用。 -->
@@ -222,7 +222,7 @@
       <!-- 指定的账户已删除或没有 UID 时提示重新选择，与任务计划页一致。 -->
       <TextBlock Text="{Binding ViewModel.RunAccountProblem, Mode=OneWay}" TextWrapping="Wrap" Margin="4,0,0,12" Foreground="{DynamicResource SystemFillColorCautionBrush}"
                  Visibility="{Binding ViewModel.HasRunAccountProblem, Converter={StaticResource DragonBoolVisibility}, Mode=OneWay}"/>
-      <ui:Button Content="管理账户与登录资料" Command="{Binding ViewModel.ManageGenshinAccountsCommand, Mode=OneWay}" ToolTip="跳转到账户页"/>
+      <ui:Button Content="管理账户" Command="{Binding ViewModel.ManageGenshinAccountsCommand, Mode=OneWay}" ToolTip="新增账户，填写 UID 或自动切换需要的登录资料"/>
       <TextBlock Text="{Binding ViewModel.AccountMessage, Mode=OneWay}" TextWrapping="Wrap" Margin="0,12,0,0"/>
      </StackPanel>
      <TextBlock Text="选择左侧任务查看配置。" Margin="4,10"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding ViewModel.SelectedTask, Mode=OneWay}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible"/></DataTrigger><DataTrigger Binding="{Binding ViewModel.IsAccountPreparationSelected, Mode=OneWay}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>

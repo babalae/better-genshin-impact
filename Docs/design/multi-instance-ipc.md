@@ -183,7 +183,7 @@ Pulonia 跨实例运行采用一步下发，见[统筹设计 6.3](instance-accou
 - 一步下发只用于根界面上的手动运行（“运行于”选了子实例）。定时由执行实例自己检查，计划热键只在根（主实例）执行，都不经过 IPC，见[统筹设计 6.4](instance-account-model.md#64-触发器)。
 - 方向不变：子实例不能向根或其他子实例下发运行。
 
-实施状态（2026-11-01 已实施）：根由 `PuloniaRunDispatcher` 下发、停止并在内存中跟踪本次进程下发的运行；子实例由 `PuloniaRunDispatchHost` 接受（请求来源记为 `dispatch`，运行记录的 `instance` 为子实例），停止只发出取消、不等待运行结束；两侧经 `IPuloniaRunTransport`（由 `InstanceService` 实现）通信，方向校验在 `PuloniaRunMessageHandler`。根等待 submit 响应最多 30 秒。“运行于”多选和执行记录页显示所有实例的运行也已实施。
+实施状态（2026-11-01 已实施）：根由 `PuloniaRunDispatcher` 下发、停止并在内存中跟踪本次进程下发的运行；子实例由 `PuloniaRunDispatchHost` 接受（请求来源记为 `dispatch`，运行记录的 `instance` 为子实例），停止只发出取消、不等待运行结束；两侧经 `IPuloniaRunTransport`（由 `InstanceService` 实现）通信，方向校验在 `PuloniaRunMessageHandler`。根等待 submit 响应最多 30 秒。“运行于”多选和执行记录显示所有实例的运行也已实施。
 
 相对鼠标批次结构：
 

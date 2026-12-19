@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace BetterGenshinImpact.Pulonia.Models;
 
 /// <summary>
-/// 指定了某个账户作为运行账户的计划（统筹设计 9.3 账户页概况“指定了该账户的计划”）。
+/// 指定了某个账户作为运行账户的计划（统筹设计 9.3 账户窗口“指定了这个账户的计划”）。
 /// </summary>
 /// <param name="PlanId">计划 ID</param>
 /// <param name="PlanName">计划名称</param>

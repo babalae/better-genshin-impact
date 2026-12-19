@@ -325,10 +325,12 @@ public partial class App : Application
                 services.AddView<OneDragonFlowPage, OneDragonFlowViewModel>();
                 services.AddView<PuloniaTaskPlanPage, PuloniaTaskPlanViewModel>();
                 services.AddView<PuloniaOneDragonPage, PuloniaOneDragonViewModel>();
-                services.AddView<PuloniaTaskHistoryPage, PuloniaTaskHistoryViewModel>();
-                // Pulonia 账户页：账户列表与详情，取代原账户管理窗口
-                services.AddView<PuloniaAccountsPage, PuloniaAccountsPageViewModel>();
-                // 账户库存：按账户保存在 Pulonia 账户目录内，显示在账户页“库存”页签；脚本与 JSON 文件写入同一份数据。
+                // 执行记录与账户是独立窗口，由窗口服务打开；单例的执行记录只供任务计划页“执行记录”页签使用，窗口另建实例
+                services.AddSingleton<PuloniaTaskHistoryViewModel>();
+                services.AddSingleton<BetterGenshinImpact.ViewModel.Windows.Pulonia.PuloniaAccountsViewModel>();
+                services.AddSingleton<BetterGenshinImpact.ViewModel.Pages.Pulonia.IPuloniaWindowService,
+                    BetterGenshinImpact.View.Windows.Pulonia.PuloniaWindowService>();
+                // 账户库存：按账户保存在 Pulonia 账户目录内，显示在账户窗口“库存”页签；脚本与 JSON 文件写入同一份数据。
                 services.AddSingleton<InventoryCatalog>();
                 services.AddSingleton<InventoryStore>();
                 services.AddSingleton<InventoryIconCache>();
@@ -472,7 +474,7 @@ public partial class App : Application
                     () => sp.GetRequiredService<InstanceService>(),
                     sp.GetRequiredService<ILogger<PuloniaRunDispatchHost>>()));
                 services.AddHostedService(sp => sp.GetRequiredService<PuloniaRunDispatchHost>());
-                // 执行记录跨实例显示：合并本实例运行、其他实例 state.json 与共享历史，按修改标记缓存；执行记录页、新一条龙页与标题栏共用
+                // 执行记录跨实例显示：合并本实例运行、其他实例 state.json 与共享历史，按修改标记缓存；执行记录、账户窗口、新一条龙页与标题栏共用
                 services.AddSingleton(sp => new PuloniaRunOverview(
                     sp.GetRequiredService<IPuloniaTaskService>(),
                     sp.GetRequiredService<PuloniaTaskStore>(),
@@ -480,8 +482,8 @@ public partial class App : Application
                 services.AddSingleton(TimeProvider.System);
                 services.AddSingleton<PuloniaTaskTriggerHost>();
                 services.AddHostedService(sp => sp.GetRequiredService<PuloniaTaskTriggerHost>());
-                // Pulonia 任务计划页、新一条龙页与账户页共用同一编辑会话；共享设置、路线 CD 与运行预览窗口由视图层提供。
-                // 路线 CD 总览只在账户页使用，由账户页视图模型按会话创建，不再单独注册。
+                // Pulonia 任务计划页、新一条龙页与账户窗口共用同一编辑会话；共享设置、路线 CD 与运行预览窗口由视图层提供。
+                // 路线 CD 总览只在账户窗口使用，由账户窗口的视图模型按会话创建，不再单独注册。
                 services.AddSingleton<BetterGenshinImpact.ViewModel.Pages.Pulonia.PuloniaPlanEditingSession>();
                 // 触发设置的实例目录：执行实例选项（含未在线的云原神实例）、在线判断与其他实例的触发游标
                 services.AddSingleton(sp => new BetterGenshinImpact.ViewModel.Pages.Pulonia.PuloniaTriggerInstanceCatalog(

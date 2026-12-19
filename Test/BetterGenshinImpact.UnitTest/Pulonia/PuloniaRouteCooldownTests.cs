@@ -539,7 +539,7 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
         Assert.Single(await CompletionsAsync(store));
     }
 
-    /// <summary>本次完成的路线随历史归档，重启后仍可查看；历史文件无 BOM；执行记录页显示“本次完成的路线”。</summary>
+    /// <summary>本次完成的路线随历史归档，重启后仍可查看；历史文件无 BOM。</summary>
     [Fact]
     public async Task RouteCompletion_IsArchivedAndSurvivesRestart()
     {
@@ -567,8 +567,7 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
         var bytes = await File.ReadAllBytesAsync(path);
         Assert.False(bytes.Take(3).SequenceEqual(new byte[] { 0xEF, 0xBB, 0xBF }));
         Assert.Contains("\"route_completions\"", System.Text.Encoding.UTF8.GetString(bytes));
-        Assert.Contains(new PuloniaTaskRunItemViewModel(restored).RouteCompletionFields,
-            field => field.Label.StartsWith("本次完成的路线") && field.Value.Contains("路线：local:"));
+        Assert.StartsWith("local:", restored.RouteCompletions[0].Route);
     }
 
     /// <summary>提交后修改计划不会改变已固定的刷新规则，未成功的排队文件也没有提前占用。</summary>

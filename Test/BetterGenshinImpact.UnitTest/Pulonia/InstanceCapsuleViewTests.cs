@@ -74,6 +74,7 @@ public sealed class InstanceCapsuleViewTests
         Assert.Contains("小号 正在做 矿石采集", texts);
         Assert.Equal(3, texts.Count(text => text == "没有在运行的任务"));
         Assert.Contains("云原神 · 云4", texts);
+        Assert.Contains("执行记录", texts);
         Assert.Contains("管理账户", texts);
 
         // 4. 没有运行、也没有子实例在线时仍显示，文字为实例名
@@ -175,7 +176,10 @@ public sealed class InstanceCapsuleViewTests
         /// <summary>停止本窗口的运行。</summary>
         public IRelayCommand StopLocalRunCommand => OpenCapsuleCommand;
 
-        /// <summary>打开账户页。</summary>
+        /// <summary>打开执行记录窗口。</summary>
+        public IRelayCommand ShowHistoryCommand => OpenCapsuleCommand;
+
+        /// <summary>打开账户窗口。</summary>
         public IRelayCommand ManageAccountsCommand => OpenCapsuleCommand;
 
         /// <summary>打开子实例。</summary>

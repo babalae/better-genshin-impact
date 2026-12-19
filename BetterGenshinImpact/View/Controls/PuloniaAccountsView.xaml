@@ -1,0 +1,476 @@
+<UserControl x:Class="BetterGenshinImpact.View.Controls.PuloniaAccountsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:b="http://schemas.microsoft.com/xaml/behaviors"
+             xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior"
+             xmlns:controls="clr-namespace:BetterGenshinImpact.View.Controls"
+             xmlns:converters="clr-namespace:BetterGenshinImpact.View.Converters"
+             xmlns:models="clr-namespace:BetterGenshinImpact.Pulonia.Models"
+             xmlns:pulonia="clr-namespace:BetterGenshinImpact.ViewModel.Pages.Pulonia"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+             ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
+             ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+    <!--
+        账户窗口的内容，DataContext 为 PuloniaAccountsViewModel。
+        只有一个账户时不显示列表，直接显示它的资料；有多个账户时左侧为列表，右侧为所选账户。
+    -->
+    <b:Interaction.Triggers>
+        <b:EventTrigger EventName="Loaded">
+            <b:InvokeCommandAction Command="{Binding OpenCommand, Mode=OneWay}" />
+        </b:EventTrigger>
+    </b:Interaction.Triggers>
+
+    <!-- 本视图只引用自身资源与 WPF-UI 的动态主题资源，构造时不依赖父视图或应用资源。 -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolVisibility" />
+        <converters:BooleanToVisibilityRevertConverter x:Key="BoolVisibilityRevert" />
+        <!-- ContextMenu 位于独立可视树，通过 Freezable 代理访问视图模型。 -->
+        <behavior:BindingProxy x:Key="AccountsProxy" Data="{Binding}" />
+
+        <!-- 输入项的标题。 -->
+        <Style x:Key="FieldLabel" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,18,0,6" />
+        </Style>
+        <!-- 输入项下方的说明；内容为空时不占位。 -->
+        <Style x:Key="FieldHint" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,6,0,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 只有一个账户时：说明不需要提前设置，“新增账户”也放在这里。有多个账户时列表下方有“新增账户”，这一行不显示。 -->
+        <Grid Margin="4,0,0,8" Visibility="{Binding IsSingleAccount, Mode=OneWay, Converter={StaticResource BoolVisibility}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Margin="0,0,16,0"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                       Text="不需要提前设置：用其他账号运行任务后，会按 UID 自动出现在这里。"
+                       TextWrapping="Wrap" />
+            <ui:Button Grid.Column="1"
+                       Command="{Binding AddAccountCommand, Mode=OneWay}"
+                       Content="新增账户"
+                       Icon="{ui:SymbolIcon PersonAdd24}" />
+        </Grid>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- 左侧账户列表：右键或“…”菜单调整顺序和删除；名称直接在右侧“资料”中修改。 -->
+            <DockPanel Width="250"
+                       Margin="0,0,16,0"
+                       Visibility="{Binding ShowAccountList, Mode=OneWay, Converter={StaticResource BoolVisibility}}">
+                <Grid Margin="0,8,0,0" DockPanel.Dock="Bottom">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:Button HorizontalAlignment="Stretch"
+                               Command="{Binding AddAccountCommand, Mode=OneWay}"
+                               Content="新增账户"
+                               Icon="{ui:SymbolIcon PersonAdd24}" />
+                    <ui:DropDownButton Grid.Column="1"
+                                       Margin="8,0,0,0"
+                                       Icon="{ui:SymbolIcon MoreHorizontal24}"
+                                       ToolTip="调整顺序、删除账户"
+                                       AutomationProperties.Name="账户操作">
+                        <ui:DropDownButton.Flyout>
+                            <ContextMenu>
+                                <MenuItem Command="{Binding Data.MoveUpCommand, Source={StaticResource AccountsProxy}, Mode=OneWay}" Header="上移" />
+                                <MenuItem Command="{Binding Data.MoveDownCommand, Source={StaticResource AccountsProxy}, Mode=OneWay}" Header="下移" />
+                                <Separator />
+                                <MenuItem Command="{Binding Data.DeleteAccountCommand, Source={StaticResource AccountsProxy}, Mode=OneWay}" Header="删除账户…" />
+                            </ContextMenu>
+                        </ui:DropDownButton.Flyout>
+                    </ui:DropDownButton>
+                </Grid>
+                <ListBox Padding="0"
+                         HorizontalContentAlignment="Stretch"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         ItemsSource="{Binding Accounts, Mode=OneWay}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         SelectedItem="{Binding SelectedAccount, Mode=TwoWay}"
+                         AutomationProperties.Name="账户列表">
+                    <ListBox.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Command="{Binding Data.MoveUpCommand, Source={StaticResource AccountsProxy}, Mode=OneWay}" Header="上移" />
+                            <MenuItem Command="{Binding Data.MoveDownCommand, Source={StaticResource AccountsProxy}, Mode=OneWay}" Header="下移" />
+                            <Separator />
+                            <MenuItem Command="{Binding Data.DeleteAccountCommand, Source={StaticResource AccountsProxy}, Mode=OneWay}" Header="删除账户…" />
+                        </ContextMenu>
+                    </ListBox.ContextMenu>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="{x:Type pulonia:PuloniaAccountItemViewModel}">
+                            <StackPanel Margin="2,4">
+                                <DockPanel>
+                                    <TextBlock Margin="8,0,0,0"
+                                               VerticalAlignment="Center"
+                                               DockPanel.Dock="Right"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                               Text="未保存"
+                                               Visibility="{Binding IsDirty, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+                                    <TextBlock FontWeight="SemiBold"
+                                               Text="{Binding Name, Mode=OneWay}"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Name, Mode=OneWay}" />
+                                </DockPanel>
+                                <TextBlock Margin="0,2,0,0"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           Text="{Binding UidText, Mode=OneWay}" />
+                                <!-- 正在运行时显示“正在云原神 · 小号a 做 每日一条龙”，没有运行时显示最近一次运行的时间和任务。 -->
+                                <TextBlock Margin="0,2,0,0"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                           Text="{Binding RunningText, Mode=OneWay}"
+                                           TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding RunningText, Mode=OneWay}"
+                                           Visibility="{Binding IsRunning, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+                                <Grid Visibility="{Binding IsRunning, Mode=OneWay, Converter={StaticResource BoolVisibilityRevert}}">
+                                    <TextBlock Margin="0,2,0,0"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                               Text="{Binding LastRunSummary, Mode=OneWay}"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding LastRunText, Mode=OneWay}"
+                                               Visibility="{Binding HasLastRun, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+                                </Grid>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+
+            <!--
+                右侧所选账户：资料与自动切换是草稿，点“保存”后一次保存全部账户；
+                路线 CD、首领领奖与库存按所选账户保存，不属于草稿，页签显示时读取。
+            -->
+            <TabControl Grid.Column="1"
+                        BorderThickness="0"
+                        IsEnabled="{Binding CanEdit, Mode=OneWay}"
+                        SelectedIndex="{Binding SelectedDetailTabIndex, Mode=TwoWay}">
+                <TabItem Header="资料">
+                    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Width="440" Margin="4,0,12,12" HorizontalAlignment="Left">
+                            <TextBlock Style="{StaticResource FieldLabel}" Text="名称" />
+                            <TextBox AutomationProperties.Name="账户名称" Text="{Binding SelectedAccount.Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+                            <TextBlock Style="{StaticResource FieldLabel}" Text="UID" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox MaxLength="10"
+                                         AutomationProperties.Name="UID"
+                                         Text="{Binding SelectedAccount.Uid, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                <ui:Button Grid.Column="1"
+                                           Margin="8,0,0,0"
+                                           Command="{Binding ReadUidCommand, Mode=OneWay}"
+                                           Content="从游戏读取"
+                                           Icon="{ui:SymbolIcon ScanText24}"
+                                           ToolTip="识别游戏画面右下角的 UID，不会操作游戏" />
+                            </Grid>
+                            <TextBlock Style="{StaticResource FieldHint}" Text="可以留空，用新的账号运行任务后会自动填上。只有填写了 UID 的账户才能在计划里指定。" />
+
+                            <TextBlock Style="{StaticResource FieldLabel}" Text="服务器" />
+                            <ComboBox HorizontalAlignment="Stretch"
+                                      AutomationProperties.Name="服务器"
+                                      DisplayMemberPath="Value"
+                                      ItemsSource="{Binding ServerTimeZones, Mode=OneWay}"
+                                      SelectedValue="{Binding SelectedAccount.ServerTimeZone, Mode=TwoWay}"
+                                      SelectedValuePath="Key" />
+                            <TextBlock Style="{StaticResource FieldHint}" Text="路线 CD 按这个服务器的时间刷新。" />
+
+                            <!-- 最近一次运行：所有实例中运行账户为该账户、最晚提交的一次；新增尚未保存的账户没有。 -->
+                            <StackPanel>
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SelectedAccount.LastRunText, Mode=OneWay}" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="最近一次运行" />
+                                <TextBlock Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           Text="{Binding SelectedAccount.LastRunText, Mode=OneWay}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <!-- 指定了该账户的计划：点击在主窗口打开；没有时不显示。 -->
+                            <StackPanel Visibility="{Binding HasPlanUsages, Mode=OneWay, Converter={StaticResource BoolVisibility}}">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="指定了这个账户的计划" />
+                                <ItemsControl AutomationProperties.Name="指定了这个账户的计划"
+                                              Focusable="False"
+                                              ItemsSource="{Binding PlanUsages, Mode=OneWay}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type models:PuloniaAccountPlanUsage}">
+                                            <ui:HyperlinkButton Padding="0,2"
+                                                                Command="{Binding Data.OpenPlanCommand, Source={StaticResource AccountsProxy}, Mode=OneWay}"
+                                                                CommandParameter="{Binding Mode=OneWay}"
+                                                                Content="{Binding PlanName, Mode=OneWay}"
+                                                                ToolTip="打开这个计划" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- 自动切换：登录资料与测试；按登录方式只显示会用到的输入项。 -->
+                <TabItem Header="自动切换">
+                    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Width="440" Margin="4,0,12,12" HorizontalAlignment="Left">
+                            <TextBlock Margin="0,18,0,0"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="计划里指定了这个账户、需要自动切换过去时才填写。只支持电脑上的官服客户端，不支持云原神。"
+                                       TextWrapping="Wrap" />
+
+                            <TextBlock Style="{StaticResource FieldLabel}" Text="登录方式" />
+                            <ComboBox HorizontalAlignment="Stretch"
+                                      AutomationProperties.Name="登录方式"
+                                      DisplayMemberPath="Value"
+                                      ItemsSource="{Binding LoginModes, Mode=OneWay}"
+                                      SelectedValue="{Binding SelectedAccount.LoginMode, Mode=TwoWay}"
+                                      SelectedValuePath="Key" />
+                            <TextBlock Style="{StaticResource FieldHint}"
+                                       Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                       Text="这种方式不使用密码，保存后会删除已保存的账号和密码。"
+                                       Visibility="{Binding SelectedAccount.WillDeleteCredential, Mode=OneWay, Converter={StaticResource BoolVisibility}, FallbackValue=Collapsed}" />
+
+                            <StackPanel Visibility="{Binding SelectedAccount.UsesImage, Mode=OneWay, Converter={StaticResource BoolVisibility}, FallbackValue=Collapsed}">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="账户图片" />
+                                <!-- 当前图片的预览，按原比例显示，过高时缩小。 -->
+                                <Border MinHeight="48"
+                                        Padding="10"
+                                        Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                                        CornerRadius="4">
+                                    <Grid>
+                                        <Image MaxHeight="72"
+                                               HorizontalAlignment="Left"
+                                               Source="{Binding AccountImage, Mode=OneWay}"
+                                               StretchDirection="DownOnly"
+                                               AutomationProperties.Name="账户图片" />
+                                        <TextBlock VerticalAlignment="Center"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                   Text="{Binding AccountImageText, Mode=OneWay}" />
+                                    </Grid>
+                                </Border>
+                                <WrapPanel Margin="0,8,0,0">
+                                    <ui:Button Margin="0,0,8,0"
+                                               Command="{Binding CaptureImageCommand, Mode=OneWay}"
+                                               Content="从游戏采集"
+                                               Icon="{ui:SymbolIcon Camera24}"
+                                               ToolTip="先在游戏里登录这个账户；会退出到登录界面截取它，再返回游戏" />
+                                    <ui:Button Command="{Binding ImportImageCommand, Mode=OneWay}"
+                                               Content="导入图片…"
+                                               Icon="{ui:SymbolIcon ImageAdd24}"
+                                               ToolTip="选择 1920×1080 分辨率下，从登录界面的账号列表裁剪出的这个账号" />
+                                </WrapPanel>
+                            </StackPanel>
+
+                            <StackPanel Visibility="{Binding SelectedAccount.UsesListText, Mode=OneWay, Converter={StaticResource BoolVisibility}, FallbackValue=Collapsed}">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="列表文字" />
+                                <ui:TextBox AutomationProperties.Name="登录列表文字"
+                                            PlaceholderText="例如 138****0000"
+                                            Text="{Binding SelectedAccount.ListText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Style="{StaticResource FieldHint}" Text="照着登录界面账号列表里显示的手机号或邮箱填写，带星号。" />
+                            </StackPanel>
+
+                            <StackPanel Visibility="{Binding SelectedAccount.UsesPassword, Mode=OneWay, Converter={StaticResource BoolVisibility}, FallbackValue=Collapsed}">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="账号和密码" />
+                                <ui:TextBox AutomationProperties.Name="登录账号"
+                                            PlaceholderText="手机号或邮箱"
+                                            Text="{Binding SelectedAccount.LoginUsername, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                <PasswordBox Margin="0,8,0,0" AutomationProperties.Name="登录密码">
+                                    <b:Interaction.Behaviors>
+                                        <behavior:PasswordBoxBindingBehavior Password="{Binding SelectedAccount.LoginPassword, Mode=TwoWay}" />
+                                    </b:Interaction.Behaviors>
+                                </PasswordBox>
+                                <TextBlock Style="{StaticResource FieldHint}" Text="{Binding SelectedAccount.CredentialHint, Mode=OneWay}" />
+                            </StackPanel>
+
+                            <Border Margin="0,20,0,0"
+                                    Padding="0,16,0,0"
+                                    BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
+                                    BorderThickness="0,1,0,0">
+                                <StackPanel>
+                                    <ui:Button Command="{Binding TestSwitchCommand, Mode=OneWay}"
+                                               Content="测试切换"
+                                               Icon="{ui:SymbolIcon PeopleSwap24}" />
+                                    <TextBlock Style="{StaticResource FieldHint}" Text="{Binding TestSwitchHint, Mode=OneWay}" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- 路线 CD：所选账户的完成记录；清除立即生效，不能撤销。 -->
+                <TabItem Header="路线 CD">
+                    <controls:PuloniaRouteCooldownOverviewView Margin="4,14,4,4" DataContext="{Binding RouteCooldowns, Mode=OneWay}" />
+                </TabItem>
+
+                <!-- 首领领奖：所选账户在各计划首领讨伐任务中当前重置批次内的累计领奖次数，只读；页签显示时读取。 -->
+                <TabItem Header="首领领奖">
+                    <Grid Margin="4,14,4,4" DataContext="{Binding BossRewards, Mode=OneWay}">
+                        <b:Interaction.Triggers>
+                            <b:EventTrigger EventName="Loaded">
+                                <b:InvokeCommandAction Command="{Binding ShowCommand, Mode=OneWay}" />
+                            </b:EventTrigger>
+                            <b:EventTrigger EventName="Unloaded">
+                                <b:InvokeCommandAction Command="{Binding HideCommand, Mode=OneWay}" />
+                            </b:EventTrigger>
+                        </b:Interaction.Triggers>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Margin="0,0,12,0"
+                                       VerticalAlignment="Center"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="各计划的自动首领讨伐已经领了几次奖励，在任务设置里“清空累计”后重新计数。"
+                                       TextWrapping="Wrap" />
+                            <ui:Button Grid.Column="1"
+                                       Appearance="Transparent"
+                                       BorderThickness="0"
+                                       Command="{Binding RefreshCommand, Mode=OneWay}"
+                                       Icon="{ui:SymbolIcon ArrowClockwise24}"
+                                       ToolTip="刷新"
+                                       AutomationProperties.Name="刷新首领领奖次数" />
+                        </Grid>
+                        <ScrollViewer Grid.Row="1"
+                                      Margin="0,8,0,0"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto">
+                            <ItemsControl AutomationProperties.Name="首领领奖次数列表"
+                                          Focusable="False"
+                                          ItemsSource="{Binding Entries, Mode=OneWay}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type pulonia:PuloniaBossRewardEntryViewModel}">
+                                        <Border Margin="0,0,0,6"
+                                                Padding="14,10"
+                                                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="6">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding NodeName, Mode=OneWay}"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               ToolTip="{Binding NodeName, Mode=OneWay}" />
+                                                    <TextBlock Margin="0,2,0,0"
+                                                               FontSize="12"
+                                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                               Text="{Binding PlanName, Mode=OneWay}"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               ToolTip="{Binding PlanName, Mode=OneWay}" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="1"
+                                                           Margin="16,0,0,0"
+                                                           VerticalAlignment="Center"
+                                                           Text="{Binding CountText, Mode=OneWay}" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                        <TextBlock Grid.Row="1"
+                                   Margin="12"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   IsHitTestVisible="False"
+                                   Text="{Binding EmptyText, Mode=OneWay}"
+                                   TextAlignment="Center"
+                                   TextWrapping="Wrap"
+                                   Visibility="{Binding ShowEmptyText, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+                        <ui:ProgressRing Grid.Row="1"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Center"
+                                         IsIndeterminate="True"
+                                         Visibility="{Binding IsLoading, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+                    </Grid>
+                </TabItem>
+
+                <!-- 库存：所选账户的物品数量，来自 JSON 文件、脚本或人工修订；页签显示时读取，不属于草稿。 -->
+                <TabItem Header="库存">
+                    <controls:AccountRecordsInventoryView Margin="4,12,4,4" DataContext="{Binding Inventory, Mode=OneWay}" />
+                </TabItem>
+            </TabControl>
+        </Grid>
+
+        <!-- 底部：操作结果；进行游戏操作时可以取消，有未保存的修改时才出现“放弃修改”和“保存”。 -->
+        <Grid Grid.Row="2" MinHeight="32" Margin="4,10,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ui:ProgressRing Width="16"
+                             Height="16"
+                             Margin="0,0,8,0"
+                             IsIndeterminate="True"
+                             Visibility="{Binding IsGameOperationRunning, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+            <TextBlock Grid.Column="1"
+                       VerticalAlignment="Center"
+                       Text="{Binding Message, Mode=OneWay}"
+                       TextWrapping="Wrap" />
+            <ui:Button Grid.Column="2"
+                       Margin="12,0,0,0"
+                       Command="{Binding CancelOperationCommand, Mode=OneWay}"
+                       Content="取消"
+                       Visibility="{Binding IsGameOperationRunning, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+            <ui:Button Grid.Column="3"
+                       Margin="12,0,0,0"
+                       Command="{Binding DiscardChangesCommand, Mode=OneWay}"
+                       Content="放弃修改"
+                       Visibility="{Binding HasUnsavedChanges, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+            <ui:Button Grid.Column="4"
+                       MinWidth="96"
+                       Margin="8,0,0,0"
+                       Appearance="Primary"
+                       Command="{Binding SaveCommand, Mode=OneWay}"
+                       Content="保存"
+                       Visibility="{Binding HasUnsavedChanges, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+        </Grid>
+    </Grid>
+</UserControl>

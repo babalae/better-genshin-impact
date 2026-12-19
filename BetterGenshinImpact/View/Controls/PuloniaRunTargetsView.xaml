@@ -21,7 +21,7 @@
                    HorizontalContentAlignment="Stretch"
                    Command="{Binding OpenCommand, Mode=OneWay}"
                    IsHitTestVisible="{Binding IsOpen, Mode=OneWay, Converter={StaticResource RunTargetsInverse}}"
-                   ToolTip="选择执行这份计划的实例；每个实例为那里游戏里登录的账户执行，运行记录在执行记录页查看"
+                   ToolTip="选择执行这份计划的实例；每个实例为那里游戏里登录的账户执行，运行记录在执行记录中查看"
                    AutomationProperties.Name="运行于">
             <Grid>
                 <Grid.ColumnDefinitions>

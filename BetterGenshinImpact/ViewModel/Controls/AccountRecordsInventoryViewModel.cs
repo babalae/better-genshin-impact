@@ -2,6 +2,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
+using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Core.Config;
 using System.IO;
 using System.Linq;
@@ -19,7 +20,7 @@ using CommunityToolkit.Mvvm.Input;
 namespace BetterGenshinImpact.ViewModel.Controls;
 
 /// <summary>
-/// 账户页“库存”页签：显示所选账户的库存，提供筛选、编辑、异常处理和保存设置。
+/// 账户窗口“库存”页签：显示所选账户的库存，提供筛选、编辑、异常处理和保存设置。
 /// 账户切换与显示时机见 AccountRecordsInventoryViewModel.Account.cs，导入、导出与清空见 AccountRecordsInventoryViewModel.Exchange.cs。
 /// </summary>
 public partial class AccountRecordsInventoryViewModel : ObservableObject
@@ -428,7 +429,7 @@ public partial class AccountRecordsInventoryViewModel : ObservableObject
         var title = kind switch { "items" => "物品字典", "user" => "补充字典", _ => "来源字典" };
         new AccountRecordsDictionaryDialog(new AccountRecordsDictionaryViewModel(title, path, kind != "items", _catalog,
             kind == "user", kind == "user" ? _store.RestorePresetCategoriesAsync : null))
-        { Owner = Application.Current.MainWindow }.ShowDialog();
+        { Owner = WindowHelper.GetDialogOwner() }.ShowDialog();
         await SelectAccountAsync(AccountId);
     }
     /// <summary>手动刷新当前账号。</summary>
@@ -499,7 +500,7 @@ public partial class AccountRecordsInventoryViewModel : ObservableObject
                 if (AccountId == accountId) await RefreshRowsAsync();
                 return (await _store.ReadAsync(accountId)).Inventory;
             }, name))
-            { Owner = Application.Current.MainWindow }.ShowDialog();
+            { Owner = WindowHelper.GetDialogOwner() }.ShowDialog();
         }
         catch (Exception ex) { Status = AccountRecordsErrorMessages.Describe(ex); }
     }
@@ -536,7 +537,7 @@ public partial class AccountRecordsInventoryViewModel : ObservableObject
         if (AccountId == null || row == null) return;
         var accountId = AccountId;
         var editor = new AccountRecordsInventoryEditViewModel(_store, _catalog, accountId, row, _workspace.Definitions);
-        var dialog = new AccountRecordsInventoryEditDialog(editor) { Owner = Application.Current.MainWindow };
+        var dialog = new AccountRecordsInventoryEditDialog(editor) { Owner = WindowHelper.GetDialogOwner() };
         if (dialog.ShowDialog() == true && AccountId == accountId) await RefreshRowsAsync();
     }
 
@@ -546,7 +547,7 @@ public partial class AccountRecordsInventoryViewModel : ObservableObject
         if (AccountId == null) return;
         var accountId = AccountId;
         var editor = new AccountRecordsInventoryEditViewModel(_store, _catalog, accountId, null, _workspace.Definitions);
-        var dialog = new AccountRecordsInventoryEditDialog(editor) { Owner = Application.Current.MainWindow };
+        var dialog = new AccountRecordsInventoryEditDialog(editor) { Owner = WindowHelper.GetDialogOwner() };
         if (dialog.ShowDialog() == true && AccountId == accountId) await RefreshRowsAsync();
     }
 
@@ -556,7 +557,7 @@ public partial class AccountRecordsInventoryViewModel : ObservableObject
     {
         if (row == null) return;
         new AccountRecordsItemDetailsDialog(new AccountRecordsItemDetailsViewModel(row, _workspace.Sources, PreferReadableSource))
-        { Owner = Application.Current.MainWindow }.ShowDialog();
+        { Owner = WindowHelper.GetDialogOwner() }.ShowDialog();
     }
     /// <summary>删除单项及其快照副本，防止日后恢复时重新出现。</summary>
     [RelayCommand] private async Task Delete(AccountRecordsInventoryRow? row)

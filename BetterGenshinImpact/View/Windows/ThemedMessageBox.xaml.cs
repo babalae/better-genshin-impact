@@ -139,9 +139,9 @@ public partial class ThemedMessageBox : FluentWindow
         {
             messageBox.Owner = owner;
         }
-        else if (Application.Current?.MainWindow != null && Application.Current.MainWindow != messageBox)
+        else if (WindowHelper.GetDialogOwner() is { } defaultOwner && defaultOwner != messageBox)
         {
-            messageBox.Owner = Application.Current.MainWindow;
+            messageBox.Owner = defaultOwner;
         }
 
         // 设置消息内容

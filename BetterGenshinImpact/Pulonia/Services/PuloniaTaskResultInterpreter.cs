@@ -12,8 +12,8 @@ using Newtonsoft.Json.Linq;
 namespace BetterGenshinImpact.Pulonia.Services;
 
 /// <summary>
-/// 按任务类型解释节点结果：各执行器的关键结果键、核验边界与资源类别都在这里描述，界面只负责格式化展示。
-/// 未识别的扩展字段原样保留，不丢弃扩展执行器的数据。
+/// 按任务类型解释节点结果：各执行器的关键结果键、获得物与资源类别都在这里描述，界面只负责格式化展示。
+/// 只给出用户能看懂且实际返回的内容；没有登记中文名的扩展字段不展示，完整数据保留在运行记录文件中。
 /// </summary>
 public static class PuloniaTaskResultInterpreter
 {
@@ -27,46 +27,22 @@ public static class PuloniaTaskResultInterpreter
     /// </summary>
     private static readonly string ResinPlanTaskType = PuloniaSoloTaskExecutor.ToTaskType(ResinPlanTask.TaskId);
 
-    /// <summary>
-    /// Shell 执行器的关键结果字段；缺失时标记为未返回，不冒充退出码 0 或空输出。
-    /// </summary>
-    private static readonly (string Key, string Label)[] ShellKeyFields =
+    /// <summary>路线 CD 结果中“下次可执行时间”的字段名。</summary>
+    private const string RouteNextEligibleKey = "route_next_eligible_at";
+
+    /// <summary>Shell 的输出字段：结果键、标签与截断标记。</summary>
+    private static readonly (string Key, string Label, string TruncatedKey)[] ShellOutputFields =
     [
-        ("exit_code", "进程退出码"), ("standard_output", "标准输出"), ("standard_error", "标准错误"),
-        ("standard_output_truncated", "标准输出已截断"), ("standard_error_truncated", "标准错误已截断")
+        ("standard_output", "输出", "standard_output_truncated"), ("standard_error", "错误输出", "standard_error_truncated")
     ];
 
     /// <summary>
-    /// 地图追踪路线 CD 的结果字段；只在执行器实际写入时展示。
+    /// 结果中不单独展示的字段：节点状态、说明文字或获得物已经表达了同样的内容，或只用于排查问题。
     /// </summary>
-    private static readonly string[] RouteKeys =
+    private static readonly HashSet<string> HiddenKeys = new(
     [
-        "route_material", "route_rule", "route_rule_source", "route_last_success_at",
-        "route_next_eligible_at"
-    ];
-
-    /// <summary>
-    /// 每个地图追踪结果都相同的固定说明（采集完成依据），核验边界已在提示中说明，不逐条展示。
-    /// </summary>
-    private const string RouteBasisKey = "route_basis";
-
-    /// <summary>路线 CD 结果中以 UTC ISO 字符串保存的时间字段，展示时转换为本机时间。</summary>
-    private static readonly HashSet<string> RouteTimeKeys =
-        new(["route_last_success_at", "route_next_eligible_at"], StringComparer.Ordinal);
-
-    /// <summary>
-    /// 各类型结果的核验边界，避免把脚本返回或路线结束解释为已领取/采集成功。
-    /// </summary>
-    public static string GetVerificationNote(string taskType) => taskType switch
-    {
-        "pathing" => "路线 CD 按整份文件执行成功估算采集完成，不记录部分成功；不代表逐点采集数量或实际收益。",
-        "javascript" => "旧 JS 脚本正常返回不等于游戏副作用已核验；仅展示执行器实际返回的数据与证据。",
-        "keymouse" => "宏回放结束不等于游戏目标完成；录制文件本身没有结构化收益证据。",
-        "shell" => "退出码表示进程结果；标准输出/错误每路最多保留 65536 字符，截断会明确标记。",
-        _ when PuloniaSoloTaskExecutor.IsSoloTaskType(taskType) =>
-            "独立任务的结果种类与原因码由任务本身给出；“已执行，未核验”表示任务没有确认手段，需要核对游戏状态。奖励只列出任务识别到的物品，未识别时不推算收益。",
-        _ => "没有返回领取/合成数量时不推算收益；“已执行，未核验”需要核对游戏状态。"
-    };
+        "rewards", "collected_items", "is_success", "error_message", "route_basis", "route_rule_source", "route_last_success_at"
+    ], StringComparer.Ordinal);
 
     /// <summary>
     /// 快照节点资源路径的中文标签。
@@ -77,68 +53,104 @@ public static class PuloniaTaskResultInterpreter
     };
 
     /// <summary>
-    /// 分类型挑选关键结果并保持展示顺序：原因码、奖励、类型关键字段，最后是其余全部字段。
+    /// 读取节点识别到的获得物：领奖任务的奖励（rewards.items），或地图追踪的拾取统计（collected_items）。
     /// </summary>
     /// <param name="result">节点尝试结果。</param>
-    /// <returns>按展示顺序排列的结果项；执行器没有附带任何结构化数据时为空列表。</returns>
+    /// <returns>获得物列表；没有识别到或执行器不统计时为空。</returns>
+    public static IReadOnlyList<PuloniaTaskGain> ReadGains(PuloniaTaskNodeResult result)
+    {
+        // 1. 奖励：每项必须带 name，否则是其他执行器的同名数据，不解释
+        if (result.Data.SelectToken(RewardItemsKey) is JArray items
+            && items.All(item => item is JObject entry && entry["name"] is { Type: JTokenType.String }))
+            return items.OfType<JObject>().Select(item => new PuloniaTaskGain(item.Value<string>("name")!,
+                item["count"] is { Type: JTokenType.Integer } count ? count.Value<int>() : null)).ToArray();
+        // 2. 地图追踪的拾取统计：物品名 → 数量
+        if (result.Data["collected_items"] is JObject collected)
+            return collected.Properties().Select(item => new PuloniaTaskGain(item.Name,
+                item.Value is { Type: JTokenType.Integer } count ? count.Value<int>() : null)).ToArray();
+        return [];
+    }
+
+    /// <summary>
+    /// 分类型挑选关键结果并保持展示顺序：树脂使用、类型关键字段，最后是其余有中文名的字段。
+    /// 获得物由 <see cref="ReadGains"/> 读取，这里不重复列出。
+    /// </summary>
+    /// <param name="result">节点尝试结果。</param>
+    /// <returns>按展示顺序排列的结果项；没有可展示的内容时为空列表。</returns>
     public static IReadOnlyList<PuloniaTaskResultEntry> ReadEntries(PuloniaTaskNodeResult result)
     {
+        // 没有执行的任务（例如路线还在 CD）没有结果，跳过的原因已经写在说明文字里
+        if (result.Attempt == 0)
+            return [];
         var entries = new List<PuloniaTaskResultEntry>();
-        var handled = new HashSet<string>(StringComparer.Ordinal);
+        var handled = new HashSet<string>(HiddenKeys, StringComparer.Ordinal);
         var data = result.Data;
-        // 1. 原因码是机器可读标识，界面放在技术详情中，结果消息已说明原因，这里不重复列出
-        // 2. 奖励汇总（ResinClaimData 的 rewards.items）由界面逐行展示为“名称 ×数量”。
-        if (TryReadRewards(result, out var rewards))
-        {
-            handled.Add("rewards");
-            entries.Add(new PuloniaTaskResultEntry("奖励", PuloniaTaskResultEntryKind.Rewards, rewards));
-        }
+        // 1. 树脂使用
         if (data["resin"] is JObject resin)
         {
+            handled.Add("resin");
             try
             {
                 var report = SoloTaskJson.Deserialize<ResinUsageReport>(resin.ToString());
                 report.Claims ??= new();
                 report.Consumed ??= new();
-                entries.Add(new PuloniaTaskResultEntry("树脂使用", PuloniaTaskResultEntryKind.Value,
-                    new JValue(ResinUsageText.Report(report))));
-                handled.Add("resin");
+                entries.Add(new PuloniaTaskResultEntry("树脂使用", new JValue(ResinUsageText.Report(report))));
             }
             catch (Exception e) when (e is System.Text.Json.JsonException or ArgumentException)
             {
-                // 损坏或其他执行器的 resin 数据留给后面的原始字段展示，不推算出一份报告。
+                // 损坏或其他执行器的 resin 数据不推算出一份报告，也不展示原始内容。
             }
         }
-        // 3. 各类型的关键结果
-        switch (result.TaskType)
-        {
-            case "shell":
-                foreach (var (key, label) in ShellKeyFields)
-                    AddKeyField(entries, handled, data, key, label);
-                break;
-            case "pathing":
-                AddPathingFields(entries, handled, data, PuloniaRouteCooldown.IsCooldownSkip(result));
-                break;
-        }
-        if (result.TaskType == ResinPlanTaskType)
+        // 2. 各类型的关键结果
+        if (result.TaskType == "shell")
+            AddShellFields(entries, handled, data);
+        else if (result.TaskType == "pathing")
+            AddPathingFields(entries, handled, data);
+        else if (result.TaskType == ResinPlanTaskType)
             AddResinPlanFields(entries, handled, data);
-        // 4. 其余字段全部保留，未登记的扩展键使用原字段名
-        foreach (var property in data.Properties().Where(item => !handled.Contains(item.Name)))
-            entries.Add(new PuloniaTaskResultEntry(PuloniaTaskFieldNames.GetDisplayName(property.Name),
-                PuloniaTaskResultEntryKind.Value, property.Value));
+        // 3. 其余字段只展示登记了中文名且有内容的
+        foreach (var property in data.Properties().Where(item => !handled.Contains(item.Name) && HasContent(item.Value)))
+            if (PuloniaTaskFieldNames.GetDisplayName(property.Name) is var label && label != property.Name)
+                entries.Add(new PuloniaTaskResultEntry(label, property.Value));
         return entries;
     }
 
+    /// <summary>值是否有可展示的内容；空文字、空集合与 null 不展示。</summary>
+    /// <param name="value">执行器返回的值。</param>
+    private static bool HasContent(JToken value) => value.Type switch
+    {
+        JTokenType.Null or JTokenType.Undefined => false,
+        JTokenType.String => !string.IsNullOrWhiteSpace(value.Value<string>()),
+        _ => value is not JContainer container || container.HasValues
+    };
+
+    /// <summary>解释 Shell 结果：退出码与有内容的输出；输出过长被截断时在标签中说明。</summary>
+    /// <param name="entries">结果项列表。</param>
+    /// <param name="handled">已处理的字段名。</param>
+    /// <param name="data">节点结果数据。</param>
+    private static void AddShellFields(List<PuloniaTaskResultEntry> entries, HashSet<string> handled, JObject data)
+    {
+        handled.Add("exit_code");
+        if (data["exit_code"] is { Type: JTokenType.Integer } exitCode)
+            entries.Add(new PuloniaTaskResultEntry("退出码", exitCode));
+        foreach (var (key, label, truncatedKey) in ShellOutputFields)
+        {
+            handled.Add(key);
+            handled.Add(truncatedKey);
+            if (data[key] is { } output && HasContent(output))
+                entries.Add(new PuloniaTaskResultEntry(label + (data.Value<bool?>(truncatedKey) == true ? "（过长，只保留了一部分）" : ""), output));
+        }
+    }
+
     /// <summary>
-    /// 解释体力计划结果：预算一行，每个阶段一行“结果：说明”，奖励已在“奖励”项中合并展示。
+    /// 解释体力计划结果：预算一行，每个阶段一行“结果：说明”；全部奖励另由 ReadGains 合并给出。
     /// </summary>
     private static void AddResinPlanFields(List<PuloniaTaskResultEntry> entries, HashSet<string> handled, JObject data)
     {
         if (data["budget"] is JObject budget)
         {
             handled.Add("budget");
-            entries.Add(new PuloniaTaskResultEntry("体力预算", PuloniaTaskResultEntryKind.Value,
-                new JValue(FormatResinPlanBudget(budget))));
+            entries.Add(new PuloniaTaskResultEntry("体力预算", new JValue(FormatResinPlanBudget(budget))));
         }
 
         // 活动识别结果一行；未执行识别（旧记录或 null）时不展示
@@ -146,8 +158,7 @@ public static class PuloniaTaskResultInterpreter
         {
             handled.Add("events");
             if (data["events"] is JObject events)
-                entries.Add(new PuloniaTaskResultEntry("活动识别", PuloniaTaskResultEntryKind.Value,
-                    new JValue(FormatResinPlanEvents(events))));
+                entries.Add(new PuloniaTaskResultEntry("活动识别", new JValue(FormatResinPlanEvents(events))));
         }
 
         if (data["steps"] is not JArray steps)
@@ -158,7 +169,7 @@ public static class PuloniaTaskResultInterpreter
         {
             index++;
             entries.Add(new PuloniaTaskResultEntry($"第 {index} 步 · {step.Value<string>("name")}",
-                PuloniaTaskResultEntryKind.Value, new JValue(FormatResinPlanStep(step))));
+                new JValue(FormatResinPlanStep(step))));
         }
     }
 
@@ -234,85 +245,24 @@ public static class PuloniaTaskResultInterpreter
     }
 
     /// <summary>
-    /// 解释地图追踪结果：实际执行的路线按 is_success 展示完整执行、失败原因与拾取统计；
-    /// 执行器异常没有执行结果时只标记“路线完整执行”未返回；因路线 CD 跳过的节点只展示 CD 字段。
+    /// 解释地图追踪结果：战斗与复活次数只在发生过时展示，路线 CD 展示材料、刷新规则与下次可执行时间。
+    /// 是否完整执行由节点状态表达，失败原因就是节点的说明文字，拾取由 <see cref="ReadGains"/> 给出。
     /// </summary>
     /// <param name="entries">结果项列表。</param>
     /// <param name="handled">已处理的字段名。</param>
     /// <param name="data">节点结果数据。</param>
-    /// <param name="isCooldownSkip">节点是否因路线 CD 跳过（未执行）。</param>
-    private static void AddPathingFields(List<PuloniaTaskResultEntry> entries, HashSet<string> handled, JObject data,
-        bool isCooldownSkip)
+    private static void AddPathingFields(List<PuloniaTaskResultEntry> entries, HashSet<string> handled, JObject data)
     {
-        if (data.ContainsKey("is_success"))
+        foreach (var (key, label) in new[] { ("success_fight_count", "战斗次数"), ("revive_count", "复活次数") })
         {
-            AddKeyField(entries, handled, data, "is_success", "路线完整执行");
-            AddKeyField(entries, handled, data, "success_fight_count", "成功战斗次数");
-            handled.Add("error_message");
-            entries.Add(data["error_message"] is { Type: not JTokenType.Null } error
-                ? new PuloniaTaskResultEntry("失败原因", PuloniaTaskResultEntryKind.Value, error)
-                : new PuloniaTaskResultEntry("失败原因", data.Value<bool>("is_success")
-                    ? PuloniaTaskResultEntryKind.NoFailure : PuloniaTaskResultEntryKind.FailureNotProvided));
-            handled.Add("revive_count");
-            handled.Add("collected_items");
-            entries.Add(data["revive_count"] is { Type: not JTokenType.Null } revive
-                ? new PuloniaTaskResultEntry("复活次数", PuloniaTaskResultEntryKind.Value, revive)
-                : new PuloniaTaskResultEntry("复活次数", PuloniaTaskResultEntryKind.NotCounted));
-            entries.Add(data["collected_items"] is JObject items
-                ? new PuloniaTaskResultEntry("拾取物品", PuloniaTaskResultEntryKind.CollectedItems, items)
-                : new PuloniaTaskResultEntry("拾取物品", PuloniaTaskResultEntryKind.NotCounted));
-        }
-        else if (!isCooldownSkip)
-            // 执行器异常时没有执行结果，明确标记未返回，不推断成功或失败；因 CD 跳过的节点本来就没有执行，不再标注。
-            AddKeyField(entries, handled, data, "is_success", "路线完整执行");
-        else
-            handled.Add("is_success");
-        handled.Add(RouteBasisKey);
-        foreach (var key in RouteKeys.Where(data.ContainsKey))
-        {
-            if (!RouteTimeKeys.Contains(key))
-            {
-                AddKeyField(entries, handled, data, key, PuloniaTaskFieldNames.GetDisplayName(key));
-                continue;
-            }
-            // 时间字段按本机时间展示，与跳过消息和 CD 总览一致；没有时间时显示为“无”。
             handled.Add(key);
-            var text = data.Value<string>(key);
-            entries.Add(new PuloniaTaskResultEntry(PuloniaTaskFieldNames.GetDisplayName(key), PuloniaTaskResultEntryKind.Value,
-                new JValue(DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
-                    ? time.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) : "无")));
+            if (data[key] is { Type: JTokenType.Integer } count && count.Value<int>() > 0)
+                entries.Add(new PuloniaTaskResultEntry(label, count));
         }
-    }
-
-    /// <summary>
-    /// 判断结果数据中的 rewards.items 能否按奖励解释。
-    /// 每项必须带 name；空数组只对独立任务解释为“未识别到奖励”，避免误读扩展数据。
-    /// </summary>
-    /// <param name="result">节点结果。</param>
-    /// <param name="rewards">可以按奖励解释的数组；无法解释时为 null。</param>
-    /// <returns>能够按奖励解释时返回 true。</returns>
-    private static bool TryReadRewards(PuloniaTaskNodeResult result, out JArray? rewards)
-    {
-        rewards = null;
-        if (result.Data.SelectToken(RewardItemsKey) is not JArray items)
-            return false;
-        var isSoloTask = PuloniaSoloTaskExecutor.IsSoloTaskType(result.TaskType);
-        var isRewardShaped = items.All(item => item is JObject entry && entry["name"] is { Type: JTokenType.String });
-        if (!isRewardShaped || (items.Count == 0 && !isSoloTask))
-            return false;
-        rewards = items;
-        return true;
-    }
-
-    /// <summary>
-    /// 登记一个关键结果字段；缺失时标记为未返回，不把缺失 bool 或退出码解释为 false 或 0。
-    /// </summary>
-    private static void AddKeyField(List<PuloniaTaskResultEntry> entries, HashSet<string> handled,
-        JObject data, string key, string label)
-    {
-        handled.Add(key);
-        entries.Add(data.TryGetValue(key, out var value)
-            ? new PuloniaTaskResultEntry(label, PuloniaTaskResultEntryKind.Value, value)
-            : new PuloniaTaskResultEntry(label, PuloniaTaskResultEntryKind.NotReturned));
+        // 时间以 UTC ISO 字符串保存，按本机时间展示，与跳过消息和 CD 总览一致
+        handled.Add(RouteNextEligibleKey);
+        if (DateTimeOffset.TryParse(data.Value<string>(RouteNextEligibleKey), CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
+            entries.Add(new PuloniaTaskResultEntry(PuloniaTaskFieldNames.GetDisplayName(RouteNextEligibleKey),
+                new JValue(time.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture))));
     }
 }

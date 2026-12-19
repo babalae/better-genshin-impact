@@ -163,7 +163,7 @@ public sealed class PuloniaAccountService : IPuloniaAccountService
         var (account, added) = await _store.GetOrAddAccountByUidAsync(uid, ct).ConfigureAwait(false);
         if (added)
         {
-            _logger.LogInformation("已把游戏里登录的账户（UID 尾号 {Tail}）登记为“{Name}”，可以在账户页修改名称", uid[^4..], account.Name);
+            _logger.LogInformation("已把游戏里登录的账户（UID 尾号 {Tail}）登记为“{Name}”，可以在账户窗口修改名称", uid[^4..], account.Name);
             AccountsChanged?.Invoke(this, EventArgs.Empty);
         }
         return account;

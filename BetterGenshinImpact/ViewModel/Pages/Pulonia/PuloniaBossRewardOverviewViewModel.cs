@@ -14,7 +14,7 @@ using CommunityToolkit.Mvvm.Input;
 namespace BetterGenshinImpact.ViewModel.Pages.Pulonia;
 
 /// <summary>
-/// 账户页“首领领奖”：只读列出所选账户在各计划（普通计划与一条龙配置）的自动首领讨伐节点中，当前重置批次内的累计成功领奖次数。
+/// 账户窗口“首领领奖”页签：只读列出所选账户在各计划（普通计划与一条龙配置）的自动首领讨伐节点中，当前重置批次内的累计成功领奖次数。
 /// 次数存放在账户的 boss-rewards.json，键是（计划 ID、节点 ID、重置批次）的哈希，只能按会话中已知的节点逐个查询；
 /// 重置批次取节点当前有效参数，与运行时和节点设置中的读取方式一致。页签显示时读取，本进程写入该账户的进度后刷新。
 /// </summary>
@@ -42,9 +42,6 @@ public partial class PuloniaBossRewardOverviewViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsEmpty), nameof(ShowEmptyText))]
     private IReadOnlyList<PuloniaBossRewardEntryViewModel> _entries = [];
-
-    /// <summary>列表上方的计数说明；没有首领讨伐任务时为空。</summary>
-    [ObservableProperty] private string _summaryText = string.Empty;
 
     /// <summary>列表为空时的说明。</summary>
     [ObservableProperty] private string _emptyText = "请先选择账户。";
@@ -76,7 +73,6 @@ public partial class PuloniaBossRewardOverviewViewModel : ObservableObject
         if (_accountId == accountId) return;
         _accountId = accountId;
         Entries = [];
-        SummaryText = string.Empty;
         if (_isShown) _ = LoadAsync();
     }
 
@@ -105,20 +101,18 @@ public partial class PuloniaBossRewardOverviewViewModel : ObservableObject
         if (_accountId is not { } accountId)
         {
             Entries = [];
-            SummaryText = string.Empty;
             EmptyText = "请先选择账户。";
             return;
         }
         IsLoading = true;
         try
         {
-            // 1. 账户页可能先于任务计划页打开：先完成会话的首次加载，才能列出计划中的节点
+            // 1. 账户窗口可能先于任务计划页打开：先完成会话的首次加载，才能列出计划中的节点
             await _session.InitializeAsync();
             if (!_session.IsInitialized)
             {
                 if (generation != _generation) return;
                 Entries = [];
-                SummaryText = string.Empty;
                 EmptyText = "任务计划加载失败，无法列出首领讨伐任务。";
                 return;
             }
@@ -135,20 +129,15 @@ public partial class PuloniaBossRewardOverviewViewModel : ObservableObject
             // 读取期间切换了账户或开始了新的读取，旧结果不再显示
             if (generation != _generation) return;
             Entries = entries;
-            SummaryText = nodes.Count == 0
-                ? string.Empty
-                : $"共 {nodes.Count} 个自动首领讨伐任务，其中 {entries.Count} 个在当前重置批次内有领奖记录。"
-                  + "次数按任务分别统计，在任务设置中“清空累计”后重新从 0 开始。";
             EmptyText = nodes.Count == 0
-                ? "任务计划和一条龙配置中没有自动首领讨伐任务。"
-                : "这个账户在当前重置批次内还没有首领领奖记录。";
+                ? "没有计划用到自动首领讨伐。"
+                : "这个账户还没有领奖记录。";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Newtonsoft.Json.JsonException
                                        or PuloniaTaskValidationException or InvalidOperationException)
         {
             if (generation != _generation) return;
             Entries = [];
-            SummaryText = string.Empty;
             EmptyText = "读取首领领奖次数失败：" + ex.Message;
         }
         finally

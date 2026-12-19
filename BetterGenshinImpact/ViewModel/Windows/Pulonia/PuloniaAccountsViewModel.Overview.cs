@@ -10,15 +10,15 @@ using BetterGenshinImpact.View.Pages;
 using BetterGenshinImpact.ViewModel.Pages.Pulonia;
 using CommunityToolkit.Mvvm.Input;
 
-namespace BetterGenshinImpact.ViewModel.Pages;
+namespace BetterGenshinImpact.ViewModel.Windows.Pulonia;
 
 /// <summary>
-/// 账户页中的只读信息：每个账户正在哪个实例做什么、最近一次运行，以及指定了所选账户的计划（点击跳转到对应页面）。
-/// 只针对已保存的账户；运行信息在页面可见期间定时读取。
+/// 账户窗口中的只读信息：每个账户正在哪个实例做什么、最近一次运行，以及指定了所选账户的计划（点击跳转到对应页面）。
+/// 只针对已保存的账户；运行信息在窗口打开期间定时读取。
 /// </summary>
-public partial class PuloniaAccountsPageViewModel
+public partial class PuloniaAccountsViewModel
 {
-    /// <summary>页面可见期间读取运行信息的间隔。</summary>
+    /// <summary>窗口打开期间读取运行信息的间隔。</summary>
     private static readonly TimeSpan RunRefreshInterval = TimeSpan.FromSeconds(5);
 
     /// <summary>编辑会话：跳转到计划前记下要打开的计划。</summary>
@@ -27,7 +27,10 @@ public partial class PuloniaAccountsPageViewModel
     /// <summary>跨实例运行视图，读取账户正在执行的运行和最近一次运行；为空时不显示。</summary>
     private readonly PuloniaRunOverview? _runOverview;
 
-    /// <summary>页面可见期间定时读取运行信息。</summary>
+    /// <summary>窗口入口，跳转到计划时把主窗口显示到最前；测试直接构造时为空。</summary>
+    private readonly IPuloniaWindowService? _windows;
+
+    /// <summary>窗口打开期间定时读取运行信息。</summary>
     private DispatcherTimer? _runTimer;
 
     /// <summary>计划读取版本；切换账户后，较早读取的结果不再写入。</summary>
@@ -39,7 +42,7 @@ public partial class PuloniaAccountsPageViewModel
     /// <summary>是否有计划指定了所选账户。</summary>
     public bool HasPlanUsages => PlanUsages.Count > 0;
 
-    /// <summary>页面显示后开始定时读取运行信息。</summary>
+    /// <summary>窗口打开后开始定时读取运行信息。</summary>
     private void StartRunWatch()
     {
         if (_runOverview is null || _runTimer is not null)
@@ -49,7 +52,7 @@ public partial class PuloniaAccountsPageViewModel
         _runTimer.Start();
     }
 
-    /// <summary>页面离开后停止定时读取。</summary>
+    /// <summary>窗口关闭后停止定时读取。</summary>
     private void StopRunWatch()
     {
         _runTimer?.Stop();
@@ -61,7 +64,7 @@ public partial class PuloniaAccountsPageViewModel
 
     /// <summary>
     /// 读取每个账户正在做什么和最近一次运行。是否正在运行以账户占用为准：实例崩溃后留下的运行状态不算正在运行。
-    /// 读取失败时只在概况中说明，不影响编辑。
+    /// 读取失败时只在“最近一次运行”中说明，不影响编辑。
     /// </summary>
     internal async Task RefreshRunsAsync()
     {
@@ -81,7 +84,7 @@ public partial class PuloniaAccountsPageViewModel
             // 新增尚未保存的账户没有占用文件和运行记录
             if (item.Saved is null)
             {
-                item.LastRunText = "保存后显示。";
+                item.LastRunText = "";
                 continue;
             }
             item.RunningText = _accounts.GetAccountOccupant(item.Id) is { } occupant
@@ -133,7 +136,8 @@ public partial class PuloniaAccountsPageViewModel
             PuloniaTaskHistoryText.Time(run.FinishedAt ?? run.StartedAt ?? run.SubmittedAt), PuloniaInstanceKey.Describe(run.Instance));
 
     /// <summary>
-    /// 跳转到指定了该账户的计划：普通计划打开任务计划页，一条龙配置打开新一条龙页；先记下请求再导航，目标页面加载后选中。
+    /// 在主窗口打开指定了该账户的计划：普通计划打开任务计划页，一条龙配置打开新一条龙页。
+    /// 先记下请求再导航：目标页面正在显示时立即选中，否则加载后选中。
     /// </summary>
     /// <param name="usage">要打开的计划</param>
     [RelayCommand]
@@ -143,5 +147,6 @@ public partial class PuloniaAccountsPageViewModel
             return;
         _session.RequestOpenPlan(usage.PlanId);
         _navigation.Navigate(usage.Purpose == PuloniaTaskPlanPurpose.OneDragon ? typeof(PuloniaOneDragonPage) : typeof(PuloniaTaskPlanPage));
+        _windows?.ActivateMainWindow();
     }
 }

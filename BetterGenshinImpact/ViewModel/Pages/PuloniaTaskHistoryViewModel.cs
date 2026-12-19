@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -18,7 +19,8 @@ using CommunityToolkit.Mvvm.Input;
 namespace BetterGenshinImpact.ViewModel.Pages;
 
 /// <summary>
-/// 全局执行记录和计划内历史共用的视图模型，维护记录列表、详情选择与从指定任务重新开始。
+/// 执行记录窗口和任务计划页“执行记录”页签共用的视图模型，维护记录列表、详情选择与从指定任务重新执行。
+/// 任务计划页使用单例并固定为当前计划；窗口每次打开新建实例，可以按计划筛选。
 /// 列表显示所有实例的运行（统筹设计 6.5）：本实例的运行实时更新，其他实例的运行与共享历史在视图可见时每 5 秒比较一次修改标记，有变化才重新读取。
 /// </summary>
 public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
@@ -44,7 +46,7 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     private readonly PuloniaRunDispatcher? _dispatcher;
 
     /// <summary>
-    /// 正在显示本视图模型的视图；全局页、计划页页签和一条龙记录窗口可能先后加载与卸载，全部卸载后才停止定时比较。
+    /// 正在显示本视图模型的视图；视图可能先后加载与卸载，全部卸载后才停止定时比较。
     /// </summary>
     private readonly HashSet<object> _watchers = [];
 
@@ -89,24 +91,24 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     private readonly PuloniaCoalescedRefresh _eventRefresh;
 
     /// <summary>
-    /// 本地保存目录，供用户定位历史文件；不会自动上传。
-    /// </summary>
-    public string StorageDirectory { get; }
-
-    /// <summary>
     /// 当前选中的进程内运行状态或本地历史。
     /// </summary>
     [ObservableProperty]
     private PuloniaTaskRunItemViewModel? _selectedRun;
 
     /// <summary>
-    /// 运行详情中选中的节点尝试，也是“从此任务开始运行”的起点。
+    /// 运行详情中展开的节点尝试，也是“从这里重新执行”的起点；为空时全部收起。
     /// </summary>
     [ObservableProperty]
     private PuloniaTaskNodeResultViewModel? _selectedRunNodeResult;
 
     /// <summary>
-    /// 计划页固定过滤的当前计划 ID，全局页为空；为空时展示全部计划的记录。
+    /// 选中运行的任务列表，按执行顺序排列；没有选中运行时为空。
+    /// </summary>
+    public IReadOnlyList<PuloniaTaskNodeResultViewModel>? NodeDetails => SelectedRun?.NodeDetails;
+
+    /// <summary>
+    /// 只看这个计划的记录；为空时展示全部计划的记录。任务计划页固定为当前计划，窗口由用户选择。
     /// </summary>
     [ObservableProperty]
     private string? _planFilterId;
@@ -131,18 +133,42 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     /// 列表为空时的解释，不把计划过滤无结果误显示为历史丢失。
     /// </summary>
     public string EmptyText => PlanFilterId is null
-        ? "暂无执行记录\n执行任务计划或一条龙后，结果会显示在这里。"
-        : "这个计划还没有执行记录\n开始执行后，结果会显示在这里。";
+        ? "还没有执行记录\n执行任务计划或一条龙后会显示在这里"
+        : "这个计划还没有执行记录";
 
     /// <summary>
-    /// 当前显示的记录数，按时间从新到旧排列。
+    /// 是否允许选择计划；任务计划页固定为当前计划，不显示筛选，也不重复显示计划名。
     /// </summary>
-    public string CountText => $"共 {Runs.Count} 条";
+    public bool CanChoosePlan { get; init; }
 
     /// <summary>
-    /// 记录卡片是否展示计划名标题；计划页固定只看当前计划，标题与页面计划名重复，仅全局页跨计划展示时显示。
+    /// 记录是否以计划名为标题；固定为一个计划时改用时间作标题。
     /// </summary>
-    public bool ShowPlanTitle => PlanFilterId is null;
+    public bool ShowPlanTitle => CanChoosePlan;
+
+    /// <summary>
+    /// 计划筛选的选项：全部计划，加上有执行记录的计划。
+    /// </summary>
+    public ObservableCollection<PuloniaHistoryPlanOption> PlanOptions { get; } = [];
+
+    /// <summary>
+    /// 是否显示计划筛选：只有一个计划有记录、也没有按计划筛选时没有可选的内容，不显示。
+    /// </summary>
+    public bool ShowPlanFilter => CanChoosePlan && (PlanOptions.Count > 2 || PlanFilterId is not null);
+
+    /// <summary>
+    /// 下拉框当前选中的计划。
+    /// </summary>
+    public PuloniaHistoryPlanOption? SelectedPlanOption
+    {
+        get => PlanOptions.FirstOrDefault(option => option.PlanId == PlanFilterId);
+        set
+        {
+            // 重建选项时下拉框会先写回 null，不能据此改变筛选
+            if (value is not null)
+                PlanFilterId = value.PlanId;
+        }
+    }
 
     /// <summary>
     /// 记录卡片是否显示执行实例：当前列表中有子实例的运行记录时每条都显示，只有主实例的运行时不显示。
@@ -156,24 +182,18 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     public bool HasSelectedRun => SelectedRun is not null;
 
     /// <summary>
-    /// 是否已选择节点尝试。
-    /// </summary>
-    public bool HasSelectedNode => SelectedRunNodeResult is not null;
-
-    /// <summary>
     /// 当前选中运行是否可以显式取消。
     /// </summary>
     public bool CanCancelRun => SelectedRun?.CanCancel == true;
 
     /// <summary>
-    /// 是否可以从选中的历史节点开始一次新运行；切换账户步骤由每次运行自动安排，不能作为起点。
+    /// 是否可以从展开的任务开始一次新运行。
     /// </summary>
-    public bool CanRunFromNode => SelectedRun?.IsHistorical == true && SelectedRunNodeResult is not null
-        && SelectedRunNodeResult.Result.TaskType != "genshin.account.prepare";
+    public bool CanRunFromNode => SelectedRun?.IsHistorical == true && SelectedRunNodeResult?.CanStartFrom == true;
 
     /// <summary>
-    /// 注入统一运行服务。全局记录页与任务计划页共享注入的单例；一条龙记录窗口另建实例，
-    /// 固定自己的计划范围，关闭时调用 <see cref="Dispose"/> 解除订阅，不改写单例的过滤状态。
+    /// 注入统一运行服务。任务计划页使用注入的单例；执行记录窗口另建实例，
+    /// 关闭时调用 <see cref="Dispose"/> 解除订阅，不改写单例的计划范围。
     /// </summary>
     /// <param name="taskService">本实例的任务服务</param>
     /// <param name="store">共享的 Pulonia 存储</param>
@@ -186,7 +206,6 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
         _store = store;
         _overview = runOverview ?? new PuloniaRunOverview(taskService, store, PuloniaInstanceKey.Primary);
         _dispatcher = runDispatcher;
-        StorageDirectory = store.RootDirectory;
         _typeNames = taskService.Definitions.ToDictionary(item => item.TaskType, item => item.DisplayName);
         // 给一批节点结果与本次完成的路线一个合并窗口，不阻塞 UI 线程。
         _eventRefresh = new PuloniaCoalescedRefresh(() => RefreshAsync(), TimeSpan.FromMilliseconds(100));
@@ -209,19 +228,14 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     }
 
     /// <summary>
-    /// 全局记录页面不依赖现存计划文档，即使计划已删除仍可查看其历史。
-    /// </summary>
-    public override async Task OnNavigatedToAsync()
-    {
-        PlanFilterId = null;
-        await RefreshAsync();
-    }
-
-    /// <summary>
-    /// Loaded 行为清除计划范围，兼容由页面自身作为 DataContext 的导航方式。
+    /// 执行记录窗口打开时读取记录，并选中最近一次运行，打开就能看到结果。
     /// </summary>
     [RelayCommand]
-    private Task OpenPageAsync() => OnNavigatedToAsync();
+    private async Task OpenAsync()
+    {
+        await RefreshAsync();
+        SelectedRun ??= Runs.FirstOrDefault();
+    }
 
     /// <summary>
     /// 执行记录视图加载（页面、页签或窗口可见）时登记，开始每 5 秒比较其他实例运行状态与共享历史的修改标记。
@@ -336,7 +350,7 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     }
 
     /// <summary>
-    /// 用计划的当前内容从选中的任务开始一次新运行，之前的任务记为跳过；执行范围与原运行相同，在本实例执行。
+    /// 用计划的当前内容从展开的任务开始一次新运行，之前的任务记为跳过；执行范围与原运行相同，在本实例执行。
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanRunFromNode))]
     private async Task RunFromNodeAsync()
@@ -349,7 +363,7 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
         var result = await ThemedMessageBox.ShowAsync(
             $"将按“{selected.PlanName}”现在的内容，从“{node.TaskName}”开始执行，它和之后的任务都会再执行一次。"
             + (selected.NeedsVerification ? "\n这次运行有结果无法确认的任务，请先在游戏中核对。" : "")
-            + "\n是否继续？", "从此任务开始运行", MessageBoxButton.YesNo,
+            + "\n是否继续？", "从这里重新执行", MessageBoxButton.YesNo,
             ThemedMessageBox.MessageBoxIcon.Warning, MessageBoxResult.No);
         if (result != MessageBoxResult.Yes)
             return;
@@ -367,15 +381,38 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
         }
         catch (Exception ex)
         {
-            await ShowOperationErrorAsync("从此任务开始运行失败：", ex);
+            await ShowOperationErrorAsync("重新执行失败：", ex);
         }
     }
 
     /// <summary>
-    /// 从服务读取最新运行状态，并尽量保持原选中请求。
+    /// 点击任务行：展开它，已经展开时收起。
+    /// </summary>
+    /// <param name="node">被点击的任务。</param>
+    [RelayCommand]
+    private void ToggleNode(PuloniaTaskNodeResultViewModel? node)
+        => SelectedRunNodeResult = ReferenceEquals(node, SelectedRunNodeResult) ? null : node;
+
+    /// <summary>
+    /// 在资源管理器中定位选中运行的记录文件；完整的原始数据都在文件中，反馈问题时可以附上。
     /// </summary>
     [RelayCommand]
-    private Task RefreshRunsAsync() => RefreshAsync();
+    private async Task OpenRecordFileAsync()
+    {
+        if (SelectedRun is not { IsHistorical: true } selected)
+            return;
+        try
+        {
+            var path = _store.GetHistoryPath(selected.Run.PlanId, selected.RunId);
+            if (!File.Exists(path))
+                throw new FileNotFoundException("记录文件已被移动或删除。");
+            Process.Start("explorer.exe", $"/select,\"{path}\"")?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            await ShowOperationErrorAsync("无法打开记录文件：", ex);
+        }
+    }
 
     /// <summary>
     /// 用户主动提交时显示新运行，立即定位到该运行的最新状态。
@@ -487,9 +524,11 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     /// </summary>
     private void ApplyPlanFilter(string? preferredRunId = null)
     {
-        var selectedRunId = preferredRunId ?? SelectedRun?.RunId;
+        var previousRunId = SelectedRun?.RunId;
+        var selectedRunId = preferredRunId ?? previousRunId;
         var selectedAddress = SelectedRunNodeResult?.TaskAddress;
         var selectedAttempt = SelectedRunNodeResult?.Attempt;
+        RefreshPlanOptions();
         var filtered = _allRuns.Where(item => PlanFilterId is null || item.Run.PlanId == PlanFilterId).ToArray();
         // 同步差异而非清空列表，保持选中历史条目和虚拟化列表的滚动位置。
         for (var index = 0; index < filtered.Length; index++)
@@ -511,11 +550,37 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
         SelectedRun = selectedRunId is { } runId
             ? Runs.FirstOrDefault(item => item.RunId == runId)
             : null;
-        if (SelectedRun is { } current && current.RunId == selectedRunId)
+        // 仍是同一次运行时保留用户展开的任务；用户已全部收起时也保持收起
+        if (SelectedRun is { } current && current.RunId == previousRunId)
             SelectedRunNodeResult = current.NodeDetails.FirstOrDefault(item =>
-                item.TaskAddress == selectedAddress && item.Attempt == selectedAttempt) ?? SelectedRunNodeResult;
-        OnPropertyChanged(nameof(CountText));
+                item.TaskAddress == selectedAddress && item.Attempt == selectedAttempt);
         OnPropertyChanged(nameof(EmptyText));
+    }
+
+    /// <summary>
+    /// 按已读取的记录重建计划筛选的选项，内容不变时不改动，避免下拉框闪动；计划名取最近一次运行时的名称，
+    /// 计划已删除时仍可查看它的记录。
+    /// </summary>
+    private void RefreshPlanOptions()
+    {
+        if (!CanChoosePlan)
+            return;
+        var options = _allRuns.GroupBy(item => item.Run.PlanId, StringComparer.Ordinal)
+            .Select(group => new PuloniaHistoryPlanOption(group.Key, group.First().PlanName))
+            .Prepend(new PuloniaHistoryPlanOption(null, "全部计划")).ToList();
+        // 指定的计划还没有记录时也要有对应选项，用户才能看出正在筛选并改回全部
+        if (PlanFilterId is { } planId && options.All(option => option.PlanId != planId))
+            options.Add(new PuloniaHistoryPlanOption(planId, "当前计划（没有记录）"));
+        // 已有的选项不移除：用户正在下拉框中切换时改动选项会打断选择
+        options.AddRange(PlanOptions.Where(existing => options.All(option => option.PlanId != existing.PlanId)).ToArray());
+        if (!PlanOptions.SequenceEqual(options))
+        {
+            PlanOptions.Clear();
+            foreach (var option in options)
+                PlanOptions.Add(option);
+        }
+        OnPropertyChanged(nameof(SelectedPlanOption));
+        OnPropertyChanged(nameof(ShowPlanFilter));
     }
 
     /// <summary>
@@ -532,11 +597,12 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     /// </summary>
     partial void OnSelectedRunChanged(PuloniaTaskRunItemViewModel? value)
     {
-        // 默认选中最近一个失败或需要核对的任务，其次是最后一个任务，打开记录即可看到问题所在
+        // 先换成新的任务列表再设置展开项：列表控件收到不在列表中的选中项时会清空选择
+        SelectedRunNodeResult = null;
+        OnPropertyChanged(nameof(NodeDetails));
+        // 默认展开最近一个失败或需要核对的任务，打开记录即可看到问题所在；没有问题时全部收起
         SelectedRunNodeResult = value?.NodeDetails.LastOrDefault(item =>
-                                    item.StatusCategory is PuloniaTaskRunStatusCategory.Failed
-                                        or PuloniaTaskRunStatusCategory.Attention)
-                                ?? value?.NodeDetails.LastOrDefault();
+            item.StatusCategory is PuloniaTaskRunStatusCategory.Failed or PuloniaTaskRunStatusCategory.Attention);
         OnPropertyChanged(nameof(HasSelectedRun));
         OnPropertyChanged(nameof(CanCancelRun));
         OnPropertyChanged(nameof(CanRunFromNode));
@@ -545,22 +611,22 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     }
 
     /// <summary>
-    /// 节点结果选择变化后刷新“从此任务开始运行”命令。
+    /// 节点结果选择变化后刷新“从这里重新执行”命令。
     /// </summary>
     partial void OnSelectedRunNodeResultChanged(PuloniaTaskNodeResultViewModel? value)
     {
-        OnPropertyChanged(nameof(HasSelectedNode));
         OnPropertyChanged(nameof(CanRunFromNode));
         RunFromNodeCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>
-    /// 计划范围变化立即同步列表，并更新卡片标题的显隐。
+    /// 计划范围变化立即同步列表；窗口中切换计划后选中最近一次运行，不留空白详情。
     /// </summary>
     partial void OnPlanFilterIdChanged(string? value)
     {
-        OnPropertyChanged(nameof(ShowPlanTitle));
         ApplyPlanFilter();
+        if (CanChoosePlan)
+            SelectedRun ??= Runs.FirstOrDefault();
     }
 
     /// <summary>

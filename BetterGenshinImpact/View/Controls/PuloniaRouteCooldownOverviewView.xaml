@@ -5,7 +5,7 @@
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
              ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
-    <!--  路线 CD 总览：按账户、计划、状态与关键词筛选，按材料分组；显示时重新读取各账户的完成记录。账户页固定为所选账户时隐藏账户筛选  -->
+    <!--  账户窗口的“路线 CD”页签：所选账户的完成记录，按材料分组，可按计划、状态与关键词筛选；显示时重新读取  -->
     <b:Interaction.Triggers>
         <b:EventTrigger EventName="Loaded">
             <b:InvokeCommandAction Command="{Binding RefreshCommand, Mode=OneWay}" />
@@ -19,12 +19,17 @@
                 <PropertyGroupDescription PropertyName="Group" />
             </CollectionViewSource.GroupDescriptions>
         </CollectionViewSource>
-        <Style x:Key="CooldownStateText" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+        <!--  列标题  -->
+        <Style x:Key="CooldownColumnHeader" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+        <!--  本次会跳过的路线用主文字色，可以执行的用说明色  -->
+        <Style x:Key="CooldownStateText" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsSkipped, Mode=OneWay}" Value="True">
                     <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
-                    <Setter Property="FontWeight" Value="SemiBold" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
@@ -33,59 +38,63 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <WrapPanel>
-            <ComboBox Width="190"
-                      Margin="0,0,8,6"
-                      DisplayMemberPath="Label"
-                      ItemsSource="{Binding AccountOptions, Mode=OneWay}"
-                      SelectedItem="{Binding SelectedAccount, Mode=TwoWay}"
-                      ToolTip="账户"
-                      Visibility="{Binding IsAccountFilterVisible, Mode=OneWay, Converter={StaticResource OverviewBoolVisibility}}" />
-            <ComboBox Width="190"
-                      Margin="0,0,8,6"
-                      DisplayMemberPath="Label"
+        <!--  筛选：只看某个计划用到的路线、只看还在 CD 的路线，或直接搜索  -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="180" />
+                <ColumnDefinition Width="150" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ComboBox DisplayMemberPath="Label"
                       ItemsSource="{Binding PlanOptions, Mode=OneWay}"
                       SelectedItem="{Binding SelectedPlan, Mode=TwoWay}"
-                      ToolTip="只看所选计划用到的路线（含目录引用与计划引用）" />
-            <ComboBox Width="150"
-                      Margin="0,0,8,6"
+                      ToolTip="只看这个计划用到的路线"
+                      AutomationProperties.Name="按计划筛选" />
+            <ComboBox Grid.Column="1"
+                      Margin="8,0,0,0"
                       DisplayMemberPath="Label"
                       ItemsSource="{Binding StateOptions, Mode=OneWay}"
-                      SelectedItem="{Binding SelectedState, Mode=TwoWay}" />
-            <ui:TextBox Width="220"
-                        Margin="0,0,8,6"
-                        PlaceholderText="搜索路线、目录或材料"
+                      SelectedItem="{Binding SelectedState, Mode=TwoWay}"
+                      AutomationProperties.Name="按状态筛选" />
+            <ui:TextBox Grid.Column="2"
+                        Margin="8,0,0,0"
+                        Icon="{ui:SymbolIcon Search24}"
+                        PlaceholderText="搜索路线或材料"
                         Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-        </WrapPanel>
-        <TextBlock Grid.Row="1"
-                   Margin="0,0,0,8"
-                   FontSize="12"
-                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                   Text="{Binding CountText, Mode=OneWay}"
-                   TextWrapping="Wrap" />
-        <Border Grid.Row="2"
-                Padding="10,6"
-                Background="{DynamicResource SubtleFillColorSecondaryBrush}"
-                CornerRadius="4">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" MinWidth="160" />
-                    <ColumnDefinition Width="2*" />
-                    <ColumnDefinition Width="130" />
-                    <ColumnDefinition Width="190" />
-                </Grid.ColumnDefinitions>
-                <TextBlock FontWeight="SemiBold" Text="路线" />
-                <TextBlock Grid.Column="1" Margin="8,0" FontWeight="SemiBold" Text="规则（上次成功时）" />
-                <TextBlock Grid.Column="2" FontWeight="SemiBold" Text="上次成功" />
-                <TextBlock Grid.Column="3" FontWeight="SemiBold" Text="下次可执行" />
-            </Grid>
-        </Border>
-        <Grid Grid.Row="3" Margin="0,4,0,0">
+            <ui:Button Grid.Column="3"
+                       Margin="4,0,0,0"
+                       Appearance="Transparent"
+                       BorderThickness="0"
+                       Command="{Binding RefreshCommand, Mode=OneWay}"
+                       Icon="{ui:SymbolIcon ArrowClockwise24}"
+                       ToolTip="刷新"
+                       AutomationProperties.Name="刷新路线 CD" />
+        </Grid>
+        <!--  列标题，左右边距与列表行内容对齐；列表为空时不显示  -->
+        <Grid Grid.Row="1"
+              Margin="14,12,14,0"
+              Visibility="{Binding HasItems, ElementName=CooldownList, Mode=OneWay, Converter={StaticResource OverviewBoolVisibility}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="150" />
+                <ColumnDefinition Width="230" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Style="{StaticResource CooldownColumnHeader}" Text="路线" />
+            <TextBlock Grid.Column="1" Style="{StaticResource CooldownColumnHeader}" Text="上次完成" />
+            <TextBlock Grid.Column="2"
+                       Style="{StaticResource CooldownColumnHeader}"
+                       Text="下次可执行"
+                       ToolTip="按上次完成时的刷新规则计算；之后改过计划里的路线 CD 规则时，以任务计划页的标记为准" />
+        </Grid>
+        <Grid Grid.Row="2" Margin="0,2,0,0">
             <ListBox x:Name="CooldownList"
+                     Padding="0"
+                     Background="Transparent"
+                     BorderThickness="0"
                      ItemsSource="{Binding Source={StaticResource GroupedCooldownEntries}}"
                      SelectionMode="Extended"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -97,7 +106,7 @@
                     <GroupStyle>
                         <GroupStyle.HeaderTemplate>
                             <DataTemplate>
-                                <TextBlock Margin="4,10,0,4"
+                                <TextBlock Margin="14,12,0,4"
                                            FontWeight="SemiBold"
                                            Text="{Binding Name.HeaderText, Mode=OneWay}" />
                             </DataTemplate>
@@ -105,7 +114,8 @@
                     </GroupStyle>
                 </ListBox.GroupStyle>
                 <ListBox.ItemContainerStyle>
-                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                    <Style BasedOn="{StaticResource {x:Type ListBoxItem}}" TargetType="ListBoxItem">
+                        <Setter Property="Padding" Value="14,6" />
                         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                     </Style>
                 </ListBox.ItemContainerStyle>
@@ -113,32 +123,16 @@
                     <DataTemplate>
                         <Grid ToolTip="{Binding ToolTip, Mode=OneWay}">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" MinWidth="160" />
-                                <ColumnDefinition Width="2*" />
-                                <ColumnDefinition Width="130" />
-                                <ColumnDefinition Width="190" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="150" />
+                                <ColumnDefinition Width="230" />
                             </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Text="{Binding RouteName, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock FontSize="11"
-                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                           Text="{Binding Location, Mode=OneWay}"
-                                           TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" Margin="8,0">
-                                <TextBlock Text="{Binding RuleText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock FontSize="11"
-                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                           Text="{Binding ScopeText, Mode=OneWay}" />
-                            </StackPanel>
-                            <TextBlock Grid.Column="2" Text="{Binding LastSuccessText, Mode=OneWay}" />
-                            <StackPanel Grid.Column="3">
-                                <TextBlock Style="{StaticResource CooldownStateText}" Text="{Binding StateText, Mode=OneWay}" />
-                                <TextBlock FontSize="12"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                           Text="{Binding NextText, Mode=OneWay}"
-                                           TextWrapping="Wrap" />
-                            </StackPanel>
+                            <TextBlock Margin="0,0,12,0" Text="{Binding RouteName, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="1" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding LastSuccessText, Mode=OneWay}" />
+                            <TextBlock Grid.Column="2"
+                                       Style="{StaticResource CooldownStateText}"
+                                       Text="{Binding NextText, Mode=OneWay}"
+                                       TextWrapping="Wrap" />
                         </Grid>
                     </DataTemplate>
                 </ListBox.ItemTemplate>
@@ -153,17 +147,19 @@
                        TextWrapping="Wrap"
                        Visibility="{Binding IsEmpty, Mode=OneWay, Converter={StaticResource OverviewBoolVisibility}}" />
         </Grid>
-        <WrapPanel Grid.Row="4" Margin="0,8,0,0">
+        <!--  清除后这些路线下次运行会照常执行；没有可清除的记录时不显示  -->
+        <WrapPanel Grid.Row="3"
+                   Margin="0,8,0,0"
+                   Visibility="{Binding HasItems, ElementName=CooldownList, Mode=OneWay, Converter={StaticResource OverviewBoolVisibility}}">
             <ui:Button Margin="0,0,8,0"
                        Command="{Binding ClearSelectedCommand, Mode=OneWay}"
-                       CommandParameter="{Binding SelectedItems, ElementName=CooldownList}"
-                       Content="清除选中记录"
-                       ToolTip="清除后这些路线下次运行会照常执行；运行历史中的成功记录不受影响" />
-            <ui:Button Margin="0,0,8,0"
-                       Command="{Binding ClearFilteredCommand, Mode=OneWay}"
-                       Content="清除当前列表全部记录"
-                       ToolTip="先按计划筛选或搜索材料，可一次清除某个计划或某种材料的记录" />
-            <ui:Button Command="{Binding RefreshCommand, Mode=OneWay}" Content="刷新" />
+                       CommandParameter="{Binding SelectedItems, ElementName=CooldownList, Mode=OneWay}"
+                       Content="清除选中"
+                       IsEnabled="{Binding SelectedItems.Count, ElementName=CooldownList, Mode=OneWay}"
+                       ToolTip="清除后，选中的路线下次运行会照常执行；可按住 Ctrl 或 Shift 多选" />
+            <ui:Button Command="{Binding ClearFilteredCommand, Mode=OneWay}"
+                       Content="清除列表中全部"
+                       ToolTip="清除后，列表中的路线下次运行会照常执行；可先按计划筛选或搜索材料" />
         </WrapPanel>
     </Grid>
 </UserControl>

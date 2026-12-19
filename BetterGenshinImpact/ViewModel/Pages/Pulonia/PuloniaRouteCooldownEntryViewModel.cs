@@ -46,13 +46,7 @@ public sealed class PuloniaRouteCooldownEntryViewModel
     /// <summary>下次可执行说明：剩余时间与绝对时间。</summary>
     public string NextText { get; }
 
-    /// <summary>状态文字。</summary>
-    public string StateText => PuloniaCooldownText.State(State);
-
-    /// <summary>记录所属账户的显示名。</summary>
-    public string ScopeText { get; }
-
-    /// <summary>悬停说明：来源运行、执行实例与路线身份。</summary>
+    /// <summary>悬停说明：刷新规则、所在目录与完成它的实例。</summary>
     public string ToolTip { get; }
 
     /// <summary>本次运行是否会跳过（按记录时规则）。</summary>
@@ -64,10 +58,9 @@ public sealed class PuloniaRouteCooldownEntryViewModel
     /// <summary>建立一条记录。</summary>
     /// <param name="completion">完成记录。</param>
     /// <param name="accountId">记录所属账户 ID。</param>
-    /// <param name="accountName">记录所属账户名称。</param>
     /// <param name="serverUtcOffsetMinutes">账户服务器时区的分钟偏移。</param>
     /// <param name="now">当前时间。</param>
-    public PuloniaRouteCooldownEntryViewModel(PuloniaRouteCompletion completion, string accountId, string accountName,
+    public PuloniaRouteCooldownEntryViewModel(PuloniaRouteCompletion completion, string accountId,
         int serverUtcOffsetMinutes, DateTimeOffset now)
     {
         Completion = completion;
@@ -90,9 +83,8 @@ public sealed class PuloniaRouteCooldownEntryViewModel
             PuloniaRouteCooldownState.NotChecked or PuloniaRouteCooldownState.Unmatched => "记录时不限制",
             _ => "可执行"
         };
-        ScopeText = accountName;
-        ToolTip = $"来源运行：{completion.RunId}\n执行实例：{PuloniaInstanceKey.DescribeDirectory(completion.Instance.Replace(':', '-'))}\n"
-                  + $"路线：{completion.Route}\n记录时规则：{RuleText}";
+        ToolTip = $"刷新规则：{RuleText}\n位置：{path}\n"
+                  + $"在{PuloniaInstanceKey.DescribeDirectory(completion.Instance.Replace(':', '-'))}完成";
     }
 
     /// <summary>把路线身份转换为可读路径：仓库路线去掉仓库前缀，本地路线显示完整路径。</summary>

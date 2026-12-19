@@ -1,10 +1,8 @@
 using System;
 using System.Collections.ObjectModel;
 using System.Linq;
-using BetterGenshinImpact.View.Pages;
 using BetterGenshinImpact.ViewModel.Pages.Pulonia;
 using CommunityToolkit.Mvvm.Input;
-using Wpf.Ui;
 
 namespace BetterGenshinImpact.ViewModel.Pages;
 
@@ -16,11 +14,8 @@ namespace BetterGenshinImpact.ViewModel.Pages;
 /// </summary>
 public partial class PuloniaTaskPlanViewModel
 {
-    /// <summary>账户页视图模型；“查看路线 CD”在导航前记下要查看的账户和计划。测试直接构造时为空。</summary>
-    private readonly PuloniaAccountsPageViewModel? _accountsPage;
-
-    /// <summary>页面导航，用于跳转到账户页；测试直接构造时为空。</summary>
-    private readonly INavigationService? _navigation;
+    /// <summary>账户窗口入口；测试直接构造时为空。</summary>
+    private readonly IPuloniaWindowService? _windows;
 
     /// <summary>“CD 按账户”下拉框的选项：账户目录中的各账户，顺序与账户列表一致。</summary>
     public ObservableCollection<PuloniaCooldownFilterOption> CooldownAccountOptions { get; } = [];
@@ -55,20 +50,17 @@ public partial class PuloniaTaskPlanViewModel
     public bool HasCooldownAccountNotice => CooldownAccountNotice is not null;
 
     /// <summary>
-    /// 跳到账户页查看路线 CD：选中本页当前显示 CD 的账户（含临时改选），详情切到“路线 CD”，并按当前计划筛选。
+    /// 在账户窗口查看路线 CD：选中本页当前显示 CD 的账户（含临时改选），并按当前计划筛选。
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanShowRouteCooldowns))]
     private void ShowRouteCooldowns()
     {
-        if (SelectedDocument is not { } document || _accountsPage is null || _navigation is null)
-            return;
-        // 先记下请求再导航：离开本页时临时选择会恢复，账户 ID 必须在导航前取得
-        _accountsPage.RequestShowRouteCooldowns(Session.GetCooldownAccount(document)?.Id, document.Id);
-        _navigation.Navigate(typeof(PuloniaAccountsPage));
+        if (SelectedDocument is { } document)
+            _windows?.ShowRouteCooldowns(Session.GetCooldownAccount(document)?.Id, document.Id);
     }
 
-    /// <summary>选中了计划且能导航到账户页时可以查看路线 CD。</summary>
-    private bool CanShowRouteCooldowns() => SelectedDocument is not null && _accountsPage is not null && _navigation is not null;
+    /// <summary>选中了计划时可以查看路线 CD。</summary>
+    private bool CanShowRouteCooldowns() => SelectedDocument is not null && _windows is not null;
 
     /// <summary>会话重新读取账户与完成记录，或临时查看的账户变化后（在 UI 线程上）刷新选项与选中值。</summary>
     private void OnSessionCooldownsChanged(object? sender, EventArgs e) => RefreshCooldownAccountOptions();

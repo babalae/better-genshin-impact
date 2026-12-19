@@ -5,6 +5,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.View.Windows;
@@ -13,13 +15,13 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.Win32;
 using OpenCvSharp;
 
-namespace BetterGenshinImpact.ViewModel.Pages;
+namespace BetterGenshinImpact.ViewModel.Windows.Pulonia;
 
 /// <summary>
-/// 账户页中需要本实例游戏的操作：从当前游戏读取 UID、导入或采集账户图片、测试切换。
+/// 账户窗口中需要本实例游戏的操作：从当前游戏读取 UID、导入或采集账户图片、测试切换。
 /// 每个操作都先取得本实例的游戏任务租约，期间禁止其他编辑，可以取消。
 /// </summary>
-public partial class PuloniaAccountsPageViewModel
+public partial class PuloniaAccountsViewModel
 {
     /// <summary>持有游戏操作期间的输入所有权。</summary>
     private readonly PuloniaGameTaskCoordinator _coordinator;
@@ -35,6 +37,12 @@ public partial class PuloniaAccountsPageViewModel
     [NotifyCanExecuteChangedFor(nameof(CancelOperationCommand))]
     private bool _isGameOperationRunning;
 
+    /// <summary>所选账户的图片预览；没有图片或文件读不出来时为 null。</summary>
+    [ObservableProperty] private ImageSource? _accountImage;
+
+    /// <summary>没有图片可以预览时的说明；有预览时为空。</summary>
+    [ObservableProperty] private string _accountImageText = "";
+
     /// <summary>
     /// “测试切换”的说明：云原神实例不能切换；账户没有 UID 时不能切换；否则说明会做什么。
     /// </summary>
@@ -47,8 +55,38 @@ public partial class PuloniaAccountsPageViewModel
             if (SelectedAccount is not { } account)
                 return "";
             if (string.IsNullOrEmpty(account.Saved?.Uid))
-                return "账户没有 UID，不能测试切换。请先填写 UID 并保存。";
-            return "在本实例的游戏中切换到这个账户并核验 UID。使用已保存的登录资料，修改后请先保存。";
+                return "先在“资料”中填写 UID 并保存，才能测试切换。";
+            return "在游戏中切换到这个账户并核对 UID，使用已保存的资料。";
+        }
+    }
+
+    /// <summary>重新读取所选账户的图片预览；读入内存后立即关闭文件，不妨碍保存时清理旧图片。</summary>
+    private void RefreshAccountImage()
+    {
+        AccountImage = null;
+        AccountImageText = "";
+        if (SelectedAccount is not { } account)
+            return;
+        if (string.IsNullOrWhiteSpace(account.ImagePath))
+        {
+            AccountImageText = "还没有图片";
+            return;
+        }
+        try
+        {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
+            image.UriSource = new Uri(_store.GetAccountImagePath(account.ImagePath));
+            image.EndInit();
+            image.Freeze();
+            AccountImage = image;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
+                                       or NotSupportedException or ArgumentException)
+        {
+            AccountImageText = "图片无法读取，请重新采集或导入";
         }
     }
 
@@ -74,7 +112,7 @@ public partial class PuloniaAccountsPageViewModel
                 return;
             }
             account.Uid = uid;
-            Message = $"已读取 UID {uid}，点“保存”后生效。";
+            Message = $"已读取 UID {uid}，保存后生效。";
         });
     }
 
@@ -96,7 +134,7 @@ public partial class PuloniaAccountsPageViewModel
                 throw new InvalidOperationException("请选择可解码的 1080p 账户标识裁剪图片，或使用“采集当前账户图片”。");
             // 每次导入都新建 account-images\<账户ID>-<时间>.png，已有运行快照引用的旧图片保持不变。
             account.ImagePath = await _store.CreateAccountImageAsync(account.Id, image.ImEncode(".png"));
-            Message = "图片已导入，点“保存”后生效。";
+            Message = "图片已导入，保存后生效。";
         }
         catch (Exception ex) { Message = "图片未导入：" + ex.Message; }
         finally { IsBusy = false; }
@@ -116,7 +154,7 @@ public partial class PuloniaAccountsPageViewModel
             var result = await _switcher.CaptureCurrentAccountAsync(lease.Runtime, account.Id, ct);
             account.Uid = result.Uid;
             account.ImagePath = result.ImagePath;
-            Message = "采集完成，已返回游戏。点“保存”后生效。";
+            Message = "采集完成，已返回游戏，保存后生效。";
         });
     }
 
@@ -169,7 +207,7 @@ public partial class PuloniaAccountsPageViewModel
     private void CancelOperation() => _operation?.Cancel();
 
     /// <summary>
-    /// 取得本实例的游戏任务租约后执行操作；期间页面忙碌、可以取消，失败时把原因写入状态栏。
+    /// 取得本实例的游戏任务租约后执行操作；期间不能编辑、可以取消，失败时在窗口底部说明原因。
     /// </summary>
     /// <param name="progress">进行中的说明</param>
     /// <param name="failurePrefix">失败说明的前缀</param>

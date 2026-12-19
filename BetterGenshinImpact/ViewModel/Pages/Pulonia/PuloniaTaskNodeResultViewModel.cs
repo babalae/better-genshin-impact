@@ -5,16 +5,15 @@ using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.ViewModel.Combat;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Wpf.Ui.Controls;
 
 namespace BetterGenshinImpact.ViewModel.Pages.Pulonia;
 
 /// <summary>
-/// 节点尝试的类型专属详情，只使用运行快照与真实结果，不读取已经编辑过的计划或资源。
-/// 结果键与核验边界由 <see cref="PuloniaTaskResultInterpreter"/> 解释，本类只负责格式化展示。
-/// 展示分三层：结果（默认可见）、当次使用的设置与技术详情（默认收起，排查问题时查看）。
+/// 一个任务的一次执行结果，只使用运行快照与真实结果，不读取已经编辑过的计划或资源。
+/// 结果键由 <see cref="PuloniaTaskResultInterpreter"/> 解释，本类只负责格式化展示。
+/// 一行显示任务名、原因、获得物与用时；展开后显示说明、结果和当时改过的设置。
 /// </summary>
 public sealed class PuloniaTaskNodeResultViewModel : ObservableObject
 {
@@ -54,11 +53,6 @@ public sealed class PuloniaTaskNodeResultViewModel : ObservableObject
     public string StatusText => _status.Text;
 
     /// <summary>
-    /// 运行摘要中归入的类别。
-    /// </summary>
-    internal string StatusBucket => _status.Bucket;
-
-    /// <summary>
     /// 着色分类，供默认选中失败或待核对的节点。
     /// </summary>
     internal PuloniaTaskRunStatusCategory StatusCategory => _status.Category;
@@ -84,11 +78,11 @@ public sealed class PuloniaTaskNodeResultViewModel : ObservableObject
     public string? DurationText => WasExecuted ? PuloniaTaskHistoryText.Duration(Result.FinishedAt - Result.StartedAt) : null;
 
     /// <summary>
-    /// 详情中的时间摘要：开始、结束与耗时；未执行时说明原因。
+    /// 展开后的一行说明：任务类型与执行时段，例如“自动秘境 · 04:31:02 – 04:40:11”。
     /// </summary>
     public string TimingText => WasExecuted
-        ? $"{PuloniaTaskHistoryText.Time(Result.StartedAt)} → {Result.FinishedAt.ToLocalTime():HH:mm:ss} · 用时 {DurationText}"
-        : "未执行";
+        ? $"{TypeText} · {Result.StartedAt.ToLocalTime():HH:mm:ss} – {Result.FinishedAt.ToLocalTime():HH:mm:ss}"
+        : TypeText;
 
     /// <summary>
     /// 重试时的轮次标记，例如“第 2 次尝试”；首次尝试为空。
@@ -96,116 +90,80 @@ public sealed class PuloniaTaskNodeResultViewModel : ObservableObject
     public string? AttemptText => Attempt > 1 ? $"第 {Attempt} 次尝试" : null;
 
     /// <summary>
-    /// 执行器原始消息或异常原因。
+    /// 没有成功时的原因，显示在任务名下方；成功的任务为空，保持简洁。
     /// </summary>
-    public string Message => Result.Message;
-
-    /// <summary>
-    /// 节点行下方的一行说明：只在非成功时显示原因，成功的行保持简洁。
-    /// </summary>
-    public string? BriefText => _status.Category == PuloniaTaskRunStatusCategory.Success || string.IsNullOrWhiteSpace(Message)
+    public string? ReasonText => _status.Category == PuloniaTaskRunStatusCategory.Success || string.IsNullOrWhiteSpace(Result.Message)
         ? null
-        : Message;
+        : Result.Message;
 
     /// <summary>
-    /// 结果需要人工核对时的核验边界说明，避免把脚本返回或路线结束解释为已领取/采集成功；其余情况为空。
+    /// 本次识别到的获得物，例如“获得 原石 ×60”；没有识别到时为空。
     /// </summary>
-    public string? VerificationNote { get; }
+    public string? GainText { get; }
 
     /// <summary>
-    /// 类型专属的结果字段，保留未知扩展数据；执行器没有返回数据时为空。
+    /// 展开后显示的执行说明：成功时执行器给出的文字；没有成功的原因已显示在任务名下方，不再重复。
+    /// </summary>
+    public string? DetailText => ReasonText is null && !string.IsNullOrWhiteSpace(Result.Message) ? Result.Message : null;
+
+    /// <summary>
+    /// 执行器正常结束但无法确认游戏结果时，提醒用户到游戏里核对；其余情况为空。
+    /// </summary>
+    public string? VerificationNote => Result.OutcomeKind == PuloniaTaskOutcomeKind.ExecutedUnverified
+        ? "任务已经执行完，但无法自动确认游戏里的结果，请到游戏里核对。"
+        : null;
+
+    /// <summary>
+    /// 类型专属的结果字段；执行器没有返回可展示的数据时为空。
     /// </summary>
     public IReadOnlyList<PuloniaTaskHistoryField> ResultFields { get; }
 
     /// <summary>
-    /// 当次快照中的资源、有效参数（含来源）与执行策略。
+    /// 当次执行的资源文件与用户改过的设置；保持默认值的设置不列出，全部为默认时为空。
     /// </summary>
     public IReadOnlyList<PuloniaTaskHistoryField> SettingsFields { get; }
 
     /// <summary>
-    /// 排查问题用的内部信息：节点地址、原因码与路线 CD 记录。
+    /// 能否从这个任务重新执行：运行已结束；切换账户步骤由每次运行自动安排，不能作为起点。
     /// </summary>
-    public IReadOnlyList<PuloniaTaskHistoryField> TechnicalFields { get; }
+    public bool CanStartFrom { get; }
 
     /// <summary>
-    /// 未格式化删减的节点原始 JSON，用于排查扩展执行器结果。
+    /// 从固定快照建立类型专属展示。
     /// </summary>
-    public string RawJson => PuloniaTaskJson.Write(Result);
-
-    /// <summary>
-    /// 从固定快照建立类型专属展示，旧历史缺少输入时明确说明。
-    /// </summary>
+    /// <param name="result">节点尝试结果。</param>
+    /// <param name="task">快照中的对应任务；快照不可读时为空，不显示当时的设置。</param>
+    /// <param name="typeText">任务类型的中文名称。</param>
+    /// <param name="isRunFinished">所属运行是否已经结束并写入历史。</param>
     public PuloniaTaskNodeResultViewModel(PuloniaTaskNodeResult result, PuloniaTaskPreparedTask? task,
-        string typeText, IEnumerable<PuloniaRouteCompletion> routeCompletions)
+        string typeText, bool isRunFinished)
     {
         Result = result;
         TypeText = typeText;
+        CanStartFrom = isRunFinished && result.TaskType != "genshin.account.prepare";
         _status = PuloniaTaskHistoryText.AttemptStatus(result);
-        // 各类型的核验边界由 Pulonia 结果解释统一描述，只在结果需要核对时提示。
-        VerificationNote = _status.Category == PuloniaTaskRunStatusCategory.Attention
-            ? PuloniaTaskResultInterpreter.GetVerificationNote(result.TaskType)
-            : null;
+        GainText = PuloniaTaskHistoryText.Gains("获得 ", PuloniaTaskResultInterpreter.ReadGains(result));
         ResultFields = PuloniaTaskResultInterpreter.ReadEntries(result)
-            .Select(entry => new PuloniaTaskHistoryField(entry.Label, FormatEntry(entry)))
+            .Select(entry => new PuloniaTaskHistoryField(entry.Label, FormatValue(entry.Value)))
             .ToArray();
-        SettingsFields = CreateSettingsFields(task);
-        TechnicalFields = CreateTechnicalFields(result, task,
-            routeCompletions.Where(item => item.TaskAddress == TaskAddress && item.Attempt == Attempt));
+        SettingsFields = task is null ? [] : CreateSettingsFields(task);
     }
 
     /// <summary>
-    /// 把一条本次完成的路线展示为完整可复制内容，保留运行、节点与尝试次数以便核对幂等性。
+    /// 当次快照的资源文件与改过的设置；共享设置和战斗队伍带来的设置注明来源，任务自己的设置不注明。
     /// </summary>
-    public static PuloniaTaskHistoryField CreateCompletionField(PuloniaRouteCompletion completion)
-        => new($"本次完成的路线 · 第 {completion.Attempt} 次尝试",
-            $"路线：{completion.Route}\n节点：{completion.TaskAddress}\n"
-            + $"执行实例：{PuloniaInstanceKey.DescribeDirectory(completion.Instance.Replace(':', '-'))}\n"
-            + $"完成时间：{PuloniaTaskHistoryText.Time(completion.CompletedAt)}\n"
-            + $"记录时规则：{completion.Rule.ToRefreshRule(completion.Route).Description}");
-
-    /// <summary>
-    /// 把一项结果解释转换为展示文本；缺失的关键结果明确说明，不把缺失 bool 或退出码显示为 false 或 0。
-    /// </summary>
-    private static string FormatEntry(PuloniaTaskResultEntry entry) => entry.Kind switch
+    /// <param name="task">快照中的任务。</param>
+    private static IReadOnlyList<PuloniaTaskHistoryField> CreateSettingsFields(PuloniaTaskPreparedTask task)
     {
-        PuloniaTaskResultEntryKind.NotReturned => "未返回（可能在结果产生前失败或取消）",
-        PuloniaTaskResultEntryKind.NotCounted => "未统计",
-        PuloniaTaskResultEntryKind.NoFailure => "无",
-        PuloniaTaskResultEntryKind.FailureNotProvided => "未提供",
-        PuloniaTaskResultEntryKind.Rewards => FormatRewards((JArray)entry.Value!),
-        PuloniaTaskResultEntryKind.CollectedItems => FormatCollectedItems((JObject)entry.Value!),
-        _ => FormatValue(entry.Value ?? JValue.CreateNull())
-    };
-
-    /// <summary>
-    /// 把奖励数组格式化为逐行的“名称 ×数量”；数量缺失时显示问号。
-    /// </summary>
-    private static string FormatRewards(JArray items) => items.Count == 0
-        ? "没有识别到奖励。"
-        : string.Join("\n", items.OfType<JObject>().Select(item =>
-            $"{item.Value<string>("name")} ×{(item["count"] is { Type: not JTokenType.Null } count ? count.ToString(Formatting.None) : "?")}"));
-
-    /// <summary>
-    /// 把路线拾取统计格式化为逐行的“名称 × 数量”。
-    /// </summary>
-    private static string FormatCollectedItems(JObject items) => items.Count == 0
-        ? "已统计，未拾取物品"
-        : string.Join("\n", items.Properties().Select(item => $"{item.Name} × {FormatValue(item.Value)}"));
-
-    /// <summary>
-    /// 展示当次快照的资源、有效参数和执行策略；参数来源转换为中文，不展示内部地址。
-    /// </summary>
-    private static IReadOnlyList<PuloniaTaskHistoryField> CreateSettingsFields(PuloniaTaskPreparedTask? task)
-    {
-        if (task is null)
-            return [new PuloniaTaskHistoryField("当次设置", "这条记录的快照中找不到对应任务，无法显示当时的设置。")];
         var fields = new List<PuloniaTaskHistoryField>();
         if (task.Path is not null)
             fields.Add(new PuloniaTaskHistoryField(PuloniaTaskResultInterpreter.GetResourcePathLabel(task.TaskType), task.Path));
         foreach (var parameter in task.Parameters.Properties())
         {
-            var source = task.ParameterSources.TryGetValue(parameter.Name, out var origin) ? $"（{DescribeParameterSource(origin)}）" : "";
-            // 参数中文名与编辑器共用同一份映射，未知扩展键保持原文。
+            if (!task.ParameterSources.TryGetValue(parameter.Name, out var origin) || IsDefaultSource(origin) || IsEmpty(parameter.Value))
+                continue;
+            // 参数中文名与编辑器共用同一份映射
+            var source = DescribeParameterSource(origin) is { } text ? $"（{text}）" : "";
             fields.Add(new PuloniaTaskHistoryField(PuloniaTaskFieldNames.GetDisplayName(parameter.Name) + source,
                 FormatValue(parameter.Value)));
         }
@@ -214,67 +172,41 @@ public sealed class PuloniaTaskNodeResultViewModel : ObservableObject
             if (CombatTeamText.DescribeRecordedSource(origin) is { } source)
                 fields.Add(new PuloniaTaskHistoryField(
                     PuloniaTaskFieldNames.GetDisplayName(path.Split('.')[0]) + "的战斗队伍", source));
-        fields.Add(new PuloniaTaskHistoryField("执行策略", DescribePolicy(task.Policy)));
         return fields;
     }
 
-    /// <summary>
-    /// 把快照中记录的参数来源（default/类型、settings、combat_team/层级/队伍名、节点地址）转换为用户能理解的说明。
-    /// </summary>
-    private static string DescribeParameterSource(string source)
-    {
-        if (CombatTeamText.DescribeRecordedSource(source) is { } combatTeam)
-            return combatTeam;
-        if (source.StartsWith("default", StringComparison.Ordinal))
-            return "默认值";
-        return source == "settings" ? "共享设置" : "任务自身设置";
-    }
+    /// <summary>参数是否保持默认值。</summary>
+    /// <param name="source">快照中记录的参数来源。</param>
+    private static bool IsDefaultSource(string source) => source.StartsWith("default", StringComparison.Ordinal);
 
     /// <summary>
-    /// 把执行策略写成一句话：失败后行为、重试与时限。
+    /// 把快照中记录的参数来源（settings、combat_team/层级/队伍名、节点地址）转换为用户能理解的说明；任务自身设置为空。
     /// </summary>
-    private static string DescribePolicy(PuloniaTaskPolicy policy)
-    {
-        var retries = policy.MaxRetries ?? 0;
-        var delay = policy.RetryDelaySeconds ?? 0;
-        var retry = retries <= 0
-            ? "不重试"
-            : delay <= 0
-                ? $"失败后立即重试，最多 {retries} 次"
-                : $"失败后等待 {PuloniaTaskHistoryText.Duration(TimeSpan.FromSeconds(delay))} 重试，最多 {retries} 次";
-        var timeout = policy.TimeoutSeconds is { } seconds
-            ? "时限 " + PuloniaTaskHistoryText.Duration(TimeSpan.FromSeconds(seconds))
-            : "不限时";
-        return $"失败时{PuloniaTaskHistoryText.FailureBehavior(policy.FailureBehavior)}；{retry}；{timeout}";
-    }
+    /// <param name="source">快照中记录的参数来源。</param>
+    private static string? DescribeParameterSource(string source)
+        => CombatTeamText.DescribeRecordedSource(source) ?? (source == "settings" ? "共享设置" : null);
 
     /// <summary>
-    /// 收集排查问题用的内部信息；路线 CD 记录只在存在时列出。
+    /// 把结果或设置的值写成可读文字：对象逐行写成“名称：值”，数组用顿号连接，不展示 JSON。
     /// </summary>
-    private static IReadOnlyList<PuloniaTaskHistoryField> CreateTechnicalFields(PuloniaTaskNodeResult result,
-        PuloniaTaskPreparedTask? task, IEnumerable<PuloniaRouteCompletion> completions)
+    /// <param name="value">要展示的值。</param>
+    private static string FormatValue(JToken value) => value switch
     {
-        var fields = new List<PuloniaTaskHistoryField>
-        {
-            new("任务地址", result.TaskAddress),
-            new("任务类型", result.TaskType),
-            new("尝试次数", result.Attempt == 0 ? "未执行" : result.Attempt.ToString())
-        };
-        if (!string.IsNullOrWhiteSpace(result.ReasonCode))
-            fields.Add(new PuloniaTaskHistoryField("原因码", result.ReasonCode));
-        // 本次完成的路线与节点结果在同一次写盘中提交（完成记录已先写入账户目录），这里保留完整内容便于核对。
-        fields.AddRange(completions.Select(CreateCompletionField));
-        return fields;
-    }
-
-    /// <summary>
-    /// 保留文本和 JSON 的完整内容，空字符串、null 和布尔值明确区分。
-    /// </summary>
-    private static string FormatValue(JToken value) => value.Type switch
-    {
-        JTokenType.Boolean => value.Value<bool>() ? "是" : "否",
-        JTokenType.Null => "未设置",
-        JTokenType.String => string.IsNullOrEmpty(value.Value<string>()) ? "（空）" : value.Value<string>()!,
-        _ => value.ToString(Formatting.Indented)
+        JObject item => string.Join("\n", item.Properties().Where(property => !IsEmpty(property.Value)).Select(FormatProperty)),
+        JArray { Count: > 0 } items when items.All(item => item is JValue) => string.Join("、", items.Select(FormatValue)),
+        JArray items => string.Join("\n", items.Select(item => FormatValue(item).Replace("\n", "，"))),
+        { Type: JTokenType.Boolean } => value.Value<bool>() ? "是" : "否",
+        _ => value.ToString()
     };
+
+    /// <summary>把对象的一个属性写成“名称：值”；值本身是对象时合并为一行。</summary>
+    /// <param name="property">对象的属性。</param>
+    private static string FormatProperty(JProperty property)
+        => PuloniaTaskFieldNames.GetDisplayName(property.Name) + "：" + FormatValue(property.Value).Replace("\n", "，");
+
+    /// <summary>值是否为空：null、空文字或空集合，不需要展示。</summary>
+    /// <param name="value">要判断的值。</param>
+    private static bool IsEmpty(JToken value)
+        => value.Type == JTokenType.Null || value is JContainer { HasValues: false }
+           || (value.Type == JTokenType.String && string.IsNullOrWhiteSpace(value.Value<string>()));
 }

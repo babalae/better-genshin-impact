@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Threading.Tasks;
+using System.Windows;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.ViewModel.Pages.Pulonia;
+using CommunityToolkit.Mvvm.Input;
 
 namespace BetterGenshinImpact.ViewModel.Pages;
 
@@ -65,6 +67,14 @@ public partial class PuloniaTaskPlanViewModel
         // 运行账户也决定“运行于”单选还是多选；换计划或改设置后恢复默认选择
         RunTargets.SetPlan(SelectedDocument?.Id, SelectedDocument?.Plan.AccountId, _runAccounts);
     }
+
+    /// <summary>打开账户窗口，新增账户、填写 UID 或登录资料。</summary>
+    [RelayCommand]
+    private void ManageAccounts() => _windows?.ShowAccounts();
+
+    /// <summary>账户目录在本页显示期间保存后（事件可能来自后台线程）更新运行账户的选项。</summary>
+    private void OnAccountsChanged(object? sender, EventArgs e)
+        => Application.Current?.Dispatcher.InvokeAsync(RefreshRunAccountsAsync);
 
     /// <summary>读取账户目录并重建运行账户选项；读取失败时保留上一次的选项并在状态栏说明。</summary>
     private async Task RefreshRunAccountsAsync()

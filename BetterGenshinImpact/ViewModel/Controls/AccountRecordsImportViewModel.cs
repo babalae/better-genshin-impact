@@ -98,7 +98,7 @@ public partial class AccountRecordsImportViewModel : ObservableObject
             if (package["note"]?.Type == JTokenType.String) Summary += "\n" + (string?)package["note"];
             if (_account.Uid is { } uid && uid != account.Name)
             {
-                Message = $"文件属于 UID {account.Name}，当前账户是 UID {uid}，不能导入。请在账户页选中对应的账户后再导入。";
+                Message = $"文件属于 UID {account.Name}，当前账户是 UID {uid}，不能导入。请在账户窗口选中对应的账户后再导入。";
                 return;
             }
             _package = package;

@@ -239,6 +239,14 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
                 <Separator Margin="0,6" />
+                <!-- 执行记录与账户没有单独的菜单，从这里打开各自的窗口。 -->
+                <ui:Button HorizontalAlignment="Stretch"
+                           HorizontalContentAlignment="Left"
+                           Appearance="Transparent"
+                           BorderThickness="0"
+                           Command="{Binding ShowHistoryCommand, Mode=OneWay}"
+                           Content="{i18n:T 执行记录}"
+                           Icon="{ui:SymbolIcon History24}" />
                 <ui:Button HorizontalAlignment="Stretch"
                            HorizontalContentAlignment="Left"
                            Appearance="Transparent"

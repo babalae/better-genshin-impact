@@ -12,7 +12,7 @@ public sealed class PuloniaLockOwner
     /// <summary>持有者所在实例的实例键。</summary>
     public string InstanceKey { get; init; } = string.Empty;
 
-    /// <summary>占用账户的运行 ID；在线标记与账户页“测试切换”的占用没有运行 ID，为 null。</summary>
+    /// <summary>占用账户的运行 ID；在线标记与账户窗口“测试切换”的占用没有运行 ID，为 null。</summary>
     public string? RunId { get; init; }
 
     /// <summary>持有者进程 ID，便于排查。</summary>

@@ -92,7 +92,7 @@ public sealed class PuloniaAccountCoordinationTests : IDisposable
         Assert.Single((await accounts.LoadAccountsAsync()).Accounts);
     }
 
-    /// <summary>账户页概况列出指定了该账户的计划：普通计划在前、一条龙在后，同类按名称排序；没有指定账户的计划不列出。</summary>
+    /// <summary>账户窗口列出指定了该账户的计划：普通计划在前、一条龙在后，同类按名称排序；没有指定账户的计划不列出。</summary>
     [Fact] public async Task PlansSpecifyingAccountAreListedByPurposeAndName()
     {
         using var store = new PuloniaTaskStore(_directory);

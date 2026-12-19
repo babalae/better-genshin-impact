@@ -79,7 +79,7 @@ public sealed partial class PuloniaTaskStore
             using var writerLock = await AcquireWriterLockAsync(ct).ConfigureAwait(false);
             var current = await ReadAccountSettingsAsync(ct).ConfigureAwait(false);
             if (candidate.Revision != current.Revision)
-                throw new InvalidOperationException("账户目录已被其他编辑修改，请重新读取账户页后再修改。");
+                throw new InvalidOperationException("账户已在其他地方修改，请重新打开账户窗口后再修改。");
             candidate.Revision = checked(current.Revision + 1);
             await WriteAtomicallyAsync(AccountSettingsPath, PuloniaTaskJson.Write(candidate), ct).ConfigureAwait(false);
             // 目录已耐久保存，此后才提交凭据并清理被删除账户的图片与账户进度；仍在写锁内，避免与下一次保存交错。

@@ -38,7 +38,7 @@ Pulonia 是 BetterGI 的任务计划系统，命名空间 `BetterGenshinImpact.P
 
 | 层 | 职责 | 主要类型 |
 | --- | --- | --- |
-| UI | 选择、菜单、输入和展示，不直接读写文件 | 任务计划、新一条龙、执行记录、账户四个页面 |
+| UI | 选择、菜单、输入和展示，不直接读写文件 | 任务计划、新一条龙两个页面，执行记录、账户两个窗口 |
 | 编辑会话 | 两个计划页面共用的文档、自动保存、撤销和运行提交 | `PuloniaPlanEditingSession`、`PuloniaTaskPlanDocumentViewModel` |
 | 应用服务 | 排队与编排、快照准备、参数解析、账户、触发 | `PuloniaTaskService`、`PuloniaAccountService`、`PuloniaTaskBuilder`、`PuloniaParameterResolver`、`PuloniaTaskTriggerHost` |
 | 执行 | 取得游戏租约、核验 UID、调用执行器、切换账户 | `PuloniaLocalNodeRunner`、`PuloniaGameTaskCoordinator`、`PuloniaGenshinAccountSwitcher`、5 个执行器 |

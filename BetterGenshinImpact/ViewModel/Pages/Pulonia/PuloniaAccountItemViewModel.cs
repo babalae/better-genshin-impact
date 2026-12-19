@@ -4,8 +4,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 namespace BetterGenshinImpact.ViewModel.Pages.Pulonia;
 
 /// <summary>
-/// 账户页中一个账户的编辑草稿：名称、UID、服务器与登录资料都直接在这里编辑，点“保存”时由页面一次保存整个目录。
-/// 同时提供列表行的展示文字（UID 尾号、正在哪个实例做什么、最近一次运行、是否有登录资料）。
+/// 账户窗口中一个账户的编辑草稿：名称、UID、服务器与登录资料都直接在这里编辑，点“保存”时一次保存整个目录。
+/// 同时提供列表行的展示文字（UID 尾号、正在哪个实例做什么、最近一次运行）。
 /// </summary>
 public sealed partial class PuloniaAccountItemViewModel : ObservableObject
 {
@@ -33,40 +33,35 @@ public sealed partial class PuloniaAccountItemViewModel : ObservableObject
 
     /// <summary>登录方式草稿。</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UsesImage))]
+    [NotifyPropertyChangedFor(nameof(UsesListText))]
+    [NotifyPropertyChangedFor(nameof(UsesPassword))]
+    [NotifyPropertyChangedFor(nameof(WillDeleteCredential))]
     [NotifyPropertyChangedFor(nameof(IsDirty))]
     private PuloniaGenshinAccountLoginMode _loginMode;
 
     /// <summary>登录列表中显示的脱敏账号文字草稿。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasLoginProfile))]
-    [NotifyPropertyChangedFor(nameof(LoginProfileText))]
     [NotifyPropertyChangedFor(nameof(IsDirty))]
     private string _listText;
 
     /// <summary>账户图片相对于 User/Pulonia 的路径草稿。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasLoginProfile))]
-    [NotifyPropertyChangedFor(nameof(LoginProfileText))]
-    [NotifyPropertyChangedFor(nameof(ImagePathText))]
     [NotifyPropertyChangedFor(nameof(IsDirty))]
     private string? _imagePath;
 
     /// <summary>登录用户名草稿，只在内存中，保存时交给存储层写入 Windows 凭据。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasLoginProfile))]
-    [NotifyPropertyChangedFor(nameof(LoginProfileText))]
     [NotifyPropertyChangedFor(nameof(IsDirty))]
     private string _loginUsername = "";
 
     /// <summary>登录密码草稿，只在内存中，保存时交给存储层写入 Windows 凭据。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasLoginProfile))]
-    [NotifyPropertyChangedFor(nameof(LoginProfileText))]
     [NotifyPropertyChangedFor(nameof(IsDirty))]
     private string _loginPassword = "";
 
     /// <summary>
-    /// 账户正在做什么，如“正在云原神 · 小号a 做 每日一条龙”；没有在运行时为空。页面可见期间按账户占用定时读取。
+    /// 账户正在做什么，如“正在云原神 · 小号a 做 每日一条龙”；没有在运行时为空。窗口打开期间按账户占用定时读取。
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsRunning))]
@@ -77,7 +72,7 @@ public sealed partial class PuloniaAccountItemViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasLastRun))]
     private string _lastRunSummary = "";
 
-    /// <summary>概况中最近一次运行的完整说明，如“每日委托 · 已完成 · 2026-11-01 04:31:00 · 云原神 · a”。</summary>
+    /// <summary>“资料”中最近一次运行的完整说明，如“每日委托 · 已完成 · 2026-11-01 04:31:00 · 云原神 · a”。</summary>
     [ObservableProperty] private string _lastRunText = "";
 
     /// <summary>
@@ -116,15 +111,25 @@ public sealed partial class PuloniaAccountItemViewModel : ObservableObject
     /// <summary>是否有最近一次运行可以显示。</summary>
     public bool HasLastRun => LastRunSummary.Length > 0;
 
-    /// <summary>是否有登录资料（账户图片、列表文字或密码），有资料时 BetterGI 才能自动切换到这个账户。</summary>
-    public bool HasLoginProfile => !string.IsNullOrWhiteSpace(ImagePath) || !string.IsNullOrWhiteSpace(ListText)
-                                   || Saved?.CredentialReference is not null || HasCredentialDraft;
+    /// <summary>登录方式是否会用到账户图片。</summary>
+    public bool UsesImage => LoginMode is PuloniaGenshinAccountLoginMode.Automatic or PuloniaGenshinAccountLoginMode.Image;
 
-    /// <summary>列表中显示的登录资料状态。</summary>
-    public string LoginProfileText => HasLoginProfile ? "有登录资料，可自动切换" : "没有登录资料";
+    /// <summary>登录方式是否会用到列表文字。</summary>
+    public bool UsesListText => LoginMode is PuloniaGenshinAccountLoginMode.Automatic or PuloniaGenshinAccountLoginMode.ListText;
 
-    /// <summary>账户图片路径的显示文字。</summary>
-    public string ImagePathText => string.IsNullOrWhiteSpace(ImagePath) ? "未设置" : ImagePath;
+    /// <summary>登录方式是否会用到账号和密码。</summary>
+    public bool UsesPassword => LoginMode is PuloniaGenshinAccountLoginMode.Automatic or PuloniaGenshinAccountLoginMode.Password;
+
+    /// <summary>是否已经保存过账号和密码。</summary>
+    private bool HasSavedCredential => Saved?.CredentialReference is not null;
+
+    /// <summary>账号和密码的说明：已保存过时说明留空不修改。</summary>
+    public string CredentialHint => HasSavedCredential
+        ? "已保存账号和密码，留空表示不修改。"
+        : "只保存在这台电脑的 Windows 凭据管理器中。";
+
+    /// <summary>改用不需要密码的登录方式后，保存时会删除已保存的账号和密码，需要提前说明。</summary>
+    public bool WillDeleteCredential => HasSavedCredential && !UsesPassword;
 
     /// <summary>是否填写了新的登录凭据草稿。</summary>
     public bool HasCredentialDraft => LoginUsername.Length > 0 || LoginPassword.Length > 0;
@@ -175,11 +180,11 @@ public sealed partial class PuloniaAccountItemViewModel : ObservableObject
             LoginPassword = "";
         }
         OnPropertyChanged(nameof(IsDirty));
-        OnPropertyChanged(nameof(HasLoginProfile));
-        OnPropertyChanged(nameof(LoginProfileText));
+        OnPropertyChanged(nameof(CredentialHint));
+        OnPropertyChanged(nameof(WillDeleteCredential));
     }
 
-    /// <summary>清空内存中的密码草稿，离开页面或重新读取时调用。</summary>
+    /// <summary>清空内存中的密码草稿，重新读取或放弃修改时调用。</summary>
     public void ClearCredentialDraft()
     {
         LoginUsername = "";

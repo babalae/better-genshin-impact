@@ -138,7 +138,7 @@
                 </Style>
             </TextBlock.Style>
         </TextBlock>
-        <!-- 工具栏：导入、更多操作、搜索与分类筛选；账户由账户页选择，这里不再提供选择。 -->
+        <!-- 工具栏：导入、更多操作、搜索与分类筛选；账户由账户窗口选择，这里不再提供选择。 -->
         <Grid Grid.Row="1" Margin="0,0,0,8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -465,7 +465,7 @@
                         </Grid>
                     </DataTemplate></DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <!-- 账户页右侧较窄时各列先压缩到最小宽度，仍放不下时使用横向滚动；最小宽度保证名称和时间可读。 -->
+                <!-- 账户窗口右侧较窄时各列先压缩到最小宽度，仍放不下时使用横向滚动；最小宽度保证名称和时间可读。 -->
                 <DataGridTextColumn Header="名称" Binding="{Binding Name, Mode=OneWay}" SortMemberPath="ItemNameSortKey" ElementStyle="{StaticResource InventoryName}" Width="156" MinWidth="120" />
                 <DataGridTextColumn Header="类型" Binding="{Binding Category, Mode=OneWay}" ElementStyle="{StaticResource InventoryText}" Width="112" MinWidth="64" />
                 <DataGridTemplateColumn Header="库存" SortMemberPath="Quantity" HeaderStyle="{StaticResource InventoryQuantityHeader}" Width="96" MinWidth="64">

@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
+using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Service.AccountRecords;
 using BetterGenshinImpact.View.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -28,7 +29,7 @@ public partial class AccountRecordsInventoryViewModel
     {
         if (_account is not { } account || AccountId != account.Id) return;
         var import = new AccountRecordsImportViewModel(_store, account);
-        new AccountRecordsImportDialog(import) { Owner = Application.Current.MainWindow }.ShowDialog();
+        new AccountRecordsImportDialog(import) { Owner = WindowHelper.GetDialogOwner() }.ShowDialog();
         // 导入可能部分成功；写入过就完整读取，不依赖文件时间判断
         if (!import.HasWritten) return;
         if (AccountId == account.Id) await SelectAccountAsync(account.Id);
@@ -42,7 +43,7 @@ public partial class AccountRecordsInventoryViewModel
         if (_account is not { } account || AccountId != account.Id) return;
         if (account.Uid is not { } uid || !InventoryStore.IsValidUid(uid))
         {
-            await ThemedMessageBox.ShowAsync("导出文件按 UID 标识账户，请先在“概况”中填写这个账户的 UID 并保存。", "导出库存", MessageBoxButton.OK);
+            await ThemedMessageBox.ShowAsync("导出文件按 UID 标识账户，请先在“资料”中填写这个账户的 UID 并保存。", "导出库存", MessageBoxButton.OK);
             return;
         }
         var dialog = new SaveFileDialog

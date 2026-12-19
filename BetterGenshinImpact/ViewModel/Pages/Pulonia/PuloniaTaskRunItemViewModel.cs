@@ -10,7 +10,7 @@ namespace BetterGenshinImpact.ViewModel.Pages.Pulonia;
 
 /// <summary>
 /// 把不可变 Pulonia 运行状态整理为页面可直接展示的只读条目。
-/// 列表只展示状态、时间与结果摘要；运行信息与技术详情在选中后按需生成。
+/// 列表只展示计划、时间与结果；各任务的结果在选中后按需生成。内部标识和原始数据不在界面展示，需要时打开记录文件查看。
 /// </summary>
 public sealed class PuloniaTaskRunItemViewModel : ObservableObject
 {
@@ -90,7 +90,7 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
     public string Message => Run.Message;
 
     /// <summary>
-    /// 详情头部显示的原因：运行中为当前任务，结束后为失败或停止原因；成功结束时状态已说明一切，不重复“计划运行完成”。
+    /// 详情头部显示的说明：运行中为当前任务，结束后为失败或停止原因；成功结束时状态已说明一切，不重复“计划运行完成”。
     /// </summary>
     public string? DetailMessage => Run.Status == PuloniaTaskRunStatus.Succeeded || string.IsNullOrWhiteSpace(Run.Message)
         ? null
@@ -112,9 +112,38 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
     public int DisabledTaskCount => NodeResults.Count(IsDisabled);
 
     /// <summary>
-    /// 节点列表下方的说明；没有未启用任务时为空。
+    /// 任务列表标题右侧的说明；没有未启用任务时为空。
     /// </summary>
-    public string? DisabledTaskText => DisabledTaskCount > 0 ? $"另有 {DisabledTaskCount} 项任务未启用，未列出。" : null;
+    public string? DisabledTaskText => DisabledTaskCount > 0 ? $"另有 {DisabledTaskCount} 项任务未启用" : null;
+
+    /// <summary>
+    /// 列表中的一行结果：状态，加上最值得注意的一项——失败数、待核对数或用时，例如“已失败 · 1 项失败”“已完成 · 用时 48 分 2 秒”。
+    /// </summary>
+    public string ResultText
+    {
+        get
+        {
+            var parts = new List<string> { StatusText };
+            if (!IsActive)
+            {
+                var statuses = FinalResults().Select(PuloniaTaskHistoryText.AttemptStatus).ToArray();
+                var failed = statuses.Count(status => status.Category == PuloniaTaskRunStatusCategory.Failed);
+                var attention = statuses.Count(status => status.Category == PuloniaTaskRunStatusCategory.Attention);
+                if (failed > 0)
+                    parts.Add($"{failed} 项失败");
+                if (attention > 0)
+                    parts.Add($"{attention} 项待核对");
+                if (parts.Count == 1 && Run is { StartedAt: { } started, FinishedAt: { } finished })
+                    parts.Add("用时 " + PuloniaTaskHistoryText.Duration(finished - started));
+            }
+            return string.Join(" · ", parts);
+        }
+    }
+
+    /// <summary>
+    /// 本次运行识别到的全部获得物，同名合并数量，例如“共获得 原石 ×60、大英雄的经验 ×12”；没有识别到时为空。
+    /// </summary>
+    public string? GainText => PuloniaTaskHistoryText.Gains("共获得 ", NodeResults.SelectMany(PuloniaTaskResultInterpreter.ReadGains));
 
     /// <summary>
     /// 结果摘要：按每个任务最后一次尝试归类计数，重试不会被重复计为不同任务，例如“成功 5 · 失败 1 · 重试 2 次”。
@@ -123,17 +152,16 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
     {
         get
         {
-            var counted = NodeResults.Where(item => !IsDisabled(item)).ToArray();
-            if (counted.Length == 0)
+            var finals = FinalResults();
+            if (finals.Count == 0)
                 return null;
-            var finals = counted.GroupBy(item => item.TaskAddress, StringComparer.Ordinal).Select(group => group.Last()).ToArray();
             var parts = finals
                 .GroupBy(item => PuloniaTaskHistoryText.AttemptStatus(item).Bucket)
                 .OrderBy(group => Array.IndexOf(PuloniaTaskHistoryText.BucketOrder, group.Key) is var index and >= 0 ? index : int.MaxValue)
                 .Select(group => $"{group.Key} {group.Count()}")
                 .ToList();
             // 只有实际执行过的尝试才算重试；跳过的结果没有尝试次数
-            var retries = counted.Count(item => item.Attempt > 1);
+            var retries = NodeResults.Count(item => item.Attempt > 1);
             if (retries > 0)
                 parts.Add($"重试 {retries} 次");
             return string.Join(" · ", parts);
@@ -141,21 +169,33 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 列表与详情头部的副标题：触发方式、开始时间与用时。
+    /// 详情头部的副标题：开始时间、用时、触发方式、执行范围，以及多账户时的账户和不在主实例执行时的实例。
     /// </summary>
     public string SubtitleText
     {
         get
         {
-            var parts = new List<string> { PuloniaTaskHistoryText.Source(Run.Source) };
+            // 1. 时间：开始前只有提交时间
+            var parts = new List<string>();
             if (Run.StartedAt is { } started)
             {
-                parts.Add(PuloniaTaskHistoryText.Time(started) + " 开始");
+                parts.Add(PuloniaTaskHistoryText.ShortTime(started) + " 开始");
                 if (Run.FinishedAt is { } finished)
                     parts.Add("用时 " + PuloniaTaskHistoryText.Duration(finished - started));
             }
             else
-                parts.Add(PuloniaTaskHistoryText.Time(Run.SubmittedAt) + " 提交");
+                parts.Add(PuloniaTaskHistoryText.ShortTime(Run.SubmittedAt) + " 提交");
+            parts.Add(PuloniaTaskHistoryText.Source(Run.Source));
+            // 2. 只执行了计划的一部分时说明范围
+            if (Run.TargetTaskId is { } target)
+                parts.Add($"只执行“{FindTaskName(task => task.TaskId == target || task.SourceTaskId == target) ?? "部分任务"}”");
+            if (Run.StartTaskAddress is { } start)
+                parts.Add($"从“{(_snapshotTasks.Value.TryGetValue(start, out var task) ? task.Name : "中间的任务")}”开始");
+            // 3. 为谁、在哪里执行
+            if (AccountText is { } account)
+                parts.Add(account);
+            if (Run.Instance != PuloniaInstanceKey.Primary)
+                parts.Add(InstanceText);
             return string.Join(" · ", parts);
         }
     }
@@ -169,65 +209,6 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
     /// 列表中的账户说明：运行账户的名称；还没有确定运行账户，或目录只有一个账户时为空，不打扰只有一个账户的用户。
     /// </summary>
     public string? AccountText => Run.AccountId is { } accountId && _accountNames is { Count: > 1 } ? GetAccountName(accountId) : null;
-
-    /// <summary>
-    /// 运行信息：触发方式、账号、实例、执行范围、起始任务与各时间点；只列出与本次运行相关的项。
-    /// </summary>
-    public IReadOnlyList<PuloniaTaskHistoryField> InfoFields
-    {
-        get
-        {
-            var fields = new List<PuloniaTaskHistoryField>
-            {
-                new("触发方式", PuloniaTaskHistoryText.Source(Run.Source)),
-                new("运行账户", DescribeAccount())
-            };
-            // 历史目录由所有实例共用，总是标明执行实例
-            fields.Add(new PuloniaTaskHistoryField("运行实例", InstanceText));
-            fields.Add(new PuloniaTaskHistoryField("执行范围", Run.TargetTaskId is { } target
-                ? "仅“" + (FindTaskName(task => task.TaskId == target || task.SourceTaskId == target) ?? "部分任务") + "”"
-                : "整个计划"));
-            if (Run.StartTaskAddress is { } start)
-                fields.Add(new PuloniaTaskHistoryField("起始任务",
-                    "从“" + (_snapshotTasks.Value.TryGetValue(start, out var task) ? task.Name : start) + "”开始"));
-            if (Run.OccurrenceUtc is { } occurrence)
-                fields.Add(new PuloniaTaskHistoryField("触发时间", PuloniaTaskHistoryText.Time(occurrence)));
-            if (Run.DeadlineUtc is { } deadline)
-                fields.Add(new PuloniaTaskHistoryField("最晚开始", PuloniaTaskHistoryText.Time(deadline)));
-            fields.Add(new PuloniaTaskHistoryField("提交时间", PuloniaTaskHistoryText.Time(Run.SubmittedAt)));
-            fields.Add(new PuloniaTaskHistoryField("开始时间", PuloniaTaskHistoryText.Time(Run.StartedAt)));
-            fields.Add(new PuloniaTaskHistoryField("结束时间", PuloniaTaskHistoryText.Time(Run.FinishedAt)));
-            fields.Add(new PuloniaTaskHistoryField("用时", PuloniaTaskHistoryText.Duration(Run.StartedAt, Run.FinishedAt)));
-            return fields;
-        }
-    }
-
-    /// <summary>
-    /// 排查问题用的内部标识：运行 ID、触发器、起始节点地址、当前节点地址与本次路线 CD 记录。
-    /// </summary>
-    public IReadOnlyList<PuloniaTaskHistoryField> TechnicalFields
-    {
-        get
-        {
-            var fields = new List<PuloniaTaskHistoryField> { new("运行 ID", Run.RunId), new("来源", Run.Source) };
-            if (Run.TriggerId is { } trigger)
-                fields.Add(new PuloniaTaskHistoryField("触发器 ID", trigger));
-            if (Run.TargetTaskId is { } target)
-                fields.Add(new PuloniaTaskHistoryField("执行范围节点 ID", target));
-            if (Run.StartTaskAddress is { } start)
-                fields.Add(new PuloniaTaskHistoryField("起始节点地址", start));
-            if (Run.CurrentTaskAddress is { } current)
-                fields.Add(new PuloniaTaskHistoryField("当前或最近结束的节点地址", current));
-            fields.AddRange(RouteCompletionFields);
-            return fields;
-        }
-    }
-
-    /// <summary>
-    /// 本次完成的路线；没有时为空。
-    /// </summary>
-    public IReadOnlyList<PuloniaTaskHistoryField> RouteCompletionFields
-        => Run.RouteCompletions.Select(PuloniaTaskNodeResultViewModel.CreateCompletionField).ToArray();
 
     /// <summary>
     /// 运行是否仍未结束（排队、运行中或停止中）；未结束时详情显示“停止”按钮，能否点击见 <see cref="CanCancel"/>。
@@ -291,15 +272,10 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
     private static bool IsDisabled(PuloniaTaskNodeResult result) => result.ReasonCode == PuloniaTaskRunClassifier.DisabledReason;
 
     /// <summary>
-    /// 运行账户说明：名称与开始时读到的 UID 尾号，例如“乙 · UID 尾号 1234”；没有读到 UID 时只有名称。
+    /// 每个任务最后一次尝试的结果，不含未启用的任务；重试不重复计为不同任务。
     /// </summary>
-    private string DescribeAccount()
-    {
-        if (Run.AccountId is not { } accountId)
-            return Run.Status == PuloniaTaskRunStatus.Queued ? "运行开始时确定" : "未确定（本次运行不含游戏任务或未开始执行）";
-        var name = GetAccountName(accountId);
-        return Run.VerifiedUid is { Length: > 0 } uid ? $"{name} · {PuloniaTaskHistoryText.UidTail(uid)}" : name;
-    }
+    private IReadOnlyList<PuloniaTaskNodeResult> FinalResults() => NodeResults.Where(item => !IsDisabled(item))
+        .GroupBy(item => item.TaskAddress, StringComparer.Ordinal).Select(group => group.Last()).ToArray();
 
     /// <summary>
     /// 运行账户的显示名称：优先使用账户目录中的当前名称，其次是快照固定的账户资料，最后显示账户 ID。
@@ -361,7 +337,7 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
         => NodeResults.Where(result => !IsDisabled(result)).Select(result => new PuloniaTaskNodeResultViewModel(result,
             _snapshotTasks.Value.GetValueOrDefault(result.TaskAddress),
             result.TaskType == "genshin.account.prepare" ? "切换账户" : _typeNames?.GetValueOrDefault(result.TaskType) ?? result.TaskType,
-            Run.RouteCompletions)).ToArray();
+            Run.IsHistorical)).ToArray();
 
     /// <summary>
     /// 递归登记快照节点。

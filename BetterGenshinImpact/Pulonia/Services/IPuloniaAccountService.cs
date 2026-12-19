@@ -126,7 +126,7 @@ public interface IPuloniaAccountService
     /// 占用者为本实例；运行结束或测试切换结束时释放返回的句柄。
     /// </summary>
     /// <param name="accountId">账户 ID</param>
-    /// <param name="runId">占用账户的运行 ID；账户页测试切换等非运行操作为 null</param>
+    /// <param name="runId">占用账户的运行 ID；账户窗口测试切换等非运行操作为 null</param>
     /// <param name="occupant">取得失败时的当前占用者；读不出时为 null</param>
     /// <returns>持有占用的句柄；账户已被占用时为 null</returns>
     IDisposable? TryAcquireAccountOccupancy(string accountId, string? runId, out PuloniaLockOwner? occupant);

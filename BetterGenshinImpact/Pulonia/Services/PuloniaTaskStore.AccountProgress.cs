@@ -115,7 +115,7 @@ public sealed partial class PuloniaTaskStore
             // 2. 每份路线只保留最新一条
             file.Completions.RemoveAll(item => item.Route == completion.Route);
             if (file.Completions.Count >= MaxRouteCompletions)
-                throw new InvalidOperationException($"账户的完成记录超过 {MaxRouteCompletions} 条上限，请先在账户页清除不再需要的记录。");
+                throw new InvalidOperationException($"账户的完成记录超过 {MaxRouteCompletions} 条上限，请先在账户窗口清除不再需要的记录。");
             file.Completions.Add(completion);
             await WriteAtomicallyAsync(path, PuloniaTaskJson.Write(file), ct).ConfigureAwait(false);
             return true;

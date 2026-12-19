@@ -563,7 +563,7 @@ public sealed partial class PuloniaTaskStore : IDisposable
     /// <summary>
     /// 历史文件路径：文件名直接使用可读运行 ID，<c>history\&lt;计划ID&gt;\run_yyyyMMdd-HHmmss-xxxx.json</c>。
     /// </summary>
-    private string GetHistoryPath(string planId, string runId)
+    internal string GetHistoryPath(string planId, string runId)
     {
         PuloniaTaskValidator.ValidateId(planId, "history/plan_id");
         PuloniaTaskValidator.ValidateId(runId, "history/run_id");

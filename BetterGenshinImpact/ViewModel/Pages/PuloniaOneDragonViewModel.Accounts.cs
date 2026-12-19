@@ -1,9 +1,10 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Windows;
 using BetterGenshinImpact.Pulonia.Models;
-using BetterGenshinImpact.View.Pages;
 using BetterGenshinImpact.ViewModel.Pages.Pulonia;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -25,8 +26,6 @@ public partial class PuloniaOneDragonViewModel
     [ObservableProperty] private bool _isAccountPreparationSelected;
     /// <summary>运行账户保存或读取的反馈。</summary>
     [ObservableProperty] private string _accountMessage = "";
-    /// <summary>账户页视图模型；“查看路线 CD”在导航前记下要查看的账户和配置。测试直接构造时为空。</summary>
-    private readonly PuloniaAccountsPageViewModel? _accountsPage;
 
     /// <summary>当前配置的运行账户设置：空字符串表示为游戏里登录的账户执行，否则为指定账户 ID。</summary>
     public string SelectedGenshinAccountId
@@ -77,10 +76,16 @@ public partial class PuloniaOneDragonViewModel
         RunTargets.SetPlan(SelectedConfiguration?.Id, SelectedConfiguration?.Plan.AccountId, GenshinAccounts);
     }
 
-    /// <summary>加载成功保存的账户目录（首次使用时建立“我的账户”），并重建运行账户选项。</summary>
+    /// <summary>账户目录在本页显示期间保存后（事件可能来自后台线程）更新运行账户的选项。</summary>
+    private void OnAccountsChanged(object? sender, EventArgs e)
+        => Application.Current?.Dispatcher.InvokeAsync(RefreshGenshinAccountsAsync);
+
+    /// <summary>加载成功保存的账户目录（首次使用时建立“我的账户”），并重建运行账户选项；读取失败时保留原来的选项并说明。</summary>
     private async Task RefreshGenshinAccountsAsync()
     {
-        var settings = await _store.LoadAccountSettingsAsync();
+        PuloniaGenshinAccountSettings settings;
+        try { settings = await _store.LoadAccountSettingsAsync(); }
+        catch (Exception ex) { AccountMessage = "账户目录读取失败，运行前请修复：" + ex.Message; return; }
         GenshinAccounts.Clear(); foreach (var account in settings.Accounts) GenshinAccounts.Add(account);
         RunAccountOptions.Clear();
         foreach (var option in PuloniaRunAccountText.BuildOptions(settings.Accounts)) RunAccountOptions.Add(option);
@@ -91,20 +96,19 @@ public partial class PuloniaOneDragonViewModel
     [RelayCommand] private void SelectAccountPreparation()
     { SelectedTask = null; IsAccountPreparationSelected = true; }
 
-    /// <summary>跳转到账户页管理账户与登录资料；返回本页时重新读取账户目录。</summary>
-    [RelayCommand] private void ManageGenshinAccounts() => _navigation?.Navigate(typeof(PuloniaAccountsPage));
+    /// <summary>打开账户窗口，新增账户、填写 UID 或登录资料。</summary>
+    [RelayCommand] private void ManageGenshinAccounts() => _windows?.ShowAccounts();
 
     /// <summary>
-    /// “更多 → 查看路线 CD”：跳到账户页的“路线 CD”，选中这份配置按统筹设计 5.6 选出的账户（指定账户或本实例最近一次运行的账户），
+    /// “更多 → 查看路线 CD”：打开账户窗口的“路线 CD”，选中这份配置按统筹设计 5.6 选出的账户（指定账户或本实例最近一次运行的账户），
     /// 并按这份配置筛选。本页不显示路线 CD 标记，因此没有“CD 按账户”选择器。
     /// </summary>
     [RelayCommand]
     private async Task ShowRouteCooldownsAsync()
     {
-        if (SelectedConfiguration is not { } document || _navigation is null) return;
+        if (SelectedConfiguration is not { } document) return;
         // 账户目录可能尚未读取（本页不计算路线 CD），先确保读取后再选账户
         await Session.EnsureCooldownAccountsAsync();
-        _accountsPage?.RequestShowRouteCooldowns(Session.GetDefaultCooldownAccount(document)?.Id, document.Id);
-        _navigation.Navigate(typeof(PuloniaAccountsPage));
+        _windows?.ShowRouteCooldowns(Session.GetDefaultCooldownAccount(document)?.Id, document.Id);
     }
 }

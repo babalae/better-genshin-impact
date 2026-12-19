@@ -79,7 +79,7 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
                 _ => false
             };
             if (!hasLoginSelection)
-                throw new InvalidOperationException($"{problem}，而且该账户没有填写登录资料，不能自动切换。请在账户页填写，或在游戏里登录该账户后重试。");
+                throw new InvalidOperationException($"{problem}，而且该账户没有填写登录资料，不能自动切换。请在账户窗口的“自动切换”中填写，或在游戏里登录该账户后重试。");
             TaskControl.Logger.LogInformation("账户准备：正在切换到账户“{Name}”", account.Name);
             // 3. 先切换，再进入主界面重新核验 UID
             for (var attempt = 0; attempt < 2; attempt++)
@@ -261,7 +261,7 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
         }
         if (account.LoginMode is not (PuloniaGenshinAccountLoginMode.Automatic or PuloniaGenshinAccountLoginMode.Password)
             || account.CredentialReference is null)
-            throw new InvalidOperationException("未找到目标账户，请在账户页更新账户图片或登录列表文字。");
+            throw new InvalidOperationException("未找到目标账户，请在账户窗口更新账户图片或登录列表文字。");
         await LoginWithPasswordAsync(runtime, account, recognition, ct).ConfigureAwait(false);
     }
 
@@ -343,7 +343,7 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
         PuloniaGenshinAccountRecognition recognition, CancellationToken ct)
     {
         var credential = CredentialManagerHelper.ReadCredential(account.CredentialReference!)
-                         ?? throw new InvalidOperationException("登录凭据不存在，请在账户页重新填写账号和密码并保存。");
+                         ?? throw new InvalidOperationException("登录凭据不存在，请在账户窗口重新填写账号和密码并保存。");
         var alreadyInForm = false;
         using (var frame = runtime.CaptureToRectArea())
         {

@@ -877,6 +877,14 @@
                                               SelectedValue="{Binding ViewModel.SelectedRunAccountId, Mode=TwoWay}"
                                               ToolTip="游戏里登录的账户：不切换，运行开始时按画面右下角的 UID 确定。指定账户：运行前切换到该账户并核验 UID，只能选择填写了 UID 的账户。"
                                               AutomationProperties.Name="运行账户" />
+                                    <ui:Button Margin="4,0,0,0"
+                                               Padding="6"
+                                               Appearance="Transparent"
+                                               BorderThickness="0"
+                                               Command="{Binding ViewModel.ManageAccountsCommand, Mode=OneWay}"
+                                               Icon="{ui:SymbolIcon PersonAccounts24}"
+                                               ToolTip="管理账户"
+                                               AutomationProperties.Name="管理账户" />
                                     <TextBlock MaxWidth="320"
                                                Margin="8,0,0,0"
                                                VerticalAlignment="Center"
@@ -968,12 +976,12 @@
                             </WrapPanel>
                         </StackPanel>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Orientation="Horizontal">
-                            <!-- 查看路线 CD：跳到账户页的“路线 CD”，选中“CD 按账户”显示的账户，并按当前计划筛选。 -->
+                            <!-- 查看路线 CD：打开账户窗口的“路线 CD”，选中“CD 按账户”显示的账户，并按当前计划筛选。 -->
                             <ui:Button Margin="0,0,8,0"
                                        Command="{Binding ViewModel.ShowRouteCooldownsCommand, Mode=OneWay}"
                                        Content="查看路线 CD"
                                        Icon="{ui:SymbolIcon Timer24}"
-                                       ToolTip="到账户页查看当前显示账户的路线 CD 记录（按本计划筛选），可在那里清除记录" />
+                                       ToolTip="查看或清除这份计划用到的路线 CD 记录" />
                             <ui:Button Margin="0,0,8,0"
                                        Command="{Binding ViewModel.PreviewRunCommand, Mode=OneWay}"
                                        CommandParameter="{Binding ViewModel.SelectedDocument, Mode=OneWay}"

@@ -10,7 +10,7 @@ namespace BetterGenshinImpact.Pulonia.Services;
 /// <summary>
 /// 执行记录的跨实例运行视图（统筹设计 6.5）：合并本实例内存中的运行（实时）、其他实例 <c>state.json</c> 中的排队、活动与待归档运行（只读），
 /// 以及所有实例共用的历史目录；同一运行 ID 以历史为准。共享历史与各实例的运行状态按修改标记缓存，标记不变时复用上次读取的结果。
-/// 不改变 <see cref="IPuloniaTaskService.ListRunsAsync"/> 只看本实例的语义；执行记录页、新一条龙页、账户页与标题栏胶囊使用本类。
+/// 不改变 <see cref="IPuloniaTaskService.ListRunsAsync"/> 只看本实例的语义；执行记录、新一条龙页、账户窗口与标题栏胶囊使用本类。
 /// </summary>
 /// <remarks>
 /// 其他实例崩溃后留下的活动运行在它下次启动前仍按 state.json 显示；在线判断（online.lock）属于后续阶段。

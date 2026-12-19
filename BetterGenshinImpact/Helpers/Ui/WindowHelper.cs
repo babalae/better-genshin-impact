@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Diagnostics;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Media;
 using BetterGenshinImpact.Core.Config;
@@ -114,6 +115,21 @@ public class WindowHelper
             ThemeType.LightAcrylic => Color.FromArgb(255, 243, 243, 243),
             _ => Color.FromArgb(255, 32, 32, 32)
         };
+    }
+
+    /// <summary>
+    /// 没有指定所有者的弹窗归谁所有：正在使用账户窗口等独立窗口（或从它打开的对话框）时归该窗口，
+    /// 弹窗在它上面居中，也不会把主窗口带到最前；其他情况归主窗口。
+    /// </summary>
+    /// <returns>弹窗的所有者；主窗口尚未建立时可能为 null。</returns>
+    public static System.Windows.Window? GetDialogOwner()
+    {
+        var main = System.Windows.Application.Current?.MainWindow;
+        var active = System.Windows.Application.Current?.Windows.OfType<FluentWindow>().FirstOrDefault(window => window.IsActive);
+        System.Windows.Window? root = active;
+        while (root?.Owner is { } owner)
+            root = owner;
+        return root is null || root == main ? main : active;
     }
 
     /// <summary>
