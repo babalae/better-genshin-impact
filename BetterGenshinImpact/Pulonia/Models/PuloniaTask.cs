@@ -35,19 +35,13 @@ public sealed class PuloniaTask
     [JsonProperty("path")]
     public string? Path { get; set; }
 
-    /// <summary>远程资源的明确来源与已确认仓库版本；旧 path 引用继续兼容读取。</summary>
+    /// <summary>仓库资源的定位，执行时读取本机仓库的当前内容；本地文件使用 path。</summary>
     [JsonProperty("resource", NullValueHandling = NullValueHandling.Ignore)]
     public ScriptResourceReference? Resource { get; set; }
 
     /// <summary>能力说明匹配使用的资源身份，远程来源包含仓库 ID。</summary>
     [JsonIgnore]
     public string? ResourceKey => Resource?.ScopeKey ?? Path;
-
-    /// <summary>
-    /// 创建或显式更新时固定的资源内容指纹；资源发生变化时拒绝静默执行。
-    /// </summary>
-    [JsonProperty("resource_version")]
-    public string? ResourceVersion { get; set; }
 
     /// <summary>
     /// 节点自身开关；关闭父组不修改子节点开关。

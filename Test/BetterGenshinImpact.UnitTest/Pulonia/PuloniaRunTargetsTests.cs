@@ -435,7 +435,7 @@ public sealed class PuloniaRunTargetsTests : IDisposable
 
             // 2. 主实例的任务服务、下发客户端与编辑会话
             var service = new PuloniaTaskService(store, new PuloniaTaskBuilder(store),
-                [new PuloniaCSharpTaskExecutor(new PuloniaCSharpTaskRegistry())], new PuloniaGameTaskCoordinator(null!),
+                [new PuloniaTestTaskExecutor(new PuloniaTestTaskRegistry())], new PuloniaGameTaskCoordinator(null!),
                 new TaskStopService(NullLogger<TaskStopService>.Instance), accountService: accounts);
             var transport = new RecordingRunTransport();
             var dispatcher = new PuloniaRunDispatcher(() => transport);
@@ -461,7 +461,7 @@ public sealed class PuloniaRunTargetsTests : IDisposable
                 RootTask = new PuloniaTask
                 {
                     Name = "根",
-                    Children = [new PuloniaTask { Name = "计算", TaskType = "csharp",
+                    Children = [new PuloniaTask { Name = "计算", TaskType = PuloniaTestTaskExecutor.TaskType,
                         Parameters = new JObject { ["operation"] = "sample.sum", ["values"] = new JArray(1, 2) } }]
                 }
             });

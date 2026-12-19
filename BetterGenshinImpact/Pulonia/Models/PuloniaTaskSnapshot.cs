@@ -53,12 +53,6 @@ public sealed class PuloniaTaskSnapshot
     public IReadOnlyDictionary<string, string> PlanJsonById { get; }
 
     /// <summary>
-    /// 旧版快照固定的预设 JSON；预设已由设置方案取代，新快照始终为空，仅为读取旧历史保留。
-    /// </summary>
-    [JsonProperty("preset_json_by_id")]
-    public IReadOnlyDictionary<string, string> PresetJsonById { get; }
-
-    /// <summary>
     /// 实际使用的设置方案 JSON，包含修订；修改方案不影响已固定的快照。
     /// </summary>
     [JsonProperty("profile_json_by_id")]
@@ -86,7 +80,6 @@ public sealed class PuloniaTaskSnapshot
         GenshinAccountJson = account is null ? null : PuloniaTaskJson.Write(account);
         RootTask = root;
         PlanJsonById = new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(plans));
-        PresetJsonById = new ReadOnlyDictionary<string, string>(new Dictionary<string, string>());
         ProfileJsonById = new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(profiles));
     }
 
@@ -96,7 +89,7 @@ public sealed class PuloniaTaskSnapshot
     [JsonConstructor]
     internal PuloniaTaskSnapshot(string planId, long revision, DateTimeOffset preparedAt, string? accountId,
         PuloniaTaskPreparedTask rootTask, IDictionary<string, string> planJsonById,
-        IDictionary<string, string>? presetJsonById, string? genshinAccountJson = null,
+        string? genshinAccountJson = null,
         IDictionary<string, string>? profileJsonById = null)
     {
         PlanId = planId;
@@ -106,16 +99,13 @@ public sealed class PuloniaTaskSnapshot
         GenshinAccountJson = genshinAccountJson;
         RootTask = rootTask;
         PlanJsonById = new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(planJsonById));
-        PresetJsonById = new ReadOnlyDictionary<string, string>(presetJsonById is null
-            ? new Dictionary<string, string>()
-            : new Dictionary<string, string>(presetJsonById));
         ProfileJsonById = new ReadOnlyDictionary<string, string>(profileJsonById is null
             ? new Dictionary<string, string>()
             : new Dictionary<string, string>(profileJsonById));
     }
 
     /// <summary>
-    /// 输出运行快照供持久化和续跑。
+    /// 输出运行快照供持久化和执行记录查看。
     /// </summary>
     public string ToJson() => PuloniaTaskJson.Write(this);
 }

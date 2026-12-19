@@ -28,7 +28,7 @@ public sealed partial class PuloniaTaskService
         public PuloniaTaskRequest Request { get; private set; }
 
         /// <summary>
-        /// 执行实例键：提交或续跑时取本实例，写入运行记录的 <c>instance</c>。
+        /// 执行实例键：提交时取本实例，写入运行记录的 <c>instance</c>。
         /// </summary>
         public required string Instance { get; init; }
 
@@ -69,19 +69,9 @@ public sealed partial class PuloniaTaskService
         public List<PuloniaRouteCompletion> RouteCompletions { get; } = [];
 
         /// <summary>
-        /// 续跑时无需再次执行的节点地址。
+        /// 是否已到达起始任务；没有指定起始任务时一开始就为 true。只由本运行的执行流程读写，不落盘。
         /// </summary>
-        public HashSet<string> CompletedTaskAddresses { get; } = new(StringComparer.Ordinal);
-
-        /// <summary>
-        /// 显式续跑起点。
-        /// </summary>
-        public string? ResumeFromTaskAddress { get; }
-
-        /// <summary>
-        /// 本次运行关联的历史运行 ID。
-        /// </summary>
-        public string? ResumedFromRunId { get; }
+        public bool HasReachedStart { get; set; }
 
         /// <summary>
         /// 当前运行状态。
@@ -122,7 +112,7 @@ public sealed partial class PuloniaTaskService
         public string? VerifiedUid { get; set; }
 
         /// <summary>
-        /// 运行账户 ID，运行开始时确定；续跑的运行在开始前保存原运行的运行账户，用于核对实例当前账户。
+        /// 运行账户 ID，运行开始时确定。
         /// </summary>
         public string? AccountId { get; set; }
 
@@ -149,22 +139,15 @@ public sealed partial class PuloniaTaskService
         /// <param name="planName">计划名称。</param>
         /// <param name="snapshot">固定快照。</param>
         /// <param name="snapshotJson">快照 JSON；为空时由快照序列化。</param>
-        /// <param name="completedTaskAddresses">续跑时跳过的地址。</param>
-        /// <param name="resumeFromTaskAddress">显式续跑起点。</param>
-        /// <param name="resumedFromRunId">来源历史运行 ID。</param>
         public RunState(string runId, PuloniaTaskRequest request, string planName,
-            PuloniaTaskSnapshot snapshot, string? snapshotJson = null, IEnumerable<string>? completedTaskAddresses = null,
-            string? resumeFromTaskAddress = null, string? resumedFromRunId = null)
+            PuloniaTaskSnapshot snapshot, string? snapshotJson = null)
         {
             RunId = runId;
             Request = request;
             PlanName = planName;
             Snapshot = snapshot;
             SnapshotJson = snapshotJson ?? snapshot.ToJson();
-            foreach (var address in completedTaskAddresses ?? [])
-                CompletedTaskAddresses.Add(address);
-            ResumeFromTaskAddress = resumeFromTaskAddress;
-            ResumedFromRunId = resumedFromRunId;
+            HasReachedStart = request.StartTaskAddress is null;
         }
 
         /// <summary>
@@ -174,8 +157,7 @@ public sealed partial class PuloniaTaskService
         public static RunState FromRecord(PuloniaTaskRunRecord record)
         {
             var state = new RunState(record.RunId, record.Request, record.PlanName,
-                PuloniaTaskJson.ReadSnapshot(record.SnapshotJson), record.SnapshotJson, record.CompletedTaskAddresses,
-                record.ResumeFromTaskAddress, record.ResumedFromRunId)
+                PuloniaTaskJson.ReadSnapshot(record.SnapshotJson), record.SnapshotJson)
             {
                 Instance = record.Instance,
                 Status = record.Status,
@@ -196,7 +178,7 @@ public sealed partial class PuloniaTaskService
         }
 
         /// <summary>
-        /// 把请求换成服务器偏移为指定值的副本；其余字段与原请求共用同一对象（参数覆盖不再修改）。
+        /// 把请求换成服务器偏移为指定值的副本；其余字段与原请求相同。
         /// 调用方必须持有 <see cref="_runsGate"/>。
         /// </summary>
         /// <param name="serverUtcOffsetMinutes">运行账户服务器时区的分钟偏移。</param>
@@ -209,10 +191,9 @@ public sealed partial class PuloniaTaskService
             {
                 PlanId = request.PlanId,
                 ServerUtcOffsetMinutes = serverUtcOffsetMinutes,
-                TimeoutSeconds = request.TimeoutSeconds,
-                ParameterOverrides = request.ParameterOverrides,
                 Source = request.Source,
                 TargetTaskId = request.TargetTaskId,
+                StartTaskAddress = request.StartTaskAddress,
                 TriggerId = request.TriggerId,
                 OccurrenceUtc = request.OccurrenceUtc,
                 DeadlineUtc = request.DeadlineUtc,
@@ -245,10 +226,7 @@ public sealed partial class PuloniaTaskService
             StartedAt = StartedAt,
             FinishedAt = FinishedAt,
             NodeResults = [.. NodeResults],
-            RouteCompletions = [.. RouteCompletions],
-            CompletedTaskAddresses = [.. CompletedTaskAddresses],
-            ResumeFromTaskAddress = ResumeFromTaskAddress,
-            ResumedFromRunId = ResumedFromRunId
+            RouteCompletions = [.. RouteCompletions]
         };
 
         /// <summary>

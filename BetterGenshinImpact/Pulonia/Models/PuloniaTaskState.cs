@@ -14,9 +14,10 @@ public sealed class PuloniaTaskState
     /// 5 起请求不再带账户 ID，运行记录增加运行账户、来源与 UID 比对结果；
     /// 6 起删除 <c>ledger</c>（完成记录移到各账户的 route-completions.json），运行记录的 <c>confirmed_effects</c> 改为 <c>route_completions</c>；
     /// 7 起请求不再带 <c>execution_target</c>（逐节点派发已删除），运行记录增加执行实例 <c>instance</c>。
+    /// 8 起请求增加 <c>start_task_address</c>，删除单次参数覆盖、运行总时限和续跑字段，快照不再固定资源版本。
     /// 开发期不转换旧版本，读取只接受当前版本；旧文件需要删除后重建。
     /// </summary>
-    public const int CurrentSchemaVersion = 7;
+    public const int CurrentSchemaVersion = 8;
 
     /// <summary>
     /// 状态格式版本。

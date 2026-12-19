@@ -63,7 +63,6 @@ public static class PuloniaTaskResultInterpreter
         "javascript" => "旧 JS 脚本正常返回不等于游戏副作用已核验；仅展示执行器实际返回的数据与证据。",
         "keymouse" => "宏回放结束不等于游戏目标完成；录制文件本身没有结构化收益证据。",
         "shell" => "退出码表示进程结果；标准输出/错误每路最多保留 65536 字符，截断会明确标记。",
-        "csharp" => "返回值来自注册的 C# 能力；局部确认不等于整个节点成功。",
         _ when PuloniaSoloTaskExecutor.IsSoloTaskType(taskType) =>
             "独立任务的结果种类与原因码由任务本身给出；“已执行，未核验”表示任务没有确认手段，需要核对游戏状态。奖励只列出任务识别到的物品，未识别时不推算收益。",
         _ => "没有返回领取/合成数量时不推算收益；“已执行，未核验”需要核对游戏状态。"
@@ -119,13 +118,6 @@ public static class PuloniaTaskResultInterpreter
                 break;
             case "pathing":
                 AddPathingFields(entries, handled, data, PuloniaRouteCooldown.IsCooldownSkip(result));
-                break;
-            case "csharp":
-                if (data.ContainsKey("sum"))
-                {
-                    AddKeyField(entries, handled, data, "sum", "计算合计");
-                    AddKeyField(entries, handled, data, "value_count", "参与计算的数值数量");
-                }
                 break;
         }
         if (result.TaskType == ResinPlanTaskType)

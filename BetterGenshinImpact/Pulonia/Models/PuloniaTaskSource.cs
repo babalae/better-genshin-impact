@@ -21,12 +21,12 @@ public sealed class PuloniaTaskSource
     public string? PlanId { get; set; }
 
     /// <summary>
-    /// 目录位置，支持运行准备时提供的路径变量。
+    /// 本地目录位置；相对路径以程序目录为基准。
     /// </summary>
     [JsonProperty("path")]
     public string? Path { get; set; }
 
-    /// <summary>目录引用的已确认仓库定位，文件清单从该版本展开。</summary>
+    /// <summary>目录引用的仓库定位，文件清单在每次运行准备时按本机仓库的当前内容展开。</summary>
     [JsonProperty("resource", NullValueHandling = NullValueHandling.Ignore)]
     public ScriptResourceReference? Resource { get; set; }
 
@@ -41,10 +41,4 @@ public sealed class PuloniaTaskSource
     /// </summary>
     [JsonProperty("recursive")]
     public bool Recursive { get; set; } = true;
-
-    /// <summary>
-    /// 可选的预期目录清单指纹，发生变化时拒绝静默替换。
-    /// </summary>
-    [JsonProperty("version")]
-    public string? Version { get; set; }
 }

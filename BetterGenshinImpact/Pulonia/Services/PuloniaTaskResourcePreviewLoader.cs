@@ -45,7 +45,7 @@ public static class PuloniaTaskResourcePreviewLoader
     }
 
     /// <summary>
-    /// 读取已有 JS 任务所固定项目的清单与设置定义：仓库资源读取节点保存的精确版本，本地资源按能力资源根目录解析路径。
+    /// 读取已有 JS 任务所选项目的清单与设置定义：仓库资源读取本机仓库的当前内容，本地资源按能力资源根目录解析路径。
     /// 编辑配置只需要设置定义，调用方读取后应立即释放返回的预览；打开 HTML 设置页时在窗口关闭后释放。
     /// </summary>
     /// <param name="task">JS 任务模型。</param>
@@ -53,16 +53,15 @@ public static class PuloniaTaskResourcePreviewLoader
     /// <param name="ct">取消令牌。</param>
     /// <param name="repositories">仓库存储；为空时使用共享实例。</param>
     /// <param name="includeSettingsPage">是否同时准备 HTML 设置页。</param>
-    /// <exception cref="InvalidOperationException">本地路径为空或包含尚未解析的变量。</exception>
+    /// <exception cref="InvalidOperationException">本地路径为空。</exception>
     public static Task<PuloniaTaskResourcePreview> LoadJavaScriptTaskAsync(PuloniaTask task, string? resourceBaseDirectory,
         CancellationToken ct = default, ScriptRepositoryStore? repositories = null, bool includeSettingsPage = false)
     {
         var fullPath = string.Empty;
         if (task.Resource is null)
         {
-            // 路径变量只在运行准备时解析，编辑时无法确定实际项目
-            if (string.IsNullOrWhiteSpace(task.Path) || task.Path.Contains('{') || task.Path.Contains('}'))
-                throw new InvalidOperationException("项目路径为空或包含尚未解析的变量，无法读取脚本设置。");
+            if (string.IsNullOrWhiteSpace(task.Path))
+                throw new InvalidOperationException("项目路径为空，无法读取脚本设置。");
             fullPath = Path.GetFullPath(task.Path, Path.GetFullPath(resourceBaseDirectory ?? AppContext.BaseDirectory));
         }
         // 仓库资源的本地目录由预览租约提供，这里只需保留资源身份

@@ -31,21 +31,13 @@ public sealed partial class PuloniaTaskService
     }
 
     /// <summary>
-    /// 判断快照是否固定了计划指定的账户：指定账户时为 true，跟随当前账户时为 false。续跑据此决定是否沿用原核验 UID。
-    /// </summary>
-    /// <param name="snapshot">运行快照。</param>
-    internal static bool IsSwitchedAccount(PuloniaTaskSnapshot snapshot) => snapshot.GenshinAccountJson is not null;
-
-    /// <summary>
-    /// 运行账户确定后，把请求的服务器偏移改为该账户服务器时区的偏移，路线 CD 的日切按它计算；
-    /// 续跑沿用原运行的偏移，不改写。只在本次运行的执行流程中调用。
+    /// 运行账户确定后，把请求的服务器偏移改为该账户服务器时区的偏移，路线 CD 的日切按它计算。
+    /// 只在本次运行的执行流程中调用。
     /// </summary>
     /// <param name="state">本次运行。</param>
     /// <param name="account">运行账户。</param>
     private void ApplyAccountServerTime(RunState state, PuloniaGenshinAccountProfile account)
     {
-        if (state.ResumedFromRunId is not null)
-            return;
         var offsetMinutes = PuloniaServerTime.GetUtcOffsetMinutes(account.ServerTimeZone);
         lock (_runsGate)
             state.UseServerUtcOffset(offsetMinutes);
@@ -54,11 +46,14 @@ public sealed partial class PuloniaTaskService
     // 运行总在本实例执行：运行账户取本实例的当前账户，完成记录的 instance 也记本实例（_accounts.CurrentInstanceKey）。
 
     /// <summary>
-    /// 快照是否含启用的游戏节点；只有这样的运行才确定运行账户，只有 Shell、C# 的运行不确定。
+    /// 起始任务及其后是否含启用的游戏节点；只有这样的运行才确定运行账户，只有 Shell 的运行不确定。
     /// </summary>
-    /// <param name="snapshot">运行快照。</param>
-    private bool RequiresRunAccount(PuloniaTaskSnapshot snapshot)
-        => EnumerateLeafTasks(snapshot.RootTask).Any(task => task.IsEnabled
+    /// <param name="state">本次运行。</param>
+    private bool RequiresRunAccount(RunState state)
+        => EnumerateLeafTasks(state.Snapshot.RootTask)
+            .SkipWhile(task => state.Request.StartTaskAddress is { } start
+                && !PuloniaTaskRunClassifier.IsInSubtree(task.TaskAddress, start))
+            .Any(task => task.IsEnabled
             && _definitions.TryGetValue(task.TaskType, out var definition) && definition.RequiresGameSession);
 
     /// <summary>
@@ -69,7 +64,7 @@ public sealed partial class PuloniaTaskService
     /// <param name="ct">运行取消令牌。</param>
     private async Task PrepareRunAccountAsync(RunState state, CancellationToken ct)
     {
-        if (!RequiresRunAccount(state.Snapshot)) return;
+        if (!RequiresRunAccount(state)) return;
         var instanceKey = _accounts.CurrentInstanceKey;
         if (state.Snapshot.GenshinAccountJson is { } accountJson)
             await PrepareSpecifiedAccountAsync(state, accountJson, instanceKey, ct).ConfigureAwait(false);
@@ -78,7 +73,7 @@ public sealed partial class PuloniaTaskService
     }
 
     /// <summary>
-    /// 指定账户：沿用切号器准备并核验目标 UID（续跑时核验原运行的 UID），成功后把实例当前账户改为目标账户；
+    /// 指定账户：沿用切号器准备并核验目标 UID，成功后把实例当前账户改为目标账户；
     /// 切换已经开始后失败时把实例当前账户改为“未确定”。
     /// </summary>
     /// <param name="state">本次运行。</param>
@@ -105,12 +100,12 @@ public sealed partial class PuloniaTaskService
         //    只有本实例界面手动运行并确认过才继续；真的需要切换时（游戏中不是目标账户）才生效
         var displaced = await ListDisplacedInstancesAsync(account, ct).ConfigureAwait(false);
         var allowDisplace = state.Request.AllowDisplaceOnlineInstance;
-        // 3. 在本实例的游戏中切换并核验；续跑时核验历史 UID（由原运行耐久保存）
+        // 3. 在本实例的游戏中切换并核验
         var switchStarted = false;
         string uid;
         try
         {
-            uid = await _localNodes.PrepareAccountAsync(account, state.VerifiedUid, () =>
+            uid = await _localNodes.PrepareAccountAsync(account, () =>
                 {
                     // 切号器即将离开主界面：此时抛出不会登出当前账户，运行进入待处理
                     if (displaced.Count > 0 && !allowDisplace)
@@ -146,7 +141,7 @@ public sealed partial class PuloniaTaskService
     }
 
     /// <summary>
-    /// 跟随当前账户：运行账户就是实例当前账户；“未确定”时进入待处理。续跑要求当前账户与原运行账户相同。
+    /// 跟随当前账户：运行账户就是实例当前账户；“未确定”时进入待处理。
     /// 当前账户填写了 UID 时只读地比对一次，不一致只记录警告，运行照常进行。
     /// </summary>
     /// <param name="state">本次运行。</param>
@@ -164,18 +159,7 @@ public sealed partial class PuloniaTaskService
         if (current is null)
             throw new PuloniaRunAccountException("本实例当前账户未确定，请先在标题栏或账户页设置。");
 
-        // 2. 续跑沿用原运行的运行账户：本实例当前账户必须与之相同
-        string? originalAccountId;
-        lock (_runsGate)
-            originalAccountId = state.ResumedFromRunId is not null ? state.AccountId : null;
-        if (originalAccountId is not null && originalAccountId != current.Id)
-        {
-            var original = (await _accounts.LoadAccountsAsync(ct).ConfigureAwait(false)).Accounts
-                .FirstOrDefault(account => account.Id == originalAccountId)?.Name ?? originalAccountId;
-            throw new PuloniaRunAccountException(
-                $"原运行的运行账户是“{original}”，本实例当前账户是“{current.Name}”。续跑沿用原运行账户，请先把本实例当前账户改为“{original}”后再续跑。");
-        }
-
+        // 2. 日切时区取实例当前账户的服务器，随运行账户一起落盘
         lock (_runsGate)
         {
             state.AccountId = current.Id;
@@ -183,7 +167,6 @@ public sealed partial class PuloniaTaskService
             state.UidCheck = PuloniaTaskUidCheck.Skipped;
             state.ObservedUid = null;
         }
-        // 日切时区取实例当前账户的服务器，随运行账户一起落盘
         ApplyAccountServerTime(state, current);
 
         // 3. 取得运行账户的占用（4.5）：同一账户正在其他实例运行时直接进入待处理，不等待

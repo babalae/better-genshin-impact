@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using Newtonsoft.Json.Linq;
 
 namespace BetterGenshinImpact.Pulonia.Models;
 
@@ -20,17 +19,7 @@ public sealed class PuloniaTaskBuildOptions
     /// </summary>
     public string BaseDirectory { get; init; } = System.AppContext.BaseDirectory;
 
-    /// <summary>
-    /// 路径变量名和绝对目录，例如 pathingRepoFolder。
-    /// </summary>
-    public Dictionary<string, string> PathVariables { get; init; } = new();
-
     // 运行账户来自计划的 account_id，由准备入口读取账户目录固定到快照，不再作为准备选项传入。
-
-    /// <summary>
-    /// 本次调用覆盖，以运行节点地址为键；不改写计划。
-    /// </summary>
-    public Dictionary<string, JObject> ParameterOverrides { get; init; } = new();
 
     /// <summary>
     /// 最大展开深度，同时约束计划引用与任务树。

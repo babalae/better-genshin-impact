@@ -97,7 +97,7 @@ public sealed class PuloniaAccountProgressViewTests : IDisposable
         var accounts = new PuloniaAccountService(store, new PuloniaInstanceKeyProvider(PuloniaInstanceKey.Primary));
         var (my, alt) = await AddAltAccountAsync(accounts);
         await using var service = new PuloniaTaskService(store, new PuloniaTaskBuilder(store),
-            [new PuloniaCSharpTaskExecutor(new PuloniaCSharpTaskRegistry())], new PuloniaGameTaskCoordinator(null!),
+            [new PuloniaTestTaskExecutor(new PuloniaTestTaskRegistry())], new PuloniaGameTaskCoordinator(null!),
             new TaskStopService(NullLogger<TaskStopService>.Instance), accountService: accounts);
         var session = CreateSession(store, service, accounts);
         var plan = await store.SavePlanAsync(new PuloniaTaskPlan
@@ -106,7 +106,7 @@ public sealed class PuloniaAccountProgressViewTests : IDisposable
             RootTask = new PuloniaTask
             {
                 Name = "根",
-                Children = [new PuloniaTask { Name = "计算", TaskType = "csharp",
+                Children = [new PuloniaTask { Name = "计算", TaskType = PuloniaTestTaskExecutor.TaskType,
                     Parameters = new JObject { ["operation"] = "sample.sum", ["values"] = new JArray(1, 2) } }]
             }
         });

@@ -23,7 +23,7 @@ public sealed class PuloniaTaskResourceDescriptor
     /// </summary>
     public string FullPath { get; }
 
-    /// <summary>仓库索引资源的固定来源；预览和创建时按需提取。</summary>
+    /// <summary>仓库资源的稳定定位；本地资源为空。预览时按需提取。</summary>
     public ScriptResourceReference? Resource { get; }
 
     /// <summary>

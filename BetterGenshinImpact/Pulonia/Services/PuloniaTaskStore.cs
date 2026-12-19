@@ -520,19 +520,6 @@ public sealed partial class PuloniaTaskStore : IDisposable
     }
 
     /// <summary>
-    /// 按计划与运行 ID 读取一份完整历史（含快照），供续跑等按需读取。不等待写入门。
-    /// </summary>
-    /// <param name="planId">历史所属计划 ID。</param>
-    /// <param name="runId">运行 ID。</param>
-    /// <param name="ct">取消令牌。</param>
-    /// <returns>历史记录；文件不存在时为 null，损坏时抛出。</returns>
-    public async Task<PuloniaTaskRunRecord?> LoadHistoryRecordAsync(string planId, string runId, CancellationToken ct = default)
-    {
-        var path = GetHistoryPath(planId, runId);
-        return await ReadIfExistsAsync(path, ct).ConfigureAwait(false) is { } json ? ReadHistoryJson(path, json) : null;
-    }
-
-    /// <summary>
     /// 共享历史目录中是否已有这份历史文件 <c>history/&lt;计划ID&gt;/&lt;运行ID&gt;.json</c>；只检查文件是否存在，不读取内容、不等待写入门。
     /// 各实例生成运行 ID 时据此避开其他实例已经写入的运行。
     /// </summary>
@@ -542,7 +529,7 @@ public sealed partial class PuloniaTaskStore : IDisposable
     public bool HistoryExists(string planId, string runId) => File.Exists(GetHistoryPath(planId, runId));
 
     /// <summary>
-    /// 同步读取一份完整历史，供运行视图首次访问快照时按需加载；与 <see cref="LoadHistoryRecordAsync"/> 读取同一文件。
+    /// 同步读取一份完整历史（含快照），供运行视图首次访问快照时按需加载。不等待写入门。
     /// </summary>
     /// <param name="planId">历史所属计划 ID。</param>
     /// <param name="runId">运行 ID。</param>

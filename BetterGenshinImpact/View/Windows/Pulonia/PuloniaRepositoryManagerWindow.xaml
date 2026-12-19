@@ -59,19 +59,15 @@
                                                Icon="{ui:SymbolIcon ArrowSync24}" Style="{StaticResource RepositoryOperationButton}"
                                                Command="{Binding UpdateCommand}"
                                                Visibility="{Binding IsRemote, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                    <ui:Button Margin="0,0,8,0" Appearance="Primary" Content="刷新目录"
-                                               Icon="{ui:SymbolIcon ArrowClockwise24}" Style="{StaticResource RepositoryOperationButton}"
-                                               Command="{Binding RefreshLocalCommand}"
-                                               Visibility="{Binding IsLocal, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                     <ui:Button Margin="0,0,8,0" Content="重置仓库" Icon="{ui:SymbolIcon ArrowCounterclockwise24}"
                                                Foreground="{DynamicResource SystemFillColorCautionBrush}"
                                                Style="{StaticResource RepositoryOperationButton}" Command="{Binding ResetCommand}"
-                                               ToolTip="清理本机仓库副本，之后需要重新同步；保留任务使用版本"
+                                               ToolTip="清理本机仓库副本；重新同步之前，使用这个仓库的任务无法执行"
                                                Visibility="{Binding IsRemote, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                     <ui:Button Content="移除仓库" Icon="{ui:SymbolIcon Delete24}"
                                                Foreground="{DynamicResource SystemFillColorCriticalBrush}"
                                                Style="{StaticResource RepositoryOperationButton}" Command="{Binding RemoveCommand}"
-                                               ToolTip="只移除仓库注册，保留本地文件和任务已固定的资源版本"
+                                               ToolTip="只移除仓库注册，保留本地文件；引用它的任务需要重新添加仓库后才能执行"
                                                Visibility="{Binding CanShowRemove, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                 </StackPanel>
                             </Grid>
@@ -123,7 +119,7 @@
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                         <TextBlock Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                   Text="同步或刷新只改变本机可浏览的仓库内容，不会修改任务计划使用的资源版本。" />
+                                   Text="任务执行时直接读取这里的当前内容；同步或修改目录后，之后执行的任务使用新内容。" />
                         <WrapPanel Margin="0,10,0,0">
                             <ui:Button Content="打开目录" Icon="{ui:SymbolIcon FolderOpen24}" Command="{Binding OpenDirectoryCommand}" />
                         </WrapPanel>

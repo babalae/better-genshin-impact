@@ -237,7 +237,7 @@ public partial class PuloniaTaskNodeAdvancedSettingsViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 按节点固定的项目读取 settings_ui，在独立窗口中编辑脚本自定义设置；确认后作为一次可撤销编辑立即生效，取消不写入。
+    /// 按节点引用的项目读取 settings_ui，在独立窗口中编辑脚本自定义设置；确认后作为一次可撤销编辑立即生效，取消不写入。
     /// 项目声明了 settings_html 时优先打开脚本作者实现的 HTML 设置页，页面每次保存都立即生效。
     /// 本地项目按已保存的路径读取，基本区中尚未保存的路径修改不参与。
     /// </summary>
@@ -256,7 +256,7 @@ public partial class PuloniaTaskNodeAdvancedSettingsViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            // 清单缺失、仓库版本不可用或路径无效时只提示，不修改任务
+            // 清单缺失、仓库未同步或路径无效时只提示，不修改任务
             ThemedMessageBox.Error("无法读取脚本设置：" + ex.Message, "脚本自定义设置");
             return;
         }

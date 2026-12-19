@@ -156,28 +156,6 @@ public sealed class PuloniaRunAccountTests : IDisposable
         Assert.Equal(context.MyAccount.Id, await context.Accounts.GetCurrentAccountIdAsync(PuloniaInstanceKey.Primary));
     }
 
-    /// <summary>续跑跟随当前账户的运行时，本实例当前账户必须与原运行账户相同，否则进入待处理。</summary>
-    [Fact] public async Task ResumeRequiresSameInstanceCurrentAccount()
-    {
-        using var context = await TestContext.CreateAsync(_directory);
-        var other = await context.AddAccountAsync("小号", "100000002");
-        context.Executor.FailNext = true;
-        var plan = await context.SavePlanAsync();
-        var failed = await context.RunAsync(plan);
-        Assert.Equal(PuloniaTaskRunStatus.Failed, failed.Status);
-        Assert.Equal(context.MyAccount.Id, failed.AccountId);
-
-        await context.Accounts.SetCurrentAccountAsync(PuloniaInstanceKey.Primary, other.Id);
-        var mismatched = await context.ResumeAsync(failed.RunId);
-        Assert.Equal(PuloniaTaskRunStatus.NeedsAttention, mismatched.Status);
-        Assert.Contains("续跑", mismatched.Message);
-
-        await context.Accounts.SetCurrentAccountAsync(PuloniaInstanceKey.Primary, context.MyAccount.Id);
-        var resumed = await context.ResumeAsync(failed.RunId);
-        Assert.Equal(PuloniaTaskRunStatus.Succeeded, resumed.Status);
-        Assert.Equal(context.MyAccount.Id, resumed.AccountId);
-    }
-
     /// <summary>仅清理本测试创建的独占目录。</summary>
     public void Dispose()
     {
@@ -247,13 +225,6 @@ public sealed class PuloniaRunAccountTests : IDisposable
         public async Task<PuloniaTaskRunView> RunAsync(PuloniaTaskPlan plan)
         {
             var id = await Service.EnqueueAsync(new PuloniaTaskRequest { PlanId = plan.Id });
-            return await Service.WaitForCompletionAsync(id).WaitAsync(TimeSpan.FromSeconds(20));
-        }
-
-        /// <summary>续跑并等待结束。</summary>
-        public async Task<PuloniaTaskRunView> ResumeAsync(string runId)
-        {
-            var id = await Service.ResumeAsync(runId, allowUncertainReplay: true);
             return await Service.WaitForCompletionAsync(id).WaitAsync(TimeSpan.FromSeconds(20));
         }
 

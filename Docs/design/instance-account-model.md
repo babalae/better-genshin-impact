@@ -220,10 +220,7 @@ flowchart LR
 - `verified_uid`：指定账户时为核验通过的 UID；跟随当前账户时为空。
 - `uid_check`：跟随当前账户时为 `matched`、`mismatched`（另记读到的 UID）或 `skipped`；指定账户时为空。
 
-**续跑**沿用原运行的运行账户：
-
-- 原运行是指定账户的，按指定账户的规则核验原 `verified_uid`。
-- 原运行是跟随当前账户的，要求本实例当前账户与原运行账户相同，不同时提示先修改；相同则照常做 UID 比对。
+**从指定任务开始运行**是一次普通的新运行，按上面的规则重新确定运行账户（2026-12-18 取代沿用原运行账户的续跑，见[执行](pulonia/execution.md#从指定任务开始运行)）。
 
 ### 4.5 账户占用
 
@@ -291,7 +288,7 @@ flowchart LR
 
 - 唯一的判定函数不变：`GetStatus(刷新规则, 最近完成记录, 现在, 服务器偏移)`。规则表、模式、状态和原因码都沿用[文件级路线 CD](pulonia/results-and-storage.md#文件级路线-cd)。
 - 判定时只读运行账户的完成记录。地图追踪节点需要游戏，所以含地图追踪节点的运行一定有运行账户。
-- 服务器偏移取运行账户的 `server_time_zone`，在运行开始确定运行账户时写入运行记录，续跑沿用。不再在入队时按通用配置填写。
+- 服务器偏移取运行账户的 `server_time_zone`，在运行开始确定运行账户时写入运行记录。不再在入队时按通用配置填写。
 - 刷新规则改变后，从原完成时间按新规则重新计算，不改写完成记录。
 
 ### 5.2 完成记录
@@ -337,7 +334,7 @@ flowchart LR
 1. 先写完成记录：在 `.writer.lock` 内读改写，耐久替换。
 2. 再写节点结果和本次完成的路线：写入本实例的 `state.json`。
 
-两步之间崩溃时，完成记录已经存在，运行在重启后转为“已中断”。续跑或下次运行时，这份路线会按 CD 跳过，不会重复执行。第 1 步写入失败时，按现有规则熔断，停止本实例的自动运行。
+两步之间崩溃时，完成记录已经存在，运行在重启后转为“已中断”。下次运行时，这份路线会按 CD 跳过，不会重复执行。第 1 步写入失败时，按现有规则熔断，停止本实例的自动运行。
 
 ### 5.5 跨实例读取
 
@@ -378,7 +375,7 @@ flowchart LR
 | `PuloniaGenshinAccountProfile.DefaultId`、`PuloniaCollectionCooldown.DefaultScopeIdentity` | 删除 |
 | `PuloniaTaskRunRecord.VerifiedUid` | 保留，只在指定账户时有值；新增 `account_id`、`account_source`、`uid_check` |
 | 请求的 `ServerUtcOffsetMinutes` | 改为运行开始时按运行账户填写 |
-| 请求的 `AccountId` | 删除。运行账户只由计划设置和实例当前账户决定，续跑按原运行确定 |
+| 请求的 `AccountId` | 删除。运行账户只由计划设置和实例当前账户决定 |
 | `PuloniaTaskService.Remote`、`PuloniaRemoteExecutionBroker`、`PuloniaRemoteNodeHost` | 删除。一步下发由主实例的 `PuloniaTaskService` 发送 `pulonia.run.*`，子实例的 `PuloniaTaskService` 接收并入队 |
 | `IPuloniaGenshinAccountSwitcher.PrepareAsync` 对默认账号“读到任意 UID 即返回”的分支 | 删除；新增只读、不按键的 `TryReadUidAsync` 供 UID 比对和账户页使用 |
 
@@ -491,7 +488,7 @@ sequenceDiagram
 - 任一实例的执行记录页都显示全部实例的运行：已结束的运行从历史目录读取，排队和运行中的运行只读各实例的 `state.json`。页面可见时每 5 秒比较其他实例 `state.json` 和历史目录的修改时间，有变化才重新读取。
 - 运行 ID 生成时除了本实例的运行，还检查共享历史目录中是否已有同名文件。历史写入沿用“同一运行已存在且内容不同时拒绝覆盖”，万一重复也不会互相覆盖。
 - 停止运行：每个实例只能停止本实例的运行；主实例还可以停止自己下发的运行。
-- 续跑在发起续跑的实例中执行，运行账户按 4.4 的续跑规则确定。
+- 从指定任务开始运行在发起的实例中执行，运行账户按 4.4 重新确定。
 
 ## 7. 配置
 
@@ -525,7 +522,7 @@ User/Pulonia/
 │  └─ run.lock                         账户占用（运行期间打开）
 ├─ instances/<实例目录名>/
 │  ├─ settings.json                    实例当前账户
-│  ├─ state.json                       实例运行状态（格式版本 7）
+│  ├─ state.json                       实例运行状态（格式版本 8）
 │  └─ online.lock                      在线标记（实例运行期间打开）
 ├─ history/<planId>/<runId>.json       运行历史（所有实例共用）
 ├─ imports/                            旧配置导入报告
@@ -741,7 +738,7 @@ Pulonia 分组为：任务计划、新一条龙、执行记录、账户（新增
 不做数据迁移。Pulonia 尚未发版，开发期的旧数据直接删除后重建，程序只读写本文的新格式：
 
 - `User/Pulonia` 下旧格式的计划、设置方案、账户目录、实例设置、根目录的 `state.json` 与 `state.json.bak`、`boss-rewards/` 和 `history/` 都不转换。读到旧格式文件时按现有规则报错（格式版本不支持），提示删除对应文件。
-- 当前格式版本：计划 4，账户目录 2，实例设置 1，实例运行状态 7，完成记录与首领领奖次数各 1。
+- 当前格式版本：计划 5，账户目录 2，实例设置 1，实例运行状态 8，完成记录与首领领奖次数各 1。
 - 狛荷屋 `User/AccountRecords/<uid>/` 的数据格式不变，但 UID 列表只来自账户目录：要继续查看某个 UID 的记录，在账户页新建填写该 UID 的账户，或导入时按提示建账户。
 
 ## 12. 已同步修改的文档
@@ -755,7 +752,7 @@ Pulonia 分组为：任务计划、新一条龙、执行记录、账户（新增
 | [pulonia/README.md](pulonia/README.md) | 分层、核心对象、主流程、关键约束 |
 | [pulonia/accounts.md](pulonia/accounts.md) | 按第 4 节重写 |
 | [pulonia/results-and-storage.md](pulonia/results-and-storage.md) | 路线 CD 的账户与键、完成记录、实例运行状态、文件组织 |
-| [pulonia/execution.md](pulonia/execution.md) | 队列、账户准备、一步下发、续跑、C# 接口 |
+| [pulonia/execution.md](pulonia/execution.md) | 队列、账户准备、一步下发、从指定任务开始运行、C# 接口 |
 | [pulonia/scheduling.md](pulonia/scheduling.md) | 定时由各执行实例自己检查、游标存在执行实例、计划热键只在主实例、重复触发说明 |
 | [pulonia/model.md](pulonia/model.md) | 计划的 `account_id`、快照字段 |
 | [pulonia/user-interface.md](pulonia/user-interface.md) | 账户页、运行账户、运行于、触发设置、路线 CD 位置 |
@@ -802,7 +799,7 @@ Pulonia 分组为：任务计划、新一条龙、执行记录、账户（新增
 | A6 | 米游社 Cookie 是否作为账户属性 | 暂不做 |
 | A7 | 账户占用冲突时，排队中的运行是否等待对方结束 | 不等待，直接进入待处理并提示设置不同的当前账户 |
 | A8 | 自动切换失败后，实例当前账户是改为“未确定”，还是保留原值 | 改为“未确定”，避免把后续运行记到登出前的账户 |
-| A9 | 连续运行批次（Pulonia 步骤 10.2）在多实例下怎么执行 | 一个批次只选一个执行实例，成员在该实例内依次运行，按需切换账户；需要多个实例时建多个批次 |
+| A9 | 连续运行批次（Pulonia 步骤 10.2）在多实例下怎么执行 | 一个批次只选一个执行实例，成员在该实例内依次运行，按需切换账户；需要多个实例时建多个批次。2026-12-18 连续运行批次不再实施，本条失效 |
 | A10 | 多个实例的触发器由谁检查 | 定时触发器由各执行实例自己检查，不经过 IPC；计划热键只在主实例注册、只在主实例执行，子实例不支持热键触发 |
 | A11 | 旧数据是否迁移 | 不迁移。功能未发版，旧数据直接删除（第 11 节） |
 

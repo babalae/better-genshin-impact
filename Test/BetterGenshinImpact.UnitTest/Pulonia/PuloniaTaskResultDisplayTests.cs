@@ -35,9 +35,9 @@ public sealed class PuloniaTaskResultDisplayTests
             => PuloniaTaskRunClassifier.ClassifySubtree(row, status, current, results);
     }
 
-    /// <summary>核验提示看任一尝试，重放确认只看每个节点最后一次尝试与运行是否待处理。</summary>
+    /// <summary>核验提示看任一尝试；运行状态归入固定的着色分类。</summary>
     [Fact]
-    public void UncertainOutcomes_DistinguishAnyAttemptFromLastAttempt()
+    public void UncertainOutcomes_CountAnyAttempt()
     {
         var retried = new[]
         {
@@ -45,13 +45,10 @@ public sealed class PuloniaTaskResultDisplayTests
             Result("plan/root/a", PuloniaTaskNodeStatus.Succeeded)
         };
         Assert.True(PuloniaTaskRunClassifier.HasUncertainAttempt(retried));
-        Assert.False(PuloniaTaskRunClassifier.RequiresReplayConfirmation(PuloniaTaskRunStatus.Failed, retried));
-        Assert.True(PuloniaTaskRunClassifier.RequiresReplayConfirmation(PuloniaTaskRunStatus.NeedsAttention, retried));
-        // 最后一次尝试仍是部分成功时需要确认。
-        Assert.True(PuloniaTaskRunClassifier.RequiresReplayConfirmation(PuloniaTaskRunStatus.Failed, [retried[1], retried[0]]));
+        Assert.False(PuloniaTaskRunClassifier.HasUncertainAttempt([retried[1]]));
 
         Assert.Equal(PuloniaTaskRunStatusCategory.Running, PuloniaTaskRunClassifier.Categorize(PuloniaTaskRunStatus.Cancelling));
-        Assert.Equal(PuloniaTaskRunStatusCategory.Failed, PuloniaTaskRunClassifier.Categorize(PuloniaTaskRunStatus.TimedOut));
+        Assert.Equal(PuloniaTaskRunStatusCategory.Failed, PuloniaTaskRunClassifier.Categorize(PuloniaTaskRunStatus.Failed));
         Assert.Equal(PuloniaTaskRunStatusCategory.Attention, PuloniaTaskRunClassifier.Categorize(PuloniaTaskRunStatus.Interrupted));
         Assert.Equal(PuloniaTaskRunStatusCategory.Neutral, PuloniaTaskRunClassifier.Categorize(PuloniaTaskRunStatus.Queued));
         Assert.True(PuloniaTaskRunClassifier.IsActive(PuloniaTaskRunStatus.Queued));

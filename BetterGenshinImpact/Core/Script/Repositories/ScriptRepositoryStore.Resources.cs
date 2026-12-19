@@ -12,16 +12,16 @@ using BetterGenshinImpact.Helpers;
 namespace BetterGenshinImpact.Core.Script.Repositories;
 
 /// <summary>
-/// 确认保留资源并准备隔离的 JS 可写目录。
-/// 路线和键鼠直接从已保留归档读取正文，不生成提取缓存；资源指纹由 Pulonia 的 PuloniaTaskResourceFingerprint 统一计算。
+/// 列出目录资源、准备 JS 可写工作目录和一次性预览目录。
+/// 路线和键鼠由执行器打开 <see cref="OpenCurrentAsync"/> 会话直接读取正文，不生成提取缓存。
 /// </summary>
 public sealed partial class ScriptRepositoryStore
 {
     /// <summary>
     /// 列出仓库目录引用中的 JSON 资源，返回相对该目录、使用正斜杠的路径，按忽略大小写的序号排序。
-    /// 目录指纹、运行准备和创建任务共用这一份清单与顺序，保证同一目录得到同一指纹。
+    /// 运行准备和创建任务共用这一份清单与顺序。
     /// </summary>
-    /// <param name="snapshot">固定版本的读取会话</param>
+    /// <param name="snapshot">仓库读取会话</param>
     /// <param name="relativePath">相对仓库 repo/ 内容目录的目录路径</param>
     /// <param name="recursive">是否包含子目录</param>
     public static IReadOnlyList<string> ListDirectoryResources(ScriptRepositorySnapshot snapshot, string relativePath,
@@ -34,17 +34,7 @@ public sealed partial class ScriptRepositoryStore
     }
 
     /// <summary>
-    /// 确保资源已保留到归档；首次保留时校验内容，校验失败不产生任务引用。
-    /// 之后路线和键鼠从 <see cref="OpenApprovedAsync"/> 读取正文，JS 由 <see cref="AcquireWorkspaceAsync"/> 准备目录。
-    /// </summary>
-    public async Task RetainAsync(ScriptResourceReference reference, string taskType, CancellationToken ct = default)
-    {
-        reference.Validate();
-        await EnsureResourceRetainedAsync(reference, taskType, ct).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// 把固定快照中某个范围的文件写入目标目录，返回写入的文件数。
+    /// 把仓库中某个范围的文件写入目标目录，返回写入的文件数。
     /// keepPrefix 为 false 时去掉范围前缀，为 true 时保留完整的仓库相对路径。
     /// </summary>
     private static int ExtractFiles(ScriptRepositorySnapshot snapshot, string sourceRoot, string targetRoot,
@@ -76,12 +66,12 @@ public sealed partial class ScriptRepositoryStore
             manifest.Validate(content);
             if (manifest.Library is null || manifest.SavedFiles is null)
                 throw new IOException("library 和 saved_files 不能为 null。");
-            // 设置定义与完整代码一起校验，不能确认一份无法打开设置表单的项目。
+            // 设置定义与完整代码一起校验。
             if (!string.IsNullOrWhiteSpace(manifest.SettingsUi)
                 && !File.Exists(SafeCombine(content, manifest.SettingsUi)))
                 throw new FileNotFoundException("manifest 指定的设置文件不存在。");
             manifest.LoadSettingItems(content);
-            // HTML 设置页同样在确认时校验入口和目录上限，打开设置时才能按同样的规则提取。
+            // HTML 设置页同样校验入口和目录上限，与打开设置时的规则一致。
             if (!string.IsNullOrWhiteSpace(manifest.SettingsHtml))
             {
                 var page = ScriptSettingsHtmlPage.Resolve(content, manifest);
@@ -142,7 +132,7 @@ public sealed partial class ScriptRepositoryStore
     /// </summary>
     public async Task<ScriptWorkspaceLease> AcquireWorkspaceAsync(ScriptResourceReference reference, CancellationToken ct = default)
     {
-        await RetainAsync(reference, "javascript", ct).ConfigureAwait(false);
+        reference.Validate();
         var directory = GetWorkspaceDirectory(reference);
         Directory.CreateDirectory(Path.GetDirectoryName(directory)!);
         var gate = await AcquireFileLockAsync(directory + ".lock", ct, WorkspaceLockTimeout,
@@ -150,7 +140,8 @@ public sealed partial class ScriptRepositoryStore
             + $"等待 {WorkspaceLockTimeout.TotalSeconds:0} 秒后仍未释放。请等待其结束后再运行。").ConfigureAwait(false);
         try
         {
-            using var snapshot = await OpenApprovedAsync(reference, ct).ConfigureAwait(false);
+            // 提取本机仓库的当前内容；提取完成即释放来源锁，脚本执行期间可以同步仓库
+            using var snapshot = await OpenCurrentAsync(reference.RepositoryId, ct).ConfigureAwait(false);
             await Task.Run(() => PrepareWorkspace(directory, snapshot, reference.RelativePath, ct), ct).ConfigureAwait(false);
             return new ScriptWorkspaceLease(directory, gate);
         }
@@ -158,7 +149,7 @@ public sealed partial class ScriptRepositoryStore
     }
 
     /// <summary>
-    /// 从已保留归档准备可写副本并恢复声明的用户数据；归档内容始终保持不可变。
+    /// 从仓库提取可写副本并恢复声明的用户数据；仓库内容不被脚本修改。
     /// 临时目录和旧目录备份放在同级，名称与项目名无关，比正式目录更短。
     /// </summary>
     private void PrepareWorkspace(string directory, ScriptRepositorySnapshot snapshot, string relativePath, CancellationToken ct)
@@ -207,5 +198,56 @@ public sealed partial class ScriptRepositoryStore
             throw new IOException("saved_files 包含不安全的路径。");
         return relative.StartsWith(pattern.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase)
                || FileSystemName.MatchesSimpleExpression(pattern, relative, true);
+    }
+
+    /// <summary>
+    /// 预览仅提取清单、设置和 README 到一次性目录 <c>Previews\pv_xxxxxxxx</c>，不提取完整项目。
+    /// 打开 HTML 设置页时再提取整个设置页目录，并检查文件数与大小上限。
+    /// 调用方持有返回的租约，直到界面不再读取 README 或设置页；进程崩溃残留的预览目录暂不清理。
+    /// </summary>
+    public async Task<ScriptPreviewLease> PreparePreviewAsync(ScriptResourceReference reference, CancellationToken ct = default,
+        bool includeSettingsPage = false)
+    {
+        reference.Validate();
+        using var snapshot = await OpenCurrentAsync(reference.RepositoryId, ct).ConfigureAwait(false);
+        var root = "repo/" + reference.RelativePath;
+        // 每次预览使用独立目录，切换选择时旧租约单独释放，不需要预览锁。
+        var directory = Path.Combine(RootDirectory, "Previews", ShortId.Create("pv", 8));
+        return await Task.Run(() =>
+        {
+            try
+            {
+                Directory.CreateDirectory(directory);
+                WritePreview("manifest.json");
+                var manifest = Manifest.FromJson(File.ReadAllText(Path.Combine(directory, "manifest.json")));
+                if (!string.IsNullOrWhiteSpace(manifest.SettingsUi)) WritePreview(manifest.SettingsUi);
+                if (snapshot.FileExists(root + "/README.md")) WritePreview("README.md");
+                if (includeSettingsPage && !string.IsNullOrWhiteSpace(manifest.SettingsHtml))
+                {
+                    var entry = ScriptSettingsHtmlPage.NormalizeEntry(manifest.SettingsHtml);
+                    var slash = entry.LastIndexOf('/');
+                    var files = snapshot.EnumerateFiles(slash < 0 ? root : root + "/" + entry[..slash]);
+                    ScriptSettingsHtmlPage.CheckLimits(files.Select(file => file.Length).ToArray());
+                    foreach (var file in files) WritePreview(file.Path[(root.Length + 1)..]);
+                }
+                ct.ThrowIfCancellationRequested();
+                return new ScriptPreviewLease(directory, () => TryDeleteOwnedDirectory(directory));
+            }
+            catch
+            {
+                TryDeleteOwnedDirectory(directory);
+                throw;
+            }
+
+            // 只写本次表单需要的文件，入口、模块和图片留到运行时准备工作目录再提取。
+            void WritePreview(string relative)
+            {
+                ct.ThrowIfCancellationRequested();
+                var path = SafeCombine(directory, relative);
+                var bytes = snapshot.ReadBytes(root + "/" + ScriptRepositorySnapshot.NormalizePath(relative));
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllBytes(path, bytes);
+            }
+        }, ct).ConfigureAwait(false);
     }
 }

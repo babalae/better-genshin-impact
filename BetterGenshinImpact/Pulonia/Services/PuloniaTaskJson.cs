@@ -87,11 +87,6 @@ public static class PuloniaTaskJson
     }
 
     /// <summary>
-    /// 读取运行准备样例的显式选项，业务模型与选项使用相同 JSON 类型规则。
-    /// </summary>
-    public static PuloniaTaskBuildOptions ReadBuildOptions(string json) => Read<PuloniaTaskBuildOptions>(json);
-
-    /// <summary>
     /// 从历史记录恢复提交时固定的不可变运行快照。
     /// </summary>
     public static PuloniaTaskSnapshot ReadSnapshot(string json) => Read<PuloniaTaskSnapshot>(json);
@@ -176,17 +171,13 @@ public static class PuloniaTaskJson
         if (record.Request is null
             || string.IsNullOrWhiteSpace(record.PlanName) || string.IsNullOrWhiteSpace(record.SnapshotJson)
             || string.IsNullOrWhiteSpace(record.Message) || record.NodeResults is null
-            || record.CompletedTaskAddresses is null || record.RouteCompletions is null)
+            || record.RouteCompletions is null)
             throw new PuloniaTaskValidationException(path, "运行记录必要字段缺失。");
         PuloniaTaskValidator.ValidateId(record.RunId, path + "/run_id");
         PuloniaInstanceKey.Validate(record.Instance);
-        if (record.ResumedFromRunId is { } resumedFrom)
-            PuloniaTaskValidator.ValidateId(resumedFrom, path + "/resumed_from_run_id");
         PuloniaTaskValidator.ValidateId(record.Request.PlanId, path + "/plan_id");
         if (record.AccountId is not null)
             PuloniaTaskValidator.ValidateId(record.AccountId, path + "/account_id");
-        if (record.Request.ParameterOverrides is null)
-            throw new PuloniaTaskValidationException(path, "运行请求参数覆盖不能为空。");
         var attempts = new HashSet<(string, int)>();
         foreach (var completion in record.RouteCompletions)
         {

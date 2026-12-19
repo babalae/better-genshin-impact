@@ -16,10 +16,7 @@ public enum PuloniaParameterLayer
     Settings,
 
     /// <summary>节点自身的任务参数。</summary>
-    Node,
-
-    /// <summary>本次运行按节点地址提供的调用覆盖。</summary>
-    Call
+    Node
 }
 
 /// <summary>
@@ -107,11 +104,6 @@ public sealed class PuloniaParameterResolution
     public IReadOnlyList<string> ConflictingParameters { get; }
 
     /// <summary>
-    /// 调用覆盖中试图直接写入被共享设置覆盖的顶层参数的字段；这些字段未参与解析，运行准备应报错。
-    /// </summary>
-    public IReadOnlyList<string> ConflictingCallParameters { get; }
-
-    /// <summary>
     /// 叶子自身共享设置中本能力不使用的设置项；运行准备应报错。
     /// </summary>
     public IReadOnlyList<string> UnusedLeafSettings { get; }
@@ -121,14 +113,13 @@ public sealed class PuloniaParameterResolution
     /// </summary>
     internal PuloniaParameterResolution(JObject parameters, IReadOnlyDictionary<string, PuloniaParameterLayer> sources,
         PuloniaSettingsResolution settings, IReadOnlyList<string> boundSettingKeys, IReadOnlyList<string> conflictingParameters,
-        IReadOnlyList<string> conflictingCallParameters, IReadOnlyList<string> unusedLeafSettings)
+        IReadOnlyList<string> unusedLeafSettings)
     {
         Parameters = parameters;
         Sources = sources;
         Settings = settings;
         BoundSettingKeys = boundSettingKeys;
         ConflictingParameters = conflictingParameters;
-        ConflictingCallParameters = conflictingCallParameters;
         UnusedLeafSettings = unusedLeafSettings;
     }
 }

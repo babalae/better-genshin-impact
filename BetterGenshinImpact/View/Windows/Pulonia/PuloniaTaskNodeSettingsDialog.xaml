@@ -165,23 +165,6 @@
                                 Margin="0,0,36,0"
                                 Text="{Binding Path, UpdateSourceTrigger=PropertyChanged}" />
                 </ui:CardControl>
-                <ui:CardControl Margin="0,0,0,8"
-                                Icon="{ui:SymbolIcon ArrowSync24}"
-                                Visibility="{Binding CanUpdateResourceVersion, Converter={StaticResource BooleanToVisibilityConverter}}">
-                    <ui:CardControl.Header>
-                        <StackPanel>
-                            <ui:TextBlock FontTypography="Body" Text="资源版本" />
-                            <ui:TextBlock Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                          Text="{Binding Node.ResourceVersionText, StringFormat=当前使用：{0}}"
-                                          TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
-                    </ui:CardControl.Header>
-                    <ui:Button Margin="0,0,36,0"
-                               Command="{Binding Session.UpdateResourceVersionCommand, Mode=OneWay}"
-                               CommandParameter="{Binding Node}"
-                               Content="更新资源"
-                               ToolTip="读取本机仓库的最新内容，确认后立即生效" />
-                </ui:CardControl>
 
                 <!--  独立任务设置：优先使用独立任务的专属设置界面  -->
                 <StackPanel Visibility="{Binding HasSettings, Converter={StaticResource BooleanToVisibilityConverter}}">

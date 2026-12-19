@@ -36,7 +36,7 @@ public sealed class PuloniaTaskRunView
     public string? ObservedUid => _record.ObservedUid;
 
     /// <summary>
-    /// 本次运行 ID，提交时生成；查询、取消、历史和续跑都使用此身份关联。
+    /// 本次运行 ID，提交时生成；查询、取消和历史都使用此身份关联。
     /// </summary>
     public string RunId => _record.RunId;
 
@@ -58,6 +58,8 @@ public sealed class PuloniaTaskRunView
     public string? TriggerId => _record.Request.TriggerId;
     /// <summary>本次请求限定的子树。</summary>
     public string? TargetTaskId => _record.Request.TargetTaskId;
+    /// <summary>从哪个任务开始运行；为空时从头运行。</summary>
+    public string? StartTaskAddress => _record.Request.StartTaskAddress;
     /// <summary>定时/热键实际发生时刻。</summary>
     public DateTimeOffset? OccurrenceUtc => _record.Request.OccurrenceUtc;
     /// <summary>自动请求的最晚开始时间。</summary>
@@ -111,16 +113,6 @@ public sealed class PuloniaTaskRunView
     public IReadOnlyList<PuloniaRouteCompletion> RouteCompletions { get; }
 
     /// <summary>
-    /// 来源历史运行 ID。
-    /// </summary>
-    public string? ResumedFromRunId => _record.ResumedFromRunId;
-
-    /// <summary>
-    /// 显式续跑起点。
-    /// </summary>
-    public string? ResumeFromTaskAddress => _record.ResumeFromTaskAddress;
-
-    /// <summary>
     /// 是否已经写入不可变历史。
     /// </summary>
     public bool IsHistorical { get; }
@@ -136,7 +128,7 @@ public sealed class PuloniaTaskRunView
     public bool IsDispatched => _record.Request.Source == PuloniaTaskRequest.DispatchSource;
 
     /// <summary>
-    /// 固定后的调用请求，供服务内部（触发反馈、续跑）读取；调用方不能修改。
+    /// 固定后的调用请求，供服务内部（触发反馈）读取；调用方不能修改。
     /// </summary>
     internal PuloniaTaskRequest Request => _record.Request;
 

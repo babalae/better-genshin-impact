@@ -68,7 +68,6 @@ public partial class PuloniaTaskTriggerItemViewModel : ObservableObject
         PuloniaTaskRunStatus.Succeeded => "已完成",
         PuloniaTaskRunStatus.Failed => "已失败",
         PuloniaTaskRunStatus.Cancelled => "已取消",
-        PuloniaTaskRunStatus.TimedOut => "已超时",
         PuloniaTaskRunStatus.Expired => "已过期",
         PuloniaTaskRunStatus.Interrupted => "已中断",
         PuloniaTaskRunStatus.NeedsAttention => "待处理",

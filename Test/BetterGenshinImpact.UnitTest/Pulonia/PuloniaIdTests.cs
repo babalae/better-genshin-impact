@@ -62,7 +62,7 @@ public sealed class PuloniaIdTests
         {
             RootTask = new PuloniaTask
             {
-                Children = [new PuloniaTask { Name = "任务", TaskType = "csharp" }]
+                Children = [new PuloniaTask { Name = "任务", TaskType = PuloniaTestTaskExecutor.TaskType }]
             },
             Triggers = [new PuloniaTaskTrigger()]
         };

@@ -121,7 +121,7 @@ internal sealed class PuloniaTaskRunStateStore : IDisposable
         => Interlocked.CompareExchange(ref _persistenceFailure, failure, null);
 
     /// <summary>
-    /// 关键状态写入失败后拒绝新增或续跑请求，保留现场等待人工处理。
+    /// 关键状态写入失败后拒绝新增请求，保留现场等待人工处理。
     /// </summary>
     /// <exception cref="InvalidOperationException">已经熔断。</exception>
     public void ThrowIfFailed()

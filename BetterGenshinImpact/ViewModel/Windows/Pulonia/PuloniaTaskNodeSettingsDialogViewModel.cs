@@ -22,7 +22,7 @@ public partial class PuloniaTaskNodeSettingsDialogViewModel : ObservableObject
     /// <summary>节点对应的能力定义；分组或未注册能力为空。</summary>
     private readonly PuloniaTaskDefinition? _definition;
 
-    /// <summary>编辑会话，提供更新资源、设置方案等会话级命令。</summary>
+    /// <summary>编辑会话，提供设置方案与路线 CD 的账户。</summary>
     public PuloniaPlanEditingSession Session { get; }
 
     /// <summary>节点所属的计划文档。</summary>
@@ -70,12 +70,6 @@ public partial class PuloniaTaskNodeSettingsDialogViewModel : ObservableObject
 
     /// <summary>是否允许编辑资源路径：只有未绑定仓库资源的地图追踪、JS 与录制回放任务使用本地路径。</summary>
     public bool CanEditPath => Node.Model.Resource is null && Node.TaskType is "pathing" or "javascript" or "keymouse";
-
-    /// <summary>是否展示资源版本更新。</summary>
-    public bool CanUpdateResourceVersion => Node.CanUpdateResourceVersion;
-
-    /// <summary>是否展示“基本”区中的执行或资源设置。</summary>
-    public bool HasBasicOptions => CanConfigureRepeat || CanEditPath || CanUpdateResourceVersion;
 
     /// <summary>非独立任务是否提供脚本自定义设置入口。</summary>
     public bool HasTaskTools => !HasSettings && Advanced.CanEditScriptSettings;

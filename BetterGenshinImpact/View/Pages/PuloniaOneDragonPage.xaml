@@ -260,8 +260,6 @@
        <TextBlock Margin="4,0,12,0" VerticalAlignment="Center" Text="修改后立即生效并自动保存，可用撤销恢复。" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
       </DockPanel>
       <TextBlock Text="{Binding ViewModel.SettingsMessage, Mode=OneWay}" TextWrapping="Wrap" Foreground="{DynamicResource SystemFillColorCautionBrush}"/>
-      <TextBlock Text="{Binding ViewModel.SelectedTask.ResourceCheckError, Mode=OneWay}" TextWrapping="Wrap" Foreground="{DynamicResource SystemFillColorCriticalBrush}"/>
-      <ui:Button Margin="0,10,0,0" Content="{Binding ViewModel.SelectedConfiguration.ResourceUpdateSummary, Mode=OneWay}" Command="{Binding ViewModel.Session.ConfirmResourceUpdatesCommand, Mode=OneWay}" CommandParameter="{Binding ViewModel.SelectedConfiguration, Mode=OneWay}" Visibility="{Binding ViewModel.SelectedConfiguration.HasResourceUpdates, Converter={StaticResource DragonBoolVisibility}, Mode=OneWay}"/>
      </StackPanel>
     </StackPanel>
    </ScrollViewer>

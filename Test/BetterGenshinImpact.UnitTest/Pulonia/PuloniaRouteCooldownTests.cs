@@ -92,13 +92,13 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
         Assert.Equal("自动识别", PuloniaRouteCooldown.DescribeSettings(PuloniaRouteCooldown.CreateDefaults()));
     }
 
-    /// <summary>仓库材料从原始路径识别，版本变化和不同缓存位置不改变路线身份。</summary>
+    /// <summary>仓库材料从原始路径识别，不同缓存位置不改变路线身份。</summary>
     [Fact]
-    public void RepositoryIdentity_UsesOriginalPathAndIgnoresRevision()
+    public void RepositoryIdentity_UsesOriginalPath()
     {
-        var reference = new ScriptResourceReference { RepositoryId = "rep_aaaaaaaaaaaaaaaa", RelativePath = "pathing/落落莓/蒙德/A.json", ApprovedRevision = new string('1', 40) };
+        var reference = new ScriptResourceReference { RepositoryId = "rep_aaaaaaaaaaaaaaaa", RelativePath = "pathing/落落莓/蒙德/A.json" };
         var first = PuloniaRouteCooldown.Resolve(Path.Combine(_directory, "cache", "A.json"), reference, new JObject());
-        var second = PuloniaRouteCooldown.Resolve(Path.Combine(_directory, "other", "A.json"), reference.WithRevision(new string('2', 40)), new JObject());
+        var second = PuloniaRouteCooldown.Resolve(Path.Combine(_directory, "other", "A.json"), reference, new JObject());
         Assert.Equal("落落莓", first.MaterialName);
         Assert.Equal(first.FileIdentity, second.FileIdentity);
         // 路线身份直接写入完成记录，能看出是哪个文件。
@@ -303,7 +303,7 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
     public async Task IncompleteReturn_DoesNotWriteCompletion()
     {
         using var store = new PuloniaTaskStore(Path.Combine(_directory, "state"));
-        var executor = new FileExecutor { Execute = (_, _) => Task.FromResult(PuloniaPathingTaskExecutor.CreateOutcome(new PathingResult(false, errorMessage: "提前放弃"), null)) };
+        var executor = new FileExecutor { Execute = (_, _) => Task.FromResult(PuloniaPathingTaskExecutor.CreateOutcome(new PathingResult(false, errorMessage: "提前放弃"))) };
         var plan = await store.SavePlanAsync(Plan(CreateTask("落落莓", "A.json")));
         await using var service = Service(store, executor);
         var failedRun = await Run(service, plan);
@@ -482,10 +482,10 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
         settings.Accounts[0].ServerTimeZone = PuloniaTaskServerTimeZone.America;
         await accounts.SaveAccountsAsync(settings, new Dictionary<string, (string, string)>());
         var plan = await store.SavePlanAsync(Plan(CreateTask("晶核", "A.json")));
-        var pure = await store.SavePlanAsync(Plan(new PuloniaTask { Name = "计算", TaskType = "csharp",
+        var pure = await store.SavePlanAsync(Plan(new PuloniaTask { Name = "计算", TaskType = PuloniaTestTaskExecutor.TaskType,
             Parameters = new JObject { ["operation"] = "sample.sum", ["values"] = new JArray(1, 2) } }));
         await using var service = new PuloniaTaskService(store, new PuloniaTaskBuilder(store),
-            [new FileExecutor(), new PuloniaCSharpTaskExecutor(new PuloniaCSharpTaskRegistry())], new PuloniaGameTaskCoordinator(null!),
+            [new FileExecutor(), new PuloniaTestTaskExecutor(new PuloniaTestTaskRegistry())], new PuloniaGameTaskCoordinator(null!),
             new TaskStopService(NullLogger<TaskStopService>.Instance), accountService: accounts)
         {
             GameLeaseFactory = _ => Task.FromResult(new PuloniaGameTaskLease(null!, () => { }))
@@ -496,8 +496,8 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
         var result = Assert.Single(run.NodeResults);
         Assert.Equal(PuloniaRouteCooldown.GetNextEligibleAt(Resolve("晶核"), result.FinishedAt, -300)!.Value.ToString("O"),
             result.Data.Value<string>("route_next_eligible_at"));
-        // 历史中的请求同样记录账户的偏移，续跑沿用
-        Assert.Equal(-300, (await store.LoadHistoryRecordAsync(plan.Id, run.RunId))!.Request.ServerUtcOffsetMinutes);
+        // 历史中的请求同样记录账户的偏移
+        Assert.Equal(-300, store.ReadHistoryRecord(plan.Id, run.RunId)!.Request.ServerUtcOffsetMinutes);
         Assert.Equal(-300, (await service.PreviewAsync(new PuloniaTaskRequest { PlanId = plan.Id })).ServerUtcOffsetMinutes);
 
         var pureRun = await Run(service, pure);
@@ -773,7 +773,7 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
     }
 
     /// <summary>使用与实际执行器相同的结果对象转换，成功字段和统计均来自本次返回值。</summary>
-    private static PuloniaTaskOutcome Completed() => PuloniaPathingTaskExecutor.CreateOutcome(new PathingResult(true), null);
+    private static PuloniaTaskOutcome Completed() => PuloniaPathingTaskExecutor.CreateOutcome(new PathingResult(true));
 
     /// <summary>仅清理本测试生成的临时目录。</summary>
     public void Dispose()

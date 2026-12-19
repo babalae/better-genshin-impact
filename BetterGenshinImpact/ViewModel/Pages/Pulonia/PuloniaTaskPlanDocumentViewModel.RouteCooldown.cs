@@ -77,7 +77,7 @@ public partial class PuloniaTaskPlanDocumentViewModel
         draft.SetResource(ResolveCooldownPath(node.Model, isDirectory),
             node.Model.Resource ?? node.Model.Source?.Resource, isDirectory);
         if (isDirectory)
-            draft.SetDistribution("目录引用在运行前按固定版本展开，每个文件按自己的目录分别识别。");
+            draft.SetDistribution("目录引用在每次运行前展开，每个文件按自己的目录分别识别。");
         else if (!node.IsLeaf)
             draft.SetDistribution(DescribeCooldownDistribution(node));
         return draft;
@@ -124,12 +124,12 @@ public partial class PuloniaTaskPlanDocumentViewModel
     }
 
     /// <summary>
-    /// 按运行准备的规则把本地路径解析为绝对路径：叶子相对能力资源目录，目录引用相对程序目录；含路径变量时无法预测，返回空。
+    /// 按运行准备的规则把本地路径解析为绝对路径：叶子相对能力资源目录，目录引用相对程序目录；路径为空或无效时返回空。
     /// </summary>
     private string? ResolveCooldownPath(PuloniaTask task, bool isDirectory)
     {
         var path = isDirectory ? task.Source?.Path : task.Path;
-        if (string.IsNullOrWhiteSpace(path) || path.Contains('{') || path.Contains('}'))
+        if (string.IsNullOrWhiteSpace(path))
             return null;
         try
         {

@@ -13,7 +13,7 @@ public sealed class PuloniaTaskCreationRequest
     /// <summary>所选能力定义。</summary>
     public required PuloniaTaskDefinition Definition { get; init; }
 
-    /// <summary>所选资源；Shell、进程内 C# 等无资源任务为空。</summary>
+    /// <summary>所选资源；Shell 等无资源任务为空。</summary>
     public PuloniaTaskResourceDescriptor? Resource { get; init; }
 
     /// <summary>相对能力默认值发生变化的显式参数，直接作为节点或分组的参数保存。</summary>

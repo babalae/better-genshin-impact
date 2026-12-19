@@ -354,9 +354,8 @@ Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' '
 
 - `ScriptRepositoryStore.PreparePreviewAsync` 增加参数 `includeSettingsPage`：为 true 且清单声明了设置页时，用 `snapshot.EnumerateFiles` 列出设置页目录、按 6.1 的上限校验，再提取到同一个预览目录。默认 false，创建弹窗切换资源时不提取页面文件。预览目录提取完成后就释放仓库读取会话，不在窗口打开期间占用 Git 来源锁。
 - `PuloniaTaskResourcePreviewLoader.LoadAsync` 与 `LoadJavaScriptTaskAsync` 透传该参数，并按 `repo:{仓库 ID}:{相对路径}` 计算仓库资源的主机名。
-- 确认添加时（`ScriptRepositoryStore.Resources.cs` 的 `ValidateJavaScriptProject`），声明了 `settings_html` 就校验路径规则、入口存在和目录上限，失败则拒绝确认，与现有 `settings_ui` 的校验一致。
-- 资源指纹仍只计算 `manifest.json` 和 `main.js`（[Pulonia 界面](pulonia/user-interface.md)中的待定项 D11 不受影响）。
-- 在本功能之前已确认、但清单里的 `settings_html` 路径不合法的旧版本，打开设置时读取会失败并提示原因，基础表单也打不开，需要更新资源版本。
+- 执行前准备工作目录时（`ScriptRepositoryStore.Resources.cs` 的 `ValidateJavaScriptProject`），声明了 `settings_html` 就校验路径规则、入口存在和目录上限，失败则该任务失败，与现有 `settings_ui` 的校验一致。添加任务时只校验清单和设置定义能否读取（2026-12-18 起不再有确认版本这一步）。
+- 同步后的新版本清单里 `settings_html` 路径不合法时，打开设置时读取会失败并提示原因，基础表单也打不开，需要脚本作者修正后重新同步。
 
 ### 11.5 脚本列表页
 

@@ -37,7 +37,7 @@ public sealed partial class PuloniaTaskService
 
     /// <summary>
     /// 整份路线成功后按固定顺序提交：先写运行账户的完成记录（耐久），再把节点结果和本次完成的路线写入本实例的运行状态。
-    /// 两步之间崩溃时完成记录已经存在，续跑或下次运行按 CD 跳过；任一步写盘失败都熔断，成功不能被当作可重试的普通节点失败。
+    /// 两步之间崩溃时完成记录已经存在，下次运行按 CD 跳过；任一步写盘失败都熔断，成功不能被当作可重试的普通节点失败。
     /// </summary>
     /// <param name="state">本次运行。</param>
     /// <param name="task">成功的地图追踪节点。</param>
@@ -71,7 +71,7 @@ public sealed partial class PuloniaTaskService
         {
             throw ReportRouteCommitFailure(state, "路线完成记录写盘失败，已停止自动运行：", ex);
         }
-        // 3. 第 2 步：节点结果、本次完成的路线与已完成地址在同一次替换中写入 state.json
+        // 3. 第 2 步：节点结果与本次完成的路线在同一次替换中写入 state.json
         try
         {
             // 先按运行集合投影再追加，不能使用投影在最后的 PersistStateAsync，否则追加内容会被覆盖。
@@ -82,7 +82,6 @@ public sealed partial class PuloniaTaskService
                     throw new InvalidOperationException("路线成功结算时活动运行已变化。");
                 active.NodeResults.Add(result);
                 active.RouteCompletions.Add(completion);
-                active.CompletedTaskAddresses.Add(task.TaskAddress);
             }, cleanup.Token, committed: () =>
             {
                 // 落盘成功后在同一状态门内更新内存，后续写入的活动运行一定包含这次成功。
@@ -90,7 +89,6 @@ public sealed partial class PuloniaTaskService
                 {
                     state.NodeResults.Add(result);
                     state.RouteCompletions.Add(completion);
-                    state.CompletedTaskAddresses.Add(task.TaskAddress);
                 }
             }).ConfigureAwait(false);
         }
@@ -122,7 +120,7 @@ public sealed partial class PuloniaTaskService
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposeStarted) != 0, this);
         await _initialization.WaitAsync(ct).ConfigureAwait(false);
         // 1. 与提交相同地固定快照：运行账户设置、引用与目录展开都按当前配置
-        var fixedRequest = CloneAndValidateRequest(request, serverUtcOffsetMinutes: PuloniaServerTime.GetUtcOffsetMinutes());
+        var fixedRequest = CloneAndValidateRequest(request, PuloniaServerTime.GetUtcOffsetMinutes());
         var prepared = await PrepareRunAsync(fixedRequest, ct).ConfigureAwait(false);
         // 2. 选账户：调用方指定 → 该账户；计划指定账户 → 该账户；跟随当前账户 → 本实例的当前账户（未确定时退回列表第一个）
         var (account, notice) = await ResolvePreviewAccountAsync(prepared.Snapshot, accountId, ct).ConfigureAwait(false);

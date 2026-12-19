@@ -72,22 +72,18 @@ public sealed class PuloniaRepositoryResourceTests : IDisposable
         repository.Commit("resource version", author, author);
     }
 
-    /// <summary>固定当前来源并建立一个明确的资源引用。</summary>
+    /// <summary>注册来源并建立一个明确的资源引用。</summary>
     private static async Task<ScriptResourceReference> ReferenceAsync(ScriptRepositoryStore store, string source,
         string relative = "js/示例")
     {
         var registration = await store.RegisterAsync(source);
-        using var snapshot = await store.OpenCurrentAsync(registration.Id);
-        return new ScriptResourceReference
-        {
-            RepositoryId = registration.Id, RelativePath = relative, ApprovedRevision = snapshot.Revision
-        };
+        return new ScriptResourceReference { RepositoryId = registration.Id, RelativePath = relative };
     }
 
-    /// <summary>读取已确认版本中的一个文本文件，不经过任何提取缓存。</summary>
-    private static async Task<string> ReadApprovedAsync(ScriptRepositoryStore store, ScriptResourceReference reference, string path)
+    /// <summary>读取仓库当前内容中的一个文本文件。</summary>
+    private static async Task<string> ReadAsync(ScriptRepositoryStore store, ScriptResourceReference reference, string path)
     {
-        using var snapshot = await store.OpenApprovedAsync(reference);
+        using var snapshot = await store.OpenCurrentAsync(reference.RepositoryId);
         return snapshot.ReadText(path);
     }
 
@@ -99,7 +95,7 @@ public sealed class PuloniaRepositoryResourceTests : IDisposable
         var directory = Path.Combine(store.RootDirectory, "Locks");
         Directory.CreateDirectory(directory);
         var stale = Path.Combine(directory, "registry.lock");
-        var active = Path.Combine(directory, "retain.rep_0123456789abcdef.lock");
+        var active = Path.Combine(directory, "sources.repos.lock");
         var foreign = Path.Combine(directory, "readme.txt");
         File.WriteAllBytes(stale, []);
         File.WriteAllBytes(active, []);
@@ -181,64 +177,72 @@ public sealed class PuloniaRepositoryResourceTests : IDisposable
         Assert.Equal(added.Id, Assert.Single((await store.GetRepositoriesAsync()).Where(repository => !repository.IsOfficial)).Id);
     }
 
-    /// <summary>只有两个版本文件触发更新；其他来源文件改变后旧缓存仍保留原内容。</summary>
+    /// <summary>同步后立即读到新内容；同步移除的文件明确报缺失，不返回旧内容。Git 仓库只认已提交内容，文件式仓库直接读磁盘。</summary>
     [Theory]
-    [InlineData("repo/js/示例/main.js", true)]
-    [InlineData("repo/js/示例/manifest.json", true)]
-    [InlineData("repo/js/示例/helper.js", false)]
-    [InlineData("packages/shared.js", false)]
-    [InlineData("repo/pathing/路线.json", false)]
-    public async Task GitUpdates_OnlyVersionFilesNotify_AndDoNotReplaceApprovedContent(string file, bool notify)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CurrentContent_FollowsRepository(bool git)
     {
         var store = CreateStore();
-        var source = CreateSource("official");
-        var reference = await ReferenceAsync(store, source);
-        await store.RetainAsync(reference, "javascript");
-        string originalVersion;
-        using (var approved = await store.OpenApprovedAsync(reference))
-            originalVersion = PuloniaTaskResourceFingerprint.ComputeRepositoryVersion(approved, reference.RelativePath, "javascript");
-        var task = new PuloniaTask { TaskType = "javascript", Resource = reference, ResourceVersion = originalVersion };
-        var service = new PuloniaTaskResourceVersionService(new PuloniaTaskResourceCatalog(store));
-        Assert.Equal(originalVersion, await service.ReadCurrentVersionAsync(task, []));
+        var source = CreateSource("current", git);
+        var reference = await ReferenceAsync(store, source, "pathing/路线.json");
+        Assert.Equal("{\"route\":1}", await ReadAsync(store, reference, "repo/pathing/路线.json"));
 
-        Write(source, file, file.EndsWith("manifest.json") ? ScriptManifest.Replace("\"1\"", "\"2\"") : "// 新内容");
-        Commit(source);
-        var current = await service.ReadCurrentStateAsync(task, []);
-        Assert.Equal(notify, originalVersion != current.CurrentContentVersion);
-        if (file.EndsWith("manifest.json"))
+        Write(source, "repo/pathing/路线.json", "{\"route\":3}");
+        if (git)
         {
-            Assert.Equal("1", current.ApprovedDeclaredVersion);
-            Assert.Equal("2", current.CurrentDeclaredVersion);
+            Assert.Equal("{\"route\":1}", await ReadAsync(store, reference, "repo/pathing/路线.json"));
+            Commit(source);
         }
-        Assert.Equal("// 旧模块", await ReadApprovedAsync(store, reference, "repo/js/示例/helper.js"));
-        Assert.Equal("// 旧公共包", await ReadApprovedAsync(store, reference, "packages/shared.js"));
+        Assert.Equal("{\"route\":3}", await ReadAsync(store, reference, "repo/pathing/路线.json"));
+
+        File.Delete(Path.Combine(source, "repo", "pathing", "路线.json"));
+        if (git) Commit(source);
+        var error = await Assert.ThrowsAsync<FileNotFoundException>(() => ReadAsync(store, reference, "repo/pathing/路线.json"));
+        Assert.Contains("可能已在同步时被移除", error.Message);
+        Assert.Throws<ArgumentException>(() => reference.WithPath("../outside.json"));
     }
 
-    /// <summary>重新克隆或移除当前来源不破坏旧版本；工作目录从归档重建，旧宿主 API 从确认时版本查询路线。</summary>
+    /// <summary>本机还没有仓库内容时提示先同步，不当成资源缺失。</summary>
     [Fact]
-    public async Task ApprovedSnapshot_SurvivesSourceDeletion_AndRebuildsWorkspace()
+    public async Task MissingRepository_AsksToSync()
+    {
+        var store = CreateStore();
+        var source = CreateSource("unsynced", false);
+        var reference = await ReferenceAsync(store, source);
+        DeleteTemporary(source);
+        var error = await Assert.ThrowsAnyAsync<IOException>(() => store.OpenCurrentAsync(reference.RepositoryId));
+        Assert.Contains("请先同步仓库", error.Message);
+    }
+
+    /// <summary>JS 工作目录镜像仓库相对路径；宿主读取路线时不长期占用来源锁，执行期间同步后能读到新路线。</summary>
+    [Fact]
+    public async Task ScriptHost_ReadsCurrentRoutes_WithoutHoldingSourceLock()
     {
         var store = CreateStore();
         var source = CreateSource("official");
         var reference = await ReferenceAsync(store, source);
-        string workspacePath;
-        using (var workspace = await store.AcquireWorkspaceAsync(reference))
-            workspacePath = workspace.Path;
-        DeleteTemporary(source);
-        DeleteTemporary(workspacePath);
-        using var restored = await store.AcquireWorkspaceAsync(reference);
+        using var workspace = await store.AcquireWorkspaceAsync(reference);
         // 工作目录镜像仓库相对路径，便于用户直接找到脚本数据。
-        Assert.Equal(Path.Combine(store.RootDirectory, "Workspaces", reference.RepositoryId, "js", "示例"), restored.Path);
-        Assert.Equal("// 初始版本", File.ReadAllText(Path.Combine(restored.Path, "main.js")));
-        Assert.Equal("// 旧公共包", File.ReadAllText(Path.Combine(restored.Path, "packages", "shared.js")));
-        using var context = new ScriptRepositoryResourceContext(await store.OpenApprovedAsync(reference));
+        Assert.Equal(Path.Combine(store.RootDirectory, "Workspaces", reference.RepositoryId, "js", "示例"), workspace.Path);
+        Assert.Equal("// 初始版本", File.ReadAllText(Path.Combine(workspace.Path, "main.js")));
+        Assert.Equal("// 旧公共包", File.ReadAllText(Path.Combine(workspace.Path, "packages", "shared.js")));
+        var context = new ScriptRepositoryResourceContext(store, reference.RepositoryId, CancellationToken.None);
         var host = new AutoPathingScript(TestGameRuntime.Create(new FakeSystemInfo(new RECT(0, 0, 1920, 1080), 1)), new AllConfig(),
-            restored.Path, null, CancellationToken.None, context);
+            workspace.Path, null, CancellationToken.None, context);
         Assert.Equal("{\"route\":1}", host.ReadTextSync("路线.json"));
         Assert.True(host.IsFile("路线.json"));
         Assert.True(host.IsFolder("子目录"));
         Assert.Contains("子目录", host.ReadPathSync());
         Assert.Throws<FileNotFoundException>(() => host.ReadTextSync("缺失.json"));
+
+        // 脚本仍在执行：同步可以立即取得来源锁
+        using (await store.EnterSourceAccessAsync(source).WaitAsync(TimeSpan.FromSeconds(5)))
+        {
+            Write(source, "repo/pathing/路线.json", "{\"route\":3}");
+            Commit(source);
+        }
+        Assert.Equal("{\"route\":3}", host.ReadTextSync("路线.json"));
     }
 
     /// <summary>同名资源按仓库分组，索引与计划引用不会混合来源。</summary>
@@ -261,14 +265,13 @@ public sealed class PuloniaRepositoryResourceTests : IDisposable
         Assert.Equal(2, routes.Resources.Count(r => r.IsRootDirectory));
         var sameNames = routes.Resources.Where(r => r.DisplayName == "路线").ToArray();
         Assert.Equal(2, sameNames.Length);
-        foreach (var item in sameNames) await store.RetainAsync(item.Resource!, "pathing");
-        Assert.NotEqual(await ReadApprovedAsync(store, sameNames[0].Resource!, "repo/pathing/路线.json"),
-            await ReadApprovedAsync(store, sameNames[1].Resource!, "repo/pathing/路线.json"));
+        Assert.NotEqual(await ReadAsync(store, sameNames[0].Resource!, "repo/pathing/路线.json"),
+            await ReadAsync(store, sameNames[1].Resource!, "repo/pathing/路线.json"));
     }
 
-    /// <summary>确认采用整份新项目，工作目录隔离写入并按脚本共享进度。</summary>
+    /// <summary>同步后的下一次运行使用整份新项目，并保留脚本声明的进度文件；工作目录被占用时可以取消等待。</summary>
     [Fact]
-    public async Task ConfirmedUpdate_PreservesSharedSavedFiles_AndWorkspaceLockCancels()
+    public async Task Workspace_UsesSyncedScript_AndKeepsSavedFiles()
     {
         var store = CreateStore();
         var source = CreateSource("official");
@@ -282,65 +285,65 @@ public sealed class PuloniaRepositoryResourceTests : IDisposable
         Write(source, "repo/js/示例/main.js", "// 更新入口");
         Write(source, "repo/js/示例/helper.js", "// 更新模块");
         Commit(source);
-        var service = new PuloniaTaskResourceVersionService(new PuloniaTaskResourceCatalog(store));
-        var task = new PuloniaTask { TaskType = "javascript", Resource = reference };
-        var version = await service.ReadCurrentVersionAsync(task, []);
-        var adopted = await service.PrepareUpdateAsync(task, version!);
-        Assert.Same(reference, task.Resource);
-        using var updatedWorkspace = await store.AcquireWorkspaceAsync(adopted!);
+        using var updatedWorkspace = await store.AcquireWorkspaceAsync(reference);
         Assert.Equal("{\"done\":true}", File.ReadAllText(Path.Combine(updatedWorkspace.Path, "progress.json")));
+        Assert.Equal("// 更新入口", File.ReadAllText(Path.Combine(updatedWorkspace.Path, "main.js")));
         Assert.Equal("// 更新模块", File.ReadAllText(Path.Combine(updatedWorkspace.Path, "helper.js")));
-        Assert.Equal("// 旧模块", await ReadApprovedAsync(store, reference, "repo/js/示例/helper.js"));
     }
 
-    /// <summary>目录引用在准备及快照恢复时保持旧清单，来源更新不改变本次执行树。</summary>
+    /// <summary>目录引用在每次准备时按仓库当前清单展开；快照保存展开结果，之后的同步不改变已经准备好的执行树。</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task DirectoryReference_FreezesJsonList_AndRoundTripsSnapshot(bool git)
+    public async Task DirectoryReference_ExpandsCurrentList_AndRoundTripsSnapshot(bool git)
     {
         var store = CreateStore();
         var source = CreateSource("official", git);
         var reference = await ReferenceAsync(store, source, "pathing");
-        await store.RetainAsync(reference, "pathing");
-        using var approved = await store.OpenApprovedAsync(reference);
-        var version = PuloniaTaskResourceFingerprint.ComputeRepositoryVersion(approved, "pathing", "pathing", directory: true);
-        var group = new PuloniaTask
-        {
-            TaskType = "group", Source = new PuloniaTaskSource { Kind = "directory", Resource = reference, TaskType = "pathing", Version = version }
-        };
-        var plan = new PuloniaTaskPlan();
-        plan.RootTask.Children.Add(group);
+        var plan = CreateDirectoryPlan(reference);
         var builder = new PuloniaTaskBuilder(new PuloniaTaskStore(Path.Combine(_root, "plans")), store);
         var options = new PuloniaTaskBuildOptions { Definitions = [new() { TaskType = "pathing" }] };
         var first = await builder.BuildAsync(plan, options);
         Write(source, "repo/pathing/新增.json", "{}");
-        if (git) Commit(source); else store.NotifyUpdated(source);
+        if (git) Commit(source);
         var second = await builder.BuildAsync(plan, options);
-        Assert.Equal(2, second.RootTask.Children.Single().Children.Count);
-        Assert.Equal(first.RootTask.Children.Single().ResourceVersion, second.RootTask.Children.Single().ResourceVersion);
-        var restored = PuloniaTaskJson.ReadSnapshot(second.ToJson());
+        Assert.Equal(2, first.RootTask.Children.Single().Children.Count);
+        Assert.Equal(3, second.RootTask.Children.Single().Children.Count);
+        var restored = PuloniaTaskJson.ReadSnapshot(first.ToJson());
+        Assert.Equal(["pathing/子目录/第二条.json", "pathing/路线.json"],
+            restored.RootTask.Children.Single().Children.Select(child => child.Resource!.RelativePath).Order(StringComparer.Ordinal));
         Assert.All(restored.RootTask.Children.Single().Children, child =>
         {
-            Assert.Equal(reference.ApprovedRevision, child.Resource!.ApprovedRevision);
             // 快照不记录本机缓存路径，展开节点 ID 是由相对路径派生的短 ID。
             Assert.Null(child.Path);
             Assert.Matches("^res_[0-9a-hjkmnp-tv-z]{16}$", child.TaskId);
         });
     }
 
-    /// <summary>版本不匹配或提取失败不能改变任务已经批准的引用。</summary>
+    /// <summary>引用目录不存在时在提交前拒绝，因为无法得到执行清单；单个资源缺失不阻止准备，由执行器在该节点报告。</summary>
     [Fact]
-    public async Task FailedPreparation_DoesNotModifyPlanReference()
+    public async Task MissingResources_OnlyDirectoryBlocksPreparation()
     {
         var store = CreateStore();
-        var source = CreateSource("official");
-        var reference = await ReferenceAsync(store, source);
-        var task = new PuloniaTask { TaskType = "javascript", Resource = reference };
-        var service = new PuloniaTaskResourceVersionService(new PuloniaTaskResourceCatalog(store));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.PrepareUpdateAsync(task, new string('0', 64)));
-        Assert.Same(reference, task.Resource);
-        Assert.Throws<ArgumentException>(() => reference.WithPath("../outside.json"));
+        var reference = await ReferenceAsync(store, CreateSource("missing"), "pathing/不存在");
+        var builder = new PuloniaTaskBuilder(new PuloniaTaskStore(Path.Combine(_root, "plans")), store);
+        var options = new PuloniaTaskBuildOptions { Definitions = [new() { TaskType = "pathing" }] };
+        await Assert.ThrowsAsync<PuloniaTaskValidationException>(() => builder.BuildAsync(CreateDirectoryPlan(reference), options));
+
+        var plan = new PuloniaTaskPlan();
+        plan.RootTask.Children.Add(new PuloniaTask { Name = "缺失路线", TaskType = "pathing", Resource = reference.WithPath("pathing/缺失.json") });
+        Assert.Equal("pathing/缺失.json", (await builder.BuildAsync(plan, options)).RootTask.Children.Single().Resource!.RelativePath);
+    }
+
+    /// <summary>建立只含一个路线目录引用的计划。</summary>
+    private static PuloniaTaskPlan CreateDirectoryPlan(ScriptResourceReference reference)
+    {
+        var plan = new PuloniaTaskPlan();
+        plan.RootTask.Children.Add(new PuloniaTask
+        {
+            TaskType = "group", Source = new PuloniaTaskSource { Kind = "directory", Resource = reference, TaskType = "pathing" }
+        });
+        return plan;
     }
 
     /// <summary>实际拉取只检出索引时仍直接浏览 Git 树，不要求磁盘上存在 repo/ 正文。</summary>
@@ -354,96 +357,8 @@ public sealed class PuloniaRepositoryResourceTests : IDisposable
         var catalog = new PuloniaTaskResourceCatalog(store);
         var index = await catalog.GetIndexAsync(new PuloniaTaskDefinition { TaskType = "javascript" });
         var resource = Assert.Single(index.Resources).Resource!;
-        await store.RetainAsync(resource, "javascript");
-        Assert.Equal("// 初始版本", await ReadApprovedAsync(store, resource, "repo/js/示例/main.js"));
+        Assert.Equal("// 初始版本", await ReadAsync(store, resource, "repo/js/示例/main.js"));
         Assert.True(index.Resources.Single().LastWriteTime > DateTime.UnixEpoch);
-    }
-
-    /// <summary>损坏的项目或路线无法发布缓存，批准引用和旧内容保持不变。</summary>
-    [Theory]
-    [InlineData("javascript", "js/示例", "repo/js/示例/manifest.json")]
-    [InlineData("pathing", "pathing/路线.json", "repo/pathing/路线.json")]
-    public async Task InvalidContent_CannotBeApproved(string type, string relative, string file)
-    {
-        var store = CreateStore();
-        var source = CreateSource("invalid");
-        var reference = await ReferenceAsync(store, source, relative);
-        await store.RetainAsync(reference, type);
-        var task = new PuloniaTask { TaskType = type, Resource = reference };
-        var service = new PuloniaTaskResourceVersionService(new PuloniaTaskResourceCatalog(store));
-        Write(source, file, "{invalid-json");
-        Commit(source);
-        var current = await service.ReadCurrentStateAsync(task, []);
-        await Assert.ThrowsAnyAsync<Exception>(() => service.PrepareUpdateAsync(task, current));
-        Assert.Same(reference, task.Resource);
-        // 校验失败的新版本不登记任何归档，旧版本仍可读取，资源区不残留临时文件。
-        var index = JObject.Parse(File.ReadAllText(Path.Combine(store.RootDirectory, "Snapshots", reference.RepositoryId, "retained.json")));
-        Assert.Single(index.Value<JObject>("revisions")!.Properties());
-        Assert.NotEmpty(await ReadApprovedAsync(store, reference, file));
-        Assert.Empty(Directory.GetFileSystemEntries(store.RootDirectory, "~*", SearchOption.AllDirectories));
-        Assert.False(Directory.Exists(Path.Combine(store.RootDirectory, "Cache")));
-    }
-
-    /// <summary>审阅后仅模块发生变化也必须重新核对提交，不能用相同指纹确认未审阅的依赖。</summary>
-    [Fact]
-    public async Task Confirmation_RejectsUnreviewedRevision_WithSameFingerprint()
-    {
-        var store = CreateStore();
-        var source = CreateSource("revision");
-        var reference = await ReferenceAsync(store, source);
-        var task = new PuloniaTask { TaskType = "javascript", Resource = reference };
-        var service = new PuloniaTaskResourceVersionService(new PuloniaTaskResourceCatalog(store));
-        Write(source, "repo/js/示例/main.js", "// 待确认入口");
-        Commit(source);
-        var reviewed = await service.ReadCurrentStateAsync(task, []);
-        Write(source, "repo/js/示例/helper.js", "// 未审阅模块");
-        Commit(source);
-        var changed = await service.ReadCurrentStateAsync(task, []);
-        Assert.Equal(reviewed.CurrentContentVersion, changed.CurrentContentVersion);
-        Assert.NotEqual(reviewed.CurrentRepositoryRevision, changed.CurrentRepositoryRevision);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.PrepareUpdateAsync(task, reviewed));
-        Assert.Same(reference, task.Resource);
-    }
-
-    /// <summary>
-    /// ZIP 导入重写 repo_updated.json；即使正文替换后大小、时间不变，其他实例也得到新修订并丢弃旧哈希缓存。
-    /// 没有内容变化的通知不改变修订，事件携带确切版本，旧版本仍可读取。
-    /// </summary>
-    [Fact]
-    public async Task FileRepository_ImportMarkerInvalidatesOtherInstance()
-    {
-        var reader = CreateStore();
-        var writer = CreateStore();
-        var source = CreateSource("offline", false);
-        Write(source, "repo_updated.json", "{\"indexes\":[]}");
-        var reference = await ReferenceAsync(reader, source, "pathing/路线.json");
-        await reader.RetainAsync(reference, "pathing");
-        writer.NotifyUpdated(source);
-        using (var unchanged = await reader.OpenCurrentAsync(reference.RepositoryId))
-            Assert.Equal(reference.ApprovedRevision, unchanged.Revision);
-
-        // 模拟另一实例导入 ZIP：正文等长替换并恢复时间，导入器随后重写更新标记。
-        var path = Path.Combine(source, "repo/pathing/路线.json");
-        var timestamp = File.GetLastWriteTimeUtc(path);
-        Write(source, "repo/pathing/路线.json", "{\"route\":3}");
-        File.SetLastWriteTimeUtc(path, timestamp);
-        var marker = Path.Combine(source, "repo_updated.json");
-        Write(source, "repo_updated.json", "{\"indexes\":[]}");
-        File.SetLastWriteTimeUtc(marker, File.GetLastWriteTimeUtc(marker).AddSeconds(5));
-        ScriptRepositoryChangedEventArgs? notification = null;
-        writer.RepositoryChanged += (_, args) => notification = args;
-        writer.NotifyUpdated(source);
-
-        using (var latest = await reader.OpenCurrentAsync(reference.RepositoryId))
-        {
-            Assert.NotEqual(reference.ApprovedRevision, latest.Revision);
-            Assert.Equal(latest.Revision, notification?.Revision);
-            Assert.Equal(reference.RepositoryId, notification?.RepositoryId);
-            // 读取方的旧哈希缓存随导入标记失效，不会把新正文误判为“读取期间来源变化”。
-            Assert.Equal("{\"route\":3}", latest.ReadText("repo/pathing/路线.json"));
-        }
-        using var old = await reader.OpenApprovedAsync(reference);
-        Assert.Equal("{\"route\":1}", old.ReadText("repo/pathing/路线.json"));
     }
 
     /// <summary>来源锁按仓库目录区分：一个仓库正在同步时，另一个仓库仍可打开读取。</summary>
@@ -500,69 +415,6 @@ public sealed class PuloniaRepositoryResourceTests : IDisposable
         }
         using var released = await store.AcquireWorkspaceAsync(reference);
         Assert.True(File.Exists(Path.Combine(released.Path, "main.js")));
-    }
-
-    /// <summary>批量检查按项返回结果：同一仓库的缺失资源只影响自身，其余结果与单项检查一致。</summary>
-    [Fact]
-    public async Task BatchCheck_ReturnsPerTaskResults()
-    {
-        var store = CreateStore();
-        var source = CreateSource("batch");
-        var script = await ReferenceAsync(store, source);
-        var route = script.WithPath("pathing/路线.json");
-        var missing = script.WithPath("pathing/缺失.json");
-        await store.RetainAsync(script, "javascript");
-        var tasks = new[]
-        {
-            new PuloniaTask { TaskType = "javascript", Resource = script },
-            new PuloniaTask { TaskType = "pathing", Resource = missing },
-            new PuloniaTask { TaskType = "pathing", Resource = route }
-        };
-        var service = new PuloniaTaskResourceVersionService(new PuloniaTaskResourceCatalog(store));
-        var results = await service.ReadCurrentStatesAsync(tasks, []);
-        Assert.Equal(3, results.Count);
-        Assert.Equal(await service.ReadCurrentVersionAsync(tasks[0], []), results[0].State!.CurrentContentVersion);
-        Assert.Equal("1", results[0].State!.ApprovedDeclaredVersion);
-        Assert.IsType<FileNotFoundException>(results[1].Error);
-        Assert.Null(results[1].State);
-        Assert.Equal(await service.ReadCurrentVersionAsync(tasks[2], []), results[2].State!.CurrentContentVersion);
-    }
-
-    /// <summary>来源删除资源后更新检查明确失败，批准的旧资源仍可提取和运行。</summary>
-    [Fact]
-    public async Task RemovedSourceResource_KeepsApprovedContent()
-    {
-        var store = CreateStore();
-        var source = CreateSource("removed");
-        var reference = await ReferenceAsync(store, source, "pathing/路线.json");
-        await store.RetainAsync(reference, "pathing");
-        File.Delete(Path.Combine(source, "repo/pathing/路线.json"));
-        Commit(source);
-        var service = new PuloniaTaskResourceVersionService(new PuloniaTaskResourceCatalog(store));
-        var task = new PuloniaTask { TaskType = "pathing", Resource = reference };
-        await Assert.ThrowsAsync<FileNotFoundException>(() => service.ReadCurrentVersionAsync(task, []));
-        Assert.Equal("{\"route\":1}", await ReadApprovedAsync(store, reference, "repo/pathing/路线.json"));
-    }
-
-    /// <summary>路线只保留选中的正文；删除来源后仍能直接从资源归档读取，不生成提取缓存。</summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task RouteArchive_RetainsOnlySelectedFile(bool git)
-    {
-        var store = CreateStore();
-        var source = CreateSource("route-only", git);
-        var reference = await ReferenceAsync(store, source, "pathing/路线.json");
-        await store.RetainAsync(reference, "pathing");
-        using (var snapshot = await store.OpenApprovedAsync(reference))
-            Assert.Equal("repo/pathing/路线.json", Assert.Single(snapshot.EnumerateFiles("")).Path);
-        var snapshotRoot = Path.Combine(store.RootDirectory, "Snapshots", reference.RepositoryId);
-        var block = Assert.Single(Directory.GetFiles(snapshotRoot, "*.zip"));
-        Assert.Matches("^blk_[0-9a-hjkmnp-tv-z]{16}$", Path.GetFileNameWithoutExtension(block));
-        Assert.True(File.Exists(Path.Combine(snapshotRoot, "retained.json")));
-        Assert.False(Directory.Exists(Path.Combine(store.RootDirectory, "Cache")));
-        DeleteTemporary(source);
-        Assert.Equal("{\"route\":1}", await ReadApprovedAsync(store, reference, "repo/pathing/路线.json"));
     }
 
     /// <summary>只清理本测试的绝对临时目录，并先解除 Git 对象的只读属性。</summary>

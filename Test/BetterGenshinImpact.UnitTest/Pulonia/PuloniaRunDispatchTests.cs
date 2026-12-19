@@ -301,7 +301,7 @@ public sealed class PuloniaRunDispatchTests : IDisposable
         public required PuloniaTaskStore Store { get; init; }
 
         /// <summary>子实例执行器使用的 C# 操作注册表。</summary>
-        public required PuloniaCSharpTaskRegistry Registry { get; init; }
+        public required PuloniaTestTaskRegistry Registry { get; init; }
 
         /// <summary>子实例的本地协调器。</summary>
         public required PuloniaTaskService Child { get; init; }
@@ -322,9 +322,9 @@ public sealed class PuloniaRunDispatchTests : IDisposable
         public static Task<Harness> CreateAsync(string directory)
         {
             var store = new PuloniaTaskStore(directory);
-            var registry = new PuloniaCSharpTaskRegistry();
+            var registry = new PuloniaTestTaskRegistry();
             var keyProvider = new PuloniaInstanceKeyProvider(ChildKey);
-            var child = new PuloniaTaskService(store, new PuloniaTaskBuilder(store), [new PuloniaCSharpTaskExecutor(registry)],
+            var child = new PuloniaTaskService(store, new PuloniaTaskBuilder(store), [new PuloniaTestTaskExecutor(registry)],
                 new PuloniaGameTaskCoordinator(null!), new TaskStopService(NullLogger<TaskStopService>.Instance),
                 accountService: new PuloniaAccountService(store, keyProvider));
             var loopback = new LoopbackRunTransport();
@@ -348,7 +348,7 @@ public sealed class PuloniaRunDispatchTests : IDisposable
                 RootTask = new PuloniaTask
                 {
                     Name = "根",
-                    Children = [new PuloniaTask { Name = "节点", TaskType = "csharp", Parameters = new JObject { ["operation"] = operation } }]
+                    Children = [new PuloniaTask { Name = "节点", TaskType = PuloniaTestTaskExecutor.TaskType, Parameters = new JObject { ["operation"] = operation } }]
                 }
             });
 

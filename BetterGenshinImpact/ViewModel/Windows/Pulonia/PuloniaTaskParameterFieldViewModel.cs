@@ -317,9 +317,6 @@ public partial class PuloniaTaskParameterFieldViewModel : ObservableObject
         "file_name" => "例如 cmd.exe、powershell.exe 或一个可执行文件路径。",
         "arguments" => "填写 JSON 字符串数组，例如 [\"/d\", \"/c\", \"echo hello\"]。",
         "working_directory" => "可选；留空时使用 BetterGI 程序目录。",
-        "operation" => "必须是当前进程中显式注册的稳定操作名。",
-        "values" => "填写 JSON 数字数组。",
-        "delay_milliseconds" => "用于延迟执行；当前样例允许 0—600000。",
         "country" => "选择任务要前往的国家。",
         _ => "参数键：" + name
     };

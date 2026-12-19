@@ -156,7 +156,7 @@ public sealed class PuloniaTaskTriggerTests : IDisposable
         var clock = new TestClock();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var registry = new PuloniaCSharpTaskRegistry();
+        var registry = new PuloniaTestTaskRegistry();
         registry.Register("test.block", async (_, _, ct) => { entered.SetResult(); await release.Task.WaitAsync(ct); return PuloniaTaskOutcome.Success("退出"); });
         var blocker = Plan("test.block"); blocker = await store.SavePlanAsync(blocker);
         var plan = Plan(); plan.Triggers.Add(Trigger(clock)); plan = await store.SavePlanAsync(plan);
@@ -188,7 +188,7 @@ public sealed class PuloniaTaskTriggerTests : IDisposable
         var target = plan.RootTask.Children[0];
         plan.RootTask.Children.Add(new PuloniaTask { Name = "无关资源", TaskType = "pathing", Path = "User/AutoPathing/not-found.json" });
         var snapshot = await new PuloniaTaskBuilder(store).BuildAsync(plan, new PuloniaTaskBuildOptions
-        { TargetTaskId = target.Id, Definitions = new PuloniaCSharpTaskExecutor(new PuloniaCSharpTaskRegistry()).Definitions.ToList() });
+        { TargetTaskId = target.Id, Definitions = new PuloniaTestTaskExecutor(new PuloniaTestTaskRegistry()).Definitions.ToList() });
         Assert.True(snapshot.RootTask.Children[0].IsEnabled);
         Assert.False(snapshot.RootTask.Children[1].IsEnabled);
         Assert.EndsWith("/" + target.Id, snapshot.RootTask.Children[0].TaskAddress);
@@ -203,7 +203,7 @@ public sealed class PuloniaTaskTriggerTests : IDisposable
         var plan = Plan(); var trigger = Trigger(clock); plan.Triggers.Add(trigger); plan = await store.SavePlanAsync(plan);
         var id = PuloniaId.NewRunId(clock.GetUtcNow()); var occurrence = clock.GetUtcNow().AddSeconds(-2);
         var snapshot = await new PuloniaTaskBuilder(store).BuildAsync(plan, new PuloniaTaskBuildOptions
-        { Definitions = new PuloniaCSharpTaskExecutor(new PuloniaCSharpTaskRegistry()).Definitions.ToList() });
+        { Definitions = new PuloniaTestTaskExecutor(new PuloniaTestTaskRegistry()).Definitions.ToList() });
         await store.SaveStateAsync(PuloniaInstanceKey.Primary, new PuloniaTaskState
         {
             PendingRequests = [new PuloniaTaskRunRecord
@@ -232,7 +232,7 @@ public sealed class PuloniaTaskTriggerTests : IDisposable
         var clock = new TestClock();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var registry = new PuloniaCSharpTaskRegistry();
+        var registry = new PuloniaTestTaskRegistry();
         registry.Register("test.block", async (_, _, ct) => { entered.TrySetResult(); await release.Task.WaitAsync(ct); return PuloniaTaskOutcome.Success("退出"); });
         var plan = Plan("test.block"); var trigger = Trigger(clock);
         trigger.BusyPolicy = policy;
@@ -253,7 +253,7 @@ public sealed class PuloniaTaskTriggerTests : IDisposable
         using var store = new PuloniaTaskStore(_directory);
         var clock = new TestClock();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var cleaned = false; var registry = new PuloniaCSharpTaskRegistry();
+        var cleaned = false; var registry = new PuloniaTestTaskRegistry();
         registry.Register("test.block", async (_, _, ct) =>
         {
             entered.SetResult();
@@ -368,7 +368,7 @@ public sealed class PuloniaTaskTriggerTests : IDisposable
     /// <summary>建立不依赖游戏的可运行计划。</summary>
     private static PuloniaTaskPlan Plan(string operation = "sample.sum") => new()
     { Name = "触发测试", RootTask = new PuloniaTask { Name = "根", Children = [new PuloniaTask
-        { Name = "计算", TaskType = "csharp", Parameters = new JObject { ["operation"] = operation, ["values"] = new JArray(1, 2) } }] } };
+        { Name = "计算", TaskType = PuloniaTestTaskExecutor.TaskType, Parameters = new JObject { ["operation"] = operation, ["values"] = new JArray(1, 2) } }] } };
 
     /// <summary>建立已启用且覆盖当前发生时刻的日程。</summary>
     private static PuloniaTaskTrigger Trigger(TestClock clock) => new()
@@ -376,8 +376,8 @@ public sealed class PuloniaTaskTriggerTests : IDisposable
 
     /// <summary>建立仅使用受控 C# 执行器的调度服务。</summary>
     private static PuloniaTaskService Service(PuloniaTaskStore store, TestClock clock,
-        PuloniaCSharpTaskRegistry? registry = null) => new(store, new PuloniaTaskBuilder(store),
-        [new PuloniaCSharpTaskExecutor(registry ?? new PuloniaCSharpTaskRegistry())],
+        PuloniaTestTaskRegistry? registry = null) => new(store, new PuloniaTaskBuilder(store),
+        [new PuloniaTestTaskExecutor(registry ?? new PuloniaTestTaskRegistry())],
         new PuloniaGameTaskCoordinator(null!), new TaskStopService(NullLogger<TaskStopService>.Instance), clock);
 
     /// <summary>可回拨的 UTC 测试时钟，计时器仍使用真实有界等待。</summary>

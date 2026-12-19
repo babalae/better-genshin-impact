@@ -252,59 +252,6 @@ public sealed class PuloniaRunOverviewTests : IDisposable
         Assert.True(vm.Runs.Single(item => item.RunId == local.RunId).CanCancel);
     }
 
-    /// <summary>
-    /// 续跑：其他实例在本实例服务启动后才归档的运行不在本实例的常驻历史索引中，仍可通过运行 ID 在共享历史中找到并在本实例续跑；
-    /// 已成功的节点跳过，续跑的执行实例记为本实例。
-    /// </summary>
-    [Fact]
-    public async Task Resume_RunArchivedByOtherInstanceAfterStartup()
-    {
-        // 每个实例在自己的进程中有自己的存储对象，这里各建一个指向同一目录
-        using var primaryStore = new PuloniaTaskStore(_directory);
-        using var childStore = new PuloniaTaskStore(_directory);
-        var plan = await primaryStore.SavePlanAsync(new PuloniaTaskPlan
-        {
-            Name = "跨实例续跑",
-            RootTask = new PuloniaTask { Name = "根", Children = [Operation("第一步", "test.first"), Operation("第二步", "test.second")] }
-        });
-        // 本实例：记录两个节点各执行了几次；子实例：第一步成功、第二步失败
-        var primaryFirst = 0;
-        var primarySecond = 0;
-        var primaryRegistry = new PuloniaCSharpTaskRegistry();
-        primaryRegistry.Register("test.first", (_, _, _) =>
-        {
-            Interlocked.Increment(ref primaryFirst);
-            return Task.FromResult(PuloniaTaskOutcome.Success("本实例第一步"));
-        });
-        primaryRegistry.Register("test.second", (_, _, _) =>
-        {
-            Interlocked.Increment(ref primarySecond);
-            return Task.FromResult(PuloniaTaskOutcome.Success("本实例第二步"));
-        });
-        var childRegistry = new PuloniaCSharpTaskRegistry();
-        childRegistry.Register("test.first", (_, _, _) => Task.FromResult(PuloniaTaskOutcome.Success("子实例第一步")));
-        childRegistry.Register("test.second", (_, _, _) => Task.FromResult(PuloniaTaskOutcome.Failure("子实例第二步失败")));
-
-        // 1. 本实例服务先启动并加载常驻历史索引（此时没有历史）
-        await using var primary = CreateService(primaryStore, primaryRegistry, Primary);
-        Assert.Empty(await primary.ListRunsAsync());
-
-        // 2. 子实例在本实例启动后运行并归档到共享历史
-        PuloniaTaskRunView failed;
-        await using (var child = CreateService(childStore, childRegistry, KeyA))
-            failed = await child.WaitForCompletionAsync(await child.EnqueueAsync(new PuloniaTaskRequest { PlanId = plan.Id }))
-                .WaitAsync(TimeSpan.FromSeconds(20));
-        Assert.Equal((PuloniaTaskRunStatus.Failed, KeyA), (failed.Status, failed.Instance));
-        Assert.True(primaryStore.HistoryExists(plan.Id, failed.RunId));
-        Assert.DoesNotContain(await primary.ListRunsAsync(), run => run.RunId == failed.RunId);
-
-        // 3. 本实例续跑：只执行未成功的第二步，执行实例为本实例
-        var resumed = await primary.WaitForCompletionAsync(await primary.ResumeAsync(failed.RunId)).WaitAsync(TimeSpan.FromSeconds(20));
-        Assert.Equal(PuloniaTaskRunStatus.Succeeded, resumed.Status);
-        Assert.Equal((Primary, failed.RunId), (resumed.Instance, resumed.ResumedFromRunId));
-        Assert.Equal((0, 1), (Volatile.Read(ref primaryFirst), Volatile.Read(ref primarySecond)));
-    }
-
     /// <summary>只清理本测试的独占临时目录。</summary>
     public void Dispose()
     {
@@ -340,14 +287,14 @@ public sealed class PuloniaRunOverviewTests : IDisposable
     /// <param name="name">节点名称</param>
     /// <param name="operation">C# 操作名</param>
     private static PuloniaTask Operation(string name, string operation)
-        => new() { Name = name, TaskType = "csharp", Parameters = new JObject { ["operation"] = operation } };
+        => new() { Name = name, TaskType = PuloniaTestTaskExecutor.TaskType, Parameters = new JObject { ["operation"] = operation } };
 
     /// <summary>建立指定实例键的纯 C# 服务，模拟该实例进程中的协调器。</summary>
     /// <param name="store">该实例的存储对象</param>
     /// <param name="registry">C# 操作注册表</param>
     /// <param name="instanceKey">实例键</param>
-    private static PuloniaTaskService CreateService(PuloniaTaskStore store, PuloniaCSharpTaskRegistry registry, string instanceKey)
-        => new(store, new PuloniaTaskBuilder(store), [new PuloniaCSharpTaskExecutor(registry)], new PuloniaGameTaskCoordinator(null!),
+    private static PuloniaTaskService CreateService(PuloniaTaskStore store, PuloniaTestTaskRegistry registry, string instanceKey)
+        => new(store, new PuloniaTaskBuilder(store), [new PuloniaTestTaskExecutor(registry)], new PuloniaGameTaskCoordinator(null!),
             new TaskStopService(NullLogger<TaskStopService>.Instance),
             accountService: new PuloniaAccountService(store, new PuloniaInstanceKeyProvider(instanceKey)));
 
@@ -390,10 +337,6 @@ public sealed class PuloniaRunOverviewTests : IDisposable
 
         /// <inheritdoc />
         public Task RequestCancelAsync(string runId, CancellationToken ct = default) => throw Unexpected();
-
-        /// <inheritdoc />
-        public Task<string> ResumeAsync(string runId, string? startTaskAddress = null, bool allowUncertainReplay = false,
-            CancellationToken ct = default) => throw Unexpected();
 
         /// <inheritdoc />
         public Task<PuloniaTaskRunPreview> PreviewAsync(PuloniaTaskRequest request, string? accountId = null, CancellationToken ct = default)

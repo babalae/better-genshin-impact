@@ -18,7 +18,7 @@ using CommunityToolkit.Mvvm.Input;
 namespace BetterGenshinImpact.ViewModel.Pages;
 
 /// <summary>
-/// 全局执行记录和计划内历史共用的视图模型，维护记录列表、详情选择与安全续跑。
+/// 全局执行记录和计划内历史共用的视图模型，维护记录列表、详情选择与从指定任务重新开始。
 /// 列表显示所有实例的运行（统筹设计 6.5）：本实例的运行实时更新，其他实例的运行与共享历史在视图可见时每 5 秒比较一次修改标记，有变化才重新读取。
 /// </summary>
 public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
@@ -29,7 +29,7 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     private static readonly TimeSpan ChangeCheckInterval = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// 历史、队列、当前状态与续跑的统一服务。
+    /// 历史、队列与当前状态的统一服务。
     /// </summary>
     private readonly IPuloniaTaskService _taskService;
 
@@ -100,7 +100,7 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     private PuloniaTaskRunItemViewModel? _selectedRun;
 
     /// <summary>
-    /// 运行详情中选中的节点尝试，用于明确指定续跑起点。
+    /// 运行详情中选中的节点尝试，也是“从此任务开始运行”的起点。
     /// </summary>
     [ObservableProperty]
     private PuloniaTaskNodeResultViewModel? _selectedRunNodeResult;
@@ -166,14 +166,9 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     public bool CanCancelRun => SelectedRun?.CanCancel == true;
 
     /// <summary>
-    /// 当前选中历史是否可以继续剩余节点。
+    /// 是否可以从选中的历史节点开始一次新运行；切换账户步骤由每次运行自动安排，不能作为起点。
     /// </summary>
-    public bool CanResumeRun => SelectedRun?.CanResume == true;
-
-    /// <summary>
-    /// 是否可以从选中的历史节点地址建立关联运行。
-    /// </summary>
-    public bool CanResumeFromNode => SelectedRun?.IsHistorical == true && SelectedRunNodeResult is not null
+    public bool CanRunFromNode => SelectedRun?.IsHistorical == true && SelectedRunNodeResult is not null
         && SelectedRunNodeResult.Result.TaskType != "genshin.account.prepare";
 
     /// <summary>
@@ -341,56 +336,38 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     }
 
     /// <summary>
-    /// 沿用选中历史的原快照，跳过已经确认成功的节点并继续剩余内容。
+    /// 用计划的当前内容从选中的任务开始一次新运行，之前的任务记为跳过；执行范围与原运行相同，在本实例执行。
     /// </summary>
-    [RelayCommand(CanExecute = nameof(CanResumeRun))]
-    private async Task ResumeRunAsync()
-    {
-        var selected = SelectedRun;
-        if (selected is null)
-            return;
-        try
-        {
-            var runId = await _taskService.ResumeAsync(selected.Run.RunId);
-            await RevealRunAsync(runId);
-            StatusMessage = "已开始续跑：沿用这次运行当时的设置，继续未完成的任务。";
-        }
-        catch (Exception ex)
-        {
-            await ShowOperationErrorAsync("续跑失败：", ex);
-        }
-    }
-
-    /// <summary>
-    /// 从用户选中的快照节点开始新运行；待处理运行需要用户明确承担重放选择。
-    /// </summary>
-    [RelayCommand(CanExecute = nameof(CanResumeFromNode))]
-    private async Task ResumeFromNodeAsync()
+    [RelayCommand(CanExecute = nameof(CanRunFromNode))]
+    private async Task RunFromNodeAsync()
     {
         var selected = SelectedRun;
         var node = SelectedRunNodeResult;
         if (selected is null || node is null)
             return;
-        // 待处理运行或任一节点最后一次结果不确定时，需要用户明确承担重放选择。
-        var allowUncertainReplay = PuloniaTaskRunClassifier.RequiresReplayConfirmation(selected.Run.Status,
-            selected.Run.NodeResults);
-        // 显式起点会重放其后的节点，已确认成功也可能重复，普通历史同样需要确认。
+        // 起点之后已经成功的任务也会重复执行，始终需要确认；结果不确定时提示先到游戏中核对
         var result = await ThemedMessageBox.ShowAsync(
-            $"将沿用这次运行当时的设置，从“{node.TaskName}”开始重新执行，它和之后的任务都会再执行一次。"
-            + (allowUncertainReplay ? "\n这次运行有结果无法确认的任务，请先在游戏中核对。" : "")
-            + "\n是否继续？", "从选中任务开始", MessageBoxButton.YesNo,
+            $"将按“{selected.PlanName}”现在的内容，从“{node.TaskName}”开始执行，它和之后的任务都会再执行一次。"
+            + (selected.NeedsVerification ? "\n这次运行有结果无法确认的任务，请先在游戏中核对。" : "")
+            + "\n是否继续？", "从此任务开始运行", MessageBoxButton.YesNo,
             ThemedMessageBox.MessageBoxIcon.Warning, MessageBoxResult.No);
         if (result != MessageBoxResult.Yes)
             return;
         try
         {
-            var runId = await _taskService.ResumeAsync(selected.Run.RunId, node.TaskAddress, allowUncertainReplay);
+            var runId = await _taskService.EnqueueAsync(new PuloniaTaskRequest
+            {
+                PlanId = selected.Run.PlanId,
+                TargetTaskId = selected.Run.TargetTaskId,
+                StartTaskAddress = node.TaskAddress,
+                Source = "ui"
+            });
             await RevealRunAsync(runId);
-            StatusMessage = $"已开始续跑：沿用这次运行当时的设置，从“{node.TaskName}”开始。";
+            StatusMessage = $"已提交“{selected.PlanName}”，从“{node.TaskName}”开始。";
         }
         catch (Exception ex)
         {
-            await ShowOperationErrorAsync("从选中任务开始失败：", ex);
+            await ShowOperationErrorAsync("从此任务开始运行失败：", ex);
         }
     }
 
@@ -401,7 +378,7 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     private Task RefreshRunsAsync() => RefreshAsync();
 
     /// <summary>
-    /// 用户主动提交或续跑时显示新运行，立即定位到该运行的最新状态。
+    /// 用户主动提交时显示新运行，立即定位到该运行的最新状态。
     /// </summary>
     public async Task RevealRunAsync(string runId)
     {
@@ -530,7 +507,7 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
         // 有子实例的运行记录时每条都标明执行实例；只有主实例的运行时不显示
         ShowInstanceBadges = filtered.Any(item => item.Run.Instance != PuloniaInstanceKey.Primary);
         // 未选中也是有效状态；后台刷新和计划切换不得强制选回第一条历史。
-        // 只有显式提交/续跑指定请求，或保留用户正在查看的请求时才恢复选择。
+        // 只有显式提交指定请求，或保留用户正在查看的请求时才恢复选择。
         SelectedRun = selectedRunId is { } runId
             ? Runs.FirstOrDefault(item => item.RunId == runId)
             : null;
@@ -562,21 +539,19 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
                                 ?? value?.NodeDetails.LastOrDefault();
         OnPropertyChanged(nameof(HasSelectedRun));
         OnPropertyChanged(nameof(CanCancelRun));
-        OnPropertyChanged(nameof(CanResumeRun));
-        OnPropertyChanged(nameof(CanResumeFromNode));
+        OnPropertyChanged(nameof(CanRunFromNode));
         CancelRunCommand.NotifyCanExecuteChanged();
-        ResumeRunCommand.NotifyCanExecuteChanged();
-        ResumeFromNodeCommand.NotifyCanExecuteChanged();
+        RunFromNodeCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>
-    /// 节点结果选择变化后刷新从节点续跑命令。
+    /// 节点结果选择变化后刷新“从此任务开始运行”命令。
     /// </summary>
     partial void OnSelectedRunNodeResultChanged(PuloniaTaskNodeResultViewModel? value)
     {
         OnPropertyChanged(nameof(HasSelectedNode));
-        OnPropertyChanged(nameof(CanResumeFromNode));
-        ResumeFromNodeCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanRunFromNode));
+        RunFromNodeCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>

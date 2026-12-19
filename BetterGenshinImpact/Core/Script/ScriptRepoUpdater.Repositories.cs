@@ -170,7 +170,6 @@ public partial class ScriptRepoUpdater
             }
             finally { TryDeleteUpdateDirectory(temporary); }
         }, ct).ConfigureAwait(false);
-        if (updated) ScriptRepositoryStore.Shared.NotifyUpdated(directory);
         return (directory, updated);
     }
 

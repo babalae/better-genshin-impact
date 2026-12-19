@@ -19,9 +19,6 @@
       <TextBlock Text="整组执行次数"/><ui:TextBox Margin="0,6,0,0" Text="{Binding Node.RepeatCount, Mode=TwoWay}"/>
      </StackPanel>
      <StackPanel Margin="0,10,0,0" Visibility="{Binding Advanced.CanEditPath, Mode=OneWay, Converter={StaticResource DragonBoolVisibility}}"><TextBlock Text="资源位置"/><ui:TextBox Margin="0,6,0,0" Text="{Binding Node.Path, Mode=TwoWay}"/></StackPanel>
-     <WrapPanel Margin="0,10,0,0"><TextBlock Text="{Binding Node.ResourceVersionText, Mode=OneWay}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-      <ui:Button Content="更新此任务资源" Command="{Binding Session.UpdateResourceVersionCommand, Mode=OneWay}" CommandParameter="{Binding Node, Mode=OneWay}" Visibility="{Binding Node.CanUpdateResourceVersion, Mode=OneWay, Converter={StaticResource DragonBoolVisibility}}"/>
-     </WrapPanel>
     </StackPanel></ui:Card>
     <!-- 共享设置：队伍、战斗、拾取、行走等逐项修改，立即生效；分组或引用上的修改会传给下面所有任务。 -->
     <ui:Card Style="{StaticResource DragonCard}" Visibility="{Binding Advanced.CanEditSharedSettings, Mode=OneWay, Converter={StaticResource DragonBoolVisibility}}"><StackPanel>

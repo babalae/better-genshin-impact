@@ -2,7 +2,7 @@
 
 [返回总览](README.md) · [用户故事](requirements.md) · [路线图](roadmap.md)
 
-本文是计划、节点、共享设置与设置方案、运行准备的模型基线，也是**有效参数解析规则唯一的维护位置**，其他文档只链接到[有效参数解析规则](#有效参数解析规则)。2026-10-24 由原 `task-model.md` 改写，按当前代码核对；原文与步骤 1 的类型清单见[归档](archive/task-model.md)。
+本文是计划、节点、共享设置与设置方案、运行准备的模型基线，也是**有效参数解析规则唯一的维护位置**，其他文档只链接到[有效参数解析规则](#有效参数解析规则)。2026-10-24 由原 `task-model.md` 改写，2026-12-18 按当前代码核对；原文与步骤 1 的类型清单见[归档](archive/task-model.md)。
 
 实施状态：按[实例、账户与路线 CD 统筹设计](../instance-account-model.md)改写，代码已于 2026-11-01 实施，待用户验收，见[统筹设计第 15 节](../instance-account-model.md#15-实施记录)。本文只有账户与路线 CD 相关内容受影响。
 
@@ -15,7 +15,7 @@
 | 字段 | 说明 |
 | --- | --- |
 | `id` | `pln_` 加 16 位短 ID，同时是文件名 `plans/<id>.json` |
-| `schema_version` | 计划格式版本，当前为 4（`accounts` 改为 `account_id`，`collection_cd` 改为 `route_cd`）；其他版本拒绝读取，不做转换，见[统筹设计第 11 节](../instance-account-model.md#11-迁移) |
+| `schema_version` | 计划格式版本，当前为 5（4 起 `accounts` 改为 `account_id`，`collection_cd` 改为 `route_cd`；5 起删除资源版本字段）；其他版本拒绝读取，不做转换，见[统筹设计第 11 节](../instance-account-model.md#11-迁移) |
 | `revision` | 保存修订号，新建为 0；保存旧修订会报冲突 |
 | `name`、`description` | 展示用，重命名不影响引用和历史 |
 | `purpose` | `PuloniaTaskPlanPurpose`：General=0（任务计划页）、OneDragon=1（新一条龙页）；只决定界面归属，执行器没有用途分支 |
@@ -34,13 +34,12 @@
 | `task_type` | `group` 或能力类型，见[任务树语义](#任务树语义) |
 | `is_enabled` | 本节点开关；有效启用是祖先与本节点开关的逻辑与 |
 | `path` | 本地资源路径（未接入仓库的旧资源） |
-| `resource` | 仓库资源引用 `{repository_id, relative_path, approved_revision}`，见[脚本仓库与任务资源](repository-resources.md)；与 `path` 二选一 |
-| `resource_version` | 确认时的资源指纹；运行准备重新计算，不一致时拒绝运行 |
+| `resource` | 仓库资源引用 `{repository_id, relative_path}`，总是使用本机仓库的当前内容，见[脚本仓库与任务资源](repository-resources.md)；与 `path` 二选一 |
 | `parameters` | 叶子的任务参数（JSON 对象），只属于本任务、不向下传播；分组保持空对象。不能写共享设置绑定的参数 |
 | `settings` | 共享设置覆盖：设置项 ID → 值的稀疏对象，任意节点可写，向下传播；空对象表示全部继承 |
 | `profile_id` | 所挂的设置方案；在设置链中先于本节点的 `settings` 生效 |
 | `policy` | `{timeout_seconds, failure_behavior, max_retries, retry_delay_seconds}`，按字段继承 |
-| `source` | 只配置在分组上：计划引用 `{kind: "plan", plan_id}`，或目录引用 `{kind: "directory", path 或 resource, task_type, recursive, version}` |
+| `source` | 只配置在分组上：计划引用 `{kind: "plan", plan_id}`，或目录引用 `{kind: "directory", path 或 resource, task_type, recursive}` |
 | `repeat_count` | 非根分组的执行次数 1—10000，缺省为 1 |
 | `children` | 子节点；引用分组不保存可编辑子项 |
 
@@ -64,7 +63,6 @@
 | `keymouse` | 键鼠录制回放，`PuloniaKeyMouseTaskExecutor` |
 | `solo.<TaskId>` | 独立任务（秘境、首领、地脉花等），`PuloniaSoloTaskExecutor`，例如 `solo.auto_domain` |
 | `shell` | 子进程命令，`PuloniaShellTaskExecutor` |
-| `csharp` | 显式注册的进程内委托，`PuloniaCSharpTaskExecutor`；当前只有 `sample.sum` 样例 |
 | `legacy.unsupported` | 旧数据导入时无法映射的节点，保留为禁用 |
 
 计划引用和目录引用都是带 `source` 的分组，固定次数是分组的 `repeat_count`，三者都不是任务类型。
@@ -74,7 +72,7 @@
 ```json
 {
   "id": "pln_7k2m9q4x8c1v5b3n",
-  "schema_version": 4,
+  "schema_version": 5,
   "revision": 3,
   "name": "每日计划",
   "purpose": 0,
@@ -93,10 +91,8 @@
         "task_type": "pathing",
         "resource": {
           "repository_id": "official",
-          "relative_path": "pathing/地方特产/蒙德/风车菊/风车菊-01.json",
-          "approved_revision": "<40 位 Git 提交>"
+          "relative_path": "pathing/地方特产/蒙德/风车菊/风车菊-01.json"
         },
-        "resource_version": "<资源指纹>",
         "is_enabled": true,
         "parameters": {},
         "settings": { "route.cooldown": { "mode": "disabled" } },
@@ -110,7 +106,7 @@
 
 ### 地址、开关与失败行为
 
-- **节点地址**：准备树中每个节点的地址由计划 ID 和节点 ID 逐级拼接；分组多轮执行时追加 `/#<轮次>`，进入计划引用时追加 `/@<被引用计划 ID>`。节点结果、续跑起点和完成记录的幂等判断（`run_id`、`task_address`、`attempt`）都使用地址，不使用名称或数组下标。
+- **节点地址**：准备树中每个节点的地址由计划 ID 和节点 ID 逐级拼接；分组多轮执行时追加 `/#<轮次>`，进入计划引用时追加 `/@<被引用计划 ID>`。节点结果、从指定任务开始运行的起点和完成记录的幂等判断（`run_id`、`task_address`、`attempt`）都使用地址，不使用名称或数组下标。
 - **开关**：父级关闭时整棵子树跳过，但不改写子节点自己的开关；重新开启后保留原选择。“启用全部子任务”是独立命令。
 - **失败行为**：`failure_behavior` 为 `stop_plan`（缺省）、`skip_group` 或 `continue`；`max_retries` 次重试耗尽后才按它编排。分组多轮执行不是重试，每一轮都重新判定路线 CD。
 - **限制**：最大深度 64、最多 10000 个准备节点；禁止计划自引用和间接循环；目录展开超过上限时整体拒绝。
@@ -126,9 +122,8 @@
 1. **能力默认值**：`PuloniaTaskDefinition.DefaultParameters`。
 2. **共享设置**：沿[设置链](#设置链)解析出每个设置项的有效值，再按能力的 `SettingBindings` 写入参数路径。能力没有绑定的设置项对它不生效。
 3. **任务参数**：节点自身的 `parameters`。
-4. **本次调用覆盖**：`PuloniaTaskRequest.ParameterOverrides`，以节点地址为键；指向不存在或未启用叶子的覆盖会被拒绝。
 
-第 3、4 层不能写共享设置绑定的顶层参数（例如 `party_name`、`auto_fight_config`、`route_cd`），运行准备报错并提示改用共享设置。叶子自身的 `settings` 中有能力不使用的设置项时同样报错；分组和计划根上的这类设置项只是不生效。
+任务参数不能写共享设置绑定的顶层参数（例如 `party_name`、`auto_fight_config`、`route_cd`），运行准备报错并提示改用共享设置。叶子自身的 `settings` 中有能力不使用的设置项时同样报错；分组和计划根上的这类设置项只是不生效。
 
 ### 设置链
 
@@ -138,10 +133,10 @@
 
 ### 合并语义
 
-- **任务参数顶层字段整体替换。** 第 3、4 层按字段名覆盖，嵌套对象和数组不做深合并；`resin_usage` 等对象参数整体参与覆盖。
+- **任务参数顶层字段整体替换。** 任务参数按字段名覆盖默认值，嵌套对象和数组不做深合并；`resin_usage` 等对象参数整体参与覆盖。
 - **共享设置按路径深写入。** 每个设置项只写其绑定路径的末端，例如 `auto_fight_config.FinishDetectConfig.FastCheckEnabled`，因此同一对象参数的不同子项可以来自不同层。设置项自身的值是原子单位，对象值（如路线 CD）整体替换。
 - 显式写入的 `null`、`false`、`0` 和空集合都是有效值，与“未填写”不同。
-- 每个参数记录最后一次赋值的来源层，快照中保存为来源文本：`default/<类型>`、`settings`、节点地址、`call/<地址>`。每个绑定的设置项另记来源 `setting_sources`：`default`、`node/<地址>` 或 `profile/<方案 ID>@<地址>`。
+- 每个参数记录最后一次赋值的来源层，快照中保存为来源文本：`default/<类型>`、`settings`、节点地址。每个绑定的设置项另记来源 `setting_sources`：`default`、`node/<地址>` 或 `profile/<方案 ID>@<地址>`。
 - 结果按能力 `ParameterSchema` 校验后进入快照。
 
 **执行期不再改写参数。** 独立任务的每周安排（`weekday_overrides`、`weekday_overrides_enabled`）已于 2026-10-26 删除，执行器按快照中的有效参数运行，不按星期覆盖或跳过。按验收规则 5 不做旧格式剔除：仍带这两个字段的节点参数在编辑或准备运行时报“不允许未声明的参数”，需要在高级参数中手工删除；已生成的快照照常执行，这两个字段被忽略。
@@ -155,14 +150,13 @@
 | 情况 | 运行准备 | 界面预览 |
 | --- | --- | --- |
 | 被引用计划内的任务 | 按完整设置链解析 | 不展开被引用计划；设置页把引用按全部设置项计入 |
-| 调用覆盖 | 应用 | 不应用 |
 | 设置方案缺失 | 报错并说明缺失的方案，请求不入队 | 跳过该层，树标记和设置页提示 |
-| 任务参数或调用覆盖写了共享设置绑定的参数 | 报错 | 不适用 |
+| 任务参数写了共享设置绑定的参数 | 报错 | 不适用 |
 | 叶子设置了能力不使用的设置项 | 报错 | 不适用 |
 
 ### 执行策略
 
-`Policy` 不经过参数解析器，由 `PuloniaTaskBuilder` 按字段向下继承：`timeout_seconds`、`failure_behavior`、`max_retries`、`retry_delay_seconds` 各自取最近一个显式值，`0` 不视为未填写；缺省时失败行为为 `stop_plan`，重试 0 次、间隔 0 秒，节点不限时。计划总时限是请求的 `TimeoutSeconds`，默认不限时。
+`Policy` 不经过参数解析器，由 `PuloniaTaskBuilder` 按字段向下继承：`timeout_seconds`、`failure_behavior`、`max_retries`、`retry_delay_seconds` 各自取最近一个显式值，`0` 不视为未填写；缺省时失败行为为 `stop_plan`，重试 0 次、间隔 0 秒，节点不限时。整次运行没有总时限。
 
 ### 配置归属
 
@@ -180,18 +174,18 @@
 
 ## 运行准备与快照
 
-`PuloniaTaskBuilder.BuildAsync(plan, options, ct)` 是唯一的准备入口。它先复制计划和选项，再在后台完成：计划指定了账户时校验该账户存在且填写了 UID → 加载并检查计划引用图 → 递归展开分组轮次、计划引用和目录引用 → 对每个启用叶子解析有效参数并按 Schema 校验 → 计算资源指纹并与 `resource_version` 比对 → 输出 `PuloniaTaskSnapshot`。能力说明的合法性由 `PuloniaTaskValidator.ValidateDefinitions` 和单元测试保证，Builder 不再每次复验。
+`PuloniaTaskBuilder.BuildAsync(plan, options, ct)` 是唯一的准备入口。它先复制计划和选项，再在后台完成：计划指定了账户时校验该账户存在且填写了 UID → 加载并检查计划引用图 → 递归展开分组轮次、计划引用和目录引用（目录按本机仓库的当前清单展开）→ 对每个启用叶子解析有效参数并按 Schema 校验 → 输出 `PuloniaTaskSnapshot`。除目录引用外，准备时不读取资源：单个脚本或路线缺失时由执行器在该节点报告，不阻止整份计划。能力说明的合法性由 `PuloniaTaskValidator.ValidateDefinitions` 和单元测试保证，Builder 不再每次复验。
 
 定向运行（触发器或请求的 `TargetTaskId`）会把目标子树之外的兄弟节点设为禁用后再准备，快照留档的是这份改写后的计划。
 
 | 类型 | 内容 |
 | --- | --- |
-| `PuloniaTaskSnapshot` | `plan_id`、`revision`、`prepared_at`、`account_id`、`genshin_account_json`（指定账户时的账户资料）、`root_task`、`plan_json_by_id`、`profile_json_by_id`（本次用到的设置方案原文）、`preset_json_by_id`（只为旧快照保留，新快照为空） |
-| `PuloniaTaskPreparedTask` | `task_address`、`task_id`、`source_task_id`（目录展开时指向原引用分组）、`task_type`、`is_enabled`、`path`（仓库资源为空）、`resource`、`resource_version`、`parameters`、`parameter_sources`、`setting_sources`、`policy`、`refresh_rule`（路线刷新规则）、`children` |
+| `PuloniaTaskSnapshot` | `plan_id`、`revision`、`prepared_at`、`account_id`、`genshin_account_json`（指定账户时的账户资料）、`root_task`、`plan_json_by_id`、`profile_json_by_id`（本次用到的设置方案原文） |
+| `PuloniaTaskPreparedTask` | `task_address`、`task_id`、`source_task_id`（目录展开时指向原引用分组）、`task_type`、`is_enabled`、`path`（仓库资源为空）、`resource`、`parameters`、`parameter_sources`、`setting_sources`、`policy`、`refresh_rule`（路线刷新规则）、`children` |
 
 **快照中的账户。** 计划指定了账户时，`account_id` 和 `genshin_account_json` 在准备时固定为该账户，排队期间修改计划的运行账户设置不影响本次运行。跟随当前账户时两者为空，运行账户在运行开始时按实例当前账户确定，写入运行记录的 `account_id`、`account_source`、`uid_check`；服务器偏移也在这时按运行账户的服务器写入运行记录。实例当前账户是实例设置，不进快照；不含游戏节点的运行不确定运行账户。规则见[多账户](accounts.md#运行开始时确定运行账户)。
 
-`PuloniaTaskPreparedTask` 在构造时保存参数与策略的冻结副本，读取时返回新副本，修改编辑模型或取出的值都不会改写快照。方案原文固定在快照中，修改方案不影响已排队和正在运行的请求，续跑沿用原快照。`profile_json_by_id` 和 `setting_sources` 为空时不写出，旧快照往返不变。快照 JSON 的形状不变：`plan_json_by_id`、`profile_json_by_id` 和账户资料仍是嵌套的 JSON 字符串，整个快照又以 `snapshot_json` 字符串存进运行记录，因此计划原文被二次转义。改为内嵌对象需要迁移旧历史，尚未排期。
+`PuloniaTaskPreparedTask` 在构造时保存参数与策略的冻结副本，读取时返回新副本，修改编辑模型或取出的值都不会改写快照。方案原文固定在快照中，修改方案不影响已排队和正在运行的请求。快照只固定计划结构、参数和策略，不固定资源内容，资源在执行到该节点时读取。`profile_json_by_id` 和 `setting_sources` 为空时不写出。快照 JSON 的形状不变：`plan_json_by_id`、`profile_json_by_id` 和账户资料仍是嵌套的 JSON 字符串，整个快照又以 `snapshot_json` 字符串存进运行记录，因此计划原文被二次转义。改为内嵌对象需要迁移旧历史，尚未排期。
 
 ## 对象关系
 
@@ -241,7 +235,6 @@ erDiagram
 - D5（已决定）：`accounts` 改为单个 `account_id`，空表示跟随当前账户；普通计划和一条龙都支持；删除触发器的 `account_id`（账号参数资料）。见[统筹设计 4.3 节](../instance-account-model.md#43-运行账户设置)。
 - 快照嵌套 JSON 字符串迁移为内嵌对象。
 - `PuloniaTaskNodeStatus` 与 `PuloniaTaskOutcomeKind` 合并为一个枚举。
-- R2：`csharp` 类型与 `sample.sum` 样例的去留。
 - 能力参数元数据表单（[task-contract.md](../task-contract.md) 步骤 E）。
 
 托管阶段的拟新增实体（玩家状态快照、培养目标）见[目标托管提案](proposals/managed-hosting.md#托管阶段的拟新增实体)；体力计划是独立任务，不是实体，见[体力计划提案](proposals/resin-plan.md)。

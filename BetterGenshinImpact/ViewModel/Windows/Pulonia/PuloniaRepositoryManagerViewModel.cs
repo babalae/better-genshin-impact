@@ -144,8 +144,8 @@ public partial class PuloniaRepositoryManagerViewModel : ViewModel
         NotifyState();
         if (!IsBusy) StatusMessage = SelectedRepository is not { } current ? string.Empty
             : !Directory.Exists(current.Directory) ? "尚未同步，请点击同步仓库。"
-            : current.IsRemote ? "本机仓库副本可用；同步仓库不会修改任务计划使用的版本。"
-            : "本地仓库可用；刷新目录不会修改任务计划使用的版本。";
+            : current.IsRemote ? "本机仓库副本可用；同步后，之后执行的任务使用新内容。"
+            : "本地仓库可用；任务执行时直接读取目录中的当前内容。";
     }
 
     /// <summary>接收旧官方窗口的渠道变化，始终在窗口所属 UI 线程处理绑定。</summary>
@@ -200,8 +200,6 @@ public partial class PuloniaRepositoryManagerViewModel : ViewModel
     private bool CanUpdate() => CanEdit && SelectedRepository?.IsRemote == true;
     /// <summary>重置必须已经存在 clone 副本。</summary>
     private bool CanReset() => CanUpdate() && Directory.Exists(SelectedRepository!.Directory);
-    /// <summary>刷新目录只用于已经存在的本地仓库。</summary>
-    private bool CanRefreshLocal() => CanEdit && IsLocal && Directory.Exists(SelectedRepository!.Directory);
     /// <summary>官方移除按钮不可执行，服务层还会再次验证身份。</summary>
     private bool CanRemove() => CanEdit && CanShowRemove;
     /// <summary>打开目录只能定位已经存在的副本。</summary>
@@ -231,7 +229,7 @@ public partial class PuloniaRepositoryManagerViewModel : ViewModel
         await RunAsync(async ct =>
         {
             await ReloadAsync(repository.Id, ct);
-            StatusMessage = "已添加本地仓库；任务计划使用的资源版本未改变。";
+            StatusMessage = "已添加本地仓库，可以在添加任务时选择其中的资源。";
         });
     }
 
@@ -250,7 +248,7 @@ public partial class PuloniaRepositoryManagerViewModel : ViewModel
     {
         var repository = SelectedRepository!;
         if (IsThirdParty) repository = await _service.SaveRemoteAsync(repository.Id, RepositoryName, RemoteUrl, Branch, ct);
-        StatusMessage = "正在同步仓库；任务计划使用的版本不会改变…";
+        StatusMessage = "正在同步仓库…";
         var progress = new Progress<(string Text, int Done, int Total)>(state =>
         {
             if (_closed || ct.IsCancellationRequested) return;
@@ -261,23 +259,15 @@ public partial class PuloniaRepositoryManagerViewModel : ViewModel
         var updated = await _service.UpdateAsync(repository.Id,
             (text, done, total) => ((IProgress<(string, int, int)>)progress).Report((text, done, total)), ct);
         await ReloadAsync(repository.Id, ct);
-        StatusMessage = updated ? "同步完成；需要在任务计划中更新任务资源后才会采用新内容。" : "已经是远端最新版本；任务使用版本未改变。";
+        StatusMessage = updated ? "同步完成；之后执行的任务使用新内容。" : "已经是远端最新版本。";
     });
 
-    /// <summary>重新读取本地仓库目录并通知任务检查，不访问远端。</summary>
-    [RelayCommand(CanExecute = nameof(CanRefreshLocal))]
-    private Task RefreshLocalAsync() => RunAsync(async ct =>
-    {
-        await _service.RefreshLocalAsync(SelectedRepository!.Id, ct);
-        StatusMessage = "本地仓库已刷新；需要在任务计划中更新任务资源后才会采用变化。";
-    });
-
-    /// <summary>确认后清理托管副本，注册和已经确认的内容保留。</summary>
+    /// <summary>确认后清理托管副本，注册保留；重新同步前引用它的任务无法执行。</summary>
     [RelayCommand(CanExecute = nameof(CanReset))]
     private async Task ResetAsync()
     {
         var repository = SelectedRepository!;
-        var result = await ThemedMessageBox.QuestionAsync("重置将清理当前本机仓库副本，之后需要重新同步。任务使用的旧内容会保留。",
+        var result = await ThemedMessageBox.QuestionAsync("重置将清理当前本机仓库副本。重新同步之前，使用这个仓库的任务无法执行。",
             "重置仓库", MessageBoxButton.YesNo);
         if (result != MessageBoxResult.Yes || _closed) return;
         await RunAsync(async ct =>
@@ -294,7 +284,7 @@ public partial class PuloniaRepositoryManagerViewModel : ViewModel
     {
         await _service.Repositories.RemoveRepositoryAsync(SelectedRepository!.Id, ct);
         await ReloadAsync(ScriptRepositoryStore.OfficialRepositoryId, ct);
-        StatusMessage = "已移除仓库；只移除仓库注册，本地文件与任务使用版本仍保留。";
+        StatusMessage = "已移除仓库；本地文件仍保留，引用它的任务需要重新添加仓库后才能执行。";
     });
 
     /// <summary>在系统文件管理器查看本地目录。</summary>
@@ -352,7 +342,7 @@ public partial class PuloniaRepositoryManagerViewModel : ViewModel
         AddRemoteCommand.NotifyCanExecuteChanged(); AddLocalCommand.NotifyCanExecuteChanged();
         SaveCommand.NotifyCanExecuteChanged();
         UpdateCommand.NotifyCanExecuteChanged(); ResetCommand.NotifyCanExecuteChanged(); RemoveCommand.NotifyCanExecuteChanged();
-        RefreshLocalCommand.NotifyCanExecuteChanged(); OpenDirectoryCommand.NotifyCanExecuteChanged(); SaveCredentialsCommand.NotifyCanExecuteChanged();
+        OpenDirectoryCommand.NotifyCanExecuteChanged(); SaveCredentialsCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>关闭后停止进度和配置监听，等待中的原生拉取通过取消令牌结束。</summary>

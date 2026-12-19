@@ -32,7 +32,7 @@ public partial class PuloniaTaskCreationDialogViewModel : ViewModel
     private readonly PuloniaTaskResourceCatalog _resourceCatalog;
 
     /// <summary>
-    /// 校验参数、固定资源版本并建立任务树的服务；弹窗只负责收集输入。
+    /// 校验参数并建立任务树的服务；弹窗只负责收集输入。
     /// </summary>
     private readonly PuloniaTaskCreationService _creationService;
 
@@ -81,7 +81,7 @@ public partial class PuloniaTaskCreationDialogViewModel : ViewModel
     /// </summary>
     public IReadOnlyList<PuloniaDirectoryImportModeOption> DirectoryImportModes { get; } =
     [
-        new(PuloniaTaskDirectoryImportMode.Reference, "引用目录（推荐）", "保存固定目录版本，资源清单在运行准备时展开；计划树保持简洁。"),
+        new(PuloniaTaskDirectoryImportMode.Reference, "引用目录（推荐）", "资源清单在每次运行前展开，目录内新增或移除的文件自动生效；计划树保持简洁。"),
         new(PuloniaTaskDirectoryImportMode.Structured, "展开为任务并保留目录", "把当前文件清单写成可逐项编辑的任务树，并保留子目录结构。"),
         new(PuloniaTaskDirectoryImportMode.Flat, "展开为扁平任务", "把当前文件清单写入一个分组，不保留子目录层级。")
     ];
@@ -126,7 +126,6 @@ public partial class PuloniaTaskCreationDialogViewModel : ViewModel
         "javascript" => "添加 JS 脚本任务",
         "keymouse" => "添加录制回放任务",
         "shell" => "添加 Shell 任务",
-        "csharp" => "添加进程内 C# 任务",
         _ => "添加任务"
     };
 
@@ -660,7 +659,7 @@ public partial class PuloniaTaskCreationDialogViewModel : ViewModel
             StatusMessage = "脚本设置文件解析失败，请修复脚本配置或选择其他脚本。";
             return;
         }
-        // 仓库资源尚未提取到本地目录，由固定版本读取和提取校验确认存在性；传统资源仍检查磁盘。
+        // 仓库资源由执行时读取本机仓库确认存在性；传统资源在这里检查磁盘。
         if (SelectedResource is { Resource: null } resource
             && resource.IsDirectory != Directory.Exists(resource.FullPath))
         {
@@ -690,9 +689,9 @@ public partial class PuloniaTaskCreationDialogViewModel : ViewModel
                     overrides["settings"] = scriptSettings;
             }
 
-            // 参数合并校验、资源版本固定和任务树建立由服务完成；服务先校验参数，失败时不会读取资源。
+            // 参数合并校验和任务树建立由服务完成；服务先校验参数，失败时不会读取资源。
             IsBusy = true;
-            StatusMessage = RequiresResource ? "正在固定资源版本…" : "正在创建任务…";
+            StatusMessage = "正在创建任务…";
             var task = await _creationService.BuildAsync(new PuloniaTaskCreationRequest
                 {
                     Name = name,
@@ -701,8 +700,7 @@ public partial class PuloniaTaskCreationDialogViewModel : ViewModel
                     Overrides = overrides,
                     DirectoryImportMode = SelectedDirectoryImportMode?.Mode ?? PuloniaTaskDirectoryImportMode.Reference,
                     IncludeSubdirectories = IncludeSubdirectories
-                },
-                (current, total) => StatusMessage = $"正在固定资源版本（{current}/{total}）…");
+                });
             if (_isClosed) return;
             // 设置定义只是内存对象，不依赖随弹窗释放的预览目录；任务计划据此在添加后弹出脚本设置窗口。
             var isJavaScript = SelectedDefinition.TaskType == "javascript";

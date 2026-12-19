@@ -20,7 +20,7 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
     private readonly Lazy<PuloniaTaskSnapshot?> _snapshot;
 
     /// <summary>
-    /// 快照中按稳定地址索引的全部节点，供节点详情、当前任务和续跑起点查找名称。
+    /// 快照中按稳定地址索引的全部节点，供节点详情、当前任务和起始任务查找名称。
     /// </summary>
     private readonly Lazy<IReadOnlyDictionary<string, PuloniaTaskPreparedTask>> _snapshotTasks;
 
@@ -45,7 +45,7 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
     public PuloniaTaskRunView Run { get; }
 
     /// <summary>
-    /// 运行 ID；选择、取消和续跑都按此身份定位。
+    /// 运行 ID；选择和取消都按此身份定位。
     /// </summary>
     public string RunId => Run.RunId;
 
@@ -132,7 +132,7 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
                 .OrderBy(group => Array.IndexOf(PuloniaTaskHistoryText.BucketOrder, group.Key) is var index and >= 0 ? index : int.MaxValue)
                 .Select(group => $"{group.Key} {group.Count()}")
                 .ToList();
-            // 只有实际执行过的尝试才算重试；跳过与续跑沿用的结果没有尝试次数
+            // 只有实际执行过的尝试才算重试；跳过的结果没有尝试次数
             var retries = counted.Count(item => item.Attempt > 1);
             if (retries > 0)
                 parts.Add($"重试 {retries} 次");
@@ -187,7 +187,7 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
     public bool HasUidMismatch => Run.UidCheck == PuloniaTaskUidCheck.Mismatched;
 
     /// <summary>
-    /// 运行信息：触发方式、账号、实例、执行范围、续跑来源与各时间点；只列出与本次运行相关的项。
+    /// 运行信息：触发方式、账号、实例、执行范围、起始任务与各时间点；只列出与本次运行相关的项。
     /// </summary>
     public IReadOnlyList<PuloniaTaskHistoryField> InfoFields
     {
@@ -203,10 +203,9 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
             fields.Add(new PuloniaTaskHistoryField("执行范围", Run.TargetTaskId is { } target
                 ? "仅“" + (FindTaskName(task => task.TaskId == target || task.SourceTaskId == target) ?? "部分任务") + "”"
                 : "整个计划"));
-            if (Run.ResumedFromRunId is not null)
-                fields.Add(new PuloniaTaskHistoryField("续跑", Run.ResumeFromTaskAddress is { } from
-                    ? $"沿用之前一次运行的设置，从“{(_snapshotTasks.Value.TryGetValue(from, out var start) ? start.Name : from)}”开始"
-                    : "沿用之前一次运行的设置，继续未完成的任务"));
+            if (Run.StartTaskAddress is { } start)
+                fields.Add(new PuloniaTaskHistoryField("起始任务",
+                    "从“" + (_snapshotTasks.Value.TryGetValue(start, out var task) ? task.Name : start) + "”开始"));
             if (Run.OccurrenceUtc is { } occurrence)
                 fields.Add(new PuloniaTaskHistoryField("触发时间", PuloniaTaskHistoryText.Time(occurrence)));
             if (Run.DeadlineUtc is { } deadline)
@@ -220,7 +219,7 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 排查问题用的内部标识：运行 ID、触发器、续跑来源、当前节点地址与本次路线 CD 记录。
+    /// 排查问题用的内部标识：运行 ID、触发器、起始节点地址、当前节点地址与本次路线 CD 记录。
     /// </summary>
     public IReadOnlyList<PuloniaTaskHistoryField> TechnicalFields
     {
@@ -231,10 +230,8 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
                 fields.Add(new PuloniaTaskHistoryField("触发器 ID", trigger));
             if (Run.TargetTaskId is { } target)
                 fields.Add(new PuloniaTaskHistoryField("执行范围节点 ID", target));
-            if (Run.ResumedFromRunId is { } from)
-                fields.Add(new PuloniaTaskHistoryField("续跑来源运行 ID", from));
-            if (Run.ResumeFromTaskAddress is { } start)
-                fields.Add(new PuloniaTaskHistoryField("续跑起点地址", start));
+            if (Run.StartTaskAddress is { } start)
+                fields.Add(new PuloniaTaskHistoryField("起始节点地址", start));
             if (Run.CurrentTaskAddress is { } current)
                 fields.Add(new PuloniaTaskHistoryField("当前或最近结束的节点地址", current));
             fields.AddRange(RouteCompletionFields);
@@ -285,11 +282,6 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
     /// 当前条目是否已经写入不可变历史。
     /// </summary>
     public bool IsHistorical => Run.IsHistorical;
-
-    /// <summary>
-    /// 当前历史是否可以沿用原快照继续。
-    /// </summary>
-    public bool CanResume => IsHistorical && Run.Status != PuloniaTaskRunStatus.Succeeded;
 
     /// <summary>
     /// 执行实例的显示名：主实例、桌面分身或“云原神 · 实例名”。

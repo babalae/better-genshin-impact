@@ -7,7 +7,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Core.Script.Repositories;
 using BetterGenshinImpact.Core.Config;
-using BetterGenshinImpact.Core.Script;
 using BetterGenshinImpact.Core.Script.Project;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.Pulonia.Models;
@@ -52,15 +51,16 @@ public sealed class PuloniaJavaScriptTaskExecutor : IPuloniaTaskExecutor
         PuloniaTaskExecutionContext context, CancellationToken ct)
     {
         if (task.Resource is null && string.IsNullOrWhiteSpace(task.Path))
-            return PuloniaTaskOutcome.Failure("JS 节点没有固定项目。");
+            return PuloniaTaskOutcome.Failure("JS 节点没有选择项目。");
         // 脚本只使用本节点租约记录的运行环境；它已停止时当前节点失败
         if (!context.TryGetRuntime(out var runtime, out var runtimeError))
             return PuloniaTaskOutcome.Failure(runtimeError);
 
         using var workspace = task.Resource is { } repositoryResource
             ? await ScriptRepositoryStore.Shared.AcquireWorkspaceAsync(repositoryResource, ct).ConfigureAwait(false) : null;
-        using var repositoryResources = task.Resource is { } source
-            ? new ScriptRepositoryResourceContext(await ScriptRepositoryStore.Shared.OpenApprovedAsync(source, ct).ConfigureAwait(false)) : null;
+        // 脚本内的路线查询读取同一仓库的当前内容，每次查询后立即释放来源
+        var repositoryResources = task.Resource is { } source
+            ? new ScriptRepositoryResourceContext(ScriptRepositoryStore.Shared, source.RepositoryId, ct) : null;
         var scriptRoot = workspace?.Path ?? Path.GetFullPath(Global.ScriptPath());
         var projectPath = workspace?.Path ?? Path.GetFullPath(task.Path!);
         var relativeProjectPath = Path.GetRelativePath(scriptRoot, projectPath);
@@ -80,7 +80,6 @@ public sealed class PuloniaJavaScriptTaskExecutor : IPuloniaTaskExecutor
         var project = new ScriptProject(relativeProjectPath, scriptRoot, repositoryResources);
         await project.ExecuteAsync(runtime, settings, partyConfig, ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
-        return PuloniaTaskOutcome.ExecutedUnverified("JS 项目已执行完成，但旧脚本没有结构化副作用证据。",
-            new JObject { ["resource_version"] = task.ResourceVersion });
+        return PuloniaTaskOutcome.ExecutedUnverified("JS 项目已执行完成，但旧脚本没有结构化副作用证据。");
     }
 }

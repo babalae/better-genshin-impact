@@ -20,11 +20,11 @@ public static class PuloniaTaskHistoryText
     /// </returns>
     public static (string Text, string Bucket, PuloniaTaskRunStatusCategory Category) AttemptStatus(PuloniaTaskNodeResult result)
     {
-        // 1. 编排层直接给出的跳过：未启用、续跑沿用、路线 CD
+        // 1. 编排层直接给出的跳过：未启用、起始任务之前、路线 CD
         if (result.ReasonCode == PuloniaTaskRunClassifier.DisabledReason)
             return ("未启用", "未启用", PuloniaTaskRunStatusCategory.Neutral);
-        if (result.ReasonCode == PuloniaTaskRunClassifier.ResumeSkippedReason)
-            return ("之前已完成", "之前已完成", PuloniaTaskRunStatusCategory.Neutral);
+        if (result.ReasonCode == PuloniaTaskRunClassifier.BeforeStartReason)
+            return ("起始任务之前", "起始任务之前", PuloniaTaskRunStatusCategory.Neutral);
         if (PuloniaRouteCooldown.IsCooldownSkip(result))
             return ("路线 CD 中", "路线 CD 跳过", PuloniaTaskRunStatusCategory.Neutral);
 
@@ -56,7 +56,7 @@ public static class PuloniaTaskHistoryText
     /// <summary>
     /// 运行摘要中各类别的显示顺序，未列出的类别排在最后。
     /// </summary>
-    public static readonly string[] BucketOrder = ["成功", "待核对", "失败", "已停止", "路线 CD 跳过", "已跳过", "之前已完成"];
+    public static readonly string[] BucketOrder = ["成功", "待核对", "失败", "已停止", "路线 CD 跳过", "已跳过", "起始任务之前"];
 
     /// <summary>
     /// 着色分类对应的视图触发器键：running、success、failed、attention，其余为 neutral。
@@ -92,7 +92,6 @@ public static class PuloniaTaskHistoryText
         "ui" => "手动执行",
         "schedule" => "定时触发",
         "hotkey" => "快捷键触发",
-        "resume" => "续跑",
         "cli" => "命令行启动",
         "csharp" => "程序调用",
         PuloniaTaskRequest.DispatchSource => "主实例下发",
@@ -111,7 +110,6 @@ public static class PuloniaTaskHistoryText
         PuloniaTaskRunStatus.Succeeded => "已完成",
         PuloniaTaskRunStatus.Failed => "已失败",
         PuloniaTaskRunStatus.Cancelled => "已停止",
-        PuloniaTaskRunStatus.TimedOut => "已超时",
         PuloniaTaskRunStatus.Interrupted => "已中断",
         PuloniaTaskRunStatus.NeedsAttention => "待处理",
         PuloniaTaskRunStatus.Expired => "已过期（未执行）",

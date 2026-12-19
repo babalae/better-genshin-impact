@@ -15,10 +15,11 @@ public sealed class PuloniaTaskPlan
     /// </summary>
     /// <remarks>
     /// 版本 3 以共享设置（settings、profile_id）取代预设和分组公共参数；
-    /// 版本 4 以单值运行账户设置 <c>account_id</c> 取代账号绑定列表 <c>accounts</c>，并删除触发器的 <c>account_id</c>。
+    /// 版本 4 以单值运行账户设置 <c>account_id</c> 取代账号绑定列表 <c>accounts</c>，并删除触发器的 <c>account_id</c>；
+    /// 版本 5 删除资源版本字段（<c>resource_version</c>、<c>source.version</c>、<c>resource.approved_revision</c>），任务总是使用本机仓库的当前内容。
     /// 开发期不转换也不读取旧版本，旧计划文件需要删除后重建。
     /// </remarks>
-    public const int CurrentSchemaVersion = 4;
+    public const int CurrentSchemaVersion = 5;
 
     /// <summary>
     /// 稳定计划 ID，同时作为存储文件名。

@@ -158,7 +158,7 @@ public sealed class PuloniaTaskPlanManagementTests : IDisposable
             Name = name, Children =
             [new PuloniaTask
             {
-                Name = "计算", TaskType = "csharp",
+                Name = "计算", TaskType = PuloniaTestTaskExecutor.TaskType,
                 Parameters = new JObject { ["operation"] = "sample.sum", ["values"] = new JArray(1, 2), ["flag"] = false, ["empty"] = null }
             }]
         }

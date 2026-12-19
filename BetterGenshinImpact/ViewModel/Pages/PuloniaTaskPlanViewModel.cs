@@ -26,7 +26,7 @@ namespace BetterGenshinImpact.ViewModel.Pages;
 
 /// <summary>
 /// “任务计划”页面视图模型，组织计划列表选择、树编辑命令、跨计划复制和拖拽。
-/// 文档集合、加载、自动保存、资源检查与运行提交由共用的编辑会话负责。
+/// 文档集合、加载、自动保存、仓库同步与运行提交由共用的编辑会话负责。
 /// </summary>
 public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
 {
@@ -144,42 +144,30 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
     }
 
     /// <summary>
-    /// 进入页面时加载计划（首次）并设置当前计划的记录范围，开始定期检查资源；再次进入保留内存草稿。
+    /// 进入页面时加载计划（首次）并设置当前计划的记录范围；再次进入保留内存草稿。
     /// </summary>
     public override async Task OnNavigatedToAsync()
     {
-        // 在首次异步加载前登记资源检查，避免加载期间离开后又启动后台监控。
-        var ct = Session.StartResourceMonitor(this);
         // 任务树的路线 CD 标记只在本页可见时计算并每分钟刷新
         Session.StartCooldownMonitor(this);
         // “运行于”订阅子实例上下线与账户变化，并重读各实例的当前账户（可能刚在其他实例中修改）
         var runTargetsRefresh = RunTargets.ActivateAsync();
-        try
-        {
-            await InitializeAsync();
-            // 账户页等其他页面请求打开的计划：加载完成后选中
-            if (Session.TakeOpenPlanRequest(Session.Documents) is { } requested)
-                SelectedDocument = requested;
-            await runTargetsRefresh;
-            ct.ThrowIfCancellationRequested();
-            // 每次进入都重新读取账户目录：账户可能刚在账户页或其他实例中修改
-            await RefreshRunAccountsAsync();
-            History.PlanFilterId = SelectedDocument?.Id;
-            await History.RefreshAsync();
-            // 计划加载完成后读取各账户的完成记录并计算任务树的路线 CD 标记
-            await Session.ReloadCooldownsAsync();
-            await Session.RefreshResourceVersionsAsync(ct);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            // 离开页面或关闭窗口时取消版本检查，不弹出错误也不重新创建监控。
-        }
+        await InitializeAsync();
+        // 账户页等其他页面请求打开的计划：加载完成后选中
+        if (Session.TakeOpenPlanRequest(Session.Documents) is { } requested)
+            SelectedDocument = requested;
+        await runTargetsRefresh;
+        // 每次进入都重新读取账户目录：账户可能刚在账户页或其他实例中修改
+        await RefreshRunAccountsAsync();
+        History.PlanFilterId = SelectedDocument?.Id;
+        await History.RefreshAsync();
+        // 计划加载完成后读取各账户的完成记录并计算任务树的路线 CD 标记
+        await Session.ReloadCooldownsAsync();
     }
 
-    /// <summary>离开页面时停止本页的资源检查，不改变已经保存的计划或历史。</summary>
+    /// <summary>离开页面时停止本页的定时刷新，不改变已经保存的计划或历史。</summary>
     public override Task OnNavigatedFromAsync()
     {
-        Session.StopResourceMonitor(this);
         Session.StopCooldownMonitor(this);
         RunTargets.Deactivate();
         // “CD 按账户”的临时选择只属于本页；会话与新一条龙页共用，离开时恢复按计划设置
@@ -340,13 +328,6 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
     [RelayCommand]
     private Task AddShellTask(PuloniaTaskNodeViewModel? targetNode)
         => AddTaskAsync(targetNode, "shell");
-
-    /// <summary>
-    /// 在指定节点位置新增进程内 C# 任务。
-    /// </summary>
-    [RelayCommand]
-    private Task AddCSharpTask(PuloniaTaskNodeViewModel? targetNode)
-        => AddTaskAsync(targetNode, "csharp");
 
     /// <summary>
     /// 按类型在显式目标节点处建立叶子任务。

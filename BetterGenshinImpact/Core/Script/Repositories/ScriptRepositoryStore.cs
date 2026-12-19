@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -15,28 +14,23 @@ using Newtonsoft.Json;
 namespace BetterGenshinImpact.Core.Script.Repositories;
 
 /// <summary>
-/// 管理远程来源注册、按资源保留的版本归档、JS 工作目录与预览；不依赖任务页面。
-/// 目录名和文件名只使用短 ID 与可读名称，哈希和来源修订只保存在 JSON 中，避免 Windows 路径过长。
+/// 管理来源注册、本机仓库的读取、JS 工作目录与预览；不依赖任务页面。
+/// 运行、预览和浏览都直接读取本机仓库的当前内容，不另存副本；目录名和文件名只使用短 ID 与可读名称，避免 Windows 路径过长。
 /// </summary>
 public sealed partial class ScriptRepositoryStore
 {
-    /// <summary>Pulonia 共用的资源存储，归档和脚本工作数据随任务系统集中保存。</summary>
+    /// <summary>Pulonia 共用的资源存储，仓库注册和脚本工作数据随任务系统集中保存。</summary>
     public static ScriptRepositoryStore Shared { get; } = new(Global.Absolute("User/Pulonia/ScriptResources"), Global.Absolute("Repos"));
     /// <summary>资源区根目录，与更新器能够重置的 Repos 目录分开。</summary>
     public string RootDirectory { get; }
     /// <summary>托管 clone 目录根位置，仓库注册本身不执行下载或订阅。</summary>
     private readonly string _repositoriesDirectory;
-    /// <summary>
-    /// 文件式来源的单文件哈希缓存；大小、时间或导入标记变化后重新读取。
-    /// 导入标记来自仓库根目录 repo_updated.json 的写入时间，其他实例导入 ZIP 后本实例的旧缓存也会失效。
-    /// </summary>
-    private readonly ConcurrentDictionary<string, (long Size, long Ticks, string Hash, long ImportStamp)> _fileHashes = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>成功发布当前来源版本时通知资源消费者。</summary>
-    public event EventHandler<ScriptRepositoryChangedEventArgs>? RepositoryChanged;
     /// <summary>所有文本配置使用 UTF-8 无 BOM。</summary>
     private static readonly UTF8Encoding Utf8 = new(false, true);
-    /// <summary>ZIP 导入和 Git 更新每次都会重写的更新标记文件，位于仓库根目录。</summary>
+    /// <summary>ZIP 导入和 Git 更新每次都会重写的界面更新标记文件，位于仓库根目录，不属于仓库内容。</summary>
     private const string ImportMarkerFileName = "repo_updated.json";
+    /// <summary>一次枚举允许的最多文件数，超出时拒绝返回部分结果。</summary>
+    internal const int MaxSourceFileCount = 100000;
     /// <summary>
     /// JS 工作目录锁的最长等待时间。另一个运行（可能来自其他 BetterGI 实例）占用同一脚本时，
     /// 超时后明确报错，而不是无限轮询、让本次运行静默挂起。
@@ -49,7 +43,7 @@ public sealed partial class ScriptRepositoryStore
         RootDirectory = Path.GetFullPath(rootDirectory);
         _repositoriesDirectory = Path.GetFullPath(repositoriesDirectory);
         if (IsWithin(RootDirectory, _repositoriesDirectory) || IsWithin(_repositoriesDirectory, RootDirectory))
-            throw new ArgumentException("资源版本区与可重置仓库目录不能相互包含。");
+            throw new ArgumentException("资源区与可重置仓库目录不能相互包含。");
     }
 
     /// <summary>清理启动前遗留且当前未被其他实例持有的跨进程锁文件。</summary>
@@ -102,9 +96,9 @@ public sealed partial class ScriptRepositoryStore
             Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)).ToUpperInvariant());
 
     /// <summary>
-    /// 取得 <c>Locks\&lt;名称&gt;.lock</c> 跨进程锁。名称为 sources.&lt;目录键&gt;、registry 或 retain.&lt;仓库ID&gt;。
+    /// 取得 <c>Locks\&lt;名称&gt;.lock</c> 跨进程锁。名称为 sources.&lt;目录键&gt; 或 registry。
     /// registry 只保护注册列表的读改写，读取注册不取锁。
-    /// 锁顺序固定为：工作目录锁 → retain → sources → registry，持有后者时不再取得前者。
+    /// 锁顺序固定为：工作目录锁 → sources → registry，持有后者时不再取得前者。
     /// </summary>
     private Task<FileStream> AcquireLockAsync(string name, CancellationToken ct)
     {
@@ -254,7 +248,7 @@ public sealed partial class ScriptRepositoryStore
                     throw new IOException("文件式仓库根目录必须包含 repo.json 和 repo 文件夹。");
                 index = File.ReadAllText(indexPath);
             }
-            // 添加只校验索引协议，不遍历正文，也不为仓库制作内容快照。
+            // 添加只校验索引协议，不遍历正文。
             if (Newtonsoft.Json.Linq.JObject.Parse(index)["indexes"] is not Newtonsoft.Json.Linq.JArray)
                 throw new IOException("repo.json 缺少 indexes 资源清单。");
         }, ct).ConfigureAwait(false);
@@ -268,7 +262,7 @@ public sealed partial class ScriptRepositoryStore
         return ReadRegistrations().Where(r => r.IsEnabled).OrderByDescending(r => r.IsOfficial).ToArray();
     }
 
-    /// <summary>从可选仓库移除来源，不删除本地文件、保留版本或旧任务使用的注册身份。</summary>
+    /// <summary>从可选仓库移除来源，不删除本地文件和旧任务使用的注册身份。</summary>
     public async Task RemoveRepositoryAsync(string repositoryId, CancellationToken ct = default)
     {
         using var gate = await AcquireLockAsync("registry", ct).ConfigureAwait(false);
@@ -318,107 +312,50 @@ public sealed partial class ScriptRepositoryStore
               ?? throw new IOException("仓库选择配置为空。") : new();
     }
 
-    /// <summary>按稳定身份读取来源注册；旧缓存不要求来源目录仍存在。读取不取 registry 锁。</summary>
+    /// <summary>按稳定身份读取来源注册，已移除的来源仍可找到。读取不取 registry 锁。</summary>
     private ScriptRepositoryRegistration GetRegistration(string id)
         => ReadRegistrations().FirstOrDefault(r => r.Id == id) ?? throw new IOException("未注册的脚本仓库：" + id);
 
-    /// <summary>固定当前来源供索引和检查读取，不在浏览时复制内容或保留整个版本。</summary>
-    public Task<ScriptRepositorySnapshot> OpenCurrentAsync(string repositoryId, CancellationToken ct = default)
-        => OpenSourceAsync(GetRegistration(repositoryId), null, ct);
-
-    /// <summary>仅打开已确认版本；缓存或对象缺失时不能改读当前 HEAD。</summary>
-    public Task<ScriptRepositorySnapshot> OpenApprovedAsync(ScriptResourceReference reference, CancellationToken ct = default)
+    /// <summary>
+    /// 打开本机仓库当前内容的读取会话，供运行、预览和浏览使用；会话接管该来源目录的锁，用完立即释放。
+    /// Git 仓库直接从对象库读取当前提交，文件式仓库直接读取磁盘，都不复制内容。
+    /// </summary>
+    /// <param name="repositoryId">仓库 ID</param>
+    /// <param name="ct">等待来源锁期间的取消令牌</param>
+    /// <exception cref="IOException">仓库未注册、尚未同步到本机或缺少索引</exception>
+    public async Task<ScriptRepositorySnapshot> OpenCurrentAsync(string repositoryId, CancellationToken ct = default)
     {
-        reference.Validate();
-        ct.ThrowIfCancellationRequested();
-        return Task.FromResult(OpenSnapshot(GetRegistration(reference.RepositoryId), reference.ApprovedRevision));
-    }
-
-    /// <summary>为一个已保留版本打开独立的资源读取会话，内容来自仓库归档目录中的归档块。</summary>
-    private ScriptRepositorySnapshot OpenSnapshot(ScriptRepositoryRegistration registration, string revision)
-        => new(registration, revision, Path.Combine(RootDirectory, "Snapshots", registration.Id));
-
-    /// <summary>预览允许读取尚未保留的精确来源版本，来源不可用时不能改读最新提交。</summary>
-    public async Task<ScriptRepositorySnapshot> OpenResourceReadAsync(ScriptResourceReference reference, CancellationToken ct = default)
-    {
-        reference.Validate();
-        var registration = GetRegistration(reference.RepositoryId);
-        if (HasRetainedResource(registration.Id, reference.ApprovedRevision, "repo/" + reference.RelativePath))
-            return OpenSnapshot(registration, reference.ApprovedRevision);
-        return await OpenSourceAsync(registration, reference.ApprovedRevision, ct).ConfigureAwait(false);
-    }
-
-    /// <summary>读取会话接管该来源目录的锁；完整内容树直接从 Git 对象读取，不导入对象或复制历史。</summary>
-    private async Task<ScriptRepositorySnapshot> OpenSourceAsync(ScriptRepositoryRegistration registration,
-        string? revision, CancellationToken ct)
-    {
+        var registration = GetRegistration(repositoryId);
         var gate = await EnterSourceAccessAsync(registration.Directory, ct).ConfigureAwait(false);
         try
         {
             return await Task.Run(() =>
             {
                 var sourcePath = registration.Directory;
+                if (!Directory.Exists(sourcePath))
+                    throw new IOException($"本机没有仓库“{registration.Name}”的内容，请先同步仓库。");
                 if (Repository.IsValid(sourcePath))
                 {
                     var repository = new Repository(sourcePath);
                     try
                     {
-                        var commit = revision is null ? repository.Head.Tip : repository.Lookup<Commit>(revision);
-                        if (commit is null) throw new IOException("来源提交已不可用，请刷新资源列表；不能替换为最新内容。");
+                        var commit = repository.Head.Tip ?? throw new IOException("仓库没有可用提交，请重新同步。");
                         return new ScriptRepositorySnapshot(registration, repository, commit, gate);
                     }
                     catch { repository.Dispose(); throw; }
                 }
-                var inventory = ReadFileSourceInventory(sourcePath, ct);
-                if (revision is not null && revision != inventory.Revision)
-                    throw new IOException("文件式仓库已更新，请刷新资源列表；不能替换为最新内容。");
-                return new ScriptRepositorySnapshot(registration, inventory.Revision, inventory.Files, gate,
-                    (path, length, ticks, hash) => _fileHashes[path] = (length, ticks, hash, inventory.ImportStamp));
+                var index = Path.Combine(sourcePath, "repo.json");
+                if (!File.Exists(index) || !Directory.Exists(Path.Combine(sourcePath, "repo")))
+                    throw new IOException("文件式仓库必须包含 repo.json 和 repo/ 目录。");
+                var revision = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(index))).ToLowerInvariant();
+                return new ScriptRepositorySnapshot(registration, revision, gate);
             }, ct).ConfigureAwait(false);
         }
         catch { gate.Dispose(); throw; }
     }
 
-    /// <summary>
-    /// 文件式来源只读取索引正文和文件元数据，内容指纹在预览或提取对应资源时才计算。
-    /// 修订由导入标记、索引正文和全部文件的大小与时间决定，各实例对同一磁盘状态得到同一修订。
-    /// 暂不处理：没有重新导入、且替换后大小与时间都不变的手工编辑，会沿用旧修订。
-    /// </summary>
-    /// <param name="sourcePath">文件式来源的根目录</param>
-    /// <param name="ct">扫描期间的取消令牌</param>
-    private (string Revision, long ImportStamp, IReadOnlyDictionary<string, (string PhysicalPath, string Hash, long Length, DateTime Modified)> Files)
-        ReadFileSourceInventory(string sourcePath, CancellationToken ct)
-    {
-        if (!File.Exists(Path.Combine(sourcePath, "repo.json")) || !Directory.Exists(Path.Combine(sourcePath, "repo")))
-            throw new IOException("文件式仓库必须包含 repo.json 和 repo/ 目录。");
-        var files = EnumerateSourceFiles(sourcePath, ct);
-        // ZIP 导入每次都会重写根目录的更新标记；把它的写入时间作为导入标记，
-        // 解压后同大小、同时间的替换也会得到新修订并使其他实例的哈希缓存失效，不需要另存导入代次。
-        var marker = new FileInfo(Path.Combine(sourcePath, ImportMarkerFileName));
-        var importStamp = marker.Exists ? marker.LastWriteTimeUtc.Ticks : 0;
-        var indexHash = Hash(File.ReadAllBytes(Path.Combine(sourcePath, "repo.json")));
-        var entries = new Dictionary<string, (string PhysicalPath, string Hash, long Length, DateTime Modified)>(StringComparer.Ordinal);
-        foreach (var file in files)
-        {
-            ct.ThrowIfCancellationRequested();
-            var info = new FileInfo(file);
-            var expectedHash = _fileHashes.TryGetValue(file, out var cached)
-                               && cached.Size == info.Length && cached.Ticks == info.LastWriteTimeUtc.Ticks
-                               && cached.ImportStamp == importStamp ? cached.Hash : string.Empty;
-            var relative = Path.GetRelativePath(sourcePath, file).Replace('\\', '/');
-            if (relative == "repo.json") expectedHash = indexHash;
-            entries.Add(relative,
-                (file, expectedHash, info.Length, info.LastWriteTimeUtc));
-        }
-        // 导入标记覆盖解压时同大小、同时间的替换；元数据覆盖普通本地编辑，浏览不哈希整仓正文。
-        var revision = Hash("file-v3\0" + importStamp + "\0" + indexHash + "\n"
-            + string.Join("\n", entries.Select(f => f.Key + "\0" + f.Value.Length + "\0" + f.Value.Modified.Ticks)));
-        // 读取所选资源时再次核对固定元数据和已经取得的内容指纹，拒绝发布混合内容。
-        return (revision, importStamp, entries);
-    }
-
-    /// <summary>有限扫描文件式来源；不归档 Git 元数据和界面更新标记。</summary>
-    private static string[] EnumerateSourceFiles(string root, CancellationToken ct)
+    /// <summary>有限扫描一个目录下的全部普通文件，跳过 Git 元数据和界面更新标记，遇到链接时拒绝。</summary>
+    internal static string[] EnumerateSourceFiles(string root, CancellationToken ct)
     {
         var files = new List<string>();
         var pending = new Stack<(string Path, int Depth)>();
@@ -435,7 +372,7 @@ public sealed partial class ScriptRepositoryStore
                 if (Directory.Exists(path)) pending.Push((path, item.Depth + 1));
                 else
                 {
-                    if (files.Count >= 100000) throw new IOException("仓库文件数量超过安全上限。");
+                    if (files.Count >= MaxSourceFileCount) throw new IOException("仓库文件数量超过安全上限。");
                     ScriptRepositorySnapshot.NormalizePath(Path.GetRelativePath(root, path));
                     files.Add(path);
                 }
@@ -444,39 +381,6 @@ public sealed partial class ScriptRepositoryStore
         return files.OrderBy(p => Path.GetRelativePath(root, p).Replace('\\', '/'), StringComparer.Ordinal).ToArray();
     }
 
-    /// <summary>
-    /// 更新、导入 ZIP 或刷新本地目录成功后发布通知；消费者错误不能把成功的仓库更新变成失败。
-    /// 同时清空本实例的单文件哈希缓存，随后读取一定按新正文重新计算。
-    /// </summary>
-    public void NotifyUpdated(string directory)
-    {
-        try
-        {
-            directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
-            _fileHashes.Clear();
-            foreach (var registration in ReadRegistrations().Where(r => string.Equals(r.Directory, directory, StringComparison.OrdinalIgnoreCase)))
-            {
-                // 调用方持有来源锁；事件只携带版本，不在更新结束时为整仓制作快照。
-                string revision;
-                if (Repository.IsValid(directory))
-                {
-                    using var repository = new Repository(directory);
-                    revision = repository.Head.Tip?.Sha ?? throw new IOException("仓库没有可用提交。");
-                }
-                else revision = ReadFileSourceInventory(registration.Directory, CancellationToken.None).Revision;
-                if (RepositoryChanged is not { } changed) continue;
-                foreach (EventHandler<ScriptRepositoryChangedEventArgs> handler in changed.GetInvocationList())
-                    try { handler(this, new ScriptRepositoryChangedEventArgs(registration.Id, revision)); }
-                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
-            }
-        }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
-    }
-
-    /// <summary>生成规范化、大小写固定的内容标识。</summary>
-    internal static string Hash(string value) => Hash(Encoding.UTF8.GetBytes(value));
-    /// <summary>为原始内容生成 SHA-256；用于来源修订、归档块身份和读取校验，不是任务资源指纹。</summary>
-    internal static string Hash(byte[] value) => Convert.ToHexString(SHA256.HashData(value)).ToLowerInvariant();
     /// <summary>检查完整路径是否位于指定根目录内，拒绝相邻同名前缀目录。</summary>
     private static bool IsWithin(string root, string path)
     {

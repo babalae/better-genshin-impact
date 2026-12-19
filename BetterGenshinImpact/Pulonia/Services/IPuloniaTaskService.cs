@@ -73,12 +73,6 @@ public interface IPuloniaTaskService
     /// <exception cref="KeyNotFoundException">运行不存在。</exception>
     Task RequestCancelAsync(string runId, CancellationToken ct = default);
 
-    /// <summary>
-    /// 沿用历史运行的固定快照继续未完成节点，或明确从指定节点开始；返回新运行 ID。
-    /// </summary>
-    Task<string> ResumeAsync(string runId, string? startTaskAddress = null,
-        bool allowUncertainReplay = false, CancellationToken ct = default);
-
     // 完成记录属于账户进度：读取、清除与变化通知见 IPuloniaAccountService。
 
     /// <summary>

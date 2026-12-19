@@ -28,11 +28,10 @@
 | 仓库注册 | 官方 `official`；其他 `rep_` + 16 位，生成时在注册锁内查重 | `rep_3n8q2k7m4x9c1v5b` |
 | 远端 | 第三方 `rem_` + 16 位；官方沿用渠道名 | 只在 `repositories.json` 中 |
 | 运行（兼作请求 ID） | `run_<本地时间 yyyyMMdd-HHmmss>-<4 位>`，24 字符；与现有运行和已加载历史比对，重复则重新生成 | `run_20261024-153012-k3m9` |
-| 归档块 | `blk_` + 16 位 | `blk_9q4x8c1v5b3n7k2m` |
 | 预览会话 | `pv_` + 8 位 | `pv_k3m9x2ab` |
 | 目录展开节点 | `res_` + 由小写相对路径派生的 16 位；同一目录内重复时报错 | `res_5b3n7k2m9q4x8c1v` |
 
-保留的哈希与 GUID：资源指纹（`resource_version`、`source.version`）、`approved_revision`、归档内容身份、旧配置导入报告中的来源指纹都只在 JSON 中；跨进程消息的 `ExecutionId`（GUID）只在内存和 IPC 中，不落盘、不展示。
+保留的哈希与 GUID：旧配置导入报告中的来源指纹只在报告文件中；跨进程消息的 `ExecutionId`（GUID）只在内存和 IPC 中，不落盘、不展示。
 
 ## 文件命名
 
@@ -61,7 +60,7 @@ User\Pulonia\accounts\<acc_…>\                       43
 └─ run.lock                     账户占用             51
 User\Pulonia\instances\<实例目录名>\                 primary 31；child_session 37；云原神 32 + 实例名长度
 ├─ settings.json                实例当前账户
-├─ state.json / state.json.bak  实例运行状态（格式版本 7）
+├─ state.json / state.json.bak  实例运行状态（格式版本 8）
 └─ online.lock                  在线标记
 ```
 
@@ -74,35 +73,13 @@ User\Pulonia\ScriptResources\                           29
 ├─ repositories.json
 ├─ selection.json
 ├─ Locks\
-│  ├─ sources.<目录键>.lock、registry.lock
-│  └─ retain.<rep_…>.lock                                67
-├─ Snapshots\<rep_…>\
-│  ├─ retained.json             修订 → 范围 → 归档块；归档块 → 内容身份      73
-│  └─ <blk_…>.zip                                         84
+│  └─ sources.<目录键>.lock、registry.lock
 ├─ Workspaces\<rep_…>\<JS 项目相对路径>\                  61 + 相对路径
 │     同级 <项目目录名>.lock    工作目录锁
 └─ Previews\<pv_…>\             一次性预览，用完即删                        ≤ 63
 ```
 
-右侧数字为该级路径的长度（不含 B）。没有 `Cache\` 和 `SourceVersions\`：路线和键鼠直接从归档读取正文，文件式来源的导入标记改为仓库根 `repo_updated.json` 的写入时间。
-
-`retained.json` 示例：
-
-```json
-{
-  "blocks": {
-    "blk_9q4x8c1v5b3n7k2m": "<内容身份>"
-  },
-  "revisions": {
-    "<approved_revision>": {
-      "repo/pathing/地方特产/蒙德": "blk_9q4x8c1v5b3n7k2m",
-      "packages": "blk_…"
-    }
-  }
-}
-```
-
-保留流程：持有 `retain.<仓库>` 锁，读取索引，计算各范围的内容身份；已有同身份的块直接复用，否则写同级临时文件、改名为 `<blk_…>.zip` 后登记，最后原子替换 `retained.json`。锁顺序见[脚本仓库与任务资源](repository-resources.md#锁与并发)。
+右侧数字为该级路径的长度（不含 B）。没有缓存和归档目录：路线和键鼠录制直接从本机仓库读取正文，见[脚本仓库与任务资源](repository-resources.md#读取方式)。2026-12-18 之前生成的 `Snapshots\` 不再使用，可以手动删除。
 
 ### 仓库路线的逻辑路径
 
@@ -118,5 +95,5 @@ User\Pulonia\ScriptResources\                           29
 
 - 不加 `longPathAware` 清单，也不手动加 `\\?\` 前缀。
 - 不在运行时截断路径，也不按长度拒绝执行。
-- 不清理崩溃残留的临时目录、孤儿归档块，以及被替换后不再引用的账户图片。删除账户时，它不再被引用的图片随账户一并删除（[统筹设计 4.1](../instance-account-model.md#41-账户目录)）。
+- 不清理崩溃残留的临时目录，以及被替换后不再引用的账户图片。删除账户时，它不再被引用的图片随账户一并删除（[统筹设计 4.1](../instance-account-model.md#41-账户目录)）。
 - 不识别旧格式数据：整治前的 GUID 仓库 ID、账户 ID 和旧缓存目录需由开发者手动删除 `User\Pulonia\`、`Repos\Pulonia\` 后重建。实例与账户统筹改造前的旧格式数据同样不识别，需手动删除后重建，见[统筹设计第 11 节](../instance-account-model.md#11-迁移)。

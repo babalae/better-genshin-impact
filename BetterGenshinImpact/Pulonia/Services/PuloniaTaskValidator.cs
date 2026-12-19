@@ -360,16 +360,10 @@ public static class PuloniaTaskValidator
         ValidatePolicy(task.Policy, location);
         if (task.ProfileId is not null)
             ValidateId(task.ProfileId, location + "/profile_id");
-        if (task.ResourceVersion is not null
-            && (task.TaskType is not ("javascript" or "pathing" or "keymouse")
-                || !Regex.IsMatch(task.ResourceVersion, "^[0-9a-f]{64}\\z")))
-            throw new PuloniaTaskValidationException(location,
-                "只有资源任务可以保存 64 位小写 SHA-256 资源版本。");
-
         if (task.TaskType == "group"
-            && (task.Parameters.Count != 0 || task.Path is not null || task.Resource is not null || task.ResourceVersion is not null))
+            && (task.Parameters.Count != 0 || task.Path is not null || task.Resource is not null))
             throw new PuloniaTaskValidationException(location,
-                "分组通过共享设置向下传播配置，不使用任务参数、path 或资源版本。");
+                "分组通过共享设置向下传播配置，不使用任务参数或 path。");
 
         if (task.Source is { } source)
         {
@@ -378,15 +372,13 @@ public static class PuloniaTaskValidator
             if (task.TaskType == "group" && source.Kind == "plan")
             {
                 ValidateId(source.PlanId, location + "/source/plan_id");
-                if (source.Path is not null || source.Resource is not null || source.TaskType is not null || source.Version is not null)
+                if (source.Path is not null || source.Resource is not null || source.TaskType is not null)
                     throw new PuloniaTaskValidationException(location, "计划引用不能包含目录来源字段。");
             }
             else if (task.TaskType == "group" && source.Kind == "directory")
             {
                 if ((string.IsNullOrWhiteSpace(source.Path) && source.Resource is null) || source.TaskType is not ("pathing" or "keymouse") || source.PlanId is not null)
                     throw new PuloniaTaskValidationException(location, "目录引用需指定 pathing/keymouse 类型和非空路径。");
-                if (source.Version is not null && !Regex.IsMatch(source.Version, "^[0-9a-f]{64}\\z"))
-                    throw new PuloniaTaskValidationException(location, "目录引用版本必须是 64 位小写 SHA-256。");
             }
             else
                 throw new PuloniaTaskValidationException(location, "来源 kind 与节点类型不匹配。");
@@ -405,7 +397,7 @@ public static class PuloniaTaskValidator
         if (task.TaskType is "javascript" or "pathing" or "keymouse" && string.IsNullOrWhiteSpace(task.Path) && task.Resource is null)
             throw new PuloniaTaskValidationException(location, "资源任务必须填写 path。");
 
-        // 新引用必须明确仓库和版本；旧 path 模型保持兼容，但禁止两个定位同时生效。
+        // 仓库资源与本地 path 只能使用一种定位。
         if (task.Resource is { } resource)
         {
             if (task.Path is not null || task.TaskType is not ("javascript" or "pathing" or "keymouse"))

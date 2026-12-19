@@ -65,21 +65,14 @@ public sealed class PuloniaTaskPreparedTask
     public bool IsEnabled { get; }
 
     /// <summary>
-    /// 本地资源解析后的绝对路径；仓库资源为空，执行器按 <see cref="Resource"/> 从已保留归档读取，
-    /// 运行快照不记录本机缓存位置。
+    /// 本地资源解析后的绝对路径；仓库资源为空，执行器按 <see cref="Resource"/> 读取本机仓库的当前内容。
     /// </summary>
     [JsonProperty("path")]
     public string? Path { get; }
 
-    /// <summary>本次固定的来源版本，JS 内部资源读取继承同一定位。</summary>
+    /// <summary>仓库资源定位，JS 内部的路线查询使用同一仓库。</summary>
     [JsonProperty("resource", NullValueHandling = NullValueHandling.Ignore)]
     public ScriptResourceReference? Resource { get; }
-
-    /// <summary>
-    /// 资源内容 SHA-256 或目录清单指纹；不代表资源已经缓存。
-    /// </summary>
-    [JsonProperty("resource_version")]
-    public string? ResourceVersion { get; }
 
     /// <summary>准备时固定的路线刷新规则（只用于地图追踪节点）；快照缺省时由原始资源定位恢复。</summary>
     [JsonProperty("refresh_rule", NullValueHandling = NullValueHandling.Ignore)]
@@ -123,7 +116,7 @@ public sealed class PuloniaTaskPreparedTask
     /// </summary>
     [JsonConstructor]
     internal PuloniaTaskPreparedTask(string planId, string taskId, string sourceTaskId, string taskAddress,
-        string name, string taskType, bool isEnabled, string? path, string? resourceVersion, JObject parameters,
+        string name, string taskType, bool isEnabled, string? path, JObject parameters,
         IDictionary<string, string> parameterSources, PuloniaTaskPolicy policy,
         IEnumerable<PuloniaTaskPreparedTask> children, ScriptResourceReference? resource = null,
         PuloniaRouteRefreshRule? refreshRule = null, IDictionary<string, string>? settingSources = null)
@@ -137,7 +130,6 @@ public sealed class PuloniaTaskPreparedTask
         IsEnabled = isEnabled;
         Path = path;
         Resource = resource;
-        ResourceVersion = resourceVersion;
         RefreshRule = refreshRule;
         _parameters = (JObject)parameters.DeepClone();
         _policy = policy.Clone();

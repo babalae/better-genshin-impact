@@ -16,10 +16,10 @@ namespace BetterGenshinImpact.Pulonia.Services;
 /// </summary>
 public sealed class PuloniaTaskResourceCatalog
 {
-    /// <summary>创建、预览与更新检查共用的仓库读取存储。</summary>
+    /// <summary>创建与预览共用的仓库读取存储。</summary>
     public ScriptRepositoryStore Repositories { get; }
 
-    /// <summary>使用共享仓库服务，测试可以传入独立的版本存储。</summary>
+    /// <summary>使用共享仓库服务，测试可以传入独立的存储。</summary>
     public PuloniaTaskResourceCatalog(ScriptRepositoryStore? repositories = null)
         => Repositories = repositories ?? ScriptRepositoryStore.Shared;
 
@@ -73,7 +73,7 @@ public sealed class PuloniaTaskResourceCatalog
         }
     }
 
-    /// <summary>从固定版本的 repo.json 建立轻量清单，不遍历正文、不制作快照。</summary>
+    /// <summary>从本机仓库当前的 repo.json 建立轻量清单，不遍历正文。</summary>
     private async Task<PuloniaTaskResourceIndex> GetRepositoryIndexAsync(string taskType, bool forceRefresh,
         CancellationToken ct, string? repositoryId)
     {
@@ -198,7 +198,7 @@ public sealed class PuloniaTaskResourceCatalog
             if (resources.Count >= MaxResourceCount) { truncated = true; return; }
             var reference = new ScriptResourceReference
             {
-                RepositoryId = snapshot.Registration.Id, ApprovedRevision = snapshot.Revision,
+                RepositoryId = snapshot.Registration.Id,
                 RelativePath = prefix + (relative.Length == 0 ? "" : "/" + relative)
             };
             var display = rootDirectory ? snapshot.Registration.Name : directory ? Path.GetFileName(relative)

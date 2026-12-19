@@ -68,16 +68,15 @@ internal sealed class PuloniaLocalNodeRunner
     }
 
     /// <summary>
-    /// 在本进程的游戏中准备指定账户并返回完整核验 UID；续跑时核验历史 UID。
+    /// 在本进程的游戏中准备指定账户并返回完整核验 UID。
     /// </summary>
     /// <param name="account">运行快照中固定的账户资料；图片按快照路径读取，凭据按账户固定目标名读取最新值。</param>
-    /// <param name="expectedUid">续跑时历史运行已核验的 UID；新运行为空。</param>
     /// <param name="switchStarted">切号器即将离开主界面去登出或登录时调用；之后失败时调用方据此把实例当前账户改为“未确定”。</param>
     /// <param name="ct">取消令牌。</param>
     /// <returns>完整核验 UID。</returns>
     /// <exception cref="PuloniaGenshinAccountException">无法准备游戏环境、切换或核验账户。</exception>
-    public async Task<string> PrepareAccountAsync(PuloniaGenshinAccountProfile account, string? expectedUid,
-        Action switchStarted, CancellationToken ct)
+    public async Task<string> PrepareAccountAsync(PuloniaGenshinAccountProfile account, Action switchStarted,
+        CancellationToken ct)
     {
         var accountSwitcher = _accountSwitcher
                               ?? throw new PuloniaGenshinAccountException("当前实例没有账户切换能力。", new InvalidOperationException());
@@ -87,14 +86,10 @@ internal sealed class PuloniaLocalNodeRunner
         catch (Exception ex) when (ex is not OperationCanceledException)
         { throw new PuloniaGenshinAccountException("无法准备账户的游戏环境：" + ex.Message, ex); }
         using var lease = preparedLease;
-        // 2. 切换并核验；续跑必须核验历史实际 UID，不能自动采用另一个当前登录账户
+        // 2. 切换并核验
         try
         {
-            var uid = await accountSwitcher.PrepareAsync(lease.Runtime, account, switchStarted, ct).ConfigureAwait(false);
-            if (expectedUid is null)
-                return uid;
-            await accountSwitcher.VerifyAsync(lease.Runtime, expectedUid, ct).ConfigureAwait(false);
-            return expectedUid;
+            return await accountSwitcher.PrepareAsync(lease.Runtime, account, switchStarted, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

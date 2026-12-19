@@ -76,27 +76,4 @@ public sealed partial class PuloniaTaskStore
     /// <exception cref="PuloniaTaskValidationException">文件格式无效</exception>
     internal static async Task<PuloniaTaskState?> ReadInstanceStateAsync(string path, CancellationToken ct)
         => await ReadIfExistsAsync(path, ct).ConfigureAwait(false) is { } json ? PuloniaTaskJson.ReadState(json) : null;
-
-    /// <summary>
-    /// 只按运行 ID 在共享历史中查找一份完整历史（含快照）：其他实例在本实例启动后归档的运行不在任务服务的常驻索引中，
-    /// 续跑这类运行时据此读取。只检查各计划目录中是否有同名文件，不等待写入门。
-    /// </summary>
-    /// <param name="runId">运行 ID</param>
-    /// <param name="ct">取消令牌</param>
-    /// <returns>历史记录；没有时为 null，损坏时抛出</returns>
-    public async Task<PuloniaTaskRunRecord?> FindHistoryRecordAsync(string runId, CancellationToken ct = default)
-    {
-        PuloniaTaskValidator.ValidateId(runId, "history/run_id");
-        var root = Path.Combine(RootDirectory, HistoryDirectoryName);
-        if (!Directory.Exists(root))
-            return null;
-        foreach (var directory in Directory.EnumerateDirectories(root))
-        {
-            ct.ThrowIfCancellationRequested();
-            var path = Path.Combine(directory, runId + ".json");
-            if (await ReadIfExistsAsync(path, ct).ConfigureAwait(false) is { } json)
-                return ReadHistoryJson(path, json);
-        }
-        return null;
-    }
 }

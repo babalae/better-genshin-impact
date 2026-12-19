@@ -122,7 +122,7 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
         });
     }
 
-    /// <summary>进入页面：接收运行事件并开始资源检查；首次进入时加载共用文档，并为一条龙建立默认配置。</summary>
+    /// <summary>进入页面：接收运行事件；首次进入时加载共用文档，并为一条龙建立默认配置。</summary>
     public override async Task OnNavigatedToAsync()
     {
         if (!_isListening)
@@ -132,7 +132,6 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
         }
         // “运行于”订阅子实例上下线与账户变化，并重读各实例的当前账户（可能刚在其他实例中修改）
         var runTargetsRefresh = RunTargets.ActivateAsync();
-        var ct = Session.StartResourceMonitor(this);
         // 首领讨伐的累计次数与“查看路线 CD”按统筹设计 5.6 选账户：先确保会话已读取账户目录与本实例当前账户
         await Session.EnsureCooldownAccountsAsync();
         await EnsurePageLoadedAsync();
@@ -145,11 +144,6 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
         try { await RefreshGenshinAccountsAsync(); }
         catch (Exception ex) { AccountMessage = "账户目录读取失败，运行前请修复：" + ex.Message; }
         await RefreshExecutionStatusAsync();
-        try { await Session.RefreshResourceVersionsAsync(ct); }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            // 离开页面时取消版本检查，不弹出错误。
-        }
     }
 
     /// <summary>复用首次加载任务；加载失败（会话未初始化）后允许下次进入重新加载。</summary>
@@ -170,13 +164,12 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
         IsReady = true;
     }
 
-    /// <summary>离开后解除页面事件并停止本页的资源检查，服务继续管理已经提交的运行。</summary>
+    /// <summary>离开后解除页面事件，服务继续管理已经提交的运行。</summary>
     public override Task OnNavigatedFromAsync()
     {
         _isListening = false; _service.RunChanged -= OnRunChanged;
         if (Session.RunDispatcher is { } dispatcher) dispatcher.Changed -= OnDispatchedRunsChanged;
         RunTargets.Deactivate();
-        Session.StopResourceMonitor(this);
         return base.OnNavigatedFromAsync();
     }
     /// <summary>下发到子实例的运行状态或连接变化：只调度一次状态查询，事件可能来自管道后台线程。</summary>
@@ -519,7 +512,7 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
     [RelayCommand]
     private async Task ImportLegacyAsync()
     {
-        var picker = new OpenFileDialog { Title = "导入旧配置组、一条龙或 d-v3 计划", Filter = "JSON 配置|*.json", Multiselect = true, InitialDirectory = Global.Absolute("User") };
+        var picker = new OpenFileDialog { Title = "导入旧配置组或旧一条龙", Filter = "JSON 配置|*.json", Multiselect = true, InitialDirectory = Global.Absolute("User") };
         if (picker.ShowDialog(Application.Current.MainWindow) != true) return;
         PuloniaTaskImportResult? result = null;
         try
@@ -527,7 +520,7 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
             // 冻结当前业务配置，以免后台导入期间其他页面修改配置导致不同节点取值不一致。
             // 构造函数由测试直接调用，不增加配置参数，暂时读配置根（见 task-context-removal.md 第 5 节）
             var config = System.Text.Json.JsonSerializer.Deserialize<AllConfig>(System.Text.Json.JsonSerializer.Serialize(ConfigService.Config!, ConfigService.JsonOptions), ConfigService.JsonOptions)!;
-            result = await Task.Run(() => new PuloniaTaskLegacyImporter(_service.Definitions, _catalog).PrepareAsync(picker.FileNames, config));
+            result = await Task.Run(() => new PuloniaTaskLegacyImporter(_service.Definitions).PrepareAsync(picker.FileNames, config));
             var preview = new PuloniaOneDragonImportDialog(result) { Owner = Application.Current.MainWindow };
             if (preview.ShowDialog() != true || result.Plans.Count == 0) return;
             await Session.ImportPreparedAsync(result);

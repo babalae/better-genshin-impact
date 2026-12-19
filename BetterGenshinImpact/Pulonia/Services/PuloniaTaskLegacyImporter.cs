@@ -27,22 +27,16 @@ using JsonSerializer = System.Text.Json.JsonSerializer;
 
 namespace BetterGenshinImpact.Pulonia.Services;
 
-/// <summary>一次性转换旧配置组、一条龙及 d-v3 数据；只产生预览，不调用旧执行引擎。</summary>
+/// <summary>一次性转换旧配置组与旧一条龙；只产生预览，不调用旧执行引擎。</summary>
 public sealed class PuloniaTaskLegacyImporter
 {
     /// <summary>新引擎注册的能力及参数约束。</summary>
     private readonly IReadOnlyList<PuloniaTaskDefinition> _definitions;
-    /// <summary>复用运行系统的资源版本范围。</summary>
-    private readonly PuloniaTaskResourceVersionService _versions;
     /// <summary>旧配置使用 System.Text.Json，保留其命名、枚举和忽略约定。</summary>
     private static readonly JsonSerializerOptions LegacyOptions = new(ConfigService.JsonOptions) { PropertyNameCaseInsensitive = true };
 
     /// <summary>建立独立导入器，不订阅全局状态。</summary>
-    public PuloniaTaskLegacyImporter(IReadOnlyList<PuloniaTaskDefinition> definitions, PuloniaTaskResourceCatalog catalog)
-    {
-        _definitions = definitions;
-        _versions = new PuloniaTaskResourceVersionService(catalog);
-    }
+    public PuloniaTaskLegacyImporter(IReadOnlyList<PuloniaTaskDefinition> definitions) => _definitions = definitions;
 
     /// <summary>有限读取源文件并完整转换，单个文件失败只加入差异报告，不生成半份计划。</summary>
     public async Task<PuloniaTaskImportResult> PrepareAsync(IReadOnlyList<string> files, AllConfig config, CancellationToken ct = default)
@@ -58,24 +52,14 @@ public sealed class PuloniaTaskLegacyImporter
                 var data = PuloniaTaskJson.Read<JObject>(json);
                 var name = Value<string>(data, "name") ?? Path.GetFileNameWithoutExtension(file);
                 var plan = new PuloniaTaskPlan { Name = name, RootTask = new PuloniaTask { Name = name }, Description = "导入自 " + Path.GetFullPath(file) };
-                if (Get(data, "root_task") is JObject root)
-                {
-                    plan.RootTask = ConvertGear(root, config, result, file + "/root_task", 0, refCount: new int[1]);
-                    if (plan.RootTask.TaskType != "group" || plan.RootTask.Source is not null)
-                        plan.RootTask = new PuloniaTask { Name = name, Children = [plan.RootTask] };
-                    plan.RootTask.RepeatCount = null;
-                    ApplyGroupConfig(Get(data, "group_config") as JObject, plan.RootTask, config, result, file);
-                    if (data.Properties().Any(p => Normalize(p.Name).Contains("trigger") || Normalize(p.Name).Contains("schedule")))
-                        result.Differences.Add(file + "：d-v3 的 Quartz 调度不自动启用，请在触发方式中重建并核对。");
-                }
-                else if (Get(data, "projects") is JArray)
+                if (Get(data, "projects") is JArray)
                     plan.RootTask = ConvertGroup(data, config, result, file);
                 else if (Get(data, "task_enabled_list") is JObject)
                     await ConvertDragonAsync(json, plan, config, result, file, ct).ConfigureAwait(false);
-                else throw new InvalidOperationException("未识别为旧配置组、一条龙或 d-v3 root_task 格式。");
+                else throw new InvalidOperationException("未识别为旧配置组或旧一条龙格式。");
                 // 名称重复可保留，UI 在提交前添加后缀；身份由稳定新 ID 决定。
                 CheckNodeCount(plan.RootTask);
-                await FreezeResourcesAsync(plan.RootTask, result, file, ct).ConfigureAwait(false);
+                DisableMissingResources(plan.RootTask, result, file);
                 PuloniaTaskValidator.ValidatePlan(plan);
                 result.Plans.Add(plan);
             }
@@ -161,59 +145,6 @@ public sealed class PuloniaTaskLegacyImporter
     {
         foreach (var property in values.Properties())
             target[property.Name] = property.Value.DeepClone();
-    }
-
-    /// <summary>递归迁移 d-v3 树，保留父子开关和顺序；展开状态属于编辑器界面，不随计划导入。</summary>
-    private PuloniaTask ConvertGear(JObject data, AllConfig global, PuloniaTaskImportResult result, string location, int depth, int[] refCount)
-    {
-        if (depth > 64 || ++refCount[0] > 10000) throw new InvalidOperationException("d-v3 树超过层级或数量限制。");
-        var type = (Value<string>(data, "task_type") ?? "group").ToLowerInvariant();
-        var raw = Get(data, "parameters");
-        JObject parameters;
-        try { parameters = raw is JObject obj ? (JObject)obj.DeepClone() : string.IsNullOrWhiteSpace(raw?.Value<string>()) ? new JObject() : PuloniaTaskJson.Read<JObject>(raw!.Value<string>()!); }
-        catch (Exception) { parameters = new JObject { ["raw"] = raw?.DeepClone() }; }
-        var node = new PuloniaTask { Name = Value<string>(data, "name") ?? "导入任务", TaskType = type,
-            IsEnabled = Value<bool?>(data, "is_enabled") ?? true,
-            Path = Value<string>(data, "path") };
-        if (type is "group" or "root") node.TaskType = "group";
-        else if (type == "javascript")
-        {
-            node.Path = Value<string>(parameters, "folder_name") ?? node.Path;
-            node.Parameters["settings"] = Get(parameters, "context")?.DeepClone() ?? new JObject();
-        }
-        else if (type is "pathing" or "keymouse")
-            node.Path = Value<string>(parameters, "path") ?? Value<string>(parameters, "file_path") ?? Value<string>(parameters, "raw") ?? node.Path;
-        else if (type == "shell")
-        {
-            if (string.IsNullOrWhiteSpace(node.Path)) Unsupported(node, data, result, location, "旧 Shell 未明确保存命令");
-            else SetShellCommand(node, node.Path);
-        }
-        else Unsupported(node, data, result, location, "反射方法或未知类型没有显式注册映射");
-        if (type is "javascript" or "pathing" && Get(parameters, "pathing_party_config") is JObject party)
-        {
-            // 行走设置写成节点共享设置；目录引用转为分组后，设置随节点保留在引用分组上。
-            var config = JsonSerializer.Deserialize<PathingPartyConfig>(party.ToString(), LegacyOptions)!;
-            MergeSettings(node.Settings, ToSharedSettings(new ScriptGroupConfig { PathingConfig = config }, global, false, result, location));
-        }
-        if (Value<bool?>(data, "is_directory") == true && type is "pathing" or "keymouse")
-        {
-            var definition = _definitions.First(d => d.TaskType == type);
-            node.TaskType = "group";
-            node.Source = new PuloniaTaskSource { Kind = "directory", TaskType = type, Path = Path.GetFullPath(node.Path!, definition.ResourceBaseDirectory!) };
-            node.Parameters = new JObject(); node.Path = null;
-        }
-        if (Get(data, "children") is JArray children && children.Count > 0)
-        {
-            if (children.Any(child => child is not JObject)) throw new InvalidOperationException("children 含非对象项，不能只导入部分树。");
-            if (node.TaskType != "group" || node.Source is not null) Unsupported(node, data, result, location, "叶子或目录引用含可编辑子项");
-            else foreach (var child in children.OfType<JObject>()) node.Children.Add(ConvertGear(child, global, result, location + "/" + node.Name, depth + 1, refCount));
-        }
-        var known = new HashSet<string>(new[] { "foldername", "context", "pathingpartyconfig", "path", "filepath", "raw" });
-        if (parameters.Properties().Any(p => !known.Contains(Normalize(p.Name))))
-        {
-            Unsupported(node, data, result, location, "含无法映射的参数：" + string.Join("、", parameters.Properties().Where(p => !known.Contains(Normalize(p.Name))).Select(p => p.Name)));
-        }
-        return node;
     }
 
     /// <summary>将旧一条龙转成计划；被隐式借用的功能设置按导入时的值写入任务参数。</summary>
@@ -405,19 +336,20 @@ public sealed class PuloniaTaskLegacyImporter
         return runDays.Any(run => run) || dayValues.Any(value => !string.IsNullOrWhiteSpace(value));
     }
 
-    /// <summary>读取当前资源指纹，失败时保留节点和参数并禁用。</summary>
-    private async Task FreezeResourcesAsync(PuloniaTask node, PuloniaTaskImportResult result, string location, CancellationToken ct)
+    /// <summary>旧配置只引用本地资源；文件或 JS 项目目录不存在时保留节点和参数并禁用。</summary>
+    private void DisableMissingResources(PuloniaTask node, PuloniaTaskImportResult result, string location)
     {
-        try
+        if (node.TaskType is "javascript" or "pathing" or "keymouse")
         {
-            var version = await _versions.ReadCurrentVersionAsync(node, _definitions, ct).ConfigureAwait(false);
-            if (node.Source?.Kind == "directory") node.Source.Version = version; else node.ResourceVersion = version;
+            var directory = _definitions.First(definition => definition.TaskType == node.TaskType).ResourceBaseDirectory!;
+            var path = Path.GetFullPath(node.Path ?? string.Empty, directory);
+            if (node.TaskType == "javascript" ? !File.Exists(Path.Combine(path, "manifest.json")) : !File.Exists(path))
+            {
+                node.IsEnabled = false;
+                result.Differences.Add(location + "/" + node.Name + "：资源不可用，节点暂时禁用，找不到 " + path);
+            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            node.IsEnabled = false; result.Differences.Add(location + "/" + node.Name + "：资源不可用，节点暂时禁用，" + ex.Message);
-        }
-        foreach (var child in node.Children) await FreezeResourcesAsync(child, result, location + "/" + node.Name, ct).ConfigureAwait(false);
+        foreach (var child in node.Children) DisableMissingResources(child, result, location + "/" + node.Name);
     }
 
     /// <summary>保留无法映射的原始数据，禁止误当作可执行能力。</summary>

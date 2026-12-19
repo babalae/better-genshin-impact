@@ -436,10 +436,8 @@ public partial class App : Application
                 services.AddHostedService(sp => sp.GetRequiredService<PuloniaInstancePresence>());
                 services.AddSingleton<PuloniaTaskBuilder>();
                 services.AddSingleton<PuloniaTaskClipboardService>();
-                services.AddSingleton<PuloniaCSharpTaskRegistry>();
                 services.AddSingleton<PuloniaGameTaskCoordinator>();
                 services.AddSingleton<IPuloniaGenshinAccountSwitcher, PuloniaGenshinAccountSwitcher>();
-                services.AddSingleton<IPuloniaTaskExecutor, PuloniaCSharpTaskExecutor>();
                 services.AddSingleton<IPuloniaTaskExecutor, PuloniaShellTaskExecutor>();
                 services.AddSingleton<IPuloniaTaskExecutor, PuloniaPathingTaskExecutor>();
                 services.AddSingleton<IPuloniaTaskExecutor, PuloniaJavaScriptTaskExecutor>();

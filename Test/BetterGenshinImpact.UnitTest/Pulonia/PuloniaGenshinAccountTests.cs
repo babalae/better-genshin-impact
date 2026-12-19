@@ -224,13 +224,13 @@ public sealed class PuloniaGenshinAccountTests : IDisposable
         var settings = await store.LoadAccountSettingsAsync();
         var account = new PuloniaGenshinAccountProfile { Name = "账户甲", Uid = "100000001" };
         settings.Accounts.Add(account); settings = await store.SaveAccountSettingsAsync(settings);
-        var registry = new PuloniaCSharpTaskRegistry();
+        var registry = new PuloniaTestTaskRegistry();
         registry.Register("test.identity", (_, _, _) => Task.FromResult(PuloniaTaskOutcome.Success("纯计算完成")));
         var switcher = new UnexpectedGameSwitcher();
-        await using var service = new PuloniaTaskService(store, new(store), [new PuloniaCSharpTaskExecutor(registry)],
+        await using var service = new PuloniaTaskService(store, new(store), [new PuloniaTestTaskExecutor(registry)],
             new PuloniaGameTaskCoordinator(null!), new TaskStopService(NullLogger<TaskStopService>.Instance), accountSwitcher: switcher);
         var plan = await store.SavePlanAsync(new PuloniaTaskPlan { Name = "纯计算",
-            AccountId = account.Id, RootTask = new() { Children = [new() { Name = "计算", TaskType = "csharp",
+            AccountId = account.Id, RootTask = new() { Children = [new() { Name = "计算", TaskType = PuloniaTestTaskExecutor.TaskType,
                 Parameters = new JObject { ["operation"] = "test.identity" } }] } });
         var requestId = await service.EnqueueAsync(new() { PlanId = plan.Id });
         settings.Accounts.Single(a => a.Id == account.Id).Uid = "100000002";

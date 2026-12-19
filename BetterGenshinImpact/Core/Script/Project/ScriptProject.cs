@@ -33,7 +33,7 @@ public class ScriptProject
     {
     }
 
-    /// <summary>在调用方已经校验的资源或工作目录中建立项目，并继承固定来源上下文。</summary>
+    /// <summary>在调用方已经校验的资源或工作目录中建立项目，并沿用脚本所在仓库的资源读取上下文。</summary>
     public ScriptProject(string folderName, string baseDirectory, ScriptRepositoryResourceContext? repositoryResources = null)
     {
         FolderName = folderName;

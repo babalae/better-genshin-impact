@@ -86,14 +86,11 @@ public static class PuloniaTaskFieldNames
         { "auto_pick_enabled", "自动拾取" }, { "auto_fight_enabled", "自动战斗" }, { "auto_skip_enabled", "自动跳过剧情" },
         { "with_delay", "按录制延时回放" }, { "country", "国家" },
 
-        // 4. Shell 与进程内 C# 参数
+        // 4. Shell 参数
         { "file_name", "程序或命令" }, { "arguments", "参数列表" }, { "working_directory", "工作目录" },
-        { "operation", "C# 操作名" }, { "values", "计算输入" }, { "delay_milliseconds", "延时（毫秒）" },
-        { "units", "额度单位" }, { "event_key", "事件键" }, { "occurred_at", "事件发生时间" },
-        { "report_twice", "重复报告事件（验收用）" },
 
         // 5. 运行记录与路线 CD 结果字段（时间字段按本机时间展示）
-        { "resource_version", "执行资源版本" }, { "run_id", "运行 ID" },
+        { "run_id", "运行 ID" },
         { "route_cd", "路线 CD 配置" }, { "route_material", "识别的材料或类别" },
         { "route_rule", "本次 CD 规则" }, { "route_rule_source", "规则依据" },
         { "route_last_success_at", "上次成功时间" }, { "route_next_eligible_at", "下次可执行时间" },

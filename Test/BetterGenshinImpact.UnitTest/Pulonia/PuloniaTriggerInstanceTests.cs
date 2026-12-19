@@ -138,7 +138,7 @@ public sealed class PuloniaTriggerInstanceTests : IDisposable
     private static PuloniaTaskPlan Plan() => new()
     {
         Name = "执行实例测试", RootTask = new PuloniaTask { Name = "根", Children = [new PuloniaTask
-        { Name = "计算", TaskType = "csharp", Parameters = new JObject { ["operation"] = "sample.sum", ["values"] = new JArray(1, 2) } }] }
+        { Name = "计算", TaskType = PuloniaTestTaskExecutor.TaskType, Parameters = new JObject { ["operation"] = "sample.sum", ["values"] = new JArray(1, 2) } }] }
     };
 
     /// <summary>建立已启用且覆盖当前发生时刻的日程。</summary>
@@ -150,7 +150,7 @@ public sealed class PuloniaTriggerInstanceTests : IDisposable
     /// <param name="clock">测试时钟</param>
     /// <param name="instanceKey">实例键</param>
     private static PuloniaTaskService Service(PuloniaTaskStore store, TestClock clock, string instanceKey)
-        => new(store, new PuloniaTaskBuilder(store), [new PuloniaCSharpTaskExecutor(new PuloniaCSharpTaskRegistry())],
+        => new(store, new PuloniaTaskBuilder(store), [new PuloniaTestTaskExecutor(new PuloniaTestTaskRegistry())],
             new PuloniaGameTaskCoordinator(null!), new TaskStopService(NullLogger<TaskStopService>.Instance), clock,
             accountService: new PuloniaAccountService(store, new PuloniaInstanceKeyProvider(instanceKey)));
 

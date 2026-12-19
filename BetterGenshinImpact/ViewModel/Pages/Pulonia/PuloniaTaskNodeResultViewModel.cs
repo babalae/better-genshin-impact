@@ -73,7 +73,7 @@ public sealed class PuloniaTaskNodeResultViewModel : ObservableObject
     public SymbolRegular StatusIcon => PuloniaTaskHistoryText.CategoryIcon(_status.Category, SymbolRegular.SubtractCircle24);
 
     /// <summary>
-    /// 是否实际调用过执行器；未启用、续跑沿用和路线 CD 跳过的节点没有执行时间。
+    /// 是否实际调用过执行器；未启用、起始任务之前和路线 CD 跳过的节点没有执行时间。
     /// </summary>
     public bool WasExecuted => Attempt > 0;
 
@@ -122,7 +122,7 @@ public sealed class PuloniaTaskNodeResultViewModel : ObservableObject
     public IReadOnlyList<PuloniaTaskHistoryField> SettingsFields { get; }
 
     /// <summary>
-    /// 排查问题用的内部信息：节点地址、原因码、资源版本、结构化证据与路线 CD 记录。
+    /// 排查问题用的内部信息：节点地址、原因码与路线 CD 记录。
     /// </summary>
     public IReadOnlyList<PuloniaTaskHistoryField> TechnicalFields { get; }
 
@@ -213,15 +213,13 @@ public sealed class PuloniaTaskNodeResultViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 把快照中记录的参数来源（default/类型、settings、节点地址、call/地址）转换为用户能理解的说明。
+    /// 把快照中记录的参数来源（default/类型、settings、节点地址）转换为用户能理解的说明。
     /// </summary>
     private static string DescribeParameterSource(string source)
     {
         if (source.StartsWith("default", StringComparison.Ordinal))
             return "默认值";
-        if (source == "settings")
-            return "共享设置";
-        return source.StartsWith("call/", StringComparison.Ordinal) ? "本次运行指定" : "任务自身设置";
+        return source == "settings" ? "共享设置" : "任务自身设置";
     }
 
     /// <summary>
@@ -243,7 +241,7 @@ public sealed class PuloniaTaskNodeResultViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 收集排查问题用的内部信息；结构化证据和路线 CD 记录只在存在时列出。
+    /// 收集排查问题用的内部信息；路线 CD 记录只在存在时列出。
     /// </summary>
     private static IReadOnlyList<PuloniaTaskHistoryField> CreateTechnicalFields(PuloniaTaskNodeResult result,
         PuloniaTaskPreparedTask? task, IEnumerable<PuloniaRouteCompletion> completions)
@@ -256,13 +254,8 @@ public sealed class PuloniaTaskNodeResultViewModel : ObservableObject
         };
         if (!string.IsNullOrWhiteSpace(result.ReasonCode))
             fields.Add(new PuloniaTaskHistoryField("原因码", result.ReasonCode));
-        if (task?.ResourceVersion is { } version)
-            fields.Add(new PuloniaTaskHistoryField("固定资源版本（SHA-256）", version));
         // 本次完成的路线与节点结果在同一次写盘中提交（完成记录已先写入账户目录），这里保留完整内容便于核对。
         fields.AddRange(completions.Select(CreateCompletionField));
-        fields.AddRange(result.Evidence.Select((item, index) => new PuloniaTaskHistoryField(
-            $"证据 {index + 1} · {item.Kind} · {item.Source}",
-            $"发生时间：{PuloniaTaskHistoryText.Time(item.OccurredAt)}\n{item.Data.ToString(Formatting.Indented)}")));
         return fields;
     }
 

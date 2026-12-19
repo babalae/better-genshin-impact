@@ -12,19 +12,19 @@ namespace BetterGenshinImpact.Pulonia.Models;
 public sealed class PuloniaTaskRunRecord
 {
     /// <summary>
-    /// 执行实例键（<c>primary</c>、<c>child_session</c>、<c>webview:&lt;小写实例名&gt;</c>）：提交时取执行本运行的实例，续跑取发起续跑的实例。
+    /// 执行实例键（<c>primary</c>、<c>child_session</c>、<c>webview:&lt;小写实例名&gt;</c>），提交时取执行本运行的实例。
     /// 本运行的状态与历史只由该实例写入；执行记录据此标明运行在哪个实例。
     /// </summary>
     [JsonProperty("instance", Required = Required.Always)]
     public string Instance { get; set; } = PuloniaInstanceKey.Primary;
 
-    /// <summary>指定账户的运行在执行前完整核验的实际 UID，续跑时按它再次核验；跟随当前账户的运行为空。</summary>
+    /// <summary>指定账户的运行在执行前完整核验的实际 UID；跟随当前账户的运行为空。</summary>
     [JsonProperty("verified_uid")]
     public string? VerifiedUid { get; set; }
 
     /// <summary>
     /// 运行账户 ID，含游戏节点的运行在执行第一个节点前确定；不含游戏节点或尚未开始时为空。
-    /// 续跑时先沿用原运行的值，开始时按续跑规则核对。路线 CD 判定和完成记录、首领领奖次数都按它读写。
+    /// 路线 CD 判定和完成记录、首领领奖次数都按它读写。
     /// </summary>
     [JsonProperty("account_id")]
     public string? AccountId { get; set; }
@@ -117,24 +117,6 @@ public sealed class PuloniaTaskRunRecord
     public List<PuloniaRouteCompletion> RouteCompletions { get; set; } = [];
 
     /// <summary>
-    /// 本次运行执行前已经确认完成、因续跑而跳过的地址。
-    /// </summary>
-    [JsonProperty("completed_task_addresses", Required = Required.DisallowNull)]
-    public List<string> CompletedTaskAddresses { get; set; } = [];
-
-    /// <summary>
-    /// 显式从此节点开始的地址；为空表示继续未完成节点。
-    /// </summary>
-    [JsonProperty("resume_from_task_address")]
-    public string? ResumeFromTaskAddress { get; set; }
-
-    /// <summary>
-    /// 来源运行 ID；普通新运行为空。
-    /// </summary>
-    [JsonProperty("resumed_from_run_id")]
-    public string? ResumedFromRunId { get; set; }
-
-    /// <summary>
     /// 复制一份只替换快照 JSON 的浅副本；请求与各集合沿用同一实例，双方此后都不能再修改。
     /// 运行历史常驻内存时用它去掉快照正文，快照按需从历史文件读取。
     /// </summary>
@@ -159,9 +141,6 @@ public sealed class PuloniaTaskRunRecord
         StartedAt = StartedAt,
         FinishedAt = FinishedAt,
         NodeResults = NodeResults,
-        RouteCompletions = RouteCompletions,
-        CompletedTaskAddresses = CompletedTaskAddresses,
-        ResumeFromTaskAddress = ResumeFromTaskAddress,
-        ResumedFromRunId = ResumedFromRunId
+        RouteCompletions = RouteCompletions
     };
 }

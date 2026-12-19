@@ -26,7 +26,7 @@ public sealed class PuloniaParameterResolutionTests : IDisposable
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "bgi-" + BetterGenshinImpact.Helpers.ShortId.Create(null, 8));
 
     /// <summary>
-    /// 能力默认值 → 共享设置（由外到内，每层先方案后自身，写入参数路径末端）→ 任务参数 → 调用覆盖；
+    /// 能力默认值 → 共享设置（由外到内，每层先方案后自身，写入参数路径末端）→ 任务参数；
     /// 同一对象参数的不同子项来自不同层，每项来源都按设置链记录。
     /// </summary>
     [Fact]
@@ -35,20 +35,19 @@ public sealed class PuloniaParameterResolutionTests : IDisposable
         using var store = await CreateStoreAsync();
         var snapshot = await new PuloniaTaskBuilder(store).BuildAsync(CreateMainPlan(), new PuloniaTaskBuildOptions
         {
-            Definitions = CreateDefinitions(),
-            ParameterOverrides = new Dictionary<string, JObject> { [LeafAAddress] = new() { ["note"] = "call" } }
+            Definitions = CreateDefinitions()
         });
 
-        // 1. 有自身覆盖的叶子：方案在外层分组生效，内层分组和叶子自身覆盖更近，调用覆盖只改任务参数
+        // 1. 有自身覆盖的叶子：方案在外层分组生效，内层分组和叶子自身覆盖更近
         var leafA = Find(snapshot.RootTask, LeafAAddress);
         AssertParameters(leafA, new JObject
         {
-            ["note"] = "call", ["party_name"] = "profile-party", ["auto_run_enabled"] = false,
+            ["note"] = "node", ["party_name"] = "profile-party", ["auto_run_enabled"] = false,
             ["fight"] = new JObject { ["StrategyName"] = "leaf-strategy", ["Timeout"] = 200 }
         });
         AssertSources(leafA.ParameterSources, new Dictionary<string, string>
         {
-            ["note"] = "call/" + LeafAAddress, ["party_name"] = "settings", ["auto_run_enabled"] = "settings", ["fight"] = "settings"
+            ["note"] = LeafAAddress, ["party_name"] = "settings", ["auto_run_enabled"] = "settings", ["fight"] = "settings"
         });
         AssertSources(leafA.SettingSources, new Dictionary<string, string>
         {
@@ -87,11 +86,10 @@ public sealed class PuloniaParameterResolutionTests : IDisposable
         AssertParameters(off, new JObject { ["note"] = "off" });
         Assert.Empty(off.SettingSources);
         Assert.Equal(new[] { "prf-a" }, snapshot.ProfileJsonById.Keys);
-        Assert.Empty(snapshot.PresetJsonById);
     }
 
     /// <summary>
-    /// 没有调用覆盖时，界面预览与运行准备对同一节点得到完全相同的有效参数。
+    /// 界面预览与运行准备对同一节点得到完全相同的有效参数。
     /// </summary>
     [Fact]
     public async Task Preview_MatchesBuilder()

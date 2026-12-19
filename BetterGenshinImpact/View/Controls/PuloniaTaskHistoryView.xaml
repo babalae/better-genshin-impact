@@ -464,12 +464,12 @@
                                                    Symbol="Warning24" />
                                     <TextBlock Grid.Column="1"
                                                FontSize="12"
-                                               Text="部分任务的游戏内结果无法自动确认（标为“待核对”），请在游戏中核对；续跑或重新开始时这些任务可能重复执行。"
+                                               Text="部分任务的游戏内结果无法自动确认（标为“待核对”），请在游戏中核对；重新开始时这些任务可能重复执行。"
                                                TextWrapping="Wrap" />
                                 </Grid>
                             </Border>
                         </StackPanel>
-                        <!-- 操作只在可用时出现：运行中可停止；结束且未全部成功可续跑；已结束的记录可从选中任务重新开始。 -->
+                        <!-- 操作只在可用时出现：运行中可停止；已结束的记录可从选中任务开始一次新运行。 -->
                         <StackPanel Grid.Column="1"
                                     Margin="12,0,0,0"
                                     VerticalAlignment="Top">
@@ -482,19 +482,11 @@
                                        ToolTip="{Binding SelectedRun.StopToolTip, Mode=OneWay}"
                                        ToolTipService.ShowOnDisabled="True"
                                        Visibility="{Binding SelectedRun.IsActive, Mode=OneWay, Converter={StaticResource BoolVisibility}, FallbackValue=Collapsed}" />
-                            <ui:Button Margin="0,0,0,6"
-                                       HorizontalAlignment="Stretch"
-                                       Appearance="Primary"
-                                       Command="{Binding ResumeRunCommand, Mode=OneWay}"
-                                       Content="续跑"
-                                       Icon="{ui:SymbolIcon Play24}"
-                                       ToolTip="沿用这次运行当时的设置，跳过已成功的任务，继续剩下的任务"
-                                       Visibility="{Binding SelectedRun.CanResume, Mode=OneWay, Converter={StaticResource BoolVisibility}, FallbackValue=Collapsed}" />
                             <ui:Button HorizontalAlignment="Stretch"
-                                       Command="{Binding ResumeFromNodeCommand, Mode=OneWay}"
-                                       Content="从选中任务开始"
+                                       Command="{Binding RunFromNodeCommand, Mode=OneWay}"
+                                       Content="从此任务开始运行"
                                        Icon="{ui:SymbolIcon ArrowRedo24}"
-                                       ToolTip="沿用这次运行当时的设置，从下方选中的任务开始重新执行，它和之后的任务都会再执行一次"
+                                       ToolTip="按计划现在的内容，从下方选中的任务开始执行，它和之后的任务都会再执行一次"
                                        ToolTipService.ShowOnDisabled="True"
                                        Visibility="{Binding SelectedRun.IsHistorical, Mode=OneWay, Converter={StaticResource BoolVisibility}, FallbackValue=Collapsed}" />
                         </StackPanel>

@@ -1,5 +1,4 @@
 using System;
-using BetterGenshinImpact.Core.Script.Repositories;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -61,63 +60,8 @@ public partial class PuloniaTaskPlanDocumentViewModel : ObservableObject
     /// </summary>
     private readonly HashSet<string> _collapsedNodeIds = new(StringComparer.Ordinal);
 
-    /// <summary>当前计划（含计划引用）的待更新资源数，由页面检查结果更新，不持久化提示状态。</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasResourceUpdates), nameof(ResourceUpdateSummary))]
-    private int _resourceUpdateCount;
-
-    /// <summary>当前计划（含计划引用）的资源读取错误数，避免把缺失资源确认为新版本。</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasResourceUpdates), nameof(ResourceUpdateSummary))]
-    private int _resourceErrorCount;
-
-    /// <summary>计划卡片是否有可以更新的资源；其他资源检查失败不隐藏可用项。</summary>
-    public bool HasResourceUpdates => ResourceUpdateCount > 0;
-
-    /// <summary>计划卡片的资源检查摘要与批量更新按钮说明。</summary>
-    public string ResourceUpdateSummary => ResourceUpdateCount > 0 && ResourceErrorCount > 0
-        ? $"更新此计划的 {ResourceUpdateCount} 项资源；另有 {ResourceErrorCount} 项检查失败"
-        : ResourceUpdateCount > 0 ? $"更新此计划的 {ResourceUpdateCount} 项任务资源"
-        : ResourceErrorCount > 0 ? $"{ResourceErrorCount} 项资源检查失败，请查看详情"
-        : "任务资源已是本机仓库当前版本";
-
-    /// <summary>按稳定树顺序枚举节点，供资源检查和卡片批量确认使用。</summary>
+    /// <summary>按稳定树顺序枚举节点。</summary>
     public IEnumerable<PuloniaTaskNodeViewModel> EnumerateNodes() => Flatten(RootNode);
-
-    /// <summary>
-    /// 以一次可撤销编辑更新本计划全部指定资源。
-    /// 保存失败时不自动回滚：新引用留在草稿中并显示 LastSaveError，用户可以撤销本次更新或稍后重试保存。
-    /// </summary>
-    public void ApplyConfirmedResourceVersions(IReadOnlyDictionary<string, string> versions,
-        IReadOnlyDictionary<string, ScriptResourceReference?>? references = null)
-    {
-        // 节点被删除、改了路径或来源（会清空检查结果）时拒绝整批，不部分更新同一计划。
-        var nodes = EnumerateNodes().Where(node => versions.ContainsKey(node.Id)).ToArray();
-        if (nodes.Length != versions.Count || nodes.Any(node => !node.CanUpdateResourceVersion
-            || node.ResourceCheckError is not null || node.CurrentResourceVersion != versions[node.Id]))
-            throw new InvalidOperationException("资源检查结果已经变化，请重新检查并确认。");
-        if (nodes.Length == 0)
-            return;
-        // 全部校验通过后才一起更新模型，保留任务参数、开关、目录引用和原执行历史。
-        ApplyMutation(() =>
-        {
-            foreach (var node in nodes)
-            {
-                if (node.Model.Source?.Kind == "directory")
-                {
-                    node.Model.Source.Version = versions[node.Id];
-                    if (references?.TryGetValue(node.Id, out var reference) == true) node.Model.Source.Resource = reference;
-                }
-                else
-                {
-                    node.Model.ResourceVersion = versions[node.Id];
-                    if (references?.TryGetValue(node.Id, out var reference) == true) node.Model.Resource = reference;
-                }
-            }
-        }, SelectedNode);
-        foreach (var node in nodes)
-            node.NotifyResourceVersionChanged();
-    }
 
     /// <summary>
     /// 当前树选中的节点。

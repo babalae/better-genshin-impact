@@ -1,6 +1,7 @@
 using System.Linq;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Pulonia.Models;
+using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.ViewModel.Pages.Pulonia;
 using BetterGenshinImpact.ViewModel.Windows.Pulonia;
 using CommunityToolkit.Mvvm.Input;
@@ -8,7 +9,7 @@ using CommunityToolkit.Mvvm.Input;
 namespace BetterGenshinImpact.ViewModel.Pages;
 
 /// <summary>
-/// “任务计划”页面的运行提交；状态查看、取消与续跑移至共用执行记录视图模型。
+/// “任务计划”页面的运行提交；状态查看、取消与按记录重新开始移至共用执行记录视图模型。
 /// </summary>
 public partial class PuloniaTaskPlanViewModel
 {
@@ -61,6 +62,21 @@ public partial class PuloniaTaskPlanViewModel
         var results = await RunTargets.SubmitAsync(document);
         if ((results.FirstOrDefault(result => result is { IsLocal: true, IsSuccess: true })
              ?? results.FirstOrDefault(result => result.IsSuccess)) is { RunId: { } runId })
+            await History.RevealRunAsync(runId);
+    }
+
+    /// <summary>
+    /// 用计划的当前内容从选中的任务开始在本实例运行，之前的任务记为跳过；分组从它的第一个任务开始。
+    /// </summary>
+    /// <param name="node">起始任务或分组。</param>
+    [RelayCommand]
+    private async Task RunFromTaskAsync(PuloniaTaskNodeViewModel? node)
+    {
+        if (node is null or { IsRoot: true } || !Session.CanRunDocument(node.Document)
+            || PuloniaTaskBuilder.FindTaskAddress(node.Document.Plan, node.Id) is not { } address)
+            return;
+        var results = await RunTargets.SubmitFromTaskAsync(node.Document, address);
+        if (results is [{ RunId: { } runId }])
             await History.RevealRunAsync(runId);
     }
 }

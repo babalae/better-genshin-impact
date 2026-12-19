@@ -297,7 +297,7 @@ public sealed partial class PuloniaTaskService
 
     /// <summary>
     /// 检查忙碌策略，再把请求与定时游标一起提交；只由持有 <see cref="_triggerGate"/> 的调用方进入。
-    /// 手动和续跑请求不经过触发门，与这里的忙碌检查之间仍有窄竞态，最坏多排一个请求，可以接受。
+    /// 手动请求不经过触发门，与这里的忙碌检查之间仍有窄竞态，最坏多排一个请求，可以接受。
     /// </summary>
     /// <param name="plan">触发器所属计划。</param>
     /// <param name="trigger">触发配置。</param>

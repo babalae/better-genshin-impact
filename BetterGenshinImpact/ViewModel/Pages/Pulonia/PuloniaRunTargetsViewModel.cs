@@ -264,7 +264,7 @@ public sealed partial class PuloniaRunTargetsViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 按选择逐个实例提交一次运行：先做提交前确认，再交给编辑会话保存一次计划、检查资源并逐个提交，结果按实例汇总。
+    /// 按选择逐个实例提交一次运行：先做提交前确认，再交给编辑会话保存一次计划并逐个提交，结果按实例汇总。
     /// 组件隐藏时只提交到本实例；没有选择实例时展开弹出层提示，不提交。
     /// </summary>
     /// <param name="document">要运行的计划</param>
@@ -282,6 +282,20 @@ public sealed partial class PuloniaRunTargetsViewModel : ObservableObject
             return [];
         return await _session.RunPlanOnTargetsAsync(document, targets.Select(target => target.Endpoint).ToArray(),
             confirmation.AllowDisplaceOnlineInstance);
+    }
+
+    /// <summary>
+    /// 保存计划后从指定任务开始在本实例运行一次；节点地址只按本实例准备的快照解析，不下发到子实例。
+    /// </summary>
+    /// <param name="document">要运行的计划</param>
+    /// <param name="startTaskAddress">起始任务的节点地址</param>
+    /// <returns>本实例的提交结果；未提交时为空</returns>
+    public async Task<IReadOnlyList<PuloniaRunSubmitResult>> SubmitFromTaskAsync(PuloniaTaskPlanDocumentViewModel document,
+        string startTaskAddress)
+    {
+        if (await ConfirmTargetsAsync(document, [Options.First(option => option.IsLocal)]) is not { } confirmation)
+            return [];
+        return await _session.RunPlanOnTargetsAsync(document, [null], confirmation.AllowDisplaceOnlineInstance, startTaskAddress);
     }
 
     /// <summary>

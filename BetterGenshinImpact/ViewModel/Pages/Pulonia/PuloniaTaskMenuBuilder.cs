@@ -23,8 +23,7 @@ public static class PuloniaTaskMenuBuilder
         ("pathing", "地图追踪任务…"),
         ("javascript", "JS 脚本任务…"),
         ("keymouse", "录制回放任务…"),
-        ("shell", "Shell 任务…"),
-        ("csharp", "进程内 C# 任务…")
+        ("shell", "Shell 任务…")
     ];
 
     /// <summary>

@@ -25,17 +25,16 @@ public sealed class PuloniaTaskHistoryTests : IDisposable
     // 本次完成的路线的归档与重启回归由 PuloniaRouteCooldownTests 以文件级 CD 覆盖。
 
     /// <summary>
-    /// 重新打开存储后，类型专属返回值、多行中文日志与结构化证据仍完整保留。
+    /// 重新打开存储后，类型专属返回值与多行中文日志仍完整保留。
     /// </summary>
     [Fact]
-    public async Task LocalArchive_KeepsResultDataAndEvidence()
+    public async Task LocalArchive_KeepsResultData()
     {
         var record = CreateRecord();
         record.NodeResults.Add(new PuloniaTaskNodeResult("history-test/shell", "Shell 日志", "shell", 1,
             PuloniaTaskNodeStatus.Succeeded, "进程结束", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
             new JObject { ["exit_code"] = 0, ["standard_output"] = "中文日志\n下一行", ["standard_output_truncated"] = true },
-            PuloniaTaskOutcomeKind.ExecutedUnverified,
-            [new PuloniaTaskEvidence { Source = "history-test", Data = new JObject { ["proof"] = 42 } }]));
+            PuloniaTaskOutcomeKind.ExecutedUnverified));
         using (var store = new PuloniaTaskStore(_directory))
             await store.ArchiveRunAsync(record);
         using var reopened = new PuloniaTaskStore(_directory);
@@ -44,7 +43,6 @@ public sealed class PuloniaTaskHistoryTests : IDisposable
         Assert.Equal("中文日志\n下一行", node.Data.Value<string>("standard_output"));
         Assert.True(node.Data.Value<bool>("standard_output_truncated"));
         Assert.Equal(PuloniaTaskOutcomeKind.ExecutedUnverified, node.OutcomeKind);
-        Assert.Equal(42, Assert.Single(node.Evidence).Data.Value<int>("proof"));
     }
 
     /// <summary>
@@ -76,7 +74,7 @@ public sealed class PuloniaTaskHistoryTests : IDisposable
     {
         using var store = new PuloniaTaskStore(_directory);
         var stopService = new TaskStopService(NullLogger<TaskStopService>.Instance);
-        var registry = new PuloniaCSharpTaskRegistry();
+        var registry = new PuloniaTestTaskRegistry();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var cleanupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var allowCleanup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -179,7 +177,7 @@ public sealed class PuloniaTaskHistoryTests : IDisposable
     {
         using var store = new PuloniaTaskStore(_directory);
         var stopService = new TaskStopService(NullLogger<TaskStopService>.Instance);
-        var registry = new PuloniaCSharpTaskRegistry();
+        var registry = new PuloniaTestTaskRegistry();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var cleanupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var allowCleanup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -270,8 +268,8 @@ public sealed class PuloniaTaskHistoryTests : IDisposable
     /// 建立纯 C# 服务，游戏协调器的运行时永不使用，不启动游戏会话。
     /// </summary>
     private static PuloniaTaskService CreateService(PuloniaTaskStore store,
-        PuloniaCSharpTaskRegistry? registry = null, TaskStopService? stopService = null) => new(store,
-        new PuloniaTaskBuilder(store), [new PuloniaCSharpTaskExecutor(registry ?? new PuloniaCSharpTaskRegistry())],
+        PuloniaTestTaskRegistry? registry = null, TaskStopService? stopService = null) => new(store,
+        new PuloniaTaskBuilder(store), [new PuloniaTestTaskExecutor(registry ?? new PuloniaTestTaskRegistry())],
         new PuloniaGameTaskCoordinator(null!), stopService ?? new TaskStopService(NullLogger<TaskStopService>.Instance));
 
     /// <summary>
@@ -285,7 +283,7 @@ public sealed class PuloniaTaskHistoryTests : IDisposable
             Name = "根分组", Children =
             [new PuloniaTask
             {
-                Name = "测试节点", TaskType = "csharp",
+                Name = "测试节点", TaskType = PuloniaTestTaskExecutor.TaskType,
                 Parameters = new JObject { ["operation"] = operation, ["values"] = new JArray(1, 2, 3) }
             }]
         }
