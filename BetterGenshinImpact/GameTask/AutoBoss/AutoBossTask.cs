@@ -55,8 +55,6 @@ public class AutoBossTask : ISoloTask<Dictionary<string, int>>
     private static readonly TimeSpan OriginalResinRecoveryInterval = TimeSpan.FromMinutes(8);
     private const int MaxQuickUseQuantity = 20;
 
-    private string PathingAssetFolder => Global.Absolute(@"GameTask\AutoBoss\Assets\Pathing");
-
     private double AssetScale => TaskContext.Instance().SystemInfo.AssetScale;
 
     private static RecognitionObject LoadRecognitionObject(string objectName)
@@ -978,34 +976,12 @@ public class AutoBossTask : ISoloTask<Dictionary<string, int>>
             throw new Exception("当前选择的自动战斗策略文件不存在");
         }
 
-        foreach (var route in GetRequiredRouteFiles(_taskParam.BossName))
+        foreach (var route in AutoBossRouteCatalog.EnumerateRouteFiles(GetBossRouteEntry()))
         {
-            if (!File.Exists(BuildPathingAssetPath(route)))
+            if (!AutoBossAssets.Exists(route))
             {
-                throw new FileNotFoundException($"未找到首领路线文件：{route}", BuildPathingAssetPath(route));
+                throw new FileNotFoundException($"未找到首领路线文件：{route}", AutoBossAssets.ResolvePath(route));
             }
-        }
-    }
-
-    /// <summary>
-    /// 获取指定 Boss 启动任务前必须存在的路线文件名。
-    /// </summary>
-    /// <param name="bossName">Boss 名称。</param>
-    /// <returns>需要校验的路线文件名序列。</returns>
-    private static IEnumerable<string> GetRequiredRouteFiles(string bossName)
-    {
-        if (AutoBossData.IsNoPathingSupportBoss(bossName))
-        {
-            yield return $"{bossName}强制传送.json";
-            yield return $"{bossName}键鼠前往.json";
-            yield break;
-        }
-
-        yield return $"{bossName}前往.json";
-
-        if (AutoBossData.IsTalkToStartBoss(bossName))
-        {
-            yield return $"{bossName}战斗后快速前往.json";
         }
     }
 
@@ -1051,29 +1027,55 @@ public class AutoBossTask : ISoloTask<Dictionary<string, int>>
     }
 
     /// <summary>
-    /// 按 Boss 类型执行前往路线，特殊 Boss 使用强制传送加键鼠宏路线。
+    /// 按清单声明的步骤序列前往 Boss，步骤类型由清单决定，代码不关心 Boss 属于哪种类型。
     /// </summary>
     private async Task NavigateToBoss()
     {
         _logger.LogInformation("{Name}：前往 {Boss}", Name, _taskParam.BossName);
-        if (AutoBossData.IsNoPathingSupportBoss(_taskParam.BossName))
-        {
-            await RunPathingFile($"{_taskParam.BossName}强制传送.json");
-            await RunKeyMouseFile($"{_taskParam.BossName}键鼠前往.json");
-            return;
-        }
-
-        await RunPathingFile($"{_taskParam.BossName}前往.json");
+        await RunApproach(GetBossRouteEntry());
     }
 
     /// <summary>
-    /// 加载并执行 AutoBoss 资产目录中的寻路 JSON 文件。
+    /// 顺序执行清单中的前往步骤：地图追踪走寻路，键鼠步骤走宏回放。
     /// </summary>
-    /// <param name="fileName">路线文件名。</param>
-    private async Task RunPathingFile(string fileName)
+    /// <param name="entry">当前 Boss 的清单条目。</param>
+    private async Task RunApproach(AutoBossRouteEntry entry)
+    {
+        for (var i = 0; i < entry.Approach.Count; i++)
+        {
+            var step = entry.Approach[i];
+            if (AutoBossStepType.Pathing.Equals(step.Type, StringComparison.OrdinalIgnoreCase))
+            {
+                await RunPathingFile(step.File);
+            }
+            else if (AutoBossStepType.KeyMouse.Equals(step.Type, StringComparison.OrdinalIgnoreCase))
+            {
+                await RunKeyMouseFile(step.File);
+            }
+            else
+            {
+                throw new Exception($"首领 {_taskParam.BossName} 的第 {i + 1} 个前往步骤类型无效：{step.Type}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// 取当前 Boss 的清单条目。
+    /// </summary>
+    /// <returns>当前 Boss 的清单条目。</returns>
+    private AutoBossRouteEntry GetBossRouteEntry()
+    {
+        return AutoBossRouteCatalog.Find(_taskParam.BossName)!;
+    }
+
+    /// <summary>
+    /// 加载并执行清单中的寻路路线。
+    /// </summary>
+    /// <param name="routePath">相对 AutoBoss 资源根目录的路线路径。</param>
+    private async Task RunPathingFile(string routePath)
     {
         await _returnMainUiTask.Start(_ct);
-        var task = PathingTask.BuildFromFilePath(BuildPathingAssetPath(fileName)) ?? throw new Exception($"路径文件解析失败：{fileName}");
+        var task = AutoBossAssets.LoadPathingTask(routePath) ?? throw new Exception($"路径文件解析失败：{routePath}");
         await RunPathingTask(task);
     }
 
@@ -1103,24 +1105,14 @@ public class AutoBossTask : ISoloTask<Dictionary<string, int>>
     }
 
     /// <summary>
-    /// 执行 AutoBoss 资产目录中的键鼠宏路线文件。
+    /// 执行清单中的键鼠宏路线文件。
     /// </summary>
-    /// <param name="fileName">键鼠宏文件名。</param>
-    private async Task RunKeyMouseFile(string fileName)
+    /// <param name="routePath">相对 AutoBoss 资源根目录的键鼠宏路径。</param>
+    private async Task RunKeyMouseFile(string routePath)
     {
         await _returnMainUiTask.Start(_ct);
-        var json = await File.ReadAllTextAsync(BuildPathingAssetPath(fileName), _ct);
+        var json = AutoBossAssets.ReadText(routePath);
         await KeyMouseMacroPlayer.PlayMacro(json, _ct, false);
-    }
-
-    /// <summary>
-    /// 拼接 AutoBoss 路线资产的绝对路径。
-    /// </summary>
-    /// <param name="fileName">路线或键鼠宏文件名。</param>
-    /// <returns>资源文件绝对路径。</returns>
-    private string BuildPathingAssetPath(string fileName)
-    {
-        return Path.Combine(PathingAssetFolder, fileName);
     }
 
     /// <summary>
@@ -1500,30 +1492,31 @@ public class AutoBossTask : ISoloTask<Dictionary<string, int>>
     /// </summary>
     private async Task RepositionAfterFight()
     {
-        if (AutoBossData.IsTalkToStartBoss(_taskParam.BossName))
+        var entry = GetBossRouteEntry();
+        var reposition = entry.Reposition;
+        if (AutoBossReposition.Route.Equals(reposition, StringComparison.OrdinalIgnoreCase))
         {
             _logger.LogInformation("{Name}：战后重新靠近交互点", Name);
-            await RunPathingFile($"{_taskParam.BossName}战斗后快速前往.json");
+            await RunPathingFile(entry.RepositionRoute);
             return;
         }
 
-        if (AutoBossData.IsNoPathingSupportBoss(_taskParam.BossName))
+        if (AutoBossReposition.ReplayApproach.Equals(reposition, StringComparison.OrdinalIgnoreCase))
         {
-            _logger.LogInformation("{Name}：重新执行特殊路线靠近首领", Name);
-            await NavigateToBoss();
+            _logger.LogInformation("{Name}：重新执行完整前往步骤靠近首领", Name);
+            await RunApproach(entry);
             return;
         }
 
-        if (AutoBossData.ShouldRerunRoute(_taskParam.BossName))
+        if (!AutoBossReposition.LastPoint.Equals(reposition, StringComparison.OrdinalIgnoreCase))
         {
-            _logger.LogInformation("{Name}：重新执行完整路线靠近首领", Name);
-            await RunPathingFile($"{_taskParam.BossName}前往.json");
-            return;
+            throw new Exception($"首领 {_taskParam.BossName} 的战后重定位策略无效：{reposition}");
         }
 
         _logger.LogInformation("{Name}：重新靠近首领位置并等待 4 秒", Name);
-        var routePath = BuildPathingAssetPath($"{_taskParam.BossName}前往.json");
-        var originalTask = PathingTask.BuildFromFilePath(routePath) ?? throw new Exception($"路径文件解析失败：{routePath}");
+        var normalRoute = entry.LastPathingFile();
+        var originalTask = AutoBossAssets.LoadPathingTask(normalRoute)
+                           ?? throw new Exception($"路径文件解析失败：{normalRoute}");
         var lastPosition = originalTask.Positions.LastOrDefault() ?? throw new Exception("路线文件缺少路径点");
         var repositionTask = new PathingTask
         {
