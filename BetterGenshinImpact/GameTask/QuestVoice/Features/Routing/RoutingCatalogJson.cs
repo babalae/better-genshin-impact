@@ -57,12 +57,14 @@ internal static class RoutingCatalogJson
         Object(element, field, version == 2 ? [.. legacyFields, "ProviderId", "InstanceId", "ProviderVoiceId"] : legacyFields);
         var provider = version == 2 ? Optional(element, "ProviderId", field + ".ProviderId") ?? "gpt-sovits" : "gpt-sovits";
         var instance = version == 2 ? Optional(element, "InstanceId", field + ".InstanceId") : null;
-        var hasAssets = Tts.TtsProviderRegistry.GetInfo(provider).Capabilities.VoiceAssets;
+        var hasAssets = TTS.TtsProviderRegistry.GetInfo(provider).Capabilities.VoiceAssets;
         var remote = instance is null ? serverSidePaths : instance == "remote";
         string PathField(string key)
         {
             if (!hasAssets) return "";
-            var value = String(element, key, field + "." + key);
+            // 版本 2 允许未填写的资源（缺失或空字符串），声线视为未完成。
+            var value = version == 2 ? Blank(element, key, field + "." + key) : String(element, key, field + "." + key);
+            if (value.Length == 0) return "";
             if (remote) return value;
             // 版本一仍严格使用相对路径；版本二允许编辑器选择本机绝对路径。
             return version == 2 && Path.IsPathFullyQualified(value) ? Path.GetFullPath(value)
@@ -70,7 +72,7 @@ internal static class RoutingCatalogJson
         }
         return new(String(element, "Id", field + ".Id"), String(element, "Name", field + ".Name"),
             PathField("GptWeightsPath"), PathField("SovitsWeightsPath"), PathField("ReferenceAudioPath"),
-            hasAssets ? String(element, "PromptText", field + ".PromptText") : "", Optional(element, "RequestedEmotion", field + ".RequestedEmotion"),
+            !hasAssets ? "" : version == 2 ? Blank(element, "PromptText", field + ".PromptText") : String(element, "PromptText", field + ".PromptText"), Optional(element, "RequestedEmotion", field + ".RequestedEmotion"),
             Optional(element, "ReferenceEmotion", field + ".ReferenceEmotion"), provider, instance,
             version == 2 ? Optional(element, "ProviderVoiceId", field + ".ProviderVoiceId") : null);
     }
@@ -100,6 +102,15 @@ internal static class RoutingCatalogJson
         var text = value.GetString()!;
         RoutingCatalogValidation.Text(text, field);
         return text;
+    }
+
+    /// <summary>可留空的文本：缺失、null 或空白都返回空字符串，其他非字符串值仍然拒绝。</summary>
+    private static string Blank(JsonElement element, string key, string field)
+    {
+        if (!element.TryGetProperty(key, out var value) || value.ValueKind == JsonValueKind.Null) return "";
+        if (value.ValueKind != JsonValueKind.String) throw RoutingPath.Invalid(field, "String required.");
+        var text = value.GetString()!;
+        return string.IsNullOrWhiteSpace(text) ? "" : RoutingCatalogValidation.Normalize(text, field);
     }
 
     /// <summary>Optional：执行RoutingCatalogJson中的对应校验或计算步骤。</summary>

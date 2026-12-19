@@ -3,7 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace BetterGenshinImpact.Core.Config;
 
-/// <summary>新增引擎独立保存实例和默认声音；角色 profile 仅保存引用。</summary>
+/// <summary>一个引擎的连接和默认声音；4 个引擎共用此结构，角色声线仅保存引用。</summary>
 public partial class QuestVoiceEngineConfig : ObservableObject
 {
     /// <summary>本地或默认服务的根地址，保留反向代理子路径。</summary>
@@ -30,6 +30,8 @@ public partial class QuestVoiceEngineConfig : ObservableObject
     /// <summary>完整缺省值不要求额外安装，不覆盖旧配置。</summary>
     public static Dictionary<string, QuestVoiceEngineConfig> Defaults() => new()
     {
+        // GPT-SoVITS 的声音由声线（权重 + 参考音频）决定，没有引擎级默认声音。
+        ["gpt-sovits"] = new() { LocalUrl = "http://127.0.0.1:9880/", VoiceId = "" },
         ["voicevox"] = new() { LocalUrl = "http://127.0.0.1:50021/", VoiceId = "0", Language = "ja" },
         ["vits-simple-api"] = new() { LocalUrl = "http://127.0.0.1:23456/", VoiceId = "VITS:0", Language = "auto" },
         ["openai-speech"] = new() { LocalUrl = "https://api.openai.com/v1/", VoiceId = "alloy", Format = "mp3" }

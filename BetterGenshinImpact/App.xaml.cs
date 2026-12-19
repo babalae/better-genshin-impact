@@ -60,6 +60,7 @@ using BetterGenshinImpact.ViewModel;
 using BetterGenshinImpact.ViewModel.Controls;
 using BetterGenshinImpact.ViewModel.Pages;
 using BetterGenshinImpact.ViewModel.Pages.Plugins;
+using BetterGenshinImpact.ViewModel.Pages.QuestVoiceSettings;
 using BetterGenshinImpact.ViewModel.Pages.View;
 using BetterGenshinImpact.ViewModel.SoloTaskSettings;
 using BetterGenshinImpact.ViewModel.Windows;

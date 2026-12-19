@@ -1,5 +1,6 @@
 using System.Threading.Tasks;
 using BetterGenshinImpact.View.Windows;
+using BetterGenshinImpact.ViewModel.Pages.QuestVoiceSettings;
 
 namespace BetterGenshinImpact.ViewModel.Pages;
 
@@ -13,7 +14,7 @@ internal static class QuestVoiceSettingsExitGuard
         await Task.Delay(700);
         var owner = App.GetService<QuestVoiceSettingsViewModel>();
         if (owner is null || await owner.FlushSettingsAsync()) return true;
-        await ThemedMessageBox.WarningAsync("自动配音配置仍有未保存草稿。请修正输入、处理文件冲突，或导出草稿后明确放弃并重新加载，再退出。", "配置尚未保存");
+        await ThemedMessageBox.WarningAsync("自动配音的角色与声线还有未保存的修改。请打开自动配音设置按提示修正，或在「高级」页导出后重新加载，再退出。", "设置尚未保存");
         return false;
     }
 }

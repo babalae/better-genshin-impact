@@ -1,0 +1,95 @@
+<!-- 自动配音设置窗口和各页面共用的样式；每个页面显式合并本字典，不依赖稍后挂接的父视图资源。 -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                    xmlns:converters="clr-namespace:BetterGenshinImpact.View.Converters">
+    <!-- true 显示 -->
+    <BooleanToVisibilityConverter x:Key="QvVisible" />
+    <!-- true 隐藏 -->
+    <converters:BooleanToVisibilityRevertConverter x:Key="QvCollapsed" />
+
+    <!-- 页面标题 -->
+    <Style x:Key="QvPageTitle" TargetType="ui:TextBlock">
+        <Setter Property="FontTypography" Value="Subtitle" />
+        <Setter Property="Margin" Value="0,0,0,4" />
+    </Style>
+    <!-- 页面说明 -->
+    <Style x:Key="QvPageDescription" TargetType="ui:TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Margin" Value="0,0,0,16" />
+    </Style>
+    <!-- 分组标题 -->
+    <Style x:Key="QvGroupTitle" TargetType="ui:TextBlock">
+        <Setter Property="FontTypography" Value="BodyStrong" />
+        <Setter Property="Margin" Value="0,8,0,8" />
+    </Style>
+    <!-- 次要说明文字 -->
+    <Style x:Key="QvHint" TargetType="ui:TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="FontSize" Value="12" />
+    </Style>
+    <!-- 字段标签 -->
+    <Style x:Key="QvLabel" TargetType="ui:TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        <Setter Property="Margin" Value="0,10,0,4" />
+    </Style>
+    <!-- 错误提示 -->
+    <Style x:Key="QvError" TargetType="ui:TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <!-- 内容分区：卡片背景和圆角描边 -->
+    <Style x:Key="QvSection" TargetType="Border">
+        <Setter Property="Padding" Value="16" />
+        <Setter Property="Margin" Value="0,0,0,12" />
+        <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <!-- 小徽标（默认、未分配等） -->
+    <Style x:Key="QvBadge" TargetType="Border">
+        <Setter Property="Padding" Value="6,1" />
+        <Setter Property="Margin" Value="6,0,0,0" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+    </Style>
+    <!-- 左侧列表：卡片背景，项目拉伸 -->
+    <Style x:Key="QvList" TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
+        <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+        <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+        <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+        <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
+    </Style>
+    <Style x:Key="QvListItem" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+        <Setter Property="Padding" Value="10,8" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <!-- 分段筛选：横向排列的选择列表 -->
+    <Style x:Key="QvSegmented" TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="ItemsPanel">
+            <Setter.Value>
+                <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="ItemContainerStyle">
+            <Setter.Value>
+                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                    <Setter Property="Padding" Value="12,4" />
+                    <Setter Property="Margin" Value="0,0,4,0" />
+                </Style>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>
