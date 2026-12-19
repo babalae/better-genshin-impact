@@ -84,7 +84,9 @@ namespace BetterGenshinImpact.GameTask.Model.GameUI
             /// 单次滚动得到的页面
             /// </summary>
             /// <param name="ImageRegion">供枚举输出的队列</param>
-            private record Page(ImageRegion PageRegion, Queue<Rect> ItemRects);
+            /// <param name="ItemRects">本页待输出的格子</param>
+            /// <param name="RowBands">本页各行带签名，用于下一屏的重叠行判定</param>
+            private record Page(ImageRegion PageRegion, Queue<Rect> ItemRects, byte[][] RowBands);
             private Page? currentPage;
             private Tuple<ImageRegion, Rect>? current;
             Tuple<ImageRegion, Rect> IAsyncEnumerator<Tuple<ImageRegion, Rect>>.Current => current ?? throw new NullReferenceException();
@@ -510,7 +512,7 @@ namespace BetterGenshinImpact.GameTask.Model.GameUI
                         {
                             using var ra4 = this._runtime.CaptureToRectArea();
                             ra4.MoveTo(this.roi.X + this.roi.Width / 2, this.roi.Y + this.roi.Height / 2);
-                            await this._runtime.Delay(300, ct);
+                            await this._runtime.Delay(100, ct);
 
                             owner.OnBeforeScroll?.Invoke();
                             if (!await this.gridScroller.TryVerticalScollDown((src, columns) => GetGridItems(src, columns)))
@@ -527,17 +529,36 @@ namespace BetterGenshinImpact.GameTask.Model.GameUI
                             imageRegion = ra.DeriveCrop(this.roi);
                         }
 
-                        var rects = GetGridItems(imageRegion.SrcMat, this.columns);
-                        var cells = PostProcess(imageRegion.SrcMat, rects, (int)(0.025 * this.roi.Height));
+                        List<Rect> rects = GetGridItems(imageRegion.SrcMat, this.columns).ToList();
+                        List<GridCell> cells = PostProcess(imageRegion.SrcMat, rects, (int)(0.025 * this.roi.Height)).ToList();
 
-                        if (!cells.Any())
+                        if (cells.Count == 0)
                         {
                             imageRegion.Dispose();
                             return false;
                         }
 
+                        byte[][] rowBands = GridPageSignature.RowBands(imageRegion.SrcMat, cells);
+                        if (this.currentPage != null)
+                        {
+                            int overlapRows = GridPageSignature.FindOverlap(this.currentPage.RowBands, rowBands);
+                            if (overlapRows > 0)
+                            {
+                                List<int> rowOrder = cells.Select(c => c.RowNum).Distinct().OrderBy(x => x).ToList();
+                                HashSet<int> skipped = rowOrder.Take(overlapRows).ToHashSet();
+                                cells = cells.Where(c => !skipped.Contains(c.RowNum)).ToList();
+                            }
+
+                            if (cells.Count == 0)
+                            {
+                                imageRegion.Dispose();
+                                return false;
+                            }
+                        }
+
                         this.currentPage?.PageRegion?.Dispose();
-                        this.currentPage = new Page(imageRegion, new Queue<Rect>(cells.OrderBy(c => c.RowNum).ThenBy(c => c.ColNum).Select(c => c.Rect)));
+                        this.currentPage = new Page(imageRegion,
+                            new Queue<Rect>(cells.OrderBy(c => c.RowNum).ThenBy(c => c.ColNum).Select(c => c.Rect)), rowBands);
 
                         owner.OnAfterTurnToNewPage?.Invoke(Tuple.Create(imageRegion, cells.Select(c => Tuple.Create(c.Rect, c.IsPhantom))));
                     }
