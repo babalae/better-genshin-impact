@@ -93,15 +93,14 @@ public interface IPuloniaAccountService
     /// <summary>
     /// 保存账户目录及本次填写的登录凭据（先保存目录、后写凭据）。被删除或清空 UID 的账户仍被计划指定、
     /// 或被删除的账户正在运行时拒绝保存。
-    /// 已注册 <see cref="IPuloniaAccountDataHandler"/> 时，UID 修改先经各模块检查（如新 UID 已有狛荷屋记录时拒绝）；
-    /// 目录保存后关联数据随 UID 改名、随账户删除，失败时由结果的 <see cref="PuloniaGenshinAccountSaveResult.DataWarning"/> 说明。
-    /// 关联数据处理完成后才触发 <see cref="AccountsChanged"/>。
+    /// 按账户保存的数据（路线 CD、首领领奖、库存）以账户 ID 为目录：修改 UID 时不变，删除账户时一并删除。
+    /// 保存完成后触发 <see cref="AccountsChanged"/>。
     /// </summary>
     /// <param name="settings">要保存的目录草稿，调用方对象不会被修改</param>
     /// <param name="credentials">以账户 ID 为键的新登录凭据</param>
     /// <param name="ct">取消令牌</param>
-    /// <returns>保存后的目录、凭据写入失败说明与关联数据警告</returns>
-    /// <exception cref="InvalidOperationException">目录不合法、修订冲突、删除被拒绝或 UID 修改被关联数据模块拒绝</exception>
+    /// <returns>保存后的目录与凭据写入失败说明</returns>
+    /// <exception cref="InvalidOperationException">目录不合法、修订冲突或删除被拒绝</exception>
     Task<PuloniaGenshinAccountSaveResult> SaveAccountsAsync(PuloniaGenshinAccountSettings settings,
         IReadOnlyDictionary<string, (string UserName, string Password)> credentials, CancellationToken ct = default);
 
@@ -152,7 +151,7 @@ public interface IPuloniaAccountService
     Task<IReadOnlyList<PuloniaAccountPlanUsage>> ListPlansSpecifyingAccountAsync(string accountId, CancellationToken ct = default);
 
     /// <summary>
-    /// 删除该账户时会一并删除的数据：登录凭据、不再被引用的账户图片、完成记录、首领领奖次数，以及其他模块按 UID 存放的数据。
+    /// 删除该账户时会一并删除的数据：登录凭据、不再被引用的账户图片、完成记录、首领领奖次数与库存记录。
     /// 只读取，不删除；账户不在目录中时各项为空。
     /// </summary>
     /// <param name="accountId">账户 ID</param>

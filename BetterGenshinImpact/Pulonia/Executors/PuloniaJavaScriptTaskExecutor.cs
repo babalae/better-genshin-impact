@@ -77,7 +77,7 @@ public sealed class PuloniaJavaScriptTaskExecutor : IPuloniaTaskExecutor
         using var autoEat = partyConfig.AutoEatEnabled
             ? TaskTriggerDispatcher.Instance().AddTrigger("AutoEat", null) : null;
 
-        var project = new ScriptProject(relativeProjectPath, scriptRoot, repositoryResources);
+        var project = new ScriptProject(relativeProjectPath, scriptRoot, repositoryResources, context.AccountId);
         await project.ExecuteAsync(runtime, settings, partyConfig, ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         return PuloniaTaskOutcome.ExecutedUnverified("JS 项目已执行完成，但旧脚本没有结构化副作用证据。");

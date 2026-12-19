@@ -1,11 +1,12 @@
 using System.Linq;
+using BetterGenshinImpact.ViewModel.Controls;
 using BetterGenshinImpact.ViewModel.Pages.Pulonia;
 
 namespace BetterGenshinImpact.ViewModel.Pages;
 
 /// <summary>
-/// 账户页中所选账户的账户进度：“路线 CD”页签（固定为所选账户的 CD 总览）与“首领领奖”页签（只读）。
-/// 两者不属于草稿：清除路线 CD 记录立即生效，“保存”和“放弃修改”不受影响。
+/// 账户页中按所选账户保存的数据：“路线 CD”页签（固定为所选账户的 CD 总览）、“首领领奖”页签（只读）与“库存”页签。
+/// 三者不属于草稿：清除路线 CD 记录、修订或导入库存立即生效，“保存”和“放弃修改”不受影响。
 /// 任务计划页与新一条龙页的“查看路线 CD”先通过 <see cref="RequestShowRouteCooldowns"/> 记下要查看的账户和计划，再导航到本页。
 /// </summary>
 public partial class PuloniaAccountsPageViewModel
@@ -16,6 +17,9 @@ public partial class PuloniaAccountsPageViewModel
     /// <summary>详情页签“首领领奖”的序号。</summary>
     internal const int BossRewardTabIndex = 3;
 
+    /// <summary>详情页签“库存”的序号。</summary>
+    internal const int InventoryTabIndex = 4;
+
     /// <summary>尚未应用的“查看路线 CD”请求：要选中的账户与计划筛选；没有请求时为 null。</summary>
     private (string? AccountId, string? PlanId)? _routeCooldownRequest;
 
@@ -24,6 +28,9 @@ public partial class PuloniaAccountsPageViewModel
 
     /// <summary>“首领领奖”页签：所选账户在各计划首领讨伐节点当前批次内的累计领奖次数。</summary>
     public PuloniaBossRewardOverviewViewModel BossRewards { get; }
+
+    /// <summary>“库存”页签：所选账户的物品数量，可从 JSON 文件导入或人工修订；测试直接构造时为空。</summary>
+    public AccountRecordsInventoryViewModel? Inventory { get; }
 
     /// <summary>
     /// 记下“查看路线 CD”请求：进入本页、账户列表就绪后选中该账户，详情切到“路线 CD”，并按该计划筛选。
@@ -57,11 +64,15 @@ public partial class PuloniaAccountsPageViewModel
         SelectedDetailTabIndex = RouteCooldownTabIndex;
     }
 
-    /// <summary>所选账户变化后，路线 CD 与首领领奖改为该账户；列表重建期间短暂为空时两者都显示为空。</summary>
+    /// <summary>所选账户变化后，路线 CD、首领领奖与库存改为该账户；列表重建期间短暂为空时都显示为空。</summary>
     /// <param name="account">新的所选账户</param>
     private void SyncProgressAccount(PuloniaAccountItemViewModel? account)
     {
         RouteCooldowns.SetFixedAccount(account?.Id);
         BossRewards.SetAccount(account?.Id);
+        SyncInventoryAccount();
     }
+
+    /// <summary>库存改为所选账户；使用已保存的资料，尚未保存的新账户没有库存。</summary>
+    private void SyncInventoryAccount() => Inventory?.SetAccount(SelectedAccount?.Saved);
 }

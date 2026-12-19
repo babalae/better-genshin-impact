@@ -46,18 +46,6 @@ public sealed partial class InventoryStore
             }
             Require(item["Reference"]?.Type == JTokenType.String && (string?)item["Reference"] == key, key + ".Reference", "来源标识须为文本并与条目键完全一致");
             Require(item["DisplayName"]?.Type == JTokenType.String && !string.IsNullOrWhiteSpace((string?)item["DisplayName"]) && ((string)item["DisplayName"]!).Length <= 1024, key + ".DisplayName", "显示名称须为 1～1024 字符的非空文本");
-            // 老版本省略 Attempts 时使用模型默认空列表，显式 null 则拒绝。
-            if (item["Attempts"] == null) continue;
-            Require(item["Attempts"] is JArray, key + ".Attempts", "旧版上报记录须为数组，不能为 null");
-            foreach (var attempt in (JArray)item["Attempts"]!)
-            {
-                Require(attempt is JObject, attempt.Path, "旧版上报记录必须为对象");
-                Require(attempt["Id"]?.Type == JTokenType.String && !string.IsNullOrWhiteSpace((string?)attempt["Id"]), attempt.Path + ".Id", "记录标识必须为非空文本");
-                Require(attempt["Uid"]?.Type == JTokenType.String && System.Text.RegularExpressions.Regex.IsMatch((string)attempt["Uid"]!, "^[0-9]{1,20}$"), attempt.Path + ".Uid", "旧版账号标识须为 1～20 位数字文本");
-                Require(attempt["CreatedAt"]?.Type == JTokenType.String && DateTimeOffset.TryParse((string?)attempt["CreatedAt"], out _), attempt.Path + ".CreatedAt", "创建时间须为可解析的时间文本");
-                Require(attempt["Failed"]?.Type == JTokenType.Boolean, attempt.Path + ".Failed", "失败标记只能为 true 或 false");
-                if (attempt["Errors"] != null) Require(attempt["Errors"] is JArray errors && errors.All(error => error.Type == JTokenType.String), attempt.Path + ".Errors", "错误说明须为文本数组");
-            }
         }
     }
 

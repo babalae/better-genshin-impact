@@ -12,6 +12,7 @@
   - 狛荷屋的 UID 列表改为读取账户目录。
   - 触发器的执行实例可以多选，触发游标按执行实例记录。
 - 第 4 版（2026-12-18）：账户不再和实例绑定。运行开始时读取游戏画面右下角的 UID，读到谁就为谁执行；删除实例当前账户、UID 比对、切换前检查和提交前的账户检查。
+- 第 4 版补充（2026-12-19）：“狛荷屋”改名为“库存”，以账户 ID 为主体保存在账户目录内，独立菜单移除，入口为账户页的“库存”页签（4.9）。
 - 第 3 版补充（2026-10-31）：定时触发器改为各执行实例自己检查，主实例不再替子实例检查或下发定时；计划热键只在主实例注册，只在主实例执行，子实例不支持热键触发。
 
 相关文档：[三种实例的能力边界](instance-capability-boundaries.md)、[多实例命名管道协议](multi-instance-ipc.md)、[Pulonia 概要设计](pulonia/README.md)。
@@ -57,7 +58,7 @@ flowchart LR
 
 归属规则：
 
-- **账户属于 Pulonia。** 账户目录、完成记录、首领领奖次数都存在 `User/Pulonia` 下，由 Pulonia 的存储层读写。狛荷屋等其他模块使用的 UID 列表也来自账户目录。
+- **账户属于 Pulonia。** 账户目录、完成记录、首领领奖次数都存在 `User/Pulonia` 下，由 Pulonia 的存储层读写。库存也保存在账户目录内，由库存模块读写。
 - **实例只拥有运行时的东西**：游戏环境、任务锁、本实例的队列和运行状态。实例不拥有配置、进度，也不记录登录着哪个账户。
 - **进度跟着账户走。** 同一个账户今天在主实例跑、明天在云原神跑，用的是同一份完成记录。
 - **配置既不跟实例走，也不跟账户走。** 需要按账户区分设置时，用不同的计划或设置方案表达，见第 7 节。
@@ -141,10 +142,10 @@ flowchart LR
   - 登录资料：`login_mode`、`image_path`、`list_text`、`credential_reference`，可选，只有需要 BetterGI 自动切换到这个账户时才填写。含义不变；密码只存在 Windows 凭据管理器。
 - 多数账户自动登记：运行开始时读到目录里没有的 UID，有空着 UID 的账户就填给它，否则新建“账户 尾号 1234”（重名时用完整 UID）。服务器按 UID 首位推断：6 为美服，7 为欧服，其余为 UTC+8。名称和服务器之后都可以改。
 - 也可以手动填写 UID，或在账户页点“从当前游戏读取”。
-- “我的账户”没有 UID 时：不能被计划指定，也不出现在狛荷屋。第一次读到 UID 后自动补上。
+- “我的账户”没有 UID 时：不能被计划指定。第一次读到 UID 后自动补上。
 - 列表顺序可以调整。
-- 修改 UID 时，狛荷屋中该账户的数据目录随之改名；新 UID 已有狛荷屋数据时拒绝修改，清空一个已有狛荷屋数据的 UID 也拒绝。
-- 删除账户时，一并删除它的账户进度、凭据、不再被引用的账户图片和狛荷屋记录，删除前列出这些数据并确认。以下情况拒绝删除：
+- 路线 CD、首领领奖和库存都以账户 ID 为目录，修改 UID 时不变。
+- 删除账户时，一并删除它的账户进度、凭据、不再被引用的账户图片和库存记录，删除前列出这些数据并确认。以下情况拒绝删除：
   - 仍有计划指定该账户。
   - 账户正被运行占用。
 
@@ -217,16 +218,16 @@ flowchart LR
 - 识别出错可能多登记一个账户。要求连续两帧相同来降低概率，出现后可以在账户页删除。
 - 开始前界面不能告诉用户会为谁执行，只有开始后才显示。
 
-### 4.9 狛荷屋的 UID 列表
+### 4.9 库存
 
-狛荷屋不再维护自己的 UID 列表：
+库存（原“狛荷屋”）以账户为主体，跟随账户页所选账户：
 
-- UID 下拉框列出账户目录中填写了 UID 的账户，显示为“名称（UID）”，顺序与账户列表一致。打开页面时默认选中第一个。
-- 删除狛荷屋的“新增 UID”浮窗，改为“管理账户”，跳转到账户页。
-- 账户菜单只保留“清空库存记录”。删除账户只在账户页进行，会一并删除狛荷屋记录。
-- 导入交换文件时，文件中的 UID 不在账户目录里，就提示“创建账户“账户 尾号 5678”并导入？”，确认后先建账户再导入。
-- 数据仍按 UID 存在 `User/AccountRecords/<uid>/`，格式不变；`InventoryStore` 不再从目录名枚举 UID，改为由页面传入账户目录中的 UID。
-- 狛荷屋通过 `IPuloniaAccountService` 读取账户列表、订阅账户变化。依赖方向是狛荷屋依赖 Pulonia 账户服务，反过来不依赖。
+- 数据保存在 `User/Pulonia/accounts/<账户 ID>/inventory/`。修改 UID 不影响库存，删除账户时一并删除。
+- 内容来自外部 JSON 文件、脚本和人工修订。脚本写入本次运行的账户，不能指定其他账户。
+- 导入的 JSON 文件带有 UID，与所选账户已保存的 UID 不同时拒绝，避免把其他账号的库存记到这里。
+- 依赖方向是库存依赖 Pulonia 的账户目录，反过来不依赖。
+
+存储内容、脚本接口和暂不考虑的范围见[库存数据管理备忘](account-records-memo.md)。
 
 ## 5. 路线 CD 与账户进度
 
@@ -448,7 +449,7 @@ sequenceDiagram
 | 账户进度 | 完成记录、首领领奖次数 | `User/Pulonia/accounts/<ID>/` | 任意实例 | `.writer.lock` 内读改写，不丢更新 |
 | 实例运行状态 | 队列、活动运行、待归档运行、本实例负责的定时触发器的游标 | `User/Pulonia/instances/<目录名>/state.json` | 该实例 | 单写者 |
 | 运行历史 | 已结束的运行 | `User/Pulonia/history/` | 执行该运行的实例 | 按运行 ID 幂等写入 |
-| 狛荷屋记录 | 库存、事件、快照 | `User/AccountRecords/<uid>/`，UID 列表来自账户目录 | 任意实例 | 狛荷屋自己的跨进程互斥（现状） |
+| 库存 | 库存、事件、快照 | `User/Pulonia/accounts/<ID>/inventory/`；各账户共用的设置与字典在 `User/Pulonia/inventory/` | 任意实例 | 库存模块自己的跨进程互斥（现状） |
 | 实例差异 | 云原神固定用 WGC 截图，桌面分身固定以 1920×1080 窗口化启动 | 代码 | — | — |
 
 - **多配置用计划和设置方案表达。** 可以每个账户一份一条龙配置，也可以共用一份计划，在节点上挂不同的设置方案。
@@ -468,7 +469,9 @@ User/Pulonia/
 ├─ accounts/<账户 ID>/
 │  ├─ route-completions.json           完成记录
 │  ├─ boss-rewards.json                首领领奖次数
+│  ├─ inventory/                       库存、事件与快照
 │  └─ run.lock                         账户占用（运行期间打开）
+├─ inventory/                          各账户共用的库存设置、字典与提醒规则
 ├─ instances/<实例目录名>/
 │  ├─ state.json                       实例运行状态（格式版本 9）
 │  └─ online.lock                      在线标记（实例运行期间打开）
@@ -476,8 +479,6 @@ User/Pulonia/
 ├─ imports/                            旧配置导入报告
 ├─ .writer.lock                        跨进程写锁
 └─ ScriptResources/                    脚本仓库与任务资源（不变）
-
-User/AccountRecords/<uid>/             狛荷屋记录（格式不变，UID 列表来自账户目录）
 ```
 
 根目录不再有 `state.json`、`state.json.bak` 和 `boss-rewards/`，旧文件不转换（第 11 节）。实例运行状态仍按现有规则写入 `.bak` 并做备份回退。
@@ -509,7 +510,7 @@ Pulonia 分组为：任务计划、新一条龙、执行记录、账户（新增
   - 登录资料：现有账号管理窗口的全部内容（采集或导入图片、列表文字、密码），另加“测试切换”。测试切换在本实例取得游戏租约，切换到该账户并核验 UID。云原神实例中这个按钮不可用，提示“云原神实例不能切换账户”。
   - 路线 CD：原“路线 CD”总览，固定为所选账户，可按计划、状态、关键词筛选，可清除记录。
   - 首领领奖：各计划节点在本重置周期内的领奖次数。
-  - 狛荷屋：跳转到狛荷屋页面并选中该账户。没有 UID 时提示先填写。
+  - 库存：所选账户的物品数量，可搜索、按类型筛选、人工修订，可导入导出 JSON。新增的账户保存后才能使用。
 - **账户操作菜单**：改名、调整顺序、删除账户。
 - **保存方式**：账户详情（名称、UID、服务器、登录资料）是草稿，点“保存”后一次保存，沿用原账号管理窗口的修订号检查和“先存目录、后写凭据”的顺序。
 - **只有一个账户时**，列表收起，直接显示“我的账户”的详情，“新增账户”按钮仍在页首。页首说明运行时按 UID 识别账户，用其他账号运行后会自动出现在这里。
@@ -548,9 +549,9 @@ Pulonia 分组为：任务计划、新一条龙、执行记录、账户（新增
 
 新建窗口只填写实例名，不选择账户。
 
-### 9.9 狛荷屋页
+### 9.9 库存
 
-按 4.9 修改：UID 下拉框改为账户列表，“新增 UID”改为“管理账户”，删除 UID 的菜单项移到账户页。
+没有独立页面和菜单，入口为账户页的“库存”页签（9.3）。
 
 ## 10. 场景
 
@@ -655,9 +656,9 @@ Pulonia 分组为：任务计划、新一条龙、执行记录、账户（新增
 
 桌面分身正在用乙运行；用户在主实例的账户页清除乙的某份路线的完成记录。清除在 `.writer.lock` 内读改写，不会覆盖桌面分身刚写入的其他记录。桌面分身在下一个地图追踪节点判定 CD 前发现文件已变化，重新读取。
 
-### Case 13：在狛荷屋查看小号的库存
+### Case 13：查看和导入小号的库存
 
-账户目录有甲、乙两个账户，都填了 UID。用户打开狛荷屋，UID 下拉框列出“甲（UID…）”“乙（UID…）”，默认选中第一个。用户导入一份 UID 不在账户目录里的交换文件时，确认后自动创建账户“账户 尾号 5678”再导入。
+账户目录有甲、乙两个账户，都填了 UID。用户在账户页选中乙，打开“库存”页签，看到乙的库存。导入一份乙的 JSON 文件时直接合并；误选了甲的文件时，窗口说明文件属于另一个 UID，不导入。
 
 ## 11. 迁移
 
@@ -666,7 +667,7 @@ Pulonia 分组为：任务计划、新一条龙、执行记录、账户（新增
 - `User/Pulonia` 下旧格式的计划、设置方案、账户目录、根目录的 `state.json` 与 `state.json.bak`、`boss-rewards/` 和 `history/` 都不转换。读到旧格式文件时按现有规则报错（格式版本不支持），提示删除对应文件。
 - 当前格式版本：计划 6，账户目录 2，实例运行状态 9，完成记录与首领领奖次数各 1。
 - 第 4 版之前留下的 `instances/<目录名>/settings.json` 不再读取，可以删除。旧运行历史带有已删除的字段，读取时跳过。
-- 狛荷屋 `User/AccountRecords/<uid>/` 的数据格式不变，但 UID 列表只来自账户目录：要继续查看某个 UID 的记录，在账户页新建填写该 UID 的账户，或导入时按提示建账户。
+- 原狛荷屋的 `User/AccountRecords` 不读取、不转换，可以删除。
 
 ## 12. 已同步修改的文档
 
@@ -691,7 +692,7 @@ Pulonia 分组为：任务计划、新一条龙、执行记录、账户（新增
    - 完成记录和首领领奖次数移到账户目录，按运行账户读写，按 5.7 改名，日切时区取运行账户的服务器。
    - 界面 CD 标记按 5.6 选择账户。
    - 这一步之后，`state.json` 不再包含进度，是第 3 步的前提。
-3. **狛荷屋接入账户目录**（4.9）。
+3. **狛荷屋接入账户目录**（4.9，现为“库存”）。
 4. **实例运行状态拆分**：改为 `instances/<目录名>/state.json`，子实例成为协调器，接受本地提交。
 5. **一步下发**：`pulonia.run.*` 取代 `pulonia.node.*`；“运行于”改为多选；执行记录页显示所有实例的运行。
 6. **账户占用和在线标记**：`run.lock`、`online.lock`。第 4、5 步开放并行后必须同时具备。
@@ -713,7 +714,7 @@ Pulonia 分组为：任务计划、新一条龙、执行记录、账户（新增
 | A2 | 子实例运行中能否只关闭主实例 | 保持禁止。桌面分身依赖主实例的窗口，主实例退出会注销分身会话 |
 | A3 | 定时到点时云原神实例离线，是否由主实例自动启动它 | 不再需要：主实例不替子实例检查定时，也不启动离线实例；实例启动后自己按补触发规则处理 |
 | A4 | 多个服务器的账户是否按账户决定日切时区 | 账户增加 `server_time_zone`，路线 CD 按运行账户的服务器计算 |
-| A5 | 狛荷屋的 UID 列表是否改为读取账户目录 | 改为读取，狛荷屋不再维护自己的 UID 列表 |
+| A5 | 狛荷屋的 UID 列表是否改为读取账户目录 | 改为读取。2026-12-19 进一步改为以账户 ID 保存库存，不再有 UID 列表 |
 | A6 | 米游社 Cookie 是否作为账户属性 | 暂不做 |
 | A7 | 账户占用冲突时，排队中的运行是否等待对方结束 | 不等待，直接进入待处理并说明账户正在哪里运行 |
 | A8 | 自动切换失败后，实例当前账户是改为“未确定”，还是保留原值 | 第 4 版删除实例当前账户，本条失效：后续运行重新读 UID |
@@ -732,7 +733,7 @@ Pulonia 分组为：任务计划、新一条龙、执行记录、账户（新增
 | --- | --- |
 | 1 账户基础 | `Pulonia/Services/PuloniaAccountService.cs`（账户目录、账户占用）；账户页 `View/Pages/PuloniaAccountsPage.xaml` |
 | 2 账户进度 | `PuloniaTaskStore.AccountProgress.cs`（`route-completions.json`、`boss-rewards.json`）；`PuloniaTaskService.RouteCooldown.cs`；任务计划页与运行预览窗口的“CD 按账户”；账户页“路线 CD”“首领领奖”页签 |
-| 3 狛荷屋 | 扩展点 `Pulonia/Services/IPuloniaAccountDataHandler.cs`，狛荷屋实现 `Service/AccountRecords/AccountRecordsAccountDataHandler.cs`；UID 修改时数据目录改名，新 UID 已有数据或清空有数据的 UID 时拒绝，删除账户时删除狛荷屋记录 |
+| 3 库存 | `Service/AccountRecords/InventoryStore.cs`，目录由 `PuloniaTaskStore.GetInventoryDirectory` 确定；账户页“库存”页签 `View/Controls/AccountRecordsInventoryView.xaml`；脚本写入 `Core/Script/Dependence/Inventory.cs`。原扩展点 `IPuloniaAccountDataHandler` 已删除 |
 | 4 实例运行状态 | `PuloniaTaskStore.Instances.cs`（`instances/<目录名>/state.json`，单写者，不取 `.writer.lock`）；所有实例都是协调器；`.writer.lock` 被占用时短时重试，总等待不超过 10 秒；运行 ID 生成时检查共享历史目录 |
 | 5 一步下发 | `Pulonia/Remote/PuloniaRunDispatcher.cs`（主实例）、`PuloniaRunDispatchHost.cs`（子实例）、`Service/Instance/MessageHandlers/PuloniaRunMessageHandler.cs`；取消只发出不等待（`IPuloniaTaskService.RequestCancelAsync`）；“运行于”组件 `ViewModel/Pages/Pulonia/PuloniaRunTargetsViewModel.cs`；执行记录跨实例合并 `Pulonia/Services/PuloniaRunOverview.cs` |
 | 6 占用与检查 | `PuloniaTaskStore.Locks.cs`（`run.lock`、`online.lock`）、`PuloniaInstancePresence.cs` |
@@ -742,7 +743,7 @@ Pulonia 分组为：任务计划、新一条龙、执行记录、账户（新增
 核对后补齐的内容：
 
 - 4.3 云原神实例运行指定账户的计划：不按键，只读取 UID；与运行账户一致时照常运行，不一致时进入待处理（`PuloniaGenshinAccountSwitcher.PrepareAsync`）。
-- 9.3 账户页概况：显示最近一次运行和指定了该账户的计划，点击计划跳转到任务计划页或新一条龙页（`PuloniaAccountsPageViewModel.Overview.cs`、`PuloniaPlanEditingSession.RequestOpenPlan`）。删除账户前列出实际会删除的完成记录、首领领奖记录、凭据、账户图片和狛荷屋记录（`IPuloniaAccountService.DescribeAccountRemovalAsync`）。
+- 9.3 账户页概况：显示最近一次运行和指定了该账户的计划，点击计划跳转到任务计划页或新一条龙页（`PuloniaAccountsPageViewModel.Overview.cs`、`PuloniaPlanEditingSession.RequestOpenPlan`）。删除账户前列出实际会删除的完成记录、首领领奖记录、凭据、账户图片和库存记录（`IPuloniaAccountService.DescribeAccountRemovalAsync`）。
 - 9.6 执行记录：主实例下发的运行在连接断开期间显示“连接断开，状态未知”。
 
 与设计的差异：

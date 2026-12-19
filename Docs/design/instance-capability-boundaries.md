@@ -125,7 +125,7 @@
 | 账户占用、在线标记 | `User/Pulonia/accounts/<账户 ID>/run.lock`、`User/Pulonia/instances/<目录名>/online.lock` | 运行中的运行、运行中的实例 | 运行或实例存续期间以“允许他人读、不允许他人写”的方式打开，进程退出由系统释放 |
 | 实例运行状态（排队请求、活动运行、待归档运行，以及本实例负责的定时触发器的游标） | `User/Pulonia/instances/<目录名>/state.json` | 该实例 | 单写者；不包含账户进度 |
 | Pulonia 运行历史 | `User/Pulonia/history/<planId>/<runId>.json`，所有实例共用 | 执行该运行的实例 | 按运行 ID 幂等写入，每个实例只写自己的运行 |
-| 狛荷屋记录 | `User/AccountRecords/<uid>/`，UID 列表来自账户目录 | 任意实例 | 狛荷屋自己的跨进程互斥 |
+| 库存 | `User/Pulonia/accounts/<账户 ID>/inventory/` | 任意实例 | 库存模块自己的跨进程互斥 |
 | 云原神登录态等网页数据 | `WebView2Data/CloudGame/<实例名>` | 对应的云原神实例；主实例负责新建和删除 | 按实例名隔离 |
 
 实例目录名：主实例为 `primary`，桌面分身为 `child_session`，云原神实例为 `webview-<小写实例名>`。完整布局见[统筹设计第 8 节](instance-account-model.md#8-存储布局)。

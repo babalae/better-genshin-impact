@@ -6,7 +6,10 @@ using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service;
+using BetterGenshinImpact.Service.AccountRecords;
+using BetterGenshinImpact.View.Controls;
 using BetterGenshinImpact.View.Pages;
+using BetterGenshinImpact.ViewModel.Controls;
 using BetterGenshinImpact.ViewModel.Pages;
 using BetterGenshinImpact.ViewModel.Pages.Pulonia;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -83,17 +86,19 @@ public sealed class PuloniaAccountsPageTests : IDisposable
         Assert.Equal(["我的账户", "丙", "乙"], saved.Accounts.Select(account => account.Name));
         Assert.Equal("139****1111", saved.Accounts[1].ListText);
 
-        // “狛荷屋”页签：实际实例化并布局；测试没有导航时按钮不可用，说明文字随所选账户的 UID 变化
-        vm.SelectedDetailTabIndex = PuloniaAccountsPageViewModel.AccountRecordsTabIndex;
+        // “库存”页签：实际实例化并布局，读取所选账户的库存；切换账户后随之改变
+        await new InventoryStore(new InventoryCatalog(), store).SetLocalQuantityAsync(vm.Accounts[1].Id, "摩拉", 12);
+        vm.SelectedDetailTabIndex = PuloniaAccountsPageViewModel.InventoryTabIndex;
         Layout(page, 1100, 720);
-        var open = Assert.Single(VisualChildren(page).OfType<Button>().Where(button => Equals(button.Content, "打开狛荷屋")));
-        Assert.Same(vm.OpenAccountRecordsCommand, open.Command);
-        Assert.False(open.IsEnabled);
-        Assert.Equal("打开狛荷屋，查看 UID 100000003 的库存记录。", vm.AccountRecordsHint);
-        vm.Accounts[1].Uid = "100000009";
-        Assert.Equal("UID 有未保存的修改，请先保存，再打开狛荷屋。", vm.AccountRecordsHint);
+        var inventory = Assert.Single(VisualChildren(page).OfType<AccountRecordsInventoryView>());
+        Assert.Same(vm.Inventory, inventory.DataContext);
+        await vm.Inventory!.ShowCommand.ExecuteAsync(null);
+        Assert.Equal(vm.Accounts[1].Id, vm.Inventory.AccountId);
+        Assert.Equal(12, Assert.Single(vm.Inventory.Rows).Quantity);
         vm.SelectedAccount = vm.Accounts[0];
-        Assert.StartsWith("这个账户还没有保存 UID", vm.AccountRecordsHint);
+        Assert.Equal(vm.Accounts[0].Id, vm.Inventory.AccountId);
+        Assert.Empty(vm.Inventory.Rows);
+        vm.Inventory.HideCommand.Execute(null);
     });
 
     /// <summary>只有一个账户时列表收起、直接显示该账户的详情，页首说明按设计文字。</summary>
@@ -178,7 +183,14 @@ public sealed class PuloniaAccountsPageTests : IDisposable
         IPuloniaTaskService service)
         => new(accounts, store, new PuloniaGameTaskCoordinator(null!), new NoGameSwitcher(),
             new PuloniaPlanEditingSession(store, new PuloniaTaskClipboardService(), service, new PuloniaTaskResourceCatalog(), accounts),
-            runOverview: new PuloniaRunOverview(service, store, accounts.CurrentInstanceKey));
+            CreateInventory(store), runOverview: new PuloniaRunOverview(service, store, accounts.CurrentInstanceKey));
+
+    /// <summary>建立与账户共用数据根的库存页签视图模型。</summary>
+    private static AccountRecordsInventoryViewModel CreateInventory(PuloniaTaskStore store)
+    {
+        var catalog = new InventoryCatalog();
+        return new AccountRecordsInventoryViewModel(new InventoryStore(catalog, store), catalog, new InventoryIconCache());
+    }
 
     /// <summary>建立一条为指定账户执行的运行记录，计划名为“每日一条龙”。</summary>
     /// <param name="instanceKey">执行实例键</param>

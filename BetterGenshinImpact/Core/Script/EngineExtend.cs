@@ -27,6 +27,7 @@ using BetterGenshinImpact.GameTask.Model.GameUI;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Service;
+using BetterGenshinImpact.Service.AccountRecords;
 using Region = BetterGenshinImpact.GameTask.Model.Area.Region;
 
 namespace BetterGenshinImpact.Core.Script;
@@ -113,10 +114,12 @@ public class EngineExtend
     /// <param name="searchPaths"></param>
     /// <param name="config">当前脚本使用的可选配置。</param>
     /// <param name="ct">当前脚本执行的取消令牌。</param>
+    /// <param name="scriptName">脚本清单中的名称，作为脚本写入库存的来源。</param>
     /// <param name="repositoryResources">Pulonia 已确认来源；为空时保留传统用户目录语义。</param>
+    /// <param name="accountId">Pulonia 本次运行的账户 ID，脚本写入的库存记到该账户；不由任务计划运行时为空。</param>
     public static void InitHost(IScriptEngine engine, GameRuntime runtime, AllConfig allConfig, string workDir,
         string[]? searchPaths, object? config,
-        CancellationToken ct, ScriptRepositoryResourceContext? repositoryResources = null)
+        CancellationToken ct, string scriptName, ScriptRepositoryResourceContext? repositoryResources = null, string? accountId = null)
     {
         // engine.AddHostObject("xHost", new ExtendedHostFunctions());  // 有越权的安全风险
 
@@ -133,6 +136,7 @@ public class EngineExtend
         engine.AddHostObject("http", new Http()); // 限制网络访问
         engine.AddHostObject("yolo", new YoloPredictorFactory(runtime, workDir)); // YOLO ONNX 推理
         engine.AddHostObject("notification", new Notification(allConfig));
+        engine.AddHostObject("inventory", new Inventory(App.GetService<InventoryStore>()!, accountId, scriptName, App.GetLogger<Inventory>())); // 只能写入本次运行账户的库存
 
         // 任务调度器
         engine.AddHostObject("dispatcher", new Dispatcher(runtime, allConfig, config, ct, screenshots));

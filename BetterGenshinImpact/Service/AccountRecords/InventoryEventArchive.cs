@@ -64,7 +64,7 @@ public sealed partial class InventoryStore
                 if (item.ReportFingerprint.Length > 0) receipts.Add("Report:" + item.ReportFingerprint);
             }
         }
-        var directory = Path.Combine(AccountDirectory(data.Uid), "events");
+        var directory = Path.Combine(AccountDirectory(data.AccountId), "events");
         var changed = data.Events.Where(item => item.Archived && item.ArchiveDirty).ToArray();
         foreach (var item in changed.Where(item => item.ArchiveFileDate != null && item.ArchiveFileDate != ArchiveDate(item)))
             data.PendingArchiveCleanupDates.Add(item.ArchiveFileDate!);
@@ -80,7 +80,7 @@ public sealed partial class InventoryStore
         try
         {
             data.Events = events.Where(item => !item.Archived && !HasReceipt(data, item.Name, "Id:" + item.Id)).ToList();
-            Write(Path.Combine(AccountDirectory(data.Uid), "inventory.json"), data);
+            Write(Path.Combine(AccountDirectory(data.AccountId), "inventory.json"), data);
         }
         finally { data.Events = events; }
         // 凭证已写入主文件后才清理历史；中断重试不会重复接收已清理事件。
@@ -118,7 +118,7 @@ public sealed partial class InventoryStore
             try
             {
                 data.Events = retainedEvents.Where(item => !item.Archived).ToList();
-                Write(Path.Combine(AccountDirectory(data.Uid), "inventory.json"), data);
+                Write(Path.Combine(AccountDirectory(data.AccountId), "inventory.json"), data);
             }
             finally { data.Events = retainedEvents; }
         }
@@ -134,7 +134,7 @@ public sealed partial class InventoryStore
     private void LoadEventArchive(InventoryDocument data, bool restoreBackup = true)
     {
         data.EventArchiveLoaded = true;
-        var directory = Path.Combine(AccountDirectory(data.Uid), "events");
+        var directory = Path.Combine(AccountDirectory(data.AccountId), "events");
         if (!Directory.Exists(directory)) return;
         var events = new List<InventoryEvent>();
         foreach (var path in Directory.EnumerateFiles(directory, "*.json").OrderBy(path => path, StringComparer.Ordinal))

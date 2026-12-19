@@ -5,17 +5,16 @@ using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Service.AccountRecords;
 using Microsoft.Win32;
 using Newtonsoft.Json.Linq;
-using System.Windows;
-using BetterGenshinImpact.View.Windows;
 
 namespace BetterGenshinImpact.ViewModel.Controls;
 
 /// <summary>
-/// 统一导入入口：选择文件、确认目标账号及字典补充，再局部合并库存。
-/// 目标 UID 不在 Pulonia 账户目录中时，由页面询问并先建账户，取消则不导入。
+/// 库存导入窗口：选择 JSON 文件、确认字典补充，再局部合并到打开窗口时所选的账户。
+/// 文件中的 UID 与该账户不同时不导入，避免把其他账号的库存记到这里。
 /// </summary>
 public partial class AccountRecordsImportViewModel : ObservableObject
 {
@@ -35,16 +34,16 @@ public partial class AccountRecordsImportViewModel : ObservableObject
     [ObservableProperty] private bool _hasImportErrors;
     /// <summary>库存持久化入口。</summary>
     private readonly InventoryStore _store;
-    /// <summary>确认目标 UID 在账户目录中，不在时询问并新建账户；返回 false 表示用户取消导入。</summary>
-    private readonly Func<string, Task<bool>> _ensureAccountAsync;
+    /// <summary>导入目标账户，打开窗口时固定。</summary>
+    private readonly PuloniaGenshinAccountProfile _account;
     /// <summary>预览通过的文件快照，避免导入时文件已被替换。</summary>
     private JObject? _package;
     /// <summary>文件内补充字典的预览行。</summary>
     public ObservableCollection<string> Definitions { get; } = [];
-    /// <summary>用户可编辑的目标 UID；默认沿用文件中的 UID。</summary>
-    [ObservableProperty] private string _targetUid = "";
+    /// <summary>目标账户说明，例如“导入到账户“小号”（UID 100000001）”。</summary>
+    public string TargetText => $"导入到账户“{_account.Name}”（{(_account.Uid is { } uid ? "UID " + uid : "未填写 UID")}）";
     /// <summary>当前文件摘要。</summary>
-    [ObservableProperty] private string _summary = "请选择 AccountRecords JSON 文件。目前支持单个账户的当前库存。";
+    [ObservableProperty] private string _summary = "请选择库存 JSON 文件，内容为一个账户的当前库存总数。";
     /// <summary>导入反馈或读取错误。</summary>
     [ObservableProperty] private string _message = "";
     /// <summary>是否允许用文件中的分类补充本地字典空缺。</summary>
@@ -55,24 +54,31 @@ public partial class AccountRecordsImportViewModel : ObservableObject
     [ObservableProperty] private bool _hasPackage;
     /// <summary>操作进行期间禁用输入。</summary>
     public bool CanInteract => !IsBusy;
-    /// <summary>最后进入导入写入阶段的账号；部分批次失败时也需要刷新其已保存内容。</summary>
-    public string? ImportedUid { get; private set; }
+    /// <summary>是否进入过写入阶段；导入按批次保存，部分失败时也需要刷新已保存的内容。</summary>
+    public bool HasWritten { get; private set; }
 
-    /// <summary>由页面提供同一个库存服务，以及导入前确认目标账户的方法。</summary>
+    /// <summary>由库存页签提供库存服务和目标账户。</summary>
     /// <param name="store">库存服务</param>
-    /// <param name="ensureAccountAsync">确认目标 UID 在账户目录中，不在时询问并新建账户；返回 false 表示取消导入</param>
-    public AccountRecordsImportViewModel(InventoryStore store, Func<string, Task<bool>> ensureAccountAsync)
+    /// <param name="account">导入目标，已保存的账户</param>
+    public AccountRecordsImportViewModel(InventoryStore store, PuloniaGenshinAccountProfile account)
     {
         _store = store;
-        _ensureAccountAsync = ensureAccountAsync;
+        _account = account;
     }
 
     /// <summary>读取并预览，失败时清除旧包以避免误导入。</summary>
     [RelayCommand]
     private async Task ChooseFile()
     {
-        var dialog = new OpenFileDialog { Filter = "狛荷屋库存 JSON|*.json", Title = "选择狛荷屋库存文件", CheckFileExists = true };
+        var dialog = new OpenFileDialog { Filter = "库存 JSON|*.json", Title = "选择库存文件", CheckFileExists = true };
         if (dialog.ShowDialog() != true) return;
+        await LoadFileAsync(dialog.FileName);
+    }
+
+    /// <summary>读取文件并核对 UID；属于其他账号时说明原因，不允许导入。</summary>
+    /// <param name="path">库存 JSON 文件路径</param>
+    internal async Task LoadFileAsync(string path)
+    {
         IsBusy = true;
         _package = null;
         HasPackage = false;
@@ -83,15 +89,19 @@ public partial class AccountRecordsImportViewModel : ObservableObject
         CompletionSummary = null;
         try
         {
-            _package = await InventoryStore.ReadExchangeAsync(dialog.FileName);
-            var account = ((JObject)_package["accounts"]!).Properties().Single();
-            TargetUid = account.Name;
+            var package = await InventoryStore.ReadExchangeAsync(path);
+            var account = ((JObject)package["accounts"]!).Properties().Single();
             var count = ((JObject)account.Value["inventory"]!).Count;
-            foreach (var item in ((JObject)_package["itemDefinitions"]!).Properties())
+            foreach (var item in ((JObject)package["itemDefinitions"]!).Properties())
                 Definitions.Add($"{item.Name}：{item.Value["category"]}");
-            Summary = $"{Path.GetFileName(dialog.FileName)}\n文件 UID：{account.Name} · 库存 {count} 项 · 字典补充 {Definitions.Count} 项";
-            if (account.Value["deltas"] is JArray { Count: > 0 } deltas) Summary += $"\n包含 {deltas.Count} 条开发测试增量，导入前需要确认。";
-            if (_package["note"]?.Type == JTokenType.String) Summary += "\n" + (string?)_package["note"];
+            Summary = $"{Path.GetFileName(path)}\n文件 UID：{account.Name} · 库存 {count} 项 · 字典补充 {Definitions.Count} 项";
+            if (package["note"]?.Type == JTokenType.String) Summary += "\n" + (string?)package["note"];
+            if (_account.Uid is { } uid && uid != account.Name)
+            {
+                Message = $"文件属于 UID {account.Name}，当前账户是 UID {uid}，不能导入。请在账户页选中对应的账户后再导入。";
+                return;
+            }
+            _package = package;
             HasPackage = true;
         }
         catch (Exception ex) { Summary = "文件未载入。"; Message = AccountRecordsErrorMessages.Describe(ex); }
@@ -110,28 +120,8 @@ public partial class AccountRecordsImportViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            var hasDeltas = ((JObject)_package["accounts"]!).Properties().Any(account => account.Value["deltas"] is JArray { Count: > 0 });
-            if (hasDeltas && await ThemedMessageBox.ShowAsync("此文件包含库存增量测试数据，仅供开发调试与报错验证，不代表正式开放。是否继续导入？",
-                "开发测试操作", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
-            var uid = TargetUid.Trim();
-            if (!InventoryStore.IsValidUid(uid)) throw new ArgumentException("目标 UID 须为首位非零的 9～10 位数字。");
-            // 狛荷屋只显示账户目录中的 UID：目标不在目录中时先确认并建账户（在人工操作门禁外进行），取消则不导入。
-            try
-            {
-                if (!await _ensureAccountAsync(uid))
-                {
-                    Message = "已取消导入，没有创建账户。";
-                    return;
-                }
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                Message = $"未能创建账户，没有导入：{AccountRecordsErrorMessages.Describe(ex)}";
-                return;
-            }
-            // 导入按批次保存，异常不代表没有写入；关闭后必须刷新这次实际操作的目标。
-            ImportedUid = uid;
-            var result = await AccountRecordsInteractionGate.Instance.ExecuteManualAsync(() => _store.ImportInventoryAsync(_package, uid, IncludeDefinitions, hasDeltas));
+            HasWritten = true;
+            var result = await AccountRecordsInteractionGate.Instance.ExecuteManualAsync(() => _store.ImportInventoryAsync(_package, _account.Id, IncludeDefinitions));
             AcceptedCount = result.Accepted.Count;
             RejectedCount = result.Rejected.Count;
             DuplicateCount = result.DuplicateCount;

@@ -160,7 +160,7 @@
 
             <!--
                 右侧账户详情：概况与登录资料是草稿，点“保存”后一次保存整个目录；
-                路线 CD 与首领领奖是所选账户的账户进度，不属于草稿，页签显示时读取；狛荷屋页签只负责跳转。
+                路线 CD、首领领奖与库存按所选账户保存，不属于草稿，页签显示时读取。
             -->
             <TabControl Grid.Column="1"
                         BorderThickness="0"
@@ -408,26 +408,9 @@
                                    ToolTip="重新读取这个账户的领奖次数；其他实例刚写入的次数需要刷新后显示" />
                     </Grid>
                 </TabItem>
-                <!-- 狛荷屋：跳转到狛荷屋页面并选中该账户；没有 UID 或 UID 未保存时按钮不可用，说明文字提示先填写并保存。 -->
-                <TabItem Header="狛荷屋">
-                    <StackPanel MaxWidth="640"
-                                Margin="4,12,12,12"
-                                HorizontalAlignment="Left">
-                        <TextBlock Margin="0,0,0,8"
-                                   Text="狛荷屋按 UID 记录这个账户的库存、异常和事件。修改 UID 时记录随之改名，删除账户时一并删除。"
-                                   TextWrapping="Wrap" />
-                        <TextBlock Margin="0,0,0,12"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                   Text="{Binding ViewModel.AccountRecordsHint, Mode=OneWay}"
-                                   TextWrapping="Wrap" />
-                        <ui:Button HorizontalAlignment="Left"
-                                   Command="{Binding ViewModel.OpenAccountRecordsCommand, Mode=OneWay}"
-                                   Content="打开狛荷屋"
-                                   Icon="{ui:SymbolIcon Box24}"
-                                   ToolTip="{Binding ViewModel.AccountRecordsHint, Mode=OneWay}"
-                                   ToolTipService.ShowOnDisabled="True" />
-                    </StackPanel>
+                <!-- 库存：所选账户的物品数量，来自 JSON 文件、脚本或人工修订；页签显示时读取，不属于草稿。 -->
+                <TabItem Header="库存">
+                    <controls:AccountRecordsInventoryView Margin="4,12,4,4" DataContext="{Binding ViewModel.Inventory, Mode=OneWay}" />
                 </TabItem>
             </TabControl>
         </Grid>

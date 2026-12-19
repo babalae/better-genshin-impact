@@ -20,8 +20,8 @@ public partial class AccountRecordsInventoryEditViewModel : ObservableObject
     private readonly InventoryCatalog _catalog;
     /// <summary>叠加后的目录。</summary>
     private readonly IReadOnlyDictionary<string, string> _definitions;
-    /// <summary>编辑开始时固定 UID，账号切换不能改变写入目标。</summary>
-    private readonly string _uid;
+    /// <summary>编辑开始时固定账户，账户切换不能改变写入目标。</summary>
+    private readonly string _accountId;
     /// <summary>待修订的原行。</summary>
     private readonly AccountRecordsInventoryRow? _original;
     /// <summary>用户明确反馈原上报错误，默认不选。</summary>
@@ -68,10 +68,10 @@ public partial class AccountRecordsInventoryEditViewModel : ObservableObject
     }
 
     /// <summary>从当前行初始化编辑数据。</summary>
-    public AccountRecordsInventoryEditViewModel(InventoryStore store, InventoryCatalog catalog, string uid,
+    public AccountRecordsInventoryEditViewModel(InventoryStore store, InventoryCatalog catalog, string accountId,
         AccountRecordsInventoryRow? row, IReadOnlyDictionary<string, string> definitions)
     {
-        _store = store; _catalog = catalog; _uid = uid; _original = row; _definitions = definitions;
+        _store = store; _catalog = catalog; _accountId = accountId; _original = row; _definitions = definitions;
         CanEditName = row == null || !definitions.ContainsKey(row.Name);
         Name = row?.Name ?? "";
         var quantity = row?.Quantity ?? (row?.Error?.Code == "ReadFailed" ? null : row?.Error?.Incoming.Quantity);
@@ -126,7 +126,7 @@ public partial class AccountRecordsInventoryEditViewModel : ObservableObject
             await AccountRecordsInteractionGate.Instance.ExecuteManualAsync(async () =>
             {
                 if (CanEditCategory && !string.IsNullOrWhiteSpace(Category)) await _store.DefineAsync(name, Category);
-                await _store.SetLocalQuantityAsync(_uid, name, quantity,
+                await _store.SetLocalQuantityAsync(_accountId, name, quantity,
                     MarkScanIncorrect && CanMarkScanIncorrect ? _original!.LastScanAttemptId : null,
                     _original != null && _original.Name != name ? _original.Name : null, batches);
             });

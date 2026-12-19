@@ -36,7 +36,7 @@
                 Visibility="{Binding IsSupplementaryDictionary, Converter={StaticResource BoolVisibility}, Mode=OneWay}"
                 Command="{Binding RestorePresetCategoriesCommand, Mode=OneWay}" />
     </WrapPanel>
-    <TextBlock Text="字典由所有 UID 共用。外部保存后点击刷新；编辑不会自动迁移物品名称对应的库存记录。" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+    <TextBlock Text="字典由所有账户共用。外部保存后点击刷新；编辑不会自动迁移物品名称对应的库存记录。" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
     <TextBlock Text="不建议修改补充字典中的初始值，以免影响依赖这些名称和分类的脚本；需要补充物品时，建议新增条目。"
                Visibility="{Binding IsSupplementaryDictionary, Converter={StaticResource BoolVisibility}, Mode=OneWay}"
                FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />

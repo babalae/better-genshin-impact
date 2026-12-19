@@ -58,7 +58,7 @@ public partial class AccountRecordsDictionaryViewModel : ObservableObject
     private async Task RestorePresetCategories()
     {
         if (!CanEdit || !IsSupplementaryDictionary || !EditingEnabled || _restorePresetCategories == null) return;
-        if (await ThemedMessageBox.ShowAsync("将补回缺失的预置物品，并将它们的分类恢复为默认值。用户新增的其他条目会保留，库存数量不变。\n此字典由所有 UID 共用；原文件将保存为 .bak 备份。是否继续？",
+        if (await ThemedMessageBox.ShowAsync("将补回缺失的预置物品，并将它们的分类恢复为默认值。用户新增的其他条目会保留，库存数量不变。\n此字典由所有账户共用；原文件将保存为 .bak 备份。是否继续？",
                 "恢复预置分类", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         try
         {

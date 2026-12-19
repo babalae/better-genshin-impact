@@ -8,7 +8,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.AccountRecords.Model;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -31,12 +31,18 @@ public sealed partial class InventoryStore
         var displayName = string.IsNullOrWhiteSpace(source.DisplayName) ? reference : source.DisplayName.Trim();
         if (reference.Length is 0 or > 1024 || displayName.Length > 1024)
             throw new ArgumentException("来源信息不符合要求：来源标识不能为空，标识和显示名称均不能超过 1024 字符。");
-        return new AccountRecordSource { Reference = reference, DisplayName = reference == LocalQuantitySource ? "狛荷屋-人工编辑" : displayName };
+        return new AccountRecordSource { Reference = reference, DisplayName = reference == LocalQuantitySource ? "人工编辑" : displayName };
     }
-    /// <summary>账号数据根目录。</summary>
+    /// <summary>Pulonia 数据根目录；各账户的库存位于其中的 <c>accounts/&lt;账户 ID&gt;/inventory</c>。</summary>
+    private readonly string _dataRoot;
+    /// <summary>各账户共用的设置、字典与提醒规则目录 <c>inventory</c>，不存放任何账户的库存。</summary>
     private readonly string _root;
     /// <summary>共享模型字典。</summary>
     private readonly InventoryCatalog _catalog;
+    /// <summary>补充字典文件，供界面查看和外部编辑。</summary>
+    public string ItemOverridesPath => Path.Combine(_root, "item-overrides.json");
+    /// <summary>来源字典文件，供界面查看和外部编辑。</summary>
+    public string SourcesPath => Path.Combine(_root, "sources.json");
     /// <summary>同一数据根的进程间互斥量名称。</summary>
     private readonly string _mutexName;
     /// <summary>当前读取事务中的来源字典，页面不需要逐行读取资源清单。</summary>
@@ -44,14 +50,19 @@ public sealed partial class InventoryStore
     /// <summary>来源文件版本，用于检测其他进程的更新。</summary>
     private DateTime _sourceStamp;
 
-    /// <summary>使用当前运行目录下的用户数据。</summary>
-    public InventoryStore(InventoryCatalog catalog) : this(catalog, Global.Absolute(@"User\AccountRecords")) { }
+    /// <summary>与账户目录使用同一个 Pulonia 数据根。</summary>
+    /// <param name="catalog">共享模型字典</param>
+    /// <param name="store">Pulonia 存储，只用于取得数据根目录</param>
+    public InventoryStore(InventoryCatalog catalog, PuloniaTaskStore store) : this(catalog, store.RootDirectory) { }
 
     /// <summary>允许测试使用独立数据根。</summary>
-    public InventoryStore(InventoryCatalog catalog, string root)
+    /// <param name="catalog">共享模型字典</param>
+    /// <param name="dataRoot">Pulonia 数据根目录</param>
+    internal InventoryStore(InventoryCatalog catalog, string dataRoot)
     {
         _catalog = catalog;
-        _root = Path.GetFullPath(root);
+        _dataRoot = Path.GetFullPath(dataRoot);
+        _root = Path.Combine(_dataRoot, PuloniaTaskStore.InventoryDirectoryName);
         _mutexName = "Local\\BetterGI.AccountRecords." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(_root.ToUpperInvariant())));
     }
 
@@ -64,7 +75,7 @@ public sealed partial class InventoryStore
         {
             try { acquired = mutex.WaitOne(TimeSpan.FromSeconds(10)); }
             catch (AbandonedMutexException) { acquired = true; }
-            if (!acquired) throw new IOException("狛荷屋记录正在被其他操作占用，等待十秒仍未取得访问权限。");
+            if (!acquired) throw new IOException("库存记录正在被其他操作占用，等待十秒仍未取得访问权限。");
             if (initialize) EnsureSupplementaryDictionary();
             return action();
         }
@@ -74,7 +85,7 @@ public sealed partial class InventoryStore
     /// <summary>首次使用时建立补充字典；已有文件（包括空文件）不覆盖，不补回用户删除的条目。</summary>
     private void EnsureSupplementaryDictionary()
     {
-        var path = Path.Combine(_root, "item-overrides.json");
+        var path = ItemOverridesPath;
         if (File.Exists(path)) return;
         Write(path, CreatePresetCategories());
     }
@@ -95,176 +106,74 @@ public sealed partial class InventoryStore
     /// <summary>恢复预置分类并保留其他条目；在存储锁内校验、合并和保存，已有文件通过 Write 保留备份。</summary>
     public Task RestorePresetCategoriesAsync() => Locked(() =>
     {
-        var path = Path.Combine(_root, "item-overrides.json");
+        var path = ItemOverridesPath;
         var entries = Read<Dictionary<string, InventoryItemOverride>>(path);
         foreach (var pair in CreatePresetCategories()) entries[pair.Key] = pair.Value;
         Write(path, entries);
         return true;
     });
 
-    /// <summary>用初始预设替换全部账号记录；先准备新目录，替换失败时恢复原目录。</summary>
+    /// <summary>
+    /// 把各账户共用的设置、补充字典和提醒规则恢复为预设值，被覆盖的文件保留 .bak。
+    /// 不改动任何账户的库存；来源字典供已有库存显示来源名称，同样保留。
+    /// </summary>
     public Task ResetToDefaultsAsync() => Locked(() =>
     {
-        var replacement = _root + ".reset-" + Guid.NewGuid().ToString("N");
-        var backup = _root + ".backup-" + Guid.NewGuid().ToString("N");
-        // 预设不包含 UID 或库存；模型字典由资源包提供，补充字典恢复内置条目。
-        try
-        {
-            Write(Path.Combine(replacement, "settings.json"), new AccountRecordsSettings());
-            Write(Path.Combine(replacement, "item-overrides.json"), CreatePresetCategories());
-            Write(Path.Combine(replacement, "sources.json"), new Dictionary<string, AccountRecordSource>());
-            Write(Path.Combine(replacement, "warning-rules.json"), new InventoryWarningRule { InventoryRules = CreateInventoryRuleExamples() });
-            Directory.Move(_root, backup);
-            try { Directory.Move(replacement, _root); }
-            catch
-            {
-                Directory.Move(backup, _root);
-                throw;
-            }
-            // 原数据保留在独立备份目录，不再被账号列表、快照或字典读取。
-            _sources = [];
-            _sourceStamp = default;
-            _thresholdRuleError = null;
-            return true;
-        }
-        finally
-        {
-            if (Directory.Exists(replacement)) Directory.Delete(replacement, true);
-        }
+        Configure(new AccountRecordsSettings());
+        Write(ItemOverridesPath, CreatePresetCategories());
+        Write(Path.Combine(_root, "warning-rules.json"), new InventoryWarningRule { InventoryRules = CreateInventoryRuleExamples() });
+        _thresholdRuleError = null;
+        return true;
     });
 
-    /// <summary>游戏 UID 使用九至十位 ASCII 数字，首位不得为零。</summary>
+    /// <summary>游戏 UID 使用九至十位 ASCII 数字，首位不得为零；只用于交换文件，不参与存储路径。</summary>
     public static bool IsValidUid(string uid) => Regex.IsMatch(uid, @"\A[1-9][0-9]{8,9}\z");
-    /// <summary>先排除非数字路径，再校验 9～10 位 UID，返回账号目录。</summary>
-    private string AccountDirectory(string uid)
-    {
-        if (!Regex.IsMatch(uid, @"\A[0-9]{1,20}\z")) throw new ArgumentException("UID 必须为 9～10 位数字且首位非零。");
-        if (!IsValidUid(uid))
-            throw new ArgumentException("UID 必须为 9～10 位数字且首位非零。");
-        return Path.Combine(_root, uid);
-    }
 
     /// <summary>
-    /// 按最近记录变动列出已有数据目录的 UID；空账号排在后面。页面的 UID 列表改由 Pulonia 账户目录提供，
-    /// 这里只列出磁盘上的数据目录（如重置与测试）。
+    /// 一个账户的库存目录 <c>accounts/&lt;账户 ID&gt;/inventory</c>。它在账户目录之内：
+    /// 修改 UID 不影响库存，删除账户时随账户目录一并删除。
     /// </summary>
-    public Task<string[]> ListUidsAsync() => Task.Run(() => !Directory.Exists(_root) ? [] :
-        Directory.EnumerateDirectories(_root).Select(Path.GetFileName)
-            .Where(name => name != null && IsValidUid(name)).Cast<string>()
-            .OrderByDescending(LastModified).ThenBy(name => name, StringComparer.Ordinal).ToArray());
+    /// <param name="accountId">Pulonia 账户 ID</param>
+    private string AccountDirectory(string accountId) => PuloniaTaskStore.GetInventoryDirectory(_dataRoot, accountId);
 
-    /// <summary>仅读取总表文件修改时间排序账号，不反序列化各账号库存。</summary>
-    private DateTimeOffset LastModified(string uid)
+    /// <summary>已有库存目录的账户 ID，用于对所有账户应用保留上限。</summary>
+    private string[] ListAccountIds()
     {
-        var path = Path.Combine(AccountDirectory(uid), "inventory.json");
-        try
-        {
-            return File.Exists(path)
-                ? new DateTimeOffset(File.GetLastWriteTimeUtc(path))
-                : DateTimeOffset.MinValue;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return DateTimeOffset.MinValue;
-        }
+        var accounts = Path.Combine(_dataRoot, PuloniaTaskStore.AccountProgressDirectoryName);
+        return !Directory.Exists(accounts) ? [] : Directory.EnumerateDirectories(accounts)
+            .Where(path => Directory.Exists(Path.Combine(path, PuloniaTaskStore.InventoryDirectoryName)))
+            .Select(path => Path.GetFileName(path)).ToArray();
     }
 
     /// <summary>返回页面时只检查总表修改时间，不读取内容、不进入维护或存储写锁。</summary>
-    public Task<DateTime> GetInventoryUpdatedAtAsync(string uid) =>
-        Task.Run(() => File.GetLastWriteTimeUtc(Path.Combine(AccountDirectory(uid), "inventory.json")));
-
-    /// <summary>显式创建空账号，不生成虚构库存；页面不再手动新增 UID，导入空库存时仍用它建立数据目录。</summary>
-    public Task AddUidAsync(string uid) => Locked(() =>
-    {
-        if (!IsValidUid(uid)) throw new ArgumentException("UID 必须为 9～10 位数字且首位非零。");
-        var path = Path.Combine(AccountDirectory(uid), "inventory.json");
-        if (!File.Exists(path)) Write(path, new InventoryDocument { Uid = uid });
-        return true;
-    });
-
-    /// <summary>该 UID 是否已有狛荷屋数据目录；不能用于狛荷屋的 UID（如首位为 0）不可能有数据，直接返回 false。</summary>
-    public Task<bool> HasUidDataAsync(string uid) => !IsValidUid(uid)
-        ? Task.FromResult(false)
-        : Task.Run(() => Directory.Exists(AccountDirectory(uid)));
-
-    /// <summary>
-    /// 账户 UID 修改后，把数据目录从旧 UID 改名为新 UID，并改写库存文件中记录的 UID（读取时会校验）。
-    /// 在跨进程存储锁内执行；旧 UID 没有数据时不做任何事，新 UID 已有数据时拒绝，不合并两份记录。
-    /// </summary>
-    /// <remarks>
-    /// 日期快照中的 UID 只作记录、读取时不校验，保持原样。目录移动后改写文件失败时不回滚，异常交由调用方提示。
-    /// </remarks>
-    /// <param name="oldUid">修改前的 UID</param>
-    /// <param name="newUid">修改后的 UID</param>
-    /// <exception cref="InvalidOperationException">新 UID 已有狛荷屋数据</exception>
-    public Task RenameUidAsync(string oldUid, string newUid) => Locked(() =>
-    {
-        var source = AccountDirectory(oldUid);
-        var target = AccountDirectory(newUid);
-        if (!Directory.Exists(source) || source == target) return false;
-        if (Directory.Exists(target))
-            throw new InvalidOperationException($"UID {newUid} 已有狛荷屋记录，不能把 UID {oldUid} 的记录移到这里。");
-        // 1. 同一数据根内整体改名目录，事件归档与快照随之移动
-        Directory.Move(source, target);
-        // 2. 主库存文件及其备份记录了所属 UID，改写为新 UID，备份恢复时同样能通过校验
-        foreach (var name in new[] { "inventory.json", "inventory.json.bak" })
-            RewriteDocumentUid(Path.Combine(target, name), newUid);
-        return true;
-    }, initialize: false);
-
-    /// <summary>
-    /// 只改写库存文件的 UID 字段，其他内容按原文保留（时间文本不做解析）；文件不存在或无法解析时不改，
-    /// 损坏的主文件仍按现有规则在读取时从备份恢复。
-    /// </summary>
-    /// <param name="path">库存文件路径</param>
-    /// <param name="uid">新 UID</param>
-    private static void RewriteDocumentUid(string path, string uid)
-    {
-        if (!File.Exists(path)) return;
-        JObject document;
-        try
-        {
-            using var reader = new JsonTextReader(new StringReader(File.ReadAllText(path))) { DateParseHandling = DateParseHandling.None };
-            document = JObject.Load(reader);
-        }
-        catch (JsonException) { return; }
-        document[nameof(InventoryDocument.Uid)] = uid;
-        // 临时文件写完后整体替换，不另留备份：备份文件本身也在这里改写
-        var temporary = path + ".tmp";
-        try
-        {
-            File.WriteAllText(temporary, document.ToString(Formatting.Indented), new UTF8Encoding(false));
-            File.Move(temporary, path, true);
-        }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
-    }
+    public Task<DateTime> GetInventoryUpdatedAtAsync(string accountId) =>
+        Task.Run(() => File.GetLastWriteTimeUtc(Path.Combine(AccountDirectory(accountId), "inventory.json")));
 
     /// <summary>没有账号时也能读取共享显示和保存偏好。</summary>
     public Task<AccountRecordsSettings> GetSettingsAsync() => Locked(() => Settings());
 
     /// <summary>兼容已有调用者：先执行维护，再读取账号；新展示代码显式选择读取或维护。</summary>
-    public async Task<InventoryWorkspace> LoadAsync(string uid, bool includeHistory = true)
+    public async Task<InventoryWorkspace> LoadAsync(string accountId, bool includeHistory = true)
     {
-        await MaintainAsync(uid);
-        return await ReadAsync(uid, includeHistory);
+        await MaintainAsync(accountId);
+        return await ReadAsync(accountId, includeHistory);
     }
 
-    /// <summary>维护日期快照、旧来源迁移和时间提醒；页面进入、主动刷新及分钟检查时显式调用。</summary>
-    public Task MaintainAsync(string uid) => Locked(() =>
+    /// <summary>维护日期快照和时间提醒；页面进入、主动刷新及分钟检查时显式调用。</summary>
+    public Task MaintainAsync(string accountId) => Locked(() =>
     {
-        Sources();
-        var data = Load(uid, includeHistory: false);
+        var data = Load(accountId, includeHistory: false);
         var settings = Settings();
         Snapshot(data, settings);
         if (RefreshThresholdWarnings(data)) PersistInventory(data);
         return true;
     });
 
-    /// <summary>只读取展示所需快照，不初始化文件、不迁移来源、不创建提醒或日期快照。</summary>
-    public Task<InventoryWorkspace> ReadAsync(string uid, bool includeHistory = true) => Locked(() =>
+    /// <summary>只读取展示所需快照，不初始化文件、不创建提醒或日期快照。</summary>
+    public Task<InventoryWorkspace> ReadAsync(string accountId, bool includeHistory = true) => Locked(() =>
     {
-        var sources = Sources(migrate: false);
-        var data = Load(uid, includeHistory, restoreBackup: false);
+        var sources = Sources(restoreBackup: false);
+        var data = Load(accountId, includeHistory, restoreBackup: false);
         if (!includeHistory) data.Events.RemoveAll(item => item.Archived);
         var workspace = new InventoryWorkspace
         {
@@ -272,7 +181,7 @@ public sealed partial class InventoryStore
             Sources = sources.ToDictionary(pair => pair.Key,
                 pair => new AccountRecordSource { Reference = pair.Value.Reference, DisplayName = pair.Value.DisplayName }, StringComparer.Ordinal)
         };
-        workspace.UpdatedAt = File.GetLastWriteTimeUtc(Path.Combine(AccountDirectory(uid), "inventory.json"));
+        workspace.UpdatedAt = File.GetLastWriteTimeUtc(Path.Combine(AccountDirectory(accountId), "inventory.json"));
         return workspace;
     }, initialize: false);
 
@@ -281,7 +190,7 @@ public sealed partial class InventoryStore
     /// 来源由调用方显式提供，不自动追踪调用栈。内置自动判断或修正方法应传入自己的方法标识和可读名称；
     /// 脚本保留实际目录标识，文件导入保留原始来源，不能统一标成人工编辑。
     /// </remarks>
-    public Task<InventoryReportResult> ReportAsync(string uid, AccountRecordSource source, IEnumerable<InventoryReport> reports, bool preserveSourceName = false)
+    public Task<InventoryReportResult> ReportAsync(string accountId, AccountRecordSource source, IEnumerable<InventoryReport> reports, bool preserveSourceName = false)
     {
         // 复制调用方数据，避免等待锁期间外部继续修改上报集合。
         var batch = reports.Select(report => new InventoryReport { Name = report.Name, Category = report.Category, Quantity = report.Quantity, RecordedAt = report.RecordedAt,
@@ -294,7 +203,7 @@ public sealed partial class InventoryStore
         {
             if (origin.Reference.Length == 0 || origin.Reference.Length > 1024) throw new ArgumentException("来源标识为空或超过 1024 字符，无法接收上报。");
             var sources = Sources();
-            var data = Load(uid);
+            var data = Load(accountId);
             var settings = Settings();
             var definitions = Definitions();
             Snapshot(data, settings);
@@ -303,7 +212,7 @@ public sealed partial class InventoryStore
                 sources[origin.Reference] = origin;
             }
             var attemptId = batch.All(item => item.RecordedAt != null)
-                ? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(uid + "\n" + origin.Reference + "\n" + JsonConvert.SerializeObject(batch))))
+                ? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(accountId + "\n" + origin.Reference + "\n" + JsonConvert.SerializeObject(batch))))
                 : Guid.NewGuid().ToString("N");
             var now = DateTimeOffset.UtcNow;
             var result = new InventoryReportResult();
@@ -393,19 +302,19 @@ public sealed partial class InventoryStore
     }
 
     /// <summary>采集方主动报告识别失败，不制造零库存，也不刷新有效记录时间。</summary>
-    public Task ReportFailureAsync(string uid, AccountRecordSource source, string name, string message) => Locked(() =>
+    public Task ReportFailureAsync(string accountId, AccountRecordSource source, string name, string message) => Locked(() =>
     {
         source = ValidateSource(source);
         if (string.IsNullOrWhiteSpace(source.Reference) || source.Reference.Length > 1024 || string.IsNullOrWhiteSpace(name) || name.Length > 128 || message.Length > 4096)
             throw new ArgumentException("无法记录采集失败：来源标识须为 1～1024 字符，物品名称须为 1～128 字符，失败说明不能超过 4096 字符。");
         name = name.Trim();
         var sources = Sources();
-        var data = Load(uid);
+        var data = Load(accountId);
         if (data.Errors.Count >= 5000 && !data.Errors.ContainsKey(name)) throw new InvalidDataException("待处理库存异常已达 5000 项，暂不能记录新的采集失败。请先处理已有异常后重试。");
         if (!sources.ContainsKey(source.Reference)) sources[source.Reference] = new AccountRecordSource { Reference = source.Reference, DisplayName = source.DisplayName };
         var attemptId = Guid.NewGuid().ToString("N");
-        Write(Path.Combine(_root, "sources.json"), sources);
-        _sourceStamp = File.GetLastWriteTimeUtc(Path.Combine(_root, "sources.json"));
+        Write(SourcesPath, sources);
+        _sourceStamp = File.GetLastWriteTimeUtc(SourcesPath);
         data.Items.TryGetValue(name, out var records);
         Snapshot(data, Settings());
         var failure = new InventoryError
@@ -491,7 +400,7 @@ public sealed partial class InventoryStore
     }
 
     /// <summary>舍弃异常并保留证据；接受请求一律拒绝，库存只能通过有效上报或人工确认更新。</summary>
-    public Task ResolveAsync(string uid, string name, string errorId, bool accept,
+    public Task ResolveAsync(string accountId, string name, string errorId, bool accept,
         IReadOnlyDictionary<string, string>? eventVersions = null)
     {
         // 无效接受请求无需等待存储锁或初始化，仍通过返回的 Task 传递异常。
@@ -499,7 +408,7 @@ public sealed partial class InventoryStore
         var versions = eventVersions?.ToDictionary(pair => pair.Key, pair => pair.Value);
         return Locked(() =>
         {
-            var data = Load(uid);
+            var data = Load(accountId);
             if (!data.Errors.TryGetValue(name, out var error) || error.Id != errorId)
                 throw new InvalidOperationException("此异常已被其他操作更新，当前操作未执行。请刷新后重新选择要处理的异常。");
             // 卡片只处理展示时捕获的范围；旧调用没有快照时只处理关联的库存错误。
@@ -518,11 +427,11 @@ public sealed partial class InventoryStore
 
     /// <summary>用户提交当前实际库存，结束此前的待核实事项并归档积压错误；保留已完成核实的证据。</summary>
     /// <remarks>
-    /// 仅供界面人工编辑使用，来源固定为 AccountRecords.SetLocalQuantityAsync，显示“狛荷屋-人工编辑”。
+    /// 仅供界面人工编辑使用，来源固定为 AccountRecords.SetLocalQuantityAsync，显示“人工编辑”。
     /// 后续自动计算、推断、修正库存不得复用此入口，应通过 ReportAsync 显式传入各自来源，避免误标为人工核实。
     /// </remarks>
     /// <param name="originalName">本次明确修正的未知名称；只结束已有事项，不建立名称映射。</param>
-    public Task SetLocalQuantityAsync(string uid, string name, long quantity, string? incorrectAttemptId = null, string? originalName = null,
+    public Task SetLocalQuantityAsync(string accountId, string name, long quantity, string? incorrectAttemptId = null, string? originalName = null,
         List<InventoryExpiration>? expirations = null)
     {
         // 等待存储锁期间不得引用界面仍可修改的批次对象。
@@ -531,7 +440,7 @@ public sealed partial class InventoryStore
         {
             if (quantity < 0 || !Definitions().ContainsKey(name)) throw new ArgumentException("无法提交人工核实：物品名称须已收录，当前实际库存总数须为非负整数。");
             var sources = Sources();
-            var data = Load(uid);
+            var data = Load(accountId);
             var expirationError = ValidateExpirations(batches, quantity);
             if (expirationError != null) throw new ArgumentException(expirationError);
             if (quantity > 0 && batches == null && (data.Items.GetValueOrDefault(name)?.FirstOrDefault()?.Expirations != null ||
@@ -556,9 +465,9 @@ public sealed partial class InventoryStore
                 feedback.AttemptId = incorrectAttemptId;
                 feedback.History.Add("Current=" + JsonConvert.SerializeObject(previousRecords?.FirstOrDefault()));
             }
-            sources[LocalQuantitySource] = new AccountRecordSource { Reference = LocalQuantitySource, DisplayName = "狛荷屋-人工编辑" };
-            Write(Path.Combine(_root, "sources.json"), sources);
-            _sourceStamp = File.GetLastWriteTimeUtc(Path.Combine(_root, "sources.json"));
+            sources[LocalQuantitySource] = new AccountRecordSource { Reference = LocalQuantitySource, DisplayName = "人工编辑" };
+            Write(SourcesPath, sources);
+            _sourceStamp = File.GetLastWriteTimeUtc(SourcesPath);
             var manual = new InventoryRecord { Quantity = quantity, RecordedAt = DateTimeOffset.UtcNow, Source = LocalQuantitySource,
                 Expirations = batches?.Select(item => new InventoryExpiration { Quantity = item.Quantity,
                     ExpiresAt = item.Time.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture) }).OrderBy(item => item.Time).ToList() };
@@ -593,14 +502,14 @@ public sealed partial class InventoryStore
         if (name.Length is 0 or > 128 || category.Length is 0 or > 128) throw new ArgumentException("物品名称和分类均不能为空，且各自不能超过 128 字符。");
         if (_catalog.Items.TryGetValue(name, out var builtIn) && builtIn.Length != 0)
             throw new InvalidOperationException("该物品的分类由内置字典提供，不能在这里覆盖。");
-        var path = Path.Combine(_root, "item-overrides.json");
+        var path = ItemOverridesPath;
         var overrides = Read<Dictionary<string, InventoryItemOverride>>(path);
         overrides[name] = new InventoryItemOverride { Category = category };
         Write(path, overrides);
         return true;
     });
 
-    /// <summary>保存共享配置，并对所有合法 UID 应用来源记录、归档事件和快照保留上限。</summary>
+    /// <summary>保存共享配置，并对所有账户应用来源记录、归档事件和快照保留上限。</summary>
     public Task ConfigureAsync(AccountRecordsSettings settings) => Locked(() =>
     {
         Configure(settings);
@@ -652,21 +561,20 @@ public sealed partial class InventoryStore
         // 显示偏好只保存设置；只有降低保留上限才需要维护各账号历史。
         if (previous.RecentLimit <= settings.RecentLimit && previous.SnapshotLimit <= settings.SnapshotLimit &&
             previous.EventLimit <= settings.EventLimit) return;
-        if (Directory.Exists(_root))
-            foreach (var directory in Directory.EnumerateDirectories(_root).Where(path => IsValidUid(Path.GetFileName(path))))
-            {
-                var data = Load(Path.GetFileName(directory));
-                foreach (var records in data.Items.Values)
-                    if (records.Count > settings.RecentLimit) records.RemoveRange(settings.RecentLimit, records.Count - settings.RecentLimit);
-                PersistInventory(data);
-                PruneSnapshots(directory, settings.SnapshotLimit);
-            }
+        foreach (var accountId in ListAccountIds())
+        {
+            var data = Load(accountId);
+            foreach (var records in data.Items.Values)
+                if (records.Count > settings.RecentLimit) records.RemoveRange(settings.RecentLimit, records.Count - settings.RecentLimit);
+            PersistInventory(data);
+            PruneSnapshots(AccountDirectory(accountId), settings.SnapshotLimit);
+        }
     }
 
     /// <summary>设置当前账号物品的置顶标记，不修改数量、来源或记录时间。</summary>
-    public Task SetPriorAsync(string uid, string name, bool prior) => Locked(() =>
+    public Task SetPriorAsync(string accountId, string name, bool prior) => Locked(() =>
     {
-        var data = Load(uid);
+        var data = Load(accountId);
         if (!data.Items.ContainsKey(name) && !data.Errors.ContainsKey(name) &&
             !data.Events.Any(item => item.Name == name && !item.Archived))
             throw new InvalidOperationException("该物品记录已被删除或不再存在，当前操作未执行。");
@@ -676,9 +584,9 @@ public sealed partial class InventoryStore
     });
 
     /// <summary>删除物品及其异常、日期快照中的副本。</summary>
-    public Task DeleteItemAsync(string uid, string name) => Locked(() =>
+    public Task DeleteItemAsync(string accountId, string name) => Locked(() =>
     {
-        var data = Load(uid);
+        var data = Load(accountId);
         data.Items.Remove(name); data.Errors.Remove(name);
         data.Prior.Remove(name);
         foreach (var id in data.ThresholdStates.Where(pair => pair.Value.Name == name).Select(pair => pair.Key).ToArray())
@@ -689,7 +597,7 @@ public sealed partial class InventoryStore
             item.ItemDeleted = true;
             Transition(item, item.State, "用户删除物品记录。", true);
         }
-        var directory = Path.Combine(AccountDirectory(uid), "snapshots");
+        var directory = Path.Combine(AccountDirectory(accountId), "snapshots");
         if (Directory.Exists(directory))
             foreach (var path in Directory.EnumerateFiles(directory, "*.json"))
             {
@@ -698,27 +606,15 @@ public sealed partial class InventoryStore
                 File.Delete(path + ".bak");
             }
         Save(data);
-        File.Delete(Path.Combine(AccountDirectory(uid), "inventory.json.bak"));
+        File.Delete(Path.Combine(AccountDirectory(accountId), "inventory.json.bak"));
         return true;
     });
 
-    /// <summary>清空账号库存或全部数据；删除 UID 时一并移除账号目录。</summary>
-    public Task ClearAsync(string uid, bool allData, bool deleteUid) => Locked(() =>
+    /// <summary>清空一个账户的库存、异常、事件和快照；删除账户时由账户目录整体删除，不经过这里。</summary>
+    public Task ClearAsync(string accountId) => Locked(() =>
     {
-        var directory = AccountDirectory(uid);
-        if (Directory.Exists(directory))
-        {
-            if (allData || deleteUid) Directory.Delete(directory, true);
-            else
-            {
-                foreach (var file in new[] { "inventory.json", "inventory.json.bak" }) File.Delete(Path.Combine(directory, file));
-                var eventsDirectory = Path.Combine(directory, "events");
-                if (Directory.Exists(eventsDirectory)) Directory.Delete(eventsDirectory, true);
-                var snapshots = Path.Combine(directory, "snapshots");
-                if (Directory.Exists(snapshots)) Directory.Delete(snapshots, true);
-            }
-        }
-        if (!deleteUid) Write(Path.Combine(directory, "inventory.json"), new InventoryDocument { Uid = uid });
+        var directory = AccountDirectory(accountId);
+        if (Directory.Exists(directory)) Directory.Delete(directory, true);
         return true;
     });
 
@@ -764,14 +660,14 @@ public sealed partial class InventoryStore
     }
 
     /// <summary>读取账号内容，未知结构不静默覆盖。</summary>
-    private InventoryDocument Load(string uid, bool includeHistory = true, bool restoreBackup = true)
+    private InventoryDocument Load(string accountId, bool includeHistory = true, bool restoreBackup = true)
     {
-        var data = Read<InventoryDocument>(Path.Combine(AccountDirectory(uid), "inventory.json"), restoreBackup);
-        if (data.SchemaVersion != 1 || data.Items == null || data.Errors == null || data.Uid == null || data.Uid.Length > 0 && data.Uid != uid ||
+        var data = Read<InventoryDocument>(Path.Combine(AccountDirectory(accountId), "inventory.json"), restoreBackup);
+        if (data.SchemaVersion != 1 || data.Items == null || data.Errors == null || data.AccountId == null || data.AccountId.Length > 0 && data.AccountId != accountId ||
             data.Items.Values.Any(records => records == null || records.Any(record => record == null || record.Quantity < 0 || string.IsNullOrEmpty(record.Source))) ||
             data.Errors.Values.Any(error => error == null || error.Incoming == null))
-            throw new InvalidDataException("库存文件的版本、UID 或记录结构不符合要求：schemaVersion 须为 1，UID 须与所选账户一致，数量、来源等字段须有效。");
-        data.Uid = uid;
+            throw new InvalidDataException("库存文件的版本、账户或记录结构不符合要求：schemaVersion 须为 1，账户 ID 须与所在目录一致，数量、来源等字段须有效。");
+        data.AccountId = accountId;
         if (data.Prior == null || data.Prior.Any(string.IsNullOrWhiteSpace))
             throw new InvalidDataException("库存文件的 Prior 置顶列表为 null 或包含空物品名，无法载入。");
         if (data.ThresholdStates == null || data.ThresholdStates.Values.Any(state => state == null || state.Name == null || state.Signature == null || state.EventId == null))
@@ -835,23 +731,18 @@ public sealed partial class InventoryStore
     }
 
     /// <summary>文件未变时复用来源字典，跨实例更新后重新读取一次。</summary>
-    private Dictionary<string, AccountRecordSource> Sources(bool migrate = true)
+    private Dictionary<string, AccountRecordSource> Sources(bool restoreBackup = true)
     {
-        var path = Path.Combine(_root, "sources.json");
+        var path = SourcesPath;
         var stamp = File.GetLastWriteTimeUtc(path);
         if (stamp != _sourceStamp)
         {
-            _sources = Read<Dictionary<string, AccountRecordSource>>(path, restoreBackup: migrate);
-            _sourceStamp = File.GetLastWriteTimeUtc(path);
-        }
-        if (migrate)
-        {
-            MigrateSourceAttempts(_sources);
+            _sources = Read<Dictionary<string, AccountRecordSource>>(path, restoreBackup);
             _sourceStamp = File.GetLastWriteTimeUtc(path);
         }
         _sources.Remove("Local/AccountRecords");
         _sources.Remove("AccountRecords.LocalEdit");
-        _sources[LocalQuantitySource] = new AccountRecordSource { Reference = LocalQuantitySource, DisplayName = "狛荷屋-人工编辑" };
+        _sources[LocalQuantitySource] = new AccountRecordSource { Reference = LocalQuantitySource, DisplayName = "人工编辑" };
         return _sources;
     }
 
@@ -860,7 +751,7 @@ public sealed partial class InventoryStore
     {
         var definitions = _catalog.Items.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         // 用户补充字典优先于内置分类；删除补充条目后自然回退到模型字典。
-        var path = Path.Combine(_root, "item-overrides.json");
+        var path = ItemOverridesPath;
         var overrides = File.Exists(path) ? Read<Dictionary<string, InventoryItemOverride>>(path, restoreBackup) : CreatePresetCategories();
         foreach (var pair in overrides)
             definitions[pair.Key] = pair.Value.Category;
@@ -876,11 +767,11 @@ public sealed partial class InventoryStore
         if (!settings.SnapshotsEnabled || data.ModifiedAt == null || data.Items.Count == 0) return;
         var day = RecordDay(data.ModifiedAt.Value);
         if (day >= RecordDay(DateTimeOffset.UtcNow)) return;
-        var directory = AccountDirectory(data.Uid);
+        var directory = AccountDirectory(data.AccountId);
         var path = Path.Combine(directory, "snapshots", day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".json");
         if (!File.Exists(path)) Write(path, new InventoryDocument
         {
-            Uid = data.Uid, ModifiedAt = data.ModifiedAt,
+            AccountId = data.AccountId, ModifiedAt = data.ModifiedAt,
             Items = data.Items.Where(pair => pair.Value.Count > 0).ToDictionary(pair => pair.Key, pair => new List<InventoryRecord> { pair.Value[0] }, StringComparer.Ordinal)
         });
         PruneSnapshots(directory, settings.SnapshotLimit);

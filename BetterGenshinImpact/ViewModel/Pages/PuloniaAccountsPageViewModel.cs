@@ -10,6 +10,7 @@ using System.Windows.Threading;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.View.Windows;
+using BetterGenshinImpact.ViewModel.Controls;
 using BetterGenshinImpact.ViewModel.Pages.Pulonia;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -18,11 +19,10 @@ using Wpf.Ui;
 namespace BetterGenshinImpact.ViewModel.Pages;
 
 /// <summary>
-/// 账户页：左侧是账户列表（显示每个账户正在哪里做什么），右侧是所选账户的详情（概况、登录资料、路线 CD、首领领奖、狛荷屋）。
+/// 账户页：左侧是账户列表（显示每个账户正在哪里做什么），右侧是所选账户的详情（概况、登录资料、路线 CD、首领领奖、库存）。
 /// 概况与登录资料是草稿，“保存”一次保存整个目录（带凭据草稿、检查修订）；删除账户确认后立即保存。
-/// 路线 CD 与首领领奖是所选账户的账户进度，不属于草稿，见 PuloniaAccountsPageViewModel.Progress.cs；
-/// 读取 UID、采集图片与测试切换等游戏操作见 PuloniaAccountsPageViewModel.Game.cs；
-/// “狛荷屋”页签跳转到狛荷屋页面，见 PuloniaAccountsPageViewModel.AccountRecords.cs。
+/// 路线 CD、首领领奖与库存按所选账户保存，不属于草稿，见 PuloniaAccountsPageViewModel.Progress.cs；
+/// 读取 UID、采集图片与测试切换等游戏操作见 PuloniaAccountsPageViewModel.Game.cs。
 /// </summary>
 public partial class PuloniaAccountsPageViewModel : ViewModel
 {
@@ -37,6 +37,9 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
 
     /// <summary>账户图片的存储入口（导入图片时新建文件）。</summary>
     private readonly PuloniaTaskStore _store;
+
+    /// <summary>页面导航，用于跳转到任务计划页与新一条龙页；测试直接构造时为空。</summary>
+    private readonly INavigationService? _navigation;
 
     /// <summary>页面所在的 UI 线程；账户服务的事件可能来自后台线程。</summary>
     private readonly Dispatcher _dispatcher;
@@ -53,7 +56,7 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
     /// <summary>页面是否可见；只在可见时响应账户变化事件。</summary>
     private bool _isActive;
 
-    /// <summary>最近一次保存成功时的凭据或关联数据警告；没有警告时为 null，删除账户后的说明据此补充。</summary>
+    /// <summary>最近一次保存成功时的凭据警告；没有警告时为 null，删除账户后的说明据此补充。</summary>
     private string? _lastSaveWarning;
 
     /// <summary>账户目录草稿，顺序即界面显示顺序。</summary>
@@ -64,7 +67,7 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
     [NotifyPropertyChangedFor(nameof(TestSwitchHint))]
     private PuloniaAccountItemViewModel? _selectedAccount;
 
-    /// <summary>右侧详情当前页签：0 为概况，1 为登录资料，2 为路线 CD，3 为首领领奖，4 为狛荷屋。</summary>
+    /// <summary>右侧详情当前页签：0 为概况，1 为登录资料，2 为路线 CD，3 为首领领奖，4 为库存。</summary>
     [ObservableProperty] private int _selectedDetailTabIndex;
 
     /// <summary>最近一次操作的结果说明。</summary>
@@ -83,19 +86,19 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
     /// <param name="coordinator">游戏输入租约，用于读取 UID、采集图片和测试切换</param>
     /// <param name="switcher">账户切换、UID 读取与图片采集</param>
     /// <param name="session">编辑会话：路线 CD 与首领领奖页签读取计划与账户进度</param>
-    /// <param name="accountRecordsPage">狛荷屋页视图模型，“打开狛荷屋”在导航前记下要选中的 UID；测试直接构造时为空</param>
-    /// <param name="navigation">页面导航，用于跳转到狛荷屋页、任务计划页与新一条龙页；测试直接构造时为空</param>
+    /// <param name="inventory">“库存”页签的视图模型；测试直接构造时为空</param>
+    /// <param name="navigation">页面导航，用于跳转到任务计划页与新一条龙页；测试直接构造时为空</param>
     /// <param name="runOverview">跨实例运行视图，读取账户正在做什么和最近一次运行；为空时不显示</param>
     public PuloniaAccountsPageViewModel(IPuloniaAccountService accounts, PuloniaTaskStore store,
         PuloniaGameTaskCoordinator coordinator, IPuloniaGenshinAccountSwitcher switcher, PuloniaPlanEditingSession session,
-        AccountRecordsPageViewModel? accountRecordsPage = null, INavigationService? navigation = null,
+        AccountRecordsInventoryViewModel? inventory = null, INavigationService? navigation = null,
         PuloniaRunOverview? runOverview = null)
     {
         _accounts = accounts;
         _store = store;
         _coordinator = coordinator;
         _switcher = switcher;
-        _accountRecordsPage = accountRecordsPage;
+        Inventory = inventory;
         _navigation = navigation;
         _session = session;
         _runOverview = runOverview;
@@ -349,12 +352,12 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
             {
                 var items = (await _accounts.DescribeAccountRemovalAsync(account.Id)).Describe();
                 dataText = items.Count == 0
-                    ? "这个账户没有保存登录凭据、账户图片、路线 CD 完成记录、首领领奖次数或狛荷屋记录。"
+                    ? "这个账户没有保存登录凭据、账户图片、路线 CD 完成记录、首领领奖次数或库存记录。"
                     : "将一并删除：\n" + string.Join("\n", items.Select(item => "• " + item));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                dataText = "将一并删除它保存的登录凭据和账户图片，以及该账户的路线 CD 完成记录、首领领奖次数和狛荷屋记录"
+                dataText = "将一并删除它保存的登录凭据和账户图片，以及该账户的路线 CD 完成记录、首领领奖次数和库存记录"
                            + $"（未能读取具体数据：{ex.Message}）。";
             }
             var confirm = $"删除账户“{account.Name}”？\n\n{dataText}\n\n删除后不能撤销。"
@@ -366,7 +369,7 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
             RemoveFromDraft(account);
             if (await SaveCoreAsync())
             {
-                // 凭据或狛荷屋记录等关联数据未能处理时，保留保存结果中的说明
+                // 凭据未能处理时，保留保存结果中的说明
                 Message = _lastSaveWarning is { } warning
                     ? $"已删除账户“{account.Name}”，但{warning}"
                     : $"已删除账户“{account.Name}”。";
@@ -439,9 +442,10 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
             foreach (var item in Accounts)
                 item.MarkSaved(result.Settings.Accounts.Single(saved => saved.Id == item.Id), keepCredentials);
             NotifyDirtyChanged();
-            // 凭据写入失败与狛荷屋记录改名、删除失败都不回滚目录，一并显示在消息里
-            var warnings = new[] { result.CredentialError, result.DataWarning }.OfType<string>().ToArray();
-            _lastSaveWarning = warnings.Length > 0 ? string.Join("；", warnings) : null;
+            // 凭据写入失败不回滚目录，一并显示在消息里
+            _lastSaveWarning = result.CredentialError;
+            // 新增账户保存后才能记录库存，名称与 UID 也可能变化
+            SyncInventoryAccount();
             Message = _lastSaveWarning is { } warning ? "账户目录已保存，但" + warning : "账户目录已保存。";
             // 新增的账户保存后才有最近一次运行与指定的计划
             _ = RefreshPlanUsagesAsync();
@@ -520,7 +524,7 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
         NotifyCommands();
     }
 
-    /// <summary>选中账户变化后更新命令，路线 CD 与首领领奖页签随之改为该账户，概况重新读取指定了该账户的计划。</summary>
+    /// <summary>选中账户变化后更新命令，路线 CD、首领领奖与库存页签随之改为该账户，概况重新读取指定了该账户的计划。</summary>
     partial void OnSelectedAccountChanged(PuloniaAccountItemViewModel? value)
     {
         NotifyCommands();
@@ -542,6 +546,5 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
         SaveCommand.NotifyCanExecuteChanged();
         DiscardChangesCommand.NotifyCanExecuteChanged();
         NotifyGameCommands();
-        NotifyAccountRecordsCommands();
     }
 }

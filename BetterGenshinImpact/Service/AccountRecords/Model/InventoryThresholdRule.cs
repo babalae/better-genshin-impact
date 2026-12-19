@@ -17,7 +17,7 @@ public sealed class InventoryThresholdRule
     public string Message { get; set; } = "";
 }
 
-/// <summary>按 UID 保存条件持续期，不依赖可能被清理的归档记录。</summary>
+/// <summary>按账户保存条件持续期，不依赖可能被清理的归档记录。</summary>
 public sealed class InventoryThresholdState
 {
     /// <summary>规则对应物品，删除物品时清理轮次，不依赖归档仍存在。</summary>

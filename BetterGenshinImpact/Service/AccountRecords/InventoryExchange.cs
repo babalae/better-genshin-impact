@@ -11,7 +11,7 @@ using Newtonsoft.Json.Linq;
 
 namespace BetterGenshinImpact.Service.AccountRecords;
 
-/// <summary>单账号库存交换；导出当前库存，导入另支持经确认的开发测试增量，不交换错误和快照。</summary>
+/// <summary>单账号库存交换；导出当前库存，导入只接受当前库存总数，不交换错误和快照。</summary>
 public sealed partial class InventoryStore
 {
     /// <summary>读取有限大小的交换文件；保留原始时间字符串，交由库存校验报告时间错误。</summary>
@@ -31,7 +31,7 @@ public sealed partial class InventoryStore
     private static void ValidateExchange(JObject package)
     {
         if ((string?)package["format"] != "BetterGI.AccountRecords" || package["version"]?.Type != JTokenType.Integer || (int)package["version"]! != 1)
-            throw new InvalidDataException("文件格式或版本不受支持。仅支持狛荷屋库存 JSON（format=BetterGI.AccountRecords，version=1）。");
+            throw new InvalidDataException("文件格式或版本不受支持。仅支持 BetterGI 库存 JSON（format=BetterGI.AccountRecords，version=1）。");
         if (package["accounts"] is not JObject accounts || accounts.Count != 1 ||
             package["sources"] is not JObject sources || package["itemDefinitions"] is not JObject definitions)
             throw new InvalidDataException("导入文件必须只包含一个账户，并提供 sources（来源字典）和 itemDefinitions（补充字典）对象；字典无内容时可使用空对象。");
@@ -101,11 +101,14 @@ public sealed partial class InventoryStore
     }
 
     /// <summary>导出当前项及所引用的来源和用户补充；不暴露本机路径、错误和缓存。</summary>
-    public Task<JObject> ExportInventoryAsync(string uid) => Locked(() =>
+    /// <param name="accountId">要导出的账户 ID</param>
+    /// <param name="uid">账户的 UID，写入文件供其他程序和导入时核对；账户没有填写 UID 时不能导出</param>
+    public Task<JObject> ExportInventoryAsync(string accountId, string uid) => Locked(() =>
     {
-        var data = Load(uid);
+        if (!IsValidUid(uid)) throw new ArgumentException("导出库存需要账户的 UID，须为首位非零的 9～10 位数字。");
+        var data = Load(accountId);
         var sources = Sources();
-        var overrides = Read<Dictionary<string, InventoryItemOverride>>(Path.Combine(_root, "item-overrides.json"));
+        var overrides = Read<Dictionary<string, InventoryItemOverride>>(ItemOverridesPath);
         var inventory = new JObject();
         var origins = new JObject();
         var definitions = new JObject();
@@ -134,19 +137,23 @@ public sealed partial class InventoryStore
 
     /// <summary>按来源局部合并；每批复用库存的校验、冲突记录和原子保存，不清除未提及的物品。</summary>
     /// <remarks>字典补充和各来源分别提交；后续批次失败不会回滚已保存内容。</remarks>
-    public async Task<InventoryReportResult> ImportInventoryAsync(JObject package, string uid, bool includeDefinitions, bool allowDeveloperDeltas = false)
+    /// <param name="package">已读取的交换文件；其中的 UID 由调用方与目标账户核对</param>
+    /// <param name="accountId">目标账户 ID</param>
+    /// <param name="includeDefinitions">是否用文件中的分类补充本地字典空缺</param>
+    /// <param name="allowDeveloperDeltas">是否接受库存增减，仅测试使用；界面只导入当前库存总数</param>
+    public async Task<InventoryReportResult> ImportInventoryAsync(JObject package, string accountId, bool includeDefinitions, bool allowDeveloperDeltas = false)
     {
         package = (JObject)package.DeepClone();
         ValidateExchange(package);
         var body = ((JObject)package["accounts"]!).Properties().Single().Value;
         var deltas = body["deltas"] as JArray;
-        if (deltas is { Count: > 0 } && !allowDeveloperDeltas) throw new InvalidOperationException("文件包含开发测试用库存增量，尚未获得导入确认。");
-        _ = AccountDirectory(uid);
+        if (deltas is { Count: > 0 } && !allowDeveloperDeltas) throw new InvalidOperationException("暂不支持导入库存增减（deltas），文件只能包含当前库存总数。");
+        _ = AccountDirectory(accountId);
         if (includeDefinitions)
             await Locked(() =>
             {
                 var definitions = Definitions();
-                var path = Path.Combine(_root, "item-overrides.json");
+                var path = ItemOverridesPath;
                 var overrides = Read<Dictionary<string, InventoryItemOverride>>(path);
                 foreach (var item in ((JObject)package["itemDefinitions"]!).Properties())
                     if (!definitions.TryGetValue(item.Name, out var category) || string.IsNullOrEmpty(category))
@@ -166,17 +173,16 @@ public sealed partial class InventoryStore
                 Category = (string?)package["itemDefinitions"]?[item.Name]?["category"],
                 Expirations = item.Value[0]!["expirations"]?.ToObject<List<InventoryExpiration>>(),
                 Quantity = (long)item.Value[0]!["quantity"]!, RecordedAt = (string)item.Value[0]!["recordedAt"]! });
-            var imported = await ReportAsync(uid, source, batch, preserveSourceName: true);
+            var imported = await ReportAsync(accountId, source, batch, preserveSourceName: true);
             result.Accepted.AddRange(imported.Accepted);
             foreach (var warning in imported.Warnings) result.Warnings[warning.Key] = warning.Value;
             result.DuplicateCount += imported.DuplicateCount;
             result.DuplicateErrorCount += imported.DuplicateErrorCount;
             foreach (var error in imported.Rejected) result.Rejected[error.Key] = error.Value;
         }
-        if (inventory.Count == 0) await AddUidAsync(uid);
         if (deltas != null)
         {
-            var imported = await ReportDeltasAsync(uid, deltas.Select(item =>
+            var imported = await ReportDeltasAsync(accountId, deltas.Select(item =>
             {
                 var reference = (string)item["source"]!;
                 return (new AccountRecordSource { Reference = reference, DisplayName = (string)package["sources"]![reference]!["displayName"]! },

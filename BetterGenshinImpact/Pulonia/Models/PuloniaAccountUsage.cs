@@ -17,9 +17,9 @@ public sealed record PuloniaAccountPlanUsage(string PlanId, string PlanName, Pul
 /// <param name="BossRewardEntryCount">记录了首领领奖次数的（计划、节点、重置批次）条目数</param>
 /// <param name="HasCredential">是否保存了登录凭据（账号密码）</param>
 /// <param name="ImageCount">不再被其他账户引用、会被删除的账户图片张数</param>
-/// <param name="OtherData">其他模块按 UID 存放、会被删除的数据名称，例如“狛荷屋记录”</param>
+/// <param name="HasInventory">是否有库存记录</param>
 public sealed record PuloniaAccountRemovalImpact(int RouteCompletionCount, int BossRewardEntryCount, bool HasCredential,
-    int ImageCount, IReadOnlyList<string> OtherData)
+    int ImageCount, bool HasInventory)
 {
     /// <summary>
     /// 逐项说明会删除的数据，例如“路线 CD 完成记录 12 条”“登录凭据”；没有任何数据时为空。
@@ -31,7 +31,7 @@ public sealed record PuloniaAccountRemovalImpact(int RouteCompletionCount, int B
         if (ImageCount > 0) items.Add($"账户图片 {ImageCount} 张");
         if (RouteCompletionCount > 0) items.Add($"路线 CD 完成记录 {RouteCompletionCount} 条");
         if (BossRewardEntryCount > 0) items.Add($"首领领奖次数 {BossRewardEntryCount} 项");
-        items.AddRange(OtherData);
+        if (HasInventory) items.Add("库存记录");
         return items;
     }
 }

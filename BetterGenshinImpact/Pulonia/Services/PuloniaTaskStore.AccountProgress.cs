@@ -26,6 +26,9 @@ public sealed partial class PuloniaTaskStore
     /// <summary>首领领奖次数文件名。</summary>
     internal const string BossRewardsFileName = "boss-rewards.json";
 
+    /// <summary>库存目录名：账户目录内存放该账户的库存，根目录下的同名目录存放各账户共用的库存设置与字典。</summary>
+    internal const string InventoryDirectoryName = "inventory";
+
     /// <summary>每个账户最多保存的完成记录数。</summary>
     internal const int MaxRouteCompletions = 100000;
 
@@ -54,6 +57,18 @@ public sealed partial class PuloniaTaskStore
     /// <param name="accountId">账户 ID</param>
     internal static string GetBossRewardsPath(string root, string accountId)
         => Path.Combine(GetAccountProgressDirectory(root, accountId), BossRewardsFileName);
+
+    /// <summary>
+    /// 一个账户的库存目录 <c>accounts/&lt;账户 ID&gt;/inventory</c>，内容由库存模块读写；删除账户时随账户目录一并删除。
+    /// </summary>
+    /// <param name="root">Pulonia 根目录</param>
+    /// <param name="accountId">账户 ID</param>
+    internal static string GetInventoryDirectory(string root, string accountId)
+        => Path.Combine(GetAccountProgressDirectory(root, accountId), InventoryDirectoryName);
+
+    /// <summary>账户是否已有库存记录，删除账户前据此列出会一并删除的数据。</summary>
+    /// <param name="accountId">账户 ID</param>
+    internal bool HasInventory(string accountId) => Directory.Exists(GetInventoryDirectory(RootDirectory, accountId));
 
     /// <summary>
     /// 完成记录文件的修改标记（最后写入时间与长度）；文件不存在时为空。账户服务据此判断缓存是否需要重读。
@@ -291,7 +306,7 @@ public sealed partial class PuloniaTaskStore
     }
 
     /// <summary>
-    /// 账户目录保存成功后，尽力删除被移除账户的进度目录 <c>accounts/&lt;账户 ID&gt;/</c>（完成记录、首领领奖次数等）。
+    /// 账户目录保存成功后，尽力删除被移除账户的进度目录 <c>accounts/&lt;账户 ID&gt;/</c>（完成记录、首领领奖次数、库存等）。
     /// 删除失败不影响保存结果，遗留目录不会被其他账户读取。
     /// </summary>
     /// <param name="previous">保存前的耐久目录</param>

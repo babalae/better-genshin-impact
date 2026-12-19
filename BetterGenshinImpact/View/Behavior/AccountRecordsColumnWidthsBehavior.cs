@@ -5,18 +5,18 @@ using Microsoft.Xaml.Behaviors;
 
 namespace BetterGenshinImpact.View.Behavior;
 
-/// <summary>保存表格初始列宽，并响应所有账号记录分页共享的恢复信号。</summary>
+/// <summary>保存表格初始列宽，并响应恢复信号。</summary>
 public sealed class AccountRecordsColumnWidthsBehavior : Behavior<DataGrid>
 {
     /// <summary>初次显示时的声明列宽，避免重复维护宽度常量。</summary>
     private readonly Dictionary<DataGridColumn, DataGridLength> _defaults = [];
     /// <summary>最后处理的恢复信号，隐藏分页在重新加载时补做恢复。</summary>
     private int _appliedVersion;
-    /// <summary>由页面统一递增的恢复信号。</summary>
+    /// <summary>由库存视图模型递增的恢复信号。</summary>
     public static readonly DependencyProperty ResetVersionProperty = DependencyProperty.Register(
         nameof(ResetVersion), typeof(int), typeof(AccountRecordsColumnWidthsBehavior),
         new PropertyMetadata(0, (sender, _) => ((AccountRecordsColumnWidthsBehavior)sender).Restore()));
-    /// <summary>绑定页面的恢复信号。</summary>
+    /// <summary>绑定库存视图模型的恢复信号。</summary>
     public int ResetVersion
     {
         get => (int)GetValue(ResetVersionProperty);

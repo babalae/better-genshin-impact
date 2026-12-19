@@ -82,7 +82,7 @@ public sealed class InventoryDocument
     /// <summary>已落盘但尚未完成清理的归档日期，供中断后重试；清理成功后清空。</summary>
     public HashSet<string> PendingArchiveCleanupDates { get; set; } = new(StringComparer.Ordinal);
 
-    /// <summary>当前 UID 置顶的物品名称；仅影响本地展示，不随来源上报覆盖。</summary>
+    /// <summary>当前账户置顶的物品名称；仅影响本地展示，不随来源上报覆盖。</summary>
     public HashSet<string> Prior { get; set; } = new(StringComparer.Ordinal);
     /// <summary>阈值规则当前触发轮次，归档后仍保留直到条件明确解除。</summary>
     public Dictionary<string, InventoryThresholdState> ThresholdStates { get; set; } = new();
@@ -92,8 +92,8 @@ public sealed class InventoryDocument
     public Dictionary<string, HashSet<string>> EventReceipts { get; set; } = new(StringComparer.Ordinal);
     /// <summary>文件格式版本。</summary>
     public int SchemaVersion { get; set; } = 1;
-    /// <summary>账号标识。</summary>
-    public string Uid { get; set; } = "";
+    /// <summary>所属 Pulonia 账户 ID，读取时与所在目录核对。</summary>
+    public string AccountId { get; set; } = "";
     /// <summary>标准名称到最近来源记录队列。</summary>
     public Dictionary<string, List<InventoryRecord>> Items { get; set; } = new(StringComparer.Ordinal);
     /// <summary>标准名称或未通过校验的名称到当前异常。</summary>

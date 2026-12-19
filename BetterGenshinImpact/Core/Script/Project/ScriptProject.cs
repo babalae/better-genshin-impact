@@ -21,6 +21,8 @@ public class ScriptProject
 {
     /// <summary>Pulonia 固定的来源资源上下文；传统脚本入口为空。</summary>
     private readonly ScriptRepositoryResourceContext? _repositoryResources;
+    /// <summary>Pulonia 本次运行的账户 ID，脚本写入的库存记到该账户；传统脚本入口为空。</summary>
+    private readonly string? _accountId;
     public string ProjectPath { get; set; }
     public string ManifestFile { get; set; }
 
@@ -34,11 +36,13 @@ public class ScriptProject
     }
 
     /// <summary>在调用方已经校验的资源或工作目录中建立项目，并沿用脚本所在仓库的资源读取上下文。</summary>
-    public ScriptProject(string folderName, string baseDirectory, ScriptRepositoryResourceContext? repositoryResources = null)
+    public ScriptProject(string folderName, string baseDirectory, ScriptRepositoryResourceContext? repositoryResources = null,
+        string? accountId = null)
     {
         FolderName = folderName;
         ProjectPath = Path.GetFullPath(Path.Combine(baseDirectory, folderName));
         _repositoryResources = repositoryResources;
+        _accountId = accountId;
         if (!Directory.Exists(ProjectPath))
         {
             throw new DirectoryNotFoundException("脚本文件夹不存在:" + ProjectPath);
@@ -114,7 +118,8 @@ public class ScriptProject
 
             var libraryList = libraries.ToList();
 
-            EngineExtend.InitHost(engine, runtime, Config, ProjectPath, libraryList.ToArray(), partyConfig, ct, _repositoryResources);
+            EngineExtend.InitHost(engine, runtime, Config, ProjectPath, libraryList.ToArray(), partyConfig, ct,
+                Manifest.Name, _repositoryResources, _accountId);
             return engine;
         }
         catch

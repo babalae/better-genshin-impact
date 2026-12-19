@@ -24,7 +24,7 @@ public sealed class AccountRecordsSettings
     public bool SnapshotsEnabled { get; set; } = true;
     /// <summary>保留有快照的日期数量，范围 1～30。</summary>
     public int SnapshotLimit { get; set; } = 7;
-    /// <summary>每个 UID 的事件保留软上限，范围 1000～50000；未解决事件不自动清理。</summary>
+    /// <summary>每个账户的事件保留软上限，范围 1000～50000；未解决事件不自动清理。</summary>
     public int EventLimit { get; set; } = 5000;
     /// <summary>兼容旧设置；仅反序列化，后续保存统一使用 EventLimit。</summary>
     [JsonProperty("ArchivedEventLimit")]
@@ -36,12 +36,6 @@ public sealed class AccountRecordsSettings
 /// <summary>跨账号共享的来源描述，不保存临时执行目录。</summary>
 public sealed class AccountRecordSource
 {
-    /// <summary>仅供旧来源文件迁移使用，不再写入字典。</summary>
-    [JsonIgnore]
-    internal List<InventorySourceAttempt> LegacyAttempts { get; private set; } = [];
-    /// <summary>接收旧版批次记录，迁移完成后由事件存储承载。</summary>
-    [JsonProperty("Attempts")]
-    private List<InventorySourceAttempt> ImportedAttempts { set => LegacyAttempts = value; }
     /// <summary>目录或内置任务标识，包含仓库前缀以区分同名目录。</summary>
     public string Reference { get; set; } = "";
     /// <summary>上报时的可读名称。</summary>

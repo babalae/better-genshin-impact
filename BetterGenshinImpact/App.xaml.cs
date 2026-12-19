@@ -328,11 +328,9 @@ public partial class App : Application
                 services.AddView<PuloniaTaskHistoryPage, PuloniaTaskHistoryViewModel>();
                 // Pulonia 账户页：账户列表与详情，取代原账户管理窗口
                 services.AddView<PuloniaAccountsPage, PuloniaAccountsPageViewModel>();
-                services.AddView<AccountRecordsPage, AccountRecordsPageViewModel>();
+                // 账户库存：按账户保存在 Pulonia 账户目录内，显示在账户页“库存”页签；脚本与 JSON 文件写入同一份数据。
                 services.AddSingleton<InventoryCatalog>();
                 services.AddSingleton<InventoryStore>();
-                // 狛荷屋接入 Pulonia 账户目录：账户 UID 修改时数据目录随之改名，删除账户时一并删除狛荷屋记录。
-                services.AddSingleton<IPuloniaAccountDataHandler, AccountRecordsAccountDataHandler>();
                 services.AddSingleton<InventoryIconCache>();
                 // 图标需要重新扫描或上传才能补齐，独立登记并要求确认清理。
                 services.AddSingleton<IStorageAreaProvider>(sp => sp.GetRequiredService<InventoryIconCache>());
