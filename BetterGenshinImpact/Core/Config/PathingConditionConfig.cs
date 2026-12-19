@@ -18,6 +18,14 @@ public partial class PathingConditionConfig : ObservableObject
 {
     [ObservableProperty]
     private string _mapMatchingMethod = "TemplateMatch";
+
+    // 使用新版无极坐标物理边界视角识别算法（默认关闭即原版，开启可解决雪地、亮白建筑区视角乱跳）
+    [ObservableProperty]
+    private bool _useNewCameraOrientation = false;
+
+    // 视角识别置信度过低(<0.2)时是否回退到灰度极坐标算法(CameraOrientationFromGia)
+    [ObservableProperty]
+    private bool _enableCameraOrientationGrayFallback = true;
     
     // 地图追踪条件配置
     [ObservableProperty]
