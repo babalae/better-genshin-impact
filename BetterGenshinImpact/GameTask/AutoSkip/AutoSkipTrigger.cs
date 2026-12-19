@@ -160,6 +160,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
         _prevBringToFrontTime = DateTime.MinValue;
         _chooseOptionDelayUntil = DateTime.MinValue;
         _chooseOptionWaitRecheckUntil = DateTime.MinValue;
+        _chooseOptionWaitCompleted = false;
         _pendingBringToFront = false;
         ResetPageCloseRecognition();
 
@@ -245,12 +246,16 @@ public partial class AutoSkipTrigger : ITaskTrigger
     private DateTime _prevClickTime = DateTime.MinValue;
     private DateTime _prevBringToFrontTime = DateTime.MinValue;
     private DateTime _chooseOptionDelayUntil = DateTime.MinValue;
+    // 等待结果仅在重新识别开始前的有效期内保留。
     private DateTime _chooseOptionWaitRecheckUntil = DateTime.MinValue;
+    // 当前截图处理轮次已通过有效期及目标检查，允许消费一次等待结果。
+    private bool _chooseOptionWaitCompleted;
     private DateTime _pageCloseRecognitionStartTime = DateTime.MinValue;
     private bool _pendingBringToFront;
 
     public void OnCapture(CaptureContent content)
     {
+        var captureStartedAt = DateTime.Now;
         if (_config.SynopsisEnabled)
         {
             _synopsisDisplayer?.UpdateShow(); // 更新展示状态，性能开销极小
@@ -299,13 +304,37 @@ public partial class AutoSkipTrigger : ITaskTrigger
             }
         }
 
+        // 在本轮识别开始时判断等待结果是否仍然有效。处理耗时不影响已通过检查的等待结果。
+        if (_chooseOptionWaitRecheckUntil != DateTime.MinValue
+            && (captureStartedAt > _chooseOptionWaitRecheckUntil
+                || !HasDialogueAdvanceTarget(content.CaptureRectArea, isPlaying)))
+        {
+            _chooseOptionWaitRecheckUntil = DateTime.MinValue;
+        }
+
         if ((DateTime.Now - _prevExecute).TotalMilliseconds <= 200)
         {
             return;
         }
 
         _prevExecute = DateTime.Now;
+        _chooseOptionWaitCompleted = _chooseOptionWaitRecheckUntil != DateTime.MinValue;
 
+        try
+        {
+            ProcessCapture(content, isPlaying);
+        }
+        finally
+        {
+            _chooseOptionWaitCompleted = false;
+        }
+    }
+
+    /// <summary>
+    /// 处理通过节流检查的当前截图，并根据最新识别结果推进剧情。
+    /// </summary>
+    private void ProcessCapture(CaptureContent content, bool isPlaying)
+    {
         GetDailyRewardsEsc(_config, content);
 
         if (isPlaying && UseBackgroundOperation)
@@ -369,7 +398,8 @@ public partial class AutoSkipTrigger : ITaskTrigger
                 _synopsisDisplayer?.CatchDialogue(content.CaptureRectArea);
             }
 
-            if (_config.QuicklySkipConversationsEnabled)
+            // 等待完成后，先重新识别并选择选项，避免预先按键推进对话。
+            if (_config.QuicklySkipConversationsEnabled && !_chooseOptionWaitCompleted)
             {
                 if (_config.BeforeClickConfirmDelay > 0)
                 {
@@ -990,8 +1020,10 @@ public partial class AutoSkipTrigger : ITaskTrigger
     private bool PrepareBeforeChooseOption()
     {
         RefreshOperationMode();
-        if (DateTime.Now <= _chooseOptionWaitRecheckUntil)
+        if (_chooseOptionWaitCompleted)
         {
+            _chooseOptionWaitCompleted = false;
+            _chooseOptionWaitRecheckUntil = DateTime.MinValue;
             return true;
         }
 
@@ -1059,6 +1091,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
         _dialogueOptionAudioWaiter.Cancel();
         _chooseOptionDelayUntil = DateTime.MinValue;
         _chooseOptionWaitRecheckUntil = DateTime.MinValue;
+        _chooseOptionWaitCompleted = false;
         _logger.LogDebug("自动剧情：选项等待取消，原因：{Reason}", reason);
     }
 
@@ -1069,6 +1102,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
         _dialogueOptionAudioWaiter.ReleaseDetector();
         _chooseOptionDelayUntil = DateTime.MinValue;
         _chooseOptionWaitRecheckUntil = DateTime.MinValue;
+        _chooseOptionWaitCompleted = false;
         if (hadWait)
         {
             _logger.LogDebug("自动剧情：选项等待取消，原因：{Reason}", reason);
