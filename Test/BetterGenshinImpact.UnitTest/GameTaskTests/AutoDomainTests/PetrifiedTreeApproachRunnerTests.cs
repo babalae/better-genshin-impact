@@ -777,4 +777,96 @@ public class PetrifiedTreeApproachRunnerTests
             ],
             released);
     }
+
+    /// <summary>
+    /// 在 DetectTree 推理期间被取消且返回偏心框（需停步转向 Realigning）时，
+    /// 提交决策前必须再次检查取消，严禁发送鼠标转向位移。
+    /// </summary>
+    [Fact]
+    public async Task Runner_CancelledDuringDetectTree_DoesNotMoveMouse()
+    {
+        var timeProvider = new FakeTimeProvider();
+        using var cts = new CancellationTokenSource();
+        var host = new FakeApproachHost(timeProvider)
+        {
+            TreeProvider = _ =>
+            {
+                cts.Cancel();
+                return new TreeBounds(1300, 260, 180, 280);
+            }
+        };
+
+        var runner = new PetrifiedTreeApproachRunner(new PetrifiedTreeApproachPlanner(walkToF: false), host, timeProvider);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runner.RunAsync(cts.Token));
+
+        Assert.DoesNotContain(host.Events, e => e.Kind == HostEventKind.MouseMove);
+        Assert.Equal(1, host.ClearOverlayCount);
+        Assert.Empty(host.PhysicalPressedKeys);
+    }
+
+    /// <summary>
+    /// 命中交互键 F 后的 40ms 稳定等待期间若发生暂停（模拟暂停期间离开古树）：
+    /// 恢复后必须丢弃旧帧键码并重新确认提示；直到后续帧再次看到 F 才按键退出。
+    /// </summary>
+    [Fact]
+    public async Task Runner_SuspendDuringPostReleaseBeforeInteract_RechecksInteractBeforePressing()
+    {
+        var timeProvider = new FakeTimeProvider();
+        var suspendedInInteractWait = false;
+        FakeApproachHost? host = null;
+        host = new FakeApproachHost(timeProvider)
+        {
+            // 第 0 帧命中 F → 40ms 内发生暂停 → 第 1 帧 F 已消失 → 第 3 帧重新出现 F
+            InteractHitPredicate = idx => idx == 0 || idx >= 3,
+            OnDelayHook = (_, duration, _) =>
+            {
+                if (!suspendedInInteractWait && duration == TimeSpan.FromMilliseconds(40))
+                {
+                    suspendedInInteractWait = true;
+                    host!.SimulateSuspendInterruption(TimeSpan.FromSeconds(2));
+                }
+            }
+        };
+
+        var runner = new PetrifiedTreeApproachRunner(new PetrifiedTreeApproachPlanner(walkToF: false), host, timeProvider);
+        await runner.RunAsync(CancellationToken.None);
+
+        Assert.True(suspendedInInteractWait);
+        Assert.Equal(1, host.Events.Count(e => e.Kind == HostEventKind.PressInteract));
+        Assert.True(host.CaptureCount >= 4);
+        Assert.Empty(host.PhysicalPressedKeys);
+    }
+
+    /// <summary>
+    /// 上一轮普通轮询等待期间发生过暂停时，下一帧新采集到的交互键 F 本身已是暂停后的新鲜结果，
+    /// 不得被上一轮遗留的 pendingSuspendReapply 标记误丢弃重检。
+    /// </summary>
+    [Fact]
+    public async Task Runner_SuspendDuringPriorPoll_DoesNotDiscardFreshInteractKey()
+    {
+        var timeProvider = new FakeTimeProvider();
+        var suspendedInPoll = false;
+        FakeApproachHost? host = null;
+        host = new FakeApproachHost(timeProvider)
+        {
+            // 第 0 帧未见 F → 100ms 轮询期间暂停 → 第 1 帧新截图命中 F，应直接按键退出而不多丢一帧
+            InteractHitPredicate = idx => idx == 1,
+            OnDelayHook = (_, duration, _) =>
+            {
+                if (!suspendedInPoll && duration == TimeSpan.FromMilliseconds(100))
+                {
+                    suspendedInPoll = true;
+                    host!.SimulateSuspendInterruption(TimeSpan.FromSeconds(1));
+                }
+            }
+        };
+
+        var runner = new PetrifiedTreeApproachRunner(new PetrifiedTreeApproachPlanner(walkToF: false), host, timeProvider);
+        await runner.RunAsync(CancellationToken.None);
+
+        Assert.True(suspendedInPoll);
+        Assert.Equal(2, host.CaptureCount);
+        Assert.Equal(1, host.Events.Count(e => e.Kind == HostEventKind.PressInteract));
+        Assert.Empty(host.PhysicalPressedKeys);
+    }
 }

@@ -1319,4 +1319,42 @@ public class PetrifiedTreeApproachPlannerTests
         Assert.Equal(PetrifiedTreeApproachPhase.Realigning, consistentSecond.Phase);
         Assert.True(consistentSecond.MouseDeltaX > 0);
     }
+
+    /// <summary>
+    /// 居中且仅底部贴边的古树框（如 1080p 下 (760,250,400,830)）不得跳过失速检测：
+    /// 宽度无增长达裁切失速阈值时应触发侧向绕行；宽度持续增长时不误触发绕行。
+    /// </summary>
+    [Fact]
+    public void BottomClippedOnly_StalledWithoutWidthGrowth_TriggersDodge_WhileGrowingDoesNot()
+    {
+        const int w = 1920;
+        const int h = 1080;
+
+        // 1. 宽度恒定受阻：建基线(700ms) + 无宽度增长(2500ms) 后触发绕行
+        var stalledPlanner = new PetrifiedTreeApproachPlanner(walkToF: false);
+        var fixedBottomBox = new TreeBounds(760, 250, 400, 830);
+        ApproachDecision last = default;
+        for (var t = 0; t <= 4_500; t += 250)
+        {
+            last = stalledPlanner.AdvanceWithDetection(TimeSpan.FromMilliseconds(t), fixedBottomBox, w, h);
+            if (last.Phase == PetrifiedTreeApproachPhase.DodgingStrafe)
+            {
+                break;
+            }
+        }
+
+        Assert.Equal(PetrifiedTreeApproachPhase.DodgingStrafe, last.Phase);
+        Assert.False(last.DesiredInput.Sprint);
+
+        // 2. 宽度持续增长 >= 4%：保持 Approaching，不误绕行
+        var growingPlanner = new PetrifiedTreeApproachPlanner(walkToF: false);
+        var boxWidth = 320;
+        for (var t = 0; t <= 4_500; t += 250)
+        {
+            var growingBox = new TreeBounds(w / 2 - boxWidth / 2, 250, boxWidth, 830);
+            var d = growingPlanner.AdvanceWithDetection(TimeSpan.FromMilliseconds(t), growingBox, w, h);
+            Assert.Equal(PetrifiedTreeApproachPhase.Approaching, d.Phase);
+            boxWidth += 16;
+        }
+    }
 }

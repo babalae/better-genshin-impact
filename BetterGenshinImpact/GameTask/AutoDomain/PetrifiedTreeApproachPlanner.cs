@@ -838,43 +838,7 @@ internal sealed class PetrifiedTreeApproachPlanner
 
             if (!geom.IsLeftClipped && !geom.IsRightClipped)
             {
-                var widthSample = new ProgressSample(elapsed, geom.AreaRatio, geom.WidthRatio);
-                _topClippedWidthSamples.Add(widthSample);
-                var widthSpanMs = (_topClippedWidthSamples[^1].Elapsed - _topClippedWidthSamples[0].Elapsed).TotalMilliseconds;
-
-                if (!_topClippedBaselineReady)
-                {
-                    if (_topClippedWidthSamples.Count >= _options.MinWindowSamples && widthSpanMs >= _options.TopClippedWidthWindowMs)
-                    {
-                        _topClippedBaselineWidth = ComputeMedian(_topClippedWidthSamples, static s => s.WidthRatio);
-                        _topClippedBaselineReady = true;
-                        _topClippedNoProgressElapsed = TimeSpan.Zero;
-                        _lastTopClippedSampleAt = elapsed;
-                        _topClippedWidthSamples.Clear();
-                    }
-
-                    return BuildDecision(0, null);
-                }
-
-                if (_lastTopClippedSampleAt != null)
-                {
-                    _topClippedNoProgressElapsed += elapsed - _lastTopClippedSampleAt.Value;
-                }
-                _lastTopClippedSampleAt = elapsed;
-
-                if (_topClippedWidthSamples.Count >= _options.MinWindowSamples && widthSpanMs >= _options.TopClippedWidthWindowMs)
-                {
-                    var currMedianWidth = ComputeMedian(_topClippedWidthSamples, static s => s.WidthRatio);
-                    if (currMedianWidth >= _topClippedBaselineWidth * _options.MinProgressWidthGrowthRatio)
-                    {
-                        _topClippedBaselineWidth = currMedianWidth;
-                        _topClippedNoProgressElapsed = TimeSpan.Zero;
-                    }
-
-                    _topClippedWidthSamples.Clear();
-                }
-
-                if (_topClippedNoProgressElapsed.TotalMilliseconds >= _options.CloseClippedStallMs)
+                if (EvaluateUnclippedWidthStall(elapsed, in geom))
                 {
                     return EnterNextDodgeOrFallback(elapsed);
                 }
@@ -897,8 +861,12 @@ internal sealed class PetrifiedTreeApproachPlanner
             return BuildDecision(0, null);
         }
 
-        // 未触及上沿硬裁切但已进入画面顶部 10% 区域：提前主动抬头压回树冠，防楼梯爬升途中突然脱检
-        ResetTopClippedWidthSamples();
+        // 未触及上沿硬裁切且非仅底边裁切时才重置宽度进展窗，避免清空仅底边贴边帧的宽度样本
+        if (!geom.IsBottomClipped || geom.IsHorizontalClipped)
+        {
+            ResetTopClippedWidthSamples();
+        }
+        // 已进入画面顶部 10% 区域：提前主动抬头压回树冠，防楼梯爬升途中突然脱检
         if (geom.TopRatio <= _options.ApproachingPitchUpTopRatio &&
             !geom.IsHorizontalClipped &&
             _pitchUpAttemptsInTopClipEpisode < _options.MaxPitchUpPerEpisode &&
@@ -924,6 +892,15 @@ internal sealed class PetrifiedTreeApproachPlanner
         {
             _lastStraightSampleAt = null;
             return BuildDecision(0, null);
+        }
+
+        // 仅底部贴边且未单侧水平贴边：面积受底边裁切不可靠，复用宽度进展窗检查失速（双侧满宽时亦作为兜底脱困）
+        if (geom.IsBottomClipped && !geom.IsHorizontalClipped)
+        {
+            _lastStraightSampleAt = null;
+            return EvaluateUnclippedWidthStall(elapsed, in geom)
+                ? EnterNextDodgeOrFallback(elapsed)
+                : BuildDecision(0, null);
         }
 
         // 其它边缘裁切帧不写入进展样本
@@ -1648,6 +1625,50 @@ internal sealed class PetrifiedTreeApproachPlanner
         _topClippedBaselineWidth = 0;
         _topClippedNoProgressElapsed = TimeSpan.Zero;
         _lastTopClippedSampleAt = null;
+    }
+
+    /// <summary>
+    /// 评估未水平裁切帧（仅上沿抬头用尽后或仅底部贴边）的宽度进展；连续无宽度增长达裁切失速阈值时返回 true。
+    /// </summary>
+    private bool EvaluateUnclippedWidthStall(TimeSpan elapsed, in BoxGeometry geom)
+    {
+        var widthSample = new ProgressSample(elapsed, geom.AreaRatio, geom.WidthRatio);
+        _topClippedWidthSamples.Add(widthSample);
+        var widthSpanMs = (_topClippedWidthSamples[^1].Elapsed - _topClippedWidthSamples[0].Elapsed).TotalMilliseconds;
+
+        if (!_topClippedBaselineReady)
+        {
+            if (_topClippedWidthSamples.Count >= _options.MinWindowSamples && widthSpanMs >= _options.TopClippedWidthWindowMs)
+            {
+                _topClippedBaselineWidth = ComputeMedian(_topClippedWidthSamples, static s => s.WidthRatio);
+                _topClippedBaselineReady = true;
+                _topClippedNoProgressElapsed = TimeSpan.Zero;
+                _lastTopClippedSampleAt = elapsed;
+                _topClippedWidthSamples.Clear();
+            }
+
+            return false;
+        }
+
+        if (_lastTopClippedSampleAt != null)
+        {
+            _topClippedNoProgressElapsed += elapsed - _lastTopClippedSampleAt.Value;
+        }
+        _lastTopClippedSampleAt = elapsed;
+
+        if (_topClippedWidthSamples.Count >= _options.MinWindowSamples && widthSpanMs >= _options.TopClippedWidthWindowMs)
+        {
+            var currMedianWidth = ComputeMedian(_topClippedWidthSamples, static s => s.WidthRatio);
+            if (currMedianWidth >= _topClippedBaselineWidth * _options.MinProgressWidthGrowthRatio)
+            {
+                _topClippedBaselineWidth = currMedianWidth;
+                _topClippedNoProgressElapsed = TimeSpan.Zero;
+            }
+
+            _topClippedWidthSamples.Clear();
+        }
+
+        return _topClippedNoProgressElapsed.TotalMilliseconds >= _options.CloseClippedStallMs;
     }
 
     private void RecordLastSeenGeometry(TreeBounds box, in BoxGeometry geom)

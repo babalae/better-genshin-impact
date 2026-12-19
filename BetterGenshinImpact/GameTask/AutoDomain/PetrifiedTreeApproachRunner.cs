@@ -182,6 +182,7 @@ internal sealed class MovementKeySynchronizer
             if (releasedAny && needPressAny && _transitionDelay > TimeSpan.Zero)
             {
                 await _delayAsync(_transitionDelay, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
                 if (_consumeSuspendInterruption?.Invoke() == true)
                 {
                     // 等待期间发生外部暂停抬键：重置快照并重新完整收敛目标状态
@@ -218,6 +219,7 @@ internal sealed class MovementKeySynchronizer
                 {
                     _currentState = new MovementInputState(true, false, false, StrafeDirection.None);
                     await _delayAsync(_transitionDelay, ct).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
                     if (_consumeSuspendInterruption?.Invoke() == true)
                     {
                         // 刚按下前进键即遭遇暂停抬键：若不重新收敛会遗漏重按前进键而直接按冲刺
@@ -405,8 +407,16 @@ internal sealed class PetrifiedTreeApproachRunner
                     if (frame.TryFindInteractKey(out var interactKey))
                     {
                         synchronizer.ReleaseAll();
+                        // 先清掉上一轮轮询遗留的暂停标记，确保仅本 40ms 等待内新发生的暂停才触发重新确认
+                        ConsumeSuspendReapply();
                         await DelayTrackedAsync(TimeSpan.FromMilliseconds(_options.PostReleaseBeforeInteractMs), ct).ConfigureAwait(false);
                         ct.ThrowIfCancellationRequested();
+                        if (ConsumeSuspendReapply())
+                        {
+                            // 等待期间发生暂停：玩家可能已离开古树，丢弃旧帧键码并在下一帧重新确认交互提示
+                            continue;
+                        }
+
                         _host.LogInformation("检测到交互键");
                         _host.PressInteractKey(interactKey);
                         return;
@@ -442,11 +452,13 @@ internal sealed class PetrifiedTreeApproachRunner
                     return;
                 }
 
-                // 4. 同步期望移动按键并执行视角转向（含水平偏移与垂直抬头）
+                // 4. 提交识别决策前再次检查取消，避免树推理期间已取消仍下发按键或视角位移
+                ct.ThrowIfCancellationRequested();
                 await synchronizer.ApplyAsync(decision.DesiredInput, ct).ConfigureAwait(false);
 
                 if (decision.MouseDeltaX != 0 || decision.MouseDeltaY != 0)
                 {
+                    ct.ThrowIfCancellationRequested();
                     _host.MoveMouseBy(decision.MouseDeltaX, decision.MouseDeltaY);
                     await DelayTrackedAsync(TimeSpan.FromMilliseconds(_options.PostMouseMoveSettleMs), ct).ConfigureAwait(false);
                 }

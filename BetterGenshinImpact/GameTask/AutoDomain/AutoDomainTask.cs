@@ -1040,8 +1040,18 @@ public partial class AutoDomainTask : ISoloTask<Dictionary<string, int>>
         public void SimulateAction(GIActions action, KeyType keyType) =>
             InputHub.Foreground.SimulateAction(action, keyType);
 
-        public void MoveMouseBy(int dx, int dy) =>
+        public void MoveMouseBy(int dx, int dy)
+        {
+            var window = TaskContext.Instance().Runtime?.Window;
+            if (window is not { RequiresForeground: false } && !SystemControl.IsGenshinImpactActiveByProcess())
+            {
+                // 推理与决策期间游戏失焦时跳过相对鼠标位移，避免误投到其他窗口；随后的 Delay 会继续处理暂停/恢复
+                Logger.LogDebug("自动秘境：当前焦点不在游戏窗口，跳过本次视角移动 ({Dx}, {Dy})", dx, dy);
+                return;
+            }
+
             InputHub.Foreground.Mouse.MoveMouseBy(dx, dy);
+        }
 
         public void PressInteractKey(VK interactKey) =>
             InputHub.Foreground.Keyboard.KeyPress(interactKey);
