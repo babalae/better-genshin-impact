@@ -15,6 +15,7 @@
    <ResourceDictionary.MergedDictionaries>
     <ResourceDictionary Source="../Controls/PuloniaOneDragonResources.xaml"/>
     <ResourceDictionary Source="../Controls/PuloniaOneDragonParameterResources.xaml"/>
+    <ResourceDictionary Source="../Controls/Combat/CombatTeamResources.xaml"/>
    </ResourceDictionary.MergedDictionaries>
    <!-- 弹出菜单跨可视树，显式携带节点与所属编辑会话。 -->
    <behavior:BindingProxy x:Key="DragonProxy" Data="{Binding ViewModel, Mode=OneWay}"/>
@@ -81,6 +82,8 @@
                 Command="{Binding Data.ConfigurePlanSharedSettingsCommand, Source={StaticResource DragonProxy}, Mode=OneWay}"/>
       <MenuItem Header="设置方案…" ToolTip="管理可复用的共享设置方案"
                 Command="{Binding Data.ManageSettingsProfilesCommand, Source={StaticResource DragonProxy}, Mode=OneWay}"/>
+      <MenuItem Header="战斗队伍…" ToolTip="管理秘境、首领、幽境危战和地脉花选用的队伍与战斗策略"
+                Command="{Binding Data.ManageCombatTeamsCommand, Source={StaticResource DragonProxy}, Mode=OneWay}"/>
       <Separator/>
       <MenuItem Header="导入旧配置" Command="{Binding Data.ImportLegacyCommand, Source={StaticResource DragonProxy}, Mode=OneWay}"/>
       <MenuItem Header="查看导入报告" Command="{Binding Data.ShowImportReportCommand, Source={StaticResource DragonProxy}, Mode=OneWay}"/>
@@ -94,6 +97,17 @@
    <controls:PuloniaRunTargetsView DockPanel.Dock="Top" Margin="0,0,10,8"
     DataContext="{Binding ViewModel.RunTargets, Mode=OneWay}"
     Visibility="{Binding IsChoiceVisible, Mode=OneWay, Converter={StaticResource DragonBoolVisibility}}"/>
+   <!-- 默认战斗队伍：没有单独选择队伍的战斗任务都使用它，与任务计划页共用；清单中没有战斗任务时不显示。 -->
+   <StackPanel DockPanel.Dock="Top" Margin="0,0,10,8" DataContext="{Binding ViewModel.DefaultCombatTeam, Mode=OneWay}"
+    Visibility="{Binding IsVisible, Mode=OneWay, Converter={StaticResource DragonBoolVisibility}}">
+    <DockPanel>
+     <TextBlock Text="默认战斗队伍" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+      ToolTip="没有单独选择战斗队伍的任务都使用这支队伍"/>
+     <ContentControl HorizontalAlignment="Right" Content="{Binding Mode=OneWay}" ContentTemplate="{StaticResource CombatTeamMenuButton}" Focusable="False"/>
+    </DockPanel>
+    <ContentControl Margin="0,4,0,0" HorizontalContentAlignment="Stretch" Content="{Binding Mode=OneWay}" ContentTemplate="{StaticResource CombatTeamWarningTemplate}"
+     Focusable="False" Visibility="{Binding HasWarning, Mode=OneWay, Converter={StaticResource DragonBoolVisibility}}"/>
+   </StackPanel>
    <Separator DockPanel.Dock="Top" Margin="0,0,10,8"/>
    <TextBlock DockPanel.Dock="Bottom" Margin="0,10,10,0" Text="{Binding ViewModel.ExecutionStatusText, Mode=OneWay}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
    <TextBlock DockPanel.Dock="Bottom" Margin="0,6,10,0" Text="{Binding ViewModel.AccountMessage, Mode=OneWay}" TextWrapping="Wrap" FontSize="12">

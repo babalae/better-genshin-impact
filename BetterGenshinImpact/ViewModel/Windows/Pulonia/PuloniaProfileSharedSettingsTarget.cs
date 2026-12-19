@@ -60,12 +60,16 @@ public sealed class PuloniaProfileSharedSettingsTarget : PuloniaSharedSettingsTa
     public override string GetHistoryText(string key) => string.Empty;
 
     /// <inheritdoc />
-    public override void Set(string key, JToken value)
+    public override void Set(string key, JToken value) => SetMany(new JObject { [key] = value.DeepClone() });
+
+    /// <inheritdoc />
+    public override void SetMany(JObject values)
     {
-        PuloniaTaskValidator.ValidateSettings(new JObject { [key] = value.DeepClone() }, "profile/" + Draft.Id);
-        if (Draft.Settings.TryGetValue(key, out var current) && JToken.DeepEquals(current, value))
+        PuloniaTaskValidator.ValidateSettings(values, "profile/" + Draft.Id);
+        if (values.Properties().All(item => Draft.Settings.TryGetValue(item.Name, out var current) && JToken.DeepEquals(current, item.Value)))
             return;
-        Draft.Settings[key] = value.DeepClone();
+        foreach (var item in values.Properties())
+            Draft.Settings[item.Name] = item.Value.DeepClone();
         MarkChanged();
     }
 

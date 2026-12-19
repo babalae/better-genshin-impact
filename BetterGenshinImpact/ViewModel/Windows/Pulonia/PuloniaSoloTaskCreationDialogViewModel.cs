@@ -53,13 +53,15 @@ public partial class PuloniaSoloTaskCreationDialogViewModel : ObservableObject
     /// <param name="registry">独立任务注册表，用于查找专属设置界面。</param>
     /// <param name="inheritedParameters">插入位置的有效参数（默认值叠加分组覆盖）。</param>
     /// <param name="canEditName">是否允许修改节点名称。</param>
+    /// <param name="planTeamId">计划默认战斗队伍，用于显示默认选项实际使用的队伍；没有设置时为 null。</param>
     public PuloniaSoloTaskCreationDialogViewModel(PuloniaTaskDefinition definition, SoloTaskRegistry? registry,
-        JObject inheritedParameters, bool canEditName = true)
+        JObject inheritedParameters, bool canEditName = true, string? planTeamId = null)
     {
         _definition = definition;
         _taskName = definition.DisplayName;
         CanEditName = canEditName;
         Settings = PuloniaTaskSettingsEditorViewModel.Create(registry, definition, inheritedParameters);
+        Settings.SetPlanCombatTeam(planTeamId);
     }
 
     /// <summary>

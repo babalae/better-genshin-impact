@@ -11,6 +11,7 @@ using BetterGenshinImpact.GameTask.AutoFight;
 using BetterGenshinImpact.GameTask.AutoLeyLineOutcrop;
 using BetterGenshinImpact.GameTask.Common.Element.Assets;
 using BetterGenshinImpact.Pulonia.Executors;
+using BetterGenshinImpact.ViewModel.Combat;
 using BetterGenshinImpact.ViewModel.Resin;
 using Newtonsoft.Json.Linq;
 
@@ -38,6 +39,12 @@ internal static class PuloniaOneDragonSettingChoices
         if (key == "resin_usage" && ResinUsageViewModelSupport.GetTask(taskType) is not null)
         {
             result["x-resin-usage"] = taskType;
+            return result;
+        }
+        // 战斗设置同样只标记界面形态，由战斗队伍卡片整体选择，不逐项展开
+        if (key == "combat" && CombatCapabilityRegistry.Find(taskType) is not null)
+        {
+            result["x-combat-team"] = taskType;
             return result;
         }
         if (key is "strategy_name" or "combat_strategy_path")
@@ -83,10 +90,22 @@ internal static class PuloniaOneDragonSettingChoices
             "domain_name" => "选择要刷取的秘境。",
             "boss_name" => "选择要讨伐的首领。",
             "country" => "选择任务前往的国家。",
-            "party_name" or "team_name" or "team" or "fight_team_name" => "填写游戏内队伍名称，留空时使用当前队伍。",
+            "party_name" => "填写游戏内队伍名称，留空时使用当前队伍。",
+            "friendship_team" => "领取奖励前切换到的队伍，领奖后切回战斗队伍；留空不切换。",
+            "revive_retry_count" => "角色死亡后复活并重新挑战的次数，0 表示不重试。",
+            "timeout" => "单次战斗超过这个时间后结束本次战斗。",
+            "auto_eat" => "挑战期间自动使用便携营养袋中的食物恢复。",
+            "one_dragon_mode" => "适合一条龙连续执行，开始前不再传送回七天神像。",
+            "seek_enemy_enabled" => "实验功能：战斗中没有锁定敌人时，按间隔转动视角寻找敌人。",
+            "dire_prestige_target" => "勋望达到目标后停止领取，0 表示不限制。",
+            "target_items" => "按材料名称和数量提前停止；不填写时不限制。",
+            "fight_end_delay" => "战斗结束后等待几秒再寻找石化古树。",
+            "short_movement" => "寻找石化古树时只用短距离移动，适合识别较慢的电脑。",
+            "walk_to_f" => "走向钥匙或石化古树时只步行，不冲刺。",
+            "left_right_move_times" => "寻找石化古树时左右移动达到该次数即视为已对准。",
             "strategy_name" or "combat_strategy_path" => "选择当前任务使用的战斗策略。",
             "boss_num" => "选择幽境危战中的首领序号（1—3）。",
-            "fight_config" or "finish_detect_config" => "展开设置当前任务的战斗与结束检测方式。",
+            "finish_detect_config" => "展开设置当前任务的战斗与结束检测方式。",
             "training_guide_run_preference" => "0：适量刷取，依靠合成天赋收益补足材料；1：充分刷取，直到满足养成计划需求。",
             "training_guide_crafting_bonus_reserve_percent" => "适量刷取时为合成额外收益预留的比例，范围 0–20。",
             "training_guide_reward_recognition_enabled" => "每轮领奖后识别奖励并更新库存，减少多刷；需要 1920×1080 分辨率。",

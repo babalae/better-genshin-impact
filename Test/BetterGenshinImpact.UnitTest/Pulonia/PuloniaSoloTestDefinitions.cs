@@ -51,6 +51,11 @@ internal static class PuloniaSoloTestDefinitions
             RequiresGameSession = true,
             DefaultParameters = defaults,
             ParameterSchema = schema,
+            CombatSetupPaths = PuloniaSoloTaskSchema.FindCombatSetupPaths(paramType),
+            AdvancedParameters = paramType == typeof(AutoDomainParam) ? ["fight_end_delay", "short_movement", "walk_to_f", "left_right_move_times"] : [],
+            ReadAdvancedDefaults = paramType == typeof(AutoDomainParam)
+                ? () => new JObject { ["fight_end_delay"] = 5, ["short_movement"] = false, ["walk_to_f"] = true, ["left_right_move_times"] = 3 }
+                : null,
             IsSoloTask = true,
             Group = group,
             Order = order,
@@ -72,8 +77,7 @@ internal static class PuloniaSoloTestDefinitions
     internal static PuloniaTaskDefinition AutoBoss() => Create(AutoBossTask.TaskId, "自动首领讨伐", typeof(AutoBossParam),
         new JObject
         {
-            ["boss_name"] = "", ["strategy_name"] = "根据队伍自动选择", ["combat_strategy_path"] = "根据队伍自动选择",
-            ["team_name"] = "", ["resin_usage"] = Defaults(ResinCapabilities.Boss.Defaults), ["revive_retry_count"] = 3, ["timeout"] = 240
+            ["boss_name"] = "", ["resin_usage"] = Defaults(ResinCapabilities.Boss.Defaults), ["revive_retry_count"] = 3, ["timeout"] = 240
         }, "树脂与战斗", 220);
 
     /// <summary>
@@ -86,7 +90,7 @@ internal static class PuloniaSoloTestDefinitions
             ["max_resin"] = 0, ["craft_condensed_first"] = false, ["event_priority"] = true, ["event_strict_resin"] = false,
             ["domain_name"] = AutoDomainTask.TrainingGuideOption, ["sunday_selected_value"] = "",
             ["domain"] = new JObject { ["enabled"] = true, ["param"] = new JObject
-                { ["resin_usage"] = Defaults(ResinCapabilities.Domain.Defaults), ["party_name"] = "", ["domain_name"] = "" } },
+                { ["resin_usage"] = Defaults(ResinCapabilities.Domain.Defaults), ["domain_name"] = "" } },
             ["boss"] = new JObject { ["enabled"] = false, ["param"] = new JObject
                 { ["boss_name"] = "", ["resin_usage"] = Defaults(ResinPlanBudget.BossCapability.Defaults) } },
             ["stygian"] = new JObject { ["enabled"] = true, ["param"] = new JObject { ["boss_num"] = 1 } },
@@ -106,12 +110,12 @@ internal static class PuloniaSoloTestDefinitions
         Create(ReturnMainUiTask.TaskId, "返回主界面", typeof(NoParam), new JObject(), "工具", 430),
         Create(ClaimMailRewardsTask.TaskId, "领取邮件", typeof(NoParam), new JObject(), "日常奖励", 110, 1),
         Create(AutoDomainTask.TaskId, "自动秘境", typeof(AutoDomainParam),
-            new JObject { ["resin_usage"] = Defaults(ResinCapabilities.Domain.Defaults), ["party_name"] = "", ["domain_name"] = "" }, "树脂与战斗", 210),
+            new JObject { ["resin_usage"] = Defaults(ResinCapabilities.Domain.Defaults), ["domain_name"] = "" }, "树脂与战斗", 210),
         Create(GoToCraftingBenchTask.TaskId, "合成浓缩树脂", typeof(CraftCondensedResinParam), Defaults(new CraftCondensedResinParam()), "日常奖励", 120),
         AutoBoss(),
         ResinPlan(),
         Create(AutoStygianOnslaughtTask.TaskId, "自动幽境危战", typeof(AutoStygianOnslaughtParam),
-            new JObject { ["resin_usage"] = Defaults(ResinCapabilities.StygianOnslaught.Defaults), ["boss_num"] = 1, ["strategy_name"] = "根据队伍自动选择" }, "树脂与战斗", 230),
+            new JObject { ["resin_usage"] = Defaults(ResinCapabilities.StygianOnslaught.Defaults), ["boss_num"] = 1 }, "树脂与战斗", 230),
         Create(AutoLeyLineOutcropTask.TaskId, "自动地脉花", typeof(AutoLeyLineOutcropParam),
             new JObject { ["resin_usage"] = Defaults(ResinCapabilities.LeyLineOutcrop.Defaults), ["country"] = "蒙德", ["ley_line_outcrop_type"] = "启示之花" }, "树脂与战斗", 240),
         Create(ClaimDailyRewardsTask.TaskId, "领取每日奖励", typeof(DailyRewardsParam), Defaults(new DailyRewardsParam()), "日常奖励", 130, 7)

@@ -77,6 +77,10 @@ public abstract class PuloniaSharedSettingsTarget : IDisposable
     /// <summary>覆盖一个设置项。</summary>
     public abstract void Set(string key, JToken value);
 
+    /// <summary>一次覆盖多个设置项，任务树节点中只占用一次撤销。</summary>
+    /// <param name="values">设置项 ID 到值。</param>
+    public abstract void SetMany(JObject values);
+
     /// <summary>恢复一个设置项的继承（方案中为移除该项）。</summary>
     public abstract void Reset(string key);
 

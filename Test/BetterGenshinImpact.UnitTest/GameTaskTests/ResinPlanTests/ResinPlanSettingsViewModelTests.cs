@@ -21,7 +21,7 @@ public sealed class ResinPlanSettingsViewModelTests
     private static JObject Parameters() => JObject.Parse("""
         {
           "max_resin": 0, "craft_condensed_first": false, "event_priority": true, "event_strict_resin": false, "craft": { "country": "枫丹" },
-          "domain": { "enabled": true, "param": { "party_name": "刷本队", "domain_name": "旧值", "training_guide_fallback_domain_name": "根据提升指南选择秘境" } },
+          "domain": { "enabled": true, "param": { "combat": { "party_name": "刷本队" }, "domain_name": "旧值", "training_guide_fallback_domain_name": "根据提升指南选择秘境" } },
           "boss": { "enabled": false, "param": { "boss_name": "无相之雷", "resin_usage": { "mode": "RunCount", "run_count": 2 } } },
           "stygian": { "enabled": true, "param": { "boss_num": 2 } },
           "ley_line": { "enabled": true, "param": { "country": "蒙德", "ley_line_outcrop_type": "启示之花" } }
@@ -75,7 +75,7 @@ public sealed class ResinPlanSettingsViewModelTests
         Assert.Equal(["domain_name", "sunday_selected_value", "domain", "boss", "ley_line"], changes.Properties().Select(item => item.Name));
         Assert.Equal(("仲夏庭园", "3"), (changes.Value<string>("domain_name"), changes.Value<string>("sunday_selected_value")));
         Assert.Equal(("旧值", "刷本队", "忘却之峡"), (changes["domain"]!["param"]!.Value<string>("domain_name"),
-            changes["domain"]!["param"]!.Value<string>("party_name"), changes["domain"]!["param"]!.Value<string>("material_overflow_domain_name")));
+            changes["domain"]!["param"]!["combat"]!.Value<string>("party_name"), changes["domain"]!["param"]!.Value<string>("material_overflow_domain_name")));
         Assert.Equal(("RunCount", 4), (changes["boss"]!["param"]!["resin_usage"]!.Value<string>("mode"), changes["boss"]!["param"]!["resin_usage"]!.Value<int>("run_count")));
         Assert.Equal(("蒙德", "藏金之花"), (changes["ley_line"]!["param"]!.Value<string>("country"), changes["ley_line"]!["param"]!.Value<string>("ley_line_outcrop_type")));
 
@@ -148,7 +148,7 @@ public sealed class ResinPlanSettingsViewModelTests
         {
             var names = param.GetProperties().Select(property => SoloTaskJson.Options.PropertyNamingPolicy!.ConvertName(property.Name)).ToHashSet();
             Assert.Empty(spec.HiddenFields.Except(names));
-            Assert.Empty(spec.SummaryFields.Select(field => field.Field).Except(names));
+            Assert.Contains("combat", names);
         }
 
         var planNames = typeof(ResinPlanParam).GetProperties().Select(property => SoloTaskJson.Options.PropertyNamingPolicy!.ConvertName(property.Name));

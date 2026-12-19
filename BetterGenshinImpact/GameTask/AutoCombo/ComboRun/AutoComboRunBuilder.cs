@@ -1,4 +1,4 @@
-using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.GameTask.AutoFight;
 using BetterGenshinImpact.GameTask.AutoFight.Model;
 using BetterGenshinImpact.GameTask.Runtime;
 using CsTrees.FluentBuilder;
@@ -19,10 +19,10 @@ public partial class AutoComboRunBuilder : TreeBuilder<AutoComboRunBuilder>
     /// 创建构建器
     /// </summary>
     /// <param name="runtime">本次运行所在的运行环境</param>
-    /// <param name="config">配置根</param>
+    /// <param name="param">宿主传入的战斗参数</param>
     /// <param name="avatars">队伍成员</param>
-    public AutoComboRunBuilder(GameRuntime runtime, AllConfig config, Avatar[] avatars)
+    public AutoComboRunBuilder(GameRuntime runtime, AutoFightParam param, Avatar[] avatars)
     {
-        autoComboRunCatalog = new AutoComboRunCatalog(runtime, config, avatars);
+        autoComboRunCatalog = new AutoComboRunCatalog(runtime, param, avatars);
     }
 }

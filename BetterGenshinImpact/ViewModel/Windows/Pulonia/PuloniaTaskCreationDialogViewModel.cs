@@ -443,6 +443,9 @@ public partial class PuloniaTaskCreationDialogViewModel : ViewModel
                     continue;
                 if (value.TaskType == "pathing" && property.Name == PuloniaRouteCooldown.ParameterName)
                     continue;
+                // 战斗队伍默认跟随计划，创建后在任务设置中选择；适配这台电脑的参数在高级设置中修改
+                if (value.CombatSetupPaths.Contains(property.Name) || value.AdvancedParameters.Contains(property.Name))
+                    continue;
                 // JS 的 settings 对象由所选项目自己的 settings_ui 表单生成，不显示通用 JSON 编辑框。
                 if (value.TaskType == "javascript" && property.Name == "settings")
                     continue;

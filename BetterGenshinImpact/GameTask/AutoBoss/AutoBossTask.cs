@@ -1,3 +1,4 @@
+using BetterGenshinImpact.GameTask.Common.Combat;
 using BetterGenshinImpact.GameTask.Common.Resin;
 using BetterGenshinImpact.GameTask.AutoFight.Strategy;
 using BetterGenshinImpact.Core.Input;
@@ -51,6 +52,9 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>
     /// <summary>本任务支持的树脂使用方式、种类、档位及默认设置。</summary>
     public static ResinUsageCapability ResinCapability => ResinCapabilities.Boss;
 
+    /// <summary>首领讨伐支持的战斗策略与打法。</summary>
+    public static CombatSetupCapability CombatCapability => CombatCapabilities.Boss;
+
     /// <summary>
     /// 任务稳定标识。
     /// </summary>
@@ -79,9 +83,9 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>
     private AutoBossParam _taskParam = null!;
 
     /// <summary>
-    /// 解析后的实际战斗策略路径，在 <see cref="Initialize"/> 中赋值
+    /// 本次运行的队伍、策略和打法，在 <see cref="Initialize"/> 中赋值
     /// </summary>
-    private string _combatStrategyPath = string.Empty;
+    private CombatSetup _combat = new();
 
     /// <summary>
     /// TXT 战斗策略解析结果；使用 JSON/键鼠策略时为 null
@@ -241,7 +245,7 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>
     }
 
     /// <summary>
-    /// 按本次参数解析战斗策略：为空时按策略名称生成路径；不是已存在的路径时用 <see cref="CombatStrategyResolver"/> 解析。
+    /// 按本次参数确定战斗设置，用 <see cref="CombatStrategyResolver"/> 解析策略并选择战斗引擎。
     /// </summary>
     /// <param name="param">本次运行的任务参数。</param>
     /// <returns>策略不存在或不受支持时返回失败结果；成功返回 null。</returns>
@@ -250,25 +254,17 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>
         _combatScriptBag = null;
         _entryCombatStrategyPath = null;
 
-        // 1. 未设置策略路径时按策略名称生成（与原构造函数行为一致）
-        if (string.IsNullOrWhiteSpace(param.CombatStrategyPath))
-        {
-            param.SetCombatStrategyPath(param.StrategyName);
-        }
+        // 1. 确定战斗设置并按任务能力校验（例如首领讨伐不支持自动连招）
+        _combat = param.ResolveCombat();
+        if (_combat.Validate(CombatCapability) is { } problem)
+            return SoloTaskResult.Failed(SoloTaskReasons.InvalidParameter, problem);
 
-        // 2. 不是已存在的路径（例如任务计划保存的是策略名）时先解析
-        var strategy = CombatStrategyResolver.Parse(param.CombatStrategyPath);
+        // 2. 解析策略：任务计划保存的是策略名，旧入口和 JS 传入的可能是路径
+        var strategy = CombatStrategyResolver.Parse(_combat.Strategy);
         if (!strategy.Exists)
-            return SoloTaskResult.Failed(SoloTaskReasons.StrategyNotFound, $"战斗策略不存在：{param.CombatStrategyPath}");
+            return SoloTaskResult.Failed(SoloTaskReasons.StrategyNotFound, $"战斗策略不存在：{_combat.Strategy}");
         var strategyPath = strategy.Path;
-
-        // 自动连招策略没有对应的文件，首领讨伐不支持
-        if (strategy.Kind == CombatStrategyKind.Combo)
-        {
-            return SoloTaskResult.Failed(SoloTaskReasons.InvalidParameter, "自动首领讨伐不支持自动连招策略。");
-        }
-
-        _combatStrategyPath = strategyPath;
+        _logger.LogInformation("{Name}：{Combat}", TaskName, CombatSetupText.Summary(_combat));
 
         // 3. 按策略类型选择战斗引擎：统一入口（JSON、键鼠）/ TXT
         if (strategy.Kind is not (CombatStrategyKind.Txt or CombatStrategyKind.AutoSelect))
@@ -1020,15 +1016,7 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(_ct);
 
-        var jsonParam = new AutoFightParam
-        {
-            CombatStrategyPath = _entryCombatStrategyPath!,
-            FightFinishDetectEnabled = true,
-            ExpBasedPickupEnabled = false,
-            KazuhaPickupEnabled = false,
-            PickDropsAfterFightEnabled = false,
-            Timeout = _taskParam.Timeout,
-        };
+        var jsonParam = BuildAutoFightParamForBoss();
 
         var jsonTask = new AutoFightEntryTask(_runtime, _config);
 
@@ -1054,24 +1042,13 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>
     }
 
     /// <summary>
-    /// 构造 AutoBoss 专用自动战斗参数：复用战斗检测配置，但不执行任何战后拾取。
+    /// 构造 AutoBoss 专用自动战斗参数：复用战斗检测配置，但不执行任何战后拾取；全部策略类型共用。
     /// </summary>
     private AutoFightParam BuildAutoFightParamForBoss()
     {
         // 参数显式提供战斗配置时使用它，否则沿用全局自动战斗配置
-        var taskParam = new AutoFightParam(_combatStrategyPath, _taskParam.FightConfig ?? _config.AutoFightConfig)
-        {
-            FightFinishDetectEnabled = true,
-            PickDropsAfterFightEnabled = false,
-            KazuhaPickupEnabled = false,
-            QinDoublePickUp = false,
-            ExpBasedPickupEnabled = false,
-            KazuhaPartyName = string.Empty,
-            BattleThresholdForLoot = -1,
-            OnlyPickEliteDropsMode = "DisableAutoPickupForNonElite",
-            Timeout = _taskParam.Timeout
-        };
-        return taskParam;
+        return AutoFightParamFactory.Create(_combat, _taskParam.FightConfig ?? _config.AutoFightConfig,
+            CombatFinishMode.SelfDetect, _taskParam.Timeout);
     }
 
     /// <summary>
@@ -1188,17 +1165,17 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>
     {
         await _returnMainUiTask.Start(_ct);
 
-        if (string.IsNullOrWhiteSpace(_taskParam.TeamName))
+        if (string.IsNullOrWhiteSpace(_combat.PartyName))
         {
             return;
         }
 
-        _logger.LogInformation("{Name}：切换队伍 {TeamName}", TaskName, _taskParam.TeamName);
+        _logger.LogInformation("{Name}：切换队伍 {TeamName}", TaskName, _combat.PartyName);
         _switchPartyTask ??= new SwitchPartyTask(_runtime);
-        var success = await _switchPartyTask.Start(_taskParam.TeamName, _ct);
+        var success = await _switchPartyTask.Start(_combat.PartyName, _ct);
         if (!success)
         {
-            throw new InvalidOperationException($"切换队伍失败：{_taskParam.TeamName}");
+            throw new InvalidOperationException($"切换队伍失败：{_combat.PartyName}");
         }
     }
 

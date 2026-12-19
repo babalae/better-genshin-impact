@@ -14,6 +14,7 @@ using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.View.Windows;
 using BetterGenshinImpact.View.Windows.Pulonia;
+using BetterGenshinImpact.ViewModel.Combat;
 using BetterGenshinImpact.ViewModel.Pages.Pulonia;
 using BetterGenshinImpact.ViewModel.Windows.Pulonia;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -43,6 +44,12 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
     /// 与新一条龙页共用的编辑会话。
     /// </summary>
     public PuloniaPlanEditingSession Session { get; }
+
+    /// <summary>计划的默认战斗队伍选择，与新一条龙页共用同一组件。</summary>
+    public PuloniaDefaultCombatTeamViewModel DefaultCombatTeam { get; }
+
+    /// <summary>战斗队伍目录与窗口入口；测试直接构造时为空。</summary>
+    private readonly ICombatTeamService? _combatTeams;
 
     /// <summary>
     /// 当前选中的计划文档。
@@ -118,13 +125,16 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
     /// <param name="navigation">页面导航，用于跳转到账户页；测试直接构造时为空。</param>
     /// <param name="instances">多实例服务，为“运行于”列出在线子实例；为空时只在本实例运行。</param>
     /// <param name="triggerInstances">触发设置的实例目录（执行实例选项与其他实例的游标）；测试直接构造时为空。</param>
+    /// <param name="combatTeams">战斗队伍目录与窗口入口；测试直接构造时为空。</param>
     public PuloniaTaskPlanViewModel(PuloniaPlanEditingSession session, PuloniaTaskHistoryViewModel history,
         PuloniaTaskTriggerHost? triggerHost = null, SoloTaskRegistry? soloTaskRegistry = null,
         IPuloniaTaskSettingsDialogs? settingsDialogs = null, PuloniaAccountsPageViewModel? accountsPage = null,
         INavigationService? navigation = null, InstanceService? instances = null,
-        PuloniaTriggerInstanceCatalog? triggerInstances = null)
+        PuloniaTriggerInstanceCatalog? triggerInstances = null, ICombatTeamService? combatTeams = null)
     {
         Session = session;
+        _combatTeams = combatTeams;
+        DefaultCombatTeam = new PuloniaDefaultCombatTeamViewModel(combatTeams);
         History = history;
         RunTargets = new PuloniaRunTargetsViewModel(session, instances);
         _soloTaskRegistry = soloTaskRegistry;
@@ -291,7 +301,7 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
         {
             // 3. 有参数的独立任务按插入位置的继承值打开新增弹窗，确认后才写入计划
             var viewModel = new PuloniaSoloTaskCreationDialogViewModel(definition, _soloTaskRegistry,
-                document.PreviewEffectiveParameters(task, parent));
+                document.PreviewEffectiveParameters(task, parent), planTeamId: document.CombatTeamId);
             if (PuloniaSoloTaskCreationDialog.Show(viewModel, Application.Current.MainWindow) is not { } created)
                 return;
             task = created;
@@ -412,6 +422,10 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
             return;
         _settingsDialogs.ManageProfiles(Session, null);
     }
+
+    /// <summary>打开战斗队伍管理，选中当前计划的默认队伍。</summary>
+    [RelayCommand]
+    private void ManageCombatTeams() => _combatTeams?.ManageTeams(SelectedDocument?.CombatTeamId);
 
     /// <summary>
     /// 新增对其他计划的引用节点，不复制目标计划内容；目标计划之后的修改会同步生效。
@@ -574,6 +588,7 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
         NotifyCommandStates();
         NotifyRunAccountChanged();
         TriggerSettings.Document = newValue;
+        DefaultCombatTeam.SetDocument(newValue);
         // 移动提示只针对当时的计划，切换计划后不再保留
         ShowMoveSettingsNotice(null);
     }

@@ -4,6 +4,7 @@
                     xmlns:converters="clr-namespace:BetterGenshinImpact.View.Converters">
     <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="/BetterGI;component/View/Controls/Resin/ResinUsageResources.xaml" />
+        <ResourceDictionary Source="/BetterGI;component/View/Controls/Combat/CombatTeamResources.xaml" />
     </ResourceDictionary.MergedDictionaries>
     <!-- 专属设置页独立加载所需资源，构造时不依赖父窗口的资源树。 -->
     <BooleanToVisibilityConverter x:Key="SoloVisibility" />

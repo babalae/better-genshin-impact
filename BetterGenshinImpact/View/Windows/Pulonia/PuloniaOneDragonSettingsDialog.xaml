@@ -1,6 +1,6 @@
 <ui:FluentWindow x:Class="BetterGenshinImpact.View.Windows.Pulonia.PuloniaOneDragonSettingsDialog"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml" Title="一条龙步骤配置" Width="850" Height="750" MinWidth="650" MinHeight="500"
+ xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml" xmlns:controls="clr-namespace:BetterGenshinImpact.View.Controls" Title="一条龙步骤配置" Width="850" Height="750" MinWidth="650" MinHeight="500"
  WindowStartupLocation="CenterOwner" ExtendsContentIntoTitleBar="True" WindowBackdropType="Mica" FontFamily="{StaticResource TextThemeFontFamily}" Background="{DynamicResource ApplicationBackgroundBrush}" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
  ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
  ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
@@ -30,6 +30,8 @@
      <TextBlock Text="任务参数" FontWeight="SemiBold"/><TextBlock Text="只属于此步骤的参数；清空后使用任务默认值，共享设置不受影响。" Margin="0,4,0,10" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
      <WrapPanel><ui:Button Content="清空本任务参数" Command="{Binding Advanced.RestoreParameterInheritanceCommand, Mode=OneWay}"/></WrapPanel>
     </StackPanel></ui:Card>
+    <!-- 适配这台电脑的参数（目前只有自动秘境），没有时不显示。 -->
+    <controls:PuloniaAdaptationParametersView DataContext="{Binding Advanced, Mode=OneWay}"/>
     <!-- 运行配置由主面板的设置卡片即时提交；此处只保留高级来源与参数 JSON。 -->
     <ui:Card Style="{StaticResource DragonCard}"><Expander Header="高级配置与有效来源"><StackPanel Margin="0,12,0,0">
      <StackPanel Visibility="{Binding Advanced.CanEditParameters, Mode=OneWay, Converter={StaticResource DragonBoolVisibility}}">

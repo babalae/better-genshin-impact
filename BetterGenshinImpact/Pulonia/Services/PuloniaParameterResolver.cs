@@ -121,6 +121,22 @@ public static class PuloniaParameterResolver
     }
 
     /// <summary>
+    /// 按点分路径读取值；中间对象缺失时返回 null。
+    /// </summary>
+    internal static JToken? GetPath(JObject root, string path)
+    {
+        JToken? current = root;
+        foreach (var segment in path.Split('.'))
+            current = (current as JObject)?[segment];
+        return current;
+    }
+
+    /// <summary>
+    /// 按点分路径移除值；路径不存在时不做任何事。
+    /// </summary>
+    internal static void RemovePath(JObject root, string path) => GetPath(root, path)?.Parent?.Remove();
+
+    /// <summary>
     /// 顶层字段整体替换并记录来源；返回因属于共享设置而被拒绝的字段。
     /// </summary>
     private static List<string> ApplyTopLevel(JObject result, Dictionary<string, PuloniaParameterLayer> sources, JObject values,

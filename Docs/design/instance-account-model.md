@@ -463,6 +463,7 @@ sequenceDiagram
 User/Pulonia/
 ├─ plans/  profiles/  plan-order.json  plan-view-state.json   计划与设置方案（不变）
 ├─ accounts.json                       账户目录
+├─ combat-teams.json                   战斗队伍目录
 ├─ account-images/                     账户标识图片（不变）
 ├─ accounts/<账户 ID>/
 │  ├─ route-completions.json           完成记录
@@ -663,7 +664,7 @@ Pulonia 分组为：任务计划、新一条龙、执行记录、账户（新增
 不做数据迁移。Pulonia 尚未发版，开发期的旧数据直接删除后重建，程序只读写本文的新格式：
 
 - `User/Pulonia` 下旧格式的计划、设置方案、账户目录、根目录的 `state.json` 与 `state.json.bak`、`boss-rewards/` 和 `history/` 都不转换。读到旧格式文件时按现有规则报错（格式版本不支持），提示删除对应文件。
-- 当前格式版本：计划 5，账户目录 2，实例运行状态 9，完成记录与首领领奖次数各 1。
+- 当前格式版本：计划 6，账户目录 2，实例运行状态 9，完成记录与首领领奖次数各 1。
 - 第 4 版之前留下的 `instances/<目录名>/settings.json` 不再读取，可以删除。旧运行历史带有已删除的字段，读取时跳过。
 - 狛荷屋 `User/AccountRecords/<uid>/` 的数据格式不变，但 UID 列表只来自账户目录：要继续查看某个 UID 的记录，在账户页新建填写该 UID 的账户，或导入时按提示建账户。
 

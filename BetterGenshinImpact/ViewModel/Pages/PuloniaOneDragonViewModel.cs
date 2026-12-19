@@ -14,6 +14,7 @@ using BetterGenshinImpact.Service;
 using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.View.Windows;
 using BetterGenshinImpact.View.Windows.Pulonia;
+using BetterGenshinImpact.ViewModel.Combat;
 using BetterGenshinImpact.ViewModel.Pages.Pulonia;
 using BetterGenshinImpact.ViewModel.SoloTaskSettings;
 using BetterGenshinImpact.ViewModel.Windows.Pulonia;
@@ -82,6 +83,10 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
     /// 只有主实例且有在线子实例时显示。
     /// </summary>
     public PuloniaRunTargetsViewModel RunTargets { get; }
+    /// <summary>配置的默认战斗队伍选择，与任务计划页共用同一组件。</summary>
+    public PuloniaDefaultCombatTeamViewModel DefaultCombatTeam { get; }
+    /// <summary>战斗队伍目录与窗口入口；测试直接构造时为空。</summary>
+    private readonly ICombatTeamService? _combatTeams;
     /// <summary>跨实例运行视图：最近状态与清单各行节点状态从合并后的运行读取，包括下发到子实例的运行。</summary>
     private readonly PuloniaRunOverview _runOverview;
     /// <summary>触发设置窗口的实例目录；测试直接构造时为空，窗口按会话建立只含本地目录的实例目录。</summary>
@@ -103,16 +108,19 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
     /// <param name="accountsPage">账户页视图模型，“查看路线 CD”在导航前记下要查看的账户和配置；测试直接构造时为空</param>
     /// <param name="runOverview">跨实例运行视图；为空时按本实例建立（测试用）</param>
     /// <param name="triggerInstances">触发设置窗口的实例目录（执行实例选项与其他实例的游标）；测试直接构造时为空</param>
+    /// <param name="combatTeams">战斗队伍目录与窗口入口；测试直接构造时为空</param>
     public PuloniaOneDragonViewModel(PuloniaPlanEditingSession session, IPuloniaTaskService service,
         PuloniaTaskResourceCatalog catalog, PuloniaTaskStore store, SoloTaskRegistry registry,
         InstanceService? instances = null, PuloniaTaskTriggerHost? triggerHost = null,
         IPuloniaTaskSettingsDialogs? settingsDialogs = null, INavigationService? navigation = null,
         PuloniaAccountsPageViewModel? accountsPage = null, PuloniaRunOverview? runOverview = null,
-        PuloniaTriggerInstanceCatalog? triggerInstances = null)
+        PuloniaTriggerInstanceCatalog? triggerInstances = null, ICombatTeamService? combatTeams = null)
     {
         Session = session; _service = service; _catalog = catalog; _store = store; _registry = registry;
         _triggerHost = triggerHost; _settingsDialogs = settingsDialogs; _navigation = navigation;
         _accountsPage = accountsPage; _triggerInstances = triggerInstances;
+        _combatTeams = combatTeams;
+        DefaultCombatTeam = new PuloniaDefaultCombatTeamViewModel(combatTeams);
         RunTargets = new PuloniaRunTargetsViewModel(session, instances);
         _runOverview = runOverview ?? new PuloniaRunOverview(service, store, session.AccountService.CurrentInstanceKey);
         AddTaskMenu = PuloniaTaskMenuBuilder.Build(service.Definitions);
@@ -185,13 +193,16 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
         {
             oldValue.PropertyChanged -= OnConfigurationPropertyChanged;
             oldValue.ContentChanged -= OnConfigurationContentChanged;
+            oldValue.CombatTeamsChanged -= OnConfigurationCombatTeamsChanged;
         }
         if (value is not null)
         {
             value.PropertyChanged += OnConfigurationPropertyChanged;
             // 高级设置、公共设置或撤销改写参数后，右侧设置区按最新有效值重建
             value.ContentChanged += OnConfigurationContentChanged;
+            value.CombatTeamsChanged += OnConfigurationCombatTeamsChanged;
         }
+        DefaultCombatTeam.SetDocument(value);
         OnPropertyChanged(nameof(TaskList));
         IsAccountPreparationSelected = false;
         NotifyAccountBindingChanged();
@@ -297,7 +308,7 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
         PuloniaTaskDefinition definition)
         => new(definition, _registry,
             document.PreviewEffectiveParameters(new PuloniaTask { TaskType = definition.TaskType }, document.RootNode),
-            canEditName: false);
+            canEditName: false, planTeamId: document.CombatTeamId);
 
     /// <summary>已有普通计划作为清单的一行引用，重复添加不改变目标归属；之后修改该计划会同步生效。</summary>
     [RelayCommand]
@@ -398,6 +409,9 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
         if (_settingsDialogs is null) return;
         _settingsDialogs.ManageProfiles(Session, null);
     }
+    /// <summary>打开战斗队伍管理，选中当前配置的默认队伍。</summary>
+    [RelayCommand]
+    private void ManageCombatTeams() => _combatTeams?.ManageTeams(SelectedConfiguration?.CombatTeamId);
     /// <summary>后台状态事件只调度 UI 查询，不能直接跨线程修改绑定。</summary>
     private void OnRunChanged(object? sender, PuloniaTaskRunChangedEventArgs e) => QueueStatusRefresh();
     /// <summary>合并高频进度事件，避免重复历史查询堆积。</summary>

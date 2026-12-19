@@ -180,8 +180,6 @@ public static class PuloniaSettingCatalog
                 "元素战技 CD 未结束时跳过此人出招。填人名或“人名,秒数”，多项用分号分隔，例如：白术;钟离,12;"),
             Define(FightCategory, "swimming_enabled", "auto_fight_config.SwimmingEnabled", "游泳检测",
                 "战斗中进入游泳时先回战斗节点，失败则前往七天神像。"),
-            Define(FightCategory, "team_names", "auto_fight_config.TeamNames", "强制指定队伍角色",
-                "不识别队伍，直接按填写的角色名战斗，用英文逗号分隔。", advanced: true),
             Define(FightCategory, "guardian_avatar", "auto_fight_config.GuardianAvatar", "盾奶位优先释放技能",
                 "战斗中实时检测并优先释放该位置角色的技能，选“不指定”为关闭。", advanced: true, choices: avatarChoices),
             Define(FightCategory, "guardian_combat_skip", "auto_fight_config.GuardianCombatSkip", "盾奶位自动释放 E",

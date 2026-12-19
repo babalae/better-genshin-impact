@@ -104,6 +104,7 @@ public partial class PuloniaTaskNodeSettingsDialogViewModel : ObservableObject
         _settings = CreateSettings();
         // 高级设置即时修改参数后同步刷新任务设置区，保证显示的是最新有效值
         Document.ContentChanged += OnDocumentContentChanged;
+        Document.CombatTeamsChanged += OnCombatTeamsChanged;
     }
 
     /// <summary>
@@ -144,6 +145,7 @@ public partial class PuloniaTaskNodeSettingsDialogViewModel : ObservableObject
     public void Close()
     {
         Document.ContentChanged -= OnDocumentContentChanged;
+        Document.CombatTeamsChanged -= OnCombatTeamsChanged;
         Advanced.Dispose();
     }
 
@@ -154,11 +156,15 @@ public partial class PuloniaTaskNodeSettingsDialogViewModel : ObservableObject
         var settings = _definition is not null && Node.IsLeaf && IsSoloTask
             ? PuloniaTaskSettingsEditorViewModel.Create(_registry, _definition, Document.GetOneDragonParameters(Node))
             : null;
+        settings?.SetPlanCombatTeam(Document.CombatTeamId);
         // 累计次数以本页显示路线 CD 的账户为主（统筹设计 5.6，含“CD 按账户”的临时选择）
         if (settings?.DedicatedSettings is AutoBossSettingsViewModel boss)
             _ = boss.SetProgressScopeAsync(Document.Id, Node.Id, Session.GetCooldownAccount(Document)?.Id);
         return settings;
     }
+
+    /// <summary>战斗队伍目录变化后刷新队伍名称与摘要，不影响尚未保存的输入。</summary>
+    private void OnCombatTeamsChanged(object? sender, EventArgs e) => Settings?.SetPlanCombatTeam(Document.CombatTeamId);
 
     /// <summary>参数在高级设置中被即时修改后，若任务设置没有未保存输入则按最新值重建。</summary>
     private void OnDocumentContentChanged(object? sender, EventArgs e)

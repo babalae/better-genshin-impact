@@ -1,6 +1,6 @@
 # 战斗队伍：统一秘境、首领、幽境危战、地脉花的队伍与战斗设置
 
-状态：第 1 版（2026-12-19），待确认，未实施。  
+状态：第 2 版（2026-12-19），已实施，待界面与游戏内验收。  
 相关文档：[树脂使用设置统一](resin-usage-settings.md) · [自动战斗策略统一](auto-fight-strategy.md) · [独立任务合同](task-contract.md) · [Pulonia 概要设计](pulonia/README.md) · [Pulonia 体力计划](pulonia/roadmap.md#体力计划步骤-11)
 
 ## 1. 结论
@@ -10,7 +10,7 @@
 - **三层取值，就近优先**：任务自己选的 → 计划的默认战斗队伍 → 全局默认战斗队伍。任务也可以“单独设置”，不引用任何战斗队伍。
 - **参数合同只有一个字段。** 四个任务现有的四种队伍字段、四种策略字段和两份内嵌战斗配置，合并为 `combat`。JS 的旧属性名继续可用。
 - **执行层只有一处生成战斗参数。** 四个任务各自拼装 `AutoFightParam`、运行中替换全局配置的做法全部去掉。
-- **体力计划最后接入。** 它正在修改，本设计不动它的文件；第 1 步可以与它并行，第 2 步起要等它合入（第 9 节）。
+- **不兼容旧计划。** 计划格式升到 6，旧计划由用户删除后重建。
 
 范围：新一条龙、任务计划。旧一条龙、旧调度器不改；独立任务页本期不改（第 3 节）。
 
@@ -60,9 +60,9 @@
 | 内容 | 本期 |
 | --- | --- |
 | 新一条龙、任务计划：秘境、首领、幽境危战、地脉花 | 做 |
-| 体力计划的四个子任务 | 做，排在体力计划当前修改合入之后 |
+| 体力计划的四个子任务 | 做 |
 | 四个任务的执行层 | 做 |
-| 从旧一条龙导入 | 做，导入时生成战斗队伍 |
+| 从旧一条龙导入 | 本期不生成战斗队伍（第 8 节） |
 | 地图追踪、JS、独立的“自动战斗”任务 | 仍用共享设置和自己的参数；只在共享设置里提供“从战斗队伍填入” |
 | 独立任务页 | 不做。界面和全局配置不变，问题 7 留到它单独改版时处理 |
 | 旧一条龙、旧调度器 | 不做 |
@@ -77,7 +77,7 @@
 | **谁去打** | 队伍、策略、打法 | **战斗队伍**，任务只选择 |
 | 花多少 | 树脂 | “树脂使用”卡片，已统一，不动 |
 | 打完做什么 | 分解圣遗物、识别奖励、返回神像 | 任务卡片，排在后面 |
-| 适配这台电脑 | 小步伐、步行到钥匙、左右移动次数、战斗结束延时 | “高级设置” |
+| 适配这台电脑 | 秘境的短距离移动、走近交互、左右移动次数、战斗结束后等待 | “高级设置” |
 
 ### 4.2 战斗队伍包含什么
 
@@ -85,7 +85,7 @@
 | --- | --- |
 | 名称 | 例如“主队”“雷抗队”，不重复 |
 | 游戏内队伍名 | 为空时不切换队伍，用当前队伍 |
-| 战斗策略 | 自动选择、txt、JSON、自动连招、键鼠录制；默认“根据队伍自动选择” |
+| 战斗策略 | 自动选择、txt、JSON、自动连招、键鼠录制；默认“根据队伍自动选择”，界面显示为“按队伍匹配” |
 | 打法（可选，默认折叠） | 盾奶位及其选项、按 CD 跳过出招。都与具体队伍绑定，换队就要换 |
 
 不包含：
@@ -124,7 +124,7 @@
 
 两者不合并。共享设置里还有行走、赶路、食物等内容，分组上为采集设置的队伍会一路传给其下的任务；roadmap 已经决定不把队伍和战斗策略绑定给独立任务，避免采集队被带进秘境。本设计遵守这条决定。
 
-为了少填一遍，共享设置的“战斗”部分增加“从战斗队伍填入…”，一次性复制队伍名、策略和打法，之后互不影响。
+为了少填一遍，共享设置的“战斗”类别有“从战斗队伍填入…”，一次性复制队伍名、策略和打法，之后互不影响。没有填写队伍名的战斗队伍不改动共享设置里的队伍；填入只占用一次撤销。
 
 ## 5. 数据模型
 
@@ -184,7 +184,7 @@ public sealed record CombatSetup
 
 ### 5.4 能力声明
 
-每个任务声明一个静态的 `CombatSetupCapability`，供界面提示和入口校验使用，做法与 `ResinUsageCapability` 相同。它包含两项：允许的策略类型、盾奶位是否生效。
+每个任务声明一个静态的 `CombatCapability`（类型 `CombatSetupCapability`），供界面提示和入口校验使用，做法与 `ResinUsageCapability` 相同，内容集中在 `CombatCapabilities`。它包含任务名称、允许的策略类型、盾奶位是否生效。
 
 各任务实际支持的情况：
 
@@ -237,6 +237,7 @@ public sealed record CombatSetup
 - `PuloniaTaskDefinition` 增加 `CombatSetupPaths`，列出参数中 `CombatSetup` 的位置，由 `PuloniaSoloTaskSchema` 扫描参数类型得到。秘境是 `combat`；体力计划会自动得到 `domain.param.combat` 等四处。参数 Schema 只支持固定的关键字，因此不用 `x-` 标记。
 - 在这些位置的 Schema 中补一个 `team_id` 字符串属性。
 - 从默认参数中去掉这些位置。计划的队伍和策略从此与独立任务页无关，问题 6 中的这部分随之消失。
+- 增加 `AdvancedParameters`，列出“适配这台电脑”的参数（目前只有秘境的四项），同样不放进默认参数：任务没有单独设置时，执行时由参数类读取当时的全局配置。`ReadAdvancedDefaults` 供高级设置显示当前全局值，不写入快照。
 
 ### 5.7 运行准备与快照
 
@@ -248,7 +249,7 @@ public sealed record CombatSetup
 
 `PuloniaTaskBuilder` 在一次准备中只读一次目录；进入被引用计划时，把 `目标计划.CombatTeamId ?? 外层结果` 传下去。运行预览与实际运行走同一条路径。
 
-快照结构不变：具体的值已经在任务参数里，之后修改战斗队伍不影响已排队或正在运行的任务。
+快照结构不变：具体的值已经在任务参数里，之后修改战斗队伍不影响已排队或正在运行的任务。秘境的四项适配参数例外，它们跟随电脑而不是计划，没有单独设置时以执行时的全局配置为准。
 
 计划格式版本从 5 升到 6。按 roadmap 的规则，开发期不写升级代码，旧计划需要重建或重新导入。
 
@@ -299,7 +300,9 @@ public static AutoFightParam Create(CombatSetup setup, AutoFightConfig config, C
 
 - 无参构造仍从全局配置取默认值，盾奶位等打法取全局自动战斗配置；地脉花取自己的战斗配置，策略为空时取自动战斗配置。独立任务页、旧一条龙和 JS 因此不受影响，它们不使用战斗队伍目录。
 - 首领和危战各有“策略名称”和“策略路径”两个属性，保持现有规则：显式设置过非空路径时以路径为准，否则以名称为准，结果写入 `Combat.Strategy`。两个属性的先后写入顺序不影响结果。
-- `FightConfig` 在 JS 第一次读取或赋值时才建立，内容取自当前的 `Combat`。建立过的，任务入口以它为准：首领取其中的打法和其余战斗设置，地脉花取策略、打法和寻敌等专用项。计划参数不经过它。
+- 首领的 `FightConfig` 默认为 `null`，表示使用全局自动战斗配置；JS 赋值后，打法和其余战斗设置以它为准。
+- 地脉花的 `FightConfig` 在 JS 第一次读取或赋值时才建立，内容取自当前的 `Combat`。建立过的，任务入口以它为准，取其中的策略、打法和寻敌等专用项；之后写入 `Timeout` 也会同步过去。
+- 计划参数不经过这两个属性。
 - 只有 JSON 合同不兼容：直接传 JSON 的调用方要改用 `combat`。
 
 ## 7. 界面
@@ -313,7 +316,7 @@ public static AutoFightParam Create(CombatSetup setup, AutoFightConfig config, C
 ```text
 ┌──────────────────────────────────────────────────────┐
 │ 战斗队伍                          [ 默认（主队） ▾ ]  │
-│ 队伍：主力 · 策略：根据队伍自动选择                      │
+│ 队伍：主力 · 策略：按队伍匹配                           │
 └──────────────────────────────────────────────────────┘
 
 下拉内容：
@@ -334,7 +337,8 @@ public static AutoFightParam Create(CombatSetup setup, AutoFightConfig config, C
 ### 7.2 默认战斗队伍
 
 - **新一条龙**：任务列表上方，与“运行于”同一区域，增加一行“默认战斗队伍 [ 主队 ▾ ]”。
-- **任务计划**：计划工具栏，排在“运行账户”旁边。计划里没有战斗任务、也没有计划引用时不显示，避免采集类计划多出一项无关设置。
+- **任务计划**：计划工具栏，排在“运行账户”旁边。
+- 两个页面规则相同：计划里没有战斗任务、也没有计划引用时不显示，避免采集类计划多出一项无关设置。
 - 下拉第一项是“全局默认（主队）”，其后是各战斗队伍，最后是“管理战斗队伍…”。
 
 ### 7.3 管理窗口
@@ -346,7 +350,7 @@ public static AutoFightParam Create(CombatSetup setup, AutoFightConfig config, C
 │ 主队      全局默认 │ 名称            [ 主队            ] │
 │ 雷抗队             │ 游戏内队伍名     [ 主力            ] │
 │ 连招队             │   留空时不切换队伍，使用当前队伍        │
-│                    │ 战斗策略        [ 根据队伍自动选择 ▾ ] │
+│                    │ 战斗策略        [ 按队伍匹配       ▾ ] │
 │                    │ ▸ 打法（可选）                       │
 │                    │   盾奶位、按 CD 跳过出招               │
 │ [新建][复制][删除]  │                                     │
@@ -356,7 +360,8 @@ public static AutoFightParam Create(CombatSetup setup, AutoFightConfig config, C
 └──────────────────────────────────────────────────────┘
 ```
 
-- 打法展开后写明范围：“盾奶位只在首领讨伐和地脉花使用 txt 策略或自动选择时生效”。
+- 整个目录是一份草稿：切换、新建、复制、删除和改默认都要点“保存”才生效，关闭前有未保存的修改会提示。保存时如果别的窗口或实例已改过目录，会拒绝保存并提示重新打开。
+- 打法展开后写明范围：盾奶位只在首领讨伐和地脉花使用 txt 策略或按队伍匹配时生效。
 - 单独设置的弹窗复用右侧编辑区，不含名称。
 - 入口：任务卡片和默认战斗队伍的下拉、新一条龙和任务计划的菜单，紧挨“设置方案…”。
 
@@ -365,8 +370,8 @@ public static AutoFightParam Create(CombatSetup setup, AutoFightConfig config, C
 | 位置 | 显示 |
 | --- | --- |
 | 任务列表、节点摘要 | “战斗队伍：雷抗队”；使用默认时“战斗队伍：主队（默认）”；单独设置时“战斗队伍：单独设置 · 主力” |
-| 运行预览、高级设置的参数来源 | “主队，来自计划默认” |
-| 运行日志 | 任务开始时输出队伍名、策略和来源 |
+| 高级设置的参数来源、执行记录 | “主队，来自计划默认” |
+| 运行日志 | 任务开始时输出队伍名、策略和打法 |
 
 ### 7.5 设置页分组
 
@@ -377,27 +382,18 @@ public static AutoFightParam Create(CombatSetup setup, AutoFightConfig config, C
 | 打什么 | 秘境来源、秘境、周日奖励、培养计划 | 首领 | 首领序号 | **类型、国家** |
 | 谁去打 | 战斗队伍 | 战斗队伍 | 战斗队伍 | 战斗队伍、**好感队** |
 | 花多少 | 树脂使用 | 树脂使用、累计上限 | 树脂使用 | 树脂使用 |
-| 打完做什么 | 分解圣遗物、奖励识别 | 返回神像、奖励识别 | 分解圣遗物 | **拾取掉落** |
+| 打完做什么 | 分解圣遗物、奖励识别 | 返回神像、奖励识别 | 分解圣遗物 | **聚集掉落物、扫描掉落物** |
 | 更多（折叠） | 复活重试、自动吃药、材料目标 | 复活重试、战斗超时、材料目标 | 危战勋望目标 | 跳过准备流程、战斗超时、寻敌、材料目标 |
 
 加粗的项现在只出现在地脉花的“更多任务设置”里，改为直接显示。
 
-小步伐、步行到钥匙、左右移动次数、战斗结束延时属于“适配这台电脑”，从一条龙右侧移到节点的“高级设置”。没有单独设置时使用全局配置，并改为每次运行准备时读取，不再只在启动时读一次（问题 6 的其余部分）。
+秘境的短距离移动、走近交互、左右移动次数、战斗结束后等待属于“适配这台电脑”，从一条龙右侧移到节点的“高级设置”。没有单独设置时显示并使用全局配置，执行时读取，不再只在启动时读一次（问题 6 的其余部分）；单独设置过的项旁边有恢复按钮。体力计划的秘境子任务不提供单独设置，始终使用全局配置。
 
 ## 8. 从旧一条龙导入
 
-旧一条龙的四个战斗任务各有队伍和策略。如果原样导成“单独设置”，用户导入后仍要维护四份，所以导入时直接整理成战斗队伍：
-
-1. 每个战斗任务得到一份 `CombatSetup`。首领取自动战斗配置中的打法；地脉花取它自己战斗配置中的打法，策略为空时取自动战斗配置。
-2. 内容相同的合并。目录里已有相同内容的队伍就直接引用，没有才新建；名称取游戏内队伍名，为空时取“当前队伍”，重名加序号。
-3. 用得最多的一支设为该计划的默认战斗队伍，对应任务不再单独指定；其余任务引用各自的队伍。
-4. 差异报告列出新建了哪些战斗队伍。首领的结束检测、识别设置和地脉花的游泳检测不再导入，同样写入报告。
-
-转换器仍只返回结果、不写文件；`PuloniaTaskImportResult` 增加待新建的战斗队伍，由导入流程先保存它们，再保存计划。
+本期不整理成战斗队伍。导入得到的每个战斗任务都是“单独设置”，内容与旧一条龙相同；需要共用时，在单独设置的弹窗里点“另存为战斗队伍”，再让其他任务选用它。首领的结束检测、敌人识别、游泳检测和地脉花的游泳检测不再导入，使用全局自动战斗配置。
 
 ## 9. 与体力计划的衔接
-
-体力计划正在修改，截至 2026-12-19 有未提交的改动。本设计按它当前的形态写，实施前再核对一次。
 
 **互不影响的部分**：`ResinPlanOptions`、`ResinPlanSchedule`、`ResinPlanBudget` 和预览只决定体力用在哪里，不涉及队伍与策略。战斗队伍不改变排程，排程也不需要知道战斗队伍。
 
@@ -407,43 +403,32 @@ public static AutoFightParam Create(CombatSetup setup, AutoFightConfig config, C
 | --- | --- |
 | `ResinPlanParam` | 不加字段。四个子任务参数里的 `combat` 随任务参数自动出现，未填时用计划默认 |
 | 子任务参数构建（`BuildTrainingDomainParam` 等） | 不改。参数是整份复制的，`Combat` 会带过去 |
-| `ResinPlanSubTaskSpec` | 删除 `StrategyField`、`StrategyMirrorField`、`ClearMirror` 及对应处理，它们只为两个策略字段的同步而存在；`SummaryFields` 改为显示战斗队伍 |
+| `ResinPlanSubTaskSpec` | 只保留隐藏字段；原来为同步两个策略字段而存在的 `StrategyField`、`StrategyMirrorField`、`ClearMirror` 已删除，摘要改为显示战斗队伍 |
 | 子任务“队伍与战斗”弹窗 | 队伍和策略字段换成同一张“战斗队伍”卡片 |
 
-子任务弹窗现在直接编辑 JSON，不经过强类型转换。接入时要保持这一点，否则“使用默认”会被写成一份空的单独设置。
+子任务弹窗直接编辑 JSON，不经过强类型转换；改成强类型会把“使用默认”写成一份空的单独设置。
 
 **结果**：体力计划通常不需要设置队伍，四个子任务都用计划默认；只给首领换队时，在首领子任务里选“雷抗队”即可。
-
-**避免冲突**：下列文件同时在体力计划的改动中，第 2 步起才会涉及，必须等它合入后再改：
-
-- `App.xaml.cs`
-- `View/Pages/PuloniaOneDragonPage.xaml`、`ViewModel/Pages/PuloniaOneDragonViewModel.cs`
-- `ViewModel/Pages/Pulonia/PuloniaTaskPlanDocumentViewModel.OneDragon.cs`
-- `ViewModel/SoloTaskSettings/ResinPlan*.cs`
-- `Docs/design/pulonia/roadmap.md`
-- `Test/BetterGenshinImpact.UnitTest/Pulonia/PuloniaSoloTestDefinitions.cs`
 
 ## 10. 文件清单
 
 | 层 | 新增 | 修改 |
 | --- | --- | --- |
-| GameTask | `Common/Combat/` 下的 `CombatSetup`、`CombatSetupCapability`、`CombatSetupText`（摘要文案）、`CombatFinishMode`、`AutoFightParamFactory` | 四个任务及其参数类、`AutoComboRunTask`、`AutoFightJsonTask` |
-| Pulonia | `Models/PuloniaCombatTeam.cs`（队伍与目录）、`Services/PuloniaTaskStore.CombatTeams.cs`、`Services/PuloniaCombatTeamResolver.cs` | `PuloniaId`、`PuloniaTaskPlan`、`PuloniaTaskDefinition`、`PuloniaSoloTaskSchema`、`PuloniaSoloTaskExecutor`、`PuloniaTaskBuilder`、`PuloniaTaskValidator`、`PuloniaTaskFieldNames`、`PuloniaSettingCatalog`（删除 `team_names`）、`PuloniaTaskLegacyImporter`、`PuloniaTaskImportResult` |
-| ViewModel | `Combat/CombatTeamEntryViewModel`（卡片）、`Combat/CombatSetupEditorViewModel`、`Windows/Pulonia/PuloniaCombatTeamManagerViewModel`、`Combat/ICombatTeamDialogs` | 四个 `*SettingsViewModel`、`PuloniaPlanEditingSession`、两个页面的 ViewModel |
-| View | `Windows/Pulonia/PuloniaCombatTeamManagerWindow`、`Windows/Pulonia/CombatSetupDialog`、卡片模板 | 四个 `*SettingsView.xaml`、两个页面、共享设置编辑器 |
+| GameTask | `Common/Combat/`：`CombatSetup`、`CombatSetupCapability`、`CombatCapabilities`、`CombatSetupText`（摘要文案）、`CombatFinishMode`、`AutoFightParamFactory`、`LegacyCombatStrategy`（旧属性的名称与路径规则） | 四个任务及其参数类、`AutoComboRun*`、`AutoFightJsonTask` |
+| Pulonia | `Models/PuloniaCombatTeam*.cs`（队伍、目录、取值结果）、`Services/PuloniaTaskStore.CombatTeams.cs`、`Services/PuloniaCombatTeamResolver.cs` | `PuloniaId`、`PuloniaTaskPlan`、`PuloniaTaskDefinition`、`PuloniaParameterResolver`、`PuloniaSoloTaskSchema`、`PuloniaSoloTaskExecutor`、`PuloniaTaskBuilder`、`PuloniaTaskValidator`、`PuloniaSettingCatalog`（删除 `team_names`）、`PuloniaTaskLegacyImporter` |
+| ViewModel | `Combat/`（卡片、编辑区、`ICombatTeamService`）、`Windows/Pulonia/PuloniaCombatTeamManagerViewModel`、`Windows/Pulonia/CombatSetupDialogViewModel`、`Pages/Pulonia/PuloniaDefaultCombatTeamViewModel`、高级设置的 `*.Adaptation.cs`、共享设置编辑器的 `*.CombatTeams.cs` | 四个 `*SettingsViewModel`、体力计划的子任务设置、`PuloniaPlanEditingSession`、两个页面的 ViewModel |
+| View | `Windows/Pulonia/PuloniaCombatTeamManagerWindow`、`Windows/Pulonia/CombatSetupDialog`、`Windows/Pulonia/CombatTeamService`、`Controls/Combat/`（卡片与下拉模板、编辑区）、`Controls/PuloniaAdaptationParametersView` | 四个 `*SettingsView.xaml`、两个页面、两个节点设置窗口、共享设置编辑器 |
 
-界面模板放在 `SoloTaskSettings` 的公共资源字典里，保证子视图独立构造时也能解析。
+界面模板放在 `Controls/Combat/CombatTeamResources.xaml`，由使用它的视图各自合并，保证子视图独立构造时也能解析。
 
 ## 11. 分步实施
 
-| 步骤 | 内容 | 能否与体力计划并行 | 用户能看到的变化 |
-| --- | --- | --- | --- |
-| 1 执行层 | `CombatSetup`、工厂方法，四个任务和自动连招改用。参数 JSON 和界面不变，由任务入口从旧字段得到 `CombatSetup` | 可以，不涉及它的文件 | 问题 1–4 修复 |
-| 2 合同与存储 | 参数改为 `combat`，战斗队伍目录、展开、计划默认，计划格式升到 6，体力计划接入 | 等它合入 | 与第 3 步一起交付 |
-| 3 界面与导入 | 任务卡片、默认战斗队伍、管理窗口、单独设置、摘要与来源、旧一条龙导入 | 等它合入 | 新一条龙、任务计划、体力计划都用上战斗队伍 |
-| 4 整理 | 设置页分组、适配类设置移到高级、共享设置“从战斗队伍填入”、删除 `fight.team_names` | 等它合入 | 设置页变短，问题 5、6 修复 |
-
-第 2 步单独合入会让设置页找不到队伍字段，所以第 2、3 步同一批提交。体力计划本次也会改动计划参数，如果两边时间接近，只升一次格式版本，用户只需要重建一次计划。
+| 步骤 | 内容 | 状态 |
+| --- | --- | --- |
+| 1 执行层 | `CombatSetup`、工厂方法，四个任务和自动连招改用（问题 1–4） | 已实施 |
+| 2 合同与存储 | 参数改为 `combat`，战斗队伍目录、展开、计划默认，计划格式升到 6，体力计划接入 | 已实施 |
+| 3 界面 | 任务卡片、默认战斗队伍、管理窗口、单独设置、摘要与来源 | 已实施 |
+| 4 整理 | 设置页分组、适配类设置移到高级、共享设置“从战斗队伍填入”、删除 `fight.team_names`（问题 5、6） | 已实施 |
 
 ### 11.1 自动化测试
 
@@ -452,10 +437,9 @@ public static AutoFightParam Create(CombatSetup setup, AutoFightConfig config, C
 - **取值规则**：四层优先级、计划引用、整份使用不合并、队伍缺失时报错、体力计划的嵌套位置。
 - **能力定义**：扫描得到的位置正确，默认参数中不含 `combat`。
 - **目录**：首次建立、修订冲突、重名、删除被引用的队伍、删除默认队伍。
-- **导入**：相同设置合并为一支，重复导入不产生重复队伍。
-- **视图**：四个设置视图和管理窗口能实例化并完成布局。
+- **界面状态**：卡片的选择、警示与撤销，默认战斗队伍，管理窗口的草稿与冲突，单独设置与另存，共享设置填入，适配参数的恢复。
 
-每步用 AGENTS.md 规定的命令编译。程序不能由开发侧启动，以下由用户在游戏内验收。
+视图依赖 `App.xaml` 合并的全局样式，单元测试进程里不能单独加载。实施时用真实主题资源做过一次离屏布局检查，覆盖两个页面、四个设置页、两个节点设置窗口、管理窗口和单独设置弹窗。程序不能由开发侧启动，以下由用户在游戏内验收。
 
 ### 11.2 游戏内验收
 
@@ -464,7 +448,7 @@ public static AutoFightParam Create(CombatSetup setup, AutoFightConfig config, C
 3. 首领、地脉花的盾奶位生效；地脉花运行后，独立任务页的自动战斗设置没有变化。
 4. 体力计划不单独设置时使用计划默认；给首领子任务换队后只影响首领。
 5. 两个账号的一条龙各选默认战斗队伍，依次运行，互不影响。
-6. 导入一份旧一条龙，核对生成的战斗队伍。
+6. 秘境使用 JSON、键鼠和 txt 策略各跑一次，战斗与领奖正常。
 7. 现有 JS 脚本调用秘境、首领、地脉花的行为不变。
 
 ## 12. 决策记录
@@ -479,11 +463,6 @@ public static AutoFightParam Create(CombatSetup setup, AutoFightConfig config, C
 | 没有战斗队伍时怎么办 | 始终有一支“默认队伍” | 少一种空状态，与账户目录的“我的账户”一致 |
 | 战斗超时放哪里 | 任务里 | 同一支队伍在不同任务里需要的上限不同 |
 | 强制指定队伍角色 | 不保留 | 独立任务页的入口已停用，共享设置中的一项从未生效 |
-
-## 13. 需要确认
-
-1. **旧计划需要重建。** 格式升到 6 后，现有的新一条龙和任务计划不能读取，要重建或从旧一条龙重新导入。这是 roadmap 已定的开发期规则。如果你手上的计划不想重建，可以为这次写一次性转换，但要另加工作。
-2. **导入时自动生成战斗队伍**（第 8 节）。另一种做法是导成“单独设置”，实现更简单，但用户导入后仍是四份设置。建议自动生成。
-3. **首领不再单独设置结束检测、敌人识别和游泳检测，地脉花不再单独设置游泳检测**（5.3），统一用全局自动战斗配置。如果你认为首领需要自己的结束检测，要保留一个入口。
-
-确认后同步更新：`CONTEXT.md` 增加术语“战斗队伍”；[requirements](pulonia/requirements.md) 增加用户故事“队伍与打法只设置一次”；[roadmap](pulonia/roadmap.md) 增加实施步骤，等体力计划合入后再改。
+| 旧计划是否转换 | 不转换（用户 2026-12-19 确认） | 开发期规则，用户会删除全部旧计划 |
+| 旧一条龙导入是否自动生成战斗队伍 | 本期不做（用户 2026-12-19 确认） | 见第 8 节 |
+| 首领是否单独设置结束检测、敌人识别、游泳检测 | 否（用户 2026-12-19 确认） | 与截图和电脑有关，统一用全局自动战斗配置；地脉花的游泳检测相同 |

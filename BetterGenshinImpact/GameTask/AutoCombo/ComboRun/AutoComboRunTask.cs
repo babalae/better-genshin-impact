@@ -101,7 +101,7 @@ public class AutoComboRunTask : ISoloTask<AutoFightParam, NoData>
         if (_param.FightFinishDetectEnabled)
         {
             Logger.LogInformation("{Name}扩展行为树：包装 LLM 树与战斗结束检测", TaskName);
-            extendedRoot = new AutoComboRunBuilder(_runtime, _config, session.Avatars)
+            extendedRoot = new AutoComboRunBuilder(_runtime, _param, session.Avatars)
                 .WithBlackboard(session.Blackboard)
                     .Sequence("-", true)
                         .CheckFightFinish("战斗结束检测")
@@ -115,7 +115,7 @@ public class AutoComboRunTask : ISoloTask<AutoFightParam, NoData>
         else
         {
             Logger.LogInformation("{Name}使用宿主场景的结束控制，不包装战斗结束检测", TaskName);
-            extendedRoot = new AutoComboRunBuilder(_runtime, _config, session.Avatars)
+            extendedRoot = new AutoComboRunBuilder(_runtime, _param, session.Avatars)
                 .WithBlackboard(session.Blackboard)
                     .Selector("-", false)
                         .Leaf(() => comboTree)
@@ -130,11 +130,11 @@ public class AutoComboRunTask : ISoloTask<AutoFightParam, NoData>
         var snapshot = new SnapshotVisitor();
         tree.AddVisitor(snapshot);
 
-        // 复用自动战斗配置的持续索敌开关：与 Tick 循环并发运行
+        // 按宿主传入的持续索敌开关：与 Tick 循环并发运行
         // 使用独立的 CancellationTokenSource，暂停/结束时先停索敌并等待其清理
         using var targetingCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         Task? targetingTask = null;
-        if (_config.AutoFightConfig.EnableCombatTargeting)
+        if (_param.EnableCombatTargeting)
         {
             targetingTask = Task.Run(async () =>
             {
@@ -311,7 +311,7 @@ public class AutoComboRunTask : ISoloTask<AutoFightParam, NoData>
 /// <summary>
 /// 战斗结束检测行为：直接复用 AutoFight 的 CheckFightFinish
 /// 战斗结束时抛出携带 Success 结果的 SoloTaskAbortException（继承 NormalEndException）终止任务
-/// 节流周期取自动战斗配置的 CheckTime ，与 AutoFightTask 战斗循环的检查间隔语义一致
+/// 节流周期取战斗参数的 CheckTime ，与 AutoFightTask 战斗循环的检查间隔语义一致
 /// </summary>
 public partial class CheckFightFinish : Behaviour
 {
@@ -323,9 +323,9 @@ public partial class CheckFightFinish : Behaviour
     private readonly GameRuntime _runtime;
 
     /// <summary>
-    /// 配置根，用于读取用户的战斗结束检测设置
+    /// 宿主传入的战斗参数，用于读取战斗结束检测设置
     /// </summary>
-    private readonly AllConfig _config;
+    private readonly AutoFightParam _param;
 
     /// <summary>上次完整检查时间（静态共享：多个检查节点实例共用同一节流周期）</summary>
     private static DateTime _lastCheckTime = DateTime.MinValue;
@@ -336,34 +336,20 @@ public partial class CheckFightFinish : Behaviour
     /// 创建战斗结束检测行为
     /// </summary>
     /// <param name="runtime">检测战斗结束所用的运行环境</param>
-    /// <param name="config">配置根</param>
+    /// <param name="param">宿主传入的战斗参数</param>
     /// <param name="name">节点名</param>
     /// <param name="avatars">队伍成员，用于取任务令牌</param>
-    public CheckFightFinish(GameRuntime runtime, AllConfig config, string name, Avatar[] avatars) : base(name)
+    public CheckFightFinish(GameRuntime runtime, AutoFightParam param, string name, Avatar[] avatars) : base(name)
     {
         _runtime = runtime;
-        _config = config;
+        _param = param;
         _avatars = avatars;
     }
 
     protected override void Initialize()
     {
-        // 直接取用户自动战斗配置的战斗结束检测设置（不走 AutoFightParam，避免无关的策略路径解析等副作用）
-        var c = _config.AutoFightConfig.FinishDetectConfig;
-        var detectConfig = new AutoFightParam.FightFinishDetectConfig
-        {
-            FastCheckEnabled = c.FastCheckEnabled,
-            FastCheckParams = c.FastCheckParams,
-            CheckAfterSwitchAvatar = c.CheckAfterSwitchAvatar,
-            CheckEndDelay = c.CheckEndDelay,
-            BeforeDetectDelay = c.BeforeDetectDelay,
-            RotateFindEnemyEnabled = c.RotateFindEnemyEnabled,
-            SkipFightEndCheckWhenEnemyVisible = c.SkipFightEndCheckWhenEnemyVisible,
-            BlockCheckBeforeBattleSeconds = c.BlockCheckBeforeBattleSeconds,
-            PaimonEndCheckEnabled = c.PaimonEndCheckEnabled,
-            PaimonEndCheckDelay = c.PaimonEndCheckDelay,
-        };
-        _detectConfig = new AutoFightTask.TaskFightFinishDetectConfig(detectConfig);
+        // 使用宿主传入的结束检测设置，地图追踪的共享设置等调用方覆盖因此生效
+        _detectConfig = new AutoFightTask.TaskFightFinishDetectConfig(_param.FinishDetectConfig);
     }
 
     protected async override Task<Status> Update()

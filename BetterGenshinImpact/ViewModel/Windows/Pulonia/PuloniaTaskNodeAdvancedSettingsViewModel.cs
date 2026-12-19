@@ -141,6 +141,7 @@ public partial class PuloniaTaskNodeAdvancedSettingsViewModel : ObservableObject
             foreach (var item in Document.GetEffectiveParameterSources(Node))
                 EffectiveParameters.Add(item);
 
+            RefreshAdaptationParameters();
             OnPropertyChanged(nameof(CanEditParameters));
             OnPropertyChanged(nameof(CanEditPath));
             OnPropertyChanged(nameof(HasSource));

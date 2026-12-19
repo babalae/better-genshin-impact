@@ -1,3 +1,4 @@
+using BetterGenshinImpact.GameTask.Common.Combat;
 using BetterGenshinImpact.GameTask.Common.Resin;
 using BetterGenshinImpact.GameTask.AutoFight.Strategy;
 using System;
@@ -235,11 +236,10 @@ public sealed class PuloniaTaskLegacyImporter
     private static AutoDomainParam CreateDomainParam(AllConfig config, OneDragonFlowConfig dragon)
     {
         var domain = config.AutoDomainConfig;
-        var strategy = string.IsNullOrEmpty(config.AutoFightConfig.StrategyName) ? CombatStrategyResolver.AutoSelectName : config.AutoFightConfig.StrategyName;
         // 内部构造不加载全局业务默认值，全部字段在这里显式填写
-        var param = new AutoDomainParam(strategy)
+        var param = new AutoDomainParam(config.AutoFightConfig.StrategyName)
         {
-            PartyName = dragon.PartyName,
+            Combat = CombatSetup.FromAutoFightConfig(dragon.PartyName, null, config.AutoFightConfig),
             DomainName = dragon.DomainName,
             SundaySelectedValue = dragon.SundayEverySelectedValue,
             AutoArtifactSalvage = domain.AutoArtifactSalvage,
@@ -259,15 +259,14 @@ public sealed class PuloniaTaskLegacyImporter
     }
 
     /// <summary>
-    /// 自动首领讨伐：首领设置全部来自一条龙，战斗配置冻结导入时的全局自动战斗配置。
+    /// 自动首领讨伐：首领设置全部来自一条龙，打法取导入时的全局自动战斗配置。
     /// 策略路径保存策略名，后续修改策略名或路径都由任务按 CombatStrategyResolver 解析。
     /// </summary>
     private static AutoBossParam CreateBossParam(AllConfig config, OneDragonFlowConfig dragon)
     {
         var strategy = string.IsNullOrWhiteSpace(dragon.AutoBossStrategyName) ? CombatStrategyResolver.AutoSelectName : dragon.AutoBossStrategyName;
-        var param = AutoBossParam.CreateWithoutDefaultConfig(strategy);
+        var param = AutoBossParam.CreateWithoutDefaultConfig(strategy, config.AutoFightConfig);
         param.BossName = dragon.AutoBossName;
-        param.StrategyName = strategy;
         param.TeamName = dragon.AutoBossTeamName;
         param.ResinUsage = ResinUsageLegacyMapper.FromBoss(dragon.AutoBossSpecifyRunCount,
             dragon.AutoBossRunCount, dragon.AutoBossUseTransientResin, dragon.AutoBossUseFragileResin);
@@ -275,40 +274,30 @@ public sealed class PuloniaTaskLegacyImporter
         param.ReturnToStatueAfterEachRound = dragon.AutoBossReturnToStatueAfterEachRound;
         param.RewardRecognitionEnabled = dragon.AutoBossRewardRecognitionEnabled;
         param.Timeout = dragon.AutoBossTimeout;
-        // 随后立即序列化，引用全局对象不会被保存下来，任务参数里得到的是导入时的副本
-        param.FightConfig = config.AutoFightConfig;
         return param;
     }
 
     /// <summary>
-    /// 自动幽境危战：业务设置来自导入时的幽境配置；策略路径留空，运行时按策略名解析，导入的计划可以跨机器使用。
+    /// 自动幽境危战：业务设置来自导入时的幽境配置；策略保存名称，运行时再解析，导入的计划可以跨机器使用。
     /// </summary>
     private static AutoStygianOnslaughtParam CreateStygianParam(AllConfig config)
     {
         var stygian = config.AutoStygianOnslaughtConfig;
-        return new AutoStygianOnslaughtParam(stygian)
+        return new AutoStygianOnslaughtParam(stygian, config.AutoFightConfig)
         {
-            CombatScriptBagPath = string.Empty,
-            StrategyName = string.IsNullOrWhiteSpace(stygian.StrategyName) ? CombatStrategyResolver.AutoSelectName : stygian.StrategyName,
             MaxArtifactStar = config.AutoArtifactSalvageConfig.MaxArtifactStar
         };
     }
 
     /// <summary>
     /// 自动地脉花：业务设置来自导入时的地脉花配置，次数、树脂耗尽、取小值和一条龙模式来自一条龙；
-    /// 地脉花战斗配置没有策略时补全为全局自动战斗配置，最后仍为空则按队伍自动选择。
+    /// 地脉花战斗配置没有策略时，参数类会改取导入时的全局自动战斗配置。
     /// </summary>
     private static AutoLeyLineOutcropParam CreateLeyLineParam(AllConfig config, OneDragonFlowConfig dragon)
     {
         var source = config.AutoLeyLineOutcropConfig;
-        // 先复制战斗配置，补全策略时不能改写全局配置
-        var fight = SoloTaskJson.Deserialize<AutoLeyLineOutcropFightConfig>(
-            SoloTaskJson.Serialize(source.FightConfig ?? new AutoLeyLineOutcropFightConfig()));
-        if (string.IsNullOrWhiteSpace(fight.StrategyName)) fight.CopyFromAutoFightConfig(config.AutoFightConfig);
-        if (string.IsNullOrWhiteSpace(fight.StrategyName)) fight.StrategyName = CombatStrategyResolver.AutoSelectName;
-        var param = new AutoLeyLineOutcropParam(source)
+        var param = new AutoLeyLineOutcropParam(source, config.AutoFightConfig)
         {
-            FightConfig = fight,
             OneDragonMode = dragon.LeyLineOneDragonMode
         };
         // 一条龙保存模式与次数，补充开关仍来自导入时的地脉花配置。

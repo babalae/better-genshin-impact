@@ -1,0 +1,252 @@
+using BetterGenshinImpact.GameTask.AutoBoss;
+using BetterGenshinImpact.GameTask.AutoDomain;
+using BetterGenshinImpact.GameTask.AutoLeyLineOutcrop;
+using BetterGenshinImpact.GameTask.AutoStygianOnslaught;
+using BetterGenshinImpact.GameTask.Common.Combat;
+using BetterGenshinImpact.GameTask.Common.Job;
+using BetterGenshinImpact.GameTask.ResinPlan;
+using BetterGenshinImpact.Helpers;
+using BetterGenshinImpact.Pulonia.Executors;
+using BetterGenshinImpact.Pulonia.Models;
+using BetterGenshinImpact.Pulonia.Services;
+using Newtonsoft.Json.Linq;
+
+namespace BetterGenshinImpact.UnitTest.Pulonia;
+
+/// <summary>战斗队伍目录、取值规则与运行准备展开的回归测试，不启动程序或游戏。</summary>
+public sealed class PuloniaCombatTeamTests : IDisposable
+{
+    /// <summary>本测试独占的目录，不接触用户真实数据。</summary>
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "bgi-" + ShortId.Create(null, 8));
+
+    /// <summary>首次读取时建立并落盘只含“默认队伍”的目录，再次读取得到同一支队伍。</summary>
+    [Fact]
+    public async Task FirstLoadCreatesDefaultTeam()
+    {
+        using var store = new PuloniaTaskStore(_directory);
+        var first = await store.LoadCombatTeamsAsync();
+        var team = Assert.Single(first.Teams);
+        Assert.Equal(PuloniaCombatTeam.InitialName, team.Name);
+        Assert.Equal(team.Id, first.DefaultTeamId);
+        Assert.Equal(new CombatSetup(), team.Setup);
+        Assert.StartsWith("cbt_", team.Id);
+        Assert.Equal(team.Id, (await store.LoadCombatTeamsAsync()).DefaultTeam.Id);
+        // 文件使用稳定的蛇形字段名，便于手工查看
+        var file = JObject.Parse(await File.ReadAllTextAsync(Path.Combine(_directory, "combat-teams.json")));
+        Assert.Equal(1, file.Value<int>("schema_version"));
+        Assert.Equal(team.Id, file.Value<string>("default_team_id"));
+        Assert.Equal("根据队伍自动选择", file.SelectToken("teams[0].setup.strategy")!.Value<string>());
+    }
+
+    /// <summary>旧编辑副本不能覆盖新目录；损坏的文件明确报错，不会被换成新目录。</summary>
+    [Fact]
+    public async Task SaveRejectsStaleRevisionAndBrokenFile()
+    {
+        using var store = new PuloniaTaskStore(_directory);
+        var stale = await store.LoadCombatTeamsAsync();
+        var current = await store.LoadCombatTeamsAsync();
+        current.Teams.Add(new PuloniaCombatTeam { Name = "雷抗队" });
+        Assert.Equal(1, (await store.SaveCombatTeamsAsync(current)).Revision);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.SaveCombatTeamsAsync(stale));
+        Assert.Equal(2, (await store.LoadCombatTeamsAsync()).Teams.Count);
+
+        await File.WriteAllTextAsync(Path.Combine(_directory, "combat-teams.json"), "broken");
+        await Assert.ThrowsAnyAsync<Exception>(() => store.LoadCombatTeamsAsync());
+    }
+
+    /// <summary>目录规则：名称必填且不重复、盾奶位有效、默认队伍存在、至少一支队伍。</summary>
+    [Fact]
+    public void DirectoryRulesAreEnforced()
+    {
+        PuloniaTaskStore.ValidateCombatTeams(PuloniaCombatTeamSettings.CreateInitial());
+        AssertInvalid("重复", settings => settings.Teams.Add(new PuloniaCombatTeam { Name = " 默认队伍 " }));
+        AssertInvalid("名称不能为空", settings => settings.Teams[0].Name = " ");
+        AssertInvalid("盾奶位", settings => settings.Teams[0].Setup = new CombatSetup { GuardianAvatar = "5" });
+        AssertInvalid("全局默认", settings => settings.DefaultTeamId = PuloniaId.NewCombatTeamId());
+        AssertInvalid("至少需要一支", settings => settings.Teams.Clear());
+
+        // 在合法目录上做一处改动并检查报错原因
+        static void AssertInvalid(string message, Action<PuloniaCombatTeamSettings> change)
+        {
+            var settings = PuloniaCombatTeamSettings.CreateInitial();
+            change(settings);
+            Assert.Contains(message, Assert.Throws<InvalidOperationException>(() => PuloniaTaskStore.ValidateCombatTeams(settings)).Message);
+        }
+    }
+
+    /// <summary>仍被计划默认、节点或体力计划子任务使用的队伍不能删除，报错列出计划名；没有引用的可以删除。</summary>
+    [Fact]
+    public async Task RemovingUsedTeamListsPlans()
+    {
+        using var store = new PuloniaTaskStore(_directory);
+        var settings = await store.LoadCombatTeamsAsync();
+        PuloniaCombatTeam byPlan = new() { Name = "计划队" }, byNode = new() { Name = "节点队" }, byResin = new() { Name = "体力队" }, unused = new() { Name = "闲置队" };
+        settings.Teams.AddRange([byPlan, byNode, byResin, unused]);
+        settings = await store.SaveCombatTeamsAsync(settings);
+        await store.SavePlanAsync(new PuloniaTaskPlan { Name = "计划甲", CombatTeamId = byPlan.Id });
+        var nodePlan = new PuloniaTaskPlan { Name = "计划乙" };
+        nodePlan.RootTask.Children.Add(Boss("tsk-boss", PuloniaCombatTeamResolver.CreateReference(byNode.Id)));
+        nodePlan.RootTask.Children[0].IsEnabled = false;
+        await store.SavePlanAsync(nodePlan);
+        var resinPlan = new PuloniaTaskPlan { Name = "计划丙" };
+        resinPlan.RootTask.Children.Add(new PuloniaTask
+        {
+            Name = "体力计划", TaskType = PuloniaSoloTaskExecutor.ToTaskType(ResinPlanTask.TaskId),
+            Parameters = JObject.Parse($$"""{ "stygian": { "param": { "combat": { "team_id": "{{byResin.Id}}" } } } }""")
+        });
+        await store.SavePlanAsync(resinPlan);
+
+        foreach (var (team, plan) in new[] { (byPlan, "计划甲"), (byNode, "计划乙"), (byResin, "计划丙") })
+            Assert.Contains(plan, (await Assert.ThrowsAsync<InvalidOperationException>(() => store.SaveCombatTeamsAsync(Without(settings, team)))).Message);
+        Assert.Null((await store.SaveCombatTeamsAsync(Without(settings, unused))).Find(unused.Id));
+    }
+
+    /// <summary>能力定义能找出全部战斗设置位置，体力计划为四个子任务的嵌套位置；这些位置的 Schema 接受队伍引用。</summary>
+    [Fact]
+    public void SchemaFindsCombatSetupPositions()
+    {
+        foreach (var type in new[] { typeof(AutoDomainParam), typeof(AutoBossParam), typeof(AutoStygianOnslaughtParam), typeof(AutoLeyLineOutcropParam) })
+        {
+            Assert.Equal(["combat"], PuloniaSoloTaskSchema.FindCombatSetupPaths(type));
+            var properties = (JObject)PuloniaSoloTaskSchema.Create(type)["properties"]!;
+            Assert.Equal("string", properties["combat"]!["properties"]!["team_id"]!.Value<string>("type"));
+            // 旧的队伍、策略和内嵌战斗配置只为 JS 保留，不进入计划参数
+            foreach (var removed in new[] { "party_name", "team_name", "team", "fight_team_name", "strategy_name", "combat_strategy_path", "combat_script_bag_path", "fight_config" })
+                Assert.Null(properties[removed]);
+        }
+        Assert.Equal(["domain.param.combat", "boss.param.combat", "stygian.param.combat", "ley_line.param.combat"],
+            PuloniaSoloTaskSchema.FindCombatSetupPaths(typeof(ResinPlanParam)));
+        Assert.Empty(PuloniaSoloTaskSchema.FindCombatSetupPaths(typeof(CraftCondensedResinParam)));
+    }
+
+    /// <summary>取值顺序为任务选择、计划默认、全局默认，取到哪一层就整份使用。</summary>
+    [Fact]
+    public void ResolverUsesNearestLevelAsAWhole()
+    {
+        var settings = PuloniaCombatTeamSettings.CreateInitial();
+        settings.Teams[0].Setup = new CombatSetup { PartyName = "全局", GuardianAvatar = "4" };
+        var plan = new PuloniaCombatTeam { Name = "计划队", Setup = new CombatSetup { PartyName = "计划", GuardianAvatar = "3" } };
+        var task = new PuloniaCombatTeam { Name = "任务队", Setup = new CombatSetup { PartyName = "任务" } };
+        settings.Teams.AddRange([plan, task]);
+
+        Assert.Equal((PuloniaCombatTeamSource.Global, "全局"), Read(null, null));
+        Assert.Equal((PuloniaCombatTeamSource.Plan, "计划"), Read(JValue.CreateNull(), plan.Id));
+        Assert.Equal((PuloniaCombatTeamSource.Task, "任务"), Read(PuloniaCombatTeamResolver.CreateReference(task.Id), plan.Id));
+        // 任务队没有盾奶位就是不用，不会取计划或全局的
+        Assert.Empty(PuloniaCombatTeamResolver.Resolve(PuloniaCombatTeamResolver.CreateReference(task.Id), plan.Id, settings).Setup!.GuardianAvatar);
+        // 单独设置不受任何战斗队伍影响，缺少或为 null 的字段使用默认值
+        var custom = PuloniaCombatTeamResolver.Resolve(JObject.Parse("""{ "team_id": null, "party_name": "单独", "strategy": null }"""), plan.Id, settings);
+        Assert.Equal(PuloniaCombatTeamSource.Custom, custom.Source);
+        Assert.Null(custom.Team);
+        Assert.Equal(new CombatSetup { PartyName = "单独" }, custom.Setup);
+        // 引用的队伍不存在时没有战斗设置，也不会退回其他层
+        Assert.Null(PuloniaCombatTeamResolver.Resolve(PuloniaCombatTeamResolver.CreateReference("cbt_missing"), plan.Id, settings).Setup);
+
+        (PuloniaCombatTeamSource, string) Read(JToken? value, string? planTeamId)
+        {
+            var result = PuloniaCombatTeamResolver.Resolve(value, planTeamId, settings);
+            return (result.Source, result.Setup!.PartyName);
+        }
+    }
+
+    /// <summary>运行准备把各节点的战斗队伍换成具体值并记录来源；被引用计划没有默认队伍时使用外层计划的。</summary>
+    [Fact]
+    public async Task SnapshotExpandsTeamsAcrossReferencedPlans()
+    {
+        using var store = new PuloniaTaskStore(_directory);
+        var settings = await store.LoadCombatTeamsAsync();
+        PuloniaCombatTeam outer = Team("外层队"), inner = Team("内层队"), node = Team("节点队");
+        settings.Teams.AddRange([outer, inner, node]);
+        await store.SaveCombatTeamsAsync(settings);
+
+        // 入口计划默认“外层队”，分别引用一个没有默认的计划和一个默认“内层队”的计划
+        var follow = new PuloniaTaskPlan { Id = "pln-follow", Name = "跟随外层" };
+        follow.RootTask.Id = "tsk-follow-root";
+        follow.RootTask.Children.Add(Boss("tsk-follow-boss"));
+        var own = new PuloniaTaskPlan { Id = "pln-own", Name = "自己的默认", CombatTeamId = inner.Id };
+        own.RootTask.Id = "tsk-own-root";
+        own.RootTask.Children.Add(Boss("tsk-own-boss"));
+        var plan = new PuloniaTaskPlan { Id = "pln-main", Name = "入口", CombatTeamId = outer.Id };
+        plan.RootTask.Id = "tsk-root";
+        plan.RootTask.Children.AddRange(
+        [
+            Boss("tsk-default"),
+            Boss("tsk-node", PuloniaCombatTeamResolver.CreateReference(node.Id)),
+            Boss("tsk-custom", new JObject { ["party_name"] = "单独队" }),
+            new PuloniaTask { Id = "tsk-ref-follow", Name = "引用甲", Source = new PuloniaTaskSource { Kind = "plan", PlanId = follow.Id } },
+            new PuloniaTask { Id = "tsk-ref-own", Name = "引用乙", Source = new PuloniaTaskSource { Kind = "plan", PlanId = own.Id } },
+            new PuloniaTask
+            {
+                Id = "tsk-resin", Name = "体力计划", TaskType = PuloniaSoloTaskExecutor.ToTaskType(ResinPlanTask.TaskId),
+                Parameters = new JObject { ["boss"] = new JObject { ["enabled"] = true, ["param"] = new JObject { ["combat"] = PuloniaCombatTeamResolver.CreateReference(node.Id) } } }
+            }
+        ]);
+        foreach (var item in new[] { follow, own, plan }) await store.SavePlanAsync(item);
+
+        var snapshot = await BuildAsync(store, plan);
+        AssertCombat("tsk-default", "combat", "外层队", "combat_team/plan/外层队");
+        AssertCombat("tsk-node", "combat", "节点队", "combat_team/task/节点队");
+        AssertCombat("tsk-custom", "combat", "单独队", "combat_team/custom");
+        AssertCombat("tsk-follow-boss", "combat", "外层队", "combat_team/plan/外层队");
+        AssertCombat("tsk-own-boss", "combat", "内层队", "combat_team/plan/内层队");
+        AssertCombat("tsk-resin", "boss.param.combat", "节点队", "combat_team/task/节点队");
+        AssertCombat("tsk-resin", "ley_line.param.combat", "外层队", "combat_team/plan/外层队");
+
+        // 展开后的参数只有具体值，不含队伍引用
+        void AssertCombat(string taskId, string path, string party, string source)
+        {
+            var task = Find(snapshot.RootTask, taskId)!;
+            var combat = (JObject)task.Parameters.SelectToken(path)!;
+            Assert.Equal(party, combat.Value<string>("party_name"));
+            Assert.Null(combat["team_id"]);
+            Assert.Equal(source, task.ParameterSources[path]);
+        }
+    }
+
+    /// <summary>引用的战斗队伍不存在时运行准备直接报错，不入队。</summary>
+    [Fact]
+    public async Task SnapshotRejectsMissingTeams()
+    {
+        using var store = new PuloniaTaskStore(_directory);
+        var byPlan = new PuloniaTaskPlan { Name = "计划缺队伍", CombatTeamId = PuloniaId.NewCombatTeamId() };
+        byPlan.RootTask.Children.Add(Boss("tsk-boss"));
+        Assert.Contains("计划默认战斗队伍已不存在", (await Assert.ThrowsAsync<PuloniaTaskValidationException>(() => BuildAsync(store, byPlan))).Message);
+        var byNode = new PuloniaTaskPlan { Name = "节点缺队伍" };
+        byNode.RootTask.Children.Add(Boss("tsk-boss", PuloniaCombatTeamResolver.CreateReference(PuloniaId.NewCombatTeamId())));
+        Assert.Contains("任务选择的战斗队伍已不存在", (await Assert.ThrowsAsync<PuloniaTaskValidationException>(() => BuildAsync(store, byNode))).Message);
+    }
+
+    /// <summary>用测试能力定义准备一次运行。</summary>
+    private static Task<PuloniaTaskSnapshot> BuildAsync(PuloniaTaskStore store, PuloniaTaskPlan plan)
+        => new PuloniaTaskBuilder(store).BuildAsync(plan, new PuloniaTaskBuildOptions { Definitions = [.. PuloniaSoloTestDefinitions.OneDragonCandidates()] });
+
+    /// <summary>建立队伍名与名称相同的战斗队伍。</summary>
+    private static PuloniaCombatTeam Team(string name) => new() { Name = name, Setup = new CombatSetup { PartyName = name } };
+
+    /// <summary>建立一个首领讨伐节点。</summary>
+    private static PuloniaTask Boss(string id, JObject? combat = null) => new()
+    {
+        Id = id, Name = "首领", TaskType = PuloniaSoloTaskExecutor.ToTaskType(AutoBossTask.TaskId),
+        Parameters = combat is null ? new JObject() : new JObject { ["combat"] = combat }
+    };
+
+    /// <summary>复制目录并移除一支队伍。</summary>
+    private static PuloniaCombatTeamSettings Without(PuloniaCombatTeamSettings settings, PuloniaCombatTeam team)
+    {
+        var copy = PuloniaTaskJson.Read<PuloniaCombatTeamSettings>(PuloniaTaskJson.Write(settings));
+        copy.Teams.RemoveAll(item => item.Id == team.Id);
+        return copy;
+    }
+
+    /// <summary>按节点 ID 查找展开节点。</summary>
+    private static PuloniaTaskPreparedTask? Find(PuloniaTaskPreparedTask task, string taskId)
+        => task.TaskAddress.EndsWith("/" + taskId, StringComparison.Ordinal)
+            ? task
+            : task.Children.Select(child => Find(child, taskId)).FirstOrDefault(found => found is not null);
+
+    /// <summary>删除当前测试创建的独占临时目录。</summary>
+    public void Dispose()
+    {
+        if (Directory.Exists(_directory)) Directory.Delete(_directory, true);
+    }
+}

@@ -1,3 +1,4 @@
+using BetterGenshinImpact.GameTask.Common.Combat;
 using BetterGenshinImpact.GameTask.Common.Resin;
 using BetterGenshinImpact.GameTask.AutoFight.Strategy;
 using BetterGenshinImpact.Core.Input;
@@ -69,6 +70,12 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
 {
     /// <summary>本任务支持的树脂使用方式、种类、档位及默认设置。</summary>
     public static ResinUsageCapability ResinCapability => ResinCapabilities.Domain;
+
+    /// <summary>自动秘境支持的战斗策略与打法。</summary>
+    public static CombatSetupCapability CombatCapability => CombatCapabilities.Domain;
+
+    /// <summary>委托给自动战斗时的超时，单位秒；正常情况下由秘境自己的结束检测先取消战斗。</summary>
+    private const int EntryFightTimeoutSeconds = 600;
 
     /// <summary>
     /// 任务稳定标识。
@@ -216,10 +223,13 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
         _guideDomainName = null;
 
         // 1. 解析战斗策略路径：JS、旧入口传入的是已存在的路径；任务计划保存的可能是策略名，需要先解析
-        var strategy = CombatStrategyResolver.Parse(param.CombatStrategyPath);
+        if (param.Combat.Validate(CombatCapability) is { } combatProblem)
+            return SoloTaskResult.Failed(SoloTaskReasons.InvalidParameter, combatProblem);
+        var strategy = CombatStrategyResolver.Parse(param.Combat.Strategy);
         if (!strategy.Exists)
-            return SoloTaskResult.Failed(SoloTaskReasons.StrategyNotFound, $"战斗策略不存在：{param.CombatStrategyPath}");
+            return SoloTaskResult.Failed(SoloTaskReasons.StrategyNotFound, $"战斗策略不存在：{param.Combat.Strategy}");
         var strategyPath = strategy.Path;
+        Logger.LogInformation("自动秘境：{Combat}", CombatSetupText.Summary(param.Combat));
 
         // 2. 选择了具体秘境时必须能找到传送点。未选择秘境（站在秘境门口直接开始）与“根据提升指南选择秘境”保持原有流程
         if (!string.IsNullOrEmpty(param.DomainName)
@@ -334,7 +344,7 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
         // 建树令牌链接主令牌，秘境流程结束（含异常退出）时在 finally 中取消
         if (_useComboStrategy)
         {
-            if (string.IsNullOrEmpty(_taskParam.PartyName))
+            if (string.IsNullOrEmpty(_taskParam.Combat.PartyName))
             {
                 var avatars = await AutoComboBuildTask.EnsureMainUiAndRecognizeTeamAsync(_runtime, _allConfig, Logger, ct);
                 Logger.LogInformation("自动秘境：识别队伍：{Avatars}，后台启动 LLM 建树", string.Join("、", avatars.Select(a => a.Name)));
@@ -474,6 +484,8 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
                 }
 
                 RetryTeamInit(combatScenes);
+                // 识别队伍时写入的是全局战技冷却秒数，换成本次战斗设置中的值
+                combatScenes.UpdateActionSchedulerByCd(_taskParam.Combat.ActionSchedulerByCd);
 
                 // 0. 切换到第一个角色
                 var combatCommands = FindCombatScriptAndSwitchAvatar(combatScenes);
@@ -892,7 +904,7 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
         }
         else
         {
-            await SwitchParty(_taskParam.PartyName);
+            await SwitchParty(_taskParam.Combat.PartyName);
         }
 
         // 点击开始挑战确认并等待“开始挑战”文字消失
@@ -1097,7 +1109,8 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
 
         // 抑制其自带的结束检测（FightFinishDetectEnabled=false），由秘境的DomainEndDetectionTask控制战斗结束
         var comboTask = new AutoComboRunTask(_runtime, _allConfig, comboTreeSession);
-        var comboParam = new AutoFightParam { FightFinishDetectEnabled = false };
+        var comboParam = AutoFightParamFactory.Create(_taskParam.Combat, _allConfig.AutoFightConfig,
+            CombatFinishMode.External, EntryFightTimeoutSeconds);
 
         var domainEndTask = DomainEndDetectionTask(cts);
 
@@ -1141,15 +1154,8 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
         CancellationTokenSource cts = new();
         _ct.Register(cts.Cancel);
 
-        var jsonParam = new AutoFightParam
-        {
-            CombatStrategyPath = _entryCombatStrategyPath!,
-            FightFinishDetectEnabled = false,
-            ExpBasedPickupEnabled = false,
-            KazuhaPickupEnabled = false,
-            PickDropsAfterFightEnabled = false,
-            Timeout = 600,
-        };
+        var jsonParam = AutoFightParamFactory.Create(_taskParam.Combat, _allConfig.AutoFightConfig,
+            CombatFinishMode.External, EntryFightTimeoutSeconds);
 
         var jsonTask = new AutoFightEntryTask(_runtime, _allConfig);
 

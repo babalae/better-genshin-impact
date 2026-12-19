@@ -225,6 +225,9 @@
                         </StackPanel>
                     </ui:CardExpander.Header>
                     <StackPanel>
+                        <!--  适配这台电脑的参数（目前只有自动秘境）  -->
+                        <controls:PuloniaAdaptationParametersView Margin="0,0,0,8" DataContext="{Binding Advanced, Mode=OneWay}" />
+
                         <!--  原始任务参数（仅叶子）  -->
                         <StackPanel Visibility="{Binding Advanced.CanEditParameters, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <ui:TextBlock FontTypography="BodyStrong" Text="{Binding Advanced.ParameterEditorTitle, Mode=OneWay}" />

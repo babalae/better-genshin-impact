@@ -466,7 +466,7 @@ public partial class PuloniaTaskPlanDocumentViewModel : ObservableObject
     }
 
     /// <summary>按资源优先、通用类型其次选择能力，与运行构建共用同一查找规则。</summary>
-    private PuloniaTaskDefinition? GetDefinition(PuloniaTask task) => PuloniaParameterResolver.FindDefinition(_definitions, task);
+    internal PuloniaTaskDefinition? GetDefinition(PuloniaTask task) => PuloniaParameterResolver.FindDefinition(_definitions, task);
 
     /// <summary>
     /// 设置保存失败信息而不丢弃当前内存草稿。

@@ -180,9 +180,10 @@ public partial class PuloniaPlanEditingSession : ObservableObject
         IsBusy = true;
         try
         {
-            // 1. 读取设置方案、计划和编辑器展开状态；损坏的方案与计划文件都被跳过并提示，文件保留在磁盘上
+            // 1. 读取设置方案、战斗队伍、计划和编辑器展开状态；损坏的方案与计划文件都被跳过并提示，文件保留在磁盘上
             var profiles = await _store.ListProfilesAsync();
             _profiles = profiles.Items;
+            var combatTeamFailure = await ReloadCombatTeamsAsync();
             var plans = await _store.ListPlansWithFailuresAsync();
             var viewState = await LoadViewStateAsync();
 
@@ -200,6 +201,8 @@ public partial class PuloniaPlanEditingSession : ObservableObject
             var failures = plans.Failures.Concat(profiles.Failures).ToArray();
             var failureNotice = failures.Length == 0 ? null
                 : $"有 {failures.Length} 个计划或设置方案文件无法读取，已跳过（文件未删除）：" + string.Join("；", failures.Select(item => item.ToString()));
+            if (combatTeamFailure is not null)
+                failureNotice = failureNotice is null ? combatTeamFailure : failureNotice + "\n" + combatTeamFailure;
             LoadMessage = string.Join("\n", new[] { TaskService.RecoveryNotice, failureNotice }.OfType<string>()) is { Length: > 0 } notice
                 ? notice
                 : $"已加载 {Documents.Count} 个计划和 {_profiles.Count} 个设置方案。";
@@ -272,6 +275,7 @@ public partial class PuloniaPlanEditingSession : ObservableObject
     private void AddDocument(PuloniaTaskPlanDocumentViewModel document)
     {
         document.SetDefinitions(TaskService.Definitions);
+        document.SetCombatTeams(CombatTeams);
         if (document.Purpose == PuloniaTaskPlanPurpose.OneDragon) OneDragonDocuments.Add(document);
         else Documents.Add(document);
         document.Changed += OnDocumentChanged;

@@ -67,7 +67,7 @@ public sealed class PuloniaTaskBuilder
             foreach (var referencedPlan in planGraph.Values)
                 RegisterPlan(context, referencedPlan);
             var root = await BuildTaskAsync(context, fixedPlan, fixedPlan.RootTask, fixedPlan.Id,
-                true, new PuloniaTaskPolicy(), [], new HashSet<string> { fixedPlan.Id }, 0).ConfigureAwait(false);
+                true, new PuloniaTaskPolicy(), [], fixedPlan.CombatTeamId, new HashSet<string> { fixedPlan.Id }, 0).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             return new PuloniaTaskSnapshot(fixedPlan, account, root, context.PlanJson, context.ProfileJson);
         }, ct);
@@ -113,13 +113,14 @@ public sealed class PuloniaTaskBuilder
     /// 递归构建节点；每一步都受取消、深度和总节点数限制。
     /// </summary>
     /// <param name="chain">祖先的设置链，由外到内，不含本节点。</param>
+    /// <param name="combatTeamId">本计划生效的默认战斗队伍：计划自己的设置，没有时为外层计划的；都没有时为 null。</param>
     /// <param name="referenceLevel">
     /// 仅在构建被引用计划的根时传入：引用节点的设置层，排在被引用计划根之后、内部节点之前，
     /// 使引用节点上的设置替换被引用计划的计划级设置，而内部节点的设置始终保留。
     /// </param>
     private async Task<PuloniaTaskPreparedTask> BuildTaskAsync(BuildContext context, PuloniaTaskPlan plan,
         PuloniaTask task, string parentAddress, bool parentEnabled, PuloniaTaskPolicy inheritedPolicy,
-        IReadOnlyList<PuloniaSettingLevel> chain, HashSet<string> planStack, int depth, string? sourceTaskId = null,
+        IReadOnlyList<PuloniaSettingLevel> chain, string? combatTeamId, HashSet<string> planStack, int depth, string? sourceTaskId = null,
         PuloniaSettingLevel? referenceLevel = null)
     {
         context.Cancellation.ThrowIfCancellationRequested();
@@ -140,7 +141,7 @@ public sealed class PuloniaTaskBuilder
             parameters = (JObject)task.Parameters.DeepClone();
             foreach (var child in task.Children)
                 children.Add(await BuildTaskAsync(context, plan, child, address, false, policy,
-                    chain, planStack, depth + 1).ConfigureAwait(false));
+                    chain, combatTeamId, planStack, depth + 1).ConfigureAwait(false));
         }
         else if (task.TaskType == "group" && task.Source is { Kind: "plan" } planSource)
         {
@@ -158,7 +159,7 @@ public sealed class PuloniaTaskBuilder
                 var iterationAddress = GetGroupIterationAddress(address, repeatCount, iteration);
                 children.Add(await BuildTaskAsync(context, target, target.RootTask,
                     iterationAddress + "/@" + targetId, true,
-                    MergePolicy(new PuloniaTaskPolicy(), task.Policy), chain,
+                    MergePolicy(new PuloniaTaskPolicy(), task.Policy), chain, target.CombatTeamId ?? combatTeamId,
                     nextStack, depth + 1, referenceLevel: referenceSettings).ConfigureAwait(false));
             }
         }
@@ -209,7 +210,7 @@ public sealed class PuloniaTaskBuilder
                             Resource = directory.Resource?.WithPath(directory.Resource.RelativePath + "/" + relative)
                         };
                         children.Add(await BuildTaskAsync(context, plan, generatedTask, iterationAddress, true, policy,
-                            nestedChain, planStack, depth + 1, task.Id).ConfigureAwait(false));
+                            nestedChain, combatTeamId, planStack, depth + 1, task.Id).ConfigureAwait(false));
                     }
                 }
             }
@@ -220,7 +221,7 @@ public sealed class PuloniaTaskBuilder
                     var iterationAddress = GetGroupIterationAddress(address, repeatCount, iteration);
                     foreach (var child in task.Children)
                         children.Add(await BuildTaskAsync(context, plan, child, iterationAddress, true, policy,
-                            nestedChain, planStack, depth + 1).ConfigureAwait(false));
+                            nestedChain, combatTeamId, planStack, depth + 1).ConfigureAwait(false));
                 }
             }
         }
@@ -248,8 +249,17 @@ public sealed class PuloniaTaskBuilder
                 sources[name] = DescribeSource(layer, task, address);
             foreach (var key in resolution.BoundSettingKeys)
                 settingSources[key] = DescribeSettingSource(resolution.Settings.Sources[key]);
+
+            // 4. 战斗队伍展开为具体的队伍、策略和打法，之后修改战斗队伍不影响本次运行
+            if (definition.CombatSetupPaths.Count > 0)
+            {
+                context.CombatTeams ??= await _store.LoadCombatTeamsAsync(context.Cancellation).ConfigureAwait(false);
+                foreach (var (combatPath, source) in PuloniaCombatTeamResolver.Expand(parameters, definition.CombatSetupPaths,
+                             combatTeamId, context.CombatTeams, address))
+                    sources[combatPath] = source;
+            }
             PuloniaTaskValidator.ValidateParameters(parameters, definition.ParameterSchema, address + "/parameters");
-            // 4. 只解析本地资源的绝对路径；仓库资源没有本机路径，由执行器按 resource 读取
+            // 5. 只解析本地资源的绝对路径；仓库资源没有本机路径，由执行器按 resource 读取
             if (task.TaskType is "javascript" or "pathing" or "keymouse" && task.Resource is null)
                 path = ResolvePath(context, task.Path!, definition.ResourceBaseDirectory);
         }
@@ -465,6 +475,10 @@ public sealed class PuloniaTaskBuilder
         /// 序列化的设置方案副本。
         /// </summary>
         public Dictionary<string, string> ProfileJson { get; } = new(StringComparer.Ordinal);
+        /// <summary>
+        /// 本次固定的战斗队伍目录；没有战斗任务时不读取。
+        /// </summary>
+        public PuloniaCombatTeamSettings? CombatTeams { get; set; }
         /// <summary>
         /// 本次列出的仓库目录清单，按仓库、目录和是否包含子目录索引。
         /// </summary>

@@ -242,7 +242,7 @@ public partial class PuloniaSettingsProfileManagerViewModel : ObservableObject, 
             return;
         _draftTarget = new PuloniaProfileSharedSettingsTarget(PuloniaTaskJson.CloneProfile(profile));
         _draftTarget.DraftChanged += OnDraftChanged;
-        Editor = new PuloniaSharedSettingsEditorViewModel(_draftTarget, null, _dialogs);
+        Editor = new PuloniaSharedSettingsEditorViewModel(_draftTarget, null, _dialogs, _session.CombatTeams);
     }
 
     /// <summary>草稿被修改后标记未保存。</summary>

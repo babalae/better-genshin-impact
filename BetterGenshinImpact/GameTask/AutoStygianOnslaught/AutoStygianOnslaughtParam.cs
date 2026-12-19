@@ -1,10 +1,12 @@
 using System;
 using System.Text.Json.Serialization;
 using System.Diagnostics.CodeAnalysis;
+using BetterGenshinImpact.GameTask.Common.Combat;
 using BetterGenshinImpact.GameTask.Common.Resin;
 using BetterGenshinImpact.GameTask.AutoFight.Strategy;
 using System.Collections.Generic;
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.GameTask.AutoFight;
 using BetterGenshinImpact.GameTask.Model;
 using BetterGenshinImpact.Service;
 
@@ -95,16 +97,52 @@ public class AutoStygianOnslaughtParam:BaseTaskParam
         get => ResinUsage.Counts.Fragile;
         set => ResinUsage.Counts.Fragile = value;
     }
+    /// <summary>战斗设置的存储字段。</summary>
+    private CombatSetup _combat = new();
+
+    /// <summary>JS 通过旧的策略名称和脚本包路径属性写入的值，决定两者谁优先。</summary>
+    private readonly LegacyCombatStrategy _legacyStrategy = new();
+
+    /// <summary>本次使用的队伍、战斗策略和打法；JSON null 回退为当前队伍加自动选择策略，整体替换会清除旧属性的记录。</summary>
+    [AllowNull]
+    public CombatSetup Combat
+    {
+        get => _combat;
+        set
+        {
+            _combat = value ?? new CombatSetup();
+            _legacyStrategy.Reset();
+        }
+    }
+
     // 指定战斗队伍
-    public string FightTeamName { get; set; }
+    /// <summary>JS 兼容属性，读写战斗设置中的队伍名，不参与参数 JSON。</summary>
+    [JsonIgnore]
+    public string FightTeamName
+    {
+        get => Combat.PartyName;
+        set => _combat = Combat with { PartyName = value };
+    }
     // 战斗脚本包路径
-    public string CombatScriptBagPath { get; set; }
+    /// <summary>JS 兼容属性，读写战斗设置中的策略，不参与参数 JSON。</summary>
+    [JsonIgnore]
+    public string CombatScriptBagPath
+    {
+        get => _legacyStrategy.GetPath(Combat.Strategy);
+        set => _combat = Combat with { Strategy = _legacyStrategy.SetPath(value, Combat.Strategy) };
+    }
 
     /// <summary>
     /// 战斗策略名称（可为策略名、路径或“根据队伍自动选择”）。
-    /// 仅当 <see cref="CombatScriptBagPath"/> 为空时，任务才按此名称解析策略路径；任务计划保存名称便于跨机器使用。
+    /// 仅当没有显式设置过 <see cref="CombatScriptBagPath"/> 时生效。
     /// </summary>
-    public string? StrategyName { get; set; }
+    /// <summary>JS 兼容属性，读写战斗设置中的策略，不参与参数 JSON。</summary>
+    [JsonIgnore]
+    public string? StrategyName
+    {
+        get => _legacyStrategy.GetName(Combat.Strategy);
+        set => _combat = Combat with { Strategy = _legacyStrategy.SetName(value) };
+    }
 
     public void SetDefault()
     {
@@ -112,14 +150,18 @@ public class AutoStygianOnslaughtParam:BaseTaskParam
         SetAutoStygianOnslaughtConfig(config);
     }
     public void SetAutoStygianOnslaughtConfig(AutoStygianOnslaughtConfig config)
+        => SetAutoStygianOnslaughtConfig(config, Config.AutoFightConfig);
+
+    /// <summary>从危战配置复制业务设置；危战配置没有的打法以及为空时的策略取自自动战斗配置。</summary>
+    /// <param name="config">危战业务配置。</param>
+    /// <param name="autoFight">自动战斗配置。</param>
+    internal void SetAutoStygianOnslaughtConfig(AutoStygianOnslaughtConfig config, AutoFightConfig autoFight)
     {
         BossNum = config.BossNum;
         AutoArtifactSalvage = config.AutoArtifactSalvage;
         ResinUsage = config.EnsureResinUsage().Clone();
-        FightTeamName = config.FightTeamName;
-        // 同时记录策略名，路径被清空时任务可按名称重新解析
-        StrategyName = config.StrategyName;
-        SetCombatStrategyPath(config.StrategyName);
+        // 危战配置只有队伍和策略，策略为空时取自动战斗策略；打法与队伍绑定，同样取自动战斗配置
+        Combat = CombatSetup.FromAutoFightConfig(config.FightTeamName, config.StrategyName, autoFight);
     }
     public AutoStygianOnslaughtParam() : base(null)
     {
@@ -127,9 +169,9 @@ public class AutoStygianOnslaughtParam:BaseTaskParam
     }
 
     /// <summary>使用本次计划的独立配置创建参数，不加载全局业务默认值。</summary>
-    internal AutoStygianOnslaughtParam(AutoStygianOnslaughtConfig config) : base(null)
+    internal AutoStygianOnslaughtParam(AutoStygianOnslaughtConfig config, AutoFightConfig autoFight) : base(null)
     {
-        SetAutoStygianOnslaughtConfig(config);
+        SetAutoStygianOnslaughtConfig(config, autoFight);
     }
     public AutoStygianOnslaughtParam(string combatScriptBagPath) : base(null)
     {
@@ -156,6 +198,8 @@ public class AutoStygianOnslaughtParam:BaseTaskParam
             strategyName = Config.AutoFightConfig.StrategyName;
         }
 
-        CombatScriptBagPath = CombatStrategyResolver.Parse(strategyName).Path;
+        // 先清除显式设置过的路径，名称才能生效
+        _legacyStrategy.Reset();
+        StrategyName = strategyName;
     }
 }

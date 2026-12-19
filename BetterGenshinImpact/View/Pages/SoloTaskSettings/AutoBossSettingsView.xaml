@@ -1,4 +1,4 @@
-<UserControl xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml" xmlns:combat="clr-namespace:BetterGenshinImpact.View.Controls.CombatStrategy" xmlns:vio="http://schemas.lepo.co/wpfui/2022/xaml/violeta" xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior" xmlns:helpers="clr-namespace:BetterGenshinImpact.Helpers" xmlns:tasksVm="clr-namespace:BetterGenshinImpact.ViewModel.SoloTaskSettings" x:Class="BetterGenshinImpact.View.Pages.SoloTaskSettings.AutoBossSettingsView" ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}" ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+<UserControl xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml" xmlns:vio="http://schemas.lepo.co/wpfui/2022/xaml/violeta" xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior" xmlns:helpers="clr-namespace:BetterGenshinImpact.Helpers" xmlns:tasksVm="clr-namespace:BetterGenshinImpact.ViewModel.SoloTaskSettings" x:Class="BetterGenshinImpact.View.Pages.SoloTaskSettings.AutoBossSettingsView" ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}" ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -7,17 +7,9 @@
         </ResourceDictionary>
     </UserControl.Resources>
     <!-- 自动首领讨伐：沿用旧一条龙的配置卡片，字段绑定 auto_boss 参数；旧累计上限未迁入新系统。 -->
+    <!-- 顺序与其他战斗任务一致：打什么、谁去打、花多少、打完做什么；复活重试、战斗超时等由宿主放在“更多任务设置”。 -->
     <!-- Fluent 设置布局：单项设置独立成卡，强关联设置使用展开卡片及带分隔线的设置行。 -->
     <StackPanel>
-        <ui:CardControl Style="{StaticResource SoloCard}">
-            <ui:CardControl.Header>
-                <StackPanel Margin="0,0,16,0">
-                    <ui:TextBlock FontTypography="Body" Text="战斗策略" TextWrapping="Wrap"/>
-                    <TextBlock Style="{StaticResource SoloDescription}" Text="选择此任务使用的首领讨伐策略。"/>
-                </StackPanel>
-            </ui:CardControl.Header>
-            <combat:CombatStrategyPicker Width="288" AllowedKinds="WithoutCombo" Strategy="{Binding StrategyName, Mode=TwoWay}"/>
-        </ui:CardControl>
         <ui:CardControl Style="{StaticResource SoloCard}">
             <ui:CardControl.Header>
                 <StackPanel Margin="0,0,16,0">
@@ -27,16 +19,9 @@
             </ui:CardControl.Header>
             <vio:CascadingComboBox Width="210" behavior:DomainCascadingComboBoxBehavior.ClearValue="{Binding BossName, Mode=TwoWay}" behavior:DomainCascadingComboBoxBehavior.UseFullLabelsWhenOpen="True" ItemsSource="{x:Static helpers:AutoBossCascadingItems.Items}" SelectedCascadingItem="{Binding BossName, Mode=TwoWay, Converter={StaticResource AutoBossNameConverter}}"/>
         </ui:CardControl>
-        <ui:CardControl Style="{StaticResource SoloCard}">
-            <ui:CardControl.Header>
-                <StackPanel Margin="0,0,16,0">
-                    <ui:TextBlock FontTypography="Body" Text="战斗队伍" TextWrapping="Wrap"/>
-                    <TextBlock Style="{StaticResource SoloDescription}" Text="填写游戏内队伍名称；留空使用当前队伍。"/>
-                </StackPanel>
-            </ui:CardControl.Header>
-            <ui:TextBox Width="210" Text="{Binding TeamName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="留空则不切换队伍"/>
-        </ui:CardControl>
-
+        <!-- 谁去打：队伍、策略和打法统一在战斗队伍中设置 -->
+        <ContentControl HorizontalContentAlignment="Stretch" Content="{Binding CombatTeam, Mode=OneWay}"
+                        ContentTemplate="{StaticResource CombatTeamCardTemplate}" Focusable="False"/>
         <ui:CardControl Style="{StaticResource SoloCard}">
             <ui:CardControl.Header>
                 <StackPanel Margin="0,0,16,0">
@@ -101,15 +86,6 @@
                 </StackPanel>
             </ui:CardControl.Header>
             <ui:ToggleSwitch IsChecked="{Binding RewardRecognitionEnabled, Mode=TwoWay}"/>
-        </ui:CardControl>
-        <ui:CardControl Style="{StaticResource SoloCard}">
-            <ui:CardControl.Header>
-                <StackPanel Margin="0,0,16,0">
-                    <ui:TextBlock FontTypography="Body" Text="角色死亡后重试次数" TextWrapping="Wrap"/>
-                    <TextBlock Style="{StaticResource SoloDescription}" Text="复活后重新挑战当前首领，0 表示不重试。"/>
-                </StackPanel>
-            </ui:CardControl.Header>
-            <ui:NumberBox Width="150" Minimum="0" SmallChange="1" LargeChange="5" ClearButtonEnabled="False" SpinButtonPlacementMode="Inline" Value="{Binding ReviveRetryCount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
         </ui:CardControl>
     </StackPanel>
 </UserControl>

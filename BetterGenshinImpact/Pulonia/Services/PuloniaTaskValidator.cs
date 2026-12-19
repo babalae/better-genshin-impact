@@ -60,6 +60,9 @@ public static class PuloniaTaskValidator
         // 运行账户设置：为空表示为游戏里登录的账户执行；指定账户是否存在且填写了 UID 由运行准备读取账户目录检查。
         if (plan.AccountId is not null)
             ValidateId(plan.AccountId, location + "/account_id");
+        // 默认战斗队伍：为空表示使用外层计划或全局默认；队伍是否存在由运行准备读取目录检查。
+        if (plan.CombatTeamId is not null)
+            ValidateId(plan.CombatTeamId, location + "/combat_team_id");
         var triggerIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var trigger in plan.Triggers)
         {

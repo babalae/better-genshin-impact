@@ -13,6 +13,10 @@
         3. 右侧逐项显示有效值、来源与恢复继承；修改立即生效
     -->
     <UserControl.Resources>
+        <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary Source="Combat/CombatTeamResources.xaml" />
+        </ResourceDictionary.MergedDictionaries>
         <!--  单个设置项  -->
         <DataTemplate x:Key="SharedSettingRowTemplate" DataType="{x:Type pulonia:PuloniaSharedSettingRowViewModel}">
             <Border Margin="0,0,0,4"
@@ -201,6 +205,7 @@
                          Visibility="{Binding HasOverrides, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
             </Grid>
         </DataTemplate>
+        </ResourceDictionary>
     </UserControl.Resources>
 
     <Grid>
@@ -287,7 +292,24 @@
                           HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto">
                 <StackPanel>
-                    <ui:TextBlock FontTypography="BodyStrong" Text="{Binding ListHeader, Mode=OneWay}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ui:TextBlock VerticalAlignment="Center" FontTypography="BodyStrong" Text="{Binding ListHeader, Mode=OneWay}" />
+                        <!--  只在“战斗”类别显示；复制队伍名、策略和打法，不建立引用  -->
+                        <ui:DropDownButton Grid.Column="1"
+                                           Content="从战斗队伍填入…"
+                                           ToolTip="复制战斗队伍的队伍名、策略和打法；之后修改战斗队伍不影响这里"
+                                           Visibility="{Binding CanFillFromCombatTeam, Mode=OneWay, Converter={StaticResource CombatTeamVisibility}}">
+                            <ui:DropDownButton.Flyout>
+                                <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
+                                             ItemContainerStyle="{StaticResource CombatTeamMenuItemStyle}"
+                                             ItemsSource="{Binding CombatTeamFillOptions, Mode=OneWay}" />
+                            </ui:DropDownButton.Flyout>
+                        </ui:DropDownButton>
+                    </Grid>
                     <ui:TextBlock Margin="0,2,0,0"
                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                   Text="{Binding ListHint, Mode=OneWay}"

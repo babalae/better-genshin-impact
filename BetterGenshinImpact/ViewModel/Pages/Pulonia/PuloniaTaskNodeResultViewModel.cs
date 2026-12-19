@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
+using BetterGenshinImpact.ViewModel.Combat;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -208,15 +209,22 @@ public sealed class PuloniaTaskNodeResultViewModel : ObservableObject
             fields.Add(new PuloniaTaskHistoryField(PuloniaTaskFieldNames.GetDisplayName(parameter.Name) + source,
                 FormatValue(parameter.Value)));
         }
+        // 体力计划等组合任务的战斗设置在嵌套参数里，来源单独列出
+        foreach (var (path, origin) in task.ParameterSources.Where(item => item.Key.Contains('.')))
+            if (CombatTeamText.DescribeRecordedSource(origin) is { } source)
+                fields.Add(new PuloniaTaskHistoryField(
+                    PuloniaTaskFieldNames.GetDisplayName(path.Split('.')[0]) + "的战斗队伍", source));
         fields.Add(new PuloniaTaskHistoryField("执行策略", DescribePolicy(task.Policy)));
         return fields;
     }
 
     /// <summary>
-    /// 把快照中记录的参数来源（default/类型、settings、节点地址）转换为用户能理解的说明。
+    /// 把快照中记录的参数来源（default/类型、settings、combat_team/层级/队伍名、节点地址）转换为用户能理解的说明。
     /// </summary>
     private static string DescribeParameterSource(string source)
     {
+        if (CombatTeamText.DescribeRecordedSource(source) is { } combatTeam)
+            return combatTeam;
         if (source.StartsWith("default", StringComparison.Ordinal))
             return "默认值";
         return source == "settings" ? "共享设置" : "任务自身设置";

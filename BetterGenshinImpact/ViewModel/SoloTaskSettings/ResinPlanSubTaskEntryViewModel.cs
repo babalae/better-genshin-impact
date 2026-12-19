@@ -1,4 +1,4 @@
-using System.Linq;
+using BetterGenshinImpact.ViewModel.Combat;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Newtonsoft.Json.Linq;
@@ -23,6 +23,12 @@ public sealed partial class ResinPlanSubTaskEntryViewModel : ObservableObject
     /// <summary>可选的子任务设置弹窗；隔离环境下只显示摘要。</summary>
     private readonly IResinPlanSettingsDialogs? _dialogs;
 
+    /// <summary>可选的战斗队伍目录，用于摘要显示队伍名。</summary>
+    private readonly ICombatTeamService? _combatTeams;
+
+    /// <summary>计划默认战斗队伍；为空时使用全局默认。</summary>
+    private string? _planTeamId;
+
     /// <summary>子任务设置说明。</summary>
     public ResinPlanSubTaskSpec Spec { get; }
 
@@ -40,19 +46,8 @@ public sealed partial class ResinPlanSubTaskEntryViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(Summary))]
     private JObject _param;
 
-    /// <summary>卡片摘要：列出已填写的队伍与战斗策略。</summary>
-    public string Summary
-    {
-        get
-        {
-            var parts = Spec.SummaryFields
-                .Select(item => (item.Label, Value: Param[item.Field] is JValue { Value: not null } value ? value.ToString() : string.Empty))
-                .Where(item => item.Value.Length > 0)
-                .Select(item => $"{item.Label}：{item.Value}")
-                .ToList();
-            return parts.Count == 0 ? "使用默认设置" : string.Join(" · ", parts);
-        }
-    }
+    /// <summary>卡片摘要：实际使用的战斗队伍。</summary>
+    public string Summary => "战斗队伍：" + CombatTeamText.Describe(Param["combat"], _planTeamId, _combatTeams?.Teams);
 
     /// <summary>是否可以打开子任务设置弹窗。</summary>
     public bool CanEdit => _dialogs is not null;
@@ -62,11 +57,13 @@ public sealed partial class ResinPlanSubTaskEntryViewModel : ObservableObject
     /// <param name="original">体力计划的当前有效参数。</param>
     /// <param name="defaultEnabled">参数缺失时的参与开关。</param>
     /// <param name="dialogs">可选的子任务设置弹窗。</param>
+    /// <param name="combatTeams">可选的战斗队伍目录。</param>
     public ResinPlanSubTaskEntryViewModel(ResinPlanSubTaskSpec spec, JObject original, bool defaultEnabled,
-        IResinPlanSettingsDialogs? dialogs)
+        IResinPlanSettingsDialogs? dialogs, ICombatTeamService? combatTeams = null)
     {
         Spec = spec;
         _dialogs = dialogs;
+        _combatTeams = combatTeams;
         _original = original[spec.Key] as JObject;
         _originalEnabled = _original?["enabled"] is { Type: JTokenType.Boolean } enabled ? enabled.Value<bool>() : defaultEnabled;
         _originalParam = _original?["param"] as JObject ?? new JObject();
@@ -94,11 +91,19 @@ public sealed partial class ResinPlanSubTaskEntryViewModel : ObservableObject
         Param = edited;
     }
 
+    /// <summary>计划默认战斗队伍或战斗队伍目录变化后刷新摘要。</summary>
+    /// <param name="planTeamId">计划默认战斗队伍；没有设置时为 null。</param>
+    public void SetPlanCombatTeam(string? planTeamId)
+    {
+        _planTeamId = planTeamId;
+        OnPropertyChanged(nameof(Summary));
+    }
+
     /// <summary>打开子任务设置弹窗；确定后只更新本页草稿，提交仍由宿主负责。</summary>
     [RelayCommand(CanExecute = nameof(CanEdit))]
     private void Edit()
     {
-        if (_dialogs?.EditSubTask(Spec, Param) is { } edited)
+        if (_dialogs?.EditSubTask(Spec, Param, _planTeamId) is { } edited)
         {
             Param = edited;
         }

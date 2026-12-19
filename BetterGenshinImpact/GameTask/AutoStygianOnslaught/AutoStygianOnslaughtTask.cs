@@ -1,3 +1,4 @@
+using BetterGenshinImpact.GameTask.Common.Combat;
 using BetterGenshinImpact.GameTask.Common.Resin;
 using BetterGenshinImpact.GameTask.AutoFight.Strategy;
 using BetterGenshinImpact.Core.Config;
@@ -84,6 +85,12 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
     /// <summary>本任务支持的树脂使用方式、种类、档位及默认设置。</summary>
     public static ResinUsageCapability ResinCapability => ResinCapabilities.StygianOnslaught;
 
+    /// <summary>自动幽境危战支持的战斗策略与打法。</summary>
+    public static CombatSetupCapability CombatCapability => CombatCapabilities.StygianOnslaught;
+
+    /// <summary>委托给自动战斗时的超时，单位秒；正常情况下由危战自己的结束检测先取消战斗。</summary>
+    private const int EntryFightTimeoutSeconds = 600;
+
     /// <summary>
     /// 独立任务稳定标识。
     /// </summary>
@@ -154,23 +161,6 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
 
         // 注册所有状态处理器（不依赖业务参数）
         RegisterAllStateHandlers();
-    }
-
-    /// <summary>
-    /// 解析本次运行使用的战斗策略路径。
-    /// 参数中的 <see cref="AutoStygianOnslaughtParam.CombatScriptBagPath"/> 非空时直接使用（与原构造函数一致）；
-    /// 为空时按 <see cref="AutoStygianOnslaughtParam.StrategyName"/> 解析。
-    /// </summary>
-    /// <param name="param">本次运行的业务参数</param>
-    /// <param name="path">解析得到的策略文件或目录路径；失败时为尝试过的路径</param>
-    /// <returns>策略存在时返回 true</returns>
-    private static bool TryResolveStrategyPath(AutoStygianOnslaughtParam param, out string path)
-    {
-        var strategy = CombatStrategyResolver.Parse(string.IsNullOrWhiteSpace(param.CombatScriptBagPath)
-            ? param.StrategyName : param.CombatScriptBagPath);
-        path = strategy.Path;
-        return strategy.Exists;
-
     }
 
     /// <summary>
@@ -250,17 +240,19 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
             return SoloTaskResult.Failed(SoloTaskReasons.InvalidParameter, "幽境首领序号必须为 1—3。");
         }
 
-        // 2. 解析战斗策略：优先使用参数中的路径，为空时按策略名解析
-        if (!TryResolveStrategyPath(param, out var strategyPath))
+        // 2. 校验并解析战斗设置（例如幽境危战不支持自动连招）
+        if (param.Combat.Validate(CombatCapability) is { } combatProblem)
+            return SoloTaskResult.Failed(SoloTaskReasons.InvalidParameter, combatProblem);
+        var strategy = CombatStrategyResolver.Parse(param.Combat.Strategy);
+        if (!strategy.Exists)
         {
-            return SoloTaskResult.Failed(SoloTaskReasons.StrategyNotFound, $"{TaskName}战斗策略不存在：{strategyPath}");
+            return SoloTaskResult.Failed(SoloTaskReasons.StrategyNotFound, $"{TaskName}战斗策略不存在：{param.Combat.Strategy}");
         }
 
-        if (CombatStrategyResolver.Parse(strategyPath).Kind == CombatStrategyKind.Combo)
-            return SoloTaskResult.Failed(SoloTaskReasons.InvalidParameter, "幽境危战不支持自动连招策略。");
+        Logger.LogInformation("{Name}：{Combat}", TaskName, CombatSetupText.Summary(param.Combat));
 
         // 3. 依赖参数的初始化（原构造函数逻辑）
-        InitializeFromParam(param, strategyPath);
+        InitializeFromParam(param, strategy.Path);
 
         _lowerHeadThenWalkToTask = new LowerHeadThenWalkToTask(_runtime, "chest_tip.png", 20000);
         Initialize(ct, StygianState.Unknown);
@@ -778,6 +770,8 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         {
             // 初始化战斗
             var combatScenes = await InitializeCombatScenesLoop();
+            // 识别队伍时写入的是全局战技冷却秒数，换成本次战斗设置中的值
+            combatScenes.UpdateActionSchedulerByCd(_taskParam.Combat.ActionSchedulerByCd);
             var combatCommands = await PrepareForBattleLoop(combatScenes);
 
             Logger.LogInformation($"{TaskName}：执行战斗策略");
@@ -1127,15 +1121,8 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         CancellationTokenSource cts = new();
         _ct.Register(cts.Cancel);
 
-        var jsonParam = new AutoFightParam
-        {
-            CombatStrategyPath = _entryCombatStrategyPath!,
-            FightFinishDetectEnabled = false,
-            ExpBasedPickupEnabled = false,
-            KazuhaPickupEnabled = false,
-            PickDropsAfterFightEnabled = false,
-            Timeout = 600,
-        };
+        var jsonParam = AutoFightParamFactory.Create(_taskParam.Combat, _config.AutoFightConfig,
+            CombatFinishMode.External, EntryFightTimeoutSeconds);
 
         var jsonTask = new AutoFightEntryTask(_runtime, _config);
 
@@ -1202,7 +1189,7 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
 
     private async Task SwitchTeam(BvPage page)
     {
-        var fightTeamName = _taskParam.FightTeamName;
+        var fightTeamName = _taskParam.Combat.PartyName;
         if (string.IsNullOrEmpty(fightTeamName))
         {
             Logger.LogInformation($"{TaskName}：不更换战斗队伍");

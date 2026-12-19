@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using System.Diagnostics.CodeAnalysis;
+using BetterGenshinImpact.GameTask.Common.Combat;
 using BetterGenshinImpact.GameTask.Common.Resin;
 using BetterGenshinImpact.GameTask.AutoFight.Strategy;
 using System;
@@ -32,16 +33,28 @@ public class AutoBossParam : BaseTaskParam
     }
 
 
-    private const string AutoStrategyName = "根据队伍自动选择";
-
     /// <summary>
     /// 配置根。参数类由脚本和界面直接 new，没有创建方可以传入配置，暂时读配置根（见 task-context-removal.md 第 5 节）
     /// </summary>
     private static AllConfig Config => ConfigService.Config!;
 
-    private string _strategyName = AutoStrategyName;
-    private string _combatStrategyPath = BuildCombatStrategyPath(AutoStrategyName);
-    private bool _combatStrategyPathCustomized;
+    /// <summary>战斗设置的存储字段。</summary>
+    private CombatSetup _combat = new();
+
+    /// <summary>JS 通过旧的策略名称和策略路径属性写入的值，决定两者谁优先。</summary>
+    private readonly LegacyCombatStrategy _legacyStrategy = new();
+
+    /// <summary>本次使用的队伍、战斗策略和打法；JSON null 回退为当前队伍加自动选择策略，整体替换会清除旧属性的记录。</summary>
+    [AllowNull]
+    public CombatSetup Combat
+    {
+        get => _combat;
+        set
+        {
+            _combat = value ?? new CombatSetup();
+            _legacyStrategy.Reset();
+        }
+    }
 
     /// <summary>
     /// 需要讨伐的 Boss 名称。
@@ -51,36 +64,35 @@ public class AutoBossParam : BaseTaskParam
     /// <summary>
     /// UI 中选择的战斗策略名称；当没有自定义策略路径时会同步更新 <see cref="CombatStrategyPath"/>。
     /// </summary>
+    /// <summary>JS 兼容属性，读写战斗设置中的策略，不参与参数 JSON。</summary>
+    [JsonIgnore]
     public string StrategyName
     {
-        get => _strategyName;
-        set
-        {
-            _strategyName = string.IsNullOrWhiteSpace(value) ? AutoStrategyName : value;
-            if (!_combatStrategyPathCustomized)
-            {
-                _combatStrategyPath = BuildCombatStrategyPath(_strategyName);
-            }
-        }
+        get => _legacyStrategy.GetName(Combat.Strategy);
+        set => _combat = Combat with { Strategy = _legacyStrategy.SetName(value) };
     }
 
     /// <summary>
     /// 实际用于解析自动战斗脚本的路径。JS 可直接设置该路径来覆盖 UI 选择。
     /// </summary>
+    /// <summary>JS 兼容属性，读写战斗设置中的策略，不参与参数 JSON。</summary>
+    [JsonIgnore]
     public string CombatStrategyPath
     {
-        get => _combatStrategyPath;
-        set
-        {
-            _combatStrategyPath = value;
-            _combatStrategyPathCustomized = !string.IsNullOrWhiteSpace(value);
-        }
+        get => _legacyStrategy.GetPath(Combat.Strategy);
+        set => _combat = Combat with { Strategy = _legacyStrategy.SetPath(value, Combat.Strategy) };
     }
 
     /// <summary>
     /// 讨伐前需要切换到的队伍名称；为空时保持当前队伍。
     /// </summary>
-    public string TeamName { get; set; } = string.Empty;
+    /// <summary>JS 兼容属性，读写战斗设置中的队伍名，不参与参数 JSON。</summary>
+    [JsonIgnore]
+    public string TeamName
+    {
+        get => Combat.PartyName;
+        set => _combat = Combat with { PartyName = value };
+    }
 
     /// <summary>
     /// 是否启用“指定讨伐次数”模式；关闭时刷取至原粹树脂耗尽。
@@ -147,9 +159,10 @@ public class AutoBossParam : BaseTaskParam
     public int Timeout { get; set; } = 240;
 
     /// <summary>
-    /// 本次运行使用的自动战斗配置（战斗结束检测等）。为 null 时使用全局 <see cref="AllConfig.AutoFightConfig"/>，
-    /// 用于 Pulonia 等入口避免重新读取全局业务设置。
+    /// JS 兼容属性：本次运行使用的自动战斗配置，不参与参数 JSON。默认为 null，使用全局 <see cref="AllConfig.AutoFightConfig"/>；
+    /// 赋值后打法和结束检测等都以它为准，队伍和策略仍由各自的属性决定。
     /// </summary>
+    [JsonIgnore]
     public AutoFightConfig? FightConfig { get; set; }
 
     /// <summary>
@@ -186,13 +199,27 @@ public class AutoBossParam : BaseTaskParam
         }
     }
 
-    internal static AutoBossParam CreateWithoutDefaultConfig(string combatStrategyPath)
+    /// <summary>
+    /// 创建不读取全局 AutoBoss 配置的参数；打法与队伍绑定而不属于 AutoBoss 配置，仍取全局自动战斗配置。
+    /// </summary>
+    /// <param name="combatStrategyPath">自动战斗策略名称、文件或目录路径。</param>
+    /// <param name="autoFight">提供打法的自动战斗配置；省略时使用全局配置。</param>
+    /// <returns>只带战斗设置的参数。</returns>
+    internal static AutoBossParam CreateWithoutDefaultConfig(string combatStrategyPath, AutoFightConfig? autoFight = null)
     {
         return new AutoBossParam(false)
         {
-            CombatStrategyPath = combatStrategyPath
+            Combat = CombatSetup.FromAutoFightConfig(null, combatStrategyPath, autoFight ?? Config.AutoFightConfig)
         };
     }
+
+    /// <summary>
+    /// 本次运行实际生效的战斗设置：JS 给出 <see cref="FightConfig"/> 时打法取自它，否则就是 <see cref="Combat"/>。
+    /// </summary>
+    /// <returns>战斗设置。</returns>
+    internal CombatSetup ResolveCombat() => FightConfig is null
+        ? Combat
+        : CombatSetup.FromAutoFightConfig(Combat.PartyName, Combat.Strategy, FightConfig);
 
     /// <summary>
     /// 从当前全局 AutoBoss 配置填充默认参数。
@@ -206,11 +233,16 @@ public class AutoBossParam : BaseTaskParam
     /// 从指定 AutoBoss 配置复制可配置项，不覆盖已经通过构造参数或属性设置的自定义战斗策略路径。
     /// </summary>
     /// <param name="config">自动首领讨伐配置。</param>
-    public void SetAutoBossConfig(AutoBossConfig config)
+    public void SetAutoBossConfig(AutoBossConfig config) => SetAutoBossConfig(config, Config.AutoFightConfig);
+
+    /// <summary>从首领配置复制业务设置；首领配置没有的打法以及为空时的策略取自自动战斗配置。</summary>
+    /// <param name="config">自动首领讨伐配置。</param>
+    /// <param name="autoFight">自动战斗配置。</param>
+    internal void SetAutoBossConfig(AutoBossConfig config, AutoFightConfig autoFight)
     {
         BossName = config.BossName;
-        StrategyName = config.StrategyName;
-        TeamName = config.TeamName;
+        // 已显式设置的策略路径继续优先
+        _combat = CombatSetup.FromAutoFightConfig(config.TeamName, _legacyStrategy.SetName(config.StrategyName), autoFight);
         ResinUsage = config.EnsureResinUsage().Clone();
         ReviveRetryCount = config.ReviveRetryCount;
         ReturnToStatueAfterEachRound = config.ReturnToStatueAfterEachRound;
@@ -230,18 +262,8 @@ public class AutoBossParam : BaseTaskParam
             strategyName = Config.AutoBossConfig.StrategyName;
         }
 
-        _strategyName = string.IsNullOrWhiteSpace(strategyName) ? AutoStrategyName : strategyName;
-        _combatStrategyPath = BuildCombatStrategyPath(_strategyName);
-        _combatStrategyPathCustomized = false;
-    }
-
-    /// <summary>
-    /// 将战斗策略名称转换为自动战斗策略文件或目录的绝对路径。
-    /// </summary>
-    /// <param name="strategyName">战斗策略名称。</param>
-    /// <returns>策略文件路径；“根据队伍自动选择”返回自动战斗策略目录。</returns>
-    private static string BuildCombatStrategyPath(string strategyName)
-    {
-        return CombatStrategyResolver.Parse(strategyName).Path;
+        // 先清除显式设置过的路径，名称才能生效
+        _legacyStrategy.Reset();
+        StrategyName = strategyName;
     }
 }

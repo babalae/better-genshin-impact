@@ -492,6 +492,9 @@ public partial class App : Application
                     sp.GetRequiredService<WebViewInstanceStore>()));
                 services.AddSingleton<BetterGenshinImpact.ViewModel.Pages.Pulonia.IPuloniaTaskSettingsDialogs,
                     BetterGenshinImpact.View.Windows.Pulonia.PuloniaTaskSettingsDialogs>();
+                // 战斗队伍目录与窗口；任务设置、默认队伍选择与体力计划只依赖视图模型层接口。
+                services.AddSingleton<BetterGenshinImpact.ViewModel.Combat.ICombatTeamService,
+                    BetterGenshinImpact.View.Windows.Pulonia.CombatTeamService>();
                 // 树脂设置公共弹窗；各宿主页面在后续接入时只依赖视图模型层接口。
                 services.AddSingleton<BetterGenshinImpact.ViewModel.Resin.IResinSettingsDialogs, ResinSettingsDialogs>();
                 // 体力计划的活动日历与时钟：设置页预览和运行共用；时钟只在附加调试器时可以改成模拟时间。

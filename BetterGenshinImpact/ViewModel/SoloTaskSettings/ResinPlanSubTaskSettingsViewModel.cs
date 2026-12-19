@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using BetterGenshinImpact.GameTask.AutoFight.Strategy;
 using BetterGenshinImpact.Pulonia.Executors;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
+using BetterGenshinImpact.ViewModel.Combat;
 using BetterGenshinImpact.ViewModel.Pages.Pulonia;
 using BetterGenshinImpact.ViewModel.Resin;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -14,7 +14,7 @@ namespace BetterGenshinImpact.ViewModel.SoloTaskSettings;
 
 /// <summary>
 /// 体力计划子任务设置弹窗的草稿：按子任务参数 Schema 生成设置卡片，隐藏由体力计划决定或已在设置页选择的字段。
-/// 战斗策略与任务优先读取的隐藏字段联动，保持与该任务专属设置页相同的写入方式。
+/// 战斗队伍与该任务专属设置页使用同一张卡片。
 /// </summary>
 public sealed partial class ResinPlanSubTaskSettingsViewModel : ObservableObject
 {
@@ -23,9 +23,6 @@ public sealed partial class ResinPlanSubTaskSettingsViewModel : ObservableObject
 
     /// <summary>子任务完整参数 Schema，确认时用于校验。</summary>
     private readonly JObject _schema;
-
-    /// <summary>子任务设置说明。</summary>
-    private readonly ResinPlanSubTaskSpec _spec;
 
     /// <summary>窗口标题。</summary>
     public string Title { get; }
@@ -44,14 +41,15 @@ public sealed partial class ResinPlanSubTaskSettingsViewModel : ObservableObject
     /// <param name="schema">子任务参数的完整 Schema。</param>
     /// <param name="parameters">子任务当前参数。</param>
     /// <param name="resinDialogs">可选的树脂设置弹窗，供嵌套的树脂字段使用。</param>
+    /// <param name="combatTeams">可选的战斗队伍目录与窗口入口。</param>
+    /// <param name="planTeamId">计划默认战斗队伍；没有设置时为 null。</param>
     public ResinPlanSubTaskSettingsViewModel(ResinPlanSubTaskSpec spec, JObject schema, JObject parameters,
-        IResinSettingsDialogs? resinDialogs = null)
+        IResinSettingsDialogs? resinDialogs = null, ICombatTeamService? combatTeams = null, string? planTeamId = null)
     {
-        _spec = spec;
         _schema = schema;
         _original = (JObject)parameters.DeepClone();
         Title = $"体力计划 · {spec.DisplayName}的队伍与战斗";
-        Description = "体力用在哪里在体力计划页面直接选择，这里只设置队伍、战斗策略等执行细节；未修改的设置保持原值。";
+        Description = "体力用在哪里在体力计划页面直接选择，这里只设置战斗队伍等执行细节；未修改的设置保持原值。";
 
         // 1. 只展示用户可以决定的字段
         var visible = (JObject)schema.DeepClone();
@@ -63,25 +61,22 @@ public sealed partial class ResinPlanSubTaskSettingsViewModel : ObservableObject
             }
         }
 
-        // 2. 任务优先读取联动字段时，策略卡片显示实际生效的策略
-        var values = (JObject)_original.DeepClone();
-        if (spec is { StrategyField: { } strategyField, StrategyMirrorField: { } mirrorField }
-            && values[mirrorField] is JValue { Value: string mirror } && !string.IsNullOrWhiteSpace(mirror))
-        {
-            values[strategyField] = CombatStrategyResolver.Parse(mirror).Value;
-        }
-
+        // 2. 按可见字段生成卡片
         var definition = new PuloniaTaskDefinition
         {
             TaskType = PuloniaSoloTaskExecutor.ToTaskType(spec.TaskId),
             DisplayName = spec.DisplayName,
             ParameterSchema = visible
         };
-        Fields = PuloniaTaskSettingsEditorViewModel.CreateFields(definition, values, resinDialogs);
+        Fields = PuloniaTaskSettingsEditorViewModel.CreateFields(definition, _original, resinDialogs, combatTeams);
+        foreach (var field in Fields)
+        {
+            field.CombatTeam?.SetPlanTeam(planTeamId);
+        }
     }
 
     /// <summary>
-    /// 按输入生成新的完整参数并校验；修改战斗策略时同时更新联动字段。
+    /// 按输入生成新的完整参数并校验。
     /// </summary>
     /// <returns>新的完整参数；输入无效时返回 null，并在 <see cref="ValidationMessage"/> 中说明原因。</returns>
     public JObject? TryBuild()
@@ -91,17 +86,18 @@ public sealed partial class ResinPlanSubTaskSettingsViewModel : ObservableObject
             var result = (JObject)_original.DeepClone();
             foreach (var field in Fields.Where(field => field.HasChanges()))
             {
-                if (field.BuildValue() is not { } value)
+                if (field.BuildValue() is { } value)
                 {
-                    continue;
+                    result[field.Name] = value;
                 }
+            }
 
-                result[field.Name] = value;
-                if (field.Name == _spec.StrategyField && _spec.StrategyMirrorField is { } mirror)
-                {
-                    // 与专属设置页一致：首领同时写入策略路径，幽境清空脚本包路径后按策略名解析
-                    result[mirror] = _spec.ClearMirror ? string.Empty : value.DeepClone();
-                }
+            // 地脉花领取奖励后要从好感队切回战斗队伍，缺少队伍名时任务会拒绝执行
+            if (!string.IsNullOrWhiteSpace(result.Value<string?>("friendship_team"))
+                && Fields.FirstOrDefault(field => field.IsCombatTeam)?.CombatTeam?.EffectiveSetup is { } setup
+                && string.IsNullOrWhiteSpace(setup.PartyName))
+            {
+                throw new FormatException(AutoLeyLineOutcropSettingsViewModel.FriendshipTeamHint);
             }
 
             PuloniaTaskValidator.ValidateParameters(result, _schema, Title);

@@ -3,6 +3,7 @@ using BetterGenshinImpact.GameTask.AutoDomain;
 using BetterGenshinImpact.GameTask.AutoDomain.TrainingGuide;
 using BetterGenshinImpact.GameTask.Common.Resin;
 using BetterGenshinImpact.GameTask.SoloTask;
+using BetterGenshinImpact.ViewModel.Combat;
 using BetterGenshinImpact.ViewModel.Resin;
 using Microsoft.Extensions.DependencyInjection;
 using BetterGenshinImpact.ViewModel.Pages.Pulonia;
@@ -26,7 +27,7 @@ public partial class AutoDomainSettingsViewModel : SoloTaskSettingsViewModel
     /// </remarks>
     public override string[] EditedParameterNames =>
     [
-        "party_name", "domain_name", "sunday_selected_value", "combat_strategy_path", "auto_artifact_salvage", "max_artifact_star", "reward_recognition_enabled", "resin_usage",
+        CombatKey, "domain_name", "sunday_selected_value", "auto_artifact_salvage", "max_artifact_star", "reward_recognition_enabled", "resin_usage",
         "material_overflow_domain_name", "blessing_overflow_domain_name",
         TrainingGuideCalculateRunsKey, TrainingGuideRunPreferenceKey, TrainingGuideReservePercentKey,
         TrainingGuideRewardRecognitionKey, TrainingGuideRewardFailureBudgetKey, TrainingGuideFallbackDomainKey,
@@ -59,14 +60,10 @@ public partial class AutoDomainSettingsViewModel : SoloTaskSettingsViewModel
     /// <summary>参数键：自定义培养目标 JSON。</summary>
     private const string TrainingTargetsJsonKey = "training_targets_json";
 
-    /// <summary>载入时的队伍名快照；与当前输入对比决定是否提交。</summary>
-    private readonly string _originalPartyName;
-    /// <summary>载入时的秘境名快照。</summary>
+    /// <summary>载入时的秘境名快照；与当前输入对比决定是否提交。</summary>
     private readonly string _originalDomainName;
     /// <summary>载入时的周日奖励序号快照。</summary>
     private readonly string _originalSundayValue;
-    /// <summary>载入时的战斗策略显示名快照（由 combat_strategy_path 换算）。</summary>
-    private readonly string _originalStrategyName;
     /// <summary>载入时的圣遗物星级快照。</summary>
     private readonly string _originalMaxArtifactStar;
     /// <summary>载入时的自动分解快照。</summary>
@@ -94,16 +91,12 @@ public partial class AutoDomainSettingsViewModel : SoloTaskSettingsViewModel
     /// <summary>载入时的自定义培养目标快照；null 显示为空文本。</summary>
     private readonly string _originalTrainingTargetsJson;
 
-    // 策略目录与当前值显示由统一的 CombatStrategyPicker 负责。
+    // 队伍与战斗策略由战斗队伍卡片统一选择，见基类的 CombatTeam。
 
-    /// <summary>进入秘境切换的队伍名称，留空不切换。</summary>
-    [ObservableProperty] private string _partyName;
     /// <summary>刷取的秘境名称；跟随培养计划时为提升指南选项值。</summary>
     [ObservableProperty] private string _domainName;
     /// <summary>周日或限时秘境的奖励序号。</summary>
     [ObservableProperty] private string _sundayValue;
-    /// <summary>本任务使用的战斗策略名称；保存时写入 combat_strategy_path。</summary>
-    [ObservableProperty] private string _strategyName;
     /// <summary>结束后是否自动分解圣遗物。</summary>
     [ObservableProperty] private bool _autoArtifactSalvage;
     /// <summary>分解圣遗物的最高星级。</summary>
@@ -157,27 +150,24 @@ public partial class AutoDomainSettingsViewModel : SoloTaskSettingsViewModel
 
     /// <summary>从当前有效参数读取全部字段。</summary>
     /// <param name="original">当前有效参数快照。</param>
-    public AutoDomainSettingsViewModel(JObject original) : this(original, null) { }
+    public AutoDomainSettingsViewModel(JObject original) : this(original, null, null) { }
 
-    /// <summary>通过 DI 注入可选弹窗服务；隔离容器未注册时仍能显示草稿。</summary>
+    /// <summary>通过 DI 注入可选弹窗与战斗队伍服务；隔离容器未注册时仍能显示草稿。</summary>
     [ActivatorUtilitiesConstructor]
-    public AutoDomainSettingsViewModel(JObject original, IResinSettingsDialogs? dialogs = null) : base(original)
+    public AutoDomainSettingsViewModel(JObject original, IResinSettingsDialogs? dialogs = null,
+        ICombatTeamService? combatTeams = null) : base(original)
     {
+        InitializeCombatTeam(AutoDomainTask.CombatCapability, combatTeams);
         _originalResin = ResinUsageViewModelSupport.Read(Original["resin_usage"], AutoDomainTask.ResinCapability);
         Resin = new("自动秘境", AutoDomainTask.ResinCapability, _originalResin, dialogs);
         TrackEdits([Resin]);
-        _originalPartyName = ReadString(Original, "party_name");
         _originalDomainName = ReadString(Original, "domain_name");
         _originalSundayValue = ReadString(Original, "sunday_selected_value");
-        // 默认参数里的策略可能是绝对路径，界面统一显示为策略名
-        _originalStrategyName = ToStrategyName(ReadString(Original, "combat_strategy_path"));
         _originalMaxArtifactStar = ReadString(Original, "max_artifact_star");
         _originalAutoArtifactSalvage = ReadBool(Original, "auto_artifact_salvage");
         _originalRewardRecognitionEnabled = ReadBool(Original, "reward_recognition_enabled");
-        _partyName = _originalPartyName;
         _domainName = _originalDomainName;
         _sundayValue = _originalSundayValue;
-        _strategyName = _originalStrategyName;
         _maxArtifactStar = _originalMaxArtifactStar;
         _autoArtifactSalvage = _originalAutoArtifactSalvage;
         _rewardRecognitionEnabled = _originalRewardRecognitionEnabled;
@@ -218,11 +208,9 @@ public partial class AutoDomainSettingsViewModel : SoloTaskSettingsViewModel
     public override void CollectChanges(JObject changes)
     {
         if (Resin.Value != _originalResin) changes["resin_usage"] = JObject.Parse(SoloTaskJson.Serialize(Resin.Value));
-        WriteString(changes, "party_name", _originalPartyName, PartyName);
+        WriteCombatTeam(changes);
         WriteString(changes, "domain_name", _originalDomainName, DomainName);
         WriteString(changes, "sunday_selected_value", _originalSundayValue, SundayValue);
-        // 任务接受策略名或路径；修改时写入策略名，便于跨机器使用
-        WriteString(changes, "combat_strategy_path", _originalStrategyName, StrategyName);
         WriteBool(changes, "auto_artifact_salvage", _originalAutoArtifactSalvage, AutoArtifactSalvage);
         WriteString(changes, "max_artifact_star", _originalMaxArtifactStar, MaxArtifactStar);
         WriteBool(changes, "reward_recognition_enabled", _originalRewardRecognitionEnabled, RewardRecognitionEnabled);

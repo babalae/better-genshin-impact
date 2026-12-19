@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using BetterGenshinImpact.GameTask.AutoGeniusInvokation.Exception;
 using BetterGenshinImpact.GameTask.SoloTask;
 using BetterGenshinImpact.GameTask.AutoBoss;
+using BetterGenshinImpact.GameTask.AutoDomain;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using Newtonsoft.Json;
@@ -31,6 +32,11 @@ public sealed class PuloniaSoloTaskExecutor : IPuloniaTaskExecutor
 
     /// <summary>累计次数清空批次；修改批次只在保存配置后生效。</summary>
     public const string BossRewardCountResetParameter = "reward_count_reset_id";
+
+    /// <summary>
+    /// 自动秘境中与电脑性能、识别速度有关的参数：战斗结束延时、小步伐、步行到钥匙、左右移动次数。
+    /// </summary>
+    private static readonly string[] DomainAdaptationParameters = ["fight_end_delay", "short_movement", "walk_to_f", "left_right_move_times"];
 
     /// <summary>
     /// 独立任务注册表。
@@ -207,6 +213,16 @@ public sealed class PuloniaSoloTaskExecutor : IPuloniaTaskExecutor
             defaults["target_items"] = new JArray();
         }
 
+        // 战斗设置不沿用独立任务页的队伍和策略：没有填写时由战斗队伍决定
+        var combatPaths = PuloniaSoloTaskSchema.FindCombatSetupPaths(descriptor.ParamType);
+        foreach (var path in combatPaths)
+            PuloniaParameterResolver.RemovePath(defaults, path);
+
+        // 适配类参数不写入默认参数：默认参数只在启动时建立一次，执行时缺少的字段由参数类读取当前配置
+        var isDomain = descriptor.ParamType == typeof(AutoDomainParam);
+        foreach (var name in DomainAdaptationParameters)
+            PuloniaParameterResolver.RemovePath(defaults, isDomain ? name : "domain.param." + name);
+
         var schema = PuloniaSoloTaskSchema.Create(descriptor.ParamType);
         var properties = schema["properties"] as JObject ?? new JObject();
         if (descriptor.TaskId == AutoBossTask.TaskId)
@@ -226,6 +242,15 @@ public sealed class PuloniaSoloTaskExecutor : IPuloniaTaskExecutor
             RequiresGameSession = true,
             DefaultParameters = defaults,
             ParameterSchema = schema,
+            CombatSetupPaths = combatPaths,
+            AdvancedParameters = isDomain ? DomainAdaptationParameters : [],
+            ReadAdvancedDefaults = isDomain
+                ? () =>
+                {
+                    var current = PuloniaTaskJson.Read<JObject>(descriptor.SerializeParam(descriptor.CreateDefaultParam()));
+                    return new JObject(DomainAdaptationParameters.Select(name => new JProperty(name, current[name])));
+                }
+                : null,
             // 首批不让独立任务参与共享设置，参数都是只属于本任务的任务参数。
             IsSoloTask = true,
             Group = descriptor.Group,

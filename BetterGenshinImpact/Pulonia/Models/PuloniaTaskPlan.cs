@@ -16,10 +16,11 @@ public sealed class PuloniaTaskPlan
     /// <remarks>
     /// 版本 3 以共享设置（settings、profile_id）取代预设和分组公共参数；
     /// 版本 4 以单值运行账户设置 <c>account_id</c> 取代账号绑定列表 <c>accounts</c>，并删除触发器的 <c>account_id</c>；
-    /// 版本 5 删除资源版本字段（<c>resource_version</c>、<c>source.version</c>、<c>resource.approved_revision</c>），任务总是使用本机仓库的当前内容。
+    /// 版本 5 删除资源版本字段（<c>resource_version</c>、<c>source.version</c>、<c>resource.approved_revision</c>），任务总是使用本机仓库的当前内容；
+    /// 版本 6 增加计划默认战斗队伍 <c>combat_team_id</c>，秘境、首领、幽境危战和地脉花的队伍、策略与战斗配置字段合并为 <c>combat</c>。
     /// 开发期不转换也不读取旧版本，旧计划文件需要删除后重建。
     /// </remarks>
-    public const int CurrentSchemaVersion = 5;
+    public const int CurrentSchemaVersion = 6;
 
     /// <summary>
     /// 稳定计划 ID，同时作为存储文件名。
@@ -75,4 +76,11 @@ public sealed class PuloniaTaskPlan
     /// </summary>
     [JsonProperty("account_id")]
     public string? AccountId { get; set; }
+
+    /// <summary>
+    /// 计划默认战斗队伍 <c>cbt_…</c>，计划内没有自己选择队伍的战斗任务都使用它。
+    /// 为空时依次使用引用本计划的外层计划的默认队伍和全局默认队伍；队伍是否存在由运行准备检查。
+    /// </summary>
+    [JsonProperty("combat_team_id")]
+    public string? CombatTeamId { get; set; }
 }

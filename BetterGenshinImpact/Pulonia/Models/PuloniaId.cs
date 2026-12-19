@@ -39,6 +39,11 @@ public static class PuloniaId
     public static string NewAccountId() => ShortId.Create("acc");
 
     /// <summary>
+    /// 生成战斗队伍 ID。
+    /// </summary>
+    public static string NewCombatTeamId() => ShortId.Create("cbt");
+
+    /// <summary>
     /// 生成运行 ID：<c>run_本地时间-4 位随机</c>，便于在历史目录中按文件名辨认先后；排序仍以提交时间为准。
     /// </summary>
     /// <param name="localTime">生成时刻，按本地时间格式化</param>

@@ -1,0 +1,138 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <!--
+        战斗队伍的公共界面资源：
+        1. CombatTeamMenuButton：下拉按钮，任务卡片和计划的“默认战斗队伍”共用
+        2. CombatTeamCardTemplate：任务设置中的“战斗队伍”卡片，DataContext 为 CombatTeamEntryViewModel
+    -->
+    <BooleanToVisibilityConverter x:Key="CombatTeamVisibility" />
+
+    <!--  菜单项文字：左侧固定留出选中标记的位置，不可选择时在右侧说明原因  -->
+    <DataTemplate x:Key="CombatTeamMenuHeaderTemplate">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="22" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ui:SymbolIcon HorizontalAlignment="Left"
+                           VerticalAlignment="Center"
+                           FontSize="14"
+                           Symbol="Checkmark24"
+                           Visibility="{Binding IsSelected, Mode=OneWay, Converter={StaticResource CombatTeamVisibility}}" />
+            <TextBlock Grid.Column="1"
+                       MaxWidth="320"
+                       HorizontalAlignment="Left"
+                       VerticalAlignment="Center"
+                       Text="{Binding Header, Mode=OneWay}"
+                       TextTrimming="CharacterEllipsis" />
+            <TextBlock Grid.Column="2"
+                       VerticalAlignment="Center"
+                       FontSize="12"
+                       Text="{Binding Hint, Mode=OneWay}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Margin" Value="24,0,0,0" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Hint, Mode=OneWay}" Value="">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </Grid>
+    </DataTemplate>
+
+    <!--  菜单项：分隔项只显示分隔线  -->
+    <Style x:Key="CombatTeamMenuItemStyle" TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+        <Setter Property="Header" Value="{Binding Mode=OneWay}" />
+        <Setter Property="HeaderTemplate" Value="{StaticResource CombatTeamMenuHeaderTemplate}" />
+        <Setter Property="Command" Value="{Binding Command, Mode=OneWay}" />
+        <Setter Property="IsEnabled" Value="{Binding IsEnabled, Mode=OneWay}" />
+        <Setter Property="AutomationProperties.Name" Value="{Binding Header, Mode=OneWay}" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsSeparator, Mode=OneWay}" Value="True">
+                <Setter Property="Focusable" Value="False" />
+                <Setter Property="IsHitTestVisible" Value="False" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="MenuItem">
+                            <Separator Style="{DynamicResource {x:Static MenuItem.SeparatorStyleKey}}" />
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!--  下拉按钮：DataContext 提供 SelectedText、Options 与 CanSelect  -->
+    <DataTemplate x:Key="CombatTeamMenuButton">
+        <ui:DropDownButton MinWidth="140"
+                           MaxWidth="260"
+                           IsEnabled="{Binding CanSelect, Mode=OneWay}"
+                           AutomationProperties.Name="选择战斗队伍"
+                           ToolTip="{Binding SelectedText, Mode=OneWay}">
+            <TextBlock Text="{Binding SelectedText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+            <ui:DropDownButton.Flyout>
+                <!--  弹出菜单不在可视树内，从按钮取得数据  -->
+                <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
+                             ItemContainerStyle="{StaticResource CombatTeamMenuItemStyle}"
+                             ItemsSource="{Binding Options, Mode=OneWay}" />
+            </ui:DropDownButton.Flyout>
+        </ui:DropDownButton>
+    </DataTemplate>
+
+    <!--  警示文字：图标加原因，没有问题时由使用方隐藏  -->
+    <DataTemplate x:Key="CombatTeamWarningTemplate">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <ui:SymbolIcon Margin="0,0,6,0"
+                           VerticalAlignment="Top"
+                           FontSize="16"
+                           Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                           Symbol="Warning24" />
+            <TextBlock Grid.Column="1"
+                       FontSize="12"
+                       Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                       Text="{Binding Warning, Mode=OneWay}"
+                       TextWrapping="Wrap" />
+        </Grid>
+    </DataTemplate>
+
+    <!--  任务设置中的战斗队伍卡片：始终显示实际生效的设置，不需要打开就能核对  -->
+    <DataTemplate x:Key="CombatTeamCardTemplate">
+        <ui:CardControl Margin="0,0,0,8" HorizontalAlignment="Stretch" VerticalContentAlignment="Center">
+            <ui:CardControl.Header>
+                <StackPanel Margin="0,0,16,0">
+                    <ui:TextBlock FontTypography="Body" Text="战斗队伍" TextWrapping="Wrap" />
+                    <TextBlock Margin="0,4,0,0"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               Text="{Binding Summary, Mode=OneWay}"
+                               TextWrapping="Wrap" />
+                    <ContentControl Margin="0,4,0,0"
+                                    HorizontalContentAlignment="Stretch"
+                                    Content="{Binding Mode=OneWay}"
+                                    ContentTemplate="{StaticResource CombatTeamWarningTemplate}"
+                                    Focusable="False"
+                                    Visibility="{Binding HasWarning, Mode=OneWay, Converter={StaticResource CombatTeamVisibility}}" />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <StackPanel Orientation="Horizontal">
+                <ui:Button Margin="0,0,8,0"
+                           Command="{Binding EditCommand, Mode=OneWay}"
+                           Content="编辑"
+                           AutomationProperties.Name="编辑单独设置的战斗队伍"
+                           Visibility="{Binding IsCustom, Mode=OneWay, Converter={StaticResource CombatTeamVisibility}}" />
+                <ContentControl Content="{Binding Mode=OneWay}"
+                                ContentTemplate="{StaticResource CombatTeamMenuButton}"
+                                Focusable="False" />
+            </StackPanel>
+        </ui:CardControl>
+    </DataTemplate>
+</ResourceDictionary>

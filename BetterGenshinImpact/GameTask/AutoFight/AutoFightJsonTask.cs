@@ -175,6 +175,8 @@ public class AutoFightJsonTask : ISoloTask<AutoFightParam, NoData>
         {
             LogScreenResolution();
             var combatScenes = CombatScenes.GetCombatScenesWithRetry(_runtime, _config);
+            // 识别队伍时写入的是全局战技冷却秒数，换成调用方传入的值
+            combatScenes.UpdateActionSchedulerByCd(_taskParam.ActionSchedulerByCd);
     
             // 收集当前队伍角色名
             foreach (var avatar in combatScenes.GetAvatars())

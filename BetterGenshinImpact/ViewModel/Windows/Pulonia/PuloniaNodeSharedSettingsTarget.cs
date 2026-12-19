@@ -119,6 +119,9 @@ public sealed class PuloniaNodeSharedSettingsTarget : PuloniaSharedSettingsTarge
     public override void Set(string key, JToken value) => Document.SetSetting(Node, key, value);
 
     /// <inheritdoc />
+    public override void SetMany(JObject values) => Document.SetSettings(Node, values);
+
+    /// <inheritdoc />
     public override void Reset(string key) => Document.ResetSetting(Node, key);
 
     /// <inheritdoc />

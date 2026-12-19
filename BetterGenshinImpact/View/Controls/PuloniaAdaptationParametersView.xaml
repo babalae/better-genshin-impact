@@ -1,0 +1,52 @@
+<UserControl x:Class="BetterGenshinImpact.View.Controls.PuloniaAdaptationParametersView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
+             ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+    <!--  “适配这台电脑”的任务参数（DataContext 为 PuloniaTaskNodeAdvancedSettingsViewModel），两个高级设置窗口共用  -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="PuloniaOneDragonParameterResources.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <StackPanel Visibility="{Binding HasAdaptationParameters, Mode=OneWay, Converter={StaticResource FieldVisibility}}">
+        <ui:TextBlock FontTypography="BodyStrong" Text="适配这台电脑" />
+        <ui:TextBlock Margin="0,2,0,8"
+                      Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                      Text="没有单独设置的项使用独立任务页的全局配置，多数情况不需要修改；修改立即生效。"
+                      TextWrapping="Wrap" />
+        <ItemsControl Focusable="False" ItemsSource="{Binding AdaptationParameters, Mode=OneWay}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="40" />
+                        </Grid.ColumnDefinitions>
+                        <ContentControl HorizontalContentAlignment="Stretch"
+                                        Content="{Binding Field, Mode=OneWay}"
+                                        ContentTemplate="{StaticResource OneDragonParameterFieldTemplate}"
+                                        Focusable="False" />
+                        <!--  恢复按钮所在列固定宽度，显示或隐藏时不改变卡片宽度  -->
+                        <ui:Button Grid.Column="1"
+                                   Width="32"
+                                   Height="32"
+                                   Margin="0,0,0,8"
+                                   Padding="0"
+                                   HorizontalAlignment="Right"
+                                   VerticalAlignment="Center"
+                                   Appearance="Transparent"
+                                   AutomationProperties.Name="恢复使用全局配置"
+                                   Command="{Binding RestoreCommand, Mode=OneWay}"
+                                   Icon="{ui:SymbolIcon ArrowUndo24}"
+                                   ToolTip="恢复使用全局配置"
+                                   Visibility="{Binding IsOverridden, Mode=OneWay, Converter={StaticResource FieldVisibility}}" />
+                    </Grid>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+    </StackPanel>
+</UserControl>

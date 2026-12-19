@@ -7,6 +7,7 @@ using BetterGenshinImpact.GameTask.ResinPlan.Calendar;
 using BetterGenshinImpact.GameTask.SoloTask;
 using BetterGenshinImpact.ViewModel.Pages;
 using BetterGenshinImpact.ViewModel.Pages.View;
+using BetterGenshinImpact.ViewModel.Combat;
 using BetterGenshinImpact.ViewModel.Resin;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.DependencyInjection;
@@ -203,9 +204,11 @@ public partial class ResinPlanSettingsViewModel : SoloTaskSettingsViewModel
     /// <param name="dialogs">子任务设置弹窗。</param>
     /// <param name="clock">体力计划使用的服务器时间。</param>
     /// <param name="calendar">活动日历服务。</param>
+    /// <param name="combatTeams">战斗队伍目录，用于子任务摘要。</param>
     [ActivatorUtilitiesConstructor]
     public ResinPlanSettingsViewModel(JObject original, IResinPlanSettingsDialogs? dialogs = null,
-        ResinPlanClock? clock = null, ResinEventCalendarService? calendar = null) : base(original)
+        ResinPlanClock? clock = null, ResinEventCalendarService? calendar = null,
+        ICombatTeamService? combatTeams = null) : base(original)
     {
         // 1. 顶层设置
         _originalMaxResin = ReadInt(Original, "max_resin");
@@ -226,16 +229,26 @@ public partial class ResinPlanSettingsViewModel : SoloTaskSettingsViewModel
         DomainSource = new DomainSourceViewModel(() => DomainName, value => DomainName = value);
 
         // 2. 子任务卡片；首领战斗不稳定，参数缺失时默认不参与
-        Domain = new(ResinPlanSubTaskSpec.Domain, Original, true, dialogs);
-        Boss = new(ResinPlanSubTaskSpec.Boss, Original, false, dialogs);
-        Stygian = new(ResinPlanSubTaskSpec.Stygian, Original, true, dialogs);
-        LeyLine = new(ResinPlanSubTaskSpec.LeyLine, Original, true, dialogs);
-        TrackEdits([Domain, Boss, Stygian, LeyLine]);
+        Domain = new(ResinPlanSubTaskSpec.Domain, Original, true, dialogs, combatTeams);
+        Boss = new(ResinPlanSubTaskSpec.Boss, Original, false, dialogs, combatTeams);
+        Stygian = new(ResinPlanSubTaskSpec.Stygian, Original, true, dialogs, combatTeams);
+        LeyLine = new(ResinPlanSubTaskSpec.LeyLine, Original, true, dialogs, combatTeams);
+        TrackEdits([Domain, Boss, Stygian, LeyLine], nameof(ResinPlanSubTaskEntryViewModel.Summary));
 
         // 3. 预览：任一选择变化后重新推算；预览自身的输入不属于任务参数，不转发为编辑
         Preview = new ResinPlanPreviewViewModel(clock, calendar);
         Preview.Update(BuildOptions());
         Edited += (_, _) => Preview.Update(BuildOptions());
+    }
+
+    /// <summary>计划默认战斗队伍或战斗队伍目录变化后刷新四个子任务的摘要。</summary>
+    /// <param name="planTeamId">计划默认战斗队伍；没有设置时为 null。</param>
+    public override void SetPlanCombatTeam(string? planTeamId)
+    {
+        foreach (var entry in new[] { Domain, Boss, Stygian, LeyLine })
+        {
+            entry.SetPlanCombatTeam(planTeamId);
+        }
     }
 
     /// <summary>秘境变化后刷新秘境来源的两个单选项。</summary>

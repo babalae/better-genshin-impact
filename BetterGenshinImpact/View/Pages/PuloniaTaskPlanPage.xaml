@@ -27,6 +27,10 @@
     </b:Interaction.Triggers>
 
     <UserControl.Resources>
+        <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary Source="../Controls/Combat/CombatTeamResources.xaml" />
+        </ResourceDictionary.MergedDictionaries>
         <!-- ContextMenu 位于独立可视树，必须通过 Freezable 代理稳定访问页面 ViewModel。 -->
         <behavior:BindingProxy x:Key="PageBindingProxy" Data="{Binding}" />
         <converters:MultiValueArrayConverter x:Key="MultiValueArrayConverter" />
@@ -548,6 +552,7 @@
                 </DataTrigger>
             </HierarchicalDataTemplate.Triggers>
         </HierarchicalDataTemplate>
+        </ResourceDictionary>
     </UserControl.Resources>
 
     <Grid Margin="16,12,16,16">
@@ -646,6 +651,9 @@
                                 <ui:MenuItem Header="设置方案…"
                                              Icon="{ui:SymbolIcon Options24}"
                                              Command="{Binding Data.ViewModel.ManageSettingsProfilesCommand, Source={StaticResource PageBindingProxy}}" />
+                                <ui:MenuItem Header="战斗队伍…"
+                                             Icon="{ui:SymbolIcon People24}"
+                                             Command="{Binding Data.ViewModel.ManageCombatTeamsCommand, Source={StaticResource PageBindingProxy}}" />
                                 <Separator />
                                 <ui:MenuItem Header="重新加载"
                                              Icon="{ui:SymbolIcon ArrowClockwise24}"
@@ -877,6 +885,35 @@
                                                Text="{Binding ViewModel.RunAccountProblem, Mode=OneWay}"
                                                TextWrapping="Wrap"
                                                Visibility="{Binding ViewModel.HasRunAccountProblem, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                </StackPanel>
+                                <!-- 默认战斗队伍：没有单独选择队伍的战斗任务都使用它，与新一条龙页共用；计划中没有战斗任务和计划引用时不显示。 -->
+                                <StackPanel Margin="0,0,10,0"
+                                            VerticalAlignment="Center"
+                                            DataContext="{Binding ViewModel.DefaultCombatTeam, Mode=OneWay}"
+                                            Orientation="Horizontal"
+                                            Visibility="{Binding IsVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <ui:SymbolIcon Margin="0,0,5,0"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="14"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                   Symbol="People24" />
+                                    <TextBlock Margin="0,0,6,0"
+                                               VerticalAlignment="Center"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                               Text="默认战斗队伍"
+                                               ToolTip="没有单独选择战斗队伍的任务都使用这支队伍" />
+                                    <ContentControl VerticalAlignment="Center"
+                                                    Content="{Binding Mode=OneWay}"
+                                                    ContentTemplate="{StaticResource CombatTeamMenuButton}"
+                                                    Focusable="False" />
+                                    <ContentControl MaxWidth="320"
+                                                    Margin="8,0,0,0"
+                                                    VerticalAlignment="Center"
+                                                    Content="{Binding Mode=OneWay}"
+                                                    ContentTemplate="{StaticResource CombatTeamWarningTemplate}"
+                                                    Focusable="False"
+                                                    Visibility="{Binding HasWarning, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                 </StackPanel>
                                 <!--
                                     CD 按账户（统筹设计 5.6）：账户目录有多个账户时显示，默认按计划的运行账户（指定账户或本实例最近一次运行的账户）。
@@ -1118,6 +1155,9 @@
                                                     <ui:MenuItem Header="设置方案…"
                                                                  Icon="{ui:SymbolIcon Options24}"
                                                                  Command="{Binding Data.ViewModel.ManageSettingsProfilesCommand, Source={StaticResource PageBindingProxy}}" />
+                                                    <ui:MenuItem Header="战斗队伍…"
+                                                                 Icon="{ui:SymbolIcon People24}"
+                                                                 Command="{Binding Data.ViewModel.ManageCombatTeamsCommand, Source={StaticResource PageBindingProxy}}" />
                                                     <Separator />
                                                     <ui:MenuItem Header="粘贴到计划末尾"
                                                                  Icon="{ui:SymbolIcon ClipboardPaste24}"

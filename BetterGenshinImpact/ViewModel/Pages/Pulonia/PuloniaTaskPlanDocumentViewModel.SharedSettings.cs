@@ -112,17 +112,26 @@ public partial class PuloniaTaskPlanDocumentViewModel
     /// </summary>
     /// <exception cref="PuloniaTaskValidationException">值不符合设置项的值类型。</exception>
     internal void SetSetting(PuloniaTaskNodeViewModel node, string key, JToken value)
+        => SetSettings(node, new JObject { [key] = value.DeepClone() }, "shared-setting|" + node.Id + "|" + key);
+
+    /// <summary>在节点上一次覆盖多个设置项，只形成一次撤销；值都没有变化时不产生编辑。</summary>
+    /// <param name="node">目标节点。</param>
+    /// <param name="values">设置项 ID 到值。</param>
+    /// <param name="undoMergeKey">撤销合并标识；为空时单独占用一次撤销。</param>
+    /// <exception cref="PuloniaTaskValidationException">值不符合设置项的值类型。</exception>
+    internal void SetSettings(PuloniaTaskNodeViewModel node, JObject values, string? undoMergeKey = null)
     {
         EnsureEditableNode(node);
-        var candidate = new JObject { [key] = value.DeepClone() };
-        PuloniaTaskValidator.ValidateSettings(candidate, node.Name + "/settings");
-        if (node.Model.Settings.TryGetValue(key, out var current) && JToken.DeepEquals(current, value))
+        PuloniaTaskValidator.ValidateSettings(values, node.Name + "/settings");
+        if (values.Properties().All(item => node.Model.Settings.TryGetValue(item.Name, out var current)
+                                            && JToken.DeepEquals(current, item.Value)))
             return;
         ApplyMutation(() =>
         {
-            node.Model.Settings[key] = value.DeepClone();
+            foreach (var item in values.Properties())
+                node.Model.Settings[item.Name] = item.Value.DeepClone();
             node.NotifySharedSettingsChanged();
-        }, null, "shared-setting|" + node.Id + "|" + key);
+        }, null, undoMergeKey);
     }
 
     /// <summary>移除节点上的一个设置项覆盖，恢复继承。</summary>

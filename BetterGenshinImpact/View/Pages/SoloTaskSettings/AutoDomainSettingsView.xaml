@@ -1,4 +1,4 @@
-<UserControl xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml" xmlns:combat="clr-namespace:BetterGenshinImpact.View.Controls.CombatStrategy" xmlns:vio="http://schemas.lepo.co/wpfui/2022/xaml/violeta" xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior" xmlns:helpers="clr-namespace:BetterGenshinImpact.Helpers" xmlns:training="clr-namespace:BetterGenshinImpact.GameTask.AutoDomain.TrainingGuide" xmlns:tasksVm="clr-namespace:BetterGenshinImpact.ViewModel.SoloTaskSettings" x:Class="BetterGenshinImpact.View.Pages.SoloTaskSettings.AutoDomainSettingsView" ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}" ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+<UserControl xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml" xmlns:vio="http://schemas.lepo.co/wpfui/2022/xaml/violeta" xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior" xmlns:helpers="clr-namespace:BetterGenshinImpact.Helpers" xmlns:training="clr-namespace:BetterGenshinImpact.GameTask.AutoDomain.TrainingGuide" xmlns:tasksVm="clr-namespace:BetterGenshinImpact.ViewModel.SoloTaskSettings" x:Class="BetterGenshinImpact.View.Pages.SoloTaskSettings.AutoDomainSettingsView" ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}" ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -12,41 +12,18 @@
         </ResourceDictionary>
     </UserControl.Resources>
     <!-- 自动秘境：沿用旧一条龙的秘境/树脂/分解卡片，字段绑定 auto_domain 参数；新一条龙不提供每周安排。 -->
-    <!-- 树脂设置已归入 resin_usage，入口卡片在第四层接入。 -->
+    <!-- 顺序与其他战斗任务一致：打什么、谁去打、花多少、打完做什么；复活重试、自动吃药等由宿主放在“更多任务设置”。 -->
     <!-- Fluent 设置布局：单项设置独立成卡，强关联设置使用展开卡片及带分隔线的设置行。 -->
     <!-- 秘境来源分为“跟随培养计划”和“指定秘境”，下方只显示所选来源下生效的设置。 -->
     <StackPanel>
-        <ui:CardControl Style="{StaticResource SoloCard}">
-            <ui:CardControl.Header>
-                <StackPanel Margin="0,0,16,0">
-                    <ui:TextBlock FontTypography="Body" Text="战斗策略" TextWrapping="Wrap"/>
-                    <TextBlock Style="{StaticResource SoloDescription}" Text="选择此任务使用的秘境战斗策略。"/>
-                </StackPanel>
-            </ui:CardControl.Header>
-            <combat:CombatStrategyPicker Width="288" AllowedKinds="All" Strategy="{Binding StrategyName, Mode=TwoWay}"/>
-        </ui:CardControl>
         <ui:CardExpander Style="{StaticResource SoloExpander}" IsExpanded="True">
             <ui:CardExpander.Header>
                 <StackPanel Margin="0,0,16,0">
                     <ui:TextBlock FontTypography="Body" Text="秘境配置" TextWrapping="Wrap"/>
-                    <TextBlock Style="{StaticResource SoloDescription}" Text="设置每次执行使用的队伍、秘境和奖励。"/>
+                    <TextBlock Style="{StaticResource SoloDescription}" Text="选择刷哪个秘境，以及领取的奖励。"/>
                 </StackPanel>
             </ui:CardExpander.Header>
             <StackPanel>
-                <Grid Style="{StaticResource SoloRow}">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Margin="0,0,16,0">
-                        <ui:TextBlock FontTypography="Body" Text="队伍名称" TextWrapping="Wrap"/>
-                        <TextBlock Style="{StaticResource SoloDescription}" Text="填写游戏内的队伍名称；留空则不切换。"/>
-                    </StackPanel>
-                    <ContentControl Grid.Column="1" VerticalAlignment="Center" HorizontalContentAlignment="Right">
-                        <ui:TextBox Width="210" Text="{Binding PartyName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="留空则不切换队伍"/>
-                    </ContentControl>
-                </Grid>
-                <Separator Margin="20,0"/>
                 <!-- 秘境来源：跟随培养计划仍保存为 domain_name 的提升指南选项值 -->
                 <Grid Style="{StaticResource SoloRow}">
                     <Grid.ColumnDefinitions>
@@ -67,7 +44,6 @@
                                      IsChecked="{Binding DomainSource.IsManualDomain, Mode=TwoWay}" AutomationProperties.Name="秘境来源：指定秘境"/>
                     </StackPanel>
                 </Grid>
-
                 <!-- 指定秘境：只列出秘境的选择框与周日奖励序号 -->
                 <Border Margin="20,0,20,12" Style="{StaticResource DomainSourceGroup}"
                         Visibility="{Binding DomainSource.IsManualDomain, Mode=OneWay, Converter={StaticResource SoloVisibility}}">
@@ -101,7 +77,6 @@
                         </Grid>
                     </StackPanel>
                 </Border>
-
                 <!-- 跟随培养计划：培养计划设置；缩进的设置只在按培养计划规划次数时生效 -->
                 <Border Margin="20,0,20,12" Style="{StaticResource DomainSourceGroup}"
                         Visibility="{Binding DomainSource.IsTrainingPlan, Mode=OneWay, Converter={StaticResource SoloVisibility}}">
@@ -122,7 +97,6 @@
                             <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding TrainingGuideCalculateRunsEnabled, Mode=TwoWay}"
                                              AutomationProperties.Name="自动计算今日刷取次数"/>
                         </Grid>
-
                         <!-- 只在按培养计划规划次数时使用的设置 -->
                         <Border Style="{StaticResource DomainSourceDependent}" IsEnabled="{Binding IsTrainingGuidePlanning, Mode=OneWay}">
                             <StackPanel>
@@ -214,7 +188,6 @@
                                 </Grid>
                             </StackPanel>
                         </Border>
-
                         <Separator Margin="16,0"/>
                         <Grid Style="{StaticResource SourceRow}">
                             <Grid.ColumnDefinitions>
@@ -228,7 +201,6 @@
                             <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding TrainingGuideLowArAdaptationEnabled, Mode=TwoWay}"
                                              AutomationProperties.Name="低冒险等阶适配"/>
                         </Grid>
-
                         <!-- 开发者工具：诊断记录与供脚本调试的自定义培养目标 -->
                         <Separator Margin="16,0"/>
                         <ui:TextBlock Margin="16,12,16,0" FontTypography="BodyStrong" Text="开发者工具"/>
@@ -255,6 +227,9 @@
                 </Border>
             </StackPanel>
         </ui:CardExpander>
+        <!-- 谁去打：队伍、策略和打法统一在战斗队伍中设置 -->
+        <ContentControl HorizontalContentAlignment="Stretch" Content="{Binding CombatTeam, Mode=OneWay}"
+                        ContentTemplate="{StaticResource CombatTeamCardTemplate}" Focusable="False"/>
         <ui:CardControl Style="{StaticResource SoloCard}">
             <ui:CardControl.Header>
                 <StackPanel Margin="0,0,16,0">

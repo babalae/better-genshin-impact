@@ -45,7 +45,7 @@ public partial class PuloniaOneDragonViewModel
         var fixedSettings = SoloTaskSettingsFactory.Create(_registry, PuloniaSoloTaskExecutor.ToTaskId(node.TaskType), values);
         var definition = _service.Definitions.FirstOrDefault(d => d.TaskType == node.TaskType && d.ResourceId == node.Path)
                          ?? _service.Definitions.FirstOrDefault(d => d.TaskType == node.TaskType && d.ResourceId is null);
-        var fields = PuloniaTaskSettingsEditorViewModel.CreateFields(definition, values);
+        var fields = PuloniaTaskSettingsEditorViewModel.CreateFields(definition, values, combatTeams: _combatTeams);
         if (fixedSettings is not null)
         {
             // 专属界面已提供的参数不再重复显示为卡片
@@ -53,7 +53,8 @@ public partial class PuloniaOneDragonViewModel
             fields = fields.Where(field => !edited.Contains(field.Name)).ToArray();
         }
 
-        // 2. 记录基线后再切换视图，提交时据此判断字段是否被修改
+        // 2. 默认选项显示这份配置实际使用的队伍；记录基线后再切换视图，提交时据此判断字段是否被修改
+        SetPlanCombatTeam(fixedSettings, fields, node.Document.CombatTeamId);
         _settingsNode = node;
         _settingsBaseline = (JObject)node.Model.Parameters.DeepClone();
         _settingsSignature = BuildSettingsSignature(node);
@@ -68,6 +69,25 @@ public partial class PuloniaOneDragonViewModel
         // 累计次数以按 5.6 选出的账户为主；本页没有“CD 按账户”选择器，因此不考虑任务计划页的临时选择
         if (fixedSettings is AutoBossSettingsViewModel boss)
             _ = boss.SetProgressScopeAsync(node.Document.Id, node.Id, Session.GetDefaultCooldownAccount(node.Document)?.Id);
+    }
+
+    /// <summary>把配置的默认战斗队伍交给设置区中的战斗队伍卡片，只刷新显示。</summary>
+    /// <param name="fixedSettings">专属设置；没有时为 null。</param>
+    /// <param name="fields">通用卡片。</param>
+    /// <param name="planTeamId">配置的默认战斗队伍。</param>
+    private static void SetPlanCombatTeam(SoloTaskSettingsViewModel? fixedSettings,
+        IEnumerable<PuloniaOneDragonParameterFieldViewModel> fields, string? planTeamId)
+    {
+        fixedSettings?.SetPlanCombatTeam(planTeamId);
+        foreach (var field in fields)
+            field.CombatTeam?.SetPlanTeam(planTeamId);
+    }
+
+    /// <summary>战斗队伍目录变化后刷新设置区中的队伍名称与摘要，不重建输入。</summary>
+    private void OnConfigurationCombatTeamsChanged(object? sender, EventArgs e)
+    {
+        if (_settingsNode is { } node && ReferenceEquals(sender, node.Document))
+            SetPlanCombatTeam(FixedSettings, SettingsFields, node.Document.CombatTeamId);
     }
 
     /// <summary>清空设置区，未选择任务时不保留任何输入。</summary>
@@ -180,7 +200,12 @@ public partial class PuloniaOneDragonViewModel
         if (_isApplyingSettings || _settingsNode is not { } node || !ReferenceEquals(sender, node.Document)
             || !TaskList.Contains(node)) return;
         // 节点包装被撤销或重新加载替换时，由选择变化负责重建
-        if (BuildSettingsSignature(node) == _settingsSignature) return;
+        if (BuildSettingsSignature(node) == _settingsSignature)
+        {
+            // 参数没有变化时可能只改了配置的默认战斗队伍
+            SetPlanCombatTeam(FixedSettings, SettingsFields, node.Document.CombatTeamId);
+            return;
+        }
         RefreshSettingsSurfaces(node);
         SettingsMessage = "";
     }

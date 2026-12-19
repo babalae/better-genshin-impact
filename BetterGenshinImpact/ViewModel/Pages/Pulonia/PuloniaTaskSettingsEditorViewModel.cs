@@ -5,6 +5,7 @@ using BetterGenshinImpact.GameTask.SoloTask;
 using BetterGenshinImpact.Pulonia.Executors;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
+using BetterGenshinImpact.ViewModel.Combat;
 using BetterGenshinImpact.ViewModel.SoloTaskSettings;
 using BetterGenshinImpact.ViewModel.Resin;
 using Microsoft.Extensions.DependencyInjection;
@@ -71,17 +72,27 @@ public sealed class PuloniaTaskSettingsEditorViewModel : ObservableObject
         var dedicated = registry is null
             ? null
             : SoloTaskSettingsFactory.Create(registry, PuloniaSoloTaskExecutor.ToTaskId(definition.TaskType), effectiveParameters, services);
+        var fields = CreateFields(definition, effectiveParameters, services?.GetService<IResinSettingsDialogs>(),
+            services?.GetService<ICombatTeamService>());
         if (dedicated is not null)
         {
             // 专属界面仅接管明确编辑的字段，其他业务参数仍可通过卡片修改。
             var edited = dedicated.EditedParameterNames.ToHashSet(StringComparer.Ordinal);
             return new PuloniaTaskSettingsEditorViewModel(definition, effectiveParameters, dedicated,
-                CreateFields(definition, effectiveParameters, services?.GetService<IResinSettingsDialogs>()).Where(field => !edited.Contains(field.Name)).ToArray());
+                fields.Where(field => !edited.Contains(field.Name)).ToArray());
         }
 
         // 2. 没有专属界面时按 Schema 生成通用设置卡片
-        return new PuloniaTaskSettingsEditorViewModel(definition, effectiveParameters, null,
-            CreateFields(definition, effectiveParameters, services?.GetService<IResinSettingsDialogs>()));
+        return new PuloniaTaskSettingsEditorViewModel(definition, effectiveParameters, null, fields);
+    }
+
+    /// <summary>宿主提供计划默认战斗队伍，或战斗队伍目录变化后再次调用；只刷新战斗队伍卡片的显示。</summary>
+    /// <param name="planTeamId">计划默认战斗队伍；没有设置时为 null。</param>
+    public void SetPlanCombatTeam(string? planTeamId)
+    {
+        DedicatedSettings?.SetPlanCombatTeam(planTeamId);
+        foreach (var field in Fields)
+            field.CombatTeam?.SetPlanTeam(planTeamId);
     }
 
     /// <summary>
@@ -89,9 +100,11 @@ public sealed class PuloniaTaskSettingsEditorViewModel : ObservableObject
     /// </summary>
     /// <param name="definition">能力定义；为空时没有字段。</param>
     /// <param name="values">当前有效参数。</param>
+    /// <param name="dialogs">可选的树脂设置弹窗。</param>
+    /// <param name="combatTeams">可选的战斗队伍目录与窗口入口。</param>
     /// <returns>设置字段。</returns>
     internal static IReadOnlyList<PuloniaOneDragonParameterFieldViewModel> CreateFields(
-        PuloniaTaskDefinition? definition, JObject values, IResinSettingsDialogs? dialogs = null)
+        PuloniaTaskDefinition? definition, JObject values, IResinSettingsDialogs? dialogs = null, ICombatTeamService? combatTeams = null)
     {
         if (definition?.ParameterSchema["properties"] is not JObject properties)
             return [];
@@ -101,13 +114,14 @@ public sealed class PuloniaTaskSettingsEditorViewModel : ObservableObject
         // 共享设置覆盖的顶层参数只能在共享设置中修改，任务参数表单不显示
         var sharedRoots = definition.SettingBindings.Values.Select(path => path.Split('.')[0]).ToHashSet(StringComparer.Ordinal);
         return properties.Properties()
-            .Where(property => !sharedRoots.Contains(property.Name))
+            // 适配这台电脑的参数只在节点的高级设置中修改
+            .Where(property => !sharedRoots.Contains(property.Name) && !definition.AdvancedParameters.Contains(property.Name))
             .Select(property =>
             {
                 var schema = PuloniaOneDragonSettingChoices.Decorate(property.Name, property.Value as JObject ?? new JObject(),
                     values[property.Name], definition.TaskType);
                 return new PuloniaOneDragonParameterFieldViewModel(property.Name, schema, values[property.Name],
-                    required.Contains(property.Name), dialogs);
+                    required.Contains(property.Name), dialogs, combatTeams);
             })
             .ToArray();
     }
