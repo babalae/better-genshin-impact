@@ -34,7 +34,7 @@ public interface IPuloniaTaskService
     /// <summary>
     /// 接受主实例一步下发（<c>pulonia.run.submit</c>）的运行：读取共享计划，修订号与 <paramref name="planRevision"/> 不一致时拒绝；
     /// 一致时与本地提交相同地固定快照、放入本实例队列，来源记为 <see cref="PuloniaTaskRequest.DispatchSource"/>。
-    /// 运行账户在运行开始时按本实例的当前账户或计划指定账户确定。
+    /// 运行账户在运行开始时由本实例游戏里的 UID 或计划的指定确定。
     /// </summary>
     /// <param name="planId">计划 ID。</param>
     /// <param name="planRevision">主实例保存后的计划修订号。</param>
@@ -73,13 +73,20 @@ public interface IPuloniaTaskService
     /// <exception cref="KeyNotFoundException">运行不存在。</exception>
     Task RequestCancelAsync(string runId, CancellationToken ct = default);
 
+    /// <summary>
+    /// 本实例最近一次运行的账户。没有指定账户的计划开始前不知道会为谁执行，界面的 CD 标记和运行预览先按它显示。
+    /// </summary>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>账户 ID，可能已不在账户目录中；没有运行过时为 null。</returns>
+    Task<string?> GetLatestRunAccountIdAsync(CancellationToken ct = default);
+
     // 完成记录属于账户进度：读取、清除与变化通知见 IPuloniaAccountService。
 
     /// <summary>
     /// 按已保存计划的当前配置预测一次运行：与提交相同地准备快照，但不入队、不写运行状态。
     /// 每个叶子给出执行、禁用、因路线 CD 跳过或本次重复的预测，运行到节点时仍会重新判定。
     /// 读取哪个账户的完成记录：<paramref name="accountId"/> 不为空时为该账户；否则计划指定账户时为该账户，
-    /// 跟随当前账户时为本实例的当前账户，未确定时退回账户列表第一个并在结果中说明。日切按该账户的服务器时区。
+    /// 没有指定时为本实例最近一次运行的账户或列表第一个账户，并在结果中说明。日切按该账户的服务器时区。
     /// </summary>
     /// <param name="request">运行请求。</param>
     /// <param name="accountId">界面临时切换查看的账户 ID；为空时按计划的运行账户设置选择。</param>

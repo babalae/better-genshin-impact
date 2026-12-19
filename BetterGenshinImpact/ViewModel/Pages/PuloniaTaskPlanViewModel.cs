@@ -139,7 +139,7 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
         Session.DocumentChanged += OnSessionDocumentChanged;
         Session.PropertyChanged += OnSessionPropertyChanged;
         Session.Documents.CollectionChanged += (_, _) => RefreshReferencePlans();
-        // 账户目录、当前账户、完成记录或临时查看的账户变化后，刷新“CD 按账户”的选项与选中值
+        // 账户目录、最近一次运行的账户、完成记录或临时查看的账户变化后，刷新“CD 按账户”的选项与选中值
         Session.CooldownsChanged += OnSessionCooldownsChanged;
     }
 
@@ -150,13 +150,12 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
     {
         // 任务树的路线 CD 标记只在本页可见时计算并每分钟刷新
         Session.StartCooldownMonitor(this);
-        // “运行于”订阅子实例上下线与账户变化，并重读各实例的当前账户（可能刚在其他实例中修改）
-        var runTargetsRefresh = RunTargets.ActivateAsync();
+        // “运行于”订阅子实例上下线并重读一次
+        RunTargets.Activate();
         await InitializeAsync();
         // 账户页等其他页面请求打开的计划：加载完成后选中
         if (Session.TakeOpenPlanRequest(Session.Documents) is { } requested)
             SelectedDocument = requested;
-        await runTargetsRefresh;
         // 每次进入都重新读取账户目录：账户可能刚在账户页或其他实例中修改
         await RefreshRunAccountsAsync();
         History.PlanFilterId = SelectedDocument?.Id;

@@ -4,7 +4,7 @@ using BetterGenshinImpact.ViewModel.Pages;
 namespace BetterGenshinImpact.View.Pages;
 
 /// <summary>
-/// Pulonia 账户页：本实例当前账户、账户列表与账户详情，取代原账户管理窗口。
+/// Pulonia 账户页：账户列表（每个账户正在哪个实例做什么、最近一次运行）与账户详情，取代原账户管理窗口。
 /// </summary>
 public partial class PuloniaAccountsPage : UserControl
 {

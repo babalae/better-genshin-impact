@@ -9,7 +9,7 @@ using Newtonsoft.Json.Linq;
 
 namespace BetterGenshinImpact.UnitTest.Pulonia;
 
-/// <summary>账户目录、实例键与实例当前账户、快照和账户进度隔离回归，不启动程序或游戏。</summary>
+/// <summary>账户目录、实例键、快照和账户进度隔离回归，不启动程序或游戏。</summary>
 public sealed class PuloniaGenshinAccountTests : IDisposable
 {
     /// <summary>本测试独占的目录，不接触用户真实账户与凭据。</summary>
@@ -115,28 +115,8 @@ public sealed class PuloniaGenshinAccountTests : IDisposable
             Assert.Throws<PuloniaTaskValidationException>(() => PuloniaInstanceKey.Validate(invalid));
     }
 
-    /// <summary>实例首次使用时当前账户为列表第一个账户并立即写入；可改为“未确定”，不能改为不存在的账户。</summary>
-    [Fact] public async Task InstanceCurrentAccountDefaultsToFirstAccount()
-    {
-        using var store = new PuloniaTaskStore(_directory);
-        var accounts = new PuloniaAccountService(store, new PuloniaInstanceKeyProvider("webview:小号a"));
-        var my = Assert.Single((await accounts.LoadAccountsAsync()).Accounts);
-        Assert.Equal(my.Id, await accounts.GetCurrentAccountIdAsync(accounts.CurrentInstanceKey));
-        var path = Path.Combine(_directory, "instances", "webview-小号a", "settings.json");
-        Assert.True(File.Exists(path));
-        Assert.Equal(1, JObject.Parse(await File.ReadAllTextAsync(path)).Value<int>("schema_version"));
-
-        PuloniaCurrentAccountChangedEventArgs? changed = null;
-        accounts.CurrentAccountChanged += (_, e) => changed = e;
-        await accounts.SetCurrentAccountAsync(accounts.CurrentInstanceKey, null);
-        Assert.Null(await accounts.GetCurrentAccountAsync(accounts.CurrentInstanceKey));
-        Assert.Equal(JTokenType.Null, JObject.Parse(await File.ReadAllTextAsync(path))["current_account_id"]!.Type);
-        Assert.Equal("webview:小号a", changed!.InstanceKey);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => accounts.SetCurrentAccountAsync("primary", "acc_missing"));
-    }
-
-    /// <summary>删除账户前检查引用：被计划指定或是某个实例的当前账户时拒绝；清空被指定账户的 UID 同样拒绝。</summary>
-    [Fact] public async Task AccountRemovalChecksPlansAndInstances()
+    /// <summary>删除账户前检查引用：被计划指定时拒绝；清空被指定账户的 UID 同样拒绝；没有引用的账户可以删除。</summary>
+    [Fact] public async Task AccountRemovalChecksPlans()
     {
         using var store = new PuloniaTaskStore(_directory);
         var accounts = new PuloniaAccountService(store, new PuloniaInstanceKeyProvider("primary"));
@@ -145,18 +125,15 @@ public sealed class PuloniaGenshinAccountTests : IDisposable
         var alt = new PuloniaGenshinAccountProfile { Name = "小号", Uid = "100000002" };
         settings.Accounts.Add(alt);
         settings = (await accounts.SaveAccountsAsync(settings, Credentials())).Settings;
-        // 主实例当前账户为“我的账户”，计划指定“小号”
-        Assert.Equal(my.Id, await accounts.GetCurrentAccountIdAsync("primary"));
+        // 计划指定“小号”
         await store.SavePlanAsync(new PuloniaTaskPlan { Name = "指定小号", AccountId = alt.Id });
 
         Assert.Contains("指定小号", await accounts.CheckAccountRemovalAsync(alt.Id));
-        Assert.Contains("主实例", await accounts.CheckAccountRemovalAsync(my.Id));
         var withoutAlt = PuloniaTaskJson.Read<PuloniaGenshinAccountSettings>(PuloniaTaskJson.Write(settings));
         withoutAlt.Accounts.RemoveAll(account => account.Id == alt.Id);
         await Assert.ThrowsAsync<InvalidOperationException>(() => accounts.SaveAccountsAsync(withoutAlt, Credentials()));
         var withoutMy = PuloniaTaskJson.Read<PuloniaGenshinAccountSettings>(PuloniaTaskJson.Write(settings));
         withoutMy.Accounts.RemoveAll(account => account.Id == my.Id);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => accounts.SaveAccountsAsync(withoutMy, Credentials()));
         // 清空被指定账户的 UID：先给“我的账户”填 UID，避免触发“最多一个账户没有 UID”
         var clearUid = PuloniaTaskJson.Read<PuloniaGenshinAccountSettings>(PuloniaTaskJson.Write(settings));
         clearUid.Accounts[0].Uid = "100000001";
@@ -164,8 +141,7 @@ public sealed class PuloniaGenshinAccountTests : IDisposable
         Assert.Contains("指定小号", (await Assert.ThrowsAsync<InvalidOperationException>(
             () => accounts.SaveAccountsAsync(clearUid, Credentials()))).Message);
 
-        // 实例改为其他账户后可以删除“我的账户”
-        await accounts.SetCurrentAccountAsync("primary", alt.Id);
+        // “我的账户”没有被引用，可以删除
         Assert.Null(await accounts.CheckAccountRemovalAsync(my.Id));
         var changes = 0;
         accounts.AccountsChanged += (_, _) => changes++;
@@ -241,7 +217,7 @@ public sealed class PuloniaGenshinAccountTests : IDisposable
         Assert.Equal(account.Id, snapshot.AccountId);
         Assert.Equal("100000001", PuloniaTaskJson.Read<PuloniaGenshinAccountProfile>(snapshot.GenshinAccountJson!).Uid);
         // 不含游戏节点的运行不确定运行账户
-        Assert.Null(run.AccountId); Assert.Null(run.AccountSource); Assert.Equal(0, switcher.Calls);
+        Assert.Null(run.AccountId); Assert.Equal(0, switcher.Calls);
 
         // 指定的账户没有 UID 或不存在时，准备阶段直接拒绝
         var my = settings.Accounts[0];
@@ -401,13 +377,13 @@ public sealed class PuloniaGenshinAccountTests : IDisposable
         /// <summary>检测游戏调用次数。</summary>
         public int Calls { get; private set; }
         /// <inheritdoc />
-        public Task<string> PrepareAsync(GameRuntime runtime, PuloniaGenshinAccountProfile account, Action switchStarted, CancellationToken ct)
+        public Task<string> PrepareAsync(GameRuntime runtime, PuloniaGenshinAccountProfile account, CancellationToken ct)
         { Calls++; throw new InvalidOperationException("纯任务不能准备游戏"); }
         /// <inheritdoc />
         public Task VerifyAsync(GameRuntime runtime, string expectedUid, CancellationToken ct)
         { Calls++; throw new InvalidOperationException("纯任务不能核验游戏"); }
         /// <inheritdoc />
-        public Task<string?> TryReadUidAsync(GameRuntime runtime, CancellationToken ct)
+        public Task<string?> TryReadUidAsync(GameRuntime runtime, IReadOnlyCollection<string> knownUids, CancellationToken ct)
         { Calls++; throw new InvalidOperationException("纯任务不能读取 UID"); }
         /// <inheritdoc />
         public Task<(string Uid, string ImagePath)> CaptureCurrentAccountAsync(GameRuntime runtime, string accountId, CancellationToken ct)

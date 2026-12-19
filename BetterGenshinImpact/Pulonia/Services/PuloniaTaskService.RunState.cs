@@ -108,7 +108,7 @@ public sealed partial class PuloniaTaskService
         /// </summary>
         public string? FailureMessage { get; set; }
 
-        /// <summary>指定账户的运行已耐久保存的实际 UID，编辑资料不能改写此身份；跟随当前账户时为空。</summary>
+        /// <summary>运行开始时在游戏里读到的 UID，编辑账户资料不能改写此身份；没有读到时为空，节点执行前不再核验。</summary>
         public string? VerifiedUid { get; set; }
 
         /// <summary>
@@ -116,17 +116,8 @@ public sealed partial class PuloniaTaskService
         /// </summary>
         public string? AccountId { get; set; }
 
-        /// <summary>运行账户的来源；未确定时为空。</summary>
-        public PuloniaTaskAccountSource? AccountSource { get; set; }
-
-        /// <summary>跟随当前账户时的 UID 比对结果；指定账户时为空。</summary>
-        public PuloniaTaskUidCheck? UidCheck { get; set; }
-
-        /// <summary>UID 比对不一致时游戏中读到的 UID。</summary>
-        public string? ObservedUid { get; set; }
-
         /// <summary>
-        /// 运行账户的占用句柄（统筹设计 4.5）：确定运行账户后取得，运行执行流程结束时释放；只在内存中，不落盘。
+        /// 运行账户的占用句柄：确定运行账户后取得，运行执行流程结束时释放；只在内存中，不落盘。
         /// 只由本运行的执行流程读写。
         /// </summary>
         public IDisposable? AccountOccupancy { get; set; }
@@ -167,10 +158,7 @@ public sealed partial class PuloniaTaskService
                 StartedAt = record.StartedAt,
                 FinishedAt = record.FinishedAt,
                 VerifiedUid = record.VerifiedUid,
-                AccountId = record.AccountId,
-                AccountSource = record.AccountSource,
-                UidCheck = record.UidCheck,
-                ObservedUid = record.ObservedUid
+                AccountId = record.AccountId
             };
             state.NodeResults.AddRange(record.NodeResults);
             state.RouteCompletions.AddRange(record.RouteCompletions);
@@ -198,8 +186,7 @@ public sealed partial class PuloniaTaskService
                 OccurrenceUtc = request.OccurrenceUtc,
                 DeadlineUtc = request.DeadlineUtc,
                 TriggerActivatedAtUtc = request.TriggerActivatedAtUtc,
-                BusyPolicy = request.BusyPolicy,
-                AllowDisplaceOnlineInstance = request.AllowDisplaceOnlineInstance
+                BusyPolicy = request.BusyPolicy
             };
         }
 
@@ -212,9 +199,6 @@ public sealed partial class PuloniaTaskService
             Instance = Instance,
             VerifiedUid = VerifiedUid,
             AccountId = AccountId,
-            AccountSource = AccountSource,
-            UidCheck = UidCheck,
-            ObservedUid = ObservedUid,
             RunId = RunId,
             Request = Request,
             PlanName = PlanName,

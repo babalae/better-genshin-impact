@@ -117,6 +117,12 @@ public static class PuloniaTaskHistoryText
     };
 
     /// <summary>
+    /// UID 的简短说明，只显示最后 4 位，如“UID 尾号 1234”。
+    /// </summary>
+    /// <param name="uid">UID</param>
+    public static string UidTail(string uid) => "UID 尾号 " + (uid.Length <= 4 ? uid : uid[^4..]);
+
+    /// <summary>
     /// 失败后行为的中文说明，与执行时的取值一一对应；未设置按停止整个计划。
     /// </summary>
     public static string FailureBehavior(string? behavior) => behavior switch

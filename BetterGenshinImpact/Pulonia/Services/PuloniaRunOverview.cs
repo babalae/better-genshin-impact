@@ -10,7 +10,7 @@ namespace BetterGenshinImpact.Pulonia.Services;
 /// <summary>
 /// 执行记录的跨实例运行视图（统筹设计 6.5）：合并本实例内存中的运行（实时）、其他实例 <c>state.json</c> 中的排队、活动与待归档运行（只读），
 /// 以及所有实例共用的历史目录；同一运行 ID 以历史为准。共享历史与各实例的运行状态按修改标记缓存，标记不变时复用上次读取的结果。
-/// 不改变 <see cref="IPuloniaTaskService.ListRunsAsync"/> 只看本实例的语义；执行记录页、新一条龙页与主实例标题栏使用本类。
+/// 不改变 <see cref="IPuloniaTaskService.ListRunsAsync"/> 只看本实例的语义；执行记录页、新一条龙页、账户页与标题栏胶囊使用本类。
 /// </summary>
 /// <remarks>
 /// 其他实例崩溃后留下的活动运行在它下次启动前仍按 state.json 显示；在线判断（online.lock）属于后续阶段。
@@ -93,19 +93,22 @@ public sealed class PuloniaRunOverview
     }
 
     /// <summary>
-    /// 其他实例正在执行（运行中或停止中）的运行，取自它们 state.json 的活动运行；键为执行实例键。主实例标题栏据此显示子实例正在运行的计划。
+    /// 各实例正在执行（运行中或停止中）的运行，键为执行实例键：本实例取自内存，其他实例取自它们 state.json 的活动运行。
+    /// 标题栏胶囊据此显示每个实例正在做什么。
     /// </summary>
     /// <param name="ct">取消令牌</param>
     /// <returns>执行实例键 → 活动运行</returns>
-    public async Task<IReadOnlyDictionary<string, PuloniaTaskRunView>> ListOtherActiveRunsAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<string, PuloniaTaskRunView>> ListActiveRunsAsync(CancellationToken ct = default)
     {
+        var local = await _taskService.ListRunsAsync(ct).ConfigureAwait(false);
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var (others, _) = await ReadOtherStatesAsync(_store.ListOtherInstanceStateFiles(CurrentInstanceKey), ct)
                 .ConfigureAwait(false);
             var active = new Dictionary<string, PuloniaTaskRunView>(StringComparer.Ordinal);
-            foreach (var run in others.Where(run => run.Status is PuloniaTaskRunStatus.Running or PuloniaTaskRunStatus.Cancelling))
+            foreach (var run in local.Where(run => !run.IsHistorical).Concat(others)
+                         .Where(run => run.Status is PuloniaTaskRunStatus.Running or PuloniaTaskRunStatus.Cancelling))
                 active.TryAdd(run.Instance, run);
             return active;
         }

@@ -8,7 +8,7 @@ public sealed class PuloniaGenshinAccountProfile
 {
     /// <summary>账户目录初始自带账户的名称；改名后它与普通账户没有区别。</summary>
     public const string MyAccountName = "我的账户";
-    /// <summary>供计划和实例设置引用的稳定身份，形如 <c>acc_</c> + 16 位短 ID。</summary>
+    /// <summary>供计划、运行记录和账户进度引用的稳定身份，形如 <c>acc_</c> + 16 位短 ID。</summary>
     public string Id { get; set; } = PuloniaId.NewAccountId();
     /// <summary>用户可读名称，必填且目录内不重复。</summary>
     public string Name { get; set; } = "新账户";

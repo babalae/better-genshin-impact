@@ -320,32 +320,20 @@
                                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                                        Text="{Binding InstanceText, Mode=OneWay}" />
                                         </Border>
-                                        <!-- 显示运行账户；只有一个账户且按本实例当前账户正常运行时不显示，UID 比对不一致时附上读到的 UID 并用提示色。 -->
-                                        <Border ToolTip="{Binding AccountToolTip, Mode=OneWay}">
+                                        <!-- 显示运行账户；账户目录只有一个账户时不显示。 -->
+                                        <Border ToolTip="本次运行的运行账户">
                                             <Border.Style>
                                                 <Style BasedOn="{StaticResource Badge}" TargetType="Border">
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding AccountText, Mode=OneWay}" Value="{x:Null}">
                                                             <Setter Property="Visibility" Value="Collapsed" />
                                                         </DataTrigger>
-                                                        <DataTrigger Binding="{Binding HasUidMismatch, Mode=OneWay}" Value="True">
-                                                            <Setter Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}" />
-                                                        </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
                                             </Border.Style>
-                                            <TextBlock FontSize="11" Text="{Binding AccountText, Mode=OneWay}">
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
-                                                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding HasUidMismatch, Mode=OneWay}" Value="True">
-                                                                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
+                                            <TextBlock FontSize="11"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                       Text="{Binding AccountText, Mode=OneWay}" />
                                         </Border>
                                     </WrapPanel>
                                 </StackPanel>

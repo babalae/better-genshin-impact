@@ -10,7 +10,7 @@ namespace BetterGenshinImpact.ViewModel.Pages;
 
 /// <summary>
 /// 任务计划页头部的“CD 按账户”与“查看路线 CD”（统筹设计 5.6、9.4）。
-/// 显示路线 CD 的账户默认按计划的运行账户选择：指定账户的计划为该账户，跟随当前账户的计划为本实例当前账户。
+/// 显示路线 CD 的账户默认按计划的运行账户选择：指定账户的计划为该账户，没有指定账户的计划为本实例最近一次运行的账户。
 /// 账户目录有多个账户时可以临时改选其他账户，只影响本页的任务树标记、计划摘要和路线 CD 表单，不修改计划和实例设置；
 /// 切换计划或离开本页后恢复按计划设置。
 /// </summary>
@@ -39,7 +39,7 @@ public partial class PuloniaTaskPlanViewModel
             // 下拉框重建选项时会先写回 null，不能据此改变查看的账户
             if (value is null || SelectedDocument is not { } document || value == Session.GetCooldownAccount(document)?.Id)
                 return;
-            // 选回默认账户时传 null：之后计划的运行账户或本实例当前账户变化，显示随之更新
+            // 选回默认账户时传 null：之后计划的运行账户或本实例最近一次运行的账户变化，显示随之更新
             Session.SetCooldownViewAccount(value == Session.GetDefaultCooldownAccount(document)?.Id ? null : value);
         }
     }

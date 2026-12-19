@@ -82,7 +82,7 @@ public partial class PuloniaPlanEditingSession : ObservableObject
     public PuloniaRunDispatcher? RunDispatcher { get; }
 
     /// <summary>
-    /// 账户目录、实例当前账户与账户进度（完成记录）的应用服务；路线 CD 标记、总览与清除记录都经过它。
+    /// 账户目录与账户进度（完成记录）的应用服务；路线 CD 标记、总览与清除记录都经过它。
     /// </summary>
     public IPuloniaAccountService AccountService { get; }
 
@@ -146,7 +146,7 @@ public partial class PuloniaPlanEditingSession : ObservableObject
     /// <param name="clipboard">跨计划剪贴板。</param>
     /// <param name="taskService">任务服务。</param>
     /// <param name="resourceCatalog">资源索引。</param>
-    /// <param name="accountService">账户目录、实例当前账户与账户进度；为空时按主实例使用同一存储建立（测试用）。</param>
+    /// <param name="accountService">账户目录与账户进度；为空时按主实例使用同一存储建立（测试用）。</param>
     /// <param name="runDispatcher">主实例把运行整次下发到子实例的客户端；为空时只能在本实例运行（测试用）。</param>
     public PuloniaPlanEditingSession(PuloniaTaskStore store, PuloniaTaskClipboardService clipboard,
         IPuloniaTaskService taskService, PuloniaTaskResourceCatalog resourceCatalog,
@@ -696,11 +696,10 @@ public partial class PuloniaPlanEditingSession : ObservableObject
     /// </summary>
     /// <param name="document">要运行的计划。</param>
     /// <param name="targets">执行实例：null 表示本实例，其余为在线子实例。</param>
-    /// <param name="allowDisplaceOnlineInstance">用户已确认本实例的运行切换账户时可以把其他在线实例挤下线（统筹设计 4.6）；只用于本地提交。</param>
     /// <param name="startTaskAddress">从这个节点地址开始运行；为空时从头运行，只用于本地提交。</param>
     /// <returns>每个实例的提交结果；保存未通过时为空。</returns>
     internal async Task<IReadOnlyList<PuloniaRunSubmitResult>> RunPlanOnTargetsAsync(PuloniaTaskPlanDocumentViewModel document,
-        IReadOnlyList<InstanceEndpoint?> targets, bool allowDisplaceOnlineInstance = false, string? startTaskAddress = null)
+        IReadOnlyList<InstanceEndpoint?> targets, string? startTaskAddress = null)
     {
         if (!CanRunDocument(document) || targets.Count == 0)
             return [];
@@ -724,8 +723,7 @@ public partial class PuloniaPlanEditingSession : ObservableObject
                     {
                         PlanId = document.Id,
                         StartTaskAddress = startTaskAddress,
-                        Source = "ui",
-                        AllowDisplaceOnlineInstance = allowDisplaceOnlineInstance
+                        Source = "ui"
                     })
                     : await (RunDispatcher ?? throw new InvalidOperationException("当前实例不支持把计划下发到子实例。"))
                         .SubmitAsync(target, document.Id, revision);

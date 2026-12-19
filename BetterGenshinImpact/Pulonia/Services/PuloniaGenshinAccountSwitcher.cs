@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -37,33 +38,37 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
     private static readonly TimeSpan WaitingHintInterval = TimeSpan.FromSeconds(15);
 
     /// <inheritdoc />
-    public async Task<string> PrepareAsync(GameRuntime runtime, PuloniaGenshinAccountProfile account, Action switchStarted,
+    public async Task<string> PrepareAsync(GameRuntime runtime, PuloniaGenshinAccountProfile account,
         CancellationToken ct)
     {
-        // 原默认账号“读到任意 UID 即返回”的分支已删除：只有填写了 UID 的指定账户才会进入账户准备。
+        // 只有计划指定的账户才会进入账户准备，指定的账户必须填写 UID。
         if (!Regex.IsMatch(account.Uid ?? "", "^[0-9]{9,10}$"))
             throw new InvalidOperationException("指定账户需要填写完整 UID，不能按未指定目标切换。");
-        // 不能切换的运行环境（云原神等）仍可以只读核验：游戏中已登录目标账户时照常运行（统筹设计 4.4）
+        // 不能切换的运行环境（云原神等）仍可以只读核验：游戏中已登录目标账户时照常运行
         var unsupportedReason = GetUnsupportedRuntimeReason(runtime);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(PreparationBudget);
         try
         {
             using var recognition = new PuloniaGenshinAccountRecognition();
-            // 1. 核验当前账户：可以切换的环境停在派蒙菜单或可关闭的游戏内界面时先返回主界面，登录界面不按 Esc；
-            //    不能切换的环境不按键，只截图读取
+            // 1. 在当前界面读取 UID，不按键
             TaskControl.Logger.LogInformation("账户准备：正在核验当前登录的账户");
-            if (unsupportedReason is null)
+            var current = await ReadStableUidAsync(runtime, [account.Uid!], budget.Token).ConfigureAwait(false);
+            if (current != account.Uid && unsupportedReason is null)
+            {
+                // 停在派蒙菜单或可关闭的游戏内界面时先返回主界面（登录界面不按 Esc）：读不到 UID 时再读一次，要切换时登出流程也从主界面开始
                 await ReturnFromGameMenuAsync(runtime, recognition, budget.Token).ConfigureAwait(false);
-            var current = await ReadStableUidAsync(runtime, null, budget.Token).ConfigureAwait(false);
+                current ??= await ReadStableUidAsync(runtime, [account.Uid!], budget.Token).ConfigureAwait(false);
+            }
             if (current is not null && current == account.Uid)
             {
                 TaskControl.Logger.LogInformation("账户准备：账户已核验");
                 return current;
             }
             // 2. 需要切换但本实例不能切换：不登出当前账户，运行进入待处理
+            var problem = current is null ? $"读不到游戏里的 UID，不能确认登录的是“{account.Name}”" : $"游戏里登录的不是“{account.Name}”";
             if (unsupportedReason is not null)
-                throw new InvalidOperationException($"游戏中登录的不是“{account.Name}”，本实例不能切换到“{account.Name}”（{unsupportedReason}）。");
+                throw new InvalidOperationException($"{problem}，而且本实例不能切换账户（{unsupportedReason}）。");
             var hasLoginSelection = account.LoginMode switch
             {
                 PuloniaGenshinAccountLoginMode.Image => account.ImagePath is not null,
@@ -74,20 +79,19 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
                 _ => false
             };
             if (!hasLoginSelection)
-                throw new InvalidOperationException($"游戏中登录的不是“{account.Name}”，且该账户尚未配置图片、列表文字或密码，未登出当前账户。");
+                throw new InvalidOperationException($"{problem}，而且该账户没有填写登录资料，不能自动切换。请在账户页填写，或在游戏里登录该账户后重试。");
             TaskControl.Logger.LogInformation("账户准备：正在切换到账户“{Name}”", account.Name);
-            // 3. 先切换，再进入主界面重新核验 UID；离开主界面前通知调用方切换已经开始
-            switchStarted();
+            // 3. 先切换，再进入主界面重新核验 UID
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 await GoToAccountSelectionAsync(runtime, recognition, budget.Token).ConfigureAwait(false);
                 await SelectAccountAsync(runtime, account, recognition, budget.Token).ConfigureAwait(false);
                 await EnterMainUiAsync(runtime, recognition, budget.Token).ConfigureAwait(false);
-                current = await ReadStableUidAsync(runtime, account.Uid, budget.Token).ConfigureAwait(false);
-                if (current is not null)
+                current = await ReadStableUidAsync(runtime, [account.Uid!], budget.Token).ConfigureAwait(false);
+                if (current == account.Uid)
                 {
                     TaskControl.Logger.LogInformation("账户准备：账户已核验");
-                    return current;
+                    return account.Uid!;
                 }
             }
             throw new InvalidOperationException("切换后无法完整核验目标 UID，未执行任何业务任务。");
@@ -99,13 +103,13 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
     }
 
     /// <inheritdoc />
-    public async Task<string?> TryReadUidAsync(GameRuntime runtime, CancellationToken ct)
+    public async Task<string?> TryReadUidAsync(GameRuntime runtime, IReadOnlyCollection<string> knownUids, CancellationToken ct)
     {
-        // 只截图识别，不按 Esc 或点击：不在主界面时每帧都读不到，约 3 秒后返回 null。
-        try { return await ReadStableUidAsync(runtime, null, ct).ConfigureAwait(false); }
+        // 只截图识别，不按 Esc 或点击：读不到时约 3 秒后返回 null。
+        try { return await ReadStableUidAsync(runtime, knownUids, ct).ConfigureAwait(false); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            TaskControl.Logger.LogDebug(ex, "Pulonia 读取当前 UID 失败，按未比对处理");
+            TaskControl.Logger.LogDebug(ex, "Pulonia 读取当前 UID 失败，按读不到处理");
             return null;
         }
     }
@@ -113,8 +117,9 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
     /// <inheritdoc />
     public async Task VerifyAsync(GameRuntime runtime, string expectedUid, CancellationToken ct)
     {
-        if (await ReadStableUidAsync(runtime, expectedUid, ct).ConfigureAwait(false) is null)
-            throw new InvalidOperationException("当前 UID 与本次已核验的账户不一致，已停止后续游戏任务。");
+        // 只有明确读到另一个 UID 才停止；加载、过场等界面读不到 UID，不能说明账户变了
+        if (await ReadStableUidAsync(runtime, [expectedUid], ct).ConfigureAwait(false) is { } uid && uid != expectedUid)
+            throw new InvalidOperationException($"游戏里登录的账户已变为 UID 尾号 {uid[^4..]}，不是本次运行的账户（尾号 {expectedUid[^4..]}），已停止后续游戏任务。");
     }
 
     /// <summary>
@@ -142,37 +147,55 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
             throw new InvalidOperationException(reason + "。");
     }
 
-    /// <summary>在独立的新截图中连续读取两次完整 UID，识别失败不当作 UID 为零。</summary>
-    private static async Task<string?> ReadStableUidAsync(GameRuntime runtime, string? expected, CancellationToken ct)
+    /// <summary>
+    /// 在独立的新截图中连续读取两次完整 UID，识别失败不当作 UID 为零。
+    /// UID 在游戏内各界面的右下角都显示，因此不要求停在主界面；登录相关界面可能还留着上一个账户的 UID，不采用。
+    /// </summary>
+    /// <param name="runtime">调用方租约持有的运行环境。</param>
+    /// <param name="preferred">预期的 UID：读到其中之一立即返回，读到其他 UID 时继续识别剩余的帧；为空时读到即返回。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>预期的 UID；没有读到预期的、但稳定读到其他 UID 时为后者；都没有时为 null。</returns>
+    private static async Task<string?> ReadStableUidAsync(GameRuntime runtime, IReadOnlyCollection<string> preferred, CancellationToken ct)
     {
         string? previous = null;
+        string? other = null;
         for (var i = 0; i < 6; i++)
         {
             ct.ThrowIfCancellationRequested();
             using (var frame = runtime.CaptureToRectArea())
             {
-                if (Bv.IsInMainUi(frame))
+                var ocr = RecognitionObject.Ocr(PuloniaGenshinAccountRecognition.Scale(frame, new Rect(1683, 1051, 234, 28)));
+                using var pen = ocr.DrawOnWindowPen;
+                using var result = frame.Find(ocr);
+                var rawText = result.Text ?? "";
+                var uid = Regex.Match(rawText.Replace(" ", ""), @"(?<!\d)\d{9,10}(?!\d)").Value;
+                // UID 核验失败时只能从 OCR 原文判断原因；Debug 级别只写入日志文件，不显示在遮罩日志框。
+                TaskControl.Logger.LogDebug("Pulonia UID 识别第 {Frame}/6 帧：OCR 原文“{Text}”，提取 UID“{Uid}”，预期 UID“{Expected}”",
+                    i + 1, rawText, uid, preferred.Count == 0 ? "不限定" : string.Join("、", preferred));
+                // 连续两帧相同才算稳定；同一个其他 UID 再次稳定时不重复处理
+                if (uid.Length > 0 && uid == previous && uid != other)
                 {
-                    var ocr = RecognitionObject.Ocr(PuloniaGenshinAccountRecognition.Scale(frame, new Rect(1683, 1051, 234, 28)));
-                    using var pen = ocr.DrawOnWindowPen;
-                    using var result = frame.Find(ocr);
-                    var rawText = result.Text ?? "";
-                    var uid = Regex.Match(rawText.Replace(" ", ""), @"(?<!\d)\d{9,10}(?!\d)").Value;
-                    // UID 核验失败时只能从 OCR 原文判断原因；Debug 级别只写入日志文件，不显示在遮罩日志框。
-                    TaskControl.Logger.LogDebug("Pulonia UID 识别第 {Frame}/6 帧：OCR 原文“{Text}”，提取 UID“{Uid}”，目标 UID“{Expected}”",
-                        i + 1, rawText, uid, expected ?? "不限定");
-                    if (uid.Length > 0 && (expected is null || uid == expected))
-                    {
-                        if (previous == uid) return uid;
-                        previous = uid;
-                    }
-                    else previous = null;
+                    // 读到稳定结果后才检查登录界面，避免每帧都做多次模板匹配
+                    if (IsLoginScreen(frame)) return null;
+                    if (preferred.Count == 0 || preferred.Contains(uid)) return uid;
+                    other = uid;
                 }
-                else previous = null;
+                previous = uid;
             }
             await Task.Delay(ResponseDelayMilliseconds, ct).ConfigureAwait(false);
         }
-        return null;
+        return other;
+    }
+
+    /// <summary>是否停在登录相关界面（开门、账户选择、账户列表、密码表单或没有账户）；主界面直接返回 false。</summary>
+    /// <param name="frame">当前截图。</param>
+    private static bool IsLoginScreen(ImageRegion frame)
+    {
+        if (Bv.IsInMainUi(frame)) return false;
+        using var recognition = new PuloniaGenshinAccountRecognition();
+        return DetectState(frame, recognition) is PuloniaGenshinAccountScreenState.Gate
+            or PuloniaGenshinAccountScreenState.AccountSelection or PuloniaGenshinAccountScreenState.AccountList
+            or PuloniaGenshinAccountScreenState.PasswordForm or PuloniaGenshinAccountScreenState.NoAccount;
     }
 
     /// <summary>识别验证码及明确登录错误，不重复提交凭据。</summary>
@@ -490,8 +513,10 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(PreparationBudget);
         using var recognition = new PuloniaGenshinAccountRecognition();
-        var uid = await ReadStableUidAsync(runtime, null, budget.Token).ConfigureAwait(false)
-                  ?? throw new InvalidOperationException("请先登录待采集的账户并返回主界面。");
+        var uid = await ReadStableUidAsync(runtime, [], budget.Token).ConfigureAwait(false)
+                  ?? throw new InvalidOperationException("读不到游戏里的 UID，请先登录待采集的账户。");
+        // UID 可以在其他界面读到，登出流程仍要从主界面开始
+        await ReturnFromGameMenuAsync(runtime, recognition, budget.Token).ConfigureAwait(false);
         await GoToAccountSelectionAsync(runtime, recognition, budget.Token).ConfigureAwait(false);
         using (var frame = runtime.CaptureToRectArea())
             if (Exists(frame, recognition, "SelectAccount")) ClickReference(frame, 957, 404);
@@ -513,7 +538,9 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
         // 每次采集都新建 account-images\<账号ID>-<时间>.png，不覆盖已有图片，旧运行快照引用的图片保持不变。
         var relative = await store.CreateAccountImageAsync(accountId, png, budget.Token).ConfigureAwait(false);
         await EnterMainUiAsync(runtime, recognition, budget.Token).ConfigureAwait(false);
-        await VerifyAsync(runtime, uid, budget.Token).ConfigureAwait(false);
+        // 采集过程登出又登录过，回到主界面后必须明确读到同一个 UID
+        if (await ReadStableUidAsync(runtime, [uid], budget.Token).ConfigureAwait(false) != uid)
+            throw new InvalidOperationException("采集后读到的 UID 与采集前不一致，请重新采集。");
         return (uid, relative);
     }
 }

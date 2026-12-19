@@ -11,13 +11,14 @@ public sealed class PuloniaTaskState
     /// <summary>
     /// 当前支持的状态格式版本。4 起本实例的运行进入本实例的串行队列，活动运行只有一个，
     /// 并去掉通用额度框架的未决操作，触发游标只保存防重复字段；
-    /// 5 起请求不再带账户 ID，运行记录增加运行账户、来源与 UID 比对结果；
+    /// 5 起请求不再带账户 ID，运行记录增加运行账户；
     /// 6 起删除 <c>ledger</c>（完成记录移到各账户的 route-completions.json），运行记录的 <c>confirmed_effects</c> 改为 <c>route_completions</c>；
     /// 7 起请求不再带 <c>execution_target</c>（逐节点派发已删除），运行记录增加执行实例 <c>instance</c>。
     /// 8 起请求增加 <c>start_task_address</c>，删除单次参数覆盖、运行总时限和续跑字段，快照不再固定资源版本。
+    /// 9 起运行记录删除 <c>account_source</c>、<c>uid_check</c>、<c>observed_uid</c>，请求删除切换确认标记：运行账户统一由游戏里的 UID 决定。
     /// 开发期不转换旧版本，读取只接受当前版本；旧文件需要删除后重建。
     /// </summary>
-    public const int CurrentSchemaVersion = 8;
+    public const int CurrentSchemaVersion = 9;
 
     /// <summary>
     /// 状态格式版本。

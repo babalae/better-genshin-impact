@@ -85,8 +85,8 @@
     </ui:DropDownButton>
    </Grid>
    <!--
-    运行于：主实例与在线子实例，与任务计划页共用；跟随当前账户的配置可多选，每个实例各运行一次，指定账户的配置只能选一个。
-    子实例使用它自己的当前账户运行，运行状态与完成记录由执行它的实例保存。只有主实例且有在线子实例时显示。
+    运行于：主实例与在线子实例，与任务计划页共用；没有指定账户的配置可多选，每个实例各运行一次，指定账户的配置只能选一个。
+    每个实例为那里游戏里登录的账户执行，运行状态与完成记录由执行它的实例保存。只有主实例且有在线子实例时显示。
    -->
    <controls:PuloniaRunTargetsView DockPanel.Dock="Top" Margin="0,0,10,8"
     DataContext="{Binding ViewModel.RunTargets, Mode=OneWay}"
@@ -175,11 +175,11 @@
      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
      <DockPanel LastChildFill="False">
       <TextBlock DockPanel.Dock="Left" Text="配置" FontSize="16" FontWeight="Bold" VerticalAlignment="Center"/>
-      <!-- 计划指定了账户，或账户目录有多个账户时显示运行账户；只有一个账户且跟随当前账户时不显示。 -->
+      <!-- 计划指定了账户，或账户目录有多个账户时显示运行账户；只有一个账户且没有指定账户时不显示。 -->
       <ui:Button DockPanel.Dock="Right" Margin="10,0,0,0" Padding="8,4" Appearance="Transparent"
                  Command="{Binding ViewModel.SelectAccountPreparationCommand, Mode=OneWay}"
                  Visibility="{Binding ViewModel.ShowRunAccountEntry, Mode=OneWay, Converter={StaticResource DragonBoolVisibility}}"
-                 ToolTip="这份配置为哪个账户运行：跟随本实例当前账户，或运行前切换到指定账户并核验 UID；点击查看或修改。"
+                 ToolTip="这份配置为哪个账户运行：游戏里登录的账户，或运行前切换到指定账户并核验 UID；点击查看或修改。"
                  AutomationProperties.Name="{Binding ViewModel.RunAccountText, Mode=OneWay}">
        <StackPanel Orientation="Horizontal">
         <ui:SymbolIcon Symbol="PeopleSwap24" Margin="0,0,6,0"/>
@@ -199,7 +199,7 @@
     <StackPanel Margin="0,0,18,0">
      <StackPanel Visibility="{Binding ViewModel.IsAccountPreparationSelected, Converter={StaticResource DragonBoolVisibility}, Mode=OneWay}">
       <TextBlock Text="运行账户" FontSize="16" FontWeight="SemiBold" Margin="4,0,0,12"/>
-      <ui:CardControl Margin="0,0,0,12"><ui:CardControl.Header><StackPanel><TextBlock Text="本配置的运行账户"/><TextBlock Text="跟随当前账户：不切换，为本实例当前账户执行。指定账户：运行前切换到该账户并核验 UID，只能选择填写了 UID 的账户。" TextWrapping="Wrap" FontSize="12"/></StackPanel></ui:CardControl.Header>
+      <ui:CardControl Margin="0,0,0,12"><ui:CardControl.Header><StackPanel><TextBlock Text="本配置的运行账户"/><TextBlock Text="游戏里登录的账户：不切换，运行开始时按画面右下角的 UID 确定。指定账户：运行前切换到该账户并核验 UID，只能选择填写了 UID 的账户。" TextWrapping="Wrap" FontSize="12"/></StackPanel></ui:CardControl.Header>
        <ComboBox MinWidth="200" DisplayMemberPath="Value" SelectedValuePath="Key" ItemsSource="{Binding ViewModel.RunAccountOptions, Mode=OneWay}" SelectedValue="{Binding ViewModel.SelectedGenshinAccountId, Mode=TwoWay}"/>
       </ui:CardControl>
       <!-- 指定的账户已删除或没有 UID 时提示重新选择，与任务计划页一致。 -->

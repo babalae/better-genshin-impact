@@ -74,12 +74,12 @@ public sealed class PuloniaTaskBuilder
     }
 
     /// <summary>
-    /// 读取计划指定的账户资料并复制一份，排队期间修改账户目录或计划不影响本次运行；跟随当前账户时返回 null。
+    /// 读取计划指定的账户资料并复制一份，排队期间修改账户目录或计划不影响本次运行；没有指定账户时返回 null。
     /// 账户图片每次采集或导入都新建、不覆盖，快照记录图片路径即可固定内容。
     /// </summary>
     /// <param name="plan">已固定的计划副本</param>
     /// <param name="ct">取消令牌</param>
-    /// <returns>账户资料副本；跟随当前账户时为 null</returns>
+    /// <returns>账户资料副本；没有指定账户时为 null</returns>
     /// <exception cref="PuloniaTaskValidationException">指定的账户不存在或没有 UID</exception>
     private async Task<PuloniaGenshinAccountProfile?> ResolveSpecifiedAccountAsync(PuloniaTaskPlan plan, CancellationToken ct)
     {
@@ -90,7 +90,7 @@ public sealed class PuloniaTaskBuilder
                       ?? throw new PuloniaTaskValidationException(plan.Id + "/account_id", "计划指定的账户不存在，请重新选择运行账户。");
         if (string.IsNullOrEmpty(account.Uid))
             throw new PuloniaTaskValidationException(plan.Id + "/account_id",
-                $"计划指定的账户“{account.Name}”没有填写 UID，不能按 UID 切换和核验；请先填写 UID 或改为跟随当前账户。");
+                $"计划指定的账户“{account.Name}”没有填写 UID，不能按 UID 切换和核验；请先填写 UID，或改为“游戏里登录的账户”。");
         return PuloniaTaskJson.Read<PuloniaGenshinAccountProfile>(PuloniaTaskJson.Write(account));
     }
 

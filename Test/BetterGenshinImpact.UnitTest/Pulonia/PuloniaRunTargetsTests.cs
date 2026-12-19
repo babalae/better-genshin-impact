@@ -47,26 +47,7 @@ public sealed class PuloniaRunTargetsTests : IDisposable
     private static readonly string KeyB = PuloniaInstanceKey.ForWebView("B");
 
     /// <summary>
-    /// 默认实例：指定账户时选当前账户就是该账户的第一个实例（本实例在首位）；没有匹配时选本实例；
-    /// 跟随当前账户时选本实例，即使其他实例的当前账户“未确定”。
-    /// </summary>
-    [Fact]
-    public void DefaultTargetKey_FollowsPlanAccountRules()
-    {
-        (string, string?)[] instances = [(Primary, "acc_my"), (KeyA, "acc_alt"), (KeyB, "acc_alt")];
-
-        // 1. 指定账户：当前账户就是该账户的第一个实例
-        Assert.Equal(KeyA, PuloniaRunTargetsViewModel.GetDefaultTargetKey("acc_alt", instances, Primary));
-        Assert.Equal(Primary, PuloniaRunTargetsViewModel.GetDefaultTargetKey("acc_my", instances, Primary));
-        // 2. 没有实例的当前账户是该账户：本实例
-        Assert.Equal(Primary, PuloniaRunTargetsViewModel.GetDefaultTargetKey("acc_none", instances, Primary));
-        // 3. 跟随当前账户：本实例；“未确定”（null）的当前账户不能与“跟随当前账户”（null）误配
-        Assert.Equal(Primary, PuloniaRunTargetsViewModel.GetDefaultTargetKey(null, instances, Primary));
-        Assert.Equal(Primary, PuloniaRunTargetsViewModel.GetDefaultTargetKey(null, [(Primary, "acc_my"), (KeyA, null)], Primary));
-    }
-
-    /// <summary>
-    /// 显示条件：首次读取前与没有在线子实例时隐藏，只有本实例一项；有在线子实例时显示，每项为“实例名 — 当前账户”。
+    /// 显示条件：首次读取前与没有在线子实例时隐藏，只有本实例一项；有在线子实例时显示，每项只有实例名。
     /// </summary>
     [Fact]
     public async Task Choice_IsVisibleOnlyWithOnlineChildren()
@@ -77,31 +58,28 @@ public sealed class PuloniaRunTargetsTests : IDisposable
         var withChildren = context.CreateTargets(() => [ChildA, ChildB]);
         Assert.False(withChildren.IsChoiceVisible);
         Assert.True(Assert.Single(withChildren.Options) is { IsLocal: true, IsSelected: true, InstanceKey: Primary });
-        await withChildren.RefreshAsync();
+        withChildren.Refresh();
         Assert.True(withChildren.IsChoiceVisible);
         Assert.Equal([Primary, KeyA, KeyB], withChildren.Options.Select(option => option.InstanceKey));
-        Assert.Equal(["主实例 — 我的账户", "云原神 · A — 乙", "云原神 · B — 我的账户"],
-            withChildren.Options.Select(option => option.Display));
+        Assert.Equal(["主实例", "云原神 · A", "云原神 · B"], withChildren.Options.Select(option => option.InstanceName));
         Assert.Equal([true, false, false], withChildren.Options.Select(option => option.IsLocal));
-        // 账户目录有两个账户，可就地修改当前账户
-        Assert.All(withChildren.Options, option => Assert.True(option.CanChangeAccount));
         Assert.Equal(string.Empty, withChildren.Message);
 
         // 2. 主实例但没有在线子实例：隐藏
         var noChildren = context.CreateTargets(() => []);
-        await noChildren.RefreshAsync();
+        noChildren.Refresh();
         Assert.False(noChildren.IsChoiceVisible);
         Assert.Single(noChildren.Options);
 
         // 3. 不是主实例（不能下发）：隐藏
         var notRoot = context.CreateTargets(null);
-        await notRoot.RefreshAsync();
+        notRoot.Refresh();
         Assert.False(notRoot.IsChoiceVisible);
         Assert.Single(notRoot.Options);
     }
 
     /// <summary>
-    /// 指定账户的计划只能单选：默认选中当前账户就是该账户的实例，勾选一个即取消其他；选中的实例下线后按规则恢复默认。
+    /// 指定账户的计划只能单选：默认选中本实例，勾选一个即取消其他；选中云原神时说明它不能切换账户；选中的实例下线后恢复默认。
     /// </summary>
     [Fact]
     public async Task SpecifiedAccountPlan_IsSingleSelect_AndRestoresDefaultWhenSelectedGoesOffline()
@@ -109,50 +87,52 @@ public sealed class PuloniaRunTargetsTests : IDisposable
         await using var context = await Context.CreateAsync(_directory);
         var children = new List<InstanceEndpoint> { ChildA, ChildB };
         var vm = context.CreateTargets(() => children);
-        await vm.RefreshAsync();
+        vm.Refresh();
 
-        // 1. 指定“乙”：单选，默认选中当前账户是乙的 A
-        vm.SetPlan("plan-specified", context.Alt.Id);
+        // 1. 指定“乙”：单选，默认选中本实例
+        vm.SetPlan("plan-specified", context.Alt.Id, [context.Alt]);
         Assert.False(vm.IsMultiSelect);
         Assert.All(vm.Options, option => Assert.False(option.IsMultiSelect));
         Assert.StartsWith("计划指定了运行账户", vm.HintText);
-        Assert.Equal([KeyA], SelectedKeys(vm));
-        Assert.Equal("运行于：云原神 · A", vm.SummaryText);
-
-        // 2. 勾选本实例即取消 A，再勾选 B 即取消本实例
-        vm.Options[0].IsSelected = true;
         Assert.Equal([Primary], SelectedKeys(vm));
+        Assert.False(vm.HasMessage);
+
+        // 2. 勾选 A 即取消本实例，再勾选 B 即取消 A；云原神不能切换账户，就地说明
+        vm.Options[1].IsSelected = true;
+        Assert.Equal([KeyA], SelectedKeys(vm));
+        Assert.Equal("云原神不能切换账户，需要那里已经登录着“乙”。", vm.Message);
         vm.Options[2].IsSelected = true;
         Assert.Equal([KeyB], SelectedKeys(vm));
         Assert.Equal("运行于：云原神 · B", vm.SummaryText);
-        // 用户的选择在实例集合不变的刷新后保留
-        await vm.RefreshAsync();
+        // 用户的选择在实例集合不变的刷新、计划设置不变的重设后保留
+        vm.Refresh();
+        vm.SetPlan("plan-specified", context.Alt.Id, [context.Alt]);
         Assert.Equal([KeyB], SelectedKeys(vm));
 
-        // 3. B 下线：选中项随选项移除，按规则恢复默认（当前账户是乙的 A）
+        // 3. B 下线：选中项随选项移除，恢复默认（本实例）
         children.Remove(ChildB);
-        await vm.RefreshAsync();
+        vm.Refresh();
         Assert.Equal([Primary, KeyA], vm.Options.Select(option => option.InstanceKey));
-        Assert.Equal([KeyA], SelectedKeys(vm));
-        Assert.Equal("运行于：云原神 · A", vm.SummaryText);
+        Assert.Equal([Primary], SelectedKeys(vm));
+        Assert.False(vm.HasMessage);
     }
 
     /// <summary>
-    /// 跟随当前账户的计划可多选：默认只选本实例，可同时勾选多个实例；只留下的实例下线后恢复默认；全部取消时摘要提示选择。
+    /// 没有指定账户的计划可多选：默认只选本实例，可同时勾选多个实例；只留下的实例下线后恢复默认；全部取消时摘要提示选择。
     /// </summary>
     [Fact]
-    public async Task FollowCurrentAccountPlan_IsMultiSelect_AndSummaryListsSelectedInstances()
+    public async Task PlanWithoutAccount_IsMultiSelect_AndSummaryListsSelectedInstances()
     {
         await using var context = await Context.CreateAsync(_directory);
         var children = new List<InstanceEndpoint> { ChildA, ChildB };
         var vm = context.CreateTargets(() => children);
-        await vm.RefreshAsync();
+        vm.Refresh();
 
-        // 1. 跟随当前账户：多选，默认只选本实例
-        vm.SetPlan("plan-follow", null);
+        // 1. 没有指定账户：多选，默认只选本实例
+        vm.SetPlan("plan-any", null, []);
         Assert.True(vm.IsMultiSelect);
         Assert.All(vm.Options, option => Assert.True(option.IsMultiSelect));
-        Assert.StartsWith("计划跟随当前账户", vm.HintText);
+        Assert.StartsWith("可以选择多个实例", vm.HintText);
         Assert.Equal([Primary], SelectedKeys(vm));
         Assert.Equal("运行于：主实例", vm.SummaryText);
 
@@ -161,7 +141,8 @@ public sealed class PuloniaRunTargetsTests : IDisposable
         vm.Options[2].IsSelected = true;
         Assert.Equal([Primary, KeyA, KeyB], SelectedKeys(vm));
         Assert.Equal("运行于：主实例、云原神 · A、云原神 · B", vm.SummaryText);
-        await vm.RefreshAsync();
+        Assert.False(vm.HasMessage);
+        vm.Refresh();
         Assert.Equal([Primary, KeyA, KeyB], SelectedKeys(vm));
 
         // 3. 只留 B，B 下线：没有有效选择，恢复默认（本实例）
@@ -169,7 +150,7 @@ public sealed class PuloniaRunTargetsTests : IDisposable
         vm.Options[1].IsSelected = false;
         Assert.Equal("运行于：云原神 · B", vm.SummaryText);
         children.Remove(ChildB);
-        await vm.RefreshAsync();
+        vm.Refresh();
         Assert.Equal([Primary], SelectedKeys(vm));
         Assert.Equal("运行于：主实例", vm.SummaryText);
 
@@ -179,31 +160,31 @@ public sealed class PuloniaRunTargetsTests : IDisposable
         Assert.Equal("运行于：请选择实例", vm.SummaryText);
 
         // 5. 换计划恢复默认选择
-        vm.SetPlan("plan-other", null);
+        vm.SetPlan("plan-other", null, []);
         Assert.Equal([Primary], SelectedKeys(vm));
     }
 
     /// <summary>
-    /// 提交目标：组件隐藏时只提交到本实例；不是当前显示的计划（例如从计划卡片直接运行）时按该计划的运行账户设置取默认实例。
+    /// 提交目标：组件隐藏时只提交到本实例；不是当前显示的计划（例如从计划卡片直接运行）时也只提交到本实例。
     /// </summary>
     [Fact]
-    public async Task Targets_UseDefaultForOtherPlans_AndLocalWhenHidden()
+    public async Task Targets_AreLocalForOtherPlans_AndWhenHidden()
     {
         await using var context = await Context.CreateAsync(_directory);
         var vm = context.CreateTargets(() => [ChildA]);
-        await vm.RefreshAsync();
-        vm.SetPlan("plan-shown", null);
+        vm.Refresh();
+        vm.SetPlan("plan-shown", null, []);
         vm.Options[1].IsSelected = true;
         var shown = CreateDocument(context, "plan-shown", null);
         Assert.Equal([Primary, KeyA], vm.GetTargets(shown).Select(target => target.InstanceKey));
 
-        // 1. 其他计划：指定“乙”时为当前账户是乙的 A，跟随当前账户时为本实例
-        Assert.Equal([KeyA], vm.GetTargets(CreateDocument(context, "plan-other", context.Alt.Id)).Select(target => target.InstanceKey));
+        // 1. 其他计划：无论是否指定账户都为本实例
+        Assert.Equal([Primary], vm.GetTargets(CreateDocument(context, "plan-other", context.Alt.Id)).Select(target => target.InstanceKey));
         Assert.Equal([Primary], vm.GetTargets(CreateDocument(context, "plan-other", null)).Select(target => target.InstanceKey));
 
         // 2. 没有在线子实例（组件隐藏）：只提交到本实例
         var hidden = context.CreateTargets(() => []);
-        await hidden.RefreshAsync();
+        hidden.Refresh();
         var target = Assert.Single(hidden.GetTargets(CreateDocument(context, "plan-other", context.Alt.Id)));
         Assert.True(target.IsLocal);
     }
@@ -217,20 +198,13 @@ public sealed class PuloniaRunTargetsTests : IDisposable
         await using var context = await Context.CreateAsync(_directory);
         var document = await context.AddPlanAsync();
         var vm = context.CreateTargets(() => [ChildA]);
-        await vm.RefreshAsync();
-        vm.SetPlan(document.Id, null);
+        vm.Refresh();
+        vm.SetPlan(document.Id, null, []);
         vm.Options.Single(option => option.InstanceKey == KeyA).IsSelected = true;
-        IReadOnlyList<PuloniaRunTargetOptionViewModel>? confirmed = null;
-        vm.ConfirmTargetsAsync = (_, targets) =>
-        {
-            confirmed = targets;
-            return Task.FromResult<PuloniaRunTargetConfirmation?>(PuloniaRunTargetConfirmation.Proceed);
-        };
 
         var results = await vm.SubmitAsync(document);
 
-        // 1. 确认扩展点收到两个选中实例；结果按实例返回，均已提交
-        Assert.Equal([Primary, KeyA], confirmed!.Select(target => target.InstanceKey));
+        // 1. 结果按实例返回，均已提交
         Assert.Equal([("主实例", true), ("云原神 · A", false)], results.Select(result => (result.InstanceName, result.IsLocal)));
         Assert.All(results, result => Assert.True(result.IsSuccess, result.Error));
         // 2. 本实例本地入队一次并执行完成
@@ -246,41 +220,28 @@ public sealed class PuloniaRunTargetsTests : IDisposable
         Assert.Equal((results[1].RunId, KeyA), (tracked.RunId, tracked.Instance));
     }
 
-    /// <summary>确认扩展点返回 false 时不提交到任何实例；没有选择实例时展开弹出层提示，也不调用确认扩展点。</summary>
+    /// <summary>没有选择实例时展开弹出层提示，不入队也不下发；重新选择后提示清除。</summary>
     [Fact]
-    public async Task Submit_DeclinedOrNothingSelected_DoesNotSubmit()
+    public async Task Submit_NothingSelected_DoesNotSubmit()
     {
         await using var context = await Context.CreateAsync(_directory);
         var document = await context.AddPlanAsync();
         var vm = context.CreateTargets(() => [ChildA]);
-        await vm.RefreshAsync();
-        vm.SetPlan(document.Id, null);
-        vm.Options[1].IsSelected = true;
-        var confirmCalls = 0;
-        vm.ConfirmTargetsAsync = (_, _) =>
-        {
-            confirmCalls++;
-            return Task.FromResult<PuloniaRunTargetConfirmation?>(null);
-        };
+        vm.Refresh();
+        vm.SetPlan(document.Id, null, []);
+        foreach (var option in vm.Options)
+            option.IsSelected = false;
 
-        // 1. 确认未通过：不入队也不下发
         Assert.Empty(await vm.SubmitAsync(document));
-        Assert.Equal(1, confirmCalls);
+        Assert.True(vm.IsOpen);
+        Assert.Equal("请至少选择一个实例。", vm.Message);
+        Assert.True(vm.HasMessage);
         Assert.Empty(context.Transport.Submissions);
         Assert.Empty(context.Dispatcher.ListRuns());
         Assert.Empty(await context.Service.ListRunsAsync());
 
-        // 2. 没有选择实例：提示并展开，不调用确认扩展点；重新选择后提示清除
-        foreach (var option in vm.Options)
-            option.IsSelected = false;
-        Assert.Empty(await vm.SubmitAsync(document));
-        Assert.Equal(1, confirmCalls);
-        Assert.True(vm.IsOpen);
-        Assert.Equal("请至少选择一个实例。", vm.Message);
-        Assert.True(vm.HasMessage);
         vm.Options[0].IsSelected = true;
         Assert.False(vm.HasMessage);
-        Assert.Empty(context.Transport.Submissions);
     }
 
     /// <summary>
@@ -292,8 +253,8 @@ public sealed class PuloniaRunTargetsTests : IDisposable
     {
         await using var context = await Context.CreateAsync(_directory);
         var vm = context.CreateTargets(() => [ChildA]);
-        await vm.RefreshAsync();
-        vm.SetPlan("plan-view", null);
+        vm.Refresh();
+        vm.SetPlan("plan-view", null, []);
 
         // 1. 收起状态：按钮显示摘要
         var view = new PuloniaRunTargetsView { DataContext = vm };
@@ -311,8 +272,9 @@ public sealed class PuloniaRunTargetsTests : IDisposable
         Assert.Equal([true, false], checkBoxes.Select(box => box.IsChecked == true));
         Assert.All(VisualChildren(items).OfType<RadioButton>(), radio => Assert.Equal(Visibility.Collapsed, radio.Visibility));
 
-        // 3. 指定账户：改为单选按钮，选中当前账户是乙的 A
-        vm.SetPlan("plan-view-specified", context.Alt.Id);
+        // 3. 指定账户：改为单选按钮，选中 A
+        vm.SetPlan("plan-view-specified", context.Alt.Id, [context.Alt]);
+        vm.Options[1].IsSelected = true;
         Layout(items, 460, 200);
         var radios = VisualChildren(items).OfType<RadioButton>().ToArray();
         Assert.Equal(2, radios.Length);
@@ -390,13 +352,13 @@ public sealed class PuloniaRunTargetsTests : IDisposable
     /// <summary>建立只用于读取计划 ID 与运行账户设置的未保存计划文档。</summary>
     /// <param name="context">测试装置</param>
     /// <param name="planId">计划 ID</param>
-    /// <param name="accountId">运行账户设置；为空表示跟随当前账户</param>
+    /// <param name="accountId">运行账户设置；为空表示为游戏里登录的账户执行</param>
     private static PuloniaTaskPlanDocumentViewModel CreateDocument(Context context, string planId, string? accountId)
         => new(new PuloniaTaskPlan { Id = planId, Name = planId, AccountId = accountId, RootTask = new PuloniaTask { Name = "根" } },
             [], context.Session.Clipboard, isNew: true);
 
     /// <summary>
-    /// 测试装置：账户目录有“我的账户”与“乙”，子实例 A 的当前账户为乙；编辑会话使用纯 C# 任务服务与记录型下发通道。
+    /// 测试装置：账户目录有“我的账户”与“乙”；编辑会话使用纯 C# 任务服务与记录型下发通道。
     /// </summary>
     private sealed class Context : IAsyncDisposable
     {
@@ -415,7 +377,7 @@ public sealed class PuloniaRunTargetsTests : IDisposable
         /// <summary>编辑会话。</summary>
         public required PuloniaPlanEditingSession Session { get; init; }
 
-        /// <summary>有 UID 的账户“乙”，子实例 A 的当前账户。</summary>
+        /// <summary>有 UID 的账户“乙”，供计划指定。</summary>
         public required PuloniaGenshinAccountProfile Alt { get; init; }
 
         /// <summary>
@@ -426,12 +388,11 @@ public sealed class PuloniaRunTargetsTests : IDisposable
         {
             var store = new PuloniaTaskStore(directory);
             var accounts = new PuloniaAccountService(store, new PuloniaInstanceKeyProvider(Primary));
-            // 1. 账户目录：我的账户加“乙”；A 的当前账户为乙，B 首次读取时初始化为第一个账户
+            // 1. 账户目录：我的账户加“乙”
             var settings = await accounts.LoadAccountsAsync();
             settings.Accounts.Add(new PuloniaGenshinAccountProfile { Name = "乙", Uid = "100000002" });
             settings = (await accounts.SaveAccountsAsync(settings, new Dictionary<string, (string, string)>())).Settings;
             var alt = settings.Accounts[1];
-            await accounts.SetCurrentAccountAsync(KeyA, alt.Id);
 
             // 2. 主实例的任务服务、下发客户端与编辑会话
             var service = new PuloniaTaskService(store, new PuloniaTaskBuilder(store),

@@ -1,33 +1,37 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Windows.Threading;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.View.Pages;
 using BetterGenshinImpact.ViewModel.Pages.Pulonia;
-using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
 namespace BetterGenshinImpact.ViewModel.Pages;
 
 /// <summary>
-/// 账户页“概况”中的只读信息（统筹设计 9.3）：所选账户最近一次运行，以及指定了该账户的计划（点击跳转到对应页面）。
-/// 只针对已保存的账户；页面进入、切换账户或保存后重新读取。
+/// 账户页中的只读信息：每个账户正在哪个实例做什么、最近一次运行，以及指定了所选账户的计划（点击跳转到对应页面）。
+/// 只针对已保存的账户；运行信息在页面可见期间定时读取。
 /// </summary>
 public partial class PuloniaAccountsPageViewModel
 {
+    /// <summary>页面可见期间读取运行信息的间隔。</summary>
+    private static readonly TimeSpan RunRefreshInterval = TimeSpan.FromSeconds(5);
+
     /// <summary>编辑会话：跳转到计划前记下要打开的计划。</summary>
     private readonly PuloniaPlanEditingSession _session;
 
-    /// <summary>跨实例运行视图，读取所选账户最近一次运行；为空时不显示。</summary>
+    /// <summary>跨实例运行视图，读取账户正在执行的运行和最近一次运行；为空时不显示。</summary>
     private readonly PuloniaRunOverview? _runOverview;
 
-    /// <summary>概况读取版本；切换账户后，较早读取的结果不再写入。</summary>
-    private int _overviewVersion;
+    /// <summary>页面可见期间定时读取运行信息。</summary>
+    private DispatcherTimer? _runTimer;
 
-    /// <summary>最近一次运行的说明，例如“每日委托 · 已完成 · 2026-11-01 04:31 · 云原神 · a”。</summary>
-    [ObservableProperty] private string _lastRunText = "";
+    /// <summary>计划读取版本；切换账户后，较早读取的结果不再写入。</summary>
+    private int _planUsagesVersion;
 
     /// <summary>指定了所选账户的计划；没有时为空。</summary>
     public ObservableCollection<PuloniaAccountPlanUsage> PlanUsages { get; } = [];
@@ -35,53 +39,91 @@ public partial class PuloniaAccountsPageViewModel
     /// <summary>是否有计划指定了所选账户。</summary>
     public bool HasPlanUsages => PlanUsages.Count > 0;
 
-    /// <summary>
-    /// 重新读取所选账户的最近一次运行与指定了它的计划；新增尚未保存的账户没有这些信息。读取失败时只说明，不影响编辑。
-    /// </summary>
-    internal async Task RefreshOverviewAsync()
+    /// <summary>页面显示后开始定时读取运行信息。</summary>
+    private void StartRunWatch()
     {
-        var version = ++_overviewVersion;
-        var account = SelectedAccount;
-        if (account?.Saved is null)
-        {
-            PlanUsages.Clear();
-            OnPropertyChanged(nameof(HasPlanUsages));
-            LastRunText = account is null ? "" : "保存后显示。";
+        if (_runOverview is null || _runTimer is not null)
             return;
-        }
-        // 1. 指定了该账户的计划
-        string lastRun;
-        PuloniaAccountPlanUsage[] usages;
+        _runTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher) { Interval = RunRefreshInterval };
+        _runTimer.Tick += OnRunTimerTick;
+        _runTimer.Start();
+    }
+
+    /// <summary>页面离开后停止定时读取。</summary>
+    private void StopRunWatch()
+    {
+        _runTimer?.Stop();
+        _runTimer = null;
+    }
+
+    /// <summary>定时读取运行信息。</summary>
+    private void OnRunTimerTick(object? sender, EventArgs e) => _ = RefreshRunsAsync();
+
+    /// <summary>
+    /// 读取每个账户正在做什么和最近一次运行。是否正在运行以账户占用为准：实例崩溃后留下的运行状态不算正在运行。
+    /// 读取失败时只在概况中说明，不影响编辑。
+    /// </summary>
+    internal async Task RefreshRunsAsync()
+    {
+        IReadOnlyList<PuloniaTaskRunView> runs = [];
+        string? failure = null;
         try
         {
-            usages = (await _accounts.ListPlansSpecifyingAccountAsync(account.Id)).ToArray();
+            if (_runOverview is not null)
+                runs = (await _runOverview.ListAsync()).Runs;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            failure = "读取执行记录失败：" + ex.Message;
+        }
+        foreach (var item in Accounts)
+        {
+            // 新增尚未保存的账户没有占用文件和运行记录
+            if (item.Saved is null)
+            {
+                item.LastRunText = "保存后显示。";
+                continue;
+            }
+            item.RunningText = _accounts.GetAccountOccupant(item.Id) is { } occupant
+                ? DescribeRunning(occupant, runs.FirstOrDefault(run => run.RunId == occupant.RunId))
+                : "";
+            var last = runs.Where(run => run.AccountId == item.Id).MaxBy(run => run.SubmittedAt);
+            item.LastRunSummary = last is null
+                ? ""
+                : $"{PuloniaTaskHistoryText.ShortTime(last.FinishedAt ?? last.StartedAt ?? last.SubmittedAt)} · {last.PlanName}";
+            item.LastRunText = failure ?? (last is null ? "还没有运行记录。" : DescribeRun(last));
+        }
+    }
+
+    /// <summary>重新读取指定了所选账户的计划；新增尚未保存的账户没有。读取失败时不显示，不影响编辑。</summary>
+    internal async Task RefreshPlanUsagesAsync()
+    {
+        var version = ++_planUsagesVersion;
+        IReadOnlyList<PuloniaAccountPlanUsage> usages = [];
+        try
+        {
+            if (SelectedAccount is { Saved: not null } account)
+                usages = await _accounts.ListPlansSpecifyingAccountAsync(account.Id);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             System.Diagnostics.Debug.WriteLine(ex);
-            usages = [];
         }
-        // 2. 最近一次运行：本实例、其他实例与共享历史中运行账户为该账户、最晚提交的一次
-        try
-        {
-            lastRun = _runOverview is null
-                ? ""
-                : (await _runOverview.ListAsync()).Runs.Where(run => run.AccountId == account.Id)
-                    .OrderByDescending(run => run.SubmittedAt).FirstOrDefault() is { } run
-                    ? DescribeRun(run)
-                    : "还没有运行记录。";
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            lastRun = "读取执行记录失败：" + ex.Message;
-        }
-        if (version != _overviewVersion)
+        if (version != _planUsagesVersion)
             return;
         PlanUsages.Clear();
         foreach (var usage in usages)
             PlanUsages.Add(usage);
         OnPropertyChanged(nameof(HasPlanUsages));
-        LastRunText = lastRun;
+    }
+
+    /// <summary>账户正在做什么，例如“正在云原神 · A 做 每日一条龙”；“测试切换”等没有运行的占用只说明在哪里使用。</summary>
+    /// <param name="occupant">账户占用者</param>
+    /// <param name="run">占用账户的运行；没有运行或读不出时为 null</param>
+    private static string DescribeRunning(PuloniaLockOwner occupant, PuloniaTaskRunView? run)
+    {
+        var instance = string.IsNullOrEmpty(occupant.InstanceKey) ? "另一个实例" : PuloniaInstanceKey.Describe(occupant.InstanceKey);
+        return run is null ? $"正在{instance}使用" : $"正在{instance} 做 {run.PlanName}";
     }
 
     /// <summary>运行的一行说明：计划名 · 状态 · 时间 · 执行实例。</summary>

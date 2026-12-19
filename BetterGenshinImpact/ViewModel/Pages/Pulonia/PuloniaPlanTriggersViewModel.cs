@@ -315,15 +315,6 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
                     "停止当前任务策略", MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning, MessageBoxResult.No);
                 if (answer != MessageBoxResult.Yes) return;
             }
-            // 执行实例的账户检查（统筹设计 4.5、9.5）：有问题时说明，用户可以坚持保存
-            if (await FindInstanceAccountProblemsAsync(document.Plan, trigger) is { Count: > 0 } problems)
-            {
-                var answer = await ThemedMessageBox.ShowAsync("保存前发现以下情况，到点时相关的运行可能进入待处理：\n\n"
-                        + string.Join("\n", problems.Select(problem => "• " + problem))
-                        + "\n\n仍然保存吗？可以先在标题栏或账户页修改这些实例的当前账户。",
-                    "检查执行实例", MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning, MessageBoxResult.No);
-                if (answer != MessageBoxResult.Yes) return;
-            }
             IsBusy = true;
             // 先校验候选整个计划，避免目标被树编辑删除后将无效草稿装入文档。
             var candidate = PuloniaTaskJson.ClonePlan(document.Plan);
@@ -344,53 +335,6 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
         }
         catch (Exception ex) { await ThemedMessageBox.ErrorAsync(ex.Message, "触发配置无效"); }
         finally { IsBusy = false; }
-    }
-
-    /// <summary>
-    /// 保存定时触发器前检查执行实例的当前账户：选了多个执行实例而它们的当前账户相同；计划指定账户、执行实例是云原神，
-    /// 而该实例的当前账户不是这个账户（云原神实例不能切换账户）。读不出时不阻止保存。
-    /// </summary>
-    /// <param name="plan">触发器所属计划</param>
-    /// <param name="trigger">要保存的触发器</param>
-    /// <returns>问题说明；没有时为空</returns>
-    private async Task<IReadOnlyList<string>> FindInstanceAccountProblemsAsync(PuloniaTaskPlan plan, PuloniaTaskTrigger trigger)
-    {
-        if (trigger.Kind != PuloniaTaskTriggerKind.Schedule)
-            return [];
-        var keys = trigger.Instances.Count == 0 ? [PuloniaInstanceKey.Primary] : trigger.Instances;
-        try
-        {
-            var accounts = (await _instances.Accounts.LoadAccountsAsync()).Accounts;
-            string Name(string? id) => accounts.FirstOrDefault(account => account.Id == id)?.Name ?? "未确定";
-            var currents = new List<(string Key, string? AccountId)>();
-            foreach (var key in keys)
-                currents.Add((key, await _instances.Accounts.GetCurrentAccountIdAsync(key)));
-            var problems = new List<string>();
-            // 1. 跟随当前账户、选了多个执行实例：当前账户相同的实例到点时不能同时运行
-            if (plan.AccountId is null)
-            {
-                foreach (var group in currents.Where(item => item.AccountId is not null)
-                             .GroupBy(item => item.AccountId!, StringComparer.Ordinal).Where(group => group.Count() > 1))
-                    problems.Add($"{string.Join("、", group.Select(item => PuloniaInstanceKey.Describe(item.Key)))}的当前账户都是“{Name(group.Key)}”，"
-                                 + "同一账户不能同时在两个实例运行，后开始的会进入待处理。请为每个实例设置不同的当前账户。");
-                foreach (var item in currents.Where(item => item.AccountId is null))
-                    problems.Add($"{PuloniaInstanceKey.Describe(item.Key)}的当前账户未确定，到点时会进入待处理。");
-            }
-            // 2. 指定账户、执行实例是云原神：云原神实例不能切换账户，到点时需要该实例登录着这个账户
-            else
-            {
-                foreach (var item in currents.Where(item => item.Key.StartsWith(PuloniaInstanceKey.WebViewPrefix, StringComparison.Ordinal)
-                                                            && item.AccountId != plan.AccountId))
-                    problems.Add($"云原神实例不能切换账户，到点时需要{PuloniaInstanceKey.Describe(item.Key)}登录着“{Name(plan.AccountId)}”"
-                                 + $"（它现在的当前账户是“{Name(item.AccountId)}”）。");
-            }
-            return problems;
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            System.Diagnostics.Debug.WriteLine(ex);
-            return [];
-        }
     }
 
     /// <summary>删除需明确确认；右键菜单传入被点击项，底部按钮缺省使用当前选中触发器。</summary>

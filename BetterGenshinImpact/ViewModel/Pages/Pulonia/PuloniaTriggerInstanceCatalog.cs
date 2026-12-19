@@ -20,7 +20,7 @@ public sealed class PuloniaTriggerInstanceCatalog
     /// <summary>Pulonia 存储，提供实例目录位置。</summary>
     private readonly PuloniaTaskStore _store;
 
-    /// <summary>账户服务：本实例的实例键、各实例当前账户与在线判断。</summary>
+    /// <summary>账户服务：本实例的实例键、账户目录与在线判断。</summary>
     private readonly IPuloniaAccountService _accounts;
 
     /// <summary>跨实例运行视图，读取其他实例的触发游标；测试中可为空。</summary>
@@ -48,7 +48,7 @@ public sealed class PuloniaTriggerInstanceCatalog
     /// <summary>本实例的实例键。</summary>
     public string CurrentInstanceKey => _accounts.CurrentInstanceKey;
 
-    /// <summary>账户服务，供保存前按 4.5 检查各执行实例的当前账户。</summary>
+    /// <summary>账户服务，供新建触发器时读取计划指定账户的服务器时区。</summary>
     public IPuloniaAccountService Accounts => _accounts;
 
     /// <summary>

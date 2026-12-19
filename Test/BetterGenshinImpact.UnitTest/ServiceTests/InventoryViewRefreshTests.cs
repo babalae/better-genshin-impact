@@ -54,7 +54,7 @@ public sealed class InventoryViewRefreshTests
 
     /// <summary>
     /// UID 下拉框来自 Pulonia 账户目录：只列出填写了狛荷屋可用 UID 的账户，显示“名称（UID）”、顺序与账户列表一致；
-    /// 首次打开选中本实例当前账户；账户改名原位更新，UID 修改后仍选中同一账户；账户页的选中请求优先；没有账户时提示。
+    /// 首次打开选中第一个账户；账户改名原位更新，UID 修改后仍选中同一账户；账户页的选中请求优先；没有账户时提示。
     /// </summary>
     [Fact]
     public Task UidOptions_FollowAccountDirectory() => RunSta(async () =>
@@ -69,21 +69,21 @@ public sealed class InventoryViewRefreshTests
             var store = new InventoryStore(catalog, Path.Combine(root, "records"));
             using var puloniaStore = new PuloniaTaskStore(Path.Combine(root, "pulonia"));
             var accounts = new PuloniaAccountService(puloniaStore, new PuloniaInstanceKeyProvider(PuloniaInstanceKey.Primary));
-            // 测试数据：我的账户（无 UID）、乙、首位为 0 的丙（狛荷屋不支持）、丁；本实例当前账户为丁
+            // 测试数据：我的账户（无 UID）、乙、首位为 0 的丙（狛荷屋不支持）、丁
             var settings = await accounts.LoadAccountsAsync();
             settings.Accounts.Add(new PuloniaGenshinAccountProfile { Name = "乙", Uid = "100000002" });
             settings.Accounts.Add(new PuloniaGenshinAccountProfile { Name = "丙", Uid = "012345678" });
             settings.Accounts.Add(new PuloniaGenshinAccountProfile { Name = "丁", Uid = "100000004" });
             settings = (await accounts.SaveAccountsAsync(settings, new Dictionary<string, (string, string)>())).Settings;
-            await accounts.SetCurrentAccountAsync(PuloniaInstanceKey.Primary, settings.Accounts[3].Id);
             var page = new AccountRecordsPageViewModel(store, new AccountRecordsInventoryViewModel(store, catalog, new InventoryIconCache()), accounts);
 
             await page.LoadCommand.ExecuteAsync(null);
             Assert.Equal(["乙（100000002）", "丁（100000004）"], page.UidOptions.Select(option => option.DisplayText));
-            Assert.Equal("100000004", page.SelectedUid);
+            Assert.Equal("100000002", page.SelectedUid);
             Assert.False(page.HasNoAccounts);
 
-            // 账户页改名乙、修改丁的 UID：乙的选项原位改名，丁仍被选中并改为新 UID
+            // 选中丁后，账户页改名乙、修改丁的 UID：乙的选项原位改名，丁仍被选中并改为新 UID
+            page.SelectedUid = "100000004";
             var first = page.UidOptions[0];
             settings = await accounts.LoadAccountsAsync();
             settings.Accounts[1].Name = "戊";
@@ -101,7 +101,6 @@ public sealed class InventoryViewRefreshTests
 
             // 只剩没有 UID 的“我的账户”时列表为空，提示到账户页填写 UID
             settings = await accounts.LoadAccountsAsync();
-            await accounts.SetCurrentAccountAsync(PuloniaInstanceKey.Primary, settings.Accounts[0].Id);
             settings.Accounts.RemoveRange(1, settings.Accounts.Count - 1);
             await accounts.SaveAccountsAsync(settings, new Dictionary<string, (string, string)>());
             await page.LoadCommand.ExecuteAsync(null);

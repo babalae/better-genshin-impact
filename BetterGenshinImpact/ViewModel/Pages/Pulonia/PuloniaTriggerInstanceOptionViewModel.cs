@@ -5,7 +5,7 @@ namespace BetterGenshinImpact.ViewModel.Pages.Pulonia;
 
 /// <summary>
 /// 定时触发器编辑区“执行实例”中的一项（统筹设计 9.5）：主实例、桌面分身或已建立的云原神实例，不要求在线。
-/// 计划跟随当前账户时可多选（复选框），计划指定账户时只能选一个（单选按钮）。
+/// 计划没有指定账户时可多选（复选框），计划指定账户时只能选一个（单选按钮）。
 /// </summary>
 public sealed partial class PuloniaTriggerInstanceOptionViewModel : ObservableObject
 {

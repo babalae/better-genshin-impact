@@ -73,7 +73,7 @@ public partial class PuloniaTaskRunPreviewViewModel : ObservableObject
     public bool StartRequested { get; private set; }
 
     /// <summary>
-    /// 临时查看路线 CD 的账户 ID；为空时按计划的运行账户设置选择（指定账户或本实例当前账户）。只影响本窗口的显示。
+    /// 临时查看路线 CD 的账户 ID；为空时按计划的运行账户设置选择（指定账户或本实例最近一次运行的账户）。只影响本窗口的显示。
     /// </summary>
     public string? PreviewAccountId { get; set; }
 

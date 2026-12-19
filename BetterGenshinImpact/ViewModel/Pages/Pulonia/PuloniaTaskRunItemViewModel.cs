@@ -166,25 +166,9 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
     public bool NeedsVerification => PuloniaTaskRunClassifier.HasUncertainAttempt(NodeResults);
 
     /// <summary>
-    /// 列表中的账户说明：显示运行账户名称，UID 比对不一致时附上游戏中读到的 UID 尾号；
-    /// 未确定运行账户，或目录只有一个账户且按本实例当前账户正常运行时为空，不打扰只有一个账户的用户。
+    /// 列表中的账户说明：运行账户的名称；还没有确定运行账户，或目录只有一个账户时为空，不打扰只有一个账户的用户。
     /// </summary>
-    public string? AccountText
-    {
-        get
-        {
-            if (Run.AccountId is not { } accountId)
-                return null;
-            if (Run.UidCheck == PuloniaTaskUidCheck.Mismatched)
-                return $"{GetAccountName(accountId)} · {ObservedUidText}";
-            if (Run.AccountSource == PuloniaTaskAccountSource.InstanceCurrent && _accountNames is not { Count: > 1 })
-                return null;
-            return GetAccountName(accountId);
-        }
-    }
-
-    /// <summary>跟随当前账户的运行开始时 UID 比对不一致；列表用提示色标出这次运行。</summary>
-    public bool HasUidMismatch => Run.UidCheck == PuloniaTaskUidCheck.Mismatched;
+    public string? AccountText => Run.AccountId is { } accountId && _accountNames is { Count: > 1 } ? GetAccountName(accountId) : null;
 
     /// <summary>
     /// 运行信息：触发方式、账号、实例、执行范围、起始任务与各时间点；只列出与本次运行相关的项。
@@ -272,13 +256,6 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
     };
 
     /// <summary>
-    /// 列表中账户标签的说明；UID 比对不一致时说明进度仍按运行账户记录。
-    /// </summary>
-    public string AccountToolTip => HasUidMismatch
-        ? "运行开始时游戏中读到的 UID 与本实例当前账户不一致，本次进度仍按该账户记录。请确认游戏中登录的账户。"
-        : "本次运行的运行账户";
-
-    /// <summary>
     /// 当前条目是否已经写入不可变历史。
     /// </summary>
     public bool IsHistorical => Run.IsHistorical;
@@ -314,39 +291,15 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
     private static bool IsDisabled(PuloniaTaskNodeResult result) => result.ReasonCode == PuloniaTaskRunClassifier.DisabledReason;
 
     /// <summary>
-    /// 运行账户说明：名称 · 来源（本实例当前账户或计划指定）· UID 核验或比对结果，
-    /// 例如“乙 · 本实例当前账户 · UID 一致”“丙 · 计划指定 · 已核验 UID”“甲 · 本实例当前账户 · 游戏中读到尾号 2222”（统筹设计 9.6）。
+    /// 运行账户说明：名称与开始时读到的 UID 尾号，例如“乙 · UID 尾号 1234”；没有读到 UID 时只有名称。
     /// </summary>
     private string DescribeAccount()
     {
         if (Run.AccountId is not { } accountId)
             return Run.Status == PuloniaTaskRunStatus.Queued ? "运行开始时确定" : "未确定（本次运行不含游戏任务或未开始执行）";
-        var parts = new List<string> { GetAccountName(accountId) };
-        switch (Run.AccountSource)
-        {
-            case PuloniaTaskAccountSource.Specified:
-                parts.Add("计划指定");
-                parts.Add(Run.VerifiedUid is not null ? "已核验 UID" : "UID 未核验");
-                break;
-            case PuloniaTaskAccountSource.InstanceCurrent:
-                parts.Add("本实例当前账户");
-                parts.Add(Run.UidCheck switch
-                {
-                    PuloniaTaskUidCheck.Matched => "UID 一致",
-                    PuloniaTaskUidCheck.Mismatched => ObservedUidText,
-                    _ => "未比对 UID"
-                });
-                break;
-        }
-        return string.Join(" · ", parts);
+        var name = GetAccountName(accountId);
+        return Run.VerifiedUid is { Length: > 0 } uid ? $"{name} · {PuloniaTaskHistoryText.UidTail(uid)}" : name;
     }
-
-    /// <summary>
-    /// UID 比对不一致时游戏中读到的 UID，只显示尾号，如“游戏中读到尾号 2222”；没有记录读到的 UID 时说明不一致。
-    /// </summary>
-    private string ObservedUidText => Run.ObservedUid is { Length: > 0 } observed
-        ? "游戏中读到尾号 " + PuloniaAccountChoiceViewModel.UidTail(observed)
-        : "游戏中读到的 UID 不一致";
 
     /// <summary>
     /// 运行账户的显示名称：优先使用账户目录中的当前名称，其次是快照固定的账户资料，最后显示账户 ID。

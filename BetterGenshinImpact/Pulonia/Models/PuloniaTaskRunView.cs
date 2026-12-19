@@ -20,20 +20,11 @@ public sealed class PuloniaTaskRunView
     /// </summary>
     private readonly Lazy<string>? _snapshotJson;
 
-    /// <summary>指定账户的运行在执行前核验的实际 UID；跟随当前账户、未确定运行账户或纯计算运行时为空。</summary>
+    /// <summary>运行开始时在游戏里读到的完整 UID；没有读到、尚未确定运行账户或不含游戏节点时为空。</summary>
     public string? VerifiedUid => _record.VerifiedUid;
 
     /// <summary>运行账户 ID；不含游戏节点或尚未确定时为空。</summary>
     public string? AccountId => _record.AccountId;
-
-    /// <summary>运行账户的来源：实例当前账户或计划指定；未确定时为空。</summary>
-    public PuloniaTaskAccountSource? AccountSource => _record.AccountSource;
-
-    /// <summary>跟随当前账户的运行开始时的 UID 比对结果；指定账户或未确定时为空。</summary>
-    public PuloniaTaskUidCheck? UidCheck => _record.UidCheck;
-
-    /// <summary>UID 比对不一致时游戏中读到的 UID；其他情况为空。</summary>
-    public string? ObservedUid => _record.ObservedUid;
 
     /// <summary>
     /// 本次运行 ID，提交时生成；查询、取消和历史都使用此身份关联。

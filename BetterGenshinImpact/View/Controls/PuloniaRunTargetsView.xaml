@@ -6,8 +6,7 @@
              Foreground="{DynamicResource TextFillColorPrimaryBrush}">
     <!--
         任务计划页与新一条龙页共用的“运行于”，DataContext 为 PuloniaRunTargetsViewModel。
-        只在主实例且有在线子实例时显示：收起时按钮概括所选实例；展开后勾选实例（指定账户的计划只能选一个），
-        每项显示“实例名 — 当前账户”，账户目录有多个账户时可在下拉框中就地修改该实例的当前账户（立即保存）。
+        只在主实例且有在线子实例时显示：收起时按钮概括所选实例；展开后勾选实例（指定账户的计划只能选一个）。
         本视图只使用本地声明的资源，构造时不依赖父视图的资源树。
     -->
     <UserControl.Resources>
@@ -22,7 +21,7 @@
                    HorizontalContentAlignment="Stretch"
                    Command="{Binding OpenCommand, Mode=OneWay}"
                    IsHitTestVisible="{Binding IsOpen, Mode=OneWay, Converter={StaticResource RunTargetsInverse}}"
-                   ToolTip="选择执行这份计划的实例；子实例使用它自己的当前账户运行，运行记录在执行记录页查看"
+                   ToolTip="选择执行这份计划的实例；每个实例为那里游戏里登录的账户执行，运行记录在执行记录页查看"
                    AutomationProperties.Name="运行于">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -65,44 +64,15 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <Grid Margin="0,2">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <!-- 跟随当前账户的计划可多选；指定账户的计划只能选一个实例。 -->
+                                <!-- 没有指定账户的计划可多选；指定账户的计划只能选一个实例。 -->
                                 <CheckBox VerticalAlignment="Center"
                                           Content="{Binding InstanceName, Mode=OneWay}"
                                           IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                          ToolTip="{Binding Display, Mode=OneWay}"
                                           Visibility="{Binding IsMultiSelect, Mode=OneWay, Converter={StaticResource RunTargetsVisibility}}" />
                                 <RadioButton VerticalAlignment="Center"
                                              Content="{Binding InstanceName, Mode=OneWay}"
                                              IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                             ToolTip="{Binding Display, Mode=OneWay}"
-                                             Visibility="{Binding IsMultiSelect, Mode=OneWay, Converter={StaticResource RunTargetsVisibilityRevert}}" />
-                                <!-- 当前账户：多个账户时可就地修改，只有一个账户时只显示名称。 -->
-                                <StackPanel Grid.Column="1"
-                                            Margin="12,0,0,0"
-                                            VerticalAlignment="Center"
-                                            Orientation="Horizontal">
-                                    <TextBlock Margin="0,0,8,0"
-                                               VerticalAlignment="Center"
-                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                               Text="—" />
-                                    <ComboBox MinWidth="150"
-                                              MaxWidth="220"
-                                              VerticalAlignment="Center"
-                                              DisplayMemberPath="Value"
-                                              ItemsSource="{Binding AccountChoices, Mode=OneWay}"
-                                              SelectedValue="{Binding SelectedAccountId, Mode=TwoWay}"
-                                              SelectedValuePath="Key"
-                                              ToolTip="该实例的当前账户：修改立即保存，正在运行的任务不受影响，下一次运行开始时生效"
-                                              Visibility="{Binding CanChangeAccount, Mode=OneWay, Converter={StaticResource RunTargetsVisibility}}"
-                                              AutomationProperties.Name="{Binding InstanceName, Mode=OneWay, StringFormat={}{0} 的当前账户}" />
-                                    <TextBlock VerticalAlignment="Center"
-                                               Text="{Binding AccountName, Mode=OneWay}"
-                                               Visibility="{Binding CanChangeAccount, Mode=OneWay, Converter={StaticResource RunTargetsVisibilityRevert}}" />
-                                </StackPanel>
+                                                Visibility="{Binding IsMultiSelect, Mode=OneWay, Converter={StaticResource RunTargetsVisibilityRevert}}" />
                             </Grid>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>

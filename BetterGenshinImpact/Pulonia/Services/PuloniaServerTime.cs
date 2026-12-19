@@ -74,6 +74,19 @@ public static class PuloniaServerTime
     public static PuloniaTaskServerTimeZone GetDefaultServerTimeZone() => ToServerTimeZone(GetUtcOffset());
 
     /// <summary>
+    /// 按 UID 推断账户所在服务器的时区，自动登记账户时使用：区服数字 6 为美服，7 为欧服，其余（国服、亚服、港澳台）为 UTC+8。
+    /// 区服数字是从右数第 9 位：9 位 UID 的首位；10 位 UID 在它前面多一位（如亚服的 18 开头）。
+    /// </summary>
+    /// <param name="uid">完整的 9 或 10 位 UID。</param>
+    /// <returns>服务器时区。</returns>
+    public static PuloniaTaskServerTimeZone GetServerTimeZoneByUid(string uid) => uid[^9] switch
+    {
+        '6' => PuloniaTaskServerTimeZone.America,
+        '7' => PuloniaTaskServerTimeZone.Europe,
+        _ => PuloniaTaskServerTimeZone.UtcPlus8
+    };
+
+    /// <summary>
     /// 计算某一时刻所属的游戏日：换算到服务器时区后，重置时刻之前仍属于前一天。
     /// </summary>
     /// <param name="instant">任意时区的时刻。</param>

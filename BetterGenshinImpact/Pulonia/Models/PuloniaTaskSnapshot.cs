@@ -30,13 +30,13 @@ public sealed class PuloniaTaskSnapshot
     public DateTimeOffset PreparedAt { get; }
 
     /// <summary>
-    /// 计划指定的账户 ID，准备时固定；跟随当前账户时为空（运行账户在运行开始时确定，写入运行记录）。
+    /// 计划指定的账户 ID，准备时固定；没有指定时为空（运行账户在运行开始时由游戏里的 UID 确定，写入运行记录）。
     /// 不代表已经核验游戏 UID。
     /// </summary>
     [JsonProperty("account_id")]
     public string? AccountId { get; }
 
-    /// <summary>计划指定账户时准备时固定的账户资料 JSON；跟随当前账户时为空。</summary>
+    /// <summary>计划指定账户时准备时固定的账户资料 JSON；没有指定时为空。</summary>
     [JsonProperty("genshin_account_json")]
     public string? GenshinAccountJson { get; }
 
@@ -65,7 +65,7 @@ public sealed class PuloniaTaskSnapshot
     /// 复制来源记录并建立只读快照。
     /// </summary>
     /// <param name="plan">入口计划副本</param>
-    /// <param name="account">计划指定的账户资料；跟随当前账户时为空</param>
+    /// <param name="account">计划指定的账户资料；没有指定时为空</param>
     /// <param name="root">准备好的根节点</param>
     /// <param name="plans">入口及引用计划的原始 JSON</param>
     /// <param name="profiles">本次用到的设置方案 JSON</param>

@@ -70,7 +70,7 @@ public sealed class PuloniaTaskPlan
     public List<PuloniaTaskTrigger> Triggers { get; set; } = [];
 
     /// <summary>
-    /// 运行账户设置：为空（默认）表示跟随实例当前账户，不切换；<c>acc_…</c> 表示指定账户，必要时先切换到该账户。
+    /// 运行账户设置：为空（默认）表示为游戏里登录的账户执行，不切换；<c>acc_…</c> 表示指定账户，必要时先切换到该账户。
     /// 普通计划和一条龙都支持；只能指定填写了 UID 的账户，由运行准备检查。
     /// </summary>
     [JsonProperty("account_id")]

@@ -1,7 +1,7 @@
 # JS 脚本自定义 HTML 设置页设计
 
 状态：第 3 版，2026-10-30 在 `feat/js-html-settings` 分支实现第 14 节步骤 1—3，已编译，待界面验收。实现与原设计的差异记在 [15.4](#154-实现时的调整)。  
-相关文档：[基础设施统一（WebView2 见第 8 节）](infrastructure-foundation.md) · [外部访问服务](external-access.md) · [脚本仓库与任务资源](pulonia/repository-resources.md) · [Pulonia 界面](pulonia/user-interface.md)
+相关文档：[基础设施统一（WebView2 见第 8 节）](infrastructure-foundation.md) · [外部访问服务](external-access.md) · [Pulonia 概要设计](pulonia/README.md)
 
 版本说明：第 1 版由 BetterGI 注入 JS 接口并提供确定按钮；第 2 版把保存接口放在外部访问服务（Kestrel）上。第 3 版改为页面完全由作者实现，保存接口由 WebView2 在进程内提供，不监听端口。各方案的对比见[第 5 节](#5-方案对比为什么不经过-http-服务器)。
 
@@ -597,6 +597,6 @@ public static readonly WebViewProfile ScriptSettings = new(WebViewEnvironments.A
 
 ## 16. 文档维护
 
-- 合并后更新 [infrastructure-foundation.md](infrastructure-foundation.md) 8.2 节的 Profile 列表、[pulonia/repository-resources.md](pulonia/repository-resources.md) 中预览与确认校验的描述、[pulonia/user-interface.md](pulonia/user-interface.md) 的节点配置与新增任务两节。
+- 合并后更新 [infrastructure-foundation.md](infrastructure-foundation.md) 8.2 节的 Profile 列表。
 - 第 6、7 节同步到脚本仓库的开发文档，供脚本作者查阅。面向作者的完整说明见 [JS 脚本 HTML 设置页开发指南](../technical/js-script-html-settings.md)，接口变化时两份文档一起更新。
 - 实现状态写在[设计文档索引](README.md)的条目上，本文只描述设计。

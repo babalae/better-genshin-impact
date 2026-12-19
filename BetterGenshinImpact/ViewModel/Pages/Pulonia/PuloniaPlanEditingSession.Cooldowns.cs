@@ -44,7 +44,7 @@ internal sealed record PuloniaCooldownAccount(string Id, string Name, int Server
 
 /// <summary>
 /// 任务计划页的路线 CD 标记：按计划所选账户的完成记录与节点当前规则计算任务树标记与计划摘要，提供清除记录入口。
-/// 账户选择（统筹设计 5.6）：计划指定账户时为该账户，跟随当前账户时为本实例当前账户；日切时区取该账户的服务器时区。
+/// 账户选择（统筹设计 5.6）：计划指定账户时为该账户，没有指定时为本实例最近一次运行的账户；日切时区取该账户的服务器时区。
 /// 判定统一调用 <see cref="PuloniaRouteCooldown.GetStatus"/>；运行时仍在每个节点按运行账户重新判定。
 /// </summary>
 public partial class PuloniaPlanEditingSession
@@ -55,8 +55,8 @@ public partial class PuloniaPlanEditingSession
     /// <summary>最近一次读取的账户目录，顺序与账户列表一致。</summary>
     private IReadOnlyList<PuloniaGenshinAccountProfile> _cooldownAccounts = [];
 
-    /// <summary>最近一次读取的本实例当前账户 ID；“未确定”时为空。</summary>
-    private string? _currentAccountId;
+    /// <summary>最近一次读取的本实例最近一次运行的账户 ID；本实例还没有运行过时为空。</summary>
+    private string? _latestRunAccountId;
 
     /// <summary>账户 ID → 最近一次读取的完成记录。</summary>
     private IReadOnlyDictionary<string, PuloniaRouteCompletionIndex> _completions =
@@ -118,18 +118,17 @@ public partial class PuloniaPlanEditingSession
         _cooldownMonitorCancellation = null;
     }
 
-    /// <summary>订阅账户进度、账户目录与当前账户的变化；本进程写入或清除记录、修改账户后重新读取。</summary>
+    /// <summary>订阅账户进度与账户目录的变化；本进程写入或清除记录、修改账户后重新读取。</summary>
     internal void EnsureCooldownSubscription()
     {
         if (_isCooldownSubscribed) return;
         AccountService.AccountProgressChanged += OnAccountProgressChanged;
         AccountService.AccountsChanged += OnAccountsChanged;
-        AccountService.CurrentAccountChanged += OnCurrentAccountChanged;
         _isCooldownSubscribed = true;
     }
 
     /// <summary>
-    /// 界面临时选择查看路线 CD 的账户（为空时按各计划的运行账户设置），重新计算标记；不修改计划和实例设置。
+    /// 界面临时选择查看路线 CD 的账户（为空时按各计划的运行账户设置），重新计算标记；不修改计划。
     /// </summary>
     /// <param name="accountId">要查看的账户 ID；为空恢复按计划设置。</param>
     internal void SetCooldownViewAccount(string? accountId)
@@ -141,7 +140,7 @@ public partial class PuloniaPlanEditingSession
     }
 
     /// <summary>
-    /// 重新读取账户目录、本实例当前账户与各账户的完成记录（按文件修改时间缓存，未变化时不重读），然后刷新标记并通知 CD 总览；
+    /// 重新读取账户目录、本实例最近一次运行的账户与各账户的完成记录（按文件修改时间缓存，未变化时不重读），然后刷新标记并通知 CD 总览；
     /// 读取失败时保留上一次结果。
     /// </summary>
     internal async Task ReloadCooldownsAsync()
@@ -149,7 +148,7 @@ public partial class PuloniaPlanEditingSession
         try
         {
             var settings = await AccountService.LoadAccountsAsync();
-            var currentAccountId = await AccountService.GetCurrentAccountIdAsync(AccountService.CurrentInstanceKey);
+            var latestRunAccountId = await TaskService.GetLatestRunAccountIdAsync();
             var completions = new Dictionary<string, PuloniaRouteCompletionIndex>(StringComparer.Ordinal);
             foreach (var account in settings.Accounts)
             {
@@ -165,7 +164,7 @@ public partial class PuloniaPlanEditingSession
                 }
             }
             _cooldownAccounts = settings.Accounts;
-            _currentAccountId = currentAccountId;
+            _latestRunAccountId = latestRunAccountId;
             _completions = completions;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -177,23 +176,23 @@ public partial class PuloniaPlanEditingSession
     }
 
     /// <summary>
-    /// 一份计划显示路线 CD 的账户：界面临时选择的账户；否则计划指定账户时为该账户，跟随当前账户时为本实例当前账户；
-    /// 都不可用（未确定或已删除）时为账户列表第一个。账户目录尚未读取时为空。
+    /// 一份计划显示路线 CD 的账户：界面临时选择的账户；否则计划指定账户时为该账户，没有指定时为本实例最近一次运行的账户；
+    /// 都没有（或已删除）时为账户列表第一个。账户目录尚未读取时为空。
     /// </summary>
     /// <param name="document">计划。</param>
     internal PuloniaCooldownAccount? GetCooldownAccount(PuloniaTaskPlanDocumentViewModel document)
         => ResolveCooldownAccount(document, _cooldownViewAccountId);
 
     /// <summary>
-    /// 一份计划按统筹设计 5.6 默认显示路线 CD 的账户，不考虑界面临时选择：计划指定账户时为该账户，跟随当前账户时为本实例当前账户；
-    /// 都不可用时为账户列表第一个。没有“CD 按账户”选择器的页面（新一条龙）与“选回默认”的判断使用它。账户目录尚未读取时为空。
+    /// 一份计划按统筹设计 5.6 默认显示路线 CD 的账户，不考虑界面临时选择：计划指定账户时为该账户，没有指定时为本实例最近一次运行的账户；
+    /// 都没有时为账户列表第一个。没有“CD 按账户”选择器的页面（新一条龙）与“选回默认”的判断使用它。账户目录尚未读取时为空。
     /// </summary>
     /// <param name="document">计划。</param>
     internal PuloniaCooldownAccount? GetDefaultCooldownAccount(PuloniaTaskPlanDocumentViewModel document)
         => ResolveCooldownAccount(document, null);
 
     /// <summary>
-    /// 确保已读取账户目录与本实例当前账户并订阅其变化；已经读取过时不再重读（之后的变化由订阅触发重新读取）。
+    /// 确保已读取账户目录与本实例最近一次运行的账户并订阅变化；已经读取过时不再重读（之后的变化由订阅触发重新读取）。
     /// 供不显示路线 CD 标记的页面在需要按账户定位时调用。
     /// </summary>
     internal async Task EnsureCooldownAccountsAsync()
@@ -203,14 +202,14 @@ public partial class PuloniaPlanEditingSession
             await ReloadCooldownsAsync();
     }
 
-    /// <summary>按 5.6 的顺序选出账户：指定查看的账户 → 计划指定账户 → 本实例当前账户 → 账户列表第一个。</summary>
+    /// <summary>按 5.6 的顺序选出账户：指定查看的账户 → 计划指定账户 → 本实例最近一次运行的账户 → 账户列表第一个。</summary>
     /// <param name="document">计划。</param>
     /// <param name="viewAccountId">界面临时选择的账户；为空时按计划设置。</param>
     private PuloniaCooldownAccount? ResolveCooldownAccount(PuloniaTaskPlanDocumentViewModel document, string? viewAccountId)
     {
         var accounts = _cooldownAccounts;
         if (accounts.Count == 0) return null;
-        var account = Find(viewAccountId) ?? Find(document.Plan.AccountId) ?? Find(_currentAccountId) ?? accounts[0];
+        var account = Find(viewAccountId) ?? Find(document.Plan.AccountId) ?? Find(_latestRunAccountId) ?? accounts[0];
         return new PuloniaCooldownAccount(account.Id, account.Name, PuloniaServerTime.GetUtcOffsetMinutes(account.ServerTimeZone),
             _completions.GetValueOrDefault(account.Id) ?? PuloniaRouteCompletionIndex.Empty);
 
@@ -419,13 +418,6 @@ public partial class PuloniaPlanEditingSession
 
     /// <summary>账户目录变化（新增、删除、改名、修改服务器）后重新读取。</summary>
     private void OnAccountsChanged(object? sender, EventArgs e) => ReloadOnDispatcher();
-
-    /// <summary>本实例当前账户变化后，跟随当前账户的计划改按新账户显示。</summary>
-    private void OnCurrentAccountChanged(object? sender, PuloniaCurrentAccountChangedEventArgs e)
-    {
-        if (e.InstanceKey == AccountService.CurrentInstanceKey)
-            ReloadOnDispatcher();
-    }
 
     /// <summary>在 UI 线程上重新读取完成记录；程序关闭期间不再访问 UI。</summary>
     private void ReloadOnDispatcher()

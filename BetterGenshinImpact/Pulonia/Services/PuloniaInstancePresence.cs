@@ -11,7 +11,7 @@ namespace BetterGenshinImpact.Pulonia.Services;
 
 /// <summary>
 /// 本实例的在线标记（统筹设计 4.6）：宿主启动时打开 <c>instances/&lt;目录名&gt;/online.lock</c> 并保持到程序退出，
-/// 其他实例据此判断本实例是否在线（切换前检查、提交前检查）。主实例与子实例都启用；进程退出由系统释放。
+/// 触发器设置页据此显示目标实例是否在线。主实例与子实例都启用；进程退出由系统释放。
 /// </summary>
 public sealed class PuloniaInstancePresence : IHostedService, IDisposable
 {

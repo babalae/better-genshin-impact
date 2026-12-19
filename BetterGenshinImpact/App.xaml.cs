@@ -323,7 +323,7 @@ public partial class App : Application
                 services.AddView<PuloniaTaskPlanPage, PuloniaTaskPlanViewModel>();
                 services.AddView<PuloniaOneDragonPage, PuloniaOneDragonViewModel>();
                 services.AddView<PuloniaTaskHistoryPage, PuloniaTaskHistoryViewModel>();
-                // Pulonia 账户页：本实例当前账户、账户列表与详情，取代原账户管理窗口
+                // Pulonia 账户页：账户列表与详情，取代原账户管理窗口
                 services.AddView<PuloniaAccountsPage, PuloniaAccountsPageViewModel>();
                 services.AddView<AccountRecordsPage, AccountRecordsPageViewModel>();
                 services.AddSingleton<InventoryCatalog>();
@@ -426,12 +426,12 @@ public partial class App : Application
                 services.AddSingleton<IScriptService, ScriptService>();
                 // Pulonia：纯任务保持无游戏依赖；游戏能力通过统一协调器按需准备会话和输入所有权。
                 services.AddSingleton<PuloniaTaskStore>();
-                // Pulonia 账户：实例键由实例上下文映射，账户服务负责账户目录与各实例当前账户。
+                // Pulonia 账户：实例键由实例上下文映射，账户服务负责账户目录、账户占用与账户进度。
                 // 开发期不做数据迁移：旧格式的 User/Pulonia 数据直接删除后重建。
                 services.AddSingleton<IPuloniaInstanceKeyProvider>(sp =>
                     PuloniaInstanceKeyProvider.FromContext(sp.GetRequiredService<InstanceBootstrap>().Context));
                 services.AddSingleton<IPuloniaAccountService, PuloniaAccountService>();
-                // 本实例的在线标记 online.lock：所有实例启动时打开并保持到退出，供其他实例做切换前检查
+                // 本实例的在线标记 online.lock：所有实例启动时打开并保持到退出，供触发器设置页判断实例是否在线
                 services.AddSingleton<PuloniaInstancePresence>();
                 services.AddHostedService(sp => sp.GetRequiredService<PuloniaInstancePresence>());
                 services.AddSingleton<PuloniaTaskBuilder>();

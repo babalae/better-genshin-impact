@@ -74,7 +74,7 @@ public static class PuloniaInstanceKey
 
     /// <summary>
     /// 实例目录名对应的实例键：<c>primary</c>、<c>child_session</c> 原样，<c>webview-&lt;名称&gt;</c> 为 <c>webview:&lt;名称&gt;</c>。
-    /// 供按实例目录枚举的设置（实例当前账户、在线标记）反查实例键。
+    /// 供按实例目录枚举的文件（运行状态、在线标记）反查实例键。
     /// </summary>
     /// <param name="directoryName">实例目录名</param>
     /// <returns>合法的实例键；无法识别时为 null</returns>

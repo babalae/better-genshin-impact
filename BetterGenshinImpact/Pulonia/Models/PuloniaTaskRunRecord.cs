@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using Newtonsoft.Json;
-using Newtonsoft.Json.Converters;
-using Newtonsoft.Json.Serialization;
 
 namespace BetterGenshinImpact.Pulonia.Models;
 
@@ -18,7 +16,7 @@ public sealed class PuloniaTaskRunRecord
     [JsonProperty("instance", Required = Required.Always)]
     public string Instance { get; set; } = PuloniaInstanceKey.Primary;
 
-    /// <summary>指定账户的运行在执行前完整核验的实际 UID；跟随当前账户的运行为空。</summary>
+    /// <summary>运行开始时在游戏里读到的完整 UID，就是运行账户的 UID；没有读到或尚未确定运行账户时为空。</summary>
     [JsonProperty("verified_uid")]
     public string? VerifiedUid { get; set; }
 
@@ -28,20 +26,6 @@ public sealed class PuloniaTaskRunRecord
     /// </summary>
     [JsonProperty("account_id")]
     public string? AccountId { get; set; }
-
-    /// <summary>运行账户的来源：实例当前账户或计划指定；未确定运行账户时为空。</summary>
-    [JsonProperty("account_source")]
-    [JsonConverter(typeof(StringEnumConverter), typeof(SnakeCaseNamingStrategy))]
-    public PuloniaTaskAccountSource? AccountSource { get; set; }
-
-    /// <summary>跟随当前账户的运行开始时的 UID 比对结果；指定账户或未确定运行账户时为空。</summary>
-    [JsonProperty("uid_check")]
-    [JsonConverter(typeof(StringEnumConverter), typeof(SnakeCaseNamingStrategy))]
-    public PuloniaTaskUidCheck? UidCheck { get; set; }
-
-    /// <summary>UID 比对不一致时游戏中读到的 UID；其他情况为空。</summary>
-    [JsonProperty("observed_uid")]
-    public string? ObservedUid { get; set; }
 
     /// <summary>
     /// 运行 ID，形如 <c>run_yyyyMMdd-HHmmss-xxxx</c>；提交、查询、取消、历史文件名和完成记录的幂等键都使用此身份。
@@ -127,9 +111,6 @@ public sealed class PuloniaTaskRunRecord
         Instance = Instance,
         VerifiedUid = VerifiedUid,
         AccountId = AccountId,
-        AccountSource = AccountSource,
-        UidCheck = UidCheck,
-        ObservedUid = ObservedUid,
         RunId = RunId,
         Request = Request,
         PlanName = PlanName,

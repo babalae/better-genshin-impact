@@ -57,7 +57,7 @@ public static class PuloniaTaskValidator
         // 相同 ID 不能出现在不同位置；同一对象挂在两个父节点下或形成循环时，第二次出现同样因 ID 重复被拒绝。
         var tasks = new Dictionary<string, PuloniaTask>(StringComparer.Ordinal);
         ValidateTask(plan.RootTask, location, tasks, 0);
-        // 运行账户设置：为空表示跟随当前账户；指定账户是否存在且填写了 UID 由运行准备读取账户目录检查。
+        // 运行账户设置：为空表示为游戏里登录的账户执行；指定账户是否存在且填写了 UID 由运行准备读取账户目录检查。
         if (plan.AccountId is not null)
             ValidateId(plan.AccountId, location + "/account_id");
         var triggerIds = new HashSet<string>(StringComparer.Ordinal);

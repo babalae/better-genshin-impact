@@ -33,7 +33,7 @@ public sealed class PuloniaTaskTrigger
     public HotKeyTypeEnum HotkeyType { get; set; } = HotKeyTypeEnum.GlobalRegister;
     /// <summary>可选编辑树节点 ID；为空运行整个计划，祖先配置仍生效。</summary>
     public string? TargetTaskId { get; set; }
-    // 原“账号参数资料”（account_id）已删除：运行账户只由计划的运行账户设置和实例当前账户决定，触发器不能覆盖。
+    // 原“账号参数资料”（account_id）已删除：运行账户只由计划的运行账户设置和游戏里的 UID 决定，触发器不能覆盖。
     /// <summary>到期后还能开始的时间窗，分钟。</summary>
     public int WindowMinutes { get; set; } = 360;
     /// <summary>错过触发时刻时，是否在允许延迟启动的范围内合并补一次。</summary>

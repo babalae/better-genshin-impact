@@ -29,7 +29,7 @@ public partial class PuloniaTaskTriggerEditorViewModel : ObservableObject
     [ObservableProperty] private HotKeyTypeEnum _hotkeyType;
     /// <summary>运行范围，空字符串表示整个计划。</summary>
     [ObservableProperty] private string _targetTaskId = "";
-    // 原“账号参数资料”下拉框已删除：运行账户由计划的运行账户设置和实例当前账户决定，触发器不能覆盖。
+    // 原“账号参数资料”下拉框已删除：运行账户由计划的运行账户设置和游戏里的 UID 决定，触发器不能覆盖。
     /// <summary>触发后允许延迟启动的分钟数。</summary>
     [ObservableProperty] private string _windowMinutes = "360";
     /// <summary>是否补触发。</summary>
@@ -85,7 +85,7 @@ public partial class PuloniaTaskTriggerEditorViewModel : ObservableObject
     /// </summary>
     public ObservableCollection<PuloniaTriggerInstanceOptionViewModel> InstanceOptions { get; } = [];
 
-    /// <summary>执行实例是否可多选：计划跟随当前账户时可选多个，指定账户时只能选一个。</summary>
+    /// <summary>执行实例是否可多选：计划没有指定账户时可选多个，指定账户时只能选一个。</summary>
     public bool IsInstanceMultiSelect => _planAccountId is null;
 
     /// <summary>执行实例的说明文字。</summary>

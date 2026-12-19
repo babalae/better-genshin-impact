@@ -30,7 +30,7 @@ public sealed class PuloniaAccountProgressViewTests : IDisposable
 
     /// <summary>
     /// “CD 按账户”：账户目录读取后才显示；默认按计划的运行账户；临时改选只记在会话中、不修改计划，选回默认传 null；
-    /// 切换计划、离开页面时恢复；本实例当前账户变化后跟随当前账户的计划随之改变。
+    /// 切换计划、离开页面时恢复；没有指定账户的计划按本实例最近一次运行的账户，没有运行过时按列表第一个。
     /// </summary>
     [Fact]
     public async Task TaskPlanCooldownAccount_DefaultsToPlanAccountAndResets()
@@ -45,7 +45,7 @@ public sealed class PuloniaAccountProgressViewTests : IDisposable
         var specified = AddDocument(session,
             new PuloniaTaskPlan { Name = "指定", AccountId = alt.Id, RootTask = new PuloniaTask { Name = "根" } });
 
-        // 1. 账户目录读取前不显示；读取后列出全部账户，跟随当前账户的计划默认按本实例当前账户
+        // 1. 账户目录读取前不显示；读取后列出全部账户，没有运行过时，没有指定账户的计划按列表第一个账户
         page.SelectedDocument = follow;
         Assert.False(page.ShowCooldownAccountSelector);
         await session.ReloadCooldownsAsync();
@@ -72,18 +72,13 @@ public sealed class PuloniaAccountProgressViewTests : IDisposable
         Assert.Null(session.CooldownViewAccountId);
         Assert.Equal(alt.Id, page.SelectedCooldownAccountId);
 
-        // 5. 本实例当前账户变化后，跟随当前账户的计划改按新账户
+        // 5. 离开页面时恢复，新一条龙页等共用会话的页面不受影响
         page.SelectedDocument = follow;
-        await accounts.SetCurrentAccountAsync(PuloniaInstanceKey.Primary, alt.Id);
-        await session.ReloadCooldownsAsync();
-        Assert.Equal(alt.Id, page.SelectedCooldownAccountId);
-
-        // 6. 离开页面时恢复，新一条龙页等共用会话的页面不受影响
-        page.SelectedCooldownAccountId = my.Id;
-        Assert.Equal(my.Id, session.CooldownViewAccountId);
+        page.SelectedCooldownAccountId = alt.Id;
+        Assert.Equal(alt.Id, session.CooldownViewAccountId);
         await page.OnNavigatedFromAsync();
         Assert.Null(session.CooldownViewAccountId);
-        Assert.Equal(alt.Id, session.GetCooldownAccount(follow)?.Id);
+        Assert.Equal(my.Id, session.GetCooldownAccount(follow)?.Id);
     }
 
     /// <summary>
@@ -113,7 +108,7 @@ public sealed class PuloniaAccountProgressViewTests : IDisposable
         var document = AddDocument(session, plan);
         await session.ReloadCooldownsAsync();
 
-        // 1. 页面按计划设置显示时，预览也按计划设置（跟随当前账户：我的账户）
+        // 1. 页面按计划设置显示时，预览也按计划设置（没有运行过：列表第一个“我的账户”）
         var preview = new PuloniaTaskRunPreviewViewModel(session, document);
         Assert.True(preview.ShowAccountSelector);
         Assert.Equal(my.Id, preview.SelectedAccountId);
@@ -359,7 +354,7 @@ public sealed class PuloniaAccountProgressViewTests : IDisposable
     private sealed class NoGameSwitcher : IPuloniaGenshinAccountSwitcher
     {
         /// <inheritdoc />
-        public Task<string> PrepareAsync(GameRuntime runtime, PuloniaGenshinAccountProfile account, Action switchStarted, CancellationToken ct)
+        public Task<string> PrepareAsync(GameRuntime runtime, PuloniaGenshinAccountProfile account, CancellationToken ct)
             => throw new InvalidOperationException("页面测试不应切换账户。");
 
         /// <inheritdoc />
@@ -367,7 +362,7 @@ public sealed class PuloniaAccountProgressViewTests : IDisposable
             => throw new InvalidOperationException("页面测试不应核验 UID。");
 
         /// <inheritdoc />
-        public Task<string?> TryReadUidAsync(GameRuntime runtime, CancellationToken ct)
+        public Task<string?> TryReadUidAsync(GameRuntime runtime, IReadOnlyCollection<string> knownUids, CancellationToken ct)
             => throw new InvalidOperationException("页面测试不应读取 UID。");
 
         /// <inheritdoc />

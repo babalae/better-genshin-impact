@@ -128,7 +128,7 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
     /// <param name="timeProvider">时钟</param>
     /// <param name="accountSwitcher">账号切换与核验</param>
     /// <param name="logger">日志；为空时不记录</param>
-    /// <param name="accountService">账户目录与实例当前账户，其实例键决定读写哪个实例的运行状态；为空时按主实例使用同一存储建立</param>
+    /// <param name="accountService">账户目录与账户进度，其实例键决定读写哪个实例的运行状态；为空时按主实例使用同一存储建立</param>
     public PuloniaTaskService(PuloniaTaskStore store, PuloniaTaskBuilder builder,
         IEnumerable<IPuloniaTaskExecutor> executors, PuloniaGameTaskCoordinator gameTaskCoordinator,
         TaskStopService taskStopService, TimeProvider? timeProvider = null,
@@ -225,7 +225,7 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
 
     /// <summary>
     /// 读取已保存计划并固定运行快照；提交与运行预览共用，保证预览与实际运行使用同一份快照规则。
-    /// 计划指定了账户时，快照在准备时固定该账户（普通计划和一条龙相同）；跟随当前账户时运行账户在运行开始时确定。
+    /// 计划指定了账户时，快照在准备时固定该账户（普通计划和一条龙相同）；没有指定时，运行账户在运行开始时由游戏里的 UID 确定。
     /// </summary>
     /// <param name="fixedRequest">已校验并固定服务器时区的请求。</param>
     /// <param name="ct">取消令牌。</param>
@@ -587,7 +587,7 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
         Exception? error = null;
         try
         {
-            // 含游戏节点的运行在执行第一个节点前确定运行账户（跟随当前账户或指定账户）
+            // 含游戏节点的运行在执行第一个节点前确定运行账户（读取游戏里的 UID，或切换到指定账户）
             await PrepareRunAccountAsync(state, runCancellation.Token).ConfigureAwait(false);
             // 节点失败的结论记录在运行状态中，根节点返回的编排信号不再参与最终判定。
             await ExecuteTaskAsync(state, state.Snapshot.RootTask, runCancellation.Token).ConfigureAwait(false);
@@ -627,7 +627,7 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
         // 1. 运行令牌已取消，且流程以取消结束（或刚走完就发现取消）
         if (runCancelled && error is null or OperationCanceledException)
             return (PuloniaTaskRunStatus.Cancelled, "计划已取消，当前执行器已退出并释放资源。");
-        // 2. 无法确定运行账户（当前账户未确定、账户正在其他实例运行）：未触碰游戏，原样提示用户处理
+        // 2. 无法确定运行账户（读不到 UID、账户正在其他实例运行）：没有执行任何任务，原样提示用户处理
         if (error is PuloniaRunAccountException)
             return (PuloniaTaskRunStatus.NeedsAttention, error.Message);
         // 3. 账户准备或核验失败：没有在错误账户上继续业务，需要人工处理
@@ -1031,9 +1031,7 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
             TriggerActivatedAtUtc = request.TriggerActivatedAtUtc,
             OccurrenceUtc = request.OccurrenceUtc,
             DeadlineUtc = request.DeadlineUtc,
-            BusyPolicy = request.BusyPolicy,
-            // 挤下线的确认只对本实例界面的手动运行有效；自动请求即使带上也忽略
-            AllowDisplaceOnlineInstance = request.AllowDisplaceOnlineInstance && request.TriggerId is null && request.Source == "ui"
+            BusyPolicy = request.BusyPolicy
         };
     }
 

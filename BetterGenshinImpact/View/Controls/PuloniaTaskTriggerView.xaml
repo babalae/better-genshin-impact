@@ -116,7 +116,7 @@
                                       SelectedValue="{Binding ServerTimeZone, Mode=TwoWay}" />
                             <!--
                                 执行实例（统筹设计 9.5）：列出主实例、桌面分身与已建立的云原神实例，不要求在线。
-                                计划跟随当前账户时可多选，指定账户时只能选一个（单选按钮，互斥由视图模型处理）。
+                                计划没有指定账户时可多选，指定账户时只能选一个（单选按钮，互斥由视图模型处理）。
                             -->
                             <TextBlock Style="{StaticResource Label}" Text="执行实例" />
                             <ItemsControl ItemsSource="{Binding InstanceOptions, Mode=OneWay}" AutomationProperties.Name="执行实例">
@@ -155,7 +155,7 @@
                         <Border Margin="0,12,0,0" Padding="12" CornerRadius="6" Background="{DynamicResource SubtleFillColorSecondaryBrush}"><TextBlock Text="{Binding PreviewText, Mode=OneWay}" /></Border>
                         <TextBlock Style="{StaticResource Label}" Text="运行范围" />
                         <ComboBox ItemsSource="{Binding Targets, Mode=OneWay}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding TargetTaskId, Mode=TwoWay}" />
-                        <!-- 触发器不再选择账户：运行账户由计划的运行账户设置和实例当前账户决定。 -->
+                        <!-- 触发器不再选择账户：运行账户由计划的运行账户设置和游戏里的 UID 决定。 -->
                         <TextBlock Style="{StaticResource Label}" Text="同一计划已忙碌时" />
                         <ComboBox ItemsSource="{Binding BusyPolicies, Mode=OneWay}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding BusyPolicy, Mode=TwoWay}" />
                         <TextBlock Margin="0,6,0,0" FontSize="12" Text="不同计划自动排队依次执行，不会同时操作游戏。选择“停止当前任务”时，保存或启用前会再次确认。" />

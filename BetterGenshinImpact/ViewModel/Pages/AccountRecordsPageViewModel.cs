@@ -27,7 +27,7 @@ public partial class AccountRecordsPageViewModel : ViewModel
 {
     /// <summary>账号持久化服务。</summary>
     private readonly InventoryStore _store;
-    /// <summary>Pulonia 账户服务：提供账户目录与本实例当前账户，导入时为不在目录中的 UID 新建账户。</summary>
+    /// <summary>Pulonia 账户服务：提供账户目录，导入时为不在目录中的 UID 新建账户。</summary>
     private readonly IPuloniaAccountService _accounts;
     /// <summary>页面导航，用于“管理账户”跳转到账户页；测试直接构造时为空。</summary>
     private readonly INavigationService? _navigation;
@@ -167,7 +167,7 @@ public partial class AccountRecordsPageViewModel : ViewModel
             _accountsLoaded = true;
             OnPropertyChanged(nameof(HasNoAccounts));
             // 3. 选中请求的 UID、原来的账户或默认账户；未变化时只检查库存文件是否更新
-            var target = await ChooseUidAsync(options, selectedAccountId, selectedUid);
+            var target = ChooseUid(options, selectedAccountId, selectedUid);
             _requestedUid = null;
             if (SelectedUid != target) SelectedUid = target;
             else await Inventory.ResumeAsync(SelectedUid);
@@ -203,21 +203,20 @@ public partial class AccountRecordsPageViewModel : ViewModel
     }
 
     /// <summary>
-    /// 决定要选中的 UID：账户页请求的 UID → 原来选中的账户（UID 修改后取新 UID）→ 原来的 UID → 本实例当前账户 → 第一个账户。
+    /// 决定要选中的 UID：账户页请求的 UID → 原来选中的账户（UID 修改后取新 UID）→ 原来的 UID → 第一个账户。
     /// </summary>
     /// <param name="options">账户目录中可用于狛荷屋的账户</param>
     /// <param name="selectedAccountId">同步前选中的账户 ID</param>
     /// <param name="selectedUid">同步前选中的 UID</param>
     /// <returns>要选中的 UID；没有可用账户时为 null</returns>
-    private async Task<string?> ChooseUidAsync(IReadOnlyList<AccountRecordsAccountOption> options, string? selectedAccountId, string? selectedUid)
+    private string? ChooseUid(IReadOnlyList<AccountRecordsAccountOption> options, string? selectedAccountId, string? selectedUid)
     {
         if (options.Count == 0) return null;
         if (_requestedUid is { } requested && options.Any(option => option.Uid == requested)) return requested;
         if (options.FirstOrDefault(option => option.AccountId == selectedAccountId) is { } sameAccount) return sameAccount.Uid;
         if (selectedUid != null && options.Any(option => option.Uid == selectedUid)) return selectedUid;
-        // 首次打开或所选账户已不在目录中：默认选中本实例当前账户，它没有 UID 时选第一个有 UID 的账户
-        var currentAccountId = await _accounts.GetCurrentAccountIdAsync(_accounts.CurrentInstanceKey);
-        return (options.FirstOrDefault(option => option.AccountId == currentAccountId) ?? options[0]).Uid;
+        // 首次打开或所选账户已不在目录中：默认选中第一个有 UID 的账户
+        return options[0].Uid;
     }
 
     /// <summary>账户目录在本进程保存后，页面正在显示时重新读取 UID 列表；隐藏时由下次进入读取。</summary>

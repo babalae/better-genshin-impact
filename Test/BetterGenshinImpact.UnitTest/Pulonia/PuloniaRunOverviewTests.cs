@@ -79,9 +79,10 @@ public sealed class PuloniaRunOverviewTests : IDisposable
         Assert.Equal("本实例运行中", result.Runs.Single(run => run.RunId == local.RunId).Message);
         Assert.DoesNotContain(result.Runs, run => run.RunId == ownOnDisk.RunId);
         Assert.Equal(overview.GetChangeStamp(), result.ChangeStamp);
-        // 3. 其他实例正在执行的运行（标题栏用）：只有 a 的活动运行
-        var running = Assert.Single(await overview.ListOtherActiveRunsAsync());
-        Assert.Equal((KeyA, active.RunId), (running.Key, running.Value.RunId));
+        // 3. 各实例正在执行的运行（标题栏胶囊用）：本实例与 a，各一个活动运行
+        var running = await overview.ListActiveRunsAsync();
+        Assert.Equal(2, running.Count);
+        Assert.Equal((local.RunId, active.RunId), (running[Primary].RunId, running[KeyA].RunId));
     }
 
     /// <summary>
@@ -171,7 +172,7 @@ public sealed class PuloniaRunOverviewTests : IDisposable
         var failure = Assert.Single(result.StateFailures);
         Assert.Equal(Path.GetFullPath(badPath), Path.GetFullPath(failure.Path));
         Assert.False(string.IsNullOrWhiteSpace(failure.Message));
-        Assert.Empty(await overview.ListOtherActiveRunsAsync());
+        Assert.Empty(await overview.ListActiveRunsAsync());
         Assert.Equal("{ 损坏", await File.ReadAllTextAsync(badPath));
 
         // 2. 执行记录页显示说明，文件修好后清除
@@ -337,6 +338,9 @@ public sealed class PuloniaRunOverviewTests : IDisposable
 
         /// <inheritdoc />
         public Task RequestCancelAsync(string runId, CancellationToken ct = default) => throw Unexpected();
+
+        /// <inheritdoc />
+        public Task<string?> GetLatestRunAccountIdAsync(CancellationToken ct = default) => throw Unexpected();
 
         /// <inheritdoc />
         public Task<PuloniaTaskRunPreview> PreviewAsync(PuloniaTaskRequest request, string? accountId = null, CancellationToken ct = default)

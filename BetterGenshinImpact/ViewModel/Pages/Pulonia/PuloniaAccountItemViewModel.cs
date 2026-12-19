@@ -5,7 +5,7 @@ namespace BetterGenshinImpact.ViewModel.Pages.Pulonia;
 
 /// <summary>
 /// 账户页中一个账户的编辑草稿：名称、UID、服务器与登录资料都直接在这里编辑，点“保存”时由页面一次保存整个目录。
-/// 同时提供列表行的展示文字（UID 尾号、作为哪些实例的当前账户、是否有登录资料）。
+/// 同时提供列表行的展示文字（UID 尾号、正在哪个实例做什么、最近一次运行、是否有登录资料）。
 /// </summary>
 public sealed partial class PuloniaAccountItemViewModel : ObservableObject
 {
@@ -65,19 +65,20 @@ public sealed partial class PuloniaAccountItemViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsDirty))]
     private string _loginPassword = "";
 
-    /// <summary>作为哪些实例的当前账户，如“主实例、云原神 · 小号a”；不是任何实例的当前账户时为空。</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasInstances))]
-    [NotifyPropertyChangedFor(nameof(InstancesDetailText))]
-    private string _instancesText = "";
-
     /// <summary>
-    /// 账户正被运行占用时的说明，如“运行中 · 云原神 · 小号a”（统筹设计 9.3）；没有被占用时为空。
-    /// 页面显示和刷新时按账户占用文件读取。
+    /// 账户正在做什么，如“正在云原神 · 小号a 做 每日一条龙”；没有在运行时为空。页面可见期间按账户占用定时读取。
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsRunning))]
     private string _runningText = "";
+
+    /// <summary>最近一次运行的时间和任务，如“昨天 04:31 · 每日一条龙”，列表中没有在运行时显示；没有运行过时为空。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasLastRun))]
+    private string _lastRunSummary = "";
+
+    /// <summary>概况中最近一次运行的完整说明，如“每日委托 · 已完成 · 2026-11-01 04:31:00 · 云原神 · a”。</summary>
+    [ObservableProperty] private string _lastRunText = "";
 
     /// <summary>
     /// 由已保存的资料建立草稿。
@@ -106,17 +107,14 @@ public sealed partial class PuloniaAccountItemViewModel : ObservableObject
 
     /// <summary>列表中显示的 UID：尾号四位或“未填写 UID”。</summary>
     public string UidText => Uid.Trim() is { Length: > 0 } uid
-        ? "UID 尾号 " + (uid.Length <= 4 ? uid : uid[^4..])
+        ? PuloniaTaskHistoryText.UidTail(uid)
         : "未填写 UID";
-
-    /// <summary>是否作为某个实例的当前账户。</summary>
-    public bool HasInstances => InstancesText.Length > 0;
 
     /// <summary>账户是否正被运行占用。</summary>
     public bool IsRunning => RunningText.Length > 0;
 
-    /// <summary>概况页显示的“作为哪些实例的当前账户”。</summary>
-    public string InstancesDetailText => HasInstances ? InstancesText : "不是任何实例的当前账户";
+    /// <summary>是否有最近一次运行可以显示。</summary>
+    public bool HasLastRun => LastRunSummary.Length > 0;
 
     /// <summary>是否有登录资料（账户图片、列表文字或密码），有资料时 BetterGI 才能自动切换到这个账户。</summary>
     public bool HasLoginProfile => !string.IsNullOrWhiteSpace(ImagePath) || !string.IsNullOrWhiteSpace(ListText)

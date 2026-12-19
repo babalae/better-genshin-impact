@@ -130,15 +130,14 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
             _isListening = true; _service.RunChanged += OnRunChanged;
             if (Session.RunDispatcher is { } dispatcher) dispatcher.Changed += OnDispatchedRunsChanged;
         }
-        // “运行于”订阅子实例上下线与账户变化，并重读各实例的当前账户（可能刚在其他实例中修改）
-        var runTargetsRefresh = RunTargets.ActivateAsync();
-        // 首领讨伐的累计次数与“查看路线 CD”按统筹设计 5.6 选账户：先确保会话已读取账户目录与本实例当前账户
+        // “运行于”订阅子实例上下线并重读一次
+        RunTargets.Activate();
+        // 首领讨伐的累计次数与“查看路线 CD”按统筹设计 5.6 选账户：先确保会话已读取账户目录与本实例最近一次运行的账户
         await Session.EnsureCooldownAccountsAsync();
         await EnsurePageLoadedAsync();
         // 账户页等其他页面请求打开的配置：加载完成后选中
         if (Session.TakeOpenPlanRequest(Configurations) is { } requested)
             SelectedConfiguration = requested;
-        await runTargetsRefresh;
         if (!_isListening || !IsReady) return;
         // 每次进入都重新读取账户目录：账户可能刚在账户页或其他实例中修改
         try { await RefreshGenshinAccountsAsync(); }

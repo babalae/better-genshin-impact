@@ -307,7 +307,7 @@ public sealed partial class PuloniaTaskService
     private async Task SubmitTriggerAsync(PuloniaTaskPlan plan, PuloniaTaskTrigger trigger,
         PuloniaTaskTriggerState? cursor, DateTimeOffset occurrence, CancellationToken ct)
     {
-        // 触发器不再有账户参数：运行账户由计划的运行账户设置和实例当前账户在运行开始时决定，忙碌只按计划判断。
+        // 触发器不再有账户参数：运行账户由计划的运行账户设置和游戏里的 UID 在运行开始时决定，忙碌只按计划判断。
         var next = PuloniaTaskSchedule.Next(trigger, occurrence);
         bool isBusy;
         bool hasQueued;

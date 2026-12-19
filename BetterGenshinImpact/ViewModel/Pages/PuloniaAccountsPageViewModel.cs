@@ -18,7 +18,7 @@ using Wpf.Ui;
 namespace BetterGenshinImpact.ViewModel.Pages;
 
 /// <summary>
-/// 账户页：顶部是本实例当前账户（修改立即保存），左侧是账户列表，右侧是所选账户的详情（概况、登录资料、路线 CD、首领领奖、狛荷屋）。
+/// 账户页：左侧是账户列表（显示每个账户正在哪里做什么），右侧是所选账户的详情（概况、登录资料、路线 CD、首领领奖、狛荷屋）。
 /// 概况与登录资料是草稿，“保存”一次保存整个目录（带凭据草稿、检查修订）；删除账户确认后立即保存。
 /// 路线 CD 与首领领奖是所选账户的账户进度，不属于草稿，见 PuloniaAccountsPageViewModel.Progress.cs；
 /// 读取 UID、采集图片与测试切换等游戏操作见 PuloniaAccountsPageViewModel.Game.cs；
@@ -26,13 +26,13 @@ namespace BetterGenshinImpact.ViewModel.Pages;
 /// </summary>
 public partial class PuloniaAccountsPageViewModel : ViewModel
 {
-    /// <summary>只有一个账户时的页首说明，文字按统筹设计 9.3 节。</summary>
-    private const string SingleAccountHeader = "只有一个账号时不需要任何设置。有多个账号时，在这里添加账户，并在标题栏选择每个实例当前运行的账户。";
+    /// <summary>只有一个账户时的页首说明。</summary>
+    private const string SingleAccountHeader = "不需要提前设置：运行时按游戏画面右下角的 UID 识别账户，用其他账号运行后会自动出现在这里。";
 
     /// <summary>有多个账户时的页首说明。</summary>
-    private const string MultipleAccountsHeader = "为每个账户填写 UID，并在标题栏或本页顶部选择每个实例当前运行的账户；需要 BetterGI 自动切换时，再填写登录资料。";
+    private const string MultipleAccountsHeader = "运行时按游戏画面右下角的 UID 识别账户。只有要让 BetterGI 自动切换账户时，才需要填写登录资料。";
 
-    /// <summary>账户目录、实例当前账户与删除检查的应用服务。</summary>
+    /// <summary>账户目录、账户占用与删除检查的应用服务。</summary>
     private readonly IPuloniaAccountService _accounts;
 
     /// <summary>账户图片的存储入口（导入图片时新建文件）。</summary>
@@ -53,17 +53,11 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
     /// <summary>页面是否可见；只在可见时响应账户变化事件。</summary>
     private bool _isActive;
 
-    /// <summary>本实例当前账户 ID；“未确定”时为 null。</summary>
-    private string? _currentAccountId;
-
     /// <summary>最近一次保存成功时的凭据或关联数据警告；没有警告时为 null，删除账户后的说明据此补充。</summary>
     private string? _lastSaveWarning;
 
     /// <summary>账户目录草稿，顺序即界面显示顺序。</summary>
     public ObservableCollection<PuloniaAccountItemViewModel> Accounts { get; } = [];
-
-    /// <summary>顶部“本实例当前账户”的选项：已保存的账户。</summary>
-    public ObservableCollection<PuloniaAccountChoiceViewModel> CurrentAccountOptions { get; } = [];
 
     /// <summary>当前查看与编辑的账户。</summary>
     [ObservableProperty]
@@ -91,7 +85,7 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
     /// <param name="session">编辑会话：路线 CD 与首领领奖页签读取计划与账户进度</param>
     /// <param name="accountRecordsPage">狛荷屋页视图模型，“打开狛荷屋”在导航前记下要选中的 UID；测试直接构造时为空</param>
     /// <param name="navigation">页面导航，用于跳转到狛荷屋页、任务计划页与新一条龙页；测试直接构造时为空</param>
-    /// <param name="runOverview">跨实例运行视图，概况页读取账户最近一次运行；为空时不显示</param>
+    /// <param name="runOverview">跨实例运行视图，读取账户正在做什么和最近一次运行；为空时不显示</param>
     public PuloniaAccountsPageViewModel(IPuloniaAccountService accounts, PuloniaTaskStore store,
         PuloniaGameTaskCoordinator coordinator, IPuloniaGenshinAccountSwitcher switcher, PuloniaPlanEditingSession session,
         AccountRecordsPageViewModel? accountRecordsPage = null, INavigationService? navigation = null,
@@ -125,34 +119,8 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
     /// <summary>页首说明：只有一个账户与有多个账户时不同。</summary>
     public string HeaderText => IsSingleAccount ? SingleAccountHeader : MultipleAccountsHeader;
 
-    /// <summary>本实例的名称，如“主实例”“云原神 · 小号a”。</summary>
-    public string CurrentInstanceName => PuloniaInstanceKey.DescribeDirectory(PuloniaInstanceKey.ToDirectoryName(_accounts.CurrentInstanceKey));
-
-    /// <summary>顶部当前账户的说明文字。</summary>
-    public string CurrentInstanceText => CurrentInstanceName + " · 本实例的游戏现在登录的账户；修改立即保存，下一次运行开始时生效。";
-
     /// <summary>本实例是否是云原神实例；云原神实例不能切换账户。</summary>
     public bool IsCloudInstance => _accounts.CurrentInstanceKey.StartsWith(PuloniaInstanceKey.WebViewPrefix, StringComparison.Ordinal);
-
-    /// <summary>本实例当前账户 ID；从界面写入时立即保存。下拉框重建选项时写回的 null 被忽略，不能据此改为“未确定”。</summary>
-    public string? CurrentAccountId
-    {
-        get => _currentAccountId;
-        set
-        {
-            if (value is null || value == _currentAccountId)
-                return;
-            _ = ChangeCurrentAccountAsync(value);
-        }
-    }
-
-    /// <summary>本实例当前账户为“未确定”时的提示；已确定时为 null。</summary>
-    public string? CurrentAccountHint => _loaded && _currentAccountId is null
-        ? "本实例当前账户未确定，跟随当前账户的运行会进入待处理。请选择游戏中现在登录的账户。"
-        : null;
-
-    /// <summary>是否显示当前账户提示。</summary>
-    public bool HasCurrentAccountHint => CurrentAccountHint is not null;
 
     /// <summary>草稿是否与已保存的目录不同：调整了顺序、新增了账户或修改了任一账户。</summary>
     public bool HasUnsavedChanges => !Accounts.Select(account => account.Id).SequenceEqual(_savedOrder)
@@ -175,20 +143,21 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
         [PuloniaGenshinAccountLoginMode.Password] = "账号密码"
     };
 
-    /// <summary>进入页面：订阅账户变化并重新读取；有未保存的修改时保留草稿，只刷新当前账户。</summary>
+    /// <summary>进入页面：订阅账户变化并重新读取；有未保存的修改时保留草稿。</summary>
     public override async Task OnNavigatedToAsync()
     {
         if (!_isActive)
         {
             _isActive = true;
             _accounts.AccountsChanged += OnAccountsChanged;
-            _accounts.CurrentAccountChanged += OnCurrentAccountChanged;
+            // 账户正在做什么和最近一次运行：随账户目录读取，页面可见期间再定时读取
+            StartRunWatch();
         }
         await LoadAsync(force: false);
         // 其他页面的“查看路线 CD”在导航前记下的请求：账户列表就绪后选中账户并切到“路线 CD”
         ApplyRouteCooldownRequest();
-        // 概况的最近一次运行与指定的计划可能已在其他页面或实例中变化
-        await RefreshOverviewAsync();
+        // 指定了账户的计划可能已在其他页面或实例中变化
+        await RefreshPlanUsagesAsync();
     }
 
     /// <summary>离开页面：停止响应账户变化；草稿保留到下次进入。</summary>
@@ -198,7 +167,7 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
         {
             _isActive = false;
             _accounts.AccountsChanged -= OnAccountsChanged;
-            _accounts.CurrentAccountChanged -= OnCurrentAccountChanged;
+            StopRunWatch();
         }
         return base.OnNavigatedFromAsync();
     }
@@ -212,7 +181,7 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
     private Task ClosePageAsync() => OnNavigatedFromAsync();
 
     /// <summary>
-    /// 读取账户目录、本实例当前账户和各实例的当前账户。
+    /// 读取账户目录。
     /// </summary>
     /// <param name="force">为 true 时放弃草稿，用磁盘内容替换；为 false 时有未保存的修改则保留草稿</param>
     internal async Task LoadAsync(bool force)
@@ -243,13 +212,13 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
             else if (HasUnsavedChanges && settings.Revision != _revision)
                 Message = "账户目录已在其他地方修改。本页有未保存的修改，保存时会提示冲突；可以先“放弃修改”再查看最新内容。";
             _loaded = true;
-            // 2. 本实例当前账户与各实例的当前账户
-            await RefreshCurrentAccountsCoreAsync();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Message = "账户读取失败：" + ex.Message;
         }
+        // 2. 每个账户正在做什么和最近一次运行
+        await RefreshRunsAsync();
     }
 
     /// <summary>用读取或保存得到的目录重建草稿列表，尽量保留原来的选中账户。</summary>
@@ -267,7 +236,6 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
             Accounts.Add(Attach(new PuloniaAccountItemViewModel(account)));
         _revision = settings.Revision;
         _savedOrder = settings.Accounts.Select(account => account.Id).ToArray();
-        RebuildCurrentAccountOptions(settings.Accounts);
         SelectedAccount = Accounts.FirstOrDefault(item => item.Id == selectedId) ?? Accounts.FirstOrDefault();
         NotifyDirtyChanged();
     }
@@ -278,96 +246,6 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
     {
         item.PropertyChanged += OnAccountPropertyChanged;
         return item;
-    }
-
-    /// <summary>按已保存的账户重建顶部当前账户的选项，并重新同步下拉框的选中值。</summary>
-    /// <param name="saved">已保存的账户</param>
-    private void RebuildCurrentAccountOptions(IEnumerable<PuloniaGenshinAccountProfile> saved)
-    {
-        CurrentAccountOptions.Clear();
-        foreach (var account in saved)
-            CurrentAccountOptions.Add(new PuloniaAccountChoiceViewModel(account, account.Id == _currentAccountId));
-        // 重建选项时下拉框会写回 null（被忽略），这里重新通知以恢复选中项。
-        OnPropertyChanged(nameof(CurrentAccountId));
-    }
-
-    /// <summary>读取本实例当前账户与各实例的当前账户；失败时在状态栏说明。</summary>
-    private async Task RefreshCurrentAccountsAsync()
-    {
-        try { await RefreshCurrentAccountsCoreAsync(); }
-        catch (Exception ex) when (ex is not OperationCanceledException) { Message = "当前账户读取失败：" + ex.Message; }
-    }
-
-    /// <summary>
-    /// 读取本实例当前账户，并按各实例设置标出每个账户是哪些实例的当前账户。
-    /// </summary>
-    private async Task RefreshCurrentAccountsCoreAsync()
-    {
-        SetCurrentAccountIdSilently(await _accounts.GetCurrentAccountIdAsync(_accounts.CurrentInstanceKey));
-        var instances = await _accounts.ListInstanceSettingsAsync();
-        var currentDirectory = PuloniaInstanceKey.ToDirectoryName(_accounts.CurrentInstanceKey);
-        // 主实例、桌面分身在前，云原神实例按名称排列；本实例另加标注
-        var names = instances.Items.Where(entry => entry.Settings.CurrentAccountId is not null)
-            .OrderBy(entry => InstanceOrder(entry.DirectoryName)).ThenBy(entry => entry.DirectoryName, StringComparer.Ordinal)
-            .GroupBy(entry => entry.Settings.CurrentAccountId!, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => string.Join("、", group.Select(entry =>
-                PuloniaInstanceKey.DescribeDirectory(entry.DirectoryName) + (entry.DirectoryName == currentDirectory ? "（本实例）" : ""))),
-                StringComparer.Ordinal);
-        foreach (var item in Accounts)
-        {
-            item.InstancesText = names.GetValueOrDefault(item.Id) ?? "";
-            // 账户占用（任一实例中正在使用该账户的运行）：新增尚未保存的账户没有占用文件
-            item.RunningText = item.Saved is not null && _accounts.GetAccountOccupant(item.Id) is { } occupant
-                ? "运行中 · " + (string.IsNullOrEmpty(occupant.InstanceKey) ? "另一个实例" : PuloniaInstanceKey.Describe(occupant.InstanceKey))
-                : "";
-        }
-        if (instances.Failures.Count > 0)
-            Message = "有实例设置文件无法读取，“作为哪些实例的当前账户”可能不完整：" + string.Join("；", instances.Failures);
-    }
-
-    /// <summary>实例目录的显示顺序：主实例、桌面分身、云原神实例。</summary>
-    /// <param name="directoryName">实例目录名</param>
-    private static int InstanceOrder(string directoryName) => directoryName switch
-    {
-        PuloniaInstanceKey.Primary => 0,
-        PuloniaInstanceKey.ChildSession => 1,
-        _ => 2
-    };
-
-    /// <summary>更新本实例当前账户的显示，不触发保存。</summary>
-    /// <param name="accountId">当前账户 ID；“未确定”时为 null</param>
-    private void SetCurrentAccountIdSilently(string? accountId)
-    {
-        _currentAccountId = accountId;
-        foreach (var option in CurrentAccountOptions)
-            option.IsCurrent = option.Id == accountId;
-        OnPropertyChanged(nameof(CurrentAccountId));
-        OnPropertyChanged(nameof(CurrentAccountHint));
-        OnPropertyChanged(nameof(HasCurrentAccountHint));
-    }
-
-    /// <summary>
-    /// 修改本实例当前账户并立即保存；失败时恢复原来的显示。
-    /// </summary>
-    /// <param name="accountId">新的当前账户 ID</param>
-    private async Task ChangeCurrentAccountAsync(string accountId)
-    {
-        var previous = _currentAccountId;
-        SetCurrentAccountIdSilently(accountId);
-        try
-        {
-            await _accounts.SetCurrentAccountAsync(_accounts.CurrentInstanceKey, accountId);
-            var name = CurrentAccountOptions.FirstOrDefault(option => option.Id == accountId)?.Name ?? accountId;
-            Message = $"本实例当前账户已改为“{name}”，下一次运行开始时生效。";
-            // 各实例的当前账户随之变化；页面不可见时没有订阅事件，这里直接刷新
-            if (!_isActive)
-                await RefreshCurrentAccountsAsync();
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            SetCurrentAccountIdSilently(previous);
-            Message = "未能修改本实例当前账户：" + ex.Message;
-        }
     }
 
     /// <summary>添加一份尚未保存的账户：名称不与已有账户重复，服务器时区取通用配置。</summary>
@@ -436,7 +314,7 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
     private bool CanDeleteAccount() => CanEditSelected() && Accounts.Count > 1;
 
     /// <summary>
-    /// 删除所选账户：先检查是否仍被计划指定或是某个实例的当前账户，有阻碍时说明原因；
+    /// 删除所选账户：先检查是否仍被计划指定或正在运行，有阻碍时说明原因；
     /// 可删时确认，然后立即保存目录（一并删除凭据和不再被引用的账户图片）。尚未保存的新账户直接从草稿移除。
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanDeleteAccount))]
@@ -560,14 +438,14 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
             var keepCredentials = result.CredentialError is not null;
             foreach (var item in Accounts)
                 item.MarkSaved(result.Settings.Accounts.Single(saved => saved.Id == item.Id), keepCredentials);
-            RebuildCurrentAccountOptions(result.Settings.Accounts);
             NotifyDirtyChanged();
             // 凭据写入失败与狛荷屋记录改名、删除失败都不回滚目录，一并显示在消息里
             var warnings = new[] { result.CredentialError, result.DataWarning }.OfType<string>().ToArray();
             _lastSaveWarning = warnings.Length > 0 ? string.Join("；", warnings) : null;
             Message = _lastSaveWarning is { } warning ? "账户目录已保存，但" + warning : "账户目录已保存。";
             // 新增的账户保存后才有最近一次运行与指定的计划
-            _ = RefreshOverviewAsync();
+            _ = RefreshPlanUsagesAsync();
+            _ = RefreshRunsAsync();
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -617,14 +495,6 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
                 _ = LoadAsync(force: false);
         });
 
-    /// <summary>任一实例的当前账户在本进程被修改后刷新顶部与列表中的当前账户。</summary>
-    private void OnCurrentAccountChanged(object? sender, PuloniaCurrentAccountChangedEventArgs e)
-        => _dispatcher.InvokeAsync(() =>
-        {
-            if (_isActive)
-                _ = RefreshCurrentAccountsAsync();
-        });
-
     /// <summary>草稿属性变化后更新未保存状态与命令。</summary>
     private void OnAccountPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -650,12 +520,12 @@ public partial class PuloniaAccountsPageViewModel : ViewModel
         NotifyCommands();
     }
 
-    /// <summary>选中账户变化后更新命令，路线 CD 与首领领奖页签随之改为该账户，概况重新读取最近一次运行与指定的计划。</summary>
+    /// <summary>选中账户变化后更新命令，路线 CD 与首领领奖页签随之改为该账户，概况重新读取指定了该账户的计划。</summary>
     partial void OnSelectedAccountChanged(PuloniaAccountItemViewModel? value)
     {
         NotifyCommands();
         SyncProgressAccount(value);
-        _ = RefreshOverviewAsync();
+        _ = RefreshPlanUsagesAsync();
     }
 
     /// <summary>忙碌状态变化后更新命令。</summary>

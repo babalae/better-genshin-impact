@@ -12,14 +12,14 @@ namespace BetterGenshinImpact.ViewModel.Pages;
 
 /// <summary>
 /// 一条龙的运行账户设置，始终编辑同一计划的 <see cref="PuloniaTaskPlan.AccountId"/>：
-/// 跟随当前账户（默认，不切换）或指定账户（运行前切换并核验 UID）。指定账户时清单首位显示“切换账户”准备项。
+/// 游戏里登录的账户（默认，不切换）或指定账户（运行前切换并核验 UID）。指定账户时清单首位显示“切换账户”准备项。
 /// 入口规则与文案和任务计划页共用 <see cref="PuloniaRunAccountText"/>。
 /// </summary>
 public partial class PuloniaOneDragonViewModel
 {
     /// <summary>当前已保存的账户目录，用于显示名称。</summary>
     public ObservableCollection<PuloniaGenshinAccountProfile> GenshinAccounts { get; } = [];
-    /// <summary>运行账户下拉框的选项：“跟随当前账户”加填写了 UID 的账户；键为账户 ID，跟随当前账户为空字符串。</summary>
+    /// <summary>运行账户下拉框的选项：“游戏里登录的账户”加填写了 UID 的账户；键为账户 ID，游戏里登录的账户为空字符串。</summary>
     public ObservableCollection<KeyValuePair<string, string>> RunAccountOptions { get; } = [];
     /// <summary>是否正在查看固定首位的系统准备项。</summary>
     [ObservableProperty] private bool _isAccountPreparationSelected;
@@ -28,13 +28,13 @@ public partial class PuloniaOneDragonViewModel
     /// <summary>账户页视图模型；“查看路线 CD”在导航前记下要查看的账户和配置。测试直接构造时为空。</summary>
     private readonly PuloniaAccountsPageViewModel? _accountsPage;
 
-    /// <summary>当前配置的运行账户设置：空字符串表示跟随当前账户，否则为指定账户 ID。</summary>
+    /// <summary>当前配置的运行账户设置：空字符串表示为游戏里登录的账户执行，否则为指定账户 ID。</summary>
     public string SelectedGenshinAccountId
     {
-        get => SelectedConfiguration?.Plan.AccountId ?? PuloniaRunAccountText.FollowCurrentKey;
+        get => SelectedConfiguration?.Plan.AccountId ?? PuloniaRunAccountText.GameAccountKey;
         set
         {
-            // 下拉框重建选项时会先写回 null，不能据此把指定账户改成跟随当前账户。
+            // 下拉框重建选项时会先写回 null，不能据此把指定账户改成游戏里登录的账户。
             if (value is null || SelectedConfiguration is not { } document) return;
             var accountId = value.Length == 0 ? null : value;
             if (accountId == document.Plan.AccountId) return;
@@ -44,7 +44,7 @@ public partial class PuloniaOneDragonViewModel
             document.ApplyMutation(() => document.Plan.AccountId = accountId, document.SelectedNode);
             NotifyAccountBindingChanged();
             AccountMessage = accountId is null
-                ? "已改为跟随当前账户，将随当前配置自动保存。"
+                ? "已改为游戏里登录的账户，运行时不切换；将随当前配置自动保存。"
                 : "运行账户已更改，将随当前配置自动保存。";
         }
     }
@@ -52,7 +52,7 @@ public partial class PuloniaOneDragonViewModel
     /// <summary>当前配置是否指定了账户；运行前会切换到该账户，因此清单首位显示“切换账户”准备项。</summary>
     public bool HasRunAccount => SelectedConfiguration?.Plan.AccountId is not null;
 
-    /// <summary>配置标题旁是否显示“运行账户”：计划指定了账户，或账户目录有多个账户时；只有一个账户且跟随当前账户时不显示。</summary>
+    /// <summary>配置标题旁是否显示“运行账户”：计划指定了账户，或账户目录有多个账户时；只有一个账户且没有指定账户时不显示。</summary>
     public bool ShowRunAccountEntry => PuloniaRunAccountText.ShouldShow(SelectedConfiguration?.Plan.AccountId, GenshinAccounts.Count);
 
     /// <summary>配置标题旁显示的运行账户；指定的账户已删除或没有 UID 时明确说明。</summary>
@@ -73,8 +73,8 @@ public partial class PuloniaOneDragonViewModel
         OnPropertyChanged(nameof(RunAccountText));
         OnPropertyChanged(nameof(RunAccountProblem));
         OnPropertyChanged(nameof(HasRunAccountProblem));
-        // 运行账户设置决定“运行于”单选还是多选与默认实例；换配置或改设置后恢复默认选择
-        RunTargets.SetPlan(SelectedConfiguration?.Id, SelectedConfiguration?.Plan.AccountId);
+        // 运行账户设置决定“运行于”单选还是多选；换配置或改设置后恢复默认选择
+        RunTargets.SetPlan(SelectedConfiguration?.Id, SelectedConfiguration?.Plan.AccountId, GenshinAccounts);
     }
 
     /// <summary>加载成功保存的账户目录（首次使用时建立“我的账户”），并重建运行账户选项。</summary>
@@ -95,7 +95,7 @@ public partial class PuloniaOneDragonViewModel
     [RelayCommand] private void ManageGenshinAccounts() => _navigation?.Navigate(typeof(PuloniaAccountsPage));
 
     /// <summary>
-    /// “更多 → 查看路线 CD”：跳到账户页的“路线 CD”，选中这份配置按统筹设计 5.6 选出的账户（指定账户或本实例当前账户），
+    /// “更多 → 查看路线 CD”：跳到账户页的“路线 CD”，选中这份配置按统筹设计 5.6 选出的账户（指定账户或本实例最近一次运行的账户），
     /// 并按这份配置筛选。本页不显示路线 CD 标记，因此没有“CD 按账户”选择器。
     /// </summary>
     [RelayCommand]

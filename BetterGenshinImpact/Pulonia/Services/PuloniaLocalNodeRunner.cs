@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.GameTask;
@@ -44,7 +45,7 @@ internal sealed class PuloniaLocalNodeRunner
     /// <param name="snapshot">运行快照。</param>
     /// <param name="attempt">从 1 开始的尝试次数。</param>
     /// <param name="requiresGameSession">节点是否需要游戏会话。</param>
-    /// <param name="expectedUid">指定账户的运行在游戏节点前要核验的 UID；为空时不核验。</param>
+    /// <param name="expectedUid">运行账户的 UID，游戏节点前核验；运行开始时没有读到 UID 时为空，不核验。</param>
     /// <param name="accountId">本次运行的运行账户 ID；未确定时为空。</param>
     /// <param name="ct">节点取消令牌。</param>
     /// <returns>执行器结果。</returns>
@@ -55,7 +56,7 @@ internal sealed class PuloniaLocalNodeRunner
     {
         // 1. 游戏节点取得输入所有权与运行环境；纯任务不触碰游戏
         using var lease = requiresGameSession ? await AcquireLeaseAsync(ct).ConfigureAwait(false) : null;
-        // 2. 指定账户的运行：取得输入后重新核验实际 UID，身份不符时不进入业务
+        // 2. 取得输入后再读一次 UID，已换成其他账户时不进入业务
         if (lease is not null && expectedUid is not null)
             await VerifyAsync(lease.Runtime, expectedUid, ct).ConfigureAwait(false);
         // 3. 游戏节点把租约记录的运行环境交给执行器，节点内的任务只使用它
@@ -71,25 +72,17 @@ internal sealed class PuloniaLocalNodeRunner
     /// 在本进程的游戏中准备指定账户并返回完整核验 UID。
     /// </summary>
     /// <param name="account">运行快照中固定的账户资料；图片按快照路径读取，凭据按账户固定目标名读取最新值。</param>
-    /// <param name="switchStarted">切号器即将离开主界面去登出或登录时调用；之后失败时调用方据此把实例当前账户改为“未确定”。</param>
     /// <param name="ct">取消令牌。</param>
     /// <returns>完整核验 UID。</returns>
     /// <exception cref="PuloniaGenshinAccountException">无法准备游戏环境、切换或核验账户。</exception>
-    public async Task<string> PrepareAccountAsync(PuloniaGenshinAccountProfile account, Action switchStarted,
-        CancellationToken ct)
+    public async Task<string> PrepareAccountAsync(PuloniaGenshinAccountProfile account, CancellationToken ct)
     {
         var accountSwitcher = _accountSwitcher
                               ?? throw new PuloniaGenshinAccountException("当前实例没有账户切换能力。", new InvalidOperationException());
-        // 1. 账户准备同样需要独占游戏输入；环境无法准备时按账户失败处理，不进入业务
-        PuloniaGameTaskLease preparedLease;
-        try { preparedLease = await AcquireLeaseAsync(ct).ConfigureAwait(false); }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        { throw new PuloniaGenshinAccountException("无法准备账户的游戏环境：" + ex.Message, ex); }
-        using var lease = preparedLease;
-        // 2. 切换并核验
+        using var lease = await AcquireAccountLeaseAsync(ct).ConfigureAwait(false);
         try
         {
-            return await accountSwitcher.PrepareAsync(lease.Runtime, account, switchStarted, ct).ConfigureAwait(false);
+            return await accountSwitcher.PrepareAsync(lease.Runtime, account, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -99,25 +92,29 @@ internal sealed class PuloniaLocalNodeRunner
     }
 
     /// <summary>
-    /// 在本进程的游戏中只读地读取当前 UID，供跟随当前账户的 UID 比对：不按键，最多约 3 秒。
-    /// 没有切号器、取不到游戏环境或识别失败时都返回 null（记为未比对），不阻止运行。
+    /// 在本进程的游戏中只读地读取当前 UID，供没有指定账户的运行确定运行账户：不按键，最多约 3 秒。
     /// </summary>
+    /// <param name="knownUids">账户目录里已有的 UID，优先识别为其中之一。</param>
     /// <param name="ct">取消令牌。</param>
-    /// <returns>完整 UID；读不到时为 null。</returns>
-    public async Task<string?> TryReadUidAsync(CancellationToken ct)
+    /// <returns>完整 UID；读不到或没有切号器（纯任务服务）时为 null。</returns>
+    /// <exception cref="PuloniaGenshinAccountException">无法准备游戏环境。</exception>
+    public async Task<string?> ReadUidAsync(IReadOnlyCollection<string> knownUids, CancellationToken ct)
     {
         if (_accountSwitcher is null)
             return null;
-        try
-        {
-            using var lease = await AcquireLeaseAsync(ct).ConfigureAwait(false);
-            return await _accountSwitcher.TryReadUidAsync(lease.Runtime, ct).ConfigureAwait(false);
-        }
+        using var lease = await AcquireAccountLeaseAsync(ct).ConfigureAwait(false);
+        return await _accountSwitcher.TryReadUidAsync(lease.Runtime, knownUids, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 为读取 UID 或切换账户取得游戏租约；环境无法准备时按账户失败处理，不进入业务。
+    /// </summary>
+    /// <param name="ct">取消令牌。</param>
+    private async Task<PuloniaGameTaskLease> AcquireAccountLeaseAsync(CancellationToken ct)
+    {
+        try { return await AcquireLeaseAsync(ct).ConfigureAwait(false); }
         catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // 读不到 UID 只是不比对；游戏环境问题由随后的游戏节点按原有规则报告。
-            return null;
-        }
+        { throw new PuloniaGenshinAccountException("无法准备游戏环境：" + ex.Message, ex); }
     }
 
     /// <summary>

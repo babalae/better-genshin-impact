@@ -28,7 +28,7 @@ public sealed partial class PuloniaTaskStore
 
     /// <summary>
     /// 读取账户目录。文件尚不存在时（首次使用）在写锁内建立只含“我的账户”的目录并落盘，
-    /// 保证各实例首次读取当前账户时引用的是同一个已保存的账户。
+    /// 保证各实例首次读取时引用的是同一个已保存的账户。
     /// </summary>
     public async Task<PuloniaGenshinAccountSettings> LoadAccountSettingsAsync(CancellationToken ct = default)
     {
@@ -58,7 +58,7 @@ public sealed partial class PuloniaTaskStore
     /// <remarks>
     /// 运行快照只记录凭据目标名，排队的运行在登录时读取当前凭据：改密码后旧运行使用新密码；
     /// 账户被移除或改用不使用密码的登录方式后，旧运行也无法再用密码登录。
-    /// 删除账户前的引用检查（被计划指定、是某实例的当前账户）由账户应用服务负责，存储层只保证目录结构合法。
+    /// 删除账户前的引用检查（被计划指定、正在运行）由账户应用服务负责，存储层只保证目录结构合法。
     /// </remarks>
     /// <param name="settings">要保存的账户目录草稿，调用方对象不会被修改</param>
     /// <param name="credentials">以账户 ID 为键的新登录凭据；未列出的账户保留已保存凭据</param>
@@ -87,6 +87,44 @@ public sealed partial class PuloniaTaskStore
             DeleteRemovedAccountImages(current, candidate);
             DeleteRemovedAccountProgress(current, candidate);
             return new PuloniaGenshinAccountSaveResult(candidate, credentialError);
+        }
+        finally { _gate.Release(); }
+    }
+
+    /// <summary>
+    /// 取得 UID 对应的账户；目录中没有时自动登记并保存：有未填 UID 的账户（最多一个）就把 UID 填给它，否则新建“账户 尾号 1234”。
+    /// 服务器按 UID 推断。查找与登记在同一把写锁内，两个实例同时登记不会互相覆盖。
+    /// </summary>
+    /// <param name="uid">游戏里读到的完整 UID</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>对应的账户，以及本次是否登记了它</returns>
+    internal async Task<(PuloniaGenshinAccountProfile Account, bool Added)> GetOrAddAccountByUidAsync(string uid,
+        CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            using var writerLock = await AcquireWriterLockAsync(ct).ConfigureAwait(false);
+            var settings = await EnsureAccountSettingsCoreAsync(ct).ConfigureAwait(false);
+            if (settings.Accounts.FirstOrDefault(item => item.Uid == uid) is { } existing)
+                return (existing, false);
+            // 1. 没有填 UID 的账户就是用户最初使用的“我的账户”，优先填给它
+            var account = settings.Accounts.FirstOrDefault(item => item.Uid is null);
+            if (account is null)
+            {
+                // 2. 新建账户；名称已被占用（不同服务器可能有相同尾号）时改用完整 UID
+                var name = "账户 尾号 " + uid[^4..];
+                if (settings.Accounts.Any(item => item.Name.Trim() == name))
+                    name = "账户 " + uid;
+                account = new PuloniaGenshinAccountProfile { Name = name };
+                settings.Accounts.Add(account);
+            }
+            account.Uid = uid;
+            account.ServerTimeZone = PuloniaServerTime.GetServerTimeZoneByUid(uid);
+            ValidateAccountSettings(settings);
+            settings.Revision = checked(settings.Revision + 1);
+            await WriteAtomicallyAsync(AccountSettingsPath, PuloniaTaskJson.Write(settings), ct).ConfigureAwait(false);
+            return (account, true);
         }
         finally { _gate.Release(); }
     }

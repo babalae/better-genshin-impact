@@ -58,7 +58,7 @@ public sealed class PuloniaTaskRunPreviewItem
 /// <param name="PlanName">计划名称。</param>
 /// <param name="AccountId">本次预测读取完成记录的账户 ID。</param>
 /// <param name="AccountName">该账户的名称。</param>
-/// <param name="AccountNotice">账户不是按计划设置选出时的说明（例如本实例当前账户未确定，退回账户列表第一个）；正常选出时为空。</param>
+/// <param name="AccountNotice">计划没有指定账户、按最近一次运行的账户或列表第一个账户预测时的说明；账户已确定时为空。</param>
 /// <param name="ServerUtcOffsetMinutes">判定日切使用的服务器偏移（该账户的服务器时区），单位分钟。</param>
 /// <param name="PreparedAt">预测时刻。</param>
 /// <param name="Items">按执行顺序排列的叶子节点。</param>

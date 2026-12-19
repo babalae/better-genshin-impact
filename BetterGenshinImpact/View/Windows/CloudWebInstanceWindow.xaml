@@ -103,19 +103,6 @@
                                Command="{Binding CancelCreateCommand, Mode=OneWay}"
                                ToolTip="取消新建" AutomationProperties.Name="取消新建" />
                 </Grid>
-                <!-- 账户目录有多个账户时选择新实例的 Pulonia 当前账户，默认第一个；只有一个账户时不显示。 -->
-                <StackPanel Margin="0,10,0,0"
-                            Visibility="{Binding ShowAccountChoice, Mode=OneWay, Converter={StaticResource CloudBooleanToVisibilityConverter}}">
-                    <TextBlock Text="当前账户" FontSize="12" Margin="0,0,0,7" />
-                    <ComboBox MinHeight="32"
-                              HorizontalAlignment="Stretch"
-                              AutomationProperties.Name="新实例的当前账户"
-                              DisplayMemberPath="DisplayText"
-                              ItemsSource="{Binding AccountOptions, Mode=OneWay}"
-                              SelectedValue="{Binding NewInstanceAccountId, Mode=TwoWay}"
-                              SelectedValuePath="Id"
-                              ToolTip="这个云原神实例的游戏将登录的账户；云原神实例不能自动切换账户" />
-                </StackPanel>
                 <TextBlock Text="{Binding CreationError, Mode=OneWay}" Style="{StaticResource CloudErrorTextStyle}" />
             </StackPanel>
         </Border>

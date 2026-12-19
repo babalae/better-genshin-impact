@@ -38,7 +38,6 @@
     <Grid Margin="16,12,16,16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -64,50 +63,7 @@
                        ToolTip="新增一个账户：填写名称、UID 和服务器，UID 可以从当前游戏读取" />
         </Grid>
 
-        <!-- 本实例当前账户：修改立即保存，未确定时提示。 -->
-        <Border Grid.Row="1"
-                Margin="0,14,0,12"
-                Padding="14,10"
-                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="8">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock FontWeight="SemiBold" Text="本实例当前账户" />
-                    <TextBlock Margin="0,2,0,0"
-                               FontSize="12"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="{Binding ViewModel.CurrentInstanceText, Mode=OneWay}"
-                               TextWrapping="Wrap" />
-                </StackPanel>
-                <ComboBox Grid.Column="1"
-                          MinWidth="220"
-                          Margin="16,0,0,0"
-                          VerticalAlignment="Center"
-                          AutomationProperties.Name="本实例当前账户"
-                          DisplayMemberPath="DisplayText"
-                          IsEnabled="{Binding ViewModel.CanEdit, Mode=OneWay}"
-                          ItemsSource="{Binding ViewModel.CurrentAccountOptions, Mode=OneWay}"
-                          SelectedValue="{Binding ViewModel.CurrentAccountId, Mode=TwoWay}"
-                          SelectedValuePath="Id" />
-                <TextBlock Grid.Column="2"
-                           Margin="12,0,0,0"
-                           VerticalAlignment="Center"
-                           FontSize="12"
-                           Foreground="{DynamicResource SystemFillColorCautionBrush}"
-                           Text="{Binding ViewModel.CurrentAccountHint, Mode=OneWay}"
-                           TextWrapping="Wrap"
-                           Visibility="{Binding ViewModel.HasCurrentAccountHint, Mode=OneWay, Converter={StaticResource AccountsBoolVisibility}}" />
-            </Grid>
-        </Border>
-
-        <Grid Grid.Row="2">
+        <Grid Grid.Row="1" Margin="0,14,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -170,20 +126,23 @@
                                                TextTrimming="CharacterEllipsis"
                                                ToolTip="{Binding Name, Mode=OneWay}" />
                                 </DockPanel>
-                                <TextBlock Margin="0,2,0,0"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                           Text="{Binding InstancesText, Mode=OneWay, StringFormat=是{0}的当前账户}"
-                                           TextTrimming="CharacterEllipsis"
-                                           ToolTip="{Binding InstancesText, Mode=OneWay}"
-                                           Visibility="{Binding HasInstances, Mode=OneWay, Converter={StaticResource AccountsBoolVisibility}}" />
-                                <!-- 账户正被运行占用时显示在哪个实例运行，例如“运行中 · 云原神 · 小号a”。 -->
+                                <!-- 正在运行时显示“正在云原神 · 小号a 做 每日一条龙”，没有运行时显示最近一次运行的时间和任务。 -->
                                 <TextBlock Margin="0,2,0,0"
                                            FontSize="12"
                                            Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
                                            Text="{Binding RunningText, Mode=OneWay}"
                                            TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding RunningText, Mode=OneWay}"
                                            Visibility="{Binding IsRunning, Mode=OneWay, Converter={StaticResource AccountsBoolVisibility}}" />
+                                <Grid Visibility="{Binding IsRunning, Mode=OneWay, Converter={StaticResource AccountsBoolVisibilityRevert}}">
+                                    <TextBlock Margin="0,2,0,0"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                               Text="{Binding LastRunSummary, Mode=OneWay}"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding LastRunText, Mode=OneWay}"
+                                               Visibility="{Binding HasLastRun, Mode=OneWay, Converter={StaticResource AccountsBoolVisibility}}" />
+                                </Grid>
                                 <TextBlock Margin="0,2,0,0"
                                            FontSize="12"
                                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"
@@ -231,12 +190,12 @@
                                            Command="{Binding ViewModel.ReadUidCommand, Mode=OneWay}"
                                            Content="从当前游戏读取"
                                            Icon="{ui:SymbolIcon ScanText24}"
-                                           ToolTip="请先让本实例的游戏停在主界面；只截图识别，不按键" />
+                                           ToolTip="只截图识别本实例游戏画面右下角的 UID，不按键" />
                             </Grid>
                             <TextBlock Margin="0,0,0,14"
                                        FontSize="12"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       Text="完整的 9 或 10 位数字，不能与其他账户重复。目录中最多一个账户可以不填 UID；没有 UID 的账户不能被计划指定，也不做 UID 比对。"
+                                       Text="完整的 9 或 10 位数字，不能与其他账户重复。目录中最多一个账户可以不填 UID；没有 UID 的账户不能被计划指定；下次运行时读到新的 UID 会自动填给它。"
                                        TextWrapping="Wrap" />
 
                             <TextBlock Margin="0,0,0,6" Text="服务器" />
@@ -254,23 +213,17 @@
                                        Text="决定这个账户的路线 CD 按哪个时区日切。"
                                        TextWrapping="Wrap" />
 
-                            <TextBlock Margin="0,0,0,6" Text="作为哪些实例的当前账户" />
-                            <TextBlock Margin="0,0,0,14"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       Text="{Binding ViewModel.SelectedAccount.InstancesDetailText, Mode=OneWay}"
-                                       TextWrapping="Wrap" />
-
                             <!-- 最近一次运行：所有实例中运行账户为该账户、最晚提交的一次。 -->
                             <TextBlock Margin="0,0,0,6" Text="最近一次运行" />
                             <TextBlock Margin="0,0,0,14"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       Text="{Binding ViewModel.LastRunText, Mode=OneWay}"
+                                       Text="{Binding ViewModel.SelectedAccount.LastRunText, Mode=OneWay}"
                                        TextWrapping="Wrap" />
 
                             <!-- 指定了该账户的计划：点击跳转到任务计划页或新一条龙页并选中该计划。 -->
                             <TextBlock Margin="0,0,0,6" Text="指定了该账户的计划" />
                             <TextBlock Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       Text="没有计划指定这个账户。跟随当前账户的计划为各实例的当前账户运行。"
+                                       Text="没有计划指定这个账户。没有指定账户的计划，游戏里登录着谁就为谁执行。"
                                        TextWrapping="Wrap"
                                        Visibility="{Binding ViewModel.HasPlanUsages, Mode=OneWay, Converter={StaticResource AccountsBoolVisibilityRevert}}" />
                             <ItemsControl AutomationProperties.Name="指定了该账户的计划" ItemsSource="{Binding ViewModel.PlanUsages, Mode=OneWay}">
@@ -480,7 +433,7 @@
         </Grid>
 
         <!-- 底部：操作结果、未保存提示、取消游戏操作、放弃修改与保存。 -->
-        <Grid Grid.Row="3" Margin="0,12,0,0">
+        <Grid Grid.Row="2" Margin="0,12,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />

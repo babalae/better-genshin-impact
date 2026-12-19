@@ -18,7 +18,7 @@ public sealed class PuloniaTaskRequest
     /// </summary>
     public string PlanId { get; init; } = string.Empty;
 
-    // 请求不再携带账户 ID：运行账户只由计划的运行账户设置和实例当前账户在运行开始时决定。
+    // 请求不再携带账户 ID：运行账户在运行开始时由计划的运行账户设置和游戏里的 UID 决定。
 
     /// <summary>
     /// 服务器相对 UTC 的分钟偏移，用于计算路线 CD 的日、周重置窗口。
@@ -48,13 +48,6 @@ public sealed class PuloniaTaskRequest
     public DateTimeOffset? TriggerActivatedAtUtc { get; init; }
     /// <summary>本次自动请求的繁忙策略。</summary>
     public PuloniaTaskBusyPolicy BusyPolicy { get; init; }
-
-    /// <summary>
-    /// 切换前检查（统筹设计 4.6）的人工确认：指定账户的运行需要切换到某个账户，而另一个在线实例的当前账户就是它时，
-    /// 切换会把那个实例挤下线。只有在本实例界面手动运行、并在提交前确认过时为 true；触发器、命令行与主实例下发总为 false，
-    /// 这时不切换，运行进入待处理。
-    /// </summary>
-    public bool AllowDisplaceOnlineInstance { get; init; }
 
     // 请求不再携带执行实例：运行总在提交它的实例执行，执行实例记在运行记录的 instance；
     // 主实例要在子实例运行时经 pulonia.run.submit 整次下发，由子实例在本地提交。
