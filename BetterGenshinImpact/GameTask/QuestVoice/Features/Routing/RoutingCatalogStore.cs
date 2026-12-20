@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.GameTask.QuestVoice.Core.Routing;
-using BetterGenshinImpact.GameTask.QuestVoice.Core.Tts;
+using BetterGenshinImpact.GameTask.QuestVoice.Core.TTS;
 
 namespace BetterGenshinImpact.GameTask.QuestVoice.Features.Routing;
 
@@ -77,8 +77,9 @@ public sealed class RoutingCatalogStore
         var voices = catalog.Voices.Select(voice =>
         {
             var remote = voice.InstanceId is null ? serverSidePaths : voice.InstanceId == "remote";
-            var assets = Tts.TtsProviderRegistry.GetInfo(voice.ProviderId).Capabilities.VoiceAssets;
-            string? Asset(string value) => !assets ? null : remote ? value
+            var assets = TTS.TtsProviderRegistry.GetInfo(voice.ProviderId).Capabilities.VoiceAssets;
+            // 未填写的资源保存为空字符串，不能被解析成目录本身。
+            string? Asset(string value) => !assets ? null : string.IsNullOrWhiteSpace(value) ? "" : remote ? value
                 : Path.GetRelativePath(directory, Path.GetFullPath(value, directory)).Replace('\\', '/');
             return new
             {

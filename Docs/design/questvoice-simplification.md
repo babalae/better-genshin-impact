@@ -1,7 +1,18 @@
 # 自动配音优化设计
 
-> 状态：第 4 版，已实施，待游戏内验收 · 2026-10-30  
+> 状态：第 5 版，已实施，待游戏内验收 · 2026-12-05  
 > 关联：[实时触发器生命周期](realtime-trigger.md) · [TaskTriggerDispatcher 依赖注入](task-trigger-dispatcher-di.md) · [配置持久化](config-persistence.md) · [插件系统与 OCR 模型插件化](plugin-system.md) · 用户文档 [questvoice.md](../technical/questvoice.md)
+
+第 5 版变更（界面与配置结构重做，第 3 节中的窗口结构以本节为准）：
+
+- 设置窗口改为左侧导航的 6 个页面：常规、语音引擎、声线、角色、剧情与预合成、高级。“常规”页给出 4 个设置步骤，每步可直接跳转；卡片只保留一个“设置”按钮，另有“选择剧情”直达剧情页。
+- 版本 2 目录只校验结构（身份、名称、引用），未填完的 GPT 声线和未指定声音的普通引擎声线可以保存；运行时由资源检查判定不可用，按“声线失效时”处理。自动保存的校验错误转成指向具体声线或角色的中文说明。声线列表支持右键删除，删除仍被引用的声线时确认后把引用改回“使用默认”。
+- “声线”从引擎页独立成页，4 个引擎共用同一个编辑器；“角色”页上方固定为“其他角色 / 旅行者 / 旁白 / 声线失效时”，下方角色列表每行直接选择声线，支持“全部 / 本剧情 / 未分配”筛选和按名称自动分配。
+- 删除两个隐藏开关：`RoutingEnabled`（关闭时 GPT 回退到没有界面的旧字段）和没有界面、默认关闭的 `ScriptLanguageRoutingEnabled`（导致选择剧情后实时配音不使用剧情原文和预合成缓存）。现在角色目录始终启用，选择剧情即启用剧情原文；中文配音也能复用预合成语音。
+- 配置合并：GPT-SoVITS 的连接从顶层字段（`ServiceUrl`、`UseRemoteService`、`Remote*` 等）并入 `Engines["gpt-sovits"]`，`ExtraProviders` 更名为 `Engines`；GPT 的声音只来自声线，没有声线时配置检查提示为“其他角色”选择声线。旧字段在读取时被忽略。
+- 新增 `SpeechLanguage`（配音语言），替代只对日语生效的剧情语言路由；`SelectedChapterId` 由 `SelectedChapterIds` 取代。
+- 视图模型移到 `ViewModel/Pages/QuestVoiceSettings/`：`QuestVoiceSettingsViewModel`（宿主）、`EngineSettingsViewModel`（一个类覆盖 4 个引擎，按能力显示）、`QuestVoiceCatalogViewModel`（声线与角色草稿，按职责拆为加载、自动保存、声线、角色 4 个文件）、`StoryWorkspaceViewModel`（剧情、原文、预合成）。删除按引擎拆分的 4 个视图模型和 9 个视图。
+- 卡片文案去掉 P0 / P1、OCR 等术语；流程、最近事件和日志收进“运行详情”。
 
 第 4 版变更：
 

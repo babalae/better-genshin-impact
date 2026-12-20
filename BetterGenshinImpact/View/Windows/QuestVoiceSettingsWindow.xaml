@@ -5,14 +5,12 @@
                  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
-                 xmlns:pages="clr-namespace:BetterGenshinImpact.View.Pages"
-                 xmlns:settings="clr-namespace:BetterGenshinImpact.View.Pages.QuestVoiceSettings"
-                 xmlns:vm="clr-namespace:BetterGenshinImpact.ViewModel.Pages"
-                 xmlns:enginevm="clr-namespace:BetterGenshinImpact.ViewModel.Pages.QuestVoiceSettings"
+                 xmlns:pages="clr-namespace:BetterGenshinImpact.View.Pages.QuestVoiceSettings"
+                 xmlns:vm="clr-namespace:BetterGenshinImpact.ViewModel.Pages.QuestVoiceSettings"
                  Title="{i18n:T 自动配音设置}"
-                 Width="980"
-                 Height="780"
-                 MinWidth="760"
+                 Width="1080"
+                 Height="760"
+                 MinWidth="820"
                  MinHeight="560"
                  d:DataContext="{d:DesignInstance Type=vm:QuestVoiceSettingsViewModel}"
                  ExtendsContentIntoTitleBar="True"
@@ -25,20 +23,18 @@
                  ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
                  ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
     <ui:FluentWindow.Resources>
-        <BooleanToVisibilityConverter x:Key="QuestVoiceBoolVisibility" />
-        <!-- 引擎设置按模型类型选择模板 -->
-        <DataTemplate DataType="{x:Type vm:GptSovitsSettingsViewModel}"><settings:GptSovitsSettingsView /></DataTemplate>
-        <DataTemplate DataType="{x:Type enginevm:VoicevoxSettingsViewModel}"><settings:VoicevoxSettingsView /></DataTemplate>
-        <DataTemplate DataType="{x:Type enginevm:VitsSettingsViewModel}"><settings:VitsSettingsView /></DataTemplate>
-        <DataTemplate DataType="{x:Type enginevm:OpenAiSpeechSettingsViewModel}"><settings:OpenAiSpeechSettingsView /></DataTemplate>
-        <Style x:Key="QuestVoiceSectionStyle" TargetType="Border">
-            <Setter Property="Padding" Value="16" />
-            <Setter Property="Margin" Value="0,0,0,12" />
-            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="8" />
-        </Style>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/BetterGI;component/View/Pages/QuestVoiceSettings/QuestVoiceStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <!-- 左侧导航项：图标 + 文字，选中时显示强调色竖条 -->
+            <Style x:Key="QvNavItem" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                <Setter Property="Padding" Value="12,9" />
+                <Setter Property="Margin" Value="0,0,0,2" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            </Style>
+        </ResourceDictionary>
     </ui:FluentWindow.Resources>
     <Grid>
         <Grid.RowDefinitions>
@@ -48,173 +44,96 @@
         </Grid.RowDefinitions>
         <ui:TitleBar Grid.Row="0" Title="{i18n:T 自动配音设置}" Icon="{ui:SymbolIcon Speaker224}" />
 
-        <TabControl Grid.Row="1" Margin="16,4,16,0" BorderThickness="0">
-            <!-- 引擎与声线：左侧 4 个引擎，★ 为默认引擎；右侧为所选引擎的全部设置 -->
-            <TabItem Header="引擎与声线">
-                <Grid Margin="0,12,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="210" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <ListBox Grid.Column="0" ItemsSource="{Binding Engines, Mode=OneWay}" SelectedItem="{Binding SelectedEngine, Mode=TwoWay}" Margin="0,0,12,0">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <StackPanel Orientation="Horizontal">
-                                    <ui:TextBlock Text="★" Width="18" Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
-                                                  Visibility="{Binding IsDefault, Mode=OneWay, Converter={StaticResource QuestVoiceBoolVisibility}}" />
-                                    <ui:TextBlock Text="{Binding Provider.DisplayName, Mode=OneWay}" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                    <Grid Grid.Column="1">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <ui:TextBlock VerticalAlignment="Center" TextWrapping="Wrap"
-                                          Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                          Text="★ 为正式配音使用的默认引擎；已分配给角色的声线仍按各自引擎播放。" />
-                            <ui:Button Grid.Column="1" Margin="12,0,0,0" Content="设为默认引擎" Icon="{ui:SymbolIcon Star24}"
-                                       Command="{Binding SetDefaultEngineCommand, Mode=OneWay}" />
-                        </Grid>
-                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                            <ContentControl Margin="0,0,12,12" Content="{Binding SelectedEngine.Settings, Mode=OneWay}"
-                                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" />
-                        </ScrollViewer>
-                    </Grid>
-                </Grid>
-            </TabItem>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="200" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
 
-            <!-- 角色：角色声线开关、旅行者、默认 NPC 与旁白、角色列表 -->
-            <TabItem Header="角色">
-                <ScrollViewer Margin="0,12,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="0,0,12,12">
-                        <Border Style="{StaticResource QuestVoiceSectionStyle}" IsEnabled="{Binding IsConfigEditable, Mode=OneWay}">
-                            <StackPanel>
-                                <ui:ToggleSwitch Content="启用角色声线" IsChecked="{Binding Config.RoutingEnabled, Mode=TwoWay}" />
-                                <ui:TextBlock Text="关闭时所有台词使用默认引擎的默认声音；开启后按角色分配的声线朗读，未匹配的角色使用默认 NPC 声线。"
-                                              Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" Margin="0,6,0,0" />
-                            </StackPanel>
-                        </Border>
-                        <pages:QuestVoiceManagementView DataContext="{Binding Management, Mode=OneWay}" />
+            <!-- 导航：顺序与 QuestVoiceSettingsPage 枚举一致 -->
+            <ListBox Grid.Column="0" Margin="12,8,8,12" Background="Transparent" BorderThickness="0"
+                     ItemContainerStyle="{StaticResource QvNavItem}"
+                     SelectedIndex="{Binding SelectedPageIndex, Mode=TwoWay}">
+                <ListBoxItem>
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon Symbol="Settings24" Margin="0,0,12,0" />
+                        <ui:TextBlock Text="{i18n:T 常规}" VerticalAlignment="Center" />
                     </StackPanel>
-                </ScrollViewer>
-            </TabItem>
-
-            <!-- 识别：OCR 直接使用全局 OCR，模型跟随 OCR 配置，设备跟随硬件加速设置 -->
-            <TabItem Header="识别">
-                <ScrollViewer Margin="0,12,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="0,0,12,12" IsEnabled="{Binding IsConfigEditable, Mode=OneWay}">
-                        <Border Style="{StaticResource QuestVoiceSectionStyle}">
-                            <StackPanel>
-                                <ui:TextBlock Text="OCR" FontWeight="SemiBold" />
-                                <ui:TextBlock Text="直接使用 BetterGI 全局 OCR，不需要另外准备模型：模型跟随“设置 → OCR 配置 → PaddleOCR模型”（自动选项按游戏语言选择），推理设备跟随“设置 → 硬件加速”，开启“OCR 使用 CPU”时固定使用 CPU。修改模型或游戏语言后，下一次识别即使用新模型。"
-                                              Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" Margin="0,6,0,0" />
-                            </StackPanel>
-                        </Border>
-                        <Border Style="{StaticResource QuestVoiceSectionStyle}">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <ui:TextBlock Text="采样间隔（毫秒）" FontWeight="SemiBold" />
-                                    <ui:TextBlock Text="从截图器已有的画面中按此间隔取样（50～500 毫秒），不另外截图。"
-                                                  Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" Margin="0,6,0,0" />
-                                </StackPanel>
-                                <ui:NumberBox Grid.Column="1" Width="140" Margin="16,0,0,0" VerticalAlignment="Center" MaxDecimalPlaces="0"
-                                              Minimum="50" Maximum="500" SpinButtonPlacementMode="Inline"
-                                              Value="{Binding Config.SampleIntervalMilliseconds, Mode=TwoWay}" />
-                            </Grid>
-                        </Border>
+                </ListBoxItem>
+                <ListBoxItem>
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon Symbol="PlugConnected24" Margin="0,0,12,0" />
+                        <ui:TextBlock Text="{i18n:T 语音引擎}" VerticalAlignment="Center" />
                     </StackPanel>
-                </ScrollViewer>
-            </TabItem>
-
-            <!-- 高级：超时、缺失策略、角色目录文件 -->
-            <TabItem Header="高级">
-                <ScrollViewer Margin="0,12,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="0,0,12,12">
-                        <Border Style="{StaticResource QuestVoiceSectionStyle}" IsEnabled="{Binding IsConfigEditable, Mode=OneWay}">
-                            <StackPanel>
-                                <ui:TextBlock Text="网络超时（秒，对所有引擎生效）" FontWeight="SemiBold" Margin="0,0,0,8" />
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" Margin="0,0,8,0">
-                                        <ui:TextBlock Text="连接（1～120）" Margin="0,0,0,6" />
-                                        <ui:NumberBox Minimum="1" Maximum="120" MaxDecimalPlaces="0" Value="{Binding Config.ConnectTimeoutSeconds, Mode=TwoWay}" />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" Margin="0,0,8,0">
-                                        <ui:TextBlock Text="请求（1～600）" Margin="0,0,0,6" />
-                                        <ui:NumberBox Minimum="1" Maximum="600" MaxDecimalPlaces="0" Value="{Binding Config.RequestTimeoutSeconds, Mode=TwoWay}" />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2">
-                                        <ui:TextBlock Text="合成（1～600）" Margin="0,0,0,6" />
-                                        <ui:NumberBox Minimum="1" Maximum="600" MaxDecimalPlaces="0" Value="{Binding Config.SynthesisTimeoutSeconds, Mode=TwoWay}" />
-                                    </StackPanel>
-                                </Grid>
-                            </StackPanel>
-                        </Border>
-                        <Border Style="{StaticResource QuestVoiceSectionStyle}" DataContext="{Binding Management, Mode=OneWay}">
-                            <StackPanel IsEnabled="{Binding CanEditDraft, Mode=OneWay}">
-                                <ui:TextBlock Text="找不到角色声线时" FontWeight="SemiBold" Margin="0,0,0,6" />
-                                <ComboBox ItemsSource="{Binding MissingPolicyChoices, Mode=OneWay}" DisplayMemberPath="Value" SelectedValuePath="Key"
-                                          SelectedValue="{Binding MissingVoicePolicy, Mode=TwoWay}" />
-                                <ui:TextBlock Text="角色没有绑定声线或声线资源不可用时的处理方式；普通 NPC 总是使用默认 NPC 声线。"
-                                              Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" Margin="0,6,0,0" />
-                            </StackPanel>
-                        </Border>
-                        <Border Style="{StaticResource QuestVoiceSectionStyle}">
-                            <StackPanel>
-                                <ui:TextBlock Text="角色目录文件" FontWeight="SemiBold" Margin="0,0,0,6" />
-                                <Grid IsEnabled="{Binding IsConfigEditable, Mode=OneWay}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <ui:TextBox Text="{Binding Config.RoutingCatalogPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, Delay=600}" />
-                                    <ui:Button Grid.Column="1" Margin="8,0,0,0" Content="浏览" Icon="{ui:SymbolIcon FolderOpen24}" Command="{Binding BrowseRoutingCatalogCommand, Mode=OneWay}" />
-                                </Grid>
-                                <ui:TextBlock Text="角色、旅行者和声线保存在这个 JSON 文件中，便于分享；更换路径前请先导出或处理当前未保存的修改。"
-                                              Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" Margin="0,6,0,8" />
-                                <WrapPanel DataContext="{Binding Management, Mode=OneWay}" IsEnabled="{Binding IsEditingAllowed, Mode=OneWay}">
-                                    <ui:Button Content="重新加载" Command="{Binding DiscardAndReloadCommand, Mode=OneWay}" Margin="0,0,8,8" />
-                                    <ui:Button Content="校验" Command="{Binding ValidateDraftCommand, Mode=OneWay}" Margin="0,0,8,8" />
-                                    <ui:Button Content="导入…" Command="{Binding ImportCommand, Mode=OneWay}" Margin="0,0,8,8" />
-                                    <ui:Button Content="导出…" Command="{Binding ExportCommand, Mode=OneWay}" Margin="0,0,8,8" />
-                                    <ui:Button Content="新建空目录" Command="{Binding NewCatalogCommand, Mode=OneWay}" Margin="0,0,8,8" />
-                                </WrapPanel>
-                            </StackPanel>
-                        </Border>
+                </ListBoxItem>
+                <ListBoxItem>
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon Symbol="Mic24" Margin="0,0,12,0" />
+                        <ui:TextBlock Text="{i18n:T 声线}" VerticalAlignment="Center" />
                     </StackPanel>
-                </ScrollViewer>
-            </TabItem>
-        </TabControl>
+                </ListBoxItem>
+                <ListBoxItem>
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon Symbol="People24" Margin="0,0,12,0" />
+                        <ui:TextBlock Text="{i18n:T 角色}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </ListBoxItem>
+                <ListBoxItem>
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon Symbol="BookOpen24" Margin="0,0,12,0" />
+                        <ui:TextBlock Text="{i18n:T 剧情与预合成}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </ListBoxItem>
+                <ListBoxItem>
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon Symbol="Wrench24" Margin="0,0,12,0" />
+                        <ui:TextBlock Text="{i18n:T 高级}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </ListBoxItem>
+            </ListBox>
 
-        <!-- 底部固定状态：保存状态、最近操作结果与错误 -->
-        <Border Grid.Row="2" Padding="16,10" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
-            <StackPanel>
-                <ui:TextBlock DataContext="{Binding Management, Mode=OneWay}" TextWrapping="Wrap">
-                    <Run Text="{Binding SaveStatus, Mode=OneWay}" />
-                    <Run Text=" · " Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                    <Run Text="{Binding EditStatus, Mode=OneWay}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                </ui:TextBlock>
-                <ui:TextBlock Text="{Binding CommandError, Mode=OneWay}" Foreground="{DynamicResource SystemFillColorCriticalBrush}" TextWrapping="Wrap"
-                              Visibility="{Binding HasCommandError, Mode=OneWay, Converter={StaticResource QuestVoiceBoolVisibility}}" />
-                <ui:TextBlock Text="修改自动保存。设置窗口打开期间自动配音暂停，关闭窗口后按新设置继续。"
-                              Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
-            </StackPanel>
+            <!-- 页面内容：隐藏页签头，由左侧导航切换；只创建当前页面 -->
+            <TabControl Grid.Column="1" Margin="4,8,16,0" Padding="0" BorderThickness="0" Background="Transparent"
+                        SelectedIndex="{Binding SelectedPageIndex, Mode=OneWay}">
+                <TabControl.ItemContainerStyle>
+                    <Style TargetType="TabItem" BasedOn="{StaticResource {x:Type TabItem}}">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                    </Style>
+                </TabControl.ItemContainerStyle>
+                <TabItem><pages:QuestVoiceGeneralPage /></TabItem>
+                <TabItem><pages:QuestVoiceEnginesPage /></TabItem>
+                <TabItem><pages:QuestVoiceVoicesPage /></TabItem>
+                <TabItem><pages:QuestVoiceRolesPage /></TabItem>
+                <TabItem><pages:QuestVoiceStoryPage /></TabItem>
+                <TabItem><pages:QuestVoiceAdvancedPage /></TabItem>
+            </TabControl>
+        </Grid>
+
+        <!-- 底部：错误提示与角色目录保存状态；设置自动保存，无需确认按钮 -->
+        <Border Grid.Row="2" Padding="20,10" BorderThickness="0,1,0,0"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                    <ui:TextBlock Style="{StaticResource QvError}" Text="{Binding CommandError, Mode=OneWay}"
+                                  Visibility="{Binding HasCommandError, Mode=OneWay, Converter={StaticResource QvVisible}}" />
+                    <ui:TextBlock Style="{StaticResource QvHint}"
+                                  Text="{i18n:T 设置修改后自动保存。窗口打开期间自动配音暂停，关闭后按新设置恢复。}"
+                                  Visibility="{Binding HasCommandError, Mode=OneWay, Converter={StaticResource QvCollapsed}}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="16,0" VerticalAlignment="Center">
+                    <ui:SymbolIcon Symbol="Save24" FontSize="14" Margin="0,0,6,0"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                    <ui:TextBlock Style="{StaticResource QvHint}" VerticalAlignment="Center"
+                                  Text="{Binding Catalog.SaveSummary, Mode=OneWay}" />
+                </StackPanel>
+                <ui:Button Grid.Column="2" Appearance="Primary" MinWidth="88" Content="{i18n:T 完成}" IsCancel="True"
+                           Click="OnCloseClick" />
+            </Grid>
         </Border>
     </Grid>
 </ui:FluentWindow>

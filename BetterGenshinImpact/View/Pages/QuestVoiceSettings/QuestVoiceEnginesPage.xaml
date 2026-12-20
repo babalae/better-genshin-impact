@@ -1,0 +1,217 @@
+<UserControl x:Class="BetterGenshinImpact.View.Pages.QuestVoiceSettings.QuestVoiceEnginesPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:i="http://schemas.microsoft.com/xaml/behaviors"
+             xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior"
+             xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
+             xmlns:vm="clr-namespace:BetterGenshinImpact.ViewModel.Pages.QuestVoiceSettings"
+             x:Name="PageRoot"
+             d:DataContext="{d:DesignInstance Type=vm:QuestVoiceSettingsViewModel}"
+             Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+             mc:Ignorable="d">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/BetterGI;component/View/Pages/QuestVoiceSettings/QuestVoiceStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <StackPanel>
+            <ui:TextBlock Style="{StaticResource QvPageTitle}" Text="{i18n:T 语音引擎}" />
+            <ui:TextBlock Style="{StaticResource QvPageDescription}"
+                          Text="{i18n:T 语音引擎负责把文字合成为语音。可同时配置多个引擎，不同声线可以使用不同的引擎。}" />
+        </StackPanel>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="230" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- 引擎列表：名称、默认标记和当前地址 -->
+            <ListBox Grid.Column="0" Margin="0,0,12,16" Style="{StaticResource QvList}"
+                     ItemContainerStyle="{StaticResource QvListItem}"
+                     ItemsSource="{Binding Engines, Mode=OneWay}"
+                     SelectedItem="{Binding SelectedEngine, Mode=TwoWay}">
+                <ListBox.ItemTemplate>
+                    <DataTemplate DataType="{x:Type vm:EngineSettingsViewModel}">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <ui:TextBlock FontTypography="BodyStrong" Text="{Binding Provider.DisplayName, Mode=OneWay}" />
+                                <Border Style="{StaticResource QvBadge}" Background="{DynamicResource AccentFillColorDefaultBrush}"
+                                        Visibility="{Binding IsDefault, Mode=OneWay, Converter={StaticResource QvVisible}}">
+                                    <ui:TextBlock FontSize="11" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" Text="{i18n:T 默认}" />
+                                </Border>
+                            </StackPanel>
+                            <ui:TextBlock Margin="0,2,0,0" Style="{StaticResource QvHint}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                                          Text="{Binding ActiveEndpoint, Mode=OneWay}" ToolTip="{Binding ActiveEndpoint, Mode=OneWay}" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <!-- 所选引擎的全部设置：按能力显示对应分区 -->
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="0,0,12,16" DataContext="{Binding SelectedEngine, Mode=OneWay}"
+                            d:DataContext="{d:DesignInstance Type=vm:EngineSettingsViewModel}">
+                    <!-- 标题 -->
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <ui:TextBlock FontTypography="BodyStrong" FontSize="16" Text="{Binding Provider.DisplayName, Mode=OneWay}" />
+                            <ui:TextBlock Margin="0,4,0,0" Style="{StaticResource QvHint}" FontSize="13"
+                                          Text="{Binding Provider.Description, Mode=OneWay}" />
+                        </StackPanel>
+                        <ui:Button Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Top"
+                                   Content="{i18n:T 设为默认引擎}" Icon="{ui:SymbolIcon Star24}"
+                                   Command="{Binding SetDefaultCommand, Mode=OneWay}"
+                                   Visibility="{Binding IsDefault, Mode=OneWay, Converter={StaticResource QvCollapsed}}" />
+                    </Grid>
+
+                    <!-- 连接 -->
+                    <Border Style="{StaticResource QvSection}">
+                        <StackPanel>
+                            <ui:TextBlock FontTypography="BodyStrong" Text="{i18n:T 连接}" />
+                            <ui:TextBlock Style="{StaticResource QvLabel}" Text="{i18n:T 本地服务地址}" />
+                            <ui:TextBox PlaceholderText="http://127.0.0.1:9880/"
+                                        Text="{Binding LocalUrlDraft, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, Delay=500}" />
+                            <ui:ToggleSwitch Margin="0,12,0,0" Content="{i18n:T 改用远程服务器}"
+                                             IsChecked="{Binding EngineConfig.UseRemote, Mode=TwoWay}" />
+                            <StackPanel Visibility="{Binding EngineConfig.UseRemote, Mode=OneWay, Converter={StaticResource QvVisible}}">
+                                <ui:TextBlock Style="{StaticResource QvLabel}" Text="{i18n:T 远程服务地址}" />
+                                <ui:TextBox PlaceholderText="https://"
+                                            Text="{Binding RemoteUrlDraft, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, Delay=500}" />
+                                <ui:TextBlock Margin="0,4,0,0" Style="{StaticResource QvHint}"
+                                              Text="{i18n:T 使用远程服务时，GPT-SoVITS 声线的文件路径需填写服务器上的路径。}"
+                                              Visibility="{Binding IsGptSovits, Mode=OneWay, Converter={StaticResource QvVisible}}" />
+                            </StackPanel>
+                            <StackPanel Visibility="{Binding HasApiKey, Mode=OneWay, Converter={StaticResource QvVisible}}">
+                                <ui:TextBlock Style="{StaticResource QvLabel}" Text="{i18n:T API 密钥（按服务要求填写）}" />
+                                <PasswordBox>
+                                    <i:Interaction.Behaviors>
+                                        <behavior:PasswordBoxBindingBehavior Password="{Binding EngineConfig.ApiKey, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    </i:Interaction.Behaviors>
+                                </PasswordBox>
+                            </StackPanel>
+                            <ui:TextBlock Margin="0,6,0,0" Style="{StaticResource QvError}" Text="{Binding UrlValidationMessage, Mode=OneWay}"
+                                          Visibility="{Binding HasUrlError, Mode=OneWay, Converter={StaticResource QvVisible}}" />
+                            <StackPanel Margin="0,12,0,0" Orientation="Horizontal">
+                                <ui:Button Content="{i18n:T 测试连接}" Icon="{ui:SymbolIcon PlugConnected24}"
+                                           Command="{Binding ProbeCommand, Mode=OneWay}" />
+                                <ui:TextBlock Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"
+                                              Text="{Binding ConnectionStatus, Mode=OneWay}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- GPT-SoVITS：声音由声线决定 -->
+                    <Border Style="{StaticResource QvSection}"
+                            Visibility="{Binding IsGptSovits, Mode=OneWay, Converter={StaticResource QvVisible}}">
+                        <StackPanel>
+                            <ui:TextBlock FontTypography="BodyStrong" Text="{i18n:T 声音}" />
+                            <ui:TextBlock Margin="0,6,0,0" TextWrapping="Wrap"
+                                          Text="{i18n:T GPT-SoVITS 的声音由声线决定：每条声线包含模型权重和一段参考音频。}" />
+                            <ui:Button Margin="0,10,0,0" Content="{i18n:T 管理声线}" Icon="{ui:SymbolIcon Mic24}"
+                                       Command="{Binding DataContext.NavigateCommand, ElementName=PageRoot, Mode=OneWay}"
+                                       CommandParameter="{x:Static vm:QuestVoiceSettingsPage.Voices}" />
+                            <ui:ToggleSwitch Margin="0,16,0,0" Content="{i18n:T 边合成边播放（流式）}"
+                                             IsChecked="{Binding DataContext.Config.StreamingEnabled, ElementName=PageRoot, Mode=TwoWay}" />
+                            <ui:TextBlock Margin="0,4,0,0" Style="{StaticResource QvHint}"
+                                          Text="{i18n:T 长句能更快开始播放；服务端需支持流式输出。}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 其他引擎：默认声音与参数 -->
+                    <Border Style="{StaticResource QvSection}"
+                            Visibility="{Binding IsGptSovits, Mode=OneWay, Converter={StaticResource QvCollapsed}}">
+                        <StackPanel>
+                            <ui:TextBlock FontTypography="BodyStrong" Text="{i18n:T 默认声音}" />
+                            <ui:TextBlock Margin="0,4,0,0" Style="{StaticResource QvHint}"
+                                          Text="{i18n:T 声线未指定声音时使用；也可以直接填写声音 ID。}" />
+                            <Grid Margin="0,10,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox ItemsSource="{Binding Voices, Mode=OneWay}" DisplayMemberPath="DisplayName"
+                                          SelectedItem="{Binding SelectedVoice, Mode=TwoWay}" HorizontalAlignment="Stretch" />
+                                <ui:Button Grid.Column="1" Margin="8,0,0,0" Content="{i18n:T 读取声音列表}" Icon="{ui:SymbolIcon ArrowSync24}"
+                                           Command="{Binding RefreshVoicesCommand, Mode=OneWay}" />
+                            </Grid>
+                            <ui:TextBlock Style="{StaticResource QvLabel}" Text="{i18n:T 声音 ID}" />
+                            <ui:TextBox PlaceholderText="{Binding VoiceIdHint, Mode=OneWay}"
+                                        Text="{Binding VoiceId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, Delay=500}" />
+                            <ui:TextBlock Margin="0,4,0,0" Style="{StaticResource QvHint}" Text="{Binding StatusMessage, Mode=OneWay}" />
+
+                            <StackPanel Visibility="{Binding HasModel, Mode=OneWay, Converter={StaticResource QvVisible}}">
+                                <ui:TextBlock Style="{StaticResource QvLabel}" Text="{i18n:T 模型}" />
+                                <ui:TextBox PlaceholderText="tts-1"
+                                            Text="{Binding EngineConfig.Model, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, Delay=500}" />
+                            </StackPanel>
+                            <StackPanel Visibility="{Binding HasLanguage, Mode=OneWay, Converter={StaticResource QvVisible}}">
+                                <ui:TextBlock Style="{StaticResource QvLabel}" Text="{i18n:T 语言}" />
+                                <ComboBox HorizontalAlignment="Left" MinWidth="160" ItemsSource="{Binding Languages, Mode=OneWay}"
+                                          SelectedItem="{Binding EngineConfig.Language, Mode=TwoWay}" />
+                            </StackPanel>
+                            <StackPanel Visibility="{Binding HasAudioFormat, Mode=OneWay, Converter={StaticResource QvVisible}}">
+                                <ui:TextBlock Style="{StaticResource QvLabel}" Text="{i18n:T 音频格式}" />
+                                <ComboBox HorizontalAlignment="Left" MinWidth="160" ItemsSource="{Binding AudioFormats, Mode=OneWay}"
+                                          SelectedItem="{Binding EngineConfig.Format, Mode=TwoWay}" />
+                            </StackPanel>
+                            <StackPanel Visibility="{Binding HasRate, Mode=OneWay, Converter={StaticResource QvVisible}}">
+                                <ui:TextBlock Style="{StaticResource QvLabel}">
+                                    <Run Text="{i18n:T 语速}" />
+                                    <Run Text="{Binding EngineConfig.Rate, Mode=OneWay, StringFormat={}{0:F2}×}" />
+                                </ui:TextBlock>
+                                <Slider Minimum="{Binding RateMinimum, Mode=OneWay}" Maximum="{Binding RateMaximum, Mode=OneWay}"
+                                        TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                        Value="{Binding EngineConfig.Rate, Mode=TwoWay}" />
+                            </StackPanel>
+                            <StackPanel Visibility="{Binding HasPitch, Mode=OneWay, Converter={StaticResource QvVisible}}">
+                                <ui:TextBlock Style="{StaticResource QvLabel}">
+                                    <Run Text="{i18n:T 音高}" />
+                                    <Run Text="{Binding EngineConfig.Pitch, Mode=OneWay, StringFormat={}{0:+0.00;-0.00;0}}" />
+                                </ui:TextBlock>
+                                <Slider Minimum="-0.15" Maximum="0.15" TickFrequency="0.01" IsSnapToTickEnabled="True"
+                                        Value="{Binding EngineConfig.Pitch, Mode=TwoWay}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 试听默认声音；GPT-SoVITS 请在声线页试听 -->
+                    <Border Style="{StaticResource QvSection}"
+                            Visibility="{Binding IsGptSovits, Mode=OneWay, Converter={StaticResource QvCollapsed}}">
+                        <StackPanel>
+                            <ui:TextBlock FontTypography="BodyStrong" Text="{i18n:T 试听}" />
+                            <Grid Margin="0,10,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:TextBox Text="{Binding TestText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                <StackPanel Grid.Column="1" Margin="8,0,0,0" Orientation="Horizontal">
+                                    <ui:Button Appearance="Primary" Content="{i18n:T 试听}" Icon="{ui:SymbolIcon Play24}"
+                                               Command="{Binding TestVoiceCommand, Mode=OneWay}"
+                                               Visibility="{Binding IsTesting, Mode=OneWay, Converter={StaticResource QvCollapsed}}" />
+                                    <ui:Button Content="{i18n:T 停止}" Icon="{ui:SymbolIcon Stop24}"
+                                               Command="{Binding CancelTestVoiceCommand, Mode=OneWay}"
+                                               Visibility="{Binding IsTesting, Mode=OneWay, Converter={StaticResource QvVisible}}" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</UserControl>
