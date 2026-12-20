@@ -45,7 +45,9 @@ public class CommandLineOptions
     public string? CancelEventName { get; private set; }
     /// <summary>无法独占启动时拒绝转发。</summary>
     public bool NoForward { get; private set; }
-    /// <summary>禁止本次运行执行系统电源操作。</summary>
+    /// <summary>禁止转发，或需要由当前进程等待运行结束并返回退出码。</summary>
+    public bool RequiresExclusiveInstance => NoForward || ExitOnComplete;
+    /// <summary>仅抑制 BetterGI 内置的系统电源操作（SystemControl.Shutdown()），不限制用户编写的 shell 任务节点。</summary>
     public bool NoPowerAction { get; private set; }
     /// <summary>仅带运行控制参数的请求走托管流程，普通命令仍只入队。</summary>
     public bool IsManagedPuloniaRun => Action == CommandLineAction.PuloniaRun

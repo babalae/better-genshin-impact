@@ -41,6 +41,7 @@ public sealed class PuloniaCliTests : IDisposable
         Assert.Equal(flags.StartsWith("--result") ? "result.json" : null, options.ResultPath);
         Assert.Equal(flags.StartsWith("--cancel-event") ? @"Local\test" : null, options.CancelEventName);
         Assert.Equal(flags == "--no-forward", options.NoForward);
+        Assert.Equal(flags is "--no-forward" or "--exit-on-complete", options.RequiresExclusiveInstance);
         Assert.Equal(flags == "--no-power-action", options.NoPowerAction);
     }
 
@@ -188,6 +189,48 @@ public sealed class PuloniaCliTests : IDisposable
             Assert.Equal(new[] { true, false }, powerFlags);
         }
         Assert.Equal("cancelled", ReadResult().Value<string>("status"));
+    }
+
+    /// <summary>执行器的取消回调抛错后，仍须等待执行器退出并按原运行 ID 写入归档结果。</summary>
+    [Fact]
+    public async Task CancelEvent_ThrowingCallbackStillWaitsForCompletion()
+    {
+        await SavePlanAsync();
+        var name = $@"Local\bgi-cli-{Guid.NewGuid():N}";
+        using var cancel = new EventWaitHandle(false, EventResetMode.AutoReset, name);
+        var entered = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelling = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var service = CreateService(async (context, _, ct) =>
+        {
+            using var registration = ct.Register(() =>
+            {
+                cancelling.TrySetResult();
+                throw new InvalidOperationException("模拟取消回调失败");
+            });
+            entered.SetResult(context.RunId);
+            await release.Task;
+            ct.ThrowIfCancellationRequested();
+            return PuloniaTaskOutcome.Success("完成");
+        });
+
+        var run = RunAsync(service, Parse("--pulonia-run", "plan", "--cancel-event", name, "--result", ResultPath,
+            "--exit-on-complete"));
+        string id;
+        try
+        {
+            id = await entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            cancel.Set();
+            await cancelling.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.False(run.IsCompleted);
+        }
+        finally { release.TrySetResult(); }
+
+        Assert.Equal(130, await run);
+        var result = ReadResult();
+        Assert.Equal(id, result.Value<string>("runId"));
+        Assert.Equal("cancelled", result.Value<string>("status"));
+        Assert.Equal(id, Assert.Single(await _store.ListHistoryAsync()).RunId);
     }
 
     /// <summary>目标仍在排队时，取消事件不得停止正在执行的另一次运行。</summary>

@@ -742,7 +742,13 @@ public partial class App : Application
     private async Task ShutdownCliAsync(int exitCode)
     {
         IsCliShutdown = true;
-        try { await StopHostAsync(); }
+        try
+        {
+            await StopHostAsync();
+            // 在 Dispatcher 仍可响应时排空 Pulonia 队列，避免 OnExit 同步释放宿主时阻塞 UI 线程。
+            if (_host.Services.GetService<IPuloniaTaskService>() is IAsyncDisposable pulonia)
+                await pulonia.DisposeAsync();
+        }
         catch (Exception ex) { _exceptionLog.Error(ex, "停止命令行宿主时发生异常。"); }
         finally
         {

@@ -84,7 +84,13 @@ public sealed class PuloniaCliRunner(IPuloniaTaskService tasks, PuloniaTaskStore
         try
         {
             if (await Task.WhenAny(completion, signal.Task).ConfigureAwait(false) == signal.Task)
-                await tasks.RequestCancelAsync(runId).ConfigureAwait(false);
+            {
+                try { await tasks.RequestCancelAsync(runId).ConfigureAwait(false); }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "请求取消 Pulonia 运行 {RunId} 时发生异常，继续等待运行结束", runId);
+                }
+            }
             return await completion.ConfigureAwait(false);
         }
         finally { registration.Unregister(null); }

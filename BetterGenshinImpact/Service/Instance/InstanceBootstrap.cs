@@ -101,8 +101,10 @@ public sealed class InstanceBootstrap : IDisposable
                                           or UnauthorizedAccessException)
         {
             // 根管道首实例就是单实例锁。在连接现有实例之前拒绝，避免它收到本次运行请求。
-            if (options.NoForward)
-                throw new InvalidOperationException("无法独占 BetterGI 根管道，已有实例运行或访问被拒绝，未转发命令。", exception);
+            if (options.RequiresExclusiveInstance)
+                throw new InvalidOperationException(options.NoForward
+                    ? "无法独占 BetterGI 根管道，已有实例运行或访问被拒绝。已指定 --no-forward，未转发命令。"
+                    : "无法独占 BetterGI 根管道。--exit-on-complete 需要当前进程等待运行结束并返回退出码，未转发命令。", exception);
 
             var initialConnection = TryOpenRootConnectionAsync(
                     rootPipeName,
