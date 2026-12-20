@@ -24,22 +24,178 @@
     </b:Interaction.Triggers>
     <ui:FluentWindow.Resources>
         <BooleanToVisibilityConverter x:Key="PreviewBoolVisibility" />
-        <!--  预测结果的颜色按语义区分：跳过为次要色，未识别为提示色，关闭为弱化  -->
-        <Style x:Key="OutcomeText" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+        <!--  行容器：每项一张卡片；选中时用淡强调色和左侧指示条，与左侧栏列表的选中效果一致  -->
+        <Style x:Key="PreviewListItem" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+            <Setter Property="Margin" Value="0,0,0,4" />
+            <Setter Property="Padding" Value="12,8" />
+            <Setter Property="MinHeight" Value="56" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
-            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="AutomationProperties.Name" Value="{Binding Name, Mode=OneWay}" />
+            <Setter Property="AutomationProperties.HelpText" Value="{Binding OutcomeText, Mode=OneWay}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="ItemBorder"
+                                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                SnapsToDevicePixels="True">
+                            <Grid>
+                                <Border x:Name="SelectionIndicator"
+                                        Width="3"
+                                        Height="20"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Center"
+                                        Background="{DynamicResource AccentFillColorDefaultBrush}"
+                                        CornerRadius="1.5"
+                                        Visibility="Collapsed" />
+                                <ContentPresenter Margin="{TemplateBinding Padding}"
+                                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background">
+                                    <Setter.Value>
+                                        <SolidColorBrush Opacity="0.14" Color="{DynamicResource AccentFillColorDefault}" />
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter TargetName="SelectionIndicator" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
             <Style.Triggers>
-                <DataTrigger Binding="{Binding IsSkipped, Mode=OneWay}" Value="True">
-                    <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding IsCaution, Mode=OneWay}" Value="True">
-                    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding IsDisabled, Mode=OneWay}" Value="True">
-                    <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+                <!--  WPF-UI 的滚动条浮在列表内容之上，只在出现滚动条时让出宽度  -->
+                <DataTrigger Binding="{Binding ComputedVerticalScrollBarVisibility, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ScrollViewer}}" Value="Visible">
+                    <Setter Property="Margin" Value="0,0,14,4" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+
+        <!--
+            一行：左侧任务类型图标，中间名称、材料标签与说明，右侧预测结果标签。
+            默认为跳过的弱化外观；会执行的行加粗并使用强调色，未识别刷新规则的标签用提示色，已关闭的行最弱。
+        -->
+        <DataTemplate x:Key="PreviewItemTemplate">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Border x:Name="TypeTile"
+                        Width="32"
+                        Height="32"
+                        VerticalAlignment="Center"
+                        Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                        CornerRadius="6"
+                        ToolTip="{Binding TypeText, Mode=OneWay}">
+                    <ui:SymbolIcon x:Name="TypeIconElement"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   FontSize="18"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Symbol="{Binding TypeIcon, Mode=OneWay}" />
+                </Border>
+                <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
+                    <TextBlock x:Name="NameText"
+                               FontSize="14"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               Text="{Binding Name, Mode=OneWay}"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding Name, Mode=OneWay}" />
+                    <Grid Margin="0,3,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Margin="0,0,6,0"
+                                Padding="6,1"
+                                VerticalAlignment="Center"
+                                Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                                CornerRadius="4"
+                                Visibility="{Binding HasMaterial, Mode=OneWay, Converter={StaticResource PreviewBoolVisibility}}">
+                            <TextBlock FontSize="11"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="{Binding MaterialText, Mode=OneWay}" />
+                        </Border>
+                        <TextBlock x:Name="DetailTextElement"
+                                   Grid.Column="1"
+                                   VerticalAlignment="Center"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Text="{Binding DetailText, Mode=OneWay}"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding DetailText, Mode=OneWay}" />
+                    </Grid>
+                </StackPanel>
+                <Border x:Name="OutcomePill"
+                        Grid.Column="2"
+                        Height="26"
+                        Padding="8,0,10,0"
+                        VerticalAlignment="Center"
+                        Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                        BorderBrush="Transparent"
+                        BorderThickness="1"
+                        CornerRadius="13">
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon x:Name="OutcomeIconElement"
+                                       Margin="0,0,5,0"
+                                       VerticalAlignment="Center"
+                                       FontSize="14"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Symbol="{Binding OutcomeIcon, Mode=OneWay}" />
+                        <TextBlock x:Name="OutcomeTextElement"
+                                   VerticalAlignment="Center"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Text="{Binding OutcomeText, Mode=OneWay}" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsExecuting, Mode=OneWay}" Value="True">
+                    <Setter TargetName="NameText" Property="FontWeight" Value="SemiBold" />
+                    <Setter TargetName="NameText" Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <Setter TargetName="TypeIconElement" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                    <Setter TargetName="TypeTile" Property="Background">
+                        <Setter.Value>
+                            <SolidColorBrush Opacity="0.14" Color="{DynamicResource AccentFillColorDefault}" />
+                        </Setter.Value>
+                    </Setter>
+                    <Setter TargetName="OutcomeIconElement" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                    <Setter TargetName="OutcomeTextElement" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                    <Setter TargetName="OutcomePill" Property="Background">
+                        <Setter.Value>
+                            <SolidColorBrush Opacity="0.14" Color="{DynamicResource AccentFillColorDefault}" />
+                        </Setter.Value>
+                    </Setter>
+                </DataTrigger>
+                <!--  写在“会执行”之后，覆盖其标签颜色  -->
+                <DataTrigger Binding="{Binding IsCaution, Mode=OneWay}" Value="True">
+                    <Setter TargetName="OutcomeIconElement" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                    <Setter TargetName="OutcomeTextElement" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                    <Setter TargetName="OutcomePill" Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsDisabled, Mode=OneWay}" Value="True">
+                    <Setter TargetName="NameText" Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+                    <Setter TargetName="DetailTextElement" Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+                    <Setter TargetName="TypeIconElement" Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+                    <Setter TargetName="OutcomeIconElement" Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+                    <Setter TargetName="OutcomeTextElement" Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+                    <Setter TargetName="OutcomePill" Property="Background" Value="Transparent" />
+                    <Setter TargetName="OutcomePill" Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
     </ui:FluentWindow.Resources>
     <Grid>
         <Grid.RowDefinitions>
@@ -97,45 +253,17 @@
 
         <Grid Grid.Row="2" Margin="24,0,24,12">
             <ListBox x:Name="PreviewList"
+                     Padding="0"
+                     Background="Transparent"
+                     BorderThickness="0"
+                     ItemContainerStyle="{StaticResource PreviewListItem}"
+                     ItemTemplate="{StaticResource PreviewItemTemplate}"
                      ItemsSource="{Binding Items, Mode=OneWay}"
                      SelectionMode="Extended"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      VirtualizingPanel.IsVirtualizing="True"
                      VirtualizingPanel.VirtualizationMode="Recycling"
-                     AutomationProperties.Name="运行预览列表">
-                <ListBox.ItemContainerStyle>
-                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
-                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                    </Style>
-                </ListBox.ItemContainerStyle>
-                <ListBox.ItemTemplate>
-                    <DataTemplate>
-                        <Grid Margin="0,2">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="40" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="130" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock VerticalAlignment="Top"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="{Binding Index, Mode=OneWay}" />
-                            <StackPanel Grid.Column="1">
-                                <TextBlock Text="{Binding Name, Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name, Mode=OneWay}" />
-                                <TextBlock FontSize="12"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                           Text="{Binding DetailText, Mode=OneWay}"
-                                           TextWrapping="Wrap" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="2" Margin="8,0,0,0">
-                                <TextBlock Style="{StaticResource OutcomeText}" Text="{Binding OutcomeText, Mode=OneWay}" />
-                                <TextBlock FontSize="11"
-                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                           Text="{Binding TypeText, Mode=OneWay}" />
-                            </StackPanel>
-                        </Grid>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
+                     AutomationProperties.Name="运行预览列表" />
             <ui:ProgressRing HorizontalAlignment="Center"
                              VerticalAlignment="Center"
                              IsIndeterminate="True"
