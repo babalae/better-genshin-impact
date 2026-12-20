@@ -85,8 +85,7 @@ namespace BetterGenshinImpact.GameTask.Model.GameUI
             /// </summary>
             /// <param name="ImageRegion">供枚举输出的队列</param>
             /// <param name="ItemRects">本页待输出的格子</param>
-            /// <param name="RowBands">本页各行带签名，用于下一屏的重叠行判定</param>
-            private record Page(ImageRegion PageRegion, Queue<Rect> ItemRects, byte[][] RowBands);
+            private record Page(ImageRegion PageRegion, Queue<Rect> ItemRects);
             private Page? currentPage;
             private Tuple<ImageRegion, Rect>? current;
             Tuple<ImageRegion, Rect> IAsyncEnumerator<Tuple<ImageRegion, Rect>>.Current => current ?? throw new NullReferenceException();
@@ -538,27 +537,11 @@ namespace BetterGenshinImpact.GameTask.Model.GameUI
                             return false;
                         }
 
-                        byte[][] rowBands = GridPageSignature.RowBands(imageRegion.SrcMat, cells);
-                        if (this.currentPage != null)
-                        {
-                            int overlapRows = GridPageSignature.FindOverlap(this.currentPage.RowBands, rowBands);
-                            if (overlapRows > 0)
-                            {
-                                List<int> rowOrder = cells.Select(c => c.RowNum).Distinct().OrderBy(x => x).ToList();
-                                HashSet<int> skipped = rowOrder.Take(overlapRows).ToHashSet();
-                                cells = cells.Where(c => !skipped.Contains(c.RowNum)).ToList();
-                            }
-
-                            if (cells.Count == 0)
-                            {
-                                imageRegion.Dispose();
-                                return false;
-                            }
-                        }
-
+                        // 翻页后不按画面相似度删除与上一屏外观相同的行：不同物品可能图标相同但内容不同，
+                        // 重复返回的行由调用方按自身状态处理（如圣遗物分解靠选中状态跳过已处理项）。
                         this.currentPage?.PageRegion?.Dispose();
                         this.currentPage = new Page(imageRegion,
-                            new Queue<Rect>(cells.OrderBy(c => c.RowNum).ThenBy(c => c.ColNum).Select(c => c.Rect)), rowBands);
+                            new Queue<Rect>(cells.OrderBy(c => c.RowNum).ThenBy(c => c.ColNum).Select(c => c.Rect)));
 
                         owner.OnAfterTurnToNewPage?.Invoke(Tuple.Create(imageRegion, cells.Select(c => Tuple.Create(c.Rect, c.IsPhantom))));
                     }
