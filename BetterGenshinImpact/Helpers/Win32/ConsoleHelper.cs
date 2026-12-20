@@ -35,6 +35,20 @@ public static class ConsoleHelper
 
     private static bool _consoleAllocated = false;
 
+    /// <summary>WinExe 优先沿用重定向的标准输出，没有继承句柄时才附加父控制台，不打印启动横幅。</summary>
+    internal static void WriteCommandOutput(string text)
+    {
+        var handle = GetStdHandle(STD_OUTPUT_HANDLE);
+        if (handle == IntPtr.Zero || handle == new IntPtr(-1))
+            AttachConsole(ATTACH_PARENT_PROCESS);
+
+        using var output = Console.OpenStandardOutput();
+        if (output == Stream.Null)
+            throw new IOException("未找到标准输出，请用 --out 指定输出文件。");
+        using var writer = new StreamWriter(output, new UTF8Encoding(false));
+        writer.WriteLine(text);
+    }
+
     /// <summary>
     /// 分配控制台窗口
     /// </summary>

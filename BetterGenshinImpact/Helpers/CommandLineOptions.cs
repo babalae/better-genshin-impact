@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.Instance;
 
 namespace BetterGenshinImpact.Helpers;
@@ -18,11 +20,38 @@ public class CommandLineOptions
 
     public static CommandLineOptions Instance => _instance ??= Parse(Environment.GetCommandLineArgs());
 
+    /// <summary>跨进程启动时按调用方工作目录解析结果路径，提权或单实例转发不会改变文件位置。</summary>
+    internal static string[] GetActivationArguments()
+    {
+        var args = Environment.GetCommandLineArgs();
+        if (Instance.ResultPath is { } path)
+        {
+            var index = Array.FindIndex(args, arg => arg.Trim().Equals("--result", StringComparison.OrdinalIgnoreCase));
+            args[index + 1] = Path.GetFullPath(path);
+        }
+        return args;
+    }
+
     public CommandLineAction Action { get; }
     /// <summary>命令行指定运行的已保存计划 ID，不接受路径或任意 JSON。</summary>
-    public string? PuloniaPlanId { get; }
+    public string? PuloniaPlanId { get; private set; }
+    /// <summary>计划列表写入文件，未指定时写标准输出。</summary>
+    public string? OutputPath { get; private set; }
+    /// <summary>运行归档后退出本次启动的进程。</summary>
+    public bool ExitOnComplete { get; private set; }
+    /// <summary>本次运行的 JSON 结果文件。</summary>
+    public string? ResultPath { get; private set; }
+    /// <summary>调用方创建的 Windows 取消事件名。</summary>
+    public string? CancelEventName { get; private set; }
+    /// <summary>无法独占启动时拒绝转发。</summary>
+    public bool NoForward { get; private set; }
+    /// <summary>禁止本次运行执行系统电源操作。</summary>
+    public bool NoPowerAction { get; private set; }
+    /// <summary>仅带运行控制参数的请求走托管流程，普通命令仍只入队。</summary>
+    public bool IsManagedPuloniaRun => Action == CommandLineAction.PuloniaRun
+        && (ExitOnComplete || ResultPath != null || CancelEventName != null || NoForward || NoPowerAction);
     /// <summary>是否应交给 Pulonia 内核，避免旧启动流程触碰游戏。</summary>
-    public bool IsPuloniaAction => Action is CommandLineAction.PuloniaRun;
+    public bool IsPuloniaAction => Action is CommandLineAction.PuloniaRun or CommandLineAction.PuloniaPlans;
 
     /// <summary>
     /// 当前 BetterGI 的实例类型。
@@ -64,7 +93,7 @@ public class CommandLineOptions
     /// （一条龙、配置组由各自流程中的 TaskRunner 按需启动游戏）
     /// </summary>
     public bool ShouldDeferGameStart => Action is CommandLineAction.StartOneDragon
-        or CommandLineAction.StartGroups or CommandLineAction.PuloniaRun;
+        or CommandLineAction.StartGroups || IsPuloniaAction;
 
     private CommandLineOptions(
         CommandLineAction action,
@@ -73,7 +102,7 @@ public class CommandLineOptions
         BetterGiInstanceType instanceType = BetterGiInstanceType.Primary,
         bool hasExplicitInstanceType = false,
         int? restartFromProcessId = null,
-        string? instanceName = null, string? puloniaPlanId = null)
+        string? instanceName = null)
     {
         Action = action;
         OneDragonConfigName = oneDragonConfigName;
@@ -82,7 +111,6 @@ public class CommandLineOptions
         HasExplicitInstanceType = hasExplicitInstanceType;
         RestartFromProcessId = restartFromProcessId;
         InstanceName = instanceName;
-        PuloniaPlanId = puloniaPlanId;
     }
 
     internal static CommandLineOptions Parse(string[] args)
@@ -146,12 +174,15 @@ public class CommandLineOptions
 
         var arg1 = commandArgs[0];
         var extra = commandArgs.Skip(1).ToArray();
-        if (arg1.Equals("--pulonia-run", StringComparison.OrdinalIgnoreCase))
+        // 运行控制开关可以放在命令前后，带值的参数始终与它的值相邻。
+        var listing = commandArgs.Contains("--pulonia-plans", StringComparer.OrdinalIgnoreCase);
+        if (listing || commandArgs.Contains("--pulonia-run", StringComparer.OrdinalIgnoreCase)
+            || arg1.ToLowerInvariant() is "--json" or "--out" or "--exit-on-complete" or "--result"
+                or "--cancel-event" or "--no-forward" or "--no-power-action")
         {
-            if (extra.Length != 1)
-                throw new ArgumentException("--pulonia-run 需要且只接受一个计划 ID。");
-            Pulonia.Services.PuloniaTaskValidator.ValidateId(extra[0], "--pulonia-run");
-            return Create(CommandLineAction.PuloniaRun, puloniaPlanId: extra[0]);
+            var options = Create(listing ? CommandLineAction.PuloniaPlans : CommandLineAction.PuloniaRun);
+            options.ParsePulonia(commandArgs);
+            return options;
         }
 
         if (arg1.Contains("startOneDragon", StringComparison.OrdinalIgnoreCase))
@@ -178,7 +209,7 @@ public class CommandLineOptions
         CommandLineOptions Create(
             CommandLineAction action,
             string? oneDragonConfigName = null,
-            string[]? groupNames = null, string? puloniaPlanId = null)
+            string[]? groupNames = null)
         {
             return new CommandLineOptions(
                 action,
@@ -187,7 +218,50 @@ public class CommandLineOptions
                 instanceType,
                 hasExplicitInstanceType,
                 restartFromProcessId,
-                instanceName, puloniaPlanId);
+                instanceName);
+        }
+    }
+
+    /// <summary>严格区分列举与运行参数，避免无效的控制开关被静默忽略。</summary>
+    private void ParsePulonia(List<string> args)
+    {
+        var listing = Action == CommandLineAction.PuloniaPlans;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < args.Count; i++)
+        {
+            var option = args[i].ToLowerInvariant();
+            if (!seen.Add(option))
+                throw new ArgumentException($"重复参数 {option}。");
+
+            // 值缺失时不能把后一个开关当成路径或事件名。
+            string ReadValue()
+            {
+                if (++i >= args.Count || args[i].Length == 0 || args[i].StartsWith("--", StringComparison.Ordinal))
+                    throw new ArgumentException($"{option} 缺少参数值。");
+                return args[i];
+            }
+
+            switch (option)
+            {
+                case "--pulonia-plans" or "--json" when listing: break;
+                case "--out" when listing: OutputPath = ReadValue(); break;
+                case "--pulonia-run" when !listing: PuloniaPlanId = ReadValue(); break;
+                case "--exit-on-complete" when !listing: ExitOnComplete = true; break;
+                case "--result" when !listing: ResultPath = ReadValue(); break;
+                case "--cancel-event" when !listing: CancelEventName = ReadValue(); break;
+                case "--no-forward" when !listing: NoForward = true; break;
+                case "--no-power-action" when !listing: NoPowerAction = true; break;
+                default: throw new ArgumentException($"无效的 Pulonia 参数 {args[i]}。");
+            }
+        }
+
+        if (listing && !seen.Contains("--json"))
+            throw new ArgumentException("--pulonia-plans 需要 --json。");
+        if (!listing)
+        {
+            if (PuloniaPlanId is null)
+                throw new ArgumentException("--pulonia-run 需要且只接受一个计划 ID。");
+            PuloniaTaskValidator.ValidateId(PuloniaPlanId, "--pulonia-run");
         }
     }
 
@@ -220,4 +294,6 @@ public enum CommandLineAction
     /// <summary>通过计划 ID 手动提交新运行。</summary>
     PuloniaRun,
 
+    /// <summary>只读列举已保存的计划。</summary>
+    PuloniaPlans,
 }

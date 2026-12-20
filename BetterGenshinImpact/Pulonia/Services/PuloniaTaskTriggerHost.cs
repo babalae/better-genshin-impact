@@ -20,7 +20,7 @@ namespace BetterGenshinImpact.Pulonia.Services;
 /// 每个实例检查执行实例包含本实例的定时触发器（游标存在本实例的 state.json），两种计划热键只在主实例注册。
 /// </summary>
 public sealed class PuloniaTaskTriggerHost(PuloniaTaskStore store, IPuloniaTaskService tasks,
-    InstanceService instances,
+    InstanceService instances, PuloniaCliRunner cliRunner,
     ILogger<PuloniaTaskTriggerHost> logger, TimeProvider clock, IConfigService? configService = null) : BackgroundService
 {
     /// <summary>检查计划文件修改标记、重试失败热键注册的周期。</summary>
@@ -237,13 +237,23 @@ public sealed class PuloniaTaskTriggerHost(PuloniaTaskStore store, IPuloniaTaskS
     /// 命令行和单实例 IPC 共用入口，不经旧任务页、不主动启动游戏截图器。
     /// 所有实例都处理：<c>--pulonia-run</c> 提交到本实例的队列，在本实例执行，不经过 IPC。
     /// </summary>
-    public async Task HandleActivationAsync(CommandLineOptions options)
+    public async Task<int> HandleActivationAsync(CommandLineOptions options)
     {
         try
         {
+            if (options.IsManagedPuloniaRun)
+                return await cliRunner.RunAsync(options, _lifetime.Token).ConfigureAwait(false);
+
             if (options.Action == CommandLineAction.PuloniaRun && options.PuloniaPlanId is { } planId)
                 await tasks.EnqueueAsync(new PuloniaTaskRequest { PlanId = planId, Source = "cli" }, _lifetime.Token).ConfigureAwait(false);
+            return 0;
         }
-        catch (Exception ex) { logger.LogError(ex, "Pulonia 启动入口失败"); Status = "启动请求失败：" + ex.Message; Changed?.Invoke(this, EventArgs.Empty); }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Pulonia 启动入口失败");
+            Status = "启动请求失败：" + ex.Message;
+            Changed?.Invoke(this, EventArgs.Empty);
+            return 1;
+        }
     }
 }

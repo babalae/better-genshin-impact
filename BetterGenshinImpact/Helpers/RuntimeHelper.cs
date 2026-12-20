@@ -61,7 +61,7 @@ internal static class RuntimeHelper
 
     public static string ReArguments()
     {
-        string[] args = Environment.GetCommandLineArgs().Skip(1).ToArray();
+        string[] args = CommandLineOptions.GetActivationArguments().Skip(1).ToArray();
 
         for (int i = default; i < args.Length; i++)
         {
@@ -84,9 +84,17 @@ internal static class RuntimeHelper
             };
             try
             {
-                _ = Process.Start(startInfo);
+                using var elevated = Process.Start(startInfo);
+                // 托管调用方等待的是原进程。提权重启时透传实际运行进程的退出码。
+                if (CommandLineOptions.Instance.ExitOnComplete)
+                {
+                    if (elevated is null)
+                        throw new InvalidOperationException("未能启动管理员权限的 BetterGI 进程。");
+                    elevated.WaitForExit();
+                    exitCode = elevated.ExitCode;
+                }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!CommandLineOptions.Instance.IsManagedPuloniaRun)
             {
                 Debug.WriteLine(ex);
                 // 延迟显示错误对话框，等待 Config 初始化完成
@@ -105,7 +113,7 @@ internal static class RuntimeHelper
                 return;
             }
         }
-        catch (Win32Exception)
+        catch (Win32Exception) when (!CommandLineOptions.Instance.IsManagedPuloniaRun)
         {
             return;
         }

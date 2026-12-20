@@ -43,6 +43,10 @@ public sealed class InstanceBootstrap : IDisposable
         var rootPipeName = InstancePipeNames.ForCurrentUser();
         var currentSessionId = Process.GetCurrentProcess().SessionId;
 
+        // 显式客户端启动需要连接根实例，不能用来申请独占运行。
+        if (options.NoForward && options.HasExplicitInstanceType)
+            throw new ArgumentException("--no-forward 不能与客户端实例类型一起使用。");
+
         if (options.HasExplicitInstanceType)
         {
             var instanceName = options.InstanceType == BetterGiInstanceType.WebView
@@ -96,12 +100,16 @@ public sealed class InstanceBootstrap : IDisposable
         catch (Exception exception) when (exception is IOException
                                           or UnauthorizedAccessException)
         {
+            // 根管道首实例就是单实例锁。在连接现有实例之前拒绝，避免它收到本次运行请求。
+            if (options.NoForward)
+                throw new InvalidOperationException("无法独占 BetterGI 根管道，已有实例运行或访问被拒绝，未转发命令。", exception);
+
             var initialConnection = TryOpenRootConnectionAsync(
                     rootPipeName,
                     BetterGiInstanceType.Primary,
                     instanceName: null,
                     options.RestartFromProcessId,
-                    Environment.GetCommandLineArgs(),
+                    CommandLineOptions.GetActivationArguments(),
                     [
                         TimeSpan.Zero,
                         TimeSpan.FromMilliseconds(200),

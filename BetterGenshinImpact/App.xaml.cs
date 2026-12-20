@@ -92,12 +92,36 @@ public partial class App : Application
     private static volatile IServiceProvider? _applicationServices;
 
     /// <summary>宿主由 WPF 应用实例创建，静态访问 App 不会执行启动流程。</summary>
-    private readonly IHost _host = CreateHost();
+    private readonly IHost _host;
+
+    /// <summary>命令行自动退出时，窗口只释放资源，不再走交互确认或关闭到托盘。</summary>
+    internal bool IsCliShutdown { get; private set; }
 
     /// <summary>在 WPF 初始化资源之前发布已构建的应用服务。</summary>
     public App()
     {
-        _applicationServices = _host.Services;
+        CommandLineOptions? options = null;
+        try
+        {
+            options = CommandLineOptions.Instance;
+            // 列举计划不构建宿主，不提权、不占用实例管道、不初始化窗口或游戏。
+            if (options.Action == CommandLineAction.PuloniaPlans)
+            {
+                using (var store = new PuloniaTaskStore())
+                    PuloniaCliRunner.WritePlansAsync(store, options.OutputPath).GetAwaiter().GetResult();
+                Environment.Exit(0);
+            }
+
+            _host = CreateHost();
+            _applicationServices = _host.Services;
+        }
+        catch (Exception ex) when (options is null || options.IsPuloniaAction)
+        {
+            Environment.Exit(options is null
+                ? PuloniaCliRunner.ReportInvalidArguments(Environment.GetCommandLineArgs(), ex)
+                : PuloniaCliRunner.ReportFailure(options.ResultPath, options.PuloniaPlanId, ex));
+            throw;
+        }
     }
 
     // The.NET Generic Host provides dependency injection, configuration, logging, and other services.
@@ -480,6 +504,7 @@ public partial class App : Application
                     sp.GetRequiredService<PuloniaTaskStore>(),
                     sp.GetRequiredService<IPuloniaAccountService>().CurrentInstanceKey));
                 services.AddSingleton(TimeProvider.System);
+                services.AddSingleton<PuloniaCliRunner>();
                 services.AddSingleton<PuloniaTaskTriggerHost>();
                 services.AddHostedService(sp => sp.GetRequiredService<PuloniaTaskTriggerHost>());
                 // Pulonia 任务计划页、新一条龙页与账户窗口共用同一编辑会话；共享设置、路线 CD 与运行预览窗口由视图层提供。
@@ -617,9 +642,23 @@ public partial class App : Application
                 TryCleanupPuloniaLockFiles();
                 await UrlProtocolHelper.RegisterAsync();
             }
+
+            // 宿主已经启动完成。只有新进程自己的命令行可以决定自动退出。
+            var options = CommandLineOptions.Instance;
+            if (options.IsManagedPuloniaRun)
+            {
+                var code = await _host.Services.GetRequiredService<PuloniaTaskTriggerHost>().HandleActivationAsync(options);
+                if (options.ExitOnComplete)
+                    await ShutdownCliAsync(code);
+            }
         }
         catch (Exception ex)
         {
+            if (CommandLineOptions.Instance is { IsManagedPuloniaRun: true } options)
+            {
+                await ShutdownCliAsync(PuloniaCliRunner.ReportFailure(options.ResultPath, options.PuloniaPlanId, ex));
+                return;
+            }
             Debug.WriteLine(ex);
             ConsoleHelper.WriteError($"应用程序启动失败: {ex.Message}");
 
@@ -699,13 +738,22 @@ public partial class App : Application
         }
     }
 
-    /// <summary>
-    /// Occurs when the application is closing.
-    /// </summary>
-    protected override async void OnExit(ExitEventArgs e)
+    /// <summary>在 Dispatcher 仍可处理续体时等待宿主停止。WPF 生成的 void Main 不使用 Run 的返回值。</summary>
+    private async Task ShutdownCliAsync(int exitCode)
     {
-        base.OnExit(e);
+        IsCliShutdown = true;
+        try { await StopHostAsync(); }
+        catch (Exception ex) { _exceptionLog.Error(ex, "停止命令行宿主时发生异常。"); }
+        finally
+        {
+            Environment.ExitCode = exitCode;
+            Shutdown(exitCode);
+        }
+    }
 
+    /// <summary>在界面线程可用时停止应用服务，保留容器供窗口关闭回调使用。</summary>
+    private async Task StopHostAsync()
+    {
         ConsoleHelper.WriteLine("BetterGI 应用程序正在关闭...");
 
         // 先通知当前运行退出，再停止宿主服务，避免任务在依赖项释放后继续执行。
@@ -762,6 +810,19 @@ public partial class App : Application
         catch (Exception ex)
         {
             _exceptionLog.Error(ex, "停止应用宿主时发生异常。");
+        }
+    }
+
+    /// <summary>
+    /// Occurs when the application is closing.
+    /// </summary>
+    protected override async void OnExit(ExitEventArgs e)
+    {
+        base.OnExit(e);
+        try
+        {
+            if (!IsCliShutdown)
+                await StopHostAsync();
         }
         finally
         {

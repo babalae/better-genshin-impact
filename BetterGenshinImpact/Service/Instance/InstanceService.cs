@@ -972,14 +972,15 @@ public sealed class InstanceService : IHostedService, IAsyncDisposable, IPulonia
 
     private void DispatchActivation(string[] args)
     {
-        Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
+        Application.Current?.Dispatcher.BeginInvoke(new Action(async () =>
         {
             var commandLineOptions = CommandLineOptions.Parse(args);
             if (commandLineOptions.IsPuloniaAction)
             {
                 // 二次启动转发来的 --pulonia-run 提交到接收转发的本实例（主实例或桌面分身），
                 // 不激活主窗口，不与用户正在操作的桌面争抢焦点。
-                _ = App.GetService<Pulonia.Services.PuloniaTaskTriggerHost>()?.HandleActivationAsync(commandLineOptions);
+                if (App.GetService<Pulonia.Services.PuloniaTaskTriggerHost>() is { } host)
+                    await host.HandleActivationAsync(commandLineOptions);
                 return;
             }
             var mainWindow = Application.Current.MainWindow;

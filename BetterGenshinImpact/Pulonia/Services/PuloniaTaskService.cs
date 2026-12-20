@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.Pulonia.Executors;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Service;
@@ -555,6 +556,9 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
     /// </summary>
     private async Task ExecuteRunAsync(RunState state)
     {
+        // 只影响本次运行的异步调用链，退出此方法后队列和其他入口不继承该开关。
+        if (state.Request.NoPowerAction)
+            SystemControl.SuppressPowerActions();
         lock (_runsGate)
         {
             if (IsTerminal(state.Status))
@@ -1025,6 +1029,7 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
             PlanId = request.PlanId,
             ServerUtcOffsetMinutes = serverUtcOffsetMinutes,
             Source = request.Source,
+            NoPowerAction = request.NoPowerAction,
             TargetTaskId = request.TargetTaskId,
             StartTaskAddress = request.StartTaskAddress,
             TriggerId = request.TriggerId,

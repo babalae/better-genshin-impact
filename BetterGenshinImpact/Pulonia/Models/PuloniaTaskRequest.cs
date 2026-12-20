@@ -1,4 +1,5 @@
 using System;
+using Newtonsoft.Json;
 
 namespace BetterGenshinImpact.Pulonia.Models;
 
@@ -30,6 +31,10 @@ public sealed class PuloniaTaskRequest
     /// 便于界面区分来源的短文本，不参与执行逻辑。
     /// </summary>
     public string Source { get; init; } = "csharp";
+
+    /// <summary>仅本次运行禁止系统电源操作，默认请求的存档格式保持不变。</summary>
+    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public bool NoPowerAction { get; init; }
 
     /// <summary>可选编辑树子任务/分组 ID。</summary>
     public string? TargetTaskId { get; init; }
