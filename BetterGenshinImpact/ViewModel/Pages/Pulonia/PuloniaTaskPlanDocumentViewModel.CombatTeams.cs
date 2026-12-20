@@ -30,10 +30,17 @@ public partial class PuloniaTaskPlanDocumentViewModel
     }
 
     /// <summary>
-    /// 计划中是否有任务会用到默认战斗队伍：包含战斗设置的任务，或引用的其他计划。已经选择了默认队伍时也视为用到。
+    /// 计划中是否有任务会用到默认战斗队伍：包含战斗设置的任务、共享设置选择了“使用战斗队伍”，或引用的其他计划。
+    /// 已经选择了默认队伍时也视为用到。
     /// </summary>
     internal bool UsesCombatTeams => CombatTeamId is not null || EnumerateNodes().Any(node =>
-        node.IsLeaf ? GetDefinition(node.Model)?.CombatSetupPaths.Count > 0 : node.Model.Source?.Kind == "plan");
+        UsesTeamSource(node.Model.Settings)
+        || node.Model.ProfileId is { } profileId && FindProfile(profileId) is { } profile && UsesTeamSource(profile.Settings)
+        || (node.IsLeaf ? GetDefinition(node.Model)?.CombatSetupPaths.Count > 0 : node.Model.Source?.Kind == "plan"));
+
+    /// <summary>共享设置是否选择了“使用战斗队伍”。</summary>
+    private static bool UsesTeamSource(JObject settings)
+        => settings[PuloniaSettingCatalog.PartySourceKey] is JValue { Value: PuloniaTaskCommonSettings.TeamPartySource };
 
     /// <summary>更新战斗队伍目录，并立即刷新摘要和打开中的设置。</summary>
     /// <param name="settings">最新目录；未加载时为 null。</param>
@@ -71,5 +78,24 @@ public partial class PuloniaTaskPlanDocumentViewModel
             }
             yield return new PuloniaTaskEffectiveParameterViewModel(path, value, source);
         }
+
+        // 地图追踪和 JS 使用战斗队伍时，队伍名和战斗设置显示展开后的值
+        if (!PuloniaCombatTeamResolver.UsesHostTeam(parameters))
+            yield break;
+        var expanded = (JObject)parameters.DeepClone();
+        string? problem = null;
+        var hostSource = string.Empty;
+        try
+        {
+            hostSource = CombatTeamText.DescribeRecordedSource(
+                PuloniaCombatTeamResolver.ExpandHostSettings(expanded, CombatTeamId, teams, task.Name)!)!;
+        }
+        catch (PuloniaTaskValidationException ex)
+        {
+            problem = ex.Message;
+        }
+        foreach (var name in new[] { "party_name", "auto_fight_config" })
+            yield return new PuloniaTaskEffectiveParameterViewModel(name,
+                problem ?? expanded[name]!.ToString(Formatting.None), problem is null ? hostSource : "共享设置");
     }
 }

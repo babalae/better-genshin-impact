@@ -89,7 +89,7 @@ public sealed partial class PuloniaCombatTeamManagerViewModel : ObservableObject
         var usages = _session.GetCombatTeamUsages(team.Id);
         if (usages.Count > 0)
         {
-            Message = $"计划 {string.Join("、", usages)} 仍在使用“{team.Name}”，请先改掉后再删除。";
+            Message = $"{string.Join("、", usages)} 仍在使用“{team.Name}”，请先改掉后再删除。";
             return;
         }
         var index = Teams.IndexOf(team);
@@ -177,11 +177,11 @@ public sealed partial class PuloniaCombatTeamManagerViewModel : ObservableObject
         Message = $"已添加“{unique}”，保存后可以选用。";
     }
 
-    /// <summary>列出指定了这支队伍的计划；使用默认队伍的任务不计入，因为它们随默认设置变化。</summary>
+    /// <summary>列出指定了这支队伍的计划和设置方案；使用默认队伍的任务不计入，因为它们随默认设置变化。</summary>
     private string DescribeUsage(string? teamId)
     {
         var usages = teamId is null ? [] : _session.GetCombatTeamUsages(teamId);
-        return usages.Count == 0 ? "没有计划指定使用此队伍。" : "指定使用此队伍的计划：" + string.Join("、", usages);
+        return usages.Count == 0 ? "没有计划或设置方案指定使用此队伍。" : "指定使用此队伍：" + string.Join("、", usages);
     }
 
     /// <summary>订阅队伍的修改。</summary>

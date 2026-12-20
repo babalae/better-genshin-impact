@@ -122,7 +122,7 @@ public sealed class ResinEventCalendarTests
     }
 
     /// <summary>不落盘的缓存，只记录内容是否会被保存。</summary>
-    private sealed class PassThroughCache : IFileCache
+    internal sealed class PassThroughCache : IFileCache
     {
         /// <summary>是否取得了可以缓存的内容。</summary>
         public bool Stored { get; private set; }
@@ -149,7 +149,7 @@ public sealed class ResinEventCalendarTests
 
     /// <summary>返回固定内容的客户端工厂；内容为 null 时模拟断网。</summary>
     /// <param name="content">响应内容。</param>
-    private sealed class StubClientFactory(string? content) : IHttpClientFactory
+    internal sealed class StubClientFactory(string? content) : IHttpClientFactory
     {
         /// <inheritdoc />
         public HttpClient CreateClient(string name) => new(new StubHandler(content));

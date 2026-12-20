@@ -83,7 +83,7 @@ public static class PuloniaTaskFieldNames
         { "damage_number_recognition_mode", "伤害数字识别方式" }, { "draw_recognition_results", "显示识别结果边框" },
 
         // 3. 地图追踪、JS 与录制回放的宿主设置
-        { "settings", "JS 脚本设置" }, { "party_name", "队伍名称" }, { "skip_party_switch", "跳过队伍切换" },
+        { "settings", "JS 脚本设置" }, { "party_name", "队伍名称" }, { "party_source", "队伍来源" }, { "party_team_id", "战斗队伍编号" }, { "skip_party_switch", "跳过队伍切换" },
         { "auto_pick_enabled", "自动拾取" }, { "auto_fight_enabled", "自动战斗" }, { "auto_skip_enabled", "自动跳过剧情" },
         { "with_delay", "按录制延时回放" }, { "country", "国家" },
 

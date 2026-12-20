@@ -27,6 +27,7 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/BetterGI;component/View/Pages/SoloTaskSettings/SoloTaskSettingsResources.xaml" />
+                <ResourceDictionary Source="/BetterGI;component/View/Controls/Style/SidebarStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Window.Resources>
@@ -49,66 +50,95 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!--  队伍列表与操作  -->
-            <Grid Grid.Column="0" Margin="0,0,16,0">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <ui:TextBlock Margin="0,0,0,8"
-                              Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                              Text="队伍和打法在这里设置一次，秘境、首领、幽境危战和地脉花都可以选用。"
-                              TextWrapping="Wrap" />
-                <ListBox Grid.Row="1"
-                         ItemsSource="{Binding Teams, Mode=OneWay}"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                         SelectedItem="{Binding SelectedTeam, Mode=TwoWay}">
-                    <!--  WPF-UI 的滚动条浮在列表内容之上，右侧留出滚动条宽度，选中背景不与滚动条重叠  -->
-                    <ListBox.ItemContainerStyle>
-                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource DefaultListBoxItemStyle}">
-                            <Setter Property="Margin" Value="0,0,14,0" />
-                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                        </Style>
-                    </ListBox.ItemContainerStyle>
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <StackPanel Margin="2,4">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <ui:TextBlock FontTypography="Body" Text="{Binding Name, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
-                                    <Border Grid.Column="1"
-                                            Margin="8,0,0,0"
-                                            Padding="6,1"
-                                            VerticalAlignment="Center"
-                                            Background="{DynamicResource ControlFillColorSecondaryBrush}"
-                                            CornerRadius="4"
-                                            Visibility="{Binding IsDefault, Mode=OneWay, Converter={StaticResource SoloVisibility}}">
-                                        <TextBlock FontSize="11" Text="全局默认" />
-                                    </Border>
-                                </Grid>
-                                <!--  用透明度区分次要文字，选中行的前景色变化时仍然看得清  -->
-                                <ui:TextBlock Opacity="0.7"
-                                              Text="{Binding Detail, Mode=OneWay}"
-                                              TextTrimming="CharacterEllipsis"
-                                              ToolTip="{Binding Detail, Mode=OneWay}" />
+            <!--  队伍列表与操作：自上而下为标题、列表、对选中队伍的操作  -->
+            <Border Grid.Column="0" Margin="0,0,16,0" Style="{StaticResource SidebarPanel}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!--  标题、队伍数量与新建  -->
+                    <StackPanel Margin="0,0,0,10">
+                        <DockPanel>
+                            <ui:Button DockPanel.Dock="Right"
+                                       AutomationProperties.Name="新建战斗队伍"
+                                       Command="{Binding NewCommand, Mode=OneWay}"
+                                       Icon="{ui:SymbolIcon Add24}"
+                                       Style="{StaticResource SidebarIconButton}"
+                                       ToolTip="新建战斗队伍" />
+                            <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource SidebarTitle}" Text="队伍" />
+                                <TextBlock Style="{StaticResource SidebarCount}" Text="{Binding Teams.Count, Mode=OneWay}" />
                             </StackPanel>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-                <WrapPanel Grid.Row="2" Margin="0,8,0,0">
-                    <ui:Button Margin="0,0,6,6" Command="{Binding NewCommand, Mode=OneWay}" Content="新建" Icon="{ui:SymbolIcon Add24}" />
-                    <ui:Button Margin="0,0,6,6" Command="{Binding DuplicateCommand, Mode=OneWay}" Content="复制" />
-                    <ui:Button Margin="0,0,6,6" Command="{Binding DeleteCommand, Mode=OneWay}" Content="删除" />
-                    <ui:Button Margin="0,0,6,6"
-                               Command="{Binding SetDefaultCommand, Mode=OneWay}"
-                               Content="设为全局默认"
-                               ToolTip="任务和计划都没有选择战斗队伍时使用全局默认" />
-                </WrapPanel>
-            </Grid>
+                        </DockPanel>
+                        <TextBlock Style="{StaticResource SidebarDescription}" Text="队伍和打法在这里设置一次，秘境、首领、幽境危战和地脉花都可以选用。" />
+                    </StackPanel>
+
+                    <ListBox Grid.Row="1"
+                             AutomationProperties.Name="战斗队伍列表"
+                             ItemsSource="{Binding Teams, Mode=OneWay}"
+                             SelectedItem="{Binding SelectedTeam, Mode=TwoWay}"
+                             Style="{StaticResource SidebarList}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Style="{StaticResource SidebarItemName}"
+                                                   Text="{Binding Name, Mode=OneWay}"
+                                                   ToolTip="{Binding Name, Mode=OneWay}" />
+                                        <Border Grid.Column="1"
+                                                Margin="8,0,0,0"
+                                                Padding="6,1"
+                                                VerticalAlignment="Center"
+                                                CornerRadius="4"
+                                                Visibility="{Binding IsDefault, Mode=OneWay, Converter={StaticResource SoloVisibility}}">
+                                            <Border.Background>
+                                                <SolidColorBrush Opacity="0.16" Color="{DynamicResource AccentFillColorDefault}" />
+                                            </Border.Background>
+                                            <TextBlock FontSize="11"
+                                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                                       Text="全局默认" />
+                                        </Border>
+                                    </Grid>
+                                    <!--  只显示队伍与策略，打法等完整内容在悬停提示中  -->
+                                    <TextBlock Style="{StaticResource SidebarItemDetail}"
+                                               Text="{Binding Detail, Mode=OneWay}"
+                                               ToolTip="{Binding DetailToolTip, Mode=OneWay}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <!--  对选中队伍的操作  -->
+                    <Border Grid.Row="2" Style="{StaticResource SidebarFooter}">
+                        <DockPanel LastChildFill="False">
+                            <ui:Button Command="{Binding SetDefaultCommand, Mode=OneWay}"
+                                       Content="设为全局默认"
+                                       Icon="{ui:SymbolIcon Star24}"
+                                       Style="{StaticResource SidebarTextButton}"
+                                       ToolTip="任务和计划都没有选择战斗队伍时使用全局默认" />
+                            <ui:Button DockPanel.Dock="Right"
+                                       AutomationProperties.Name="删除选中的战斗队伍"
+                                       Command="{Binding DeleteCommand, Mode=OneWay}"
+                                       Icon="{ui:SymbolIcon Delete24}"
+                                       Style="{StaticResource SidebarIconButton}"
+                                       ToolTip="删除" />
+                            <ui:Button DockPanel.Dock="Right"
+                                       AutomationProperties.Name="复制选中的战斗队伍"
+                                       Command="{Binding DuplicateCommand, Mode=OneWay}"
+                                       Icon="{ui:SymbolIcon Copy24}"
+                                       Style="{StaticResource SidebarIconButton}"
+                                       ToolTip="复制" />
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </Border>
 
             <!--  选中队伍的编辑区  -->
             <ScrollViewer Grid.Column="1"

@@ -278,7 +278,7 @@ public partial class PuloniaTaskPlanDocumentViewModel
                 changed = true;
                 changedKeys.Add(key);
                 details.Add($"{name}：{PuloniaSettingCatalog.Get(key).DisplayName} "
-                            + $"{PuloniaSharedSettingText.Format(key, oldValue)} → {PuloniaSharedSettingText.Format(key, newValue)}");
+                            + $"{PuloniaSharedSettingText.Format(key, oldValue, CombatTeams)} → {PuloniaSharedSettingText.Format(key, newValue, CombatTeams)}");
             }
             if (changed)
                 changedTaskCount++;

@@ -170,6 +170,20 @@ public sealed class PuloniaAccountProgressViewTests : IDisposable
         Assert.Equal(my.Id, Assert.Single(overview.Entries).Key.AccountId);
     }
 
+    /// <summary>路线 CD 总览：记录时未识别规则的路线，规则表补上后按现在的规则显示为 CD 中；手动设为不检查的仍按记录显示。</summary>
+    [Fact]
+    public void RouteCooldownEntry_ReidentifiesUnmatchedRecord()
+    {
+        PuloniaRouteCooldownState GetState(PuloniaRouteRefreshRuleSource source) => new PuloniaRouteCooldownEntryViewModel(
+            new PuloniaRouteCompletion
+            {
+                Route = "repository:official/pathing/地方特产/至冬/妖精绿艾/01-妖精绿艾.json", CompletedAt = DateTimeOffset.UtcNow,
+                Rule = new PuloniaRouteCompletionRule { Mode = PuloniaRouteRefreshMode.Disabled, Source = source }
+            }, "acc_x", 480, DateTimeOffset.UtcNow).State;
+        Assert.Equal(PuloniaRouteCooldownState.CoolingDown, GetState(PuloniaRouteRefreshRuleSource.Unmatched));
+        Assert.Equal(PuloniaRouteCooldownState.NotChecked, GetState(PuloniaRouteRefreshRuleSource.Manual));
+    }
+
     /// <summary>
     /// 账户窗口：“查看路线 CD”请求在窗口打开后选中账户、切到“路线 CD”并按计划筛选；“首领领奖”按所选账户列出各计划（含一条龙配置）
     /// 首领讨伐节点当前批次的次数，没有记录时说明；两个新页签都能实际实例化并布局。

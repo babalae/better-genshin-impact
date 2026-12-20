@@ -21,8 +21,12 @@
         </b:EventTrigger>
     </b:Interaction.Triggers>
 
-    <!-- 本视图只引用自身资源与 WPF-UI 的动态主题资源，构造时不依赖父视图或应用资源。 -->
+    <!-- 本视图只引用自身资源、明确合并的字典与 WPF-UI 的动态主题资源，构造时不依赖父视图或应用资源。 -->
     <UserControl.Resources>
+        <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary Source="/BetterGI;component/View/Controls/Style/SidebarStyles.xaml" />
+        </ResourceDictionary.MergedDictionaries>
         <BooleanToVisibilityConverter x:Key="BoolVisibility" />
         <converters:BooleanToVisibilityRevertConverter x:Key="BoolVisibilityRevert" />
         <!-- ContextMenu 位于独立可视树，通过 Freezable 代理访问视图模型。 -->
@@ -44,6 +48,7 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
+        </ResourceDictionary>
     </UserControl.Resources>
 
     <Grid>
@@ -53,7 +58,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 只有一个账户时：说明不需要提前设置，“新增账户”也放在这里。有多个账户时列表下方有“新增账户”，这一行不显示。 -->
+        <!-- 只有一个账户时：说明不需要提前设置，“新增账户”也放在这里。有多个账户时列表标题旁有“新增账户”，这一行不显示。 -->
         <Grid Margin="4,0,0,8" Visibility="{Binding IsSingleAccount, Mode=OneWay, Converter={StaticResource BoolVisibility}}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -76,92 +81,101 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- 左侧账户列表：右键或“…”菜单调整顺序和删除；名称直接在右侧“资料”中修改。 -->
-            <DockPanel Width="250"
-                       Margin="0,0,16,0"
-                       Visibility="{Binding ShowAccountList, Mode=OneWay, Converter={StaticResource BoolVisibility}}">
-                <Grid Margin="0,8,0,0" DockPanel.Dock="Bottom">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <ui:Button HorizontalAlignment="Stretch"
-                               Command="{Binding AddAccountCommand, Mode=OneWay}"
-                               Content="新增账户"
-                               Icon="{ui:SymbolIcon PersonAdd24}" />
-                    <ui:DropDownButton Grid.Column="1"
-                                       Margin="8,0,0,0"
-                                       Icon="{ui:SymbolIcon MoreHorizontal24}"
-                                       ToolTip="调整顺序、删除账户"
-                                       AutomationProperties.Name="账户操作">
-                        <ui:DropDownButton.Flyout>
+            <!-- 左侧账户列表：底部按钮或右键菜单调整顺序和删除；名称直接在右侧“资料”中修改。 -->
+            <Border Width="264"
+                    Margin="0,0,16,0"
+                    Style="{StaticResource SidebarPanel}"
+                    Visibility="{Binding ShowAccountList, Mode=OneWay, Converter={StaticResource BoolVisibility}}">
+                <DockPanel>
+                    <!-- 标题、账户数量与新增。图标按钮与 SidebarIconButton 外观一致；那个样式继承 WPF-UI 的应用资源，本视图不能引用。 -->
+                    <DockPanel Margin="0,0,0,8" DockPanel.Dock="Top">
+                        <ui:Button DockPanel.Dock="Right"
+                                   Command="{Binding AddAccountCommand, Mode=OneWay}"
+                                   Icon="{ui:SymbolIcon PersonAdd24}"
+                                   Width="32" Height="32" Padding="0"
+                                   Appearance="Transparent" BorderThickness="0"
+                                   ToolTipService.ShowOnDisabled="True"
+                                   ToolTip="新增账户"
+                                   AutomationProperties.Name="新增账户" />
+                        <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource SidebarTitle}" Text="账户" />
+                            <TextBlock Style="{StaticResource SidebarCount}" Text="{Binding Accounts.Count, Mode=OneWay}" />
+                        </StackPanel>
+                    </DockPanel>
+                    <!-- 对所选账户的操作 -->
+                    <Border DockPanel.Dock="Bottom" Style="{StaticResource SidebarFooter}">
+                        <DockPanel LastChildFill="False">
+                            <ui:Button Command="{Binding MoveUpCommand, Mode=OneWay}"
+                                       Icon="{ui:SymbolIcon ArrowUp24}"
+                                       Width="32" Height="32" Padding="0"
+                                       Appearance="Transparent" BorderThickness="0"
+                                       ToolTipService.ShowOnDisabled="True"
+                                       ToolTip="上移"
+                                       AutomationProperties.Name="上移所选账户" />
+                            <ui:Button Command="{Binding MoveDownCommand, Mode=OneWay}"
+                                       Icon="{ui:SymbolIcon ArrowDown24}"
+                                       Width="32" Height="32" Padding="0"
+                                       Appearance="Transparent" BorderThickness="0"
+                                       ToolTipService.ShowOnDisabled="True"
+                                       ToolTip="下移"
+                                       AutomationProperties.Name="下移所选账户" />
+                            <ui:Button DockPanel.Dock="Right"
+                                       Command="{Binding DeleteAccountCommand, Mode=OneWay}"
+                                       Icon="{ui:SymbolIcon Delete24}"
+                                       Width="32" Height="32" Padding="0"
+                                       Appearance="Transparent" BorderThickness="0"
+                                       ToolTipService.ShowOnDisabled="True"
+                                       ToolTip="删除账户…"
+                                       AutomationProperties.Name="删除所选账户" />
+                        </DockPanel>
+                    </Border>
+                    <ListBox ItemsSource="{Binding Accounts, Mode=OneWay}"
+                             SelectedItem="{Binding SelectedAccount, Mode=TwoWay}"
+                             Style="{StaticResource SidebarList}"
+                             AutomationProperties.Name="账户列表">
+                        <ListBox.ContextMenu>
                             <ContextMenu>
                                 <MenuItem Command="{Binding Data.MoveUpCommand, Source={StaticResource AccountsProxy}, Mode=OneWay}" Header="上移" />
                                 <MenuItem Command="{Binding Data.MoveDownCommand, Source={StaticResource AccountsProxy}, Mode=OneWay}" Header="下移" />
                                 <Separator />
                                 <MenuItem Command="{Binding Data.DeleteAccountCommand, Source={StaticResource AccountsProxy}, Mode=OneWay}" Header="删除账户…" />
                             </ContextMenu>
-                        </ui:DropDownButton.Flyout>
-                    </ui:DropDownButton>
-                </Grid>
-                <ListBox Padding="0"
-                         HorizontalContentAlignment="Stretch"
-                         Background="Transparent"
-                         BorderThickness="0"
-                         ItemsSource="{Binding Accounts, Mode=OneWay}"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                         SelectedItem="{Binding SelectedAccount, Mode=TwoWay}"
-                         AutomationProperties.Name="账户列表">
-                    <ListBox.ContextMenu>
-                        <ContextMenu>
-                            <MenuItem Command="{Binding Data.MoveUpCommand, Source={StaticResource AccountsProxy}, Mode=OneWay}" Header="上移" />
-                            <MenuItem Command="{Binding Data.MoveDownCommand, Source={StaticResource AccountsProxy}, Mode=OneWay}" Header="下移" />
-                            <Separator />
-                            <MenuItem Command="{Binding Data.DeleteAccountCommand, Source={StaticResource AccountsProxy}, Mode=OneWay}" Header="删除账户…" />
-                        </ContextMenu>
-                    </ListBox.ContextMenu>
-                    <ListBox.ItemTemplate>
-                        <DataTemplate DataType="{x:Type pulonia:PuloniaAccountItemViewModel}">
-                            <StackPanel Margin="2,4">
-                                <DockPanel>
-                                    <TextBlock Margin="8,0,0,0"
-                                               VerticalAlignment="Center"
-                                               DockPanel.Dock="Right"
-                                               FontSize="12"
-                                               Foreground="{DynamicResource SystemFillColorCautionBrush}"
-                                               Text="未保存"
-                                               Visibility="{Binding IsDirty, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
-                                    <TextBlock FontWeight="SemiBold"
-                                               Text="{Binding Name, Mode=OneWay}"
-                                               TextTrimming="CharacterEllipsis"
-                                               ToolTip="{Binding Name, Mode=OneWay}" />
-                                </DockPanel>
-                                <TextBlock Margin="0,2,0,0"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                           Text="{Binding UidText, Mode=OneWay}" />
-                                <!-- 正在运行时显示“正在云原神 · 小号a 做 每日一条龙”，没有运行时显示最近一次运行的时间和任务。 -->
-                                <TextBlock Margin="0,2,0,0"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
-                                           Text="{Binding RunningText, Mode=OneWay}"
-                                           TextTrimming="CharacterEllipsis"
-                                           ToolTip="{Binding RunningText, Mode=OneWay}"
-                                           Visibility="{Binding IsRunning, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
-                                <Grid Visibility="{Binding IsRunning, Mode=OneWay, Converter={StaticResource BoolVisibilityRevert}}">
-                                    <TextBlock Margin="0,2,0,0"
-                                               FontSize="12"
-                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="{Binding LastRunSummary, Mode=OneWay}"
-                                               TextTrimming="CharacterEllipsis"
-                                               ToolTip="{Binding LastRunText, Mode=OneWay}"
-                                               Visibility="{Binding HasLastRun, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
-                                </Grid>
-                            </StackPanel>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-            </DockPanel>
+                        </ListBox.ContextMenu>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="{x:Type pulonia:PuloniaAccountItemViewModel}">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <TextBlock Margin="8,0,0,0"
+                                                   VerticalAlignment="Center"
+                                                   DockPanel.Dock="Right"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                                   Text="未保存"
+                                                   Visibility="{Binding IsDirty, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+                                        <TextBlock Style="{StaticResource SidebarItemName}"
+                                                   Text="{Binding Name, Mode=OneWay}"
+                                                   ToolTip="{Binding Name, Mode=OneWay}" />
+                                    </DockPanel>
+                                    <TextBlock Style="{StaticResource SidebarItemDetail}" Text="{Binding UidText, Mode=OneWay}" />
+                                    <!-- 正在运行时显示“正在云原神 · 小号a 做 每日一条龙”，没有运行时显示最近一次运行的时间和任务。 -->
+                                    <TextBlock Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                               Style="{StaticResource SidebarItemDetail}"
+                                               Text="{Binding RunningText, Mode=OneWay}"
+                                               ToolTip="{Binding RunningText, Mode=OneWay}"
+                                               Visibility="{Binding IsRunning, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+                                    <Grid Visibility="{Binding IsRunning, Mode=OneWay, Converter={StaticResource BoolVisibilityRevert}}">
+                                        <TextBlock Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                                   Style="{StaticResource SidebarItemDetail}"
+                                                   Text="{Binding LastRunSummary, Mode=OneWay}"
+                                                   ToolTip="{Binding LastRunText, Mode=OneWay}"
+                                                   Visibility="{Binding HasLastRun, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+                                    </Grid>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
 
             <!--
                 右侧所选账户：资料与自动切换是草稿，点“保存”后一次保存全部账户；

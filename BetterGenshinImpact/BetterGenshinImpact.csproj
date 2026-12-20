@@ -48,6 +48,11 @@
 		<EmbeddedResource Include="Resources\JavaScript\guide-bridge.js" LogicalName="BetterGenshinImpact.Resources.JavaScript.guide-bridge.js" />
 		<None Remove="Resources\TargetItem\target-item-data.json" />
 		<EmbeddedResource Include="Resources\TargetItem\target-item-data.json" LogicalName="BetterGenshinImpact.Resources.TargetItem.target-item-data.json" />
+		<!-- 养成资料由 Build\Scripts\update-cultivation-data.ps1 生成；怪物掉落与路线目录的对照表由人工维护 -->
+		<None Remove="Resources\Cultivation\cultivation-data.json" />
+		<EmbeddedResource Include="Resources\Cultivation\cultivation-data.json" LogicalName="BetterGenshinImpact.Resources.Cultivation.cultivation-data.json" />
+		<None Remove="Resources\Cultivation\monster-routes.json" />
+		<EmbeddedResource Include="Resources\Cultivation\monster-routes.json" LogicalName="BetterGenshinImpact.Resources.Cultivation.monster-routes.json" />
 	</ItemGroup>
 
 	<ItemGroup>

@@ -48,8 +48,14 @@ public static class PuloniaSettingCatalog
     /// <summary>路线 CD 设置项 ID。</summary>
     public const string RouteCooldownKey = "route.cooldown";
 
-    /// <summary>条件选队设置项 ID。</summary>
+    /// <summary>队伍来源设置项 ID。</summary>
     public const string PartySourceKey = "party.source";
+
+    /// <summary>战斗队伍设置项 ID；值为战斗队伍 ID，空字符串表示使用默认战斗队伍。</summary>
+    public const string PartyTeamKey = "party.team";
+
+    /// <summary>切换到的队伍设置项 ID；值为游戏内队伍名，空字符串表示不切换。</summary>
+    public const string PartyNameKey = "party.party_name";
 
     /// <summary>地图追踪与 JS 共用的宿主设置类别。</summary>
     public static readonly string[] HostCategories =
@@ -140,9 +146,14 @@ public static class PuloniaSettingCatalog
         {
             new("", "不指定"), new("1", "1 号位"), new("2", "2 号位"), new("3", "3 号位"), new("4", "4 号位")
         };
+        // 战斗队伍决定队伍名、策略和打法；角色位与切换方式仍由共享设置填写
+        const string teamSource = PuloniaTaskCommonSettings.TeamPartySource;
         var fixedParty = new[] { When(PartySourceKey, "fixed") };
+        var fixedPosition = new[] { When(PartySourceKey, "fixed", teamSource) };
+        var withoutTeam = new[] { Unless(PartySourceKey, teamSource) };
         const string conditionReason = "由地图追踪条件配置决定";
-        var hasGuardian = new[] { When(PartySourceKey, "fixed"), Unless("party.guardian_avatar_index", "") };
+        const string teamReason = "由战斗队伍决定，可以在“队伍与角色”中更换";
+        var hasGuardian = new[] { When(PartySourceKey, "fixed", teamSource), Unless("party.guardian_avatar_index", "") };
         var fightGuardian = new[] { Unless("fight.guardian_avatar", "") };
         var finishDetect = new[] { When("fight_end.enabled", true) };
         var rotate = new[] { When("fight_end.enabled", true), When("fight_end.rotate_find_enemy_enabled", true) };
@@ -153,20 +164,24 @@ public static class PuloniaSettingCatalog
         [
             // 队伍与角色
             Define(PartyCategory, "source", PuloniaTaskCommonSettings.PartySourceParameter, "队伍与角色位来源",
-                "使用下方设置：按填写的队伍和角色位执行；按地图追踪条件配置：按条件配置自动选择队伍、行走位和生存位，其余设置不受影响。",
-                choices: [new("fixed", "使用下方设置"), new("condition", "按地图追踪条件配置")]),
+                "使用战斗队伍：队伍名、战斗策略和打法取自战斗队伍，修改战斗队伍后这里跟着变；使用下方设置：按填写的队伍和角色位执行；"
+                + "按地图追踪条件配置：按条件配置自动选择队伍、行走位和生存位，其余设置不受影响。",
+                choices: [new("fixed", "使用下方设置"), new(teamSource, "使用战斗队伍"), new("condition", "按地图追踪条件配置")]),
+            Define(PartyCategory, "team", PuloniaTaskCommonSettings.PartyTeamIdParameter, "战斗队伍",
+                "与秘境、首领等任务共用同一份战斗队伍目录。", editor: PuloniaSettingEditorKind.CombatTeam,
+                visibleWhen: [When(PartySourceKey, teamSource)]),
             Define(PartyCategory, "party_name", "party_name", "切换到的队伍",
-                "游戏中手动设置的队伍名称，为空则不切换。", enabledWhen: fixedParty, disabledReason: conditionReason),
+                "游戏中手动设置的队伍名称，为空则不切换。", enabledWhen: fixedParty, disabledReason: "由所选的来源决定"),
             Define(PartyCategory, "skip_party_switch", "skip_party_switch", "跳过队伍切换",
                 "开启后不切换队伍，直接使用当前队伍执行。"),
             Define(PartyCategory, "visit_statue_before_switch", "is_visit_statue_before_switch_party", "切换队伍前前往神像",
-                "在七天神像切换队伍，避免异常状态导致切换失败。", enabledWhen: fixedParty, disabledReason: conditionReason),
+                "在七天神像切换队伍，避免异常状态导致切换失败。", enabledWhen: fixedPosition, disabledReason: conditionReason),
             Define(PartyCategory, "main_avatar_index", "main_avatar_index", "行走位",
                 "主要行走的角色在队伍内的编号；推荐与生存位相同，没有特殊需求无需配置。",
-                choices: avatarChoices, enabledWhen: fixedParty, disabledReason: conditionReason),
+                choices: avatarChoices, enabledWhen: fixedPosition, disabledReason: conditionReason),
             Define(PartyCategory, "guardian_avatar_index", "guardian_avatar_index", "生存位",
                 "开盾或回血的角色在队伍内的编号，推荐绮良良、莱依拉。",
-                choices: avatarChoices, enabledWhen: fixedParty, disabledReason: conditionReason),
+                choices: avatarChoices, enabledWhen: fixedPosition, disabledReason: conditionReason),
             Define(PartyCategory, "guardian_skill_interval", "guardian_elemental_skill_second_interval", "生存位战技间隔",
                 "生存位释放元素战技的间隔，可略大于实际技能 CD。", unit: "秒", visibleWhen: hasGuardian),
             Define(PartyCategory, "guardian_skill_long_press", "guardian_elemental_skill_long_press", "生存位长按战技",
@@ -174,20 +189,25 @@ public static class PuloniaSettingCatalog
 
             // 战斗
             Define(FightCategory, "strategy_name", "auto_fight_config.StrategyName", "战斗策略",
-                editor: PuloniaSettingEditorKind.CombatStrategy),
+                editor: PuloniaSettingEditorKind.CombatStrategy, enabledWhen: withoutTeam, disabledReason: teamReason),
             Define(FightCategory, "timeout", "auto_fight_config.Timeout", "战斗超时", "到达时间后自动停止战斗。", unit: "秒"),
             Define(FightCategory, "action_scheduler_by_cd", "auto_fight_config.ActionSchedulerByCd", "按技能 CD 跳过出招",
-                "元素战技 CD 未结束时跳过此人出招。填人名或“人名,秒数”，多项用分号分隔，例如：白术;钟离,12;"),
+                "元素战技 CD 未结束时跳过此人出招。填人名或“人名,秒数”，多项用分号分隔，例如：白术;钟离,12;",
+                enabledWhen: withoutTeam, disabledReason: teamReason),
             Define(FightCategory, "swimming_enabled", "auto_fight_config.SwimmingEnabled", "游泳检测",
                 "战斗中进入游泳时先回战斗节点，失败则前往七天神像。"),
             Define(FightCategory, "guardian_avatar", "auto_fight_config.GuardianAvatar", "盾奶位优先释放技能",
-                "战斗中实时检测并优先释放该位置角色的技能，选“不指定”为关闭。", advanced: true, choices: avatarChoices),
+                "战斗中实时检测并优先释放该位置角色的技能，选“不指定”为关闭。", advanced: true, choices: avatarChoices,
+                enabledWhen: withoutTeam, disabledReason: teamReason),
             Define(FightCategory, "guardian_combat_skip", "auto_fight_config.GuardianCombatSkip", "盾奶位自动释放 E",
-                "禁用该角色的战斗策略，改为自动释放元素战技。", advanced: true, visibleWhen: fightGuardian),
+                "禁用该角色的战斗策略，改为自动释放元素战技。", advanced: true, visibleWhen: fightGuardian,
+                enabledWhen: withoutTeam, disabledReason: teamReason),
             Define(FightCategory, "burst_enabled", "auto_fight_config.BurstEnabled", "盾奶位自动释放 Q",
-                "禁用该角色的战斗策略，改为自动释放元素爆发。", advanced: true, visibleWhen: fightGuardian),
+                "禁用该角色的战斗策略，改为自动释放元素爆发。", advanced: true, visibleWhen: fightGuardian,
+                enabledWhen: withoutTeam, disabledReason: teamReason),
             Define(FightCategory, "guardian_avatar_hold", "auto_fight_config.GuardianAvatarHold", "盾奶位长按战技",
-                "关闭为短按，开启为长按。", advanced: true, visibleWhen: fightGuardian),
+                "关闭为短按，开启为长按。", advanced: true, visibleWhen: fightGuardian,
+                enabledWhen: withoutTeam, disabledReason: teamReason),
 
             // 战斗结束检测
             Define(FightEndCategory, "enabled", "auto_fight_config.FightFinishDetectEnabled", "自动检测战斗结束",

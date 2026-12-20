@@ -66,7 +66,7 @@ public partial class PuloniaTaskNodeViewModel
                 lines.Add($"本节点覆盖 {_model.Settings.Count} 项共享设置：");
                 lines.AddRange(_model.Settings.Properties().Take(12).Select(property =>
                     "· " + (PuloniaSettingCatalog.TryGet(property.Name, out var definition) ? definition.DisplayName : property.Name)
-                         + "：" + PuloniaSharedSettingText.Format(property.Name, property.Value)));
+                         + "：" + PuloniaSharedSettingText.Format(property.Name, property.Value, _document.CombatTeams)));
                 if (_model.Settings.Count > 12)
                     lines.Add($"… 另有 {_model.Settings.Count - 12} 项");
             }

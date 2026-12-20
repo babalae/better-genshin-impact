@@ -113,7 +113,7 @@ public sealed class PuloniaNodeSharedSettingsTarget : PuloniaSharedSettingsTarge
     /// <inheritdoc />
     public override string GetHistoryText(string key)
         => string.Join("\n", Document.GetSettingHistory(Node, key).Select(entry =>
-            (entry.IsEffective ? "▶ " : "　 ") + entry.Location + "：" + PuloniaSharedSettingText.Format(key, entry.Value)));
+            (entry.IsEffective ? "▶ " : "　 ") + entry.Location + "：" + PuloniaSharedSettingText.Format(key, entry.Value, Document.CombatTeams)));
 
     /// <inheritdoc />
     public override void Set(string key, JToken value) => Document.SetSetting(Node, key, value);

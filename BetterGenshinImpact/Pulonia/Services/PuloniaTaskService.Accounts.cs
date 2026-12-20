@@ -63,20 +63,12 @@ public sealed partial class PuloniaTaskService
     private async Task PrepareRunAccountAsync(RunState state, CancellationToken ct)
     {
         if (!RequiresRunAccount(state)) return;
-        try
-        {
-            if (state.Snapshot.GenshinAccountJson is { } accountJson)
-                await PrepareSpecifiedAccountAsync(state, PuloniaTaskJson.Read<PuloniaGenshinAccountProfile>(accountJson), ct)
-                    .ConfigureAwait(false);
-            else
-                await IdentifyAccountAsync(state, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is PuloniaGenshinAccountException or PuloniaRunAccountException)
-        {
-            // 运行结果只写入执行记录，这里同时写入日志窗口，避免停止后界面上没有任何说明
-            _logger.LogWarning("未执行任何任务：{Message}", ex.Message);
-            throw;
-        }
+        // 无法确定账户时的原因由运行结束的日志统一说明，见 LogRunResult
+        if (state.Snapshot.GenshinAccountJson is { } accountJson)
+            await PrepareSpecifiedAccountAsync(state, PuloniaTaskJson.Read<PuloniaGenshinAccountProfile>(accountJson), ct)
+                .ConfigureAwait(false);
+        else
+            await IdentifyAccountAsync(state, ct).ConfigureAwait(false);
         await PersistCriticalStateAsync().ConfigureAwait(false);
         RaiseRunChanged(state.RunId);
     }

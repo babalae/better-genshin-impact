@@ -60,7 +60,7 @@ public sealed class PuloniaAccountsWindowTests : IDisposable
         Layout(view, 1100, 720);
         Assert.True(view.ActualWidth > 0);
         var list = Assert.Single(VisualChildren(view).OfType<ListBox>().Where(box => ReferenceEquals(box.ItemsSource, vm.Accounts)));
-        Assert.Equal(Visibility.Visible, ((FrameworkElement)list.Parent).Visibility);
+        Assert.True(IsShown(list, view));
         Assert.Equal(3, list.Items.Count);
         Assert.NotNull(list.ItemContainerGenerator.ContainerFromIndex(0));
         // 列表中显示正在做什么
@@ -121,7 +121,7 @@ public sealed class PuloniaAccountsWindowTests : IDisposable
         var view = new PuloniaAccountsView { DataContext = vm };
         Layout(view, 900, 640);
         var list = Assert.Single(VisualChildren(view).OfType<ListBox>().Where(box => ReferenceEquals(box.ItemsSource, vm.Accounts)));
-        Assert.Equal(Visibility.Collapsed, ((FrameworkElement)list.Parent).Visibility);
+        Assert.False(IsShown(list, view));
         Assert.Contains(VisualChildren(view).OfType<TextBlock>(), text => text.Text.StartsWith("不需要提前设置") && IsShown(text, view));
         // 资料中的名称输入框绑定到唯一账户
         Assert.Contains(VisualChildren(view).OfType<TextBox>(), box => box.Text == PuloniaGenshinAccountProfile.MyAccountName);

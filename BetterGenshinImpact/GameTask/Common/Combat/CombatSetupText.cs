@@ -15,6 +15,12 @@ public static class CombatSetupText
     public static string PartyName(CombatSetup setup)
         => string.IsNullOrWhiteSpace(setup.PartyName) ? CurrentParty : setup.PartyName;
 
+    /// <summary>不带标签的简短摘要：队伍与策略，供宽度有限的列表使用。</summary>
+    /// <param name="setup">战斗设置。</param>
+    /// <returns>例如“主力 · 按队伍匹配”。</returns>
+    public static string Brief(CombatSetup setup)
+        => PartyName(setup) + " · " + CombatStrategyResolver.Parse(setup.Strategy).DisplayName;
+
     /// <summary>一行摘要：队伍、策略，以及实际设置过的打法。</summary>
     /// <param name="setup">战斗设置。</param>
     /// <returns>摘要文本。</returns>

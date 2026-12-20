@@ -18,6 +18,9 @@ public static class PuloniaId
     /// </summary>
     public static string NewPlanId() => ShortId.Create("pln");
 
+    /// <summary>快速运行的临时计划固定使用的 ID：不保存计划文件，执行历史集中在这个 ID 下，已保存的计划不能使用它。</summary>
+    public const string QuickRunPlanId = "pln_quickrun";
+
     /// <summary>
     /// 生成任务节点 ID。
     /// </summary>

@@ -43,7 +43,7 @@ public sealed partial class PuloniaTaskStore
     }
 
     /// <summary>
-    /// 校验后保存整个战斗队伍目录；移除的队伍仍被已保存的计划使用时拒绝保存，并列出这些计划。
+    /// 校验后保存整个战斗队伍目录；移除的队伍仍被已保存的计划或设置方案使用时拒绝保存，并列出使用位置。
     /// </summary>
     /// <param name="settings">要保存的目录草稿，调用方对象不会被修改。</param>
     /// <param name="ct">取消令牌。</param>
@@ -68,7 +68,7 @@ public sealed partial class PuloniaTaskStore
                 var users = await ListCombatTeamUsersAsync(removed.Id, ct).ConfigureAwait(false);
                 if (users.Count > 0)
                     throw new InvalidOperationException(
-                        $"计划 {string.Join("、", users)} 仍在使用战斗队伍“{removed.Name}”，请先改掉后再删除。");
+                        $"{string.Join("、", users)} 仍在使用战斗队伍“{removed.Name}”，请先改掉后再删除。");
             }
             candidate.Revision = checked(candidate.Revision + 1);
             await WriteAtomicallyAsync(CombatTeamSettingsPath, PuloniaTaskJson.Write(candidate), ct).ConfigureAwait(false);
@@ -87,20 +87,35 @@ public sealed partial class PuloniaTaskStore
         return settings;
     }
 
-    /// <summary>列出使用指定战斗队伍的已保存计划；读不出的计划无法确认引用，直接报错。</summary>
+    /// <summary>列出使用指定战斗队伍的已保存计划和设置方案；读不出的文件无法确认引用，直接报错。</summary>
     private async Task<IReadOnlyList<string>> ListCombatTeamUsersAsync(string teamId, CancellationToken ct)
     {
-        var directory = Path.Combine(RootDirectory, "plans");
-        if (!Directory.Exists(directory))
-            return [];
         var users = new List<string>();
-        foreach (var path in Directory.EnumerateFiles(directory, "*.json"))
+        foreach (var path in EnumerateJsonFiles("plans"))
         {
             var plan = await ReadPlanAsync(path, Path.GetFileNameWithoutExtension(path), ct).ConfigureAwait(false);
             if (plan is not null && PuloniaCombatTeamResolver.UsesTeam(plan, teamId))
-                users.Add("“" + plan.Name + "”");
+                users.Add("计划“" + plan.Name + "”");
         }
+        foreach (var path in EnumerateJsonFiles("profiles"))
+        {
+            var profile = await ReadProfileAsync(path, Path.GetFileNameWithoutExtension(path), ct).ConfigureAwait(false);
+            if (profile is not null && PuloniaCombatTeamResolver.UsesTeam(profile.Settings, teamId))
+                users.Add("设置方案“" + profile.Name + "”");
+        }
+        // 快速运行按用途选择的队伍被删除后会重新询问，不阻止删除；只有单独为某一条写进参数的引用无法自动处理
+        var quickRun = await ReadQuickRunAsync(ct).ConfigureAwait(false);
+        users.AddRange(quickRun.Entries.Where(item => item.Value.Parameters is { } parameters
+                && (string?)parameters.SelectToken("combat." + PuloniaCombatTeamResolver.TeamIdField) == teamId)
+            .Select(item => "快速运行“" + (item.Value.Name ?? item.Key) + "”"));
         return users;
+    }
+
+    /// <summary>列出根目录下某个子目录中的 JSON 文件；目录不存在时为空。</summary>
+    private IEnumerable<string> EnumerateJsonFiles(string name)
+    {
+        var directory = Path.Combine(RootDirectory, name);
+        return Directory.Exists(directory) ? Directory.EnumerateFiles(directory, "*.json") : [];
     }
 
     /// <summary>

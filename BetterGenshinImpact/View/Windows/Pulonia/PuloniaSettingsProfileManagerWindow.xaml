@@ -17,6 +17,13 @@
                  ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
                  ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
     <!--  设置方案管理：左侧列表，右侧方案编辑器；方案修改是草稿，显式保存  -->
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/BetterGI;component/View/Controls/Style/SidebarStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -36,48 +43,79 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!--  方案列表与操作  -->
-            <Grid Grid.Column="0" Margin="0,0,16,0">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <ui:TextBlock Margin="0,0,0,8"
-                              Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                              Text="方案是一组可复用的共享设置，可以挂在任意计划的任意节点上。"
-                              TextWrapping="Wrap" />
-                <ListBox Grid.Row="1"
-                         ItemsSource="{Binding Profiles, Mode=OneWay}"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                         SelectedItem="{Binding SelectedProfile, Mode=TwoWay}">
-                    <!--  WPF-UI 的滚动条浮在列表内容之上，右侧留出滚动条宽度，选中背景不与滚动条重叠  -->
-                    <ListBox.ItemContainerStyle>
-                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource DefaultListBoxItemStyle}">
-                            <Setter Property="Margin" Value="0,0,14,0" />
-                        </Style>
-                    </ListBox.ItemContainerStyle>
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <StackPanel Margin="2,4">
-                                <ui:TextBlock FontTypography="Body" Text="{Binding Name, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
-                                <ui:TextBlock Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="{Binding Detail, Mode=OneWay}" />
+            <!--  方案列表与操作：自上而下为标题、列表、对选中方案的操作  -->
+            <Border Grid.Column="0" Margin="0,0,16,0" Style="{StaticResource SidebarPanel}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!--  标题、方案数量与两种创建方式  -->
+                    <StackPanel Margin="0,0,0,10">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <ui:Button AutomationProperties.Name="从全局配置创建设置方案"
+                                           Command="{Binding CreateFromGlobalCommand, Mode=OneWay}"
+                                           Icon="{ui:SymbolIcon ArrowImport24}"
+                                           Style="{StaticResource SidebarIconButton}"
+                                           ToolTip="从全局配置创建：复制当前自动战斗与地图追踪条件配置中能对应的设置，之后修改全局配置不影响方案"
+                                           Visibility="{Binding CanCreateFromGlobal, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                <ui:Button AutomationProperties.Name="新建设置方案"
+                                           Command="{Binding NewCommand, Mode=OneWay}"
+                                           Icon="{ui:SymbolIcon Add24}"
+                                           Style="{StaticResource SidebarIconButton}"
+                                           ToolTip="新建设置方案" />
                             </StackPanel>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-                <WrapPanel Grid.Row="2" Margin="0,8,0,0">
-                    <ui:Button Margin="0,0,6,6" Command="{Binding NewCommand, Mode=OneWay}" Content="新建" Icon="{ui:SymbolIcon Add24}" />
-                    <ui:Button Margin="0,0,6,6" Command="{Binding DuplicateCommand, Mode=OneWay}" Content="复制" />
-                    <ui:Button Margin="0,0,6,6" Command="{Binding RenameCommand, Mode=OneWay}" Content="重命名" />
-                    <ui:Button Margin="0,0,6,6" Command="{Binding DeleteCommand, Mode=OneWay}" Content="删除" />
-                    <ui:Button Margin="0,0,6,6"
-                               Command="{Binding CreateFromGlobalCommand, Mode=OneWay}"
-                               Content="从全局配置创建…"
-                               ToolTip="复制当前自动战斗与地图追踪条件配置中能对应的设置，之后修改全局配置不影响方案"
-                               Visibility="{Binding CanCreateFromGlobal, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                </WrapPanel>
-            </Grid>
+                            <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource SidebarTitle}" Text="方案" />
+                                <TextBlock Style="{StaticResource SidebarCount}" Text="{Binding Profiles.Count, Mode=OneWay}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <TextBlock Style="{StaticResource SidebarDescription}" Text="方案是一组可复用的共享设置，可以挂在任意计划的任意节点上。" />
+                    </StackPanel>
+
+                    <ListBox Grid.Row="1"
+                             AutomationProperties.Name="设置方案列表"
+                             ItemsSource="{Binding Profiles, Mode=OneWay}"
+                             SelectedItem="{Binding SelectedProfile, Mode=TwoWay}"
+                             Style="{StaticResource SidebarList}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SidebarItemName}"
+                                               Text="{Binding Name, Mode=OneWay}"
+                                               ToolTip="{Binding Name, Mode=OneWay}" />
+                                    <TextBlock Style="{StaticResource SidebarItemDetail}" Text="{Binding Detail, Mode=OneWay}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <!--  对选中方案的操作  -->
+                    <Border Grid.Row="2" Style="{StaticResource SidebarFooter}">
+                        <DockPanel LastChildFill="False">
+                            <ui:Button Command="{Binding RenameCommand, Mode=OneWay}"
+                                       Content="重命名"
+                                       Icon="{ui:SymbolIcon Rename24}"
+                                       Style="{StaticResource SidebarTextButton}" />
+                            <ui:Button DockPanel.Dock="Right"
+                                       AutomationProperties.Name="删除选中的设置方案"
+                                       Command="{Binding DeleteCommand, Mode=OneWay}"
+                                       Icon="{ui:SymbolIcon Delete24}"
+                                       Style="{StaticResource SidebarIconButton}"
+                                       ToolTip="删除" />
+                            <ui:Button DockPanel.Dock="Right"
+                                       AutomationProperties.Name="复制选中的设置方案"
+                                       Command="{Binding DuplicateCommand, Mode=OneWay}"
+                                       Icon="{ui:SymbolIcon Copy24}"
+                                       Style="{StaticResource SidebarIconButton}"
+                                       ToolTip="复制" />
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </Border>
 
             <!--  方案编辑器  -->
             <Grid Grid.Column="1">
@@ -92,11 +130,21 @@
                         </DataTemplate>
                     </ContentControl.ContentTemplate>
                 </ContentControl>
-                <ui:TextBlock HorizontalAlignment="Center"
-                              VerticalAlignment="Center"
-                              Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                              Text="还没有设置方案。点击“新建”或“从全局配置创建…”开始。"
-                              Visibility="{Binding HasSelection, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                <!--  还没有方案时直接给出带文字的创建入口  -->
+                <StackPanel HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Visibility="{Binding HasSelection, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
+                    <ui:TextBlock HorizontalAlignment="Center"
+                                  Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                  Text="还没有设置方案。" />
+                    <StackPanel Margin="0,12,0,0" HorizontalAlignment="Center" Orientation="Horizontal">
+                        <ui:Button Command="{Binding NewCommand, Mode=OneWay}" Content="新建" Icon="{ui:SymbolIcon Add24}" />
+                        <ui:Button Margin="8,0,0,0"
+                                   Command="{Binding CreateFromGlobalCommand, Mode=OneWay}"
+                                   Content="从全局配置创建…"
+                                   Visibility="{Binding CanCreateFromGlobal, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    </StackPanel>
+                </StackPanel>
             </Grid>
         </Grid>
 

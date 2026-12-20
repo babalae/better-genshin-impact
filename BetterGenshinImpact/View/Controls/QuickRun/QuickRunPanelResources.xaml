@@ -1,0 +1,275 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
+                    xmlns:quickRun="clr-namespace:BetterGenshinImpact.ViewModel.Pages.QuickRun"
+                    xmlns:settings="clr-namespace:BetterGenshinImpact.ViewModel.SoloTaskSettings"
+                    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <!--  右侧面板的内容：单项设置、队伍引导和队伍总览，按视图模型类型选择；标题与按钮由页面提供  -->
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/BetterGI;component/View/Controls/QuickRun/QuickRunResources.xaml" />
+        <ResourceDictionary Source="/BetterGI;component/View/Pages/SoloTaskSettings/SoloTaskSettingsResources.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+
+    <!--  小标题  -->
+    <Style x:Key="QuickRunSectionTitle" TargetType="TextBlock">
+        <Setter Property="Margin" Value="0,0,0,8" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <!--  路线方案：用单选按钮显示选中状态  -->
+    <Style x:Key="QuickRunRouteItem" TargetType="ListBoxItem">
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="FocusVisualStyle" Value="{DynamicResource DefaultControlFocusVisualStyle}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border Padding="0,2" Background="Transparent">
+                        <RadioButton HorizontalContentAlignment="Stretch"
+                                     Focusable="False"
+                                     IsChecked="{Binding IsSelected, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                            <StackPanel>
+                                <TextBlock Text="{Binding Name, Mode=OneWay}" TextWrapping="Wrap" />
+                                <TextBlock Margin="0,2,0,0"
+                                           Style="{StaticResource QuickRunSecondaryText}"
+                                           Text="{Binding Description, Mode=OneWay}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                        </RadioButton>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--  采集和怪物路线  -->
+    <DataTemplate DataType="{x:Type quickRun:QuickRunRouteSettingsViewModel}">
+        <StackPanel>
+            <TextBlock Style="{StaticResource QuickRunSectionTitle}" Text="{i18n:T 路线}" />
+            <ListBox Padding="0"
+                     Background="Transparent"
+                     BorderThickness="0"
+                     ItemContainerStyle="{StaticResource QuickRunRouteItem}"
+                     ItemsSource="{Binding Routes, Mode=OneWay}"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                     SelectedItem="{Binding SelectedRoute, Mode=TwoWay}" />
+            <TextBlock Margin="0,4,0,0"
+                       Style="{StaticResource QuickRunSecondaryText}"
+                       Text="{i18n:T 不同方案由不同作者制作，跑一套就够。}"
+                       TextWrapping="Wrap" />
+
+            <TextBlock Margin="0,20,0,8"
+                       Style="{StaticResource QuickRunSectionTitle}"
+                       Text="{i18n:T 没刷新的路线}" />
+            <CheckBox Padding="0,5,11,6"
+                      Content="{i18n:T 也跑一遍，不跳过}"
+                      IsChecked="{Binding IgnoresCooldown, Mode=TwoWay}" />
+
+            <TextBlock Margin="0,20,0,8"
+                       Style="{StaticResource QuickRunSectionTitle}"
+                       Text="{i18n:T 队伍}" />
+            <ContentControl HorizontalContentAlignment="Stretch"
+                            Content="{Binding Team, Mode=OneWay}"
+                            ContentTemplate="{StaticResource QuickRunTeamPicker}"
+                            Focusable="False" />
+            <ui:Button Margin="0,8,0,0"
+                       Command="{Binding SavePartyCommand, Mode=OneWay}"
+                       Content="{i18n:T 使用这支队伍}"
+                       Visibility="{Binding Team.IsEnteringName, Mode=OneWay, Converter={StaticResource QuickRunVisibility}}" />
+            <TextBlock Margin="0,8,0,0" Style="{StaticResource QuickRunSecondaryText}" TextWrapping="Wrap">
+                <Run Text="{i18n:T 这里选的队伍只用于这一项。要改默认队伍，请到}" />
+                <Hyperlink Command="{Binding DataContext.OpenTeamsCommand, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=OneWay}">
+                    <Run Text="{i18n:T 队伍总览}" />
+                </Hyperlink>
+            </TextBlock>
+
+            <TextBlock Margin="0,20,0,8"
+                       Style="{StaticResource QuickRunSectionTitle}"
+                       Text="{i18n:T 行走与拾取}" />
+            <ComboBox AutomationProperties.Name="{i18n:T 设置方案}"
+                      DisplayMemberPath="Name"
+                      ItemsSource="{Binding Profiles, Mode=OneWay}"
+                      SelectedItem="{Binding SelectedProfile, Mode=TwoWay}" />
+            <TextBlock Margin="0,4,0,0"
+                       Style="{StaticResource QuickRunSecondaryText}"
+                       Text="{i18n:T 使用任务计划中的设置方案；方案里的队伍不会覆盖上面的选择。}"
+                       TextWrapping="Wrap" />
+        </StackPanel>
+    </DataTemplate>
+
+    <!--  秘境和首领：与独立任务使用同一组设置，不含由条目决定的目标  -->
+    <DataTemplate DataType="{x:Type quickRun:QuickRunSoloSettingsViewModel}">
+        <StackPanel>
+            <ContentControl HorizontalContentAlignment="Stretch"
+                            Content="{Binding Settings.CombatTeam, Mode=OneWay}"
+                            ContentTemplate="{StaticResource CombatTeamCardTemplate}"
+                            Focusable="False" />
+            <!--  Resin 等属性由具体任务的设置提供，用对应类型的模板显示  -->
+            <ContentControl HorizontalContentAlignment="Stretch"
+                            Content="{Binding Settings, Mode=OneWay}"
+                            Focusable="False">
+                <ContentControl.Resources>
+                    <DataTemplate x:Key="QuickRunResinCard">
+                        <ui:CardControl Style="{StaticResource SoloCard}">
+                            <ui:CardControl.Header>
+                                <StackPanel Margin="0,0,16,0">
+                                    <ui:TextBlock FontTypography="Body" Text="{i18n:T 树脂使用}" />
+                                    <ContentControl Margin="0,4,0,0"
+                                                    HorizontalContentAlignment="Stretch"
+                                                    Content="{Binding Mode=OneWay}"
+                                                    ContentTemplate="{StaticResource ResinUsageSummaryTemplate}"
+                                                    Focusable="False"
+                                                    FontSize="12"
+                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </ui:CardControl.Header>
+                            <ui:Button MinWidth="72"
+                                       AutomationProperties.Name="{i18n:T 设置树脂使用}"
+                                       Command="{Binding EditCommand, Mode=OneWay}"
+                                       Content="{i18n:T 设置}" />
+                        </ui:CardControl>
+                    </DataTemplate>
+                    <DataTemplate DataType="{x:Type settings:AutoDomainSettingsViewModel}">
+                        <StackPanel>
+                            <ContentControl HorizontalContentAlignment="Stretch"
+                                            Content="{Binding Resin, Mode=OneWay}"
+                                            ContentTemplate="{StaticResource QuickRunResinCard}"
+                                            Focusable="False" />
+                            <!--  只有圣遗物秘境需要；外层 ContentControl 的 DataContext 是面板  -->
+                            <ui:CardControl Style="{StaticResource SoloCard}" Visibility="{Binding DataContext.IsArtifactDomain, RelativeSource={RelativeSource AncestorType=ContentControl}, Mode=OneWay, Converter={StaticResource QuickRunVisibility}}">
+                                <ui:CardControl.Header>
+                                    <StackPanel Margin="0,0,16,0">
+                                        <ui:TextBlock FontTypography="Body" Text="{i18n:T 结束后分解圣遗物}" />
+                                        <TextBlock Style="{StaticResource SoloDescription}" Text="{i18n:T 分解不高于所选星级的圣遗物，避免背包占满。}" />
+                                    </StackPanel>
+                                </ui:CardControl.Header>
+                                <StackPanel Orientation="Horizontal">
+                                    <ComboBox Width="64"
+                                              Margin="0,0,12,0"
+                                              AutomationProperties.Name="{i18n:T 最高星级}"
+                                              IsEnabled="{Binding AutoArtifactSalvage, Mode=OneWay}"
+                                              ItemsSource="{x:Static settings:AutoDomainSettingsViewModel.ArtifactStarChoices}"
+                                              SelectedItem="{Binding MaxArtifactStar, Mode=TwoWay}" />
+                                    <ui:ToggleSwitch IsChecked="{Binding AutoArtifactSalvage, Mode=TwoWay}" />
+                                </StackPanel>
+                            </ui:CardControl>
+                        </StackPanel>
+                    </DataTemplate>
+                    <DataTemplate DataType="{x:Type settings:AutoBossSettingsViewModel}">
+                        <StackPanel>
+                            <ContentControl HorizontalContentAlignment="Stretch"
+                                            Content="{Binding Resin, Mode=OneWay}"
+                                            ContentTemplate="{StaticResource QuickRunResinCard}"
+                                            Focusable="False" />
+                            <ui:CardControl Style="{StaticResource SoloCard}">
+                                <ui:CardControl.Header>
+                                    <StackPanel Margin="0,0,16,0">
+                                        <ui:TextBlock FontTypography="Body" Text="{i18n:T 每轮结束返回七天神像}" />
+                                        <TextBlock Style="{StaticResource SoloDescription}" Text="{i18n:T 领奖后先回神像恢复，再前往首领开始下一轮。}" />
+                                    </StackPanel>
+                                </ui:CardControl.Header>
+                                <ui:ToggleSwitch IsChecked="{Binding ReturnToStatueAfterEachRound, Mode=TwoWay}" />
+                            </ui:CardControl>
+                        </StackPanel>
+                    </DataTemplate>
+                </ContentControl.Resources>
+            </ContentControl>
+            <TextBlock Style="{StaticResource QuickRunSecondaryText}"
+                       Text="{i18n:T 想拿到指定数量就停，在“树脂使用”里设置目标掉落。}"
+                       TextWrapping="Wrap" />
+        </StackPanel>
+    </DataTemplate>
+
+    <!--  队伍引导  -->
+    <DataTemplate DataType="{x:Type quickRun:QuickRunTeamGuideViewModel}">
+        <StackPanel>
+            <Border x:Name="NoticeBorder"
+                    Margin="0,0,0,16"
+                    Padding="12,10"
+                    Background="{StaticResource QuickRunTileDomain}"
+                    CornerRadius="5">
+                <TextBlock Text="{Binding Notice, Mode=OneWay}" TextWrapping="Wrap" />
+            </Border>
+
+            <!--  需要特定角色时二选一：换队伍，或跳过这几条  -->
+            <RadioButton Margin="0,0,0,8"
+                         Content="{Binding ChangeTeamText, Mode=OneWay}"
+                         IsChecked="{Binding IsChangingTeam, Mode=TwoWay}"
+                         Visibility="{Binding CanSkip, Mode=OneWay, Converter={StaticResource QuickRunVisibility}}" />
+            <StackPanel x:Name="TeamArea" IsEnabled="{Binding IsChangingTeam, Mode=OneWay}">
+                <TextBlock x:Name="TeamTitle"
+                           Style="{StaticResource QuickRunSectionTitle}"
+                           Text="{i18n:T 用哪支队伍}" />
+                <ContentControl HorizontalContentAlignment="Stretch"
+                                Content="{Binding Team, Mode=OneWay}"
+                                ContentTemplate="{StaticResource QuickRunTeamPicker}"
+                                Focusable="False" />
+                <CheckBox Margin="0,8,0,0"
+                          Padding="0,5,11,6"
+                          IsChecked="{Binding IsRemembered, Mode=TwoWay}"
+                          Visibility="{Binding IsCharacterGap, Mode=OneWay, Converter={StaticResource QuickRunVisibility}}">
+                    <TextBlock Text="{Binding RememberText, Mode=OneWay}" TextWrapping="Wrap" />
+                </CheckBox>
+            </StackPanel>
+            <RadioButton Margin="0,16,0,0"
+                         Content="{Binding SkipText, Mode=OneWay}"
+                         IsChecked="{Binding IsSkipping, Mode=TwoWay}"
+                         Visibility="{Binding CanSkip, Mode=OneWay, Converter={StaticResource QuickRunVisibility}}" />
+
+            <TextBlock Margin="0,20,0,0"
+                       Style="{StaticResource QuickRunSecondaryText}"
+                       Text="{i18n:T 战斗策略默认按队伍自动选择。盾奶位等打法可以以后在“队伍”→“管理全部队伍”里设置。}"
+                       TextWrapping="Wrap"
+                       Visibility="{Binding IsCombatGap, Mode=OneWay, Converter={StaticResource QuickRunVisibility}}" />
+        </StackPanel>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsCharacterGap, Mode=OneWay}" Value="True">
+                <Setter TargetName="NoticeBorder" Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding CanSkip, Mode=OneWay}" Value="True">
+                <Setter TargetName="TeamTitle" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="TeamArea" Property="Margin" Value="28,0,0,0" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!--  队伍总览的一行  -->
+    <DataTemplate DataType="{x:Type quickRun:QuickRunTeamRowViewModel}">
+        <Border Margin="0,0,0,8"
+                Padding="12,10"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="5">
+            <StackPanel>
+                <TextBlock FontWeight="SemiBold" Text="{Binding Title, Mode=OneWay}" />
+                <TextBlock Margin="0,2,0,8"
+                           Style="{StaticResource QuickRunSecondaryText}"
+                           Text="{Binding Description, Mode=OneWay}"
+                           TextWrapping="Wrap" />
+                <ContentControl HorizontalContentAlignment="Stretch"
+                                Content="{Binding Team, Mode=OneWay}"
+                                ContentTemplate="{StaticResource QuickRunTeamPicker}"
+                                Focusable="False" />
+                <ui:Button Margin="0,8,0,0"
+                           Command="{Binding SavePartyCommand, Mode=OneWay}"
+                           Content="{i18n:T 使用这支队伍}"
+                           Visibility="{Binding Team.IsEnteringName, Mode=OneWay, Converter={StaticResource QuickRunVisibility}}" />
+            </StackPanel>
+        </Border>
+    </DataTemplate>
+
+    <!--  队伍总览  -->
+    <DataTemplate DataType="{x:Type quickRun:QuickRunTeamOverviewViewModel}">
+        <StackPanel>
+            <ItemsControl Focusable="False" ItemsSource="{Binding Purposes, Mode=OneWay}" />
+            <TextBlock Margin="0,12,0,2"
+                       FontWeight="SemiBold"
+                       Text="{i18n:T 需要特定角色的路线}" />
+            <TextBlock Margin="0,0,0,8"
+                       Style="{StaticResource QuickRunSecondaryText}"
+                       Text="{i18n:T 没设置的，遇到时再问。}" />
+            <ItemsControl Focusable="False" ItemsSource="{Binding Characters, Mode=OneWay}" />
+        </StackPanel>
+    </DataTemplate>
+</ResourceDictionary>

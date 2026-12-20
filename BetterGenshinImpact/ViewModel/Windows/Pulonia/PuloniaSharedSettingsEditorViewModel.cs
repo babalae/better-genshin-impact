@@ -128,7 +128,7 @@ public partial class PuloniaSharedSettingsEditorViewModel : ObservableObject, ID
 
     /// <summary>
     /// 建立编辑器；节点模式需要会话以选择和保存方案、显示路线 CD 状态，窗口入口用于路线 CD 和方案管理。
-    /// 战斗队伍目录用于“从战斗队伍填入”，省略时取自会话。
+    /// 战斗队伍目录用于选择队伍和说明队伍决定的值，省略时取自会话。
     /// </summary>
     public PuloniaSharedSettingsEditorViewModel(PuloniaSharedSettingsTarget target,
         PuloniaPlanEditingSession? session = null, IPuloniaTaskSettingsDialogs? dialogs = null,
@@ -154,7 +154,8 @@ public partial class PuloniaSharedSettingsEditorViewModel : ObservableObject, ID
             Categories.Add(new PuloniaSharedSettingCategoryViewModel(category, rows));
         }
 
-        CombatTeamFillOptions = BuildCombatTeamFillOptions();
+        foreach (var row in _rows.Where(row => row.Definition.Editor == PuloniaSettingEditorKind.CombatTeam))
+            row.Choices = BuildCombatTeamChoices();
 
         // 2. 读取当前值后默认选中第一个有覆盖的类别，其次第一个有任务使用的类别
         Refresh();
@@ -366,6 +367,7 @@ public partial class PuloniaSharedSettingsEditorViewModel : ObservableObject, ID
                 row.IsEditable = IsEditable && enabled;
                 row.DisabledReason = enabled ? null : row.Definition.DisabledReason;
             }
+            DescribeCombatTeamValues();
             ApplyWarnings();
 
             // 2. 类别：覆盖数与影响任务数；分组下没有任务使用的类别置灰
@@ -459,7 +461,6 @@ public partial class PuloniaSharedSettingsEditorViewModel : ObservableObject, ID
                 VisibleRows.Add(row);
         }
 
-        OnPropertyChanged(nameof(CanFillFromCombatTeam));
         ListHeader = searching ? $"搜索“{search}”" : SelectedCategory?.DisplayName ?? string.Empty;
         ListHint = searching ? null
             : SelectedCategory is { IsUnused: true } ? "本组下目前没有使用这些设置的任务；设置后对以后加入的任务生效。"

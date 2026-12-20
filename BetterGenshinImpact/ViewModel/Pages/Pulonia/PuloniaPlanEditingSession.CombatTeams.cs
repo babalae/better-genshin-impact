@@ -50,7 +50,7 @@ public partial class PuloniaPlanEditingSession
             var usages = GetCombatTeamUsages(removed.Id);
             if (usages.Count > 0)
                 throw new InvalidOperationException(
-                    $"计划 {string.Join("、", usages)} 仍在使用战斗队伍“{removed.Name}”，请先改掉后再删除。");
+                    $"{string.Join("、", usages)} 仍在使用战斗队伍“{removed.Name}”，请先改掉后再删除。");
         }
         var saved = await _store.SaveCombatTeamsAsync(settings);
         SetCombatTeams(saved);
@@ -72,12 +72,14 @@ public partial class PuloniaPlanEditingSession
         return team;
     }
 
-    /// <summary>列出打开中的计划里使用指定战斗队伍的计划名称，包括未保存的修改。</summary>
+    /// <summary>列出使用指定战斗队伍的计划（包括未保存的修改）和设置方案。</summary>
     /// <param name="teamId">战斗队伍 ID。</param>
-    /// <returns>形如“一条龙”的计划名称，已带引号。</returns>
+    /// <returns>形如“计划“一条龙””“设置方案“采集””的使用位置。</returns>
     internal IReadOnlyList<string> GetCombatTeamUsages(string teamId)
         => AllDocuments.Where(document => PuloniaCombatTeamResolver.UsesTeam(document.Plan, teamId))
-            .Select(document => "“" + document.Name + "”").ToArray();
+            .Select(document => "计划“" + document.Name + "”")
+            .Concat(Profiles.Where(profile => PuloniaCombatTeamResolver.UsesTeam(profile.Settings, teamId))
+                .Select(profile => "设置方案“" + profile.Name + "”")).ToArray();
 
     /// <summary>替换已加载的目录并刷新全部文档的摘要和打开中的设置。</summary>
     private void SetCombatTeams(PuloniaCombatTeamSettings settings)

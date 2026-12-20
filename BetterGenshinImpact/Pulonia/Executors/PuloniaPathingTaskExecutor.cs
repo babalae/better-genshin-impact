@@ -114,6 +114,6 @@ public sealed class PuloniaPathingTaskExecutor : IPuloniaTaskExecutor
         var data = JObject.FromObject(result);
         return result.IsSuccess
             ? PuloniaTaskOutcome.Success("地图追踪文件完整执行成功，按整份文件执行成功估算采集完成。", data)
-            : PuloniaTaskOutcome.Failure(result.ErrorMessage ?? "地图追踪路线未完整执行。", data);
+            : PuloniaTaskOutcome.Failure(result.ErrorMessage ?? "地图追踪路线未完整执行。", data, result.ReasonCode);
     }
 }

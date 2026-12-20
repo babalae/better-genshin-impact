@@ -21,6 +21,7 @@ using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.SoloTask;
 using BetterGenshinImpact.GameTask.SoloTask.Execution;
 using BetterGenshinImpact.GameTask.AutoSkip.Audio;
+using BetterGenshinImpact.GameTask.Cultivation;
 using BetterGenshinImpact.GameTask.Music.Service;
 using BetterGenshinImpact.GameTask.ResinPlan;
 using BetterGenshinImpact.GameTask.ResinPlan.Calendar;
@@ -40,6 +41,7 @@ using BetterGenshinImpact.Infrastructure.Storage;
 using BetterGenshinImpact.Infrastructure.Temp;
 using BetterGenshinImpact.Infrastructure.WebView;
 using BetterGenshinImpact.Pulonia.Executors;
+using BetterGenshinImpact.Pulonia.QuickRun;
 using BetterGenshinImpact.Pulonia.Remote;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service;
@@ -313,6 +315,7 @@ public partial class App : Application
                 services.AddView<HomePage, HomePageViewModel>();
                 services.AddView<ScriptControlPage, ScriptControlViewModel>();
                 services.AddView<TriggerSettingsPage, TriggerSettingsPageViewModel>();
+                services.AddView<QuickRunPage, QuickRunPageViewModel>();
                 services.AddView<MacroSettingsPage, MacroSettingsPageViewModel>();
                 services.AddView<KeyMacroPage, KeyMacroPageViewModel>();
                 services.AddView<CommonSettingsPage, CommonSettingsPageViewModel>();
@@ -500,6 +503,9 @@ public partial class App : Application
                 services.AddSingleton<BetterGenshinImpact.ViewModel.Resin.IResinSettingsDialogs, ResinSettingsDialogs>();
                 // 体力计划的活动日历与时钟：设置页预览和运行共用；时钟只在附加调试器时可以改成模拟时间。
                 services.AddSingleton<ResinEventCalendarService>();
+                // 快速运行：养成资料（内置，联网后每天更新一次）与业务入口
+                services.AddSingleton<CultivationCatalog>();
+                services.AddSingleton<QuickRunService>();
                 services.AddSingleton<ResinPlanClock>();
                 // 体力计划子任务设置弹窗；设置视图模型只依赖接口，隔离环境下不打开窗口。
                 services.AddSingleton<BetterGenshinImpact.ViewModel.SoloTaskSettings.IResinPlanSettingsDialogs, ResinPlanSettingsDialogs>();

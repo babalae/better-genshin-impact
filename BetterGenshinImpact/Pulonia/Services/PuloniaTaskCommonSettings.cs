@@ -17,9 +17,26 @@ namespace BetterGenshinImpact.Pulonia.Services;
 public static class PuloniaTaskCommonSettings
 {
     /// <summary>
-    /// 条件选队参数名：fixed 使用参数中的队伍与角色位，condition 按地图追踪条件配置选择。
+    /// 队伍来源参数名：fixed 使用参数中的队伍与角色位，condition 按地图追踪条件配置选择，
+    /// <see cref="TeamPartySource"/> 使用战斗队伍目录中的一支队伍。
     /// </summary>
     public const string PartySourceParameter = "party_source";
+
+    /// <summary>队伍来源取值：使用参数中填写的队伍与角色位。</summary>
+    public const string FixedPartySource = "fixed";
+
+    /// <summary>队伍来源取值：按地图追踪条件配置选择。</summary>
+    public const string ConditionPartySource = "condition";
+
+    /// <summary>
+    /// 队伍来源取值：使用战斗队伍；运行准备时由 <see cref="PuloniaCombatTeamResolver.ExpandHostSettings"/> 换成具体值。
+    /// </summary>
+    public const string TeamPartySource = "team";
+
+    /// <summary>
+    /// 战斗队伍 ID 参数名；空字符串表示使用默认战斗队伍（计划默认，其次全局默认）。
+    /// </summary>
+    public const string PartyTeamIdParameter = "party_team_id";
 
     /// <summary>
     /// 不作为 Pulonia 参数的旧字段：旧调度字段由 Pulonia 自己的调度与路线 CD 负责；
@@ -89,7 +106,8 @@ public static class PuloniaTaskCommonSettings
         foreach (var (name, property) in PathingProperties)
             result[name] = serialized[property.Name]!.DeepClone();
         result["skip_party_switch"] = config.PathingConfig.SkipPartySwitch;
-        result[PartySourceParameter] = config.PathingConfig.PartyByCondition ? "condition" : "fixed";
+        result[PartySourceParameter] = config.PathingConfig.PartyByCondition ? ConditionPartySource : FixedPartySource;
+        result[PartyTeamIdParameter] = string.Empty;
         return result;
     }
 
@@ -122,7 +140,7 @@ public static class PuloniaTaskCommonSettings
         pathing.Enabled = true;
         pathing.AutoFightEnabled = true;
         pathing.SkipPartySwitch = parameters.Value<bool?>("skip_party_switch") ?? false;
-        pathing.PartyByCondition = parameters.Value<string>(PartySourceParameter) == "condition";
+        pathing.PartyByCondition = parameters.Value<string>(PartySourceParameter) == ConditionPartySource;
         return new ScriptGroupConfig { PathingConfig = pathing };
     }
 
@@ -140,7 +158,8 @@ public static class PuloniaTaskCommonSettings
         foreach (var (name, property) in PathingProperties)
             properties[name] = CreatePropertySchema(property);
         properties["skip_party_switch"] = new JObject { ["type"] = "boolean" };
-        properties[PartySourceParameter] = new JObject { ["type"] = "string", ["enum"] = new JArray("fixed", "condition") };
+        properties[PartySourceParameter] = new JObject { ["type"] = "string", ["enum"] = new JArray(FixedPartySource, ConditionPartySource, TeamPartySource) };
+        properties[PartyTeamIdParameter] = new JObject { ["type"] = "string" };
         return properties;
     }
 

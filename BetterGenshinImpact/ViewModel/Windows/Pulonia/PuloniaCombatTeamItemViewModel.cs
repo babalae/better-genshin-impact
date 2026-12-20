@@ -22,8 +22,11 @@ public sealed partial class PuloniaCombatTeamItemViewModel : ObservableObject
     /// <summary>战斗设置草稿。</summary>
     public CombatSetupEditorViewModel Setup { get; }
 
-    /// <summary>列表中的第二行：游戏内队伍与策略。</summary>
-    public string Detail => CombatSetupText.Summary(Setup.Value);
+    /// <summary>列表中的第二行：游戏内队伍与策略，列表较窄所以不带标签。</summary>
+    public string Detail => CombatSetupText.Brief(Setup.Value);
+
+    /// <summary>第二行的悬停提示：完整摘要，包含打法。</summary>
+    public string DetailToolTip => CombatSetupText.Summary(Setup.Value);
 
     /// <summary>使用此队伍的计划，打开窗口时统计。</summary>
     public string UsageText { get; }
@@ -45,6 +48,7 @@ public sealed partial class PuloniaCombatTeamItemViewModel : ObservableObject
         Setup.Edited += (_, _) =>
         {
             OnPropertyChanged(nameof(Detail));
+            OnPropertyChanged(nameof(DetailToolTip));
             Edited?.Invoke(this, EventArgs.Empty);
         };
     }

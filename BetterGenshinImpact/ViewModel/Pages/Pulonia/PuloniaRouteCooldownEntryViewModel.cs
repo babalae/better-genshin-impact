@@ -8,7 +8,8 @@ using BetterGenshinImpact.Pulonia.Services;
 namespace BetterGenshinImpact.ViewModel.Pages.Pulonia;
 
 /// <summary>
-/// CD 总览中的一条完成记录。总览没有计划上下文，状态与剩余时间按记录时规则（完成记录中的 <c>rule</c>）和账户的服务器时区推算；
+/// CD 总览中的一条完成记录。总览没有计划上下文，状态与剩余时间按记录时规则（完成记录中的 <c>rule</c>）和账户的服务器时区推算，
+/// 记录时未识别规则的改按现在的规则表推算；
 /// 计划中的节点按当前规则判定，以任务树标记为准。
 /// </summary>
 public sealed class PuloniaRouteCooldownEntryViewModel
@@ -34,7 +35,7 @@ public sealed class PuloniaRouteCooldownEntryViewModel
     /// <summary>路线所在目录，仓库路线为仓库内相对目录。</summary>
     public string Location { get; }
 
-    /// <summary>记录时识别的材料或类别；未识别时为“未识别”。</summary>
+    /// <summary>记录时识别的材料或类别（记录时未识别的按现在的规则表）；仍未识别时为“未识别”。</summary>
     public string Material { get; }
 
     /// <summary>记录时的规则说明。</summary>
@@ -68,8 +69,11 @@ public sealed class PuloniaRouteCooldownEntryViewModel
         var path = DescribePath(completion.Route);
         RouteName = Path.GetFileNameWithoutExtension(path);
         Location = Path.GetDirectoryName(path)?.Replace('\\', '/') ?? string.Empty;
-        // 记录时规则：从完成记录的规则摘要还原，状态与下次可执行时间都按它推算
-        var rule = completion.Rule.ToRefreshRule(completion.Route);
+        // 记录时规则：从完成记录的规则摘要还原，状态与下次可执行时间都按它推算；
+        // 记录时还没有识别到规则的（例如新版本特产），规则表补上后按现在的规则显示，与运行时的判定一致
+        var rule = completion.Rule.Source == PuloniaRouteRefreshRuleSource.Unmatched
+            ? PuloniaRouteCooldown.ResolveFromFileIdentity(completion.Route, null)
+            : completion.Rule.ToRefreshRule(completion.Route);
         Material = rule.MaterialName ?? "未识别";
         RuleText = rule.Description;
         LastSuccessText = PuloniaCooldownText.Time(completion.CompletedAt);
