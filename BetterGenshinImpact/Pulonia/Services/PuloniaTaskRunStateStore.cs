@@ -31,8 +31,8 @@ internal sealed class PuloniaTaskRunStateStore : IAsyncDisposable
     /// </summary>
     private readonly SemaphoreSlim _stateGate = new(1, 1);
 
-    /// <summary>只在状态门内读写，关闭后不再允许修改。</summary>
-    private bool _closed;
+    /// <summary>关闭超时时在状态门外写入，后续取得状态门的调用也必须看到关闭标记。</summary>
+    private volatile bool _closed;
 
     /// <summary>
     /// 最近一次成功落盘的当前状态；提交后不再修改，替换引用即提交。
@@ -135,14 +135,18 @@ internal sealed class PuloniaTaskRunStateStore : IAsyncDisposable
     }
 
     /// <summary>
-    /// 等待在途写入提交并关闭存储。状态门未创建等待句柄，保留它供迟到的调用安全检查关闭状态。
+    /// 限时等待在途写入。超时仍关闭存储，保留状态门供在途写入安全释放。
     /// </summary>
-    public async ValueTask DisposeAsync()
+    internal async Task<bool> CloseAsync(TimeSpan timeout)
     {
-        await _stateGate.WaitAsync().ConfigureAwait(false);
+        var acquired = await _stateGate.WaitAsync(timeout).ConfigureAwait(false);
         _closed = true;
-        _stateGate.Release();
+        if (acquired) _stateGate.Release();
+        return acquired;
     }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync() => await CloseAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(false);
 
     /// <summary>
     /// 复制状态的各集合，元素沿用同一实例。

@@ -329,6 +329,21 @@ public sealed class PuloniaCliTests : IDisposable
         Assert.Equal(1, (await _store.LoadStateAsync(PuloniaInstanceKey.Primary)).State.Sequence);
     }
 
+    /// <summary>提交仍持有状态门时耗尽关闭预算，原写入应能正常释放状态门，后续写入被拒绝。</summary>
+    [Fact]
+    public async Task CloseTimeout_AllowsInFlightCommitToReleaseGate()
+    {
+        var state = new PuloniaTaskRunStateStore(_store, PuloniaInstanceKey.Primary);
+        Task<bool>? closing = null;
+        await state.MutateAsync(_ => { }, CancellationToken.None, () =>
+        {
+            closing = state.CloseAsync(TimeSpan.Zero);
+            Assert.True(closing.IsCompletedSuccessfully);
+        }).WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.False(await closing!);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => state.MutateAsync(_ => { }, CancellationToken.None));
+    }
+
     /// <summary>预置事件不得入队，运行中发出事件只取消本次运行，随后排队的请求正常结束。</summary>
     [Theory]
     [InlineData(true)]

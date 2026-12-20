@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -1088,10 +1089,13 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
         }
         // 当前运行在消费循环内执行，循环退出即表示它已完成收尾和归档。
 
+        // 收尾写入和等待在途提交共用 15 秒，避免写入超时后再次长时间等待。
+        var timeout = TimeSpan.FromSeconds(15);
+        var started = Stopwatch.GetTimestamp();
         // 初始化成功后才写回本实例的状态文件；初始化失败时保留原文件，不用空状态覆盖
         if (_initialization.IsCompletedSuccessfully)
         {
-            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            using var cleanup = new CancellationTokenSource(timeout);
             try
             {
                 await PersistStateAsync(cleanup.Token).ConfigureAwait(false);
@@ -1101,8 +1105,9 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
                 // 关闭阶段保留先前耐久版本；下次启动会按遗留活动运行进入核验。
             }
         }
-        // 收尾写入即使超时，也要等已进入状态门的提交完成，再释放包括最后入队请求在内的令牌源。
-        await _runState.DisposeAsync().ConfigureAwait(false);
+        var remaining = timeout - Stopwatch.GetElapsedTime(started);
+        if (!await _runState.CloseAsync(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero).ConfigureAwait(false))
+            _logger.LogWarning("等待 Pulonia 状态写入完成超时，已停止接受新的状态修改。");
         lock (_runsGate)
         {
             foreach (var state in _runs.Values.Union(running))
