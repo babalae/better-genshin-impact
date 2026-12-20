@@ -5,6 +5,7 @@ using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service;
+using BetterGenshinImpact.Service.Instance;
 using Microsoft.Extensions.Logging.Abstractions;
 using Newtonsoft.Json.Linq;
 
@@ -55,6 +56,18 @@ public sealed class PuloniaCliTests : IDisposable
     [InlineData("--pulonia-run id --cancel-event --no-forward")]
     [InlineData("--pulonia-run id --no-forward --NO-FORWARD")]
     [InlineData("--pulonia-run id --json")]
+    [InlineData("--pulonia-run id --instance --exit-on-complete")]
+    [InlineData("--pulonia-run id --instance-name --no-power-action")]
+    [InlineData("--pulonia-run id --restart-from-pid --no-forward")]
+    [InlineData("--instance unknown --pulonia-run id")]
+    [InlineData("--instance primary --pulonia-run id --INSTANCE childsession")]
+    [InlineData("--instance-name first --pulonia-run id --instance-name second")]
+    [InlineData("--pulonia-run id --instance")]
+    [InlineData("--instance-name --pulonia-plans --json")]
+    [InlineData("--pulonia-plans --json --instance-name")]
+    [InlineData("--pulonia-plans --json --restart-from-pid")]
+    [InlineData("--pulonia-plans --json --restart-from-pid 0")]
+    [InlineData("--pulonia-run id --restart-from-pid invalid")]
     [InlineData("--pulonia-plans --json --out")]
     [InlineData("--pulonia-plans")]
     [InlineData("--pulonia-plans --json --exit-on-complete")]
@@ -62,6 +75,25 @@ public sealed class PuloniaCliTests : IDisposable
     [InlineData("--exit-on-complete")]
     public void Parse_RejectsInvalidArguments(string args)
         => Assert.Throws<ArgumentException>(() => Parse(args.Split(' ')));
+
+    /// <summary>显式客户端不能绕过独占检查，验证时不创建实例管道。</summary>
+    [Theory]
+    [InlineData("--exit-on-complete")]
+    [InlineData("--no-forward")]
+    public void ExplicitClient_RejectsExclusiveRun(string flag)
+    {
+        var options = Parse("--instance", "childsession", "--pulonia-run", "plan", flag);
+        Assert.Throws<ArgumentException>(() => InstanceBootstrap.ValidateInstanceOptions(options));
+    }
+
+    /// <summary>显式 primary 仍是主实例，可以独占启动。</summary>
+    [Fact]
+    public void ExplicitPrimary_AllowsExclusiveRun()
+    {
+        var options = Parse("--instance", "primary", "--pulonia-run", "plan", "--exit-on-complete");
+        Assert.Equal(BetterGiInstanceType.Primary, options.InstanceType);
+        InstanceBootstrap.ValidateInstanceOptions(options);
+    }
 
     /// <summary>新增开关不允许将计划 ID 替换成文件路径。</summary>
     [Fact]
@@ -185,7 +217,8 @@ public sealed class PuloniaCliTests : IDisposable
             Assert.Equal(130, await run);
             Assert.Equal(id, ReadResult().Value<string>("runId"));
             Assert.Equal(1, ReadResult()["nodeSummary"]!.Value<int>("cancelled"));
-            Assert.Equal(PuloniaTaskRunStatus.Succeeded, (await service.WaitForCompletionAsync(other)).Status);
+            var next = await service.WaitForCompletionAsync(other).WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal(PuloniaTaskRunStatus.Succeeded, next.Status);
             Assert.Equal(new[] { true, false }, powerFlags);
         }
         Assert.Equal("cancelled", ReadResult().Value<string>("status"));
@@ -259,7 +292,8 @@ public sealed class PuloniaCliTests : IDisposable
         Assert.Equal(target, ReadResult().Value<string>("runId"));
         Assert.Equal(PuloniaTaskRunStatus.Running, (await service.GetRunAsync(active)).Status);
         release.SetResult();
-        Assert.Equal(PuloniaTaskRunStatus.Succeeded, (await service.WaitForCompletionAsync(active)).Status);
+        var completed = await service.WaitForCompletionAsync(active).WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(PuloniaTaskRunStatus.Succeeded, completed.Status);
     }
 
     /// <summary>单个纯计算节点的测试计划。</summary>

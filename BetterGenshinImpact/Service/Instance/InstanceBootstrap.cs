@@ -32,6 +32,13 @@ public sealed class InstanceBootstrap : IDisposable
 
     public InstanceContext Context { get; }
 
+    /// <summary>显式客户端启动需要连接根实例，不能用来申请独占运行。</summary>
+    internal static void ValidateInstanceOptions(CommandLineOptions options)
+    {
+        if (options.RequiresExclusiveInstance && options.HasExplicitInstanceType)
+            throw new ArgumentException("--no-forward 和 --exit-on-complete 均不能与客户端实例类型一起使用。");
+    }
+
     internal static void Initialize()
     {
         if (Current is not null)
@@ -40,12 +47,9 @@ public sealed class InstanceBootstrap : IDisposable
         }
 
         var options = CommandLineOptions.Instance;
+        ValidateInstanceOptions(options);
         var rootPipeName = InstancePipeNames.ForCurrentUser();
         var currentSessionId = Process.GetCurrentProcess().SessionId;
-
-        // 显式客户端启动需要连接根实例，不能用来申请独占运行。
-        if (options.NoForward && options.HasExplicitInstanceType)
-            throw new ArgumentException("--no-forward 不能与客户端实例类型一起使用。");
 
         if (options.HasExplicitInstanceType)
         {
@@ -58,7 +62,7 @@ public sealed class InstanceBootstrap : IDisposable
                     options.InstanceType,
                     instanceName,
                     options.RestartFromProcessId,
-                    Environment.GetCommandLineArgs(),
+                    CommandLineOptions.GetActivationArguments(),
                     [TimeSpan.Zero],
                     TimeSpan.FromMilliseconds(200),
                     CancellationToken.None)

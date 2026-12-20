@@ -118,6 +118,10 @@ public class CommandLineOptions
     internal static CommandLineOptions Parse(string[] args)
     {
         var launchArgs = args.Skip(1).Select(x => x.Trim()).ToArray();
+        // 在读取全局参数前识别 Pulonia 命令，避免缺值的实例选项吞掉命令或控制开关。
+        var listing = launchArgs.Contains("--pulonia-plans", StringComparer.OrdinalIgnoreCase);
+        var isPulonia = listing || launchArgs.Contains("--pulonia-run", StringComparer.OrdinalIgnoreCase);
+        var seenGlobalOptions = isPulonia ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : null;
         var instanceType = BetterGiInstanceType.Primary;
         var hasExplicitInstanceType = false;
         int? restartFromProcessId = null;
@@ -129,12 +133,14 @@ public class CommandLineOptions
             var argument = launchArgs[index];
             if (argument.Equals(InstanceArgument, StringComparison.OrdinalIgnoreCase))
             {
-                if (TryReadNext(launchArgs, ref index, out var instanceTypeValue))
+                if (ReadGlobalValue(ref index) is { } instanceTypeValue)
                 {
                     var parsedType = instanceTypeValue.ToLowerInvariant() switch
                     {
                         "childsession" => BetterGiInstanceType.ChildSession,
                         "webview" => BetterGiInstanceType.WebView,
+                        "primary" => null,
+                        _ when isPulonia => throw new ArgumentException($"无法识别的实例类型 {instanceTypeValue}。"),
                         _ => (BetterGiInstanceType?)null
                     };
                     if (parsedType is not null)
@@ -148,7 +154,7 @@ public class CommandLineOptions
 
             if (argument.Equals(InstanceNameArgument, StringComparison.OrdinalIgnoreCase))
             {
-                if (TryReadNext(launchArgs, ref index, out var instanceNameValue))
+                if (ReadGlobalValue(ref index) is { } instanceNameValue)
                 {
                     instanceName = instanceNameValue;
                 }
@@ -157,11 +163,13 @@ public class CommandLineOptions
 
             if (argument.Equals(RestartFromProcessIdArgument, StringComparison.OrdinalIgnoreCase))
             {
-                if (TryReadNext(launchArgs, ref index, out var processIdValue)
-                    && int.TryParse(processIdValue, out var parsedProcessId)
-                    && parsedProcessId > 0)
+                if (int.TryParse(ReadGlobalValue(ref index), out var parsedProcessId) && parsedProcessId > 0)
                 {
                     restartFromProcessId = parsedProcessId;
+                }
+                else if (isPulonia)
+                {
+                    throw new ArgumentException($"{RestartFromProcessIdArgument} 需要正整数进程 ID。");
                 }
                 continue;
             }
@@ -177,8 +185,7 @@ public class CommandLineOptions
         var arg1 = commandArgs[0];
         var extra = commandArgs.Skip(1).ToArray();
         // 运行控制开关可以放在命令前后，带值的参数始终与它的值相邻。
-        var listing = commandArgs.Contains("--pulonia-plans", StringComparer.OrdinalIgnoreCase);
-        if (listing || commandArgs.Contains("--pulonia-run", StringComparer.OrdinalIgnoreCase)
+        if (isPulonia
             || arg1.ToLowerInvariant() is "--json" or "--out" or "--exit-on-complete" or "--result"
                 or "--cancel-event" or "--no-forward" or "--no-power-action")
         {
@@ -207,6 +214,19 @@ public class CommandLineOptions
         }
 
         return Create(CommandLineAction.None);
+
+        // 旧启动命令继续容忍缺值和重复参数，仅对 Pulonia 严格校验。
+        string? ReadGlobalValue(ref int index)
+        {
+            var option = launchArgs[index];
+            var value = ++index < launchArgs.Length ? launchArgs[index] : null;
+            if (seenGlobalOptions is null) return value;
+            if (!seenGlobalOptions.Add(option))
+                throw new ArgumentException($"重复参数 {option}。");
+            if (string.IsNullOrEmpty(value) || value.StartsWith("--", StringComparison.Ordinal))
+                throw new ArgumentException($"{option} 缺少参数值。");
+            return value;
+        }
 
         CommandLineOptions Create(
             CommandLineAction action,
@@ -265,18 +285,6 @@ public class CommandLineOptions
                 throw new ArgumentException("--pulonia-run 需要且只接受一个计划 ID。");
             PuloniaTaskValidator.ValidateId(PuloniaPlanId, "--pulonia-run");
         }
-    }
-
-    private static bool TryReadNext(string[] args, ref int index, out string value)
-    {
-        if (index + 1 >= args.Length)
-        {
-            value = string.Empty;
-            return false;
-        }
-
-        value = args[++index];
-        return true;
     }
 }
 

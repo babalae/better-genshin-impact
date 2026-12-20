@@ -40,6 +40,7 @@ using BetterGenshinImpact.Infrastructure.Storage;
 using BetterGenshinImpact.Infrastructure.Temp;
 using BetterGenshinImpact.Infrastructure.WebView;
 using BetterGenshinImpact.Pulonia.Executors;
+using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Remote;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service;
@@ -91,8 +92,11 @@ public partial class App : Application
     /// <summary>应用宿主已经构建时才供静态服务入口使用。</summary>
     private static volatile IServiceProvider? _applicationServices;
 
-    /// <summary>宿主由 WPF 应用实例创建，静态访问 App 不会执行启动流程。</summary>
-    private readonly IHost _host;
+    /// <summary>
+    /// 宿主由 WPF 应用实例创建，静态访问 App 不会执行启动流程。
+    /// 在基类构造前完成提权，避免消息循环在宿主就绪前触发 OnStartup。
+    /// </summary>
+    private readonly IHost _host = CreateStartupHost();
 
     /// <summary>命令行自动退出时，窗口只释放资源，不再走交互确认或关闭到托盘。</summary>
     internal bool IsCliShutdown { get; private set; }
@@ -100,10 +104,25 @@ public partial class App : Application
     /// <summary>在 WPF 初始化资源之前发布已构建的应用服务。</summary>
     public App()
     {
-        CommandLineOptions? options = null;
+        _applicationServices = _host.Services;
+    }
+
+    /// <summary>处理命令行早退和 Pulonia 启动失败，普通启动保留宿主原有的异常处理。</summary>
+    private static IHost CreateStartupHost()
+    {
+        CommandLineOptions options;
         try
         {
             options = CommandLineOptions.Instance;
+        }
+        catch (Exception ex) when (ex is ArgumentException or PuloniaTaskValidationException)
+        {
+            Environment.Exit(PuloniaCliRunner.ReportInvalidArguments(Environment.GetCommandLineArgs(), ex));
+            throw;
+        }
+
+        try
+        {
             // 列举计划不构建宿主，不提权、不占用实例管道、不初始化窗口或游戏。
             if (options.Action == CommandLineAction.PuloniaPlans)
             {
@@ -112,14 +131,11 @@ public partial class App : Application
                 Environment.Exit(0);
             }
 
-            _host = CreateHost();
-            _applicationServices = _host.Services;
+            return CreateHost();
         }
-        catch (Exception ex) when (options is null || options.IsPuloniaAction)
+        catch (Exception ex) when (options.IsPuloniaAction)
         {
-            Environment.Exit(options is null
-                ? PuloniaCliRunner.ReportInvalidArguments(Environment.GetCommandLineArgs(), ex)
-                : PuloniaCliRunner.ReportFailure(options.ResultPath, options.PuloniaPlanId, ex));
+            Environment.Exit(PuloniaCliRunner.ReportFailure(options.ResultPath, options.PuloniaPlanId, ex));
             throw;
         }
     }
@@ -744,11 +760,13 @@ public partial class App : Application
         IsCliShutdown = true;
         try
         {
-            await StopHostAsync();
-            // 在 Dispatcher 仍可响应时排空 Pulonia 队列，避免 OnExit 同步释放宿主时阻塞 UI 线程。
+            // 在 Dispatcher 仍可响应且本进程仍持有根管道时，等待 Pulonia 停止并写回 state.json。
             if (_host.Services.GetService<IPuloniaTaskService>() is IAsyncDisposable pulonia)
                 await pulonia.DisposeAsync();
         }
+        catch (Exception ex) { _exceptionLog.Error(ex, "停止 Pulonia 任务服务时发生异常。"); }
+
+        try { await StopHostAsync(); }
         catch (Exception ex) { _exceptionLog.Error(ex, "停止命令行宿主时发生异常。"); }
         finally
         {

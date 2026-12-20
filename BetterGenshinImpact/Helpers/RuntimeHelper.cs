@@ -59,18 +59,7 @@ internal static class RuntimeHelper
         }
     }
 
-    public static string ReArguments()
-    {
-        string[] args = CommandLineOptions.GetActivationArguments().Skip(1).ToArray();
-
-        for (int i = default; i < args.Length; i++)
-        {
-            args[i] = $@"""{args[i]}""";
-        }
-        return string.Join(" ", args);
-    }
-
-    public static void RestartAsElevated(string fileName = null!, string dir = null!, string args = null!, int? exitCode = null, bool forced = false)
+    public static void RestartAsElevated(string fileName = null!, string dir = null!, string? args = null, int? exitCode = null, bool forced = false)
     {
         try
         {
@@ -79,9 +68,19 @@ internal static class RuntimeHelper
                 UseShellExecute = true,
                 WorkingDirectory = dir ?? Global.StartUpPath,
                 FileName = fileName ?? "BetterGI.exe",
-                Arguments = args ?? ReArguments(),
                 Verb = "runas"
             };
+            // 原样保留调用方提供的命令行；转交当前进程参数时由 .NET 处理引号和末尾反斜杠。
+            if (args is null)
+            {
+                foreach (var argument in CommandLineOptions.GetActivationArguments().Skip(1))
+                    startInfo.ArgumentList.Add(argument);
+            }
+            else
+            {
+                startInfo.Arguments = args;
+            }
+
             try
             {
                 using var elevated = Process.Start(startInfo);
