@@ -2,12 +2,15 @@ using System.Text;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.Helpers;
+using BetterGenshinImpact.Helpers.Win32;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service;
 using BetterGenshinImpact.Service.Instance;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Newtonsoft.Json.Linq;
+using Serilog;
 
 namespace BetterGenshinImpact.UnitTest.Pulonia;
 
@@ -42,7 +45,7 @@ public sealed class PuloniaCliTests : IDisposable
         Assert.Equal(flags.StartsWith("--result") ? "result.json" : null, options.ResultPath);
         Assert.Equal(flags.StartsWith("--cancel-event") ? @"Local\test" : null, options.CancelEventName);
         Assert.Equal(flags == "--no-forward", options.NoForward);
-        Assert.Equal(flags is "--no-forward" or "--exit-on-complete", options.RequiresExclusiveInstance);
+        Assert.Equal(flags is not ("" or "--no-power-action"), options.RequiresExclusiveInstance);
         Assert.Equal(flags == "--no-power-action", options.NoPowerAction);
     }
 
@@ -80,10 +83,34 @@ public sealed class PuloniaCliTests : IDisposable
     [Theory]
     [InlineData("--exit-on-complete")]
     [InlineData("--no-forward")]
+    [InlineData("--result result.json")]
+    [InlineData("--cancel-event stop")]
     public void ExplicitClient_RejectsExclusiveRun(string flag)
     {
-        var options = Parse("--instance", "childsession", "--pulonia-run", "plan", flag);
+        var options = Parse(["--instance", "childsession", "--pulonia-run", "plan", .. flag.Split(' ')]);
         Assert.Throws<ArgumentException>(() => InstanceBootstrap.ValidateInstanceOptions(options));
+    }
+
+    /// <summary>接收端即使收到直接发来的 IPC 参数，也不能代写文件或监听取消事件。</summary>
+    [Theory]
+    [InlineData("--result result.json")]
+    [InlineData("--cancel-event stop")]
+    [InlineData("--exit-on-complete")]
+    [InlineData("--no-forward")]
+    public void ForwardedActivation_RejectsExclusiveOptions(string flags)
+    {
+        string[] args = ["BetterGI.exe", "--pulonia-run", "plan", .. flags.Split(' ')];
+        Assert.Throws<ArgumentException>(() => InstanceService.ParseForwardedActivation(args, Parse()));
+    }
+
+    /// <summary>普通实例仍接收计划，自动退出的实例拒绝接收其他任务。</summary>
+    [Fact]
+    public void ForwardedActivation_RespectsHostLifetime()
+    {
+        string[] args = ["BetterGI.exe", "--pulonia-run", "other"];
+        Assert.Equal("other", InstanceService.ParseForwardedActivation(args, Parse()).PuloniaPlanId);
+        var startup = Parse("--pulonia-run", "plan", "--exit-on-complete");
+        Assert.Throws<InvalidOperationException>(() => InstanceService.ParseForwardedActivation(args, startup));
     }
 
     /// <summary>显式 primary 仍是主实例，可以独占启动。</summary>
@@ -122,6 +149,33 @@ public sealed class PuloniaCliTests : IDisposable
         Assert.True(JToken.DeepEquals(JObject.Parse("""
             {"plans":[{"id":"b","name":"乙","revision":2},{"id":"a","name":"甲","revision":1}]}
             """), JObject.Parse(actual)));
+    }
+
+    /// <summary>交互输出交给控制台文本写入器，重定向时只输出 UTF-8 字节，不带 BOM。</summary>
+    [Fact]
+    public void PlanOutput_UsesConsoleWriterOrRedirectedUtf8()
+    {
+        const string text = "每日计划";
+        using var console = new StringWriter();
+        using var output = new MemoryStream();
+        ConsoleHelper.WriteCommandOutput(text, output, console);
+        Assert.Equal(text + Environment.NewLine, console.ToString());
+        Assert.Equal(0, output.Length);
+        ConsoleHelper.WriteCommandOutput(text, output, null);
+        Assert.Equal(Encoding.UTF8.GetBytes(text + Environment.NewLine), output.ToArray());
+    }
+
+    /// <summary>部分读取失败时保留原格式和可读条目，同时向启动入口报告失败文件。</summary>
+    [Fact]
+    public async Task Plans_ReportsUnreadableFileAfterWritingReadablePlans()
+    {
+        await SavePlanAsync();
+        await File.WriteAllTextAsync(Path.Combine(_store.RootDirectory, "plans", "bad.json"), "{");
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => PuloniaCliRunner.WritePlansAsync(_store, ResultPath));
+        Assert.Contains("bad.json", error.Message);
+        var result = ReadResult();
+        Assert.Equal("plans", Assert.Single(result.Properties()).Name);
+        Assert.Equal("plan", Assert.Single(result["plans"]!).Value<string>("id"));
     }
 
     /// <summary>用同一节点重试两次，摘要只统计终态，并核对历史中的 ID 和错误。</summary>
@@ -177,6 +231,104 @@ public sealed class PuloniaCliTests : IDisposable
         Assert.Empty(await service.ListRunsAsync());
     }
 
+    /// <summary>排队期间保留电源限制，状态和历史 JSON 均不增加旧版无法读取的字段。</summary>
+    [Fact]
+    public async Task NoPowerAction_SurvivesQueueOnlyInMemory()
+    {
+        await SavePlanAsync();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var powerFlags = new List<bool>();
+        await using var service = CreateService(async (_, _, ct) =>
+        {
+            powerFlags.Add(SystemControl.PowerActionsSuppressed);
+            if (entered.TrySetResult()) await release.Task.WaitAsync(ct);
+            return PuloniaTaskOutcome.Success("完成");
+        });
+        await service.EnqueueAsync(new PuloniaTaskRequest { PlanId = "plan" });
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        var run = RunAsync(service, Parse("--pulonia-run", "plan", "--result", ResultPath, "--no-power-action"));
+        var progress = await ReadProgressAsync(run);
+        Assert.Equal("queued", progress.Value<string>("status"));
+        var id = progress.Value<string>("runId")!;
+        var state = await File.ReadAllTextAsync(_store.GetStatePath(PuloniaInstanceKey.Primary));
+        Assert.Equal(id, Assert.Single(PuloniaTaskJson.ReadState(state).PendingRequests).RunId);
+        Assert.DoesNotContain("no_power_action", state);
+        release.SetResult();
+        Assert.Equal(0, await run);
+        Assert.Equal(new[] { false, true }, powerFlags);
+        Assert.DoesNotContain("no_power_action", await File.ReadAllTextAsync(_store.GetHistoryPath("plan", id)));
+    }
+
+    /// <summary>取消等待不会取消运行或用提交失败覆盖快照。</summary>
+    [Fact]
+    public async Task WaitCancelled_PreservesSubmittedSnapshot()
+    {
+        await SavePlanAsync();
+        using var wait = new CancellationTokenSource();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var service = CreateService(async (_, _, ct) =>
+        {
+            await release.Task.WaitAsync(ct);
+            return PuloniaTaskOutcome.Success("完成");
+        });
+        var run = RunAsync(service, Parse("--pulonia-run", "plan", "--result", ResultPath), wait.Token);
+        var progress = await ReadProgressAsync(run);
+        wait.Cancel();
+        Assert.Equal(130, await run);
+        Assert.True(JToken.DeepEquals(progress, ReadResult()));
+        release.SetResult();
+        var completed = await service.WaitForCompletionAsync(progress.Value<string>("runId")!).WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(PuloniaTaskRunStatus.Succeeded, completed.Status);
+    }
+
+    /// <summary>占用结果文件阻止最终替换，CLI 应记录真实归档位置并以非零码返回。</summary>
+    [Fact]
+    public async Task DeliveryFailure_LogsRunIdAndHistoryWithoutReplacingSnapshot()
+    {
+        await SavePlanAsync();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var service = CreateService(async (_, _, ct) =>
+        {
+            await release.Task.WaitAsync(ct);
+            return PuloniaTaskOutcome.Success("完成");
+        });
+        var logPath = Path.Combine(_store.RootDirectory, "delivery.log");
+        using (var log = new LoggerConfiguration().WriteTo.File(logPath, outputTemplate: "{Message:lj}{NewLine}").CreateLogger())
+        using (var factory = LoggerFactory.Create(builder => builder.AddSerilog(log)))
+        {
+            var run = RunAsync(service, Parse("--pulonia-run", "plan", "--result", ResultPath),
+                logger: factory.CreateLogger<PuloniaCliRunner>());
+            var progress = await ReadProgressAsync(run);
+            using var locked = File.OpenRead(ResultPath);
+            release.SetResult();
+            Assert.Equal(1, await run);
+            Assert.True(JToken.DeepEquals(progress, ReadResult()));
+        }
+        var record = Assert.Single(await _store.ListHistoryAsync());
+        Assert.Equal(PuloniaTaskRunStatus.Succeeded, record.Status);
+        Assert.Equal(record.RunId, ReadResult().Value<string>("runId"));
+        var message = await File.ReadAllTextAsync(logPath);
+        Assert.Contains(record.RunId, message);
+        Assert.Contains(Path.GetRelativePath(Global.StartUpPath, _store.GetHistoryPath("plan", record.RunId)), message);
+    }
+
+    /// <summary>在状态提交回调内发起关闭，验证关闭等待本次写入释放状态门，之后不再接受修改。</summary>
+    [Fact]
+    public async Task Dispose_WaitsForStateCommitAndRejectsLateWrites()
+    {
+        var state = new PuloniaTaskRunStateStore(_store, PuloniaInstanceKey.Primary);
+        Task? closing = null;
+        await state.MutateAsync(_ => { }, CancellationToken.None, () =>
+        {
+            closing = state.DisposeAsync().AsTask();
+            Assert.False(closing.IsCompleted);
+        });
+        await closing!.WaitAsync(TimeSpan.FromSeconds(15));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => state.MutateAsync(_ => { }, CancellationToken.None));
+        Assert.Equal(1, (await _store.LoadStateAsync(PuloniaInstanceKey.Primary)).State.Sequence);
+    }
+
     /// <summary>预置事件不得入队，运行中发出事件只取消本次运行，随后排队的请求正常结束。</summary>
     [Theory]
     [InlineData(true)]
@@ -208,11 +360,8 @@ public sealed class PuloniaCliTests : IDisposable
         {
             var id = await entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
             var other = await service.EnqueueAsync(new PuloniaTaskRequest { PlanId = "plan" });
-            // 执行器开始与初始快照发布是并行的，等快照可见后再发出取消信号。
-            while (!File.Exists(ResultPath) && !run.IsCompleted) await Task.Delay(10);
-            var initial = ReadResult();
+            var initial = await ReadProgressAsync(run);
             Assert.Equal(id, initial.Value<string>("runId"));
-            Assert.Contains(initial.Value<string>("status"), new[] { "queued", "running" });
             cancel.Set();
             Assert.Equal(130, await run);
             Assert.Equal(id, ReadResult().Value<string>("runId"));
@@ -322,9 +471,19 @@ public sealed class PuloniaCliTests : IDisposable
     }
 
     /// <summary>限定测试等待时间，取消信号漏送时测试可正常结束。</summary>
-    private Task<int> RunAsync(IPuloniaTaskService service, CommandLineOptions options)
-        => new PuloniaCliRunner(service, _store, NullLogger<PuloniaCliRunner>.Instance)
-            .RunAsync(options).WaitAsync(TimeSpan.FromSeconds(15));
+    private Task<int> RunAsync(IPuloniaTaskService service, CommandLineOptions options, CancellationToken ct = default,
+        ILogger<PuloniaCliRunner>? logger = null)
+        => new PuloniaCliRunner(service, _store, logger ?? NullLogger<PuloniaCliRunner>.Instance)
+            .RunAsync(options, ct).WaitAsync(TimeSpan.FromSeconds(15));
+
+    /// <summary>执行器开始与初始快照发布是并行的，等快照可见后再触发测试操作。</summary>
+    private async Task<JObject> ReadProgressAsync(Task<int> run)
+    {
+        while (!File.Exists(ResultPath) && !run.IsCompleted) await Task.Delay(10);
+        var progress = ReadResult();
+        Assert.Contains(progress.Value<string>("status"), new[] { "queued", "running" });
+        return progress;
+    }
 
     /// <summary>读取最近一次原子替换后的快照。</summary>
     private JObject ReadResult() => JObject.Parse(File.ReadAllText(ResultPath));

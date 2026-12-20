@@ -19,20 +19,26 @@ public sealed class PuloniaCliRunner(IPuloniaTaskService tasks, PuloniaTaskStore
     /// <summary>列举计划不依赖应用宿主，保留存储层的顺序，只输出调用方需要的元数据。</summary>
     internal static async Task WritePlansAsync(PuloniaTaskStore store, string? outputPath)
     {
-        var plans = await store.ListPlansAsync().ConfigureAwait(false);
+        var listed = await store.ListPlansWithFailuresAsync().ConfigureAwait(false);
         var json = JsonConvert.SerializeObject(new
         {
-            plans = plans.Select(plan => new { id = plan.Id, name = plan.Name, revision = plan.Revision })
+            plans = listed.Items.Select(plan => new { id = plan.Id, name = plan.Name, revision = plan.Revision })
         });
         if (outputPath is null)
             ConsoleHelper.WriteCommandOutput(json);
         else
             AtomicFile.WriteAllText(outputPath, json);
+
+        // 保留可读计划和原 JSON 结构，通过启动入口的标准错误和非零退出码报告不完整的清单。
+        if (listed.Failures.Count > 0)
+            throw new InvalidDataException("计划清单读取不完整：" + string.Join("；", listed.Failures));
     }
 
     /// <summary>只等待本次提交的运行。是否退出应用由启动进程决定，转发请求不能关闭接收方。</summary>
     public async Task<int> RunAsync(CommandLineOptions options, CancellationToken ct = default)
     {
+        string? runId = null;
+        PuloniaTaskRunView run;
         try
         {
             using var cancel = options.CancelEventName is { } name ? EventWaitHandle.OpenExisting(name) : null;
@@ -43,7 +49,7 @@ public sealed class PuloniaCliRunner(IPuloniaTaskService tasks, PuloniaTaskStore
                 return 130;
             }
 
-            var runId = await tasks.EnqueueAsync(new PuloniaTaskRequest
+            runId = await tasks.EnqueueAsync(new PuloniaTaskRequest
             {
                 PlanId = options.PuloniaPlanId!,
                 Source = "cli",
@@ -52,22 +58,48 @@ public sealed class PuloniaCliRunner(IPuloniaTaskService tasks, PuloniaTaskStore
 
             if (options.ResultPath is not null)
             {
-                var current = await tasks.GetRunAsync(runId).ConfigureAwait(false);
-                if (PuloniaTaskRunClassifier.IsActive(current.Status))
+                // 进度写入失败也必须继续监听取消、等待归档并尝试写入最终结果。
+                try
                 {
-                    // 进度写入失败也必须继续监听取消、等待归档并尝试写入最终结果。
-                    try { WriteSnapshot(options.ResultPath, current); }
-                    catch (Exception ex) { logger.LogWarning(ex, "无法写入 Pulonia 初始运行状态"); }
+                    var current = await tasks.GetRunAsync(runId).ConfigureAwait(false);
+                    if (PuloniaTaskRunClassifier.IsActive(current.Status))
+                        WriteSnapshot(options.ResultPath, current);
                 }
+                catch (Exception ex) { logger.LogWarning(ex, "无法写入 Pulonia 运行 {RunId} 的初始状态", runId); }
             }
 
-            var run = await WaitAsync(runId, cancel, ct).ConfigureAwait(false);
-            return WriteSnapshot(options.ResultPath, run);
+            try { run = await WaitAsync(runId, cancel, ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // 令牌只取消等待。若运行已归档则交付真实结果，否则保留已发布的进度快照。
+                run = await tasks.GetRunAsync(runId).ConfigureAwait(false);
+                if (!run.IsHistorical)
+                {
+                    logger.LogWarning("已停止等待 Pulonia 运行 {RunId}，尚未确认终态", runId);
+                    return 130;
+                }
+            }
+        }
+        catch (Exception ex) when (runId is not null)
+        {
+            logger.LogError(ex, "等待已提交的 Pulonia 运行 {RunId} 失败", runId);
+            return 1;
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "Pulonia 命令行运行失败");
             return ReportFailure(options.ResultPath, options.PuloniaPlanId, ex);
+        }
+
+        // 交付失败不改变运行终态，也不能用提交失败的快照覆盖原结果。
+        var historyPath = run.IsHistorical
+            ? Path.GetRelativePath(Global.StartUpPath, store.GetHistoryPath(run.PlanId, run.RunId))
+            : null;
+        try { return WriteSnapshot(options.ResultPath, run, historyPath); }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "交付 Pulonia 运行 {RunId} 的最终结果失败，历史文件 {HistoryPath}", runId, historyPath);
+            return 1;
         }
     }
 
@@ -121,8 +153,8 @@ public sealed class PuloniaCliRunner(IPuloniaTaskService tasks, PuloniaTaskStore
         return 1;
     }
 
-    /// <summary>只公布已归档的历史路径，使用相对程序目录的路径，避免依赖调用方工作目录。</summary>
-    private int WriteSnapshot(string? path, PuloniaTaskRunView run)
+    /// <summary>映射真实运行状态及退出码，只有已归档的终态才附带相对程序目录的历史路径。</summary>
+    private static int WriteSnapshot(string? path, PuloniaTaskRunView run, string? historyPath = null)
     {
         var (status, exitCode) = run.Status switch
         {
@@ -132,9 +164,6 @@ public sealed class PuloniaCliRunner(IPuloniaTaskService tasks, PuloniaTaskStore
             PuloniaTaskRunStatus.Cancelled => ("cancelled", 130),
             _ => ("failed", 1)
         };
-        var historyPath = run.IsHistorical
-            ? Path.GetRelativePath(Global.StartUpPath, store.GetHistoryPath(run.PlanId, run.RunId))
-            : null;
         WriteResult(path, run.PlanId, status, run, historyPath, status == "failed" ? run.Message : null);
         return exitCode;
     }

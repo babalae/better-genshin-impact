@@ -14,7 +14,7 @@ namespace BetterGenshinImpact.Pulonia.Services;
 /// 克隆只复制各集合，元素（运行记录、触发游标）由新旧状态共用，因此修改候选状态时只能整项增删替换，
 /// 不能原地修改已有元素；服务内所有写入都遵守这一约定。
 /// </remarks>
-internal sealed class PuloniaTaskRunStateStore : IDisposable
+internal sealed class PuloniaTaskRunStateStore : IAsyncDisposable
 {
     /// <summary>
     /// state.json 的文件读写。
@@ -30,6 +30,9 @@ internal sealed class PuloniaTaskRunStateStore : IDisposable
     /// 串行化候选状态生成、耐久写入和内存提交。
     /// </summary>
     private readonly SemaphoreSlim _stateGate = new(1, 1);
+
+    /// <summary>只在状态门内读写，关闭后不再允许修改。</summary>
+    private bool _closed;
 
     /// <summary>
     /// 最近一次成功落盘的当前状态；提交后不再修改，替换引用即提交。
@@ -87,6 +90,7 @@ internal sealed class PuloniaTaskRunStateStore : IDisposable
         await _stateGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            ObjectDisposedException.ThrowIf(_closed, this);
             // 1. 克隆：只复制集合，元素与已提交状态共用
             var candidate = Clone(_persistentState);
             // 2. 修改：候选状态的集合都是新实例，可直接增删
@@ -131,9 +135,14 @@ internal sealed class PuloniaTaskRunStateStore : IDisposable
     }
 
     /// <summary>
-    /// 释放状态门。
+    /// 等待在途写入提交并关闭存储。状态门未创建等待句柄，保留它供迟到的调用安全检查关闭状态。
     /// </summary>
-    public void Dispose() => _stateGate.Dispose();
+    public async ValueTask DisposeAsync()
+    {
+        await _stateGate.WaitAsync().ConfigureAwait(false);
+        _closed = true;
+        _stateGate.Release();
+    }
 
     /// <summary>
     /// 复制状态的各集合，元素沿用同一实例。

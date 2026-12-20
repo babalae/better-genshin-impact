@@ -32,8 +32,8 @@ public sealed class PuloniaTaskRequest
     /// </summary>
     public string Source { get; init; } = "csharp";
 
-    /// <summary>仅本次运行禁止系统电源操作，默认请求的存档格式保持不变。</summary>
-    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+    /// <summary>仅在本进程的队列和执行期间抑制电源操作，不改变状态与历史的存储格式。</summary>
+    [JsonIgnore]
     public bool NoPowerAction { get; init; }
 
     /// <summary>可选编辑树子任务/分组 ID。</summary>

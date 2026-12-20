@@ -70,7 +70,6 @@ public sealed class PuloniaTaskTriggerHost(PuloniaTaskStore store, IPuloniaTaskS
         }
         using var stopping = stoppingToken.Register(_lifetime.Cancel);
         var token = _lifetime.Token;
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), clock);
         IReadOnlyList<PuloniaTaskPlan> plans = [];
         // 本次读档中损坏、被跳过的计划：调度检查保留它们的游标，状态栏提示用户修复。
         IReadOnlyList<string> unreadablePlanIds = [];
@@ -80,6 +79,15 @@ public sealed class PuloniaTaskTriggerHost(PuloniaTaskStore store, IPuloniaTaskS
         var lastPoll = DateTimeOffset.MinValue;
         try
         {
+            // 自动退出的实例只保留命令行等待的生命周期，不启动定时检查或注册计划热键。
+            if (CommandLineOptions.Instance.ExitOnComplete)
+            {
+                Status = "本次命令行运行结束后自动退出，未启动计划调度。";
+                await Task.Delay(Timeout.Infinite, token).ConfigureAwait(false);
+                return;
+            }
+
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), clock);
             do
             {
                 try

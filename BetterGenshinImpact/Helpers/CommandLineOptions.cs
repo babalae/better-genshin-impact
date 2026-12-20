@@ -45,13 +45,14 @@ public class CommandLineOptions
     public string? CancelEventName { get; private set; }
     /// <summary>无法独占启动时拒绝转发。</summary>
     public bool NoForward { get; private set; }
-    /// <summary>禁止转发，或需要由当前进程等待运行结束并返回退出码。</summary>
-    public bool RequiresExclusiveInstance => NoForward || ExitOnComplete;
+    /// <summary>由发起进程负责退出码、结果文件和取消事件，不能把这些操作转交给已有实例。</summary>
+    public bool RequiresExclusiveInstance => NoForward || ExitOnComplete
+        || !string.IsNullOrWhiteSpace(ResultPath) || !string.IsNullOrWhiteSpace(CancelEventName);
     /// <summary>仅抑制 BetterGI 内置的系统电源操作（SystemControl.Shutdown()），不限制用户编写的 shell 任务节点。</summary>
     public bool NoPowerAction { get; private set; }
     /// <summary>仅带运行控制参数的请求走托管流程，普通命令仍只入队。</summary>
     public bool IsManagedPuloniaRun => Action == CommandLineAction.PuloniaRun
-        && (ExitOnComplete || ResultPath != null || CancelEventName != null || NoForward || NoPowerAction);
+        && (RequiresExclusiveInstance || NoPowerAction);
     /// <summary>是否应交给 Pulonia 内核，避免旧启动流程触碰游戏。</summary>
     public bool IsPuloniaAction => Action is CommandLineAction.PuloniaRun or CommandLineAction.PuloniaPlans;
 

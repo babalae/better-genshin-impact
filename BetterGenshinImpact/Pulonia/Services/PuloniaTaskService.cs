@@ -204,7 +204,12 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
         try
         {
             // 请求只在耐久写入成功后才加入运行集合，失败时不会被其他写入带进 state.json。
-            await PersistStateAsync(ct, candidate => updateTrigger?.Invoke(candidate, state.RunId), state, () =>
+            await PersistStateAsync(ct, candidate =>
+            {
+                // 准备快照或等待状态门期间可能已经开始关闭。进入写入后则允许本次提交完整结束。
+                ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposeStarted) != 0, this);
+                updateTrigger?.Invoke(candidate, state.RunId);
+            }, state, () =>
             {
                 // 先停止当前运行，再让新请求对消费者可见：新请求不会在 StopAll 之前被挑中而被自己的停止信号取消。
                 // 此时仍持有状态门，被停止的运行要等本次提交结束才能收尾，消费者因此一定先看到新请求。
@@ -1060,12 +1065,10 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
         if (Interlocked.Exchange(ref _disposeStarted, 1) != 0)
             return;
         _shutdown.Cancel();
-        RunState[] states;
         RunState[] running;
         lock (_runsGate)
         {
-            states = _runs.Values.ToArray();
-            running = states.Where(item => item.Status is PuloniaTaskRunStatus.Running or PuloniaTaskRunStatus.Cancelling)
+            running = _runs.Values.Where(item => item.Status is PuloniaTaskRunStatus.Running or PuloniaTaskRunStatus.Cancelling)
                 .ToArray();
         }
         // 在锁外取消，令牌回调可能同步续接执行器的收尾代码。
@@ -1098,11 +1101,14 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
                 // 关闭阶段保留先前耐久版本；下次启动会按遗留活动运行进入核验。
             }
         }
-        // 已转为历史的运行不再有令牌回调，这里只释放仍在运行集合中的令牌源。
-        foreach (var state in states)
-            state.Cancellation.Dispose();
+        // 收尾写入即使超时，也要等已进入状态门的提交完成，再释放包括最后入队请求在内的令牌源。
+        await _runState.DisposeAsync().ConfigureAwait(false);
+        lock (_runsGate)
+        {
+            foreach (var state in _runs.Values.Union(running))
+                state.Cancellation.Dispose();
+        }
         _shutdown.Dispose();
-        _runState.Dispose();
     }
 
     /// <summary>

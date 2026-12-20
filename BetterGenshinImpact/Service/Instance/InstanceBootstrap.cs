@@ -36,7 +36,7 @@ public sealed class InstanceBootstrap : IDisposable
     internal static void ValidateInstanceOptions(CommandLineOptions options)
     {
         if (options.RequiresExclusiveInstance && options.HasExplicitInstanceType)
-            throw new ArgumentException("--no-forward 和 --exit-on-complete 均不能与客户端实例类型一起使用。");
+            throw new ArgumentException("--no-forward、--exit-on-complete、--result 和 --cancel-event 均不能与客户端实例类型一起使用。");
     }
 
     internal static void Initialize()
@@ -106,9 +106,8 @@ public sealed class InstanceBootstrap : IDisposable
         {
             // 根管道首实例就是单实例锁。在连接现有实例之前拒绝，避免它收到本次运行请求。
             if (options.RequiresExclusiveInstance)
-                throw new InvalidOperationException(options.NoForward
-                    ? "无法独占 BetterGI 根管道，已有实例运行或访问被拒绝。已指定 --no-forward，未转发命令。"
-                    : "无法独占 BetterGI 根管道。--exit-on-complete 需要当前进程等待运行结束并返回退出码，未转发命令。", exception);
+                throw new InvalidOperationException("无法独占 BetterGI 根管道，已有实例运行或访问被拒绝。"
+                    + "指定 --no-forward、--exit-on-complete、--result 或 --cancel-event 时不能转发命令。", exception);
 
             var initialConnection = TryOpenRootConnectionAsync(
                     rootPipeName,

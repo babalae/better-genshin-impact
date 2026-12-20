@@ -45,6 +45,17 @@ public static class ConsoleHelper
         using var output = Console.OpenStandardOutput();
         if (output == Stream.Null)
             throw new IOException("未找到标准输出，请用 --out 指定输出文件。");
+        WriteCommandOutput(text, output, Console.IsOutputRedirected ? null : Console.Out);
+    }
+
+    /// <summary>交互控制台沿用当前代码页，重定向到管道或文件时固定使用无 BOM 的 UTF-8。</summary>
+    internal static void WriteCommandOutput(string text, Stream output, TextWriter? console)
+    {
+        if (console is not null)
+        {
+            console.WriteLine(text);
+            return;
+        }
         using var writer = new StreamWriter(output, new UTF8Encoding(false));
         writer.WriteLine(text);
     }
