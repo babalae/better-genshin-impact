@@ -16665,6 +16665,25 @@
           ]
         },
         {
+          "id": 2380,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "新基捷城"
+          ],
+          "position": [
+            8626.963,
+            202.6157,
+            2918.939
+          ],
+          "tranPosition": [
+            8619.716,
+            202.7,
+            2917.5173
+          ]
+        },
+        {
           "id": 2391,
           "type": "TeleportWaypoint",
           "name": "传送锚点",
