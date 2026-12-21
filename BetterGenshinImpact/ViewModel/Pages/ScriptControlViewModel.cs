@@ -206,6 +206,8 @@ public partial class ScriptControlViewModel : ViewModel
         // 先进入“正在停止…”禁用态，运行真正结束后在 finally 中复位
         IsSchedulerStopping = true;
         RefreshSchedulerRunStatus();
+        // 先解除暂停等待，否则使用 CancellationToken.None 的暂停路径（TrySuspend）不会响应停止
+        RunnerContext.Instance.IsSuspend = false;
         // 任务线程池可能尚未注册停止回调，取消本轮令牌以确保启动阶段收到的停止请求也被保留
         _schedulerRunCancellation?.Cancel();
         _taskStopService.StopAll(TaskStopReason.UserRequested);
