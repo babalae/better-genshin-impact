@@ -1,4 +1,4 @@
-﻿using BetterGenshinImpact.GameTask.AutoFight;
+using BetterGenshinImpact.GameTask.AutoFight;
 using BetterGenshinImpact.GameTask.QuickClaimReward;
 using CommunityToolkit.Mvvm.ComponentModel;
 using System;
@@ -14,6 +14,18 @@ public partial class MacroConfig : ObservableObject
     /// </summary>
     [ObservableProperty]
     private int _enhanceWaitDelay;
+
+    /// 长按鼠标左键连发，默认关闭。
+    [ObservableProperty]
+    private bool _leftMouseRepeatEnabled;
+
+    /// 长按鼠标右键连发，默认关闭。
+    [ObservableProperty]
+    private bool _rightMouseRepeatEnabled;
+
+    /// 长按Shift连发，默认关闭。
+    [ObservableProperty]
+    private bool _shiftRepeatEnabled;
 
     /// <summary>
     ///     F连发时间间隔

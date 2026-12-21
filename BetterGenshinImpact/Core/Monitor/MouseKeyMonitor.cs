@@ -75,6 +75,7 @@ public partial class MouseKeyMonitor : IDisposable
     }
     public MouseKeyMonitor()
     {
+        _repeatTimer.Tick += RepeatTick;
         _spaceTimer.Elapsed += OnSpaceTimerElapsed;
         _fTimer.Elapsed += OnFTimerElapsed;
     }
@@ -137,6 +138,10 @@ public partial class MouseKeyMonitor : IDisposable
     {
         // Debug.WriteLine("KeyDown: \t{0}", e.KeyCode);
         GlobalKeyMouseRecord.Instance.GlobalHookKeyDown(e, DateTime.UtcNow);
+        if (e.KeyCode is Keys.LShiftKey or Keys.RShiftKey)
+        {
+            SetRepeatKey(e.KeyCode, true);
+        }
 
         // 由页面直接 new，没有注入入口，只能在钩子回调里取 GameRuntimeService；
         // 每次按键时读取 Current（不缓存），没有运行环境时按前台进程名判断
@@ -182,6 +187,10 @@ public partial class MouseKeyMonitor : IDisposable
     {
         // Debug.WriteLine("KeyUp: \t{0}", e.KeyCode);
         GlobalKeyMouseRecord.Instance.GlobalHookKeyUp(e, DateTime.UtcNow);
+        if (e.KeyCode is Keys.LShiftKey or Keys.RShiftKey)
+        {
+            SetRepeatKey(e.KeyCode, false);
+        }
 
         // 热键松开事件
         HotKeyUp(sender, e);
@@ -227,6 +236,10 @@ public partial class MouseKeyMonitor : IDisposable
     {
         // Debug.WriteLine("MouseDown: {0}; \t Location: {1};\t System Timestamp: {2}", e.Button, e.Location, e.Timestamp);
         GlobalKeyMouseRecord.Instance.GlobalHookMouseDown(e, DateTime.UtcNow);
+        if (e.Button is MouseButtons.Left or MouseButtons.Right)
+        {
+            SetRepeatKey(e.Button == MouseButtons.Left ? Keys.LButton : Keys.RButton, true);
+        }
 
         if (e.Button != MouseButtons.Left)
             if (MouseHook.AllMouseHooks.TryGetValue(e.Button, out var hook))
@@ -237,6 +250,10 @@ public partial class MouseKeyMonitor : IDisposable
     {
         // Debug.WriteLine("MouseUp: {0}; \t Location: {1};\t System Timestamp: {2}", e.Button, e.Location, e.Timestamp);
         GlobalKeyMouseRecord.Instance.GlobalHookMouseUp(e, DateTime.UtcNow);
+        if (e.Button is MouseButtons.Left or MouseButtons.Right)
+        {
+            SetRepeatKey(e.Button == MouseButtons.Left ? Keys.LButton : Keys.RButton, false);
+        }
 
         if (e.Button != MouseButtons.Left)
             if (MouseHook.AllMouseHooks.TryGetValue(e.Button, out var hook))
@@ -257,6 +274,7 @@ public partial class MouseKeyMonitor : IDisposable
 
     public void Unsubscribe()
     {
+        ClearRepeats();
         _spaceTimer.Stop();
         _fTimer.Stop();
         _firstSpaceKeyDownTime = DateTime.MaxValue;
@@ -296,6 +314,7 @@ public partial class MouseKeyMonitor : IDisposable
         _disposed = true;
         _spaceTimer.Elapsed -= OnSpaceTimerElapsed;
         _fTimer.Elapsed -= OnFTimerElapsed;
+        _repeatTimer.Dispose();
         _spaceTimer.Dispose();
         _fTimer.Dispose();
         GC.SuppressFinalize(this);
