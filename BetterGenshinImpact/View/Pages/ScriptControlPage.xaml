@@ -107,8 +107,55 @@
                       Focusable="False"
                       Opacity="0.4" />
 
-        <!--  右侧栏:无选中组  -->
-        <Border Grid.Column="2"
+        <!--  右侧栏  -->
+        <Grid Grid.Column="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!--  调度器运行控制栏：只反映本页调度器启动的运行，不包含独立任务等其他任务  -->
+            <Border Grid.Row="0"
+                    Margin="6,6,6,0"
+                    Padding="8,6"
+                    Background="{ui:ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ui:ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" MinWidth="60" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:TextBlock Grid.Column="0"
+                                  Margin="0,0,8,0"
+                                  VerticalAlignment="Center"
+                                  FontTypography="BodyStrong"
+                                  Text="{i18n:T 调度器运行状态}" />
+                    <ui:TextBlock Grid.Column="1"
+                                  Margin="0,0,8,0"
+                                  VerticalAlignment="Center"
+                                  TextTrimming="CharacterEllipsis"
+                                  Text="{Binding SchedulerRunStatusText, Mode=OneWay}"
+                                  ToolTip="{Binding SchedulerRunStatusText, Mode=OneWay}" />
+                    <StackPanel Grid.Column="2"
+                                VerticalAlignment="Center"
+                                Orientation="Horizontal">
+                        <ui:Button Margin="0,0,8,0"
+                                   Command="{Binding ToggleSchedulerPauseCommand}"
+                                   Content="{Binding SchedulerPauseButtonText, Mode=OneWay}"
+                                   IsEnabled="{Binding CanOperateSchedulerRun, Mode=OneWay}" />
+                        <ui:Button Command="{Binding StopSchedulerRunCommand}"
+                                   Content="{i18n:T 停止}"
+                                   Icon="{ui:SymbolIcon Stop24}"
+                                   IsEnabled="{Binding CanOperateSchedulerRun, Mode=OneWay}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!--  右侧栏:无选中组  -->
+            <Border Grid.Row="1"
                 Margin="6"
                 Background="{ui:ThemeResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{ui:ThemeResource CardStrokeColorDefaultBrush}"
@@ -165,7 +212,7 @@
         </Border>
 
         <!--  右侧栏:选中组  -->
-        <Border Grid.Column="2"
+        <Border Grid.Row="1"
                 Margin="6"
                 Background="{ui:ThemeResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{ui:ThemeResource CardStrokeColorDefaultBrush}"
@@ -390,5 +437,6 @@
                 </ui:ListView>
             </Grid>
         </Border>
+        </Grid>
     </Grid>
 </UserControl>
