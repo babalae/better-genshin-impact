@@ -2141,7 +2141,7 @@ public class TpTask
         {
             return GetBigMapCenterPoint(mapName);
         }
-        catch
+        catch (Exception e) when (!IsTaskStopException(e))
         {
             return null;
         }
@@ -2410,11 +2410,44 @@ public class TpTask
             .ToList();
     }
 
+    private async Task<Point2f?> GetMapCenterBeforeAreaSwitch(string mapName)
+    {
+        const int maxRetries = 2;
+        var center = GetPositionFromBigMapNullable(mapName);
+        int? zoomDirection = null;
+        for (var retry = 1; center == null && retry <= maxRetries; retry++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (_tpConfig.MapZoomEnabled)
+            {
+                try
+                {
+                    var currentZoom = GetCurrentBigMapZoomLevel();
+                    // 两次重试沿同一方向缩放，避免第二次回到最初识别失败的比例。
+                    var targetZoom = zoomDirection is int direction
+                        ? currentZoom + direction * MapPositionRecognitionRecoveryZoomStep
+                        : GetMapPositionRecognitionRecoveryZoomLevel(currentZoom, mapName);
+                    zoomDirection ??= Math.Sign(targetZoom - currentZoom);
+                    await AdjustMapZoomLevel(currentZoom, targetZoom);
+                }
+                catch (Exception e) when (!IsTaskStopException(e))
+                {
+                    Logger.LogDebug(e, "切换地区前调整地图缩放失败，将继续重试中心点识别");
+                }
+            }
+
+            await Delay(BigMapRectRetryIntervalMs, ct);
+            center = GetPositionFromBigMapNullable(mapName);
+        }
+
+        return center;
+    }
+
     public async Task<bool> SwitchRecentlyCountryMap(double x, double y, string? forceCountry = null)
     {
         // 识别当前位置
         var minDistance = double.MaxValue;
-        var bigMapCenterPointNullable = GetPositionFromBigMapNullable(MapTypes.Teyvat.ToString());
+        var bigMapCenterPointNullable = await GetMapCenterBeforeAreaSwitch(MapTypes.Teyvat.ToString());
 
         if (bigMapCenterPointNullable != null)
         {
