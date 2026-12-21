@@ -18,6 +18,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using static BetterGenshinImpact.GameTask.Common.TaskControl;
@@ -224,35 +226,33 @@ public class GridIconsAccuracyTestTask : ISoloTask<GridIconsAccuracyTestParam, N
         {
             throw new ArgumentOutOfRangeException(nameof(mat), "输入图像尺寸应为125*125");
         }
-        using Mat rgb = mat.CvtColor(ColorConversionCodes.BGR2RGB);
-        var tensor = new DenseTensor<float>(new[] { 1, 3, rgb.Height, rgb.Width });  // todo 放到BgiOnnxFactory那边去做个Mat->NamedOnnxValue的通用方法？
-        for (int y = 0; y < rgb.Height; y++)
-        {
-            for (int x = 0; x < rgb.Width; x++)
-            {
-                tensor[0, 0, y, x] = rgb.At<Vec3b>(y, x)[0] / 255f;
-                tensor[0, 1, y, x] = rgb.At<Vec3b>(y, x)[1] / 255f;
-                tensor[0, 2, y, x] = rgb.At<Vec3b>(y, x)[2] / 255f;
-            }
-        }
+        // 用原生 BlobFromImage 归一化：scale=1/255、swapRB，输出 NCHW float 张量。
+        using Mat blob = OpenCvSharp.Dnn.CvDnn.BlobFromImage(mat, 1.0 / 255, swapRB: true, crop: false);
+        var input = new float[3 * 125 * 125];
+        Marshal.Copy(blob.Data, input, 0, input.Length);
+        var tensor = new DenseTensor<float>(input, [1, 3, 125, 125]);
         var inputs = new List<NamedOnnxValue> { NamedOnnxValue.CreateFromTensor("input_image", tensor) };
         using var results = session.Run(inputs);
         float[] feature_matrix = results[0].AsEnumerable<float>().ToArray();
+
+        PrototypeMatrix flat = GetPrototypeMatrix(prototypes);
         string? pred_name = null;
         double? min2 = null;
-        foreach (KeyValuePair<string, float[]> prototype in prototypes)
+        for (int p = 0; p < flat.Names.Length; p++)
         {
             double distance2 = 0;
-            for (int i = 0; i < 64; i++)
+            ReadOnlySpan<float> row = flat.Data.AsSpan(p * flat.Dim, flat.Dim);
+            for (int i = 0; i < flat.Dim; i++)
             {
-                distance2 += Math.Pow(prototype.Value[i] - feature_matrix[i], 2f);
+                double diff = row[i] - feature_matrix[i];
+                distance2 += diff * diff;
             }
             if (min2 == null || distance2 < min2)
             {
                 min2 = distance2;
                 if (min2 < 10 * 10) // todo：负样本距离10直接读取模型
                 {
-                    pred_name = prototype.Key;
+                    pred_name = flat.Names[p];
                 }
             }
         }
@@ -263,5 +263,43 @@ public class GridIconsAccuracyTestTask : ISoloTask<GridIconsAccuracyTestParam, N
         // min2 = Math.Sqrt(min2.Value);
         int pred_star = results[2].AsEnumerable<float>().ToList().IndexOf(results[2].AsEnumerable<float>().Max());
         return (pred_name, pred_star);
+    }
+
+    /// <summary>
+    /// 原型字典的扁平矩阵缓存：每次 Infer 都要遍历全部 918 条原型，
+    /// 把 string→float[] 的字典预压成连续数组，避免每次重复建表和逐条索引。
+    /// </summary>
+    private sealed class PrototypeMatrix
+    {
+        /// <summary>原型名称，按字典枚举顺序。</summary>
+        public required string[] Names { get; init; }
+
+        /// <summary>全部原型 embedding 的扁平数组（count × dim）。</summary>
+        public required float[] Data { get; init; }
+
+        /// <summary>单条原型的维度。</summary>
+        public required int Dim { get; init; }
+    }
+
+    /// <summary>以原型字典对象为键的弱引用扁平矩阵缓存。</summary>
+    private static readonly ConditionalWeakTable<Dictionary<string, float[]>, PrototypeMatrix> PrototypeMatrixCache = new();
+
+    /// <summary>取得（或在首次调用时构建）原型字典对应的扁平矩阵。</summary>
+    private static PrototypeMatrix GetPrototypeMatrix(Dictionary<string, float[]> prototypes)
+    {
+        return PrototypeMatrixCache.GetValue(prototypes, p =>
+        {
+            int dim = p.Count == 0 ? 0 : p.Values.First().Length;
+            var names = new string[p.Count];
+            var data = new float[p.Count * dim];
+            int index = 0;
+            foreach (KeyValuePair<string, float[]> pair in p)
+            {
+                names[index] = pair.Key;
+                Array.Copy(pair.Value, 0, data, index * dim, dim);
+                index++;
+            }
+            return new PrototypeMatrix { Names = names, Data = data, Dim = dim };
+        });
     }
 }
