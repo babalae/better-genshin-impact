@@ -145,7 +145,7 @@
                         <ui:Button Margin="0,0,8,0"
                                    Command="{Binding ToggleSchedulerPauseCommand}"
                                    Content="{Binding SchedulerPauseButtonText, Mode=OneWay}"
-                                   IsEnabled="{Binding CanOperateSchedulerRun, Mode=OneWay}" />
+                                   IsEnabled="{Binding CanOperateSchedulerPause, Mode=OneWay}" />
                         <ui:Button Command="{Binding StopSchedulerRunCommand}"
                                    Content="{i18n:T 停止}"
                                    Icon="{ui:SymbolIcon Stop24}"
