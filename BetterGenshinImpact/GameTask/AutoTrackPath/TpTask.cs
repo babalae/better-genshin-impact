@@ -594,11 +594,12 @@ public class TpTask : ITpTask
     {
         var moveZoomAdjusted = false;
         var stopAtDisplayZoomLevel = false;
-        TeleportClickViewEvaluation? lastEvaluation = null;
-        for (var retryCount = 0; retryCount <= TeleportClickableAreaRetryCount; retryCount++)
+        // 首次最终缩放后需重新识别视野，保留一次纠偏机会，后续缩放仍计入重试上限。
+        var finalZoomApplied = false;
+        var retryLimit = TeleportClickableAreaRetryCount;
+        for (var retryCount = 0; retryCount <= retryLimit; retryCount++)
         {
             var evaluation = EvaluateTeleportClickView(mapName, targetTp, targetX, targetY);
-            lastEvaluation = evaluation;
             if (evaluation.View != null)
             {
                 var targetFinalZoomLevel = ClampTeleportFinalZoomLevel(finalZoomLevel, mapName);
@@ -609,9 +610,24 @@ public class TpTask : ITpTask
 
                 if (!IsTeleportClickViewSafeAfterZoom(evaluation.View, targetFinalZoomLevel))
                 {
+                    if (retryCount == retryLimit)
+                    {
+                        break;
+                    }
+
                     await MoveTeleportTargetTowardZoomCenter(evaluation.View);
                     await _runtime.Delay(TeleportClickableAreaRetryDelayMs, ct);
                     continue;
+                }
+
+                if (!finalZoomApplied)
+                {
+                    finalZoomApplied = true;
+                    retryLimit++;
+                }
+                else if (retryCount == retryLimit)
+                {
+                    break;
                 }
 
                 var adjustedZoomLevel = await AdjustTeleportZoomLevelTo(targetFinalZoomLevel);
@@ -630,19 +646,20 @@ public class TpTask : ITpTask
                     stopAtDisplayZoomLevel = true;
                 }
 
+                // 等待地图缩放动画及截图更新，避免用过渡帧计算目标位置。
+                await _runtime.Delay(TeleportClickableAreaRetryDelayMs, ct);
                 continue;
             }
 
-
-            if (retryCount >= TeleportClickableAreaRetryCount)
+            if (retryCount == retryLimit)
             {
                 Logger.LogWarning(
                     "目标传送点未移动到可点击区域，传送失败：click=({ClickX:0.0},{ClickY:0.0}) radius={Radius:0.0} zoom={ZoomLevel:0.00} reason={Reason}",
-                    lastEvaluation?.ClickX ?? 0,
-                    lastEvaluation?.ClickY ?? 0,
-                    lastEvaluation?.RequiredVisibleRadius ?? 0,
-                    lastEvaluation?.ZoomLevel ?? GetCurrentBigMapZoomLevel(),
-                    lastEvaluation?.FailureReason ?? "未知");
+                    evaluation.ClickX,
+                    evaluation.ClickY,
+                    evaluation.RequiredVisibleRadius,
+                    evaluation.ZoomLevel,
+                    evaluation.FailureReason ?? "未知");
                 throw new Exception("目标传送点位于不可点击区域，传送失败");
             }
 
