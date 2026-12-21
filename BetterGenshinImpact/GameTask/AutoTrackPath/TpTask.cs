@@ -100,6 +100,7 @@ public class TpTask
     private const double AbsoluteMapClickBaseUncertainty = 16d;
     private const double AbsoluteMapClickNeighborErrorRatio = 0.25d;
     private const double NearbyMapIconTemplateThreshold = 0.65d;
+    private const double TeleportDragIconThreshold = 0.8d;
     private const int MapChooseCandidateClickRetryCount = 2;
     private const double TeleportFinalZoomMinNeighborScreenDistance = 96d;
     private const int TeleportClickableAreaRetryCount = 5;
@@ -127,6 +128,7 @@ public class TpTask
     {
         public required HashSet<string> IconTypes { get; init; }
         public required Rect Rect { get; init; }
+        public required double Score { get; init; }
         public required double CenterX { get; init; }
         public required double CenterY { get; init; }
         public required double DistanceToTarget { get; init; }
@@ -183,9 +185,17 @@ public class TpTask
     }
 
     // 点击前的定位失败不需要关闭面板，保留当前地图供下一次缩放重试。
-    private sealed class TeleportLocationException(string message, double zoomLevel) : Exception(message)
+    private class TeleportLocationException(string message, double zoomLevel) : Exception(message)
     {
         public double ZoomLevel { get; } = zoomLevel;
+    }
+
+    private sealed class TeleportClickAreaException(string reason, double x, double y, double zoomLevel, bool corrected = false)
+        : TeleportLocationException(reason, zoomLevel)
+    {
+        public double X { get; } = x;
+        public double Y { get; } = y;
+        public bool Corrected { get; } = corrected;
     }
 
     private sealed class TeleportTargetContext
@@ -225,8 +235,6 @@ public class TpTask
         public double ClickX { get; init; }
         public double ClickY { get; init; }
         public string FailureReason { get; init; } = "";
-
-        public bool IsReady => View != null;
     }
 
     private enum TeleportPanelResult
@@ -437,8 +445,7 @@ public class TpTask
             await SwitchToTeleportTargetMap(target);
         }
 
-        var clickView = await PrepareTeleportClickView(target.MapName, target.TargetTp, target.X, target.Y, finalZoomLevel);
-        var fallbackCandidate = ClickTeleportTargetMapPoint(target, clickView);
+        var fallbackCandidate = await LocateAndClickTeleportTarget(target, finalZoomLevel);
         await ClickTpPointAfterMapPointSelected(target, fallbackCandidate);
         await WaitForTeleportCompletion();
 
@@ -567,6 +574,90 @@ public class TpTask
                !string.Equals(s_lastSuccessfulTeleportMapName, MapTypes.Teyvat.ToString(), StringComparison.Ordinal);
     }
 
+    private async Task<AbsoluteMapClickCandidate?> LocateAndClickTeleportTarget(TeleportTargetContext target, double finalZoomLevel)
+    {
+        try
+        {
+            var view = await PrepareTeleportClickView(target.MapName, target.TargetTp, target.X, target.Y, finalZoomLevel);
+            return ClickTeleportTargetMapPoint(target, view);
+        }
+        catch (TeleportClickAreaException e)
+        {
+            // 预计位置和图标校正后的位置共用一次补拖机会，不重复执行整套移图流程。
+            ct.ThrowIfCancellationRequested();
+            (double X, double Y)? icon = null;
+            using (var capture = CaptureToRectArea())
+            {
+                if (!Bv.IsInBigMapUi(capture))
+                {
+                    throw;
+                }
+
+                if (!e.Corrected && !target.Force)
+                {
+                    icon = FindTeleportDragIcon(capture, target.TargetTp, e.X, e.Y);
+                }
+            }
+
+            var (dx, dy) = GetTeleportClickAreaDrag(e.X, e.Y, _captureRect.Width, _captureRect.Height, _zoomOutMax1080PRatio, icon);
+            if (dx == 0 && dy == 0)
+            {
+                throw;
+            }
+
+            ct.ThrowIfCancellationRequested();
+            Logger.LogInformation("{Reason:l}，向地图中心补拖一次", e.Message);
+            var drag = await MouseMoveMap(dx, dy);
+            if (RuntimeHelper.IsDebuggerAttached)
+            {
+                var (x, y) = icon ?? (e.X, e.Y);
+                Logger.LogDebug("按{Source:l} ({X:0.0}, {Y:0.0}) 补拖，发送位移 ({DX}, {DY})",
+                    icon.HasValue ? "图标位置" : "定位结果", x, y, drag.SentDeltaX, drag.SentDeltaY);
+            }
+            await Delay(BigMapRectRetryIntervalMs, ct);
+
+            var updated = EvaluateTeleportClickView(target.MapName, target.TargetTp, target.X, target.Y);
+            return ClickTeleportTargetMapPoint(target, RequireTeleportClickView(updated));
+        }
+    }
+
+    private (double X, double Y)? FindTeleportDragIcon(ImageRegion capture, GiTpPosition target, double x, double y)
+    {
+        var types = GetMapIconTypesForTargetType(target.Type ?? string.Empty).ToHashSet(StringComparer.Ordinal);
+        if (types.Count == 0)
+        {
+            return null;
+        }
+
+        // 地图边缘的特征点可能让投影落在屏幕另一侧。唯一的同类图标只用于决定补拖方向，不能据此点击。
+        var icons = GetMapIconsInRect(capture, new Rect(0, 0, capture.Width, capture.Height), x, y, double.PositiveInfinity, types);
+        return icons is [{ Score: >= TeleportDragIconThreshold } icon] ? (icon.CenterX, icon.CenterY) : null;
+    }
+
+    private TeleportClickView RequireTeleportClickView(TeleportClickViewEvaluation evaluation)
+    {
+        if (evaluation.View is { } view)
+        {
+            if (IsTeleportPointDisplayZoomLevelReached(view.ZoomLevel, view.MapName))
+            {
+                return view;
+            }
+
+            TrySaveTeleportFailureScreenshot("地图放大不足");
+            throw new TeleportLocationException("地图放大不足", view.ZoomLevel);
+        }
+
+        if (RuntimeHelper.IsDebuggerAttached)
+        {
+            Logger.LogDebug(
+                "地图推算位置 ({ClickX:0.0}, {ClickY:0.0})，所需半径 {Radius:0.0} 像素，缩放等级 {ZoomLevel:0.00}",
+                evaluation.ClickX, evaluation.ClickY, evaluation.RequiredVisibleRadius, evaluation.ZoomLevel);
+        }
+
+        TrySaveTeleportFailureScreenshot(evaluation.FailureReason);
+        throw new TeleportClickAreaException(evaluation.FailureReason, evaluation.ClickX, evaluation.ClickY, evaluation.ZoomLevel);
+    }
+
     private async Task<TeleportClickView> PrepareTeleportClickView(
         string mapName,
         GiTpPosition? targetTp,
@@ -618,14 +709,7 @@ public class TpTask
 
             if (retryCount >= TeleportClickableAreaRetryCount)
             {
-                if (RuntimeHelper.IsDebuggerAttached)
-                {
-                    Logger.LogDebug(
-                        "预计点击位置 ({ClickX:0.0}, {ClickY:0.0})，所需半径 {Radius:0.0} 像素，缩放等级 {ZoomLevel:0.00}",
-                        evaluation.ClickX, evaluation.ClickY, evaluation.RequiredVisibleRadius, evaluation.ZoomLevel);
-                }
-
-                throw new Exception(evaluation.FailureReason);
+                return RequireTeleportClickView(evaluation);
             }
 
             if (!moveZoomAdjusted)
@@ -641,7 +725,8 @@ public class TpTask
             await Delay(TeleportClickableAreaRetryDelayMs, ct);
         }
 
-        throw new Exception("传送点不在可点击区域");
+        // 最后一轮仍可能执行了缩放或居中，必须检查操作后的画面。
+        return RequireTeleportClickView(EvaluateTeleportClickView(mapName, targetTp, targetX, targetY));
     }
 
     private TeleportClickViewEvaluation EvaluateTeleportClickView(
@@ -895,6 +980,11 @@ public class TpTask
         }
 
         TrySaveTeleportFailureScreenshot(failureReason, clickCapture);
+        if (failure == AbsoluteMapClickFailure.OutsideClickableArea)
+        {
+            throw new TeleportClickAreaException(failureReason, clickX, clickY, clickView.ZoomLevel, corrected: true);
+        }
+
         if (failure == AbsoluteMapClickFailure.InsufficientPrecision)
         {
             throw new TeleportLocationException(failureReason, clickView.ZoomLevel);
@@ -1148,26 +1238,31 @@ public class TpTask
 
     private bool IsGameRegionPointInClickableArea(double clickX, double clickY, double requiredVisibleRadius = 0)
     {
-        var safeMargin = MapClickSafeMargin * _zoomOutMax1080PRatio;
-        var requiredRadius = Math.Max(0, requiredVisibleRadius);
-        var edgeMargin = safeMargin + requiredRadius;
+        return IsInMapContentArea(clickX, clickY, _captureRect.Width, _captureRect.Height, _zoomOutMax1080PRatio, requiredVisibleRadius);
+    }
 
+    internal static bool IsInMapContentArea(double x, double y, int width, int height, double scale, double radius = 0)
+    {
         // 屏蔽左上角 UI 遮挡区域；如果需要识别周围图标，则把目标点周围的可见半径也让出来。
-        if (clickX < MapUiForbiddenAreaWidth * _zoomOutMax1080PRatio + requiredRadius
-            && clickY < MapUiForbiddenAreaHeight * _zoomOutMax1080PRatio + requiredRadius)
+        radius = Math.Max(0, radius);
+        var margin = MapClickSafeMargin * scale + radius;
+        return x >= margin && x <= width - margin && y >= margin && y <= height - margin &&
+               (x >= MapUiForbiddenAreaWidth * scale + radius || y >= MapUiForbiddenAreaHeight * scale + radius);
+    }
+
+    internal static (int X, int Y) GetTeleportClickAreaDrag(
+        double x, double y, int width, int height, double scale, (double X, double Y)? icon = null)
+    {
+        (x, y) = icon ?? (x, y);
+        if (!IsFinite(x) || !IsFinite(y) || x < 0 || y < 0 || x >= width || y >= height || !IsFinite(scale) || scale <= 0)
         {
-            return false;
+            return default;
         }
 
-        if (clickX < edgeMargin
-            || clickY < edgeMargin
-            || clickX > _captureRect.Width - edgeMargin
-            || clickY > _captureRect.Height - edgeMargin)
-        {
-            return false;
-        }
-
-        return true;
+        // 直接向画面中心拖。MouseMoveMap 会按游戏分辨率缩放，截图坐标无需再除以 Windows DPI。
+        var dx = (int)Math.Round((width / 2d - x) / scale);
+        var dy = (int)Math.Round((height / 2d - y) / scale);
+        return Math.Abs(dx) < MapClickSafeMargin && Math.Abs(dy) < MapClickSafeMargin ? default : (dx, dy);
     }
 
     private static double GetTeleportClickRequiredVisibleRadius(double nearestNeighborScreenDistance, double searchRadius)
@@ -2084,32 +2179,45 @@ public class TpTask
             return (startX, startY);
         });
 
+        // 位移被安全区域裁剪为零时，按下再松开会变成一次地图点击。
+        if (sentDeltaX == 0 && sentDeltaY == 0)
+        {
+            return (0, 0, 0, startX, startY, endX, endY, 0, 0);
+        }
+
         double moveMouseLength = Math.Sqrt(sentDeltaX * sentDeltaX + sentDeltaY * sentDeltaY);
         int steps = GetMapDragStepCount(moveMouseLength);
         int[] stepX = GenerateSteps(sentDeltaX, steps);
         int[] stepY = GenerateSteps(sentDeltaY, steps);
         var startCursor = GetCursorPositionInCapture();
         InputHub.Foreground.Mouse.LeftButtonDown();
-        int movedX = 0;
-        int movedY = 0;
-        for (var i = 0; i < steps; i++)
+        try
         {
-            var i1 = i;
-            await Delay(GetTeleportOperationDelay(TpConfig.DefaultTeleportOperationDelayMilliseconds), ct);
-            movedX += stepX[i1];
-            movedY += stepY[i1];
-            if (_tpConfig.MapDragUseRelativeMove)
+            int movedX = 0;
+            int movedY = 0;
+            for (var i = 0; i < steps; i++)
             {
-                GameCaptureRegion.GameRegionMoveBy((_, scale) => (stepX[i1] * scale, stepY[i1] * scale));
+                var i1 = i;
+                await Delay(GetTeleportOperationDelay(TpConfig.DefaultTeleportOperationDelayMilliseconds), ct);
+                movedX += stepX[i1];
+                movedY += stepY[i1];
+                if (_tpConfig.MapDragUseRelativeMove)
+                {
+                    GameCaptureRegion.GameRegionMoveBy((_, scale) => (stepX[i1] * scale, stepY[i1] * scale));
+                }
+                else
+                {
+                    GameCaptureRegion.GameRegionMove((_, scale) => (startX + movedX * scale, startY + movedY * scale));
+                }
             }
-            else
-            {
-                GameCaptureRegion.GameRegionMove((_, scale) => (startX + movedX * scale, startY + movedY * scale));
-            }
+
+            await Delay(60, ct);
+        }
+        finally
+        {
+            InputHub.Foreground.Mouse.LeftButtonUp();
         }
 
-        await Delay(60, ct);
-        InputHub.Foreground.Mouse.LeftButtonUp();
         var endCursor = GetCursorPositionInCapture();
         return (sentDeltaX, sentDeltaY, steps, startX, startY, endX, endY, endCursor.X - startCursor.X, endCursor.Y - startCursor.Y);
     }
@@ -2960,14 +3068,14 @@ public class TpTask
             }
 
             var threshold = Math.Min(_assets.MapChooseIconRoList[i].Threshold, NearbyMapIconTemplateThreshold);
-            var iconRects = MatchTemplateHelper.MatchOnePicForOnePic(searchGrey, template, null, threshold);
-            foreach (var relativeIconRect in iconRects)
+            var matches = MatchTemplateHelper.FindMatches(searchGrey, template, TemplateMatchModes.CCoeffNormed, null, threshold, -1);
+            foreach (var match in matches)
             {
                 var rect = new Rect(
-                    searchRect.X + relativeIconRect.X,
-                    searchRect.Y + relativeIconRect.Y,
-                    relativeIconRect.Width,
-                    relativeIconRect.Height);
+                    searchRect.X + match.Location.X,
+                    searchRect.Y + match.Location.Y,
+                    template.Width,
+                    template.Height);
                 var centerX = rect.X + rect.Width / 2d;
                 var centerY = rect.Y + rect.Height / 2d;
                 var distance = GetDistance(centerX, centerY, targetX, targetY);
@@ -2980,6 +3088,7 @@ public class TpTask
                 {
                     IconTypes = new HashSet<string>(StringComparer.Ordinal) { iconType },
                     Rect = rect,
+                    Score = match.Score,
                     CenterX = centerX,
                     CenterY = centerY,
                     DistanceToTarget = distance,
@@ -3002,16 +3111,7 @@ public class TpTask
 
     private bool IsScreenPointInMapIconSearchArea(int width, int height, double x, double y)
     {
-        var safeMargin = MapClickSafeMargin * _zoomOutMax1080PRatio;
-        if (x < safeMargin ||
-            y < safeMargin ||
-            x > width - safeMargin ||
-            y > height - safeMargin)
-        {
-            return false;
-        }
-
-        return !(x < MapUiForbiddenAreaWidth * _zoomOutMax1080PRatio && y < MapUiForbiddenAreaHeight * _zoomOutMax1080PRatio);
+        return IsInMapContentArea(x, y, width, height, _zoomOutMax1080PRatio);
     }
 
     private double GetNearbyMapIconPatternSearchRadius(double nearestNeighborScreenDistance = double.NaN)
