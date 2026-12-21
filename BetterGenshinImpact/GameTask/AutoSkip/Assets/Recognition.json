@@ -62,6 +62,12 @@
       "roi": "rect(cw - cw / 8, 0, cw / 8, ch / 8)",
       "draw": true
     },
+    "MapAreaDrawerClose": {
+      "type": "TemplateMatch",
+      "template": "page_close.png",
+      "roi": "rect(cw - 68 * s, 11 * s, 50 * s, 50 * s)",
+      "draw": false
+    },
     "Cook": {
       "type": "TemplateMatch",
       "template": "cook.png",

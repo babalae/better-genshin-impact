@@ -2472,16 +2472,48 @@ public class TpTask
             : areaName;
     }
 
+    private static Point? FindAreaDrawerCloseButton(ImageRegion capture)
+    {
+        // 1080P 下抽屉的浅色叉号距右边约 43px，地图的深色叉号约 77px。滑入时两者可能同时出现。
+        using var drawerClose = capture.Find(RecognitionAssets.Get("AutoSkip", "MapAreaDrawerClose", capture));
+        if (drawerClose.IsEmpty())
+        {
+            return null;
+        }
+
+        using var mapClose = capture.Find(GetQuickTeleportRecognitionObject("MapCloseButton", capture));
+        return mapClose.IsEmpty() ? drawerClose.ToRect().Location : null;
+    }
+
     private async Task<bool> TrySwitchArea(string areaName)
     {
-        GameCaptureRegion.GameRegionClick((rect, scale) => (rect.Width - 160 * scale, rect.Height - 60 * scale));
-        await Delay(50, ct);
+        Point? previousDrawerClose;
+        using (var capture = CaptureToRectArea())
+        {
+            previousDrawerClose = FindAreaDrawerCloseButton(capture);
+        }
+
+        // 重试时抽屉可能已经展开，避免再次点击右下角的列表项。
+        ct.ThrowIfCancellationRequested();
+        if (previousDrawerClose == null)
+        {
+            GameCaptureRegion.GameRegionClick((rect, scale) => (rect.Width - 160 * scale, rect.Height - 60 * scale));
+        }
+
         var minCountryLocalized = GetAreaGameText(areaName);
-        var candidatesText = "";
+        string? candidatesText = null;
         for (var attempt = 0; attempt < 19; attempt++)
         {
-            ct.ThrowIfCancellationRequested();
+            await Delay(80, ct);
             using var ra = CaptureToRectArea();
+            // 只在抽屉关闭按钮连续两帧位置一致时，对当前帧做 OCR，避免点击滑入前的底图文字。
+            var drawerClose = FindAreaDrawerCloseButton(ra);
+            if (drawerClose == null || drawerClose != previousDrawerClose)
+            {
+                previousDrawerClose = drawerClose;
+                continue;
+            }
+
             var list = FindSwitchAreaCandidates(ra);
             candidatesText = FormatSwitchAreaCandidateTexts(list);
             var matchRect = list
@@ -2497,11 +2529,12 @@ public class TpTask
                 Logger.LogInformation("切换到区域：{Country}", areaName);
                 return true;
             }
+        }
 
-            if (attempt + 1 < 19)
-            {
-                await Delay(80, ct);
-            }
+        if (candidatesText == null)
+        {
+            Logger.LogWarning("等待地图区域选择抽屉展开超时：{Country}", areaName);
+            return false;
         }
 
         Logger.LogWarning(
