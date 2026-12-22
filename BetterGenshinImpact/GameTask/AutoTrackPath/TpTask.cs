@@ -532,6 +532,16 @@ public class TpTask
             "Train" => "列车",
             "TheCatsTail" => "猫尾酒馆",
             "StygianOnslaught" => "幽境危战",
+            "SnezhnayaReputation" => "特殊招募计划",
+            "FirmamentMnemo" => "空之神殿·摹忆中枢",
+            "FDBook" => "揭示之书",
+            "Alcor" => "南十字·死兆星",
+            "NatlanWq_TKC" => "天蛇船",
+            "OfferingNatlanTemple" => "神庙·煅石之轮",
+            "Prison" => "梅洛彼得堡",
+            "Qunyuge" => "群玉阁",
+            "Recluse" => "隐居处",
+            "ZapolyarnyPalace" => "至冬宫",
             "Other" => "特殊点位",
             null or "" => "传送点",
             _ => type
@@ -3799,6 +3809,16 @@ public class TpTask
             "Train.png" => "Train",
             "TheCatsTail.png" => "TheCatsTail",
             "StygianOnslaught.png" => "StygianOnslaught",
+            "SnezhnayaReputation.png" => "SnezhnayaReputation",
+            "FirmamentMnemo.png" => "FirmamentMnemo",
+            "FDBook.png" => "FDBook",
+            "Alcor.png" => "Alcor",
+            "NatlanWq_TKC.png" => "NatlanWq_TKC",
+            "OfferingNatlanTemple.png" => "OfferingNatlanTemple",
+            "Prison.png" => "Prison",
+            "Qunyuge.png" => "Qunyuge",
+            "Recluse.png" => "Recluse",
+            "ZapolyarnyPalace.png" => "ZapolyarnyPalace",
             _ => iconFileName.Replace(".png", string.Empty)
         };
     }
