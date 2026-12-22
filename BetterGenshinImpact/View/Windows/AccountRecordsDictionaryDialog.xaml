@@ -6,7 +6,14 @@
  Background="{DynamicResource ApplicationBackgroundBrush}" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
  ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
  ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
- <ui:FluentWindow.Resources><BooleanToVisibilityConverter x:Key="BoolVisibility" /></ui:FluentWindow.Resources>
+ <ui:FluentWindow.Resources>
+  <ResourceDictionary>
+   <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary Source="/BetterGI;component/View/Controls/Style/SidebarStyles.xaml" />
+   </ResourceDictionary.MergedDictionaries>
+   <BooleanToVisibilityConverter x:Key="BoolVisibility" />
+  </ResourceDictionary>
+ </ui:FluentWindow.Resources>
  <b:Interaction.Triggers><b:EventTrigger EventName="Loaded"><b:InvokeCommandAction Command="{Binding RefreshCommand, Mode=OneWay}" /></b:EventTrigger></b:Interaction.Triggers>
  <ui:FluentWindow.InputBindings><KeyBinding Key="Escape" Command="{x:Static ApplicationCommands.Close}" /></ui:FluentWindow.InputBindings>
  <ui:FluentWindow.CommandBindings><CommandBinding Command="{x:Static ApplicationCommands.Close}" Executed="CloseWindow" /></ui:FluentWindow.CommandBindings>
@@ -19,10 +26,13 @@
   </DockPanel>
   <Grid Grid.Row="2" Margin="16,0">
    <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
-   <Border Padding="8" CornerRadius="8" Background="{DynamicResource ControlFillColorSecondaryBrush}">
-    <ListBox ItemsSource="{Binding Entries, Mode=OneWay}" SelectedItem="{Binding Selected, Mode=TwoWay}" DisplayMemberPath="Name" Background="Transparent" BorderThickness="0" VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+   <Border Style="{StaticResource SidebarPanel}">
+    <ListBox ItemsSource="{Binding Entries, Mode=OneWay}" SelectedItem="{Binding Selected, Mode=TwoWay}" Style="{StaticResource SidebarList}" ItemContainerStyle="{StaticResource SidebarCompactListItem}" VirtualizingPanel.ScrollUnit="Pixel" AutomationProperties.Name="字典条目">
+     <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name, Mode=OneWay}" ToolTip="{Binding Name, Mode=OneWay}" FontSize="14" TextTrimming="CharacterEllipsis" /></DataTemplate></ListBox.ItemTemplate>
+    </ListBox>
    </Border>
-   <Border Grid.Column="2" Padding="12" CornerRadius="8" Background="{DynamicResource ControlFillColorSecondaryBrush}">
+   <!-- 右侧详情与左侧列表使用同一套面板 -->
+   <Border Grid.Column="2" Padding="12" Style="{StaticResource SidebarPanel}">
     <TextBox Text="{Binding Details, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Background="Transparent" BorderThickness="0" />
    </Border>
   </Grid>

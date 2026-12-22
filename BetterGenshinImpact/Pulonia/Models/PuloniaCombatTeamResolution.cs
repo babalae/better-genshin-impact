@@ -11,6 +11,9 @@ public enum PuloniaCombatTeamSource
     /// <summary>任务选择的战斗队伍。</summary>
     Task,
 
+    /// <summary>共享设置选择的战斗队伍，用于地图追踪和 JS。</summary>
+    Shared,
+
     /// <summary>计划的默认战斗队伍，包括外层引用计划的默认。</summary>
     Plan,
 

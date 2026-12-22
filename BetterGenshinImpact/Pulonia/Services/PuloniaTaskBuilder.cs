@@ -258,6 +258,13 @@ public sealed class PuloniaTaskBuilder
                              combatTeamId, context.CombatTeams, address))
                     sources[combatPath] = source;
             }
+            // 地图追踪和 JS 的共享设置也可以使用战斗队伍，同样换成具体值
+            if (PuloniaCombatTeamResolver.UsesHostTeam(parameters))
+            {
+                context.CombatTeams ??= await _store.LoadCombatTeamsAsync(context.Cancellation).ConfigureAwait(false);
+                sources["party_name"] = PuloniaCombatTeamResolver.ExpandHostSettings(parameters, combatTeamId,
+                    context.CombatTeams, address)!;
+            }
             PuloniaTaskValidator.ValidateParameters(parameters, definition.ParameterSchema, address + "/parameters");
             // 5. 只解析本地资源的绝对路径；仓库资源没有本机路径，由执行器按 resource 读取
             if (task.TaskType is "javascript" or "pathing" or "keymouse" && task.Resource is null)

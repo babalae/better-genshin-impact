@@ -25,6 +25,10 @@
                  ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
                  ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
     <ui:FluentWindow.Resources>
+        <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary Source="/BetterGI;component/View/Controls/Style/SidebarStyles.xaml" />
+        </ResourceDictionary.MergedDictionaries>
         <BooleanToVisibilityConverter x:Key="QuestVoiceBoolVisibility" />
         <!-- 引擎设置按模型类型选择模板 -->
         <DataTemplate DataType="{x:Type vm:GptSovitsSettingsViewModel}"><settings:GptSovitsSettingsView /></DataTemplate>
@@ -39,6 +43,7 @@
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="8" />
         </Style>
+        </ResourceDictionary>
     </ui:FluentWindow.Resources>
     <Grid>
         <Grid.RowDefinitions>
@@ -53,20 +58,25 @@
             <TabItem Header="引擎与声线">
                 <Grid Margin="0,12,0,0">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="210" />
+                        <ColumnDefinition Width="232" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <ListBox Grid.Column="0" ItemsSource="{Binding Engines, Mode=OneWay}" SelectedItem="{Binding SelectedEngine, Mode=TwoWay}" Margin="0,0,12,0">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <StackPanel Orientation="Horizontal">
-                                    <ui:TextBlock Text="★" Width="18" Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
-                                                  Visibility="{Binding IsDefault, Mode=OneWay, Converter={StaticResource QuestVoiceBoolVisibility}}" />
-                                    <ui:TextBlock Text="{Binding Provider.DisplayName, Mode=OneWay}" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
+                    <Border Grid.Column="0" Margin="0,0,12,12" Style="{StaticResource SidebarPanel}">
+                        <ListBox ItemsSource="{Binding Engines, Mode=OneWay}" SelectedItem="{Binding SelectedEngine, Mode=TwoWay}"
+                                 Style="{StaticResource SidebarList}" AutomationProperties.Name="配音引擎">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <!-- ★ 放在右侧，各引擎名称保持左对齐 -->
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Text="★" ToolTip="默认引擎"
+                                                   Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                                   Visibility="{Binding IsDefault, Mode=OneWay, Converter={StaticResource QuestVoiceBoolVisibility}}" />
+                                        <TextBlock Text="{Binding Provider.DisplayName, Mode=OneWay}" FontSize="14" TextWrapping="Wrap" />
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Border>
                     <Grid Grid.Column="1">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />

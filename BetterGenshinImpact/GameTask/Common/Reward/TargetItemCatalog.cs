@@ -65,6 +65,11 @@ public sealed class TargetItemCatalog
     }
 
     /// <summary>
+    /// 全部天赋书与武器材料秘境的轮换掉落，每个秘境三组，按开放日排列。
+    /// </summary>
+    public IReadOnlyList<DomainDropGroup> DomainDropGroups { get; }
+
+    /// <summary>
     /// 地脉花三档经验书。
     /// </summary>
     public IReadOnlyList<ExpItemOption> LeylineExpItems => _leylineExpItems;
@@ -303,6 +308,12 @@ public sealed class TargetItemCatalog
                 entry.Type,
                 domainItems.Where(x => dropSet.Contains(x.Name)).ToList()));
         }
+
+        // 7. 轮换掉落：数据文件中每个秘境的 drops 按开放日排列，等分为三组，
+        // 依次为周一/四、周二/五、周三/六（周日全开）。已与 BWIKI 的开放日核对，修改数据时必须保持这个顺序。
+        DomainDropGroups = domainEntries.SelectMany(entry => entry.Drops
+            .Chunk(entry.Drops.Count / 3)
+            .Select((items, index) => new DomainDropGroup(entry.Name, entry.Type, index + 1, items))).ToList();
 
         _recipes = recipes;
         _bossProfiles = bossProfiles;
@@ -582,7 +593,7 @@ internal sealed class DomainDto
     public string Type { get; set; } = string.Empty;
 
     /// <summary>
-    /// 该区域 3 个挑战的掉落并集。
+    /// 该区域 3 个挑战的掉落并集；按开放日排列，前三分之一周一/四开放，中间周二/五，最后周三/六。
     /// </summary>
     public List<string> Drops { get; set; } = [];
 }

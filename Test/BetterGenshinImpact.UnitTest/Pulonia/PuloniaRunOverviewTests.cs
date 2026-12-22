@@ -324,6 +324,9 @@ public sealed class PuloniaRunOverviewTests : IDisposable
         public Task<string> EnqueueAsync(PuloniaTaskRequest request, CancellationToken ct = default) => throw Unexpected();
 
         /// <inheritdoc />
+        public Task<string> EnqueueTransientAsync(PuloniaTaskPlan plan, CancellationToken ct = default) => throw Unexpected();
+
+        /// <inheritdoc />
         public Task<string> EnqueueDispatchedAsync(string planId, long planRevision, string? targetTaskId, CancellationToken ct = default)
             => throw Unexpected();
 

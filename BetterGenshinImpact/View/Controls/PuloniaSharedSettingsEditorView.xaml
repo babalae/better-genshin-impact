@@ -15,7 +15,7 @@
     <UserControl.Resources>
         <ResourceDictionary>
         <ResourceDictionary.MergedDictionaries>
-            <ResourceDictionary Source="Combat/CombatTeamResources.xaml" />
+            <ResourceDictionary Source="/BetterGI;component/View/Controls/Style/SidebarStyles.xaml" />
         </ResourceDictionary.MergedDictionaries>
         <!--  单个设置项  -->
         <DataTemplate x:Key="SharedSettingRowTemplate" DataType="{x:Type pulonia:PuloniaSharedSettingRowViewModel}">
@@ -162,14 +162,9 @@
             </Border>
         </DataTemplate>
 
-        <!--  左侧类别项：WPF-UI 的滚动条浮在列表内容之上，右侧留出滚动条宽度，选中背景不与滚动条重叠  -->
-        <Style x:Key="SharedSettingCategoryItemStyle" TargetType="ListBoxItem" BasedOn="{StaticResource DefaultListBoxItemStyle}">
-            <Setter Property="Margin" Value="0,0,14,0" />
-        </Style>
-
         <!--  左侧类别  -->
         <DataTemplate x:Key="SharedSettingCategoryTemplate" DataType="{x:Type pulonia:PuloniaSharedSettingCategoryViewModel}">
-            <Grid Margin="2,4">
+            <Grid>
                 <!--  当前位置下没有任务使用的类别置灰，但仍可选择和设置  -->
                 <Grid.Style>
                     <Style TargetType="Grid">
@@ -279,37 +274,21 @@
                 <ColumnDefinition Width="180" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <ListBox Grid.Column="0"
-                     Margin="0,0,12,0"
-                     ItemContainerStyle="{StaticResource SharedSettingCategoryItemStyle}"
-                     ItemTemplate="{StaticResource SharedSettingCategoryTemplate}"
-                     ItemsSource="{Binding Categories, Mode=OneWay}"
-                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                     SelectedItem="{Binding SelectedCategory, Mode=TwoWay}" />
+            <Border Grid.Column="0" Margin="0,0,12,0" Style="{StaticResource SidebarPanel}">
+                <ListBox AutomationProperties.Name="设置类别"
+                         ItemContainerStyle="{StaticResource SidebarCompactListItem}"
+                         ItemTemplate="{StaticResource SharedSettingCategoryTemplate}"
+                         ItemsSource="{Binding Categories, Mode=OneWay}"
+                         SelectedItem="{Binding SelectedCategory, Mode=TwoWay}"
+                         Style="{StaticResource SidebarList}" />
+            </Border>
             <!--  WPF-UI 的滚动条浮在内容之上，用右侧内边距给滚动条留出位置，卡片不被遮住  -->
             <ScrollViewer Grid.Column="1"
                           Padding="0,0,16,0"
                           HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto">
                 <StackPanel>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <ui:TextBlock VerticalAlignment="Center" FontTypography="BodyStrong" Text="{Binding ListHeader, Mode=OneWay}" />
-                        <!--  只在“战斗”类别显示；复制队伍名、策略和打法，不建立引用  -->
-                        <ui:DropDownButton Grid.Column="1"
-                                           Content="从战斗队伍填入…"
-                                           ToolTip="复制战斗队伍的队伍名、策略和打法；之后修改战斗队伍不影响这里"
-                                           Visibility="{Binding CanFillFromCombatTeam, Mode=OneWay, Converter={StaticResource CombatTeamVisibility}}">
-                            <ui:DropDownButton.Flyout>
-                                <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
-                                             ItemContainerStyle="{StaticResource CombatTeamMenuItemStyle}"
-                                             ItemsSource="{Binding CombatTeamFillOptions, Mode=OneWay}" />
-                            </ui:DropDownButton.Flyout>
-                        </ui:DropDownButton>
-                    </Grid>
+                    <ui:TextBlock FontTypography="BodyStrong" Text="{Binding ListHeader, Mode=OneWay}" />
                     <ui:TextBlock Margin="0,2,0,0"
                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                   Text="{Binding ListHint, Mode=OneWay}"

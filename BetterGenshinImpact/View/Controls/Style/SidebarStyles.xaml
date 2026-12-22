@@ -1,0 +1,142 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <!--
+        “左侧列表、右侧内容”界面的左侧栏公共样式，自上而下为标题、列表、对选中项的操作：
+        1. SidebarPanel：圆角面板，与右侧设置卡片同一套底色
+        2. SidebarTitle、SidebarCount、SidebarDescription：标题、数量与说明
+        3. SidebarList、SidebarListItem、SidebarCompactListItem：列表与列表项；只有一行文字的长列表用紧凑项
+        4. SidebarItemName、SidebarItemDetail：列表项的名称与第二行说明
+        5. SidebarFooter、SidebarIconButton、SidebarTextButton：底部操作区与透明按钮
+    -->
+
+    <!--  面板：内边距 8，列表项内文字再缩进 12，标题与说明按 12 对齐  -->
+    <Style x:Key="SidebarPanel" TargetType="Border">
+        <Setter Property="Padding" Value="8" />
+        <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+    </Style>
+
+    <Style x:Key="SidebarTitle" TargetType="TextBlock">
+        <Setter Property="Margin" Value="12,0,0,0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="FontSize" Value="16" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    </Style>
+    <Style x:Key="SidebarCount" TargetType="TextBlock">
+        <Setter Property="Margin" Value="6,1,0,0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+    </Style>
+    <Style x:Key="SidebarDescription" TargetType="TextBlock">
+        <Setter Property="Margin" Value="12,4,8,0" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
+    <!--  列表项：选中时用淡强调色和左侧指示条，避免默认样式的整块高饱和底色  -->
+    <Style x:Key="SidebarListItem" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+        <Setter Property="Margin" Value="0,0,0,4" />
+        <Setter Property="Padding" Value="12,9" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="ItemBorder"
+                            Background="Transparent"
+                            CornerRadius="6"
+                            SnapsToDevicePixels="True">
+                        <Grid>
+                            <Border x:Name="SelectionIndicator"
+                                    Width="3"
+                                    Height="20"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Center"
+                                    Background="{DynamicResource AccentFillColorDefaultBrush}"
+                                    CornerRadius="1.5"
+                                    Visibility="Collapsed" />
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="ItemBorder" Property="Background">
+                                <Setter.Value>
+                                    <SolidColorBrush Opacity="0.14" Color="{DynamicResource AccentFillColorDefault}" />
+                                </Setter.Value>
+                            </Setter>
+                            <Setter TargetName="SelectionIndicator" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="ItemBorder" Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <!--  WPF-UI 的滚动条浮在列表内容之上，只在出现滚动条时让出宽度，条目少时左右边距保持对称  -->
+            <DataTrigger Binding="{Binding ComputedVerticalScrollBarVisibility, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ScrollViewer}}" Value="Visible">
+                <Setter Property="Margin" Value="0,0,14,4" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+    <Style x:Key="SidebarCompactListItem" TargetType="ListBoxItem" BasedOn="{StaticResource SidebarListItem}">
+        <Setter Property="Padding" Value="12,7" />
+    </Style>
+
+    <!--  列表：底色与边框由面板提供  -->
+    <Style x:Key="SidebarList" TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="ItemContainerStyle" Value="{StaticResource SidebarListItem}" />
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+    </Style>
+
+    <Style x:Key="SidebarItemName" TargetType="TextBlock">
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+    <Style x:Key="SidebarItemDetail" TargetType="TextBlock">
+        <Setter Property="Margin" Value="0,3,0,0" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+
+    <!--  底部操作区：分隔线贯通面板左右两侧  -->
+    <Style x:Key="SidebarFooter" TargetType="Border">
+        <Setter Property="Margin" Value="-8,8,-8,0" />
+        <Setter Property="Padding" Value="8,8,8,0" />
+        <Setter Property="BorderBrush" Value="{DynamicResource DividerStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="0,1,0,0" />
+    </Style>
+    <!--  图标按钮：透明底，禁用时仍显示说明；继承应用资源中的 WPF-UI 按钮样式，只能用于依赖应用资源的视图  -->
+    <Style x:Key="SidebarIconButton" TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Appearance" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+    </Style>
+    <!--  带文字的按钮：左内边距 12，图标与列表文字对齐  -->
+    <Style x:Key="SidebarTextButton" TargetType="ui:Button" BasedOn="{StaticResource SidebarIconButton}">
+        <Setter Property="Width" Value="NaN" />
+        <Setter Property="Padding" Value="12,0" />
+    </Style>
+</ResourceDictionary>

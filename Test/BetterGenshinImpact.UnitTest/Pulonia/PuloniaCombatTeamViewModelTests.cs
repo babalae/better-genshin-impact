@@ -259,27 +259,34 @@ public sealed class PuloniaCombatTeamViewModelTests : IDisposable
         Assert.Equal("新队", session.CombatTeams!.Find(dialog.Result!.SavedTeamId)!.Setup.PartyName);
     }
 
-    /// <summary>共享设置“从战斗队伍填入”：一次复制队伍名、策略和打法，只占用一次撤销；没有队伍名时不改动队伍。</summary>
+    /// <summary>共享设置“使用战斗队伍”：按引用生效，队伍决定的各项置灰并写出实际取值，角色位仍可设置，被引用的队伍不能删除。</summary>
     [Fact]
-    public async Task SharedSettings_FillFromCombatTeam()
+    public async Task SharedSettings_UseCombatTeam()
     {
         using var store = new PuloniaTaskStore(_directory);
         var (session, _, electro) = await CreateSessionAsync(store);
         var document = session.CreateOneDragonConfiguration("一条龙");
         using var editor = new PuloniaSharedSettingsEditorViewModel(new PuloniaNodeSharedSettingsTarget(document.RootNode), session);
-        editor.SelectedCategory = editor.Categories.Single(item => item.Category.Id == PuloniaSettingCatalog.FightCategory);
-        Assert.True(editor.CanFillFromCombatTeam);
-        editor.CombatTeamFillOptions.Single(option => option.Header == electro.Name).Command!.Execute(null);
-        var settings = document.RootNode.Model.Settings;
-        Assert.Equal(("雷抗", "2", true), (settings.Value<string>("party.party_name"), settings.Value<string>("fight.guardian_avatar"), settings.Value<bool>("fight.guardian_avatar_hold")));
-        document.UndoCommand.Execute(null);
-        Assert.Empty(document.RootNode.Model.Settings);
+        var rows = editor.Categories.SelectMany(category => category.Rows).ToDictionary(row => row.Key);
+        Assert.False(rows["fight.strategy_name"].HasDisabledReason);
 
-        var values = PuloniaSharedSettingsEditorViewModel.ToSharedSettings(new CombatSetup());
-        Assert.Equal(["fight.strategy_name", "fight.action_scheduler_by_cd", "fight.guardian_avatar"], values.Properties().Select(item => item.Name));
-        PuloniaTaskValidator.ValidateSettings(values, "填入");
-        editor.SelectedCategory = editor.Categories.First(item => item.Category.Id != PuloniaSettingCatalog.FightCategory);
-        Assert.False(editor.CanFillFromCombatTeam);
+        // 1. 选择来源后先使用默认队伍
+        rows[PuloniaSettingCatalog.PartySourceKey].SelectedChoice = rows[PuloniaSettingCatalog.PartySourceKey].Choices.Single(choice => choice.Label == "使用战斗队伍");
+        Assert.True(document.UsesCombatTeams);
+        Assert.Equal(["默认（主队）", "主队", "雷抗队"], rows[PuloniaSettingCatalog.PartyTeamKey].Choices.Select(choice => choice.Label));
+        Assert.Contains("主队", rows["fight.strategy_name"].DisabledReason);
+
+        // 2. 换成另一支队伍：只保存引用，队伍名、策略和打法由它决定，角色位仍可设置
+        rows[PuloniaSettingCatalog.PartyTeamKey].SelectedChoice = rows[PuloniaSettingCatalog.PartyTeamKey].Choices.Single(choice => choice.Label == electro.Name);
+        Assert.Equal(["party.source", "party.team"], document.RootNode.Model.Settings.Properties().Select(item => item.Name).Order());
+        Assert.Equal("由战斗队伍“雷抗队”决定：雷抗", rows["party.party_name"].DisabledReason);
+        Assert.Equal("由战斗队伍“雷抗队”决定：2 号位", rows["fight.guardian_avatar"].DisabledReason);
+        Assert.False(rows["fight.strategy_name"].IsEditable);
+        Assert.True(rows["party.main_avatar_index"].IsEditable);
+
+        // 3. 使用位置能查到，提示文字显示名称而不是编号
+        Assert.Equal(["计划“一条龙”"], session.GetCombatTeamUsages(electro.Id));
+        Assert.Contains("战斗队伍：雷抗队", document.RootNode.SharedSettingsToolTip);
     }
 
     /// <summary>适配这台电脑的参数：平时显示全局配置且不写入任务，单独设置后可以恢复；任务设置卡片不再显示它们。</summary>

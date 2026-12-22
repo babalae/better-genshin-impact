@@ -203,6 +203,61 @@ public sealed class PuloniaCombatTeamTests : IDisposable
         }
     }
 
+    /// <summary>共享设置选择“使用战斗队伍”时，地图追踪的队伍名、策略和打法换成该队伍的值；角色位仍来自共享设置。</summary>
+    [Fact]
+    public async Task SnapshotExpandsTeamsInSharedSettings()
+    {
+        using var store = new PuloniaTaskStore(_directory);
+        var settings = await store.LoadCombatTeamsAsync();
+        var gather = new PuloniaCombatTeam
+        {
+            Name = "采集队",
+            Setup = new CombatSetup { PartyName = "大世界", Strategy = "采集", ActionSchedulerByCd = "钟离,12;", GuardianAvatar = "3", GuardianCombatSkip = true }
+        };
+        settings.Teams.Add(gather);
+        await store.SaveCombatTeamsAsync(settings);
+
+        // 1. 分组选择队伍并传给下面的路线；另一条路线没有指定，使用计划默认
+        var plan = new PuloniaTaskPlan { Id = "pln-gather", Name = "采集" };
+        plan.RootTask.Id = "tsk-root";
+        plan.RootTask.Settings = new JObject { ["party.source"] = "team", ["party.team"] = gather.Id, ["party.main_avatar_index"] = "1" };
+        plan.RootTask.Children.Add(Route("tsk-route"));
+        var other = Route("tsk-default");
+        other.Settings = new JObject { ["party.team"] = "" };
+        plan.RootTask.Children.Add(other);
+        var snapshot = await BuildPathingAsync(store, plan);
+
+        var parameters = Find(snapshot.RootTask, "tsk-route")!.Parameters;
+        var fight = PuloniaTaskCommonSettings.FromParameters("pathing", parameters).PathingConfig;
+        Assert.Equal(("大世界", "1", false), (fight.PartyName, fight.MainAvatarIndex, fight.PartyByCondition));
+        Assert.Equal(("采集", "钟离,12;", "3", true), (fight.AutoFightConfig.StrategyName, fight.AutoFightConfig.ActionSchedulerByCd,
+            fight.AutoFightConfig.GuardianAvatar, fight.AutoFightConfig.GuardianCombatSkip));
+        Assert.Equal("combat_team/shared/采集队", Find(snapshot.RootTask, "tsk-route")!.ParameterSources["party_name"]);
+        Assert.Equal("combat_team/global/默认队伍", Find(snapshot.RootTask, "tsk-default")!.ParameterSources["party_name"]);
+
+        // 2. 计划或设置方案仍在使用时不能删除；队伍已不存在时运行准备报错
+        await store.SavePlanAsync(plan);
+        await store.SaveProfileAsync(new PuloniaSettingsProfile { Name = "采集方案", Settings = new JObject { ["party.team"] = gather.Id } });
+        var current = await store.LoadCombatTeamsAsync();
+        var message = (await Assert.ThrowsAsync<InvalidOperationException>(() => store.SaveCombatTeamsAsync(Without(current, gather)))).Message;
+        Assert.Contains("计划“采集”、设置方案“采集方案”", message);
+        plan.RootTask.Settings["party.team"] = PuloniaId.NewCombatTeamId();
+        Assert.Contains("共享设置选择的战斗队伍已不存在", (await Assert.ThrowsAsync<PuloniaTaskValidationException>(() => BuildPathingAsync(store, plan))).Message);
+
+        Task<PuloniaTaskSnapshot> BuildPathingAsync(PuloniaTaskStore target, PuloniaTaskPlan value)
+            => new PuloniaTaskBuilder(target).BuildAsync(value, new PuloniaTaskBuildOptions
+            {
+                Definitions = [.. new PuloniaPathingTaskExecutor(null!).Definitions], BaseDirectory = _directory
+            });
+
+        PuloniaTask Route(string id)
+        {
+            Directory.CreateDirectory(_directory);
+            File.WriteAllText(Path.Combine(_directory, id + ".json"), "{}");
+            return new PuloniaTask { Id = id, Name = id, TaskType = "pathing", Path = Path.Combine(_directory, id + ".json") };
+        }
+    }
+
     /// <summary>引用的战斗队伍不存在时运行准备直接报错，不入队。</summary>
     [Fact]
     public async Task SnapshotRejectsMissingTeams()

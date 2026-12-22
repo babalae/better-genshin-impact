@@ -5,6 +5,10 @@
  ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
  ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
  <UserControl.Resources>
+  <ResourceDictionary>
+  <ResourceDictionary.MergedDictionaries>
+   <ResourceDictionary Source="/BetterGI;component/View/Controls/Style/SidebarStyles.xaml" />
+  </ResourceDictionary.MergedDictionaries>
   <!-- 子视图构造时尚未加入父窗口资源树，样式在本视图内定义。 -->
   <Style x:Key="ManagementSectionStyle" TargetType="Border">
    <Setter Property="Padding" Value="16" />
@@ -14,6 +18,7 @@
    <Setter Property="BorderThickness" Value="1" />
    <Setter Property="CornerRadius" Value="8" />
   </Style>
+  </ResourceDictionary>
  </UserControl.Resources>
  <StackPanel IsEnabled="{Binding CanEditDraft, Mode=OneWay}">
   <!-- 默认 NPC 与旁白 -->
@@ -52,11 +57,18 @@
     </Grid>
     <Grid>
      <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="180" />
+      <ColumnDefinition Width="212" />
       <ColumnDefinition Width="*" />
      </Grid.ColumnDefinitions>
-     <ListBox ItemsSource="{Binding FilteredSpeakers, Mode=OneWay}" SelectedItem="{Binding SelectedSpeaker, Mode=TwoWay}"
-              DisplayMemberPath="DisplayName" Height="300" ScrollViewer.VerticalScrollBarVisibility="Auto" Margin="0,0,12,0" />
+     <Border Style="{StaticResource SidebarPanel}" Height="320" Margin="0,0,12,0" VerticalAlignment="Top">
+      <ListBox ItemsSource="{Binding FilteredSpeakers, Mode=OneWay}" SelectedItem="{Binding SelectedSpeaker, Mode=TwoWay}"
+               Style="{StaticResource SidebarList}" ItemContainerStyle="{StaticResource SidebarCompactListItem}"
+               ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="角色列表">
+       <ListBox.ItemTemplate>
+        <DataTemplate><TextBlock Text="{Binding DisplayName, Mode=OneWay}" ToolTip="{Binding DisplayName, Mode=OneWay}" FontSize="14" TextTrimming="CharacterEllipsis" /></DataTemplate>
+       </ListBox.ItemTemplate>
+      </ListBox>
+     </Border>
      <StackPanel Grid.Column="1">
       <StackPanel DataContext="{Binding SelectedSpeaker, Mode=OneWay}">
        <ui:TextBlock Text="正式名称（一行一个，至少一项）" />

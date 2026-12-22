@@ -56,7 +56,7 @@ namespace BetterGenshinImpact.GameTask.Model.GameUI
                 this.input.Mouse.VerticalScroll(-2);
                 await this._runtime.Delay(this.roundMilliseconds, this.ct);
             }
-            await this._runtime.Delay(300, this.ct);
+            await WaitSettledAsync();
             using var ra2 = this._runtime.CaptureToRectArea();
             using ImageRegion scrolledGrid = ra2.DeriveCrop(this.roi);
 
@@ -69,11 +69,10 @@ namespace BetterGenshinImpact.GameTask.Model.GameUI
                     input.Mouse.VerticalScroll(-2);
                     await this._runtime.Delay(this.roundMilliseconds, ct);
                 }
-
-                DateTimeOffset rollingEndTime = DateTime.Now.AddSeconds(2);
+                await WaitSettledAsync();
+                DateTimeOffset rollingEndTime = DateTime.Now.AddSeconds(0.6);
                 while (DateTime.Now < rollingEndTime)
                 {
-                    await this._runtime.Delay(60, ct);
                     using var ra4 = this._runtime.CaptureToRectArea();
                     using ImageRegion grid2 = ra4.DeriveCrop(this.roi);
                     var gridItems2 = GetGridItems(grid2.SrcMat, this.columns).ToList();
@@ -86,6 +85,7 @@ namespace BetterGenshinImpact.GameTask.Model.GameUI
                     if (gridItems2.Min(i => i.Y) > (ra4.Width * this.s3Scale))  // 最后精细滚动，保证完整地显示最多行
                     {
                         input.Mouse.VerticalScroll(-1);
+                        await WaitSettledAsync();
                     }
                     else
                     {
@@ -95,14 +95,47 @@ namespace BetterGenshinImpact.GameTask.Model.GameUI
                 using var ra3 = this._runtime.CaptureToRectArea();
                 using ImageRegion grid3 = ra3.DeriveCrop(this.roi);
                 grid3.MoveTo(grid3.Width, grid3.Height);
-                await this._runtime.Delay(300, ct);
+                await this._runtime.Delay(10, ct);
                 return true;
             }
             else
             {
-                await this._runtime.Delay(300, ct);
+                await this._runtime.Delay(10, ct);
                 this.logger.LogInformation("滚动到底部了");
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// 每 35ms 抓一帧窗口签名，连续两帧相同即认为停稳
+        /// </summary>
+        private async Task<bool> WaitSettledAsync()
+        {
+            GridPageSignature? previous = null;
+            try
+            {
+                await this._runtime.Delay(10, ct);
+                for (int i = 0; i < 60; i++)
+                {
+                    await this._runtime.Delay(35, ct);
+                    using ImageRegion capture = this._runtime.CaptureToRectArea();
+                    using ImageRegion region = capture.DeriveCrop(this.roi);
+                    GridPageSignature signature = GridPageSignature.From(region.SrcMat);
+
+                    if (previous != null && previous.Same(signature))
+                    {
+                        signature.Dispose();
+                        return true;
+                    }
+                    previous?.Dispose();
+                    previous = signature;
+                }
+
+                return false;
+            }
+            finally
+            {
+                previous?.Dispose();
             }
         }
 

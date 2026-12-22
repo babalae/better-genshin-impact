@@ -97,6 +97,9 @@ public sealed partial class PuloniaTaskStore : IDisposable
     public async Task<PuloniaTaskPlan> SavePlanAsync(PuloniaTaskPlan plan, CancellationToken ct = default)
     {
         var candidate = PuloniaTaskJson.ClonePlan(plan);
+        // 快速运行的执行历史集中在这个 ID 下，保存同 ID 的计划会混在一起
+        if (candidate.Id == PuloniaId.QuickRunPlanId)
+            throw new InvalidDataException($"计划 ID {PuloniaId.QuickRunPlanId} 由快速运行使用，请换一个。");
         var path = GetPath("plans", candidate.Id);
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try

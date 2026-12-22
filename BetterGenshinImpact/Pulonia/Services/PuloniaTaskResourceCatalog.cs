@@ -129,15 +129,15 @@ public sealed class PuloniaTaskResourceCatalog
                       ?? throw new IOException("仓库索引缺少 indexes 清单。");
         var root = indexes.OfType<JObject>().FirstOrDefault(n => n.Value<string>("name") == prefix);
         if (root is null) return new PuloniaTaskResourceIndex([], false, 0);
-        var projects = new List<(string Path, DateTime Time)>();
-        var files = new List<(string Path, long Size, DateTime Time)>();
+        var projects = new List<(string Path, DateTime Time, JObject Node)>();
+        var files = new List<(string Path, long Size, DateTime Time, JObject Node)>();
         var visited = 0;
         var truncated = false;
         Visit(root, "", 0);
         var resources = new List<PuloniaTaskResourceDescriptor>();
         if (taskType == "javascript")
         {
-            foreach (var project in projects) AddResource(project.Path, true, false, 0, 0, project.Time);
+            foreach (var project in projects) AddResource(project.Path, true, false, 0, 0, project.Time, project.Node);
         }
         else
         {
@@ -154,7 +154,7 @@ public sealed class PuloniaTaskResourceCatalog
             // 先发布父目录再发布文件，达到索引上限时仍有可见的仓库根节点。
             foreach (var item in counts.OrderBy(p => p.Key, StringComparer.Ordinal))
                 AddResource(item.Key, true, item.Key.Length == 0, 0, item.Value, snapshot.LastWriteTime);
-            foreach (var file in files) AddResource(file.Path, false, false, file.Size, 0, file.Time);
+            foreach (var file in files) AddResource(file.Path, false, false, file.Size, 0, file.Time, file.Node);
         }
         return new PuloniaTaskResourceIndex(resources, truncated, 0);
 
@@ -173,13 +173,13 @@ public sealed class PuloniaTaskResourceCatalog
                     || children.OfType<JObject>().Any(c => c.Value<string>("name") == "manifest.json")))
             {
                 if (projects.Count >= MaxResourceCount) { truncated = true; return; }
-                projects.Add((relative, time));
+                projects.Add((relative, time, node));
                 return;
             }
             if (taskType == "pathing" && type == "file" && relative.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
             {
                 if (files.Count >= MaxResourceCount) { truncated = true; return; }
-                files.Add((relative, node.Value<long?>("size") ?? 0, time));
+                files.Add((relative, node.Value<long?>("size") ?? 0, time, node));
                 return;
             }
             if (children is null) return;
@@ -193,7 +193,8 @@ public sealed class PuloniaTaskResourceCatalog
         }
 
         // 展示路径包含来源前缀，树形目录与同名资源均不会跨仓库合并。
-        void AddResource(string relative, bool directory, bool rootDirectory, long size, int count, DateTime time)
+        void AddResource(string relative, bool directory, bool rootDirectory, long size, int count, DateTime time,
+            JObject? node = null)
         {
             if (resources.Count >= MaxResourceCount) { truncated = true; return; }
             var reference = new ScriptResourceReference
@@ -206,7 +207,11 @@ public sealed class PuloniaTaskResourceCatalog
             resources.Add(new PuloniaTaskResourceDescriptor(display,
                 snapshot.Registration.Id + (relative.Length == 0 ? "" : "/" + relative), string.Empty,
                 snapshot.Registration.Name + (relative.Length == 0 ? "" : " / " + relative),
-                directory, rootDirectory, size, time, count, reference));
+                directory, rootDirectory, size, time, count, reference)
+            {
+                Tags = (node?["tags"] as JArray)?.Values<string?>().OfType<string>().ToArray() ?? [],
+                Description = node?.Value<string>("description") ?? string.Empty
+            });
         }
     }
 

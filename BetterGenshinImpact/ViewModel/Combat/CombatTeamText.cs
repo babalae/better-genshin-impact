@@ -61,6 +61,7 @@ public static class CombatTeamText
     {
         PuloniaCombatTeamSource.Custom => "本任务单独设置",
         PuloniaCombatTeamSource.Task => teamName + "，由本任务选择",
+        PuloniaCombatTeamSource.Shared => teamName + "，由共享设置选择",
         PuloniaCombatTeamSource.Plan => teamName + "，来自计划默认",
         _ => teamName + "，来自全局默认"
     };

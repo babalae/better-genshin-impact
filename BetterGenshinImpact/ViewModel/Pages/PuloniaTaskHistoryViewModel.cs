@@ -189,7 +189,9 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     /// <summary>
     /// 是否可以从展开的任务开始一次新运行。
     /// </summary>
-    public bool CanRunFromNode => SelectedRun?.IsHistorical == true && SelectedRunNodeResult?.CanStartFrom == true;
+    // 快速运行没有保存计划，无法按“计划现在的内容”重新执行，需要回到快速运行页再次运行
+    public bool CanRunFromNode => SelectedRun?.IsHistorical == true && SelectedRunNodeResult?.CanStartFrom == true
+        && SelectedRun.Run.PlanId != PuloniaId.QuickRunPlanId;
 
     /// <summary>
     /// 注入统一运行服务。任务计划页使用注入的单例；执行记录窗口另建实例，
@@ -566,7 +568,9 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
         if (!CanChoosePlan)
             return;
         var options = _allRuns.GroupBy(item => item.Run.PlanId, StringComparer.Ordinal)
-            .Select(group => new PuloniaHistoryPlanOption(group.Key, group.First().PlanName))
+            // 快速运行的每次运行名称不同（秘境、材料等），筛选时合并为一项
+            .Select(group => new PuloniaHistoryPlanOption(group.Key,
+                group.Key == PuloniaId.QuickRunPlanId ? "快速运行" : group.First().PlanName))
             .Prepend(new PuloniaHistoryPlanOption(null, "全部计划")).ToList();
         // 指定的计划还没有记录时也要有对应选项，用户才能看出正在筛选并改回全部
         if (PlanFilterId is { } planId && options.All(option => option.PlanId != planId))

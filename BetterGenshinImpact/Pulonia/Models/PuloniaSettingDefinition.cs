@@ -26,6 +26,9 @@ public enum PuloniaSettingEditorKind
     /// <summary>战斗策略选择器。</summary>
     CombatStrategy,
 
+    /// <summary>从战斗队伍目录选择；空字符串表示使用默认战斗队伍。</summary>
+    CombatTeam,
+
     /// <summary>路线 CD 专用编辑器。</summary>
     RouteCooldown
 }

@@ -1,0 +1,249 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="716" viewBox="0 0 1400 716" role="img" aria-label="状态一览">
+<style>text { font-family: 'Microsoft YaHei UI', 'Segoe UI', 'Noto Sans CJK SC', sans-serif; }</style>
+<rect width="1400" height="716" fill="#F3F3F3"/>
+<text x="20" y="32" font-size="15" fill="#1A1A1A" font-weight="600">一行素材的状态：左边说明原因，右边只有一个动作</text>
+<text x="740" y="32" font-size="15" fill="#1A1A1A" font-weight="600">点“仍要运行”后就地确认，不弹窗</text>
+<text x="740" y="262" font-size="15" fill="#1A1A1A" font-weight="600">运行条：页面底部，只在有运行或刚结束时出现</text>
+<rect x="20" y="48" width="690" height="52" rx="5" fill="#FFFFFF" stroke="#EAEAEA" stroke-width="1"/>
+<rect x="30" y="58.0" width="32" height="32" rx="6" fill="#DCE9F7"/>
+<text x="46.0" y="79.5" font-size="15" fill="#2B5C8A" font-weight="600" text-anchor="middle">公</text>
+<text x="74" y="71.0" font-size="13.5" fill="#1A1A1A" font-weight="600">「公平」系列</text>
+<text x="74" y="88.0" font-size="11.5" fill="#6B6B6B">秘境 苍白的遗荣</text>
+<rect x="622" y="60.0" width="76" height="28" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M640.0 69.5 L647.2 74.0 L640.0 78.5 Z" fill="#FFFFFF"/>
+<text x="654.0" y="78.6" font-size="13" fill="#FFFFFF">运行</text>
+<line x1="595" y1="70.0" x2="608" y2="70.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="598" cy="70.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="595" y1="74.5" x2="608" y2="74.5" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="604" cy="74.5" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="595" y1="79.0" x2="608" y2="79.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="600" cy="79.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<rect x="520.0" y="64.0" width="62.0" height="20" rx="10" fill="#E6F4E6"/>
+<text x="551.0" y="78.0" font-size="11.5" fill="#0F7B0F" text-anchor="middle">今天开放</text>
+<rect x="20" y="106" width="690" height="52" rx="5" fill="#FFFFFF" stroke="#EAEAEA" stroke-width="1"/>
+<rect x="30" y="116.0" width="32" height="32" rx="6" fill="#DDF0DD"/>
+<text x="46.0" y="137.5" font-size="15" fill="#2C6B2F" font-weight="600" text-anchor="middle">幽</text>
+<text x="74" y="129.0" font-size="13.5" fill="#1A1A1A" font-weight="600">幽光星星</text>
+<text x="74" y="146.0" font-size="11.5" fill="#6B6B6B">6 条路线里有 2 条没刷新，会跳过</text>
+<rect x="622" y="118.0" width="76" height="28" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M640.0 127.5 L647.2 132.0 L640.0 136.5 Z" fill="#FFFFFF"/>
+<text x="654.0" y="136.6" font-size="13" fill="#FFFFFF">运行</text>
+<line x1="595" y1="128.0" x2="608" y2="128.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="598" cy="128.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="595" y1="132.5" x2="608" y2="132.5" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="604" cy="132.5" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="595" y1="137.0" x2="608" y2="137.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="600" cy="137.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<rect x="439.0" y="122.0" width="143.0" height="20" rx="10" fill="#E6F4E6"/>
+<text x="510.5" y="136.0" font-size="11.5" fill="#0F7B0F" text-anchor="middle">可采 4/6 条，约 30 个</text>
+<rect x="20" y="164" width="690" height="52" rx="5" fill="#FFFFFF" stroke="#EAEAEA" stroke-width="1"/>
+<rect x="30" y="174.0" width="32" height="32" rx="6" fill="#DDF0DD"/>
+<text x="46.0" y="195.5" font-size="15" fill="#2C6B2F" font-weight="600" text-anchor="middle">初</text>
+<text x="74" y="187.0" font-size="13.5" fill="#1A1A1A" font-weight="600">初露之源</text>
+<text x="74" y="204.0" font-size="11.5" fill="#6B6B6B">4 条路线都采过了</text>
+<rect x="622" y="176.0" width="76" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="634.0" y="194.6" font-size="13" fill="#1A1A1A">仍要运行</text>
+<line x1="595" y1="186.0" x2="608" y2="186.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="598" cy="186.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="595" y1="190.5" x2="608" y2="190.5" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="604" cy="190.5" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="595" y1="195.0" x2="608" y2="195.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="600" cy="195.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<rect x="463.4" y="180.0" width="118.6" height="20" rx="10" fill="#F0F0F0"/>
+<text x="522.7" y="194.0" font-size="11.5" fill="#5F5F5F" text-anchor="middle">明天 17:40 起刷新</text>
+<rect x="20" y="222" width="690" height="52" rx="5" fill="#FFFFFF" stroke="#EAEAEA" stroke-width="1"/>
+<rect x="30" y="232.0" width="32" height="32" rx="6" fill="#DCE9F7"/>
+<text x="46.0" y="253.5" font-size="15" fill="#2B5C8A" font-weight="600" text-anchor="middle">纯</text>
+<text x="74" y="245.0" font-size="13.5" fill="#1A1A1A" font-weight="600">纯圣露滴 系列</text>
+<text x="74" y="262.0" font-size="11.5" fill="#6B6B6B">秘境 深潮的余响 · 周二、五、日</text>
+<rect x="622" y="234.0" width="76" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="634.0" y="252.6" font-size="13" fill="#1A1A1A">仍要运行</text>
+<line x1="595" y1="244.0" x2="608" y2="244.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="598" cy="244.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="595" y1="248.5" x2="608" y2="248.5" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="604" cy="248.5" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="595" y1="253.0" x2="608" y2="253.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="600" cy="253.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<rect x="520.0" y="238.0" width="62.0" height="20" rx="10" fill="#F0F0F0"/>
+<text x="551.0" y="252.0" font-size="11.5" fill="#5F5F5F" text-anchor="middle">明天开放</text>
+<rect x="20" y="280" width="690" height="52" rx="5" fill="#FFFFFF" stroke="#EAEAEA" stroke-width="1"/>
+<rect x="30" y="290.0" width="32" height="32" rx="6" fill="#DDF0DD"/>
+<text x="46.0" y="311.5" font-size="15" fill="#2C6B2F" font-weight="600" text-anchor="middle">血</text>
+<text x="74" y="303.0" font-size="13.5" fill="#1A1A1A" font-weight="600">血斛</text>
+<text x="74" y="320.0" font-size="11.5" fill="#6B6B6B">第一次采集 · 还没选过队伍</text>
+<rect x="622" y="292.0" width="76" height="28" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M640.0 301.5 L647.2 306.0 L640.0 310.5 Z" fill="#FFFFFF"/>
+<text x="654.0" y="310.6" font-size="13" fill="#FFFFFF">运行</text>
+<line x1="595" y1="302.0" x2="608" y2="302.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="598" cy="302.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="595" y1="306.5" x2="608" y2="306.5" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="604" cy="306.5" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="595" y1="311.0" x2="608" y2="311.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="600" cy="311.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<rect x="508.5" y="296.0" width="73.5" height="20" rx="10" fill="#FFF4DC"/>
+<text x="545.2" y="310.0" font-size="11.5" fill="#9D5D00" text-anchor="middle">还没选队伍</text>
+<rect x="20" y="338" width="690" height="52" rx="5" fill="#FFFFFF" stroke="#EAEAEA" stroke-width="1"/>
+<rect x="30" y="348.0" width="32" height="32" rx="6" fill="#DDF0DD"/>
+<text x="46.0" y="369.5" font-size="15" fill="#2C6B2F" font-weight="600" text-anchor="middle">石</text>
+<text x="74" y="361.0" font-size="13.5" fill="#1A1A1A" font-weight="600">石珀</text>
+<text x="74" y="378.0" font-size="11.5" fill="#6B6B6B">18 条路线要挖矿 · 队伍 采集队</text>
+<rect x="622" y="350.0" width="76" height="28" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M640.0 359.5 L647.2 364.0 L640.0 368.5 Z" fill="#FFFFFF"/>
+<text x="654.0" y="368.6" font-size="13" fill="#FFFFFF">运行</text>
+<line x1="595" y1="360.0" x2="608" y2="360.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="598" cy="360.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="595" y1="364.5" x2="608" y2="364.5" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="604" cy="364.5" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="595" y1="369.0" x2="608" y2="369.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="600" cy="369.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<rect x="474.0" y="354.0" width="108.0" height="20" rx="10" fill="#FFF4DC"/>
+<text x="528.0" y="368.0" font-size="11.5" fill="#9D5D00" text-anchor="middle">需要能挖矿的角色</text>
+<rect x="20" y="396" width="690" height="52" rx="5" fill="#FFFFFF" stroke="#EAEAEA" stroke-width="1"/>
+<rect x="30" y="406.0" width="32" height="32" rx="6" fill="#FBEBCB"/>
+<text x="46.0" y="427.5" font-size="15" fill="#7A5200" font-weight="600" text-anchor="middle">异</text>
+<text x="74" y="419.0" font-size="13.5" fill="#1A1A1A" font-weight="600">异海凝珠 系列</text>
+<text x="74" y="436.0" font-size="11.5" fill="#6B6B6B">正在运行 原海异种</text>
+<rect x="622" y="408.0" width="76" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<rect x="639.0" y="417.5" width="9" height="9" rx="1.5" fill="#1A1A1A"/>
+<text x="654.0" y="426.6" font-size="13" fill="#1A1A1A">停止</text>
+<line x1="595" y1="418.0" x2="608" y2="418.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="598" cy="418.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="595" y1="422.5" x2="608" y2="422.5" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="604" cy="422.5" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="595" y1="427.0" x2="608" y2="427.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="600" cy="427.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<rect x="474.9" y="412.0" width="107.1" height="20" rx="10" fill="#E5F0FB"/>
+<text x="528.5" y="426.0" font-size="11.5" fill="#005FB8" text-anchor="middle">运行中 12/42 条</text>
+<rect x="20" y="454" width="690" height="52" rx="5" fill="#FFFFFF" stroke="#EAEAEA" stroke-width="1"/>
+<rect x="30" y="464.0" width="32" height="32" rx="6" fill="#F9DEDC"/>
+<text x="46.0" y="485.5" font-size="15" fill="#8C2F25" font-weight="600" text-anchor="middle">原</text>
+<text x="74" y="477.0" font-size="13.5" fill="#1A1A1A" font-weight="600">原海麟角、涤净青金</text>
+<text x="74" y="494.0" font-size="11.5" fill="#6B6B6B">前面的运行结束后自动开始</text>
+<rect x="622" y="466.0" width="76" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="647.0" y="484.6" font-size="13" fill="#1A1A1A">取消</text>
+<line x1="595" y1="476.0" x2="608" y2="476.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="598" cy="476.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="595" y1="480.5" x2="608" y2="480.5" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="604" cy="480.5" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="595" y1="485.0" x2="608" y2="485.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="600" cy="485.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<rect x="518.6" y="470.0" width="63.4" height="20" rx="10" fill="#E5F0FB"/>
+<text x="550.3" y="484.0" font-size="11.5" fill="#005FB8" text-anchor="middle">排队第 1</text>
+<rect x="20" y="512" width="690" height="52" rx="5" fill="#FFFFFF" stroke="#EAEAEA" stroke-width="1"/>
+<rect x="30" y="522.0" width="32" height="32" rx="6" fill="#DDF0DD"/>
+<text x="46.0" y="543.5" font-size="15" fill="#2C6B2F" font-weight="600" text-anchor="middle">清</text>
+<text x="74" y="535.0" font-size="13.5" fill="#1A1A1A" font-weight="600">清心</text>
+<text x="74" y="552.0" font-size="11.5" fill="#6B6B6B">本机还没有脚本仓库</text>
+<rect x="622" y="524.0" width="76" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="647.0" y="542.6" font-size="13" fill="#1A1A1A">同步</text>
+<line x1="595" y1="534.0" x2="608" y2="534.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="598" cy="534.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="595" y1="538.5" x2="608" y2="538.5" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="604" cy="538.5" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="595" y1="543.0" x2="608" y2="543.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="600" cy="543.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<rect x="485.5" y="528.0" width="96.5" height="20" rx="10" fill="#FFF4DC"/>
+<text x="533.8" y="542.0" font-size="11.5" fill="#9D5D00" text-anchor="middle">先同步脚本仓库</text>
+<rect x="20" y="570" width="690" height="52" rx="5" fill="#FFFFFF" stroke="#EAEAEA" stroke-width="1"/>
+<rect x="30" y="580.0" width="32" height="32" rx="6" fill="#E9E9E9"/>
+<text x="46.0" y="601.5" font-size="15" fill="#555555" font-weight="600" text-anchor="middle">飓</text>
+<text x="74" y="593.0" font-size="13.5" fill="#1A1A1A" font-weight="600">飓风之种</text>
+<text x="74" y="610.0" font-size="11.5" fill="#6B6B6B">自动首领讨伐还不支持 无相之风</text>
+<rect x="531.5" y="586.0" width="50.5" height="20" rx="10" fill="#F0F0F0"/>
+<text x="556.8" y="600.0" font-size="11.5" fill="#5F5F5F" text-anchor="middle">不支持</text>
+<rect x="20" y="628" width="690" height="52" rx="5" fill="#FFFFFF" stroke="#EAEAEA" stroke-width="1"/>
+<rect x="30" y="638.0" width="32" height="32" rx="6" fill="#E9E9E9"/>
+<text x="46.0" y="659.5" font-size="15" fill="#555555" font-weight="600" text-anchor="middle">亘</text>
+<text x="74" y="651.0" font-size="13.5" fill="#1A1A1A" font-weight="600">亘古树海之一瞬</text>
+<text x="74" y="668.0" font-size="11.5" fill="#6B6B6B">周本 肇始之乡</text>
+<rect x="497.0" y="644.0" width="85.0" height="20" rx="10" fill="#F0F0F0"/>
+<text x="539.5" y="658.0" font-size="11.5" fill="#5F5F5F" text-anchor="middle">需要手动挑战</text>
+<rect x="740" y="48" width="640" height="92" rx="6" fill="#FFFFFF" stroke="#E3C98A" stroke-width="1"/>
+<rect x="751" y="56.0" width="32" height="32" rx="6" fill="#DDF0DD"/>
+<text x="767.0" y="77.5" font-size="15" fill="#2C6B2F" font-weight="600" text-anchor="middle">初</text>
+<text x="795" y="69.0" font-size="13.5" fill="#1A1A1A" font-weight="600">初露之源</text>
+<text x="795" y="86.0" font-size="11.5" fill="#6B6B6B">4 条路线都采过了</text>
+<rect x="1291" y="58.0" width="76" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="1316.0" y="76.6" font-size="13" fill="#1A1A1A">取消</text>
+<line x1="1264" y1="68.0" x2="1277" y2="68.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="1267" cy="68.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="1264" y1="72.5" x2="1277" y2="72.5" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="1273" cy="72.5" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="1264" y1="77.0" x2="1277" y2="77.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="1269" cy="77.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<rect x="1132.4" y="62.0" width="118.6" height="20" rx="10" fill="#F0F0F0"/>
+<text x="1191.7" y="76.0" font-size="11.5" fill="#5F5F5F" text-anchor="middle">明天 17:40 起刷新</text>
+<rect x="752" y="98" width="616" height="34" rx="4" fill="#FFF8E7"/>
+<text x="764" y="119.5" font-size="12.5" fill="#9D5D00">现在去多半采不到，路线会照常走一遍。</text>
+<rect x="1224" y="101" width="138" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="1234.5" y="119.6" font-size="13" fill="#1A1A1A">忽略刷新，全部再跑</text>
+<rect x="740" y="148" width="640" height="92" rx="6" fill="#FFFFFF" stroke="#E3C98A" stroke-width="1"/>
+<rect x="751" y="156.0" width="32" height="32" rx="6" fill="#DCE9F7"/>
+<text x="767.0" y="177.5" font-size="15" fill="#2B5C8A" font-weight="600" text-anchor="middle">纯</text>
+<text x="795" y="169.0" font-size="13.5" fill="#1A1A1A" font-weight="600">纯圣露滴 系列</text>
+<text x="795" y="186.0" font-size="11.5" fill="#6B6B6B">秘境 深潮的余响 · 周二、五、日</text>
+<rect x="1291" y="158.0" width="76" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="1316.0" y="176.6" font-size="13" fill="#1A1A1A">取消</text>
+<line x1="1264" y1="168.0" x2="1277" y2="168.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="1267" cy="168.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="1264" y1="172.5" x2="1277" y2="172.5" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="1273" cy="172.5" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<line x1="1264" y1="177.0" x2="1277" y2="177.0" stroke="#5F5F5F" stroke-width="1.3"/>
+<circle cx="1269" cy="177.0" r="1.9" fill="#FFFFFF" stroke="#5F5F5F" stroke-width="1.3"/>
+<rect x="1189.0" y="162.0" width="62.0" height="20" rx="10" fill="#F0F0F0"/>
+<text x="1220.0" y="176.0" font-size="11.5" fill="#5F5F5F" text-anchor="middle">明天开放</text>
+<rect x="752" y="198" width="616" height="34" rx="4" fill="#FFF8E7"/>
+<text x="764" y="219.5" font-size="12.5" fill="#9D5D00">今天只会掉落 悠古弦音 系列。限时全开期间可以照常刷。</text>
+<rect x="1284" y="201" width="78" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="1297.0" y="219.6" font-size="13" fill="#1A1A1A">确定运行</text>
+<rect x="740" y="278" width="640" height="52" rx="6" fill="#FFFFFF" stroke="#E3E3E3" stroke-width="1"/>
+<circle cx="758" cy="304" r="5" fill="#9D5D00"/>
+<text x="774" y="301" font-size="13" fill="#1A1A1A" font-weight="600">正在准备：幽光星星</text>
+<text x="774" y="318" font-size="12" fill="#6B6B6B">启动游戏并等待进入</text>
+<rect x="1304" y="289" width="64" height="30" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<rect x="1315.0" y="299.5" width="9" height="9" rx="1.5" fill="#1A1A1A"/>
+<text x="1330.0" y="308.6" font-size="13" fill="#1A1A1A">停止</text>
+<rect x="740" y="338" width="640" height="52" rx="6" fill="#FFFFFF" stroke="#E3E3E3" stroke-width="1"/>
+<circle cx="758" cy="364" r="5" fill="#0F7B0F"/>
+<text x="774" y="361" font-size="13" fill="#1A1A1A" font-weight="600">正在运行：幽光星星　还有 1 项排队</text>
+<text x="774" y="378" font-size="12" fill="#6B6B6B">第 2/4 条 · 04-幽光星星-新枫丹科学院</text>
+<rect x="1304" y="349" width="64" height="30" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<rect x="1315.0" y="359.5" width="9" height="9" rx="1.5" fill="#1A1A1A"/>
+<text x="1330.0" y="368.6" font-size="13" fill="#1A1A1A">停止</text>
+<rect x="740" y="398" width="640" height="52" rx="6" fill="#FFFFFF" stroke="#E3E3E3" stroke-width="1"/>
+<circle cx="758" cy="424" r="5" fill="#0F7B0F"/>
+<text x="774" y="421" font-size="13" fill="#1A1A1A" font-weight="600">完成：幽光星星</text>
+<text x="774" y="438" font-size="12" fill="#6B6B6B">跑完 4 条路线，约 30 个，用时 11 分钟</text>
+<rect x="1318" y="409" width="50" height="30" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="1330.0" y="428.6" font-size="13" fill="#1A1A1A">关闭</text>
+<rect x="1234" y="409" width="76" height="30" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="1246.0" y="428.6" font-size="13" fill="#1A1A1A">执行记录</text>
+<rect x="740" y="458" width="640" height="52" rx="6" fill="#FFFFFF" stroke="#E3E3E3" stroke-width="1"/>
+<circle cx="758" cy="484" r="5" fill="#9D5D00"/>
+<text x="774" y="481" font-size="13" fill="#1A1A1A" font-weight="600">部分完成：血斛</text>
+<text x="774" y="498" font-size="12" fill="#9D5D00">跑完 5 条，1 条没跑：队伍里没有纳西妲</text>
+<rect x="1305" y="469" width="63" height="30" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<text x="1317.0" y="488.6" font-size="13" fill="#FFFFFF">改队伍</text>
+<rect x="1221" y="469" width="76" height="30" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="1233.0" y="488.6" font-size="13" fill="#1A1A1A">执行记录</text>
+<rect x="740" y="518" width="640" height="52" rx="6" fill="#FFFFFF" stroke="#E3E3E3" stroke-width="1"/>
+<circle cx="758" cy="544" r="5" fill="#C42B1C"/>
+<text x="774" y="541" font-size="13" fill="#1A1A1A" font-weight="600">失败：幽光星星</text>
+<text x="774" y="558" font-size="12" fill="#C42B1C">切换队伍失败：游戏里找不到“采集队”，其余路线没有继续</text>
+<rect x="1305" y="529" width="63" height="30" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<text x="1317.0" y="548.6" font-size="13" fill="#FFFFFF">改队伍</text>
+<rect x="1221" y="529" width="76" height="30" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="1233.0" y="548.6" font-size="13" fill="#1A1A1A">执行记录</text>
+<rect x="740" y="578" width="640" height="52" rx="6" fill="#FFFFFF" stroke="#E3E3E3" stroke-width="1"/>
+<circle cx="758" cy="604" r="5" fill="#C42B1C"/>
+<text x="774" y="601" font-size="13" fill="#1A1A1A" font-weight="600">失败：提瓦特自动钓鱼</text>
+<text x="774" y="618" font-size="12" fill="#C42B1C">脚本报错，详情见执行记录</text>
+<rect x="1278" y="589" width="90" height="30" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M1290.0 599.5 L1297.2 604.0 L1290.0 608.5 Z" fill="#FFFFFF"/>
+<text x="1304.0" y="608.6" font-size="13" fill="#FFFFFF">重新运行</text>
+<rect x="1207" y="589" width="63" height="30" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="1219.0" y="608.6" font-size="13" fill="#1A1A1A">改设置</text>
+<rect x="1123" y="589" width="76" height="30" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="1135.0" y="608.6" font-size="13" fill="#1A1A1A">执行记录</text>
+<text x="740" y="660" font-size="12.5" fill="#6B6B6B">队伍出错时给“改队伍”，改完直接再跑，不用去别的页面找设置。</text>
+</svg>

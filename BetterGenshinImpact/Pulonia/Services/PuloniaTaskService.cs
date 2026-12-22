@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.GameTask;
+using BetterGenshinImpact.GameTask.AutoPathing.Model;
 using BetterGenshinImpact.Pulonia.Executors;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Service;
@@ -170,6 +171,15 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
         => EnqueueCoreAsync(request, null, ct);
 
     /// <inheritdoc />
+    public Task<string> EnqueueTransientAsync(PuloniaTaskPlan plan, CancellationToken ct = default)
+    {
+        var fixedPlan = PuloniaTaskJson.ClonePlan(plan);
+        fixedPlan.Id = PuloniaId.QuickRunPlanId;
+        return EnqueueCoreAsync(new PuloniaTaskRequest { PlanId = fixedPlan.Id, Source = "quick_run" }, null, ct,
+            transientPlan: fixedPlan);
+    }
+
+    /// <inheritdoc />
     public Task<string> EnqueueDispatchedAsync(string planId, long planRevision, string? targetTaskId,
         CancellationToken ct = default)
         // 与本地提交走同一入口：修订号在读取计划、固定快照的同一步核对，核对与快照使用同一份计划
@@ -185,8 +195,10 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
     /// <param name="updateTrigger">与请求同一次写入的触发游标修改；人工提交为空</param>
     /// <param name="ct">取消令牌</param>
     /// <param name="expectedPlanRevision">主实例下发时要求的计划修订号；为空时不核对</param>
+    /// <param name="transientPlan">不保存的临时计划；为空时按请求读取已保存计划</param>
     private async Task<string> EnqueueCoreAsync(PuloniaTaskRequest request,
-        Action<PuloniaTaskState, string>? updateTrigger, CancellationToken ct, long? expectedPlanRevision = null)
+        Action<PuloniaTaskState, string>? updateTrigger, CancellationToken ct, long? expectedPlanRevision = null,
+        PuloniaTaskPlan? transientPlan = null)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposeStarted) != 0, this);
         await _initialization.WaitAsync(ct).ConfigureAwait(false);
@@ -194,7 +206,7 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
         // 服务器偏移入队时先按通用配置填写（UI、定时、热键、命令行、主实例下发都经过这里），调用方的取值被覆盖；
         // 运行开始确定运行账户后改为该账户的服务器时区，不含游戏节点、没有运行账户的运行保留这个值。
         var validatedRequest = CloneAndValidateRequest(request, PuloniaServerTime.GetUtcOffsetMinutes());
-        var (plan, fixedRequest, snapshot) = await PrepareRunAsync(validatedRequest, ct, expectedPlanRevision).ConfigureAwait(false);
+        var (plan, fixedRequest, snapshot) = await PrepareRunAsync(validatedRequest, ct, expectedPlanRevision, transientPlan).ConfigureAwait(false);
 
         // 执行实例总是本实例：运行只在提交它的实例执行
         var state = new RunState(CreateRunId(fixedRequest.PlanId), fixedRequest, plan.Name, snapshot)
@@ -237,12 +249,14 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
     /// <param name="fixedRequest">已校验并固定服务器时区的请求。</param>
     /// <param name="ct">取消令牌。</param>
     /// <param name="expectedPlanRevision">主实例下发时要求的计划修订号；为空时不核对。</param>
+    /// <param name="transientPlan">不保存的临时计划；为空时按请求读取已保存计划。</param>
     /// <returns>计划、请求与快照。</returns>
     /// <exception cref="InvalidOperationException">计划修订号与下发时不一致。</exception>
     private async Task<(PuloniaTaskPlan Plan, PuloniaTaskRequest Request, PuloniaTaskSnapshot Snapshot)> PrepareRunAsync(
-        PuloniaTaskRequest fixedRequest, CancellationToken ct, long? expectedPlanRevision = null)
+        PuloniaTaskRequest fixedRequest, CancellationToken ct, long? expectedPlanRevision = null,
+        PuloniaTaskPlan? transientPlan = null)
     {
-        var plan = await _store.LoadPlanAsync(fixedRequest.PlanId, ct).ConfigureAwait(false)
+        var plan = transientPlan ?? await _store.LoadPlanAsync(fixedRequest.PlanId, ct).ConfigureAwait(false)
                    ?? throw new PuloniaTaskValidationException(fixedRequest.PlanId, "要运行的计划不存在。");
         // 主实例下发：共享计划在主实例保存后又被修改时拒绝，避免按用户没有看到的内容运行
         if (expectedPlanRevision is { } revision && plan.Revision != revision)
@@ -621,6 +635,7 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
             state.Message = message;
             state.FinishedAt = DateTimeOffset.UtcNow;
         }
+        LogRunResult(state);
         await CompleteStateAsync(state).ConfigureAwait(false);
     }
 
@@ -852,7 +867,8 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
                 foreach (var property in PuloniaRouteCooldown.Describe(routeRule, finished, nextEligible).Properties())
                     resultData[property.Name] = property.Value.DeepClone();
             }
-            if (routeRule is not null && !succeeded && !skipped && failure is null)
+            // 切换队伍失败、缺少角色等有原因码的结果保留执行器给出的原因
+            if (routeRule is not null && !succeeded && !skipped && failure is null && outcome?.ReasonCode is null)
                 message = "地图追踪文件未完整执行成功，不写入完成记录。";
             var result = new PuloniaTaskNodeResult(task.TaskAddress, task.Name, task.TaskType, attempt,
                 status, message, startedAt, finished, resultData,
@@ -865,7 +881,7 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
                 return ExecutionSignal.Continue;
             // 重试耗尽：按失败行为决定后续编排
             if (attempt >= maxAttempts)
-                return MarkFinalFailure(state, task, message);
+                return MarkFinalFailure(state, task, message, outcome?.ReasonCode);
 
             var retryDelaySeconds = policy.RetryDelaySeconds ?? 0;
             if (retryDelaySeconds > 0)
@@ -891,13 +907,16 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
     /// <summary>
     /// 记录最终节点失败，并把失败行为转换为编排信号。
     /// </summary>
-    private ExecutionSignal MarkFinalFailure(RunState state, PuloniaTaskPreparedTask task, string message)
+    private ExecutionSignal MarkFinalFailure(RunState state, PuloniaTaskPreparedTask task, string message, string? reasonCode = null)
     {
         lock (_runsGate)
         {
             state.FailureMessage = $"任务“{task.Name}”失败：{message}";
             state.Message = state.FailureMessage;
         }
+        // 快速运行的一次运行只用一支队伍，切换失败后其余路线也会失败，直接停止，不逐条重试
+        if (reasonCode == PathingResult.ReasonPartySwitchFailed && state.Request.PlanId == PuloniaId.QuickRunPlanId)
+            return ExecutionSignal.StopPlan;
         return task.Policy.FailureBehavior switch
         {
             "continue" => ExecutionSignal.Continue,

@@ -184,13 +184,17 @@ public partial class PathExecutor
         // 切换队伍
         if (!await SwitchPartyBefore(task))
         {
-            return new PathingResult(false, _successFightCount, "切换队伍失败，无法执行路线。");
+            return new PathingResult(false, _successFightCount, "切换队伍失败，无法执行路线。",
+                reasonCode: PathingResult.ReasonPartySwitchFailed);
         }
 
         // 校验路径是否可以执行
         if (!await ValidateGameWithTask(task))
         {
-            return new PathingResult(false, _successFightCount, "游戏环境或路线所需队伍校验失败。");
+            return _missingCharacter is { } missing
+                ? new PathingResult(false, _successFightCount, $"队伍里没有{missing}，没有执行这条路线。",
+                    reasonCode: PathingResult.ReasonCharacterMissing)
+                : new PathingResult(false, _successFightCount, "游戏环境或路线所需队伍校验失败。");
         }
 
         InitializePathing(task);
@@ -502,12 +506,18 @@ public partial class PathExecutor
     }
 
     /// <summary>
+    /// 最近一次校验发现队伍中缺少的角色，例如“纳西妲”“能挖矿的角色”；没有缺少时为空
+    /// </summary>
+    private string? _missingCharacter;
+
+    /// <summary>
     /// 校验
     /// </summary>
     /// <param name="task"></param>
     /// <returns></returns>
     private async Task<bool> ValidateGameWithTask(PathingTask task)
     {
+        _missingCharacter = null;
         _combatScenes = await RunnerContext.Instance.GetCombatScenes(_runtime, _config, ct);
         if (_combatScenes == null)
         {
@@ -540,10 +550,27 @@ public partial class PathExecutor
             if (avatar == null)
             {
                 Logger.LogError("此路径存在纳西妲收集动作，队伍中没有纳西妲角色，无法执行此路径！");
+                _missingCharacter = "纳西妲";
                 return false;
             }
 
             // _actionAvatarIndexMap.Add("nahida_collect", avatar.Index.ToString());
+        }
+
+        // 没有能挖矿的角色时挖矿动作什么都不做，走完也是白跑，因此和缺少纳西妲一样不执行
+        if (task.HasAction(ActionEnum.Mining.Code)
+            && MiningHandler.AvatarNames.All(name => _combatScenes.SelectAvatar(name) == null))
+        {
+            Logger.LogError("此路径存在挖矿动作，队伍中没有能挖矿的角色:{Names}，无法执行此路径！", string.Join(",", MiningHandler.AvatarNames));
+            _missingCharacter = "能挖矿的角色";
+            return false;
+        }
+
+        if (task.HasAction(ActionEnum.LinneaMining.Code) && _combatScenes.SelectAvatar("莉奈娅") == null)
+        {
+            Logger.LogError("此路径存在莉奈娅挖矿动作，队伍中没有莉奈娅，无法执行此路径！");
+            _missingCharacter = "莉奈娅";
+            return false;
         }
 
         // 把所有需要切换的角色编号记录下来
@@ -581,6 +608,7 @@ public partial class PathExecutor
 
             Logger.LogError("此路径存在 {El}元素采集 动作，队伍中没有对应元素角色:{Names}，无法执行此路径！", el.ToChinese(),
                 string.Join(",", ElementalCollectAvatarConfigs.GetAvatarNameList(el)));
+            _missingCharacter = $"能进行{el.ToChinese()}元素采集的角色";
             return false;
         }
         else

@@ -10,6 +10,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace BetterGenshinImpact.GameTask.Common.Job;
@@ -94,6 +95,15 @@ internal sealed class ItemRecognizer : IItemIconRecognizer
     private readonly InferenceSession _session;
     private readonly List<IconPrototype> _prototypes;
 
+    /// <summary>复用输入缓冲，避免每次识别都重新分配 125×125×3 的 float 数组。</summary>
+    private readonly float[] _inputBuffer = new float[3 * InputSize * InputSize];
+
+    /// <summary>全部原型 embedding 的扁平矩阵（原型数 × 维度）。</summary>
+    private readonly float[] _prototypeMatrix = [];
+
+    /// <summary>单条原型 embedding 的维度。</summary>
+    private readonly int _embeddingSize;
+
     /// <summary>
     /// 从原型表加载的图标特征。
     /// </summary>
@@ -112,6 +122,12 @@ internal sealed class ItemRecognizer : IItemIconRecognizer
         try
         {
             _prototypes = LoadIconPrototypes();
+            _embeddingSize = _prototypes.Count == 0 ? 0 : _prototypes[0].Embedding.Length;
+            _prototypeMatrix = new float[_prototypes.Count * _embeddingSize];
+            for (int i = 0; i < _prototypes.Count; i++)
+            {
+                Array.Copy(_prototypes[i].Embedding, 0, _prototypeMatrix, i * _embeddingSize, _embeddingSize);
+            }
         }
         catch
         {
@@ -133,18 +149,10 @@ internal sealed class ItemRecognizer : IItemIconRecognizer
             throw new ArgumentOutOfRangeException(nameof(mat), $"输入图标尺寸必须为 {InputSize}x{InputSize}。");
         }
 
-        using Mat rgb = mat.CvtColor(ColorConversionCodes.BGR2RGB);
-        var tensor = new DenseTensor<float>(new[] { 1, 3, InputSize, InputSize });
-        for (int y = 0; y < rgb.Height; y++)
-        {
-            for (int x = 0; x < rgb.Width; x++)
-            {
-                var pixel = rgb.At<Vec3b>(y, x);
-                tensor[0, 0, y, x] = (pixel[0] / 255f - 0.5f) / 0.5f;
-                tensor[0, 1, y, x] = (pixel[1] / 255f - 0.5f) / 0.5f;
-                tensor[0, 2, y, x] = (pixel[2] / 255f - 0.5f) / 0.5f;
-            }
-        }
+        // 用原生 BlobFromImage 做与 (p/255 - 0.5) / 0.5 等价的归一化：
+        // (p - 127.5) / 127.5，swapRB 转成 RGB，输出 NCHW float 张量。
+        FillInputBuffer(mat, _inputBuffer);
+        var tensor = new DenseTensor<float>(_inputBuffer, [1, 3, InputSize, InputSize]);
 
         var inputs = new List<NamedOnnxValue> { NamedOnnxValue.CreateFromTensor("input_image", tensor) };
         using var results = _session.Run(inputs);
@@ -152,35 +160,54 @@ internal sealed class ItemRecognizer : IItemIconRecognizer
         float[] feature = embedding.AsEnumerable<float>().ToArray();
         NormalizeVectorInPlace(feature, "物品图标模型特征向量");
 
-        return _prototypes
-            // 每个原型与模型特征做点积；两侧都已 L2 归一化，点积即余弦相似度。
-            .Select(prototype =>
-            {
-                double score = 0;
-                for (int i = 0; i < feature.Length; i++)
-                {
-                    score += prototype.Embedding[i] * feature[i];
-                }
+        return MatchPrototypes(feature);
+    }
 
-                return new
-                {
-                    prototype.Name,
-                    prototype.QualityLevel,
-                    prototype.IsRelic,
-                    Score = score
-                };
-            })
-            // 圣遗物需要保留同名不同星级；其它物品不支持稀有度检测。
-            .GroupBy(c => new
+    /// <summary>
+    /// 把 125×125 BGR 图标转成 BlobFromImage 归一化的 NCHW float 缓冲（供 Match 使用）。
+    /// </summary>
+    /// <param name="mat">125×125 的 BGR 图标图像。</param>
+    /// <param name="buffer">长度为 3×125×125 的复用缓冲。</param>
+    internal static void FillInputBuffer(Mat mat, float[] buffer)
+    {
+        using Mat blob = OpenCvSharp.Dnn.CvDnn.BlobFromImage(mat, 1.0 / 127.5, new Size(InputSize, InputSize),
+            new Scalar(127.5, 127.5, 127.5), swapRB: true, crop: false);
+        Marshal.Copy(blob.Data, buffer, 0, buffer.Length);
+    }
+
+    /// <summary>
+    /// 在扁平化后的原型矩阵中逐行做点积（两侧都已 L2 归一化，点积即余弦相似度），
+    /// 返回最高分候选（在全部原型中取最高分）。
+    /// </summary>
+    /// <param name="feature">已归一化的模型特征向量。</param>
+    /// <returns>最高分图标候选。</returns>
+    private ItemIconCandidate MatchPrototypes(float[] feature)
+    {
+        int count = _embeddingSize == 0 ? 0 : _prototypeMatrix.Length / _embeddingSize;
+        double bestScore = double.MinValue;
+        int bestIndex = -1;
+        for (int i = 0; i < count; i++)
+        {
+            ReadOnlySpan<float> row = _prototypeMatrix.AsSpan(i * _embeddingSize, _embeddingSize);
+            double score = 0;
+            for (int j = 0; j < _embeddingSize; j++)
             {
-                c.Name,
-                QualityLevel = c.IsRelic ? c.QualityLevel : -1
-            })
-            // 每个显示名只保留最高分原型作为该物品得分。
-            .Select(g => g.OrderByDescending(c => c.Score).First())
-            .OrderByDescending(c => c.Score)
-            .Select(c => new ItemIconCandidate(c.Name, c.Score, c.IsRelic ? c.QualityLevel : -1))
-            .FirstOrDefault() ?? ItemIconCandidate.Empty;
+                score += row[j] * feature[j];
+            }
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestIndex = i;
+            }
+        }
+
+        if (bestIndex < 0)
+        {
+            return ItemIconCandidate.Empty;
+        }
+
+        IconPrototype prototype = _prototypes[bestIndex];
+        return new ItemIconCandidate(prototype.Name, bestScore, prototype.IsRelic ? prototype.QualityLevel : -1);
     }
 
     public string? Recognize(Mat icon)

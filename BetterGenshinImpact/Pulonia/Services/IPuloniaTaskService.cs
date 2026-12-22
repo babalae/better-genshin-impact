@@ -32,6 +32,15 @@ public interface IPuloniaTaskService
     Task<string> EnqueueAsync(PuloniaTaskRequest request, CancellationToken ct = default);
 
     /// <summary>
+    /// 运行一份不保存的临时计划（快速运行）：快照在入队前固定，之后的排队、取消、路线 CD 和执行记录与普通计划相同。
+    /// 计划 ID 由服务固定为 <see cref="PuloniaId.QuickRunPlanId"/>，计划名称用于执行记录和运行状态显示。
+    /// </summary>
+    /// <param name="plan">临时计划；调用方对象不会被修改，也不会写入计划目录。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>新运行 ID。</returns>
+    Task<string> EnqueueTransientAsync(PuloniaTaskPlan plan, CancellationToken ct = default);
+
+    /// <summary>
     /// 接受主实例一步下发（<c>pulonia.run.submit</c>）的运行：读取共享计划，修订号与 <paramref name="planRevision"/> 不一致时拒绝；
     /// 一致时与本地提交相同地固定快照、放入本实例队列，来源记为 <see cref="PuloniaTaskRequest.DispatchSource"/>。
     /// 运行账户在运行开始时由本实例游戏里的 UID 或计划的指定确定。

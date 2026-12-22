@@ -11,6 +11,12 @@ namespace BetterGenshinImpact.GameTask.AutoPathing.Model;
 /// </summary>
 public sealed class PathingResult
 {
+    /// <summary>原因码：切换队伍失败，路线没有开始。</summary>
+    public const string ReasonPartySwitchFailed = "pathing.party_switch_failed";
+
+    /// <summary>原因码：队伍中缺少路线需要的角色，路线没有开始。</summary>
+    public const string ReasonCharacterMissing = "pathing.character_missing";
+
     /// <summary>整份路线文件是否成功执行；任一路径段未完成时为 false。</summary>
     [JsonProperty("is_success")]
     public bool IsSuccess { get; }
@@ -23,6 +29,10 @@ public sealed class PathingResult
     [JsonProperty("error_message", NullValueHandling = NullValueHandling.Include)]
     public string? ErrorMessage { get; }
 
+    /// <summary>机器可读的失败原因；成功或没有专门的原因码时为空。</summary>
+    [JsonProperty("reason_code", NullValueHandling = NullValueHandling.Ignore)]
+    public string? ReasonCode { get; }
+
     /// <summary>本次复活次数；未接入完整统计时为 null，已统计且没有复活时才为 0。</summary>
     [JsonProperty("revive_count", NullValueHandling = NullValueHandling.Include)]
     public int? ReviveCount { get; }
@@ -34,7 +44,7 @@ public sealed class PathingResult
     /// <summary>固定一次执行的完成状态及统计副本，后续执行或来源集合变化不会污染已有结果。</summary>
     [JsonConstructor]
     public PathingResult(bool isSuccess, int successFightCount = 0, string? errorMessage = null,
-        int? reviveCount = null, IReadOnlyDictionary<string, int>? collectedItems = null)
+        int? reviveCount = null, IReadOnlyDictionary<string, int>? collectedItems = null, string? reasonCode = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(successFightCount);
         if (reviveCount is < 0) throw new ArgumentOutOfRangeException(nameof(reviveCount));
@@ -43,6 +53,7 @@ public sealed class PathingResult
         IsSuccess = isSuccess;
         SuccessFightCount = successFightCount;
         ErrorMessage = errorMessage;
+        ReasonCode = reasonCode;
         ReviveCount = reviveCount;
         if (collectedItems is not null)
         {

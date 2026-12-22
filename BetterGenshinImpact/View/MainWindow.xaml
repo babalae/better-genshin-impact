@@ -140,6 +140,16 @@
                         <ui:SymbolIcon Symbol="Timer24" />
                     </ui:NavigationViewItem.Icon>
                 </ui:NavigationViewItem>
+
+                <!--  快速运行：搜到素材或脚本直接跑，不需要任务计划，见 Docs/design/quick-run.md  -->
+                <ui:NavigationViewItem Content="{i18n:T 快速运行}"
+                                       NavigationCacheMode="Enabled"
+                                       TargetPageType="{x:Type pages:QuickRunPage}">
+                    <ui:NavigationViewItem.Icon>
+                        <ui:SymbolIcon Symbol="Flash24" />
+                    </ui:NavigationViewItem.Icon>
+                </ui:NavigationViewItem>
+
                 <ui:NavigationViewItem Content="{i18n:T 独立任务}"
                                        NavigationCacheMode="Enabled"
                                        TargetPageType="{x:Type pages:TaskSettingsPage}">

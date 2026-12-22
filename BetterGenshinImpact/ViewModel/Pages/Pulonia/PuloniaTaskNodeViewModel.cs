@@ -85,16 +85,22 @@ public partial class PuloniaTaskNodeViewModel : ObservableObject
     {
         "plan" => SymbolRegular.Link24,
         "directory" => SymbolRegular.FolderLink24,
-        _ => _model.TaskType switch
-        {
-            "group" => SymbolRegular.Folder24,
-            "pathing" => SymbolRegular.Map24,
-            "javascript" => SymbolRegular.Code24,
-            "keymouse" => SymbolRegular.Record24,
-            "shell" => SymbolRegular.WindowConsole20,
-            _ when PuloniaSoloTaskExecutor.IsSoloTaskType(_model.TaskType) => SymbolRegular.Apps24,
-            _ => SymbolRegular.TaskListLtr24
-        }
+        _ => GetTaskTypeIcon(_model.TaskType)
+    };
+
+    /// <summary>
+    /// 任务类型对应的图标，任务树与运行预览共用。
+    /// </summary>
+    /// <param name="taskType">持久化任务类型。</param>
+    internal static SymbolRegular GetTaskTypeIcon(string taskType) => taskType switch
+    {
+        "group" => SymbolRegular.Folder24,
+        "pathing" => SymbolRegular.Map24,
+        "javascript" => SymbolRegular.Code24,
+        "keymouse" => SymbolRegular.Record24,
+        "shell" => SymbolRegular.WindowConsole20,
+        _ when PuloniaSoloTaskExecutor.IsSoloTaskType(taskType) => SymbolRegular.Apps24,
+        _ => SymbolRegular.TaskListLtr24
     };
 
     /// <summary>

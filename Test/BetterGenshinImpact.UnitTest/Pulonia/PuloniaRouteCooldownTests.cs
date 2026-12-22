@@ -45,7 +45,7 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
 
     /// <summary>
     /// 官方脚本仓库的实际目录结构（2026-10-28 提交 d775a4b 抽样）：魔物与锄地路线由类别目录兜底为每日 04:00，
-    /// 材料目录仍优先；仓库目录名的别名与混合类别按规则表识别，不访问网络。
+    /// 规则表还没有的新特产由“地方特产”兜底为 46 小时，材料目录仍优先；仓库目录名的别名与混合类别按规则表识别，不访问网络。
     /// </summary>
     [Theory]
     [InlineData("pathing/敌人与魔物/丘丘人射手/丘丘人射手@曦/01.json", "daily", "敌人与魔物", PuloniaRouteRefreshRuleSource.Directory)]
@@ -55,6 +55,8 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
     [InlineData("pathing/其他/提瓦特钓鱼指南/蒙德/01.json", "rolling", "提瓦特钓鱼指南", PuloniaRouteRefreshRuleSource.Directory)]
     [InlineData("pathing/其他/木材伐木点/01.json", "disabled", "木材伐木点", PuloniaRouteRefreshRuleSource.Mixed)]
     [InlineData("pathing/地方特产/蒙德/落落莓/01.json", "rolling", "落落莓", PuloniaRouteRefreshRuleSource.Directory)]
+    [InlineData("pathing/地方特产/至冬/妖精绿艾/01.json", "rolling", "妖精绿艾", PuloniaRouteRefreshRuleSource.Directory)]
+    [InlineData("pathing/地方特产/至冬/规则表还没有的特产/01.json", "rolling", "地方特产", PuloniaRouteRefreshRuleSource.Directory)]
     [InlineData("pathing/食材与炼金/松茸/01.json", "disabled", null, PuloniaRouteRefreshRuleSource.Unmatched)]
     public void RepositoryDirectories_AreRecognized(string relativePath, string mode, string? material,
         PuloniaRouteRefreshRuleSource source)
