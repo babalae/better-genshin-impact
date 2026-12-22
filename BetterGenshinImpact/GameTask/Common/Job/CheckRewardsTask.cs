@@ -96,13 +96,13 @@ public class CheckRewardsTask
     }
 
     /// <summary>
-    /// 打开冒险之证→委托页，OCR 识别「今日奖励已领取」是否出现，最后返回主界面。
+    /// 打开冒险之证→委托页，OCR 识别「今日奖励已领取」是否出现；不负责返回主界面，由调用方决定通知与清理顺序。
     /// 用于判断今日委托奖励是否已经领取（包括通过历练点直接完成每日委托的情况）。
     /// 识别或操作异常直接向外抛出，由调用方决定如何处理。
     /// </summary>
     /// <param name="ct">取消令牌</param>
     /// <returns>已领取返回 true；未识别到「今日奖励已领取」返回 false</returns>
-    public async Task<bool> IsDailyRewardClaimedAsync(CancellationToken ct)
+    private async Task<bool> CheckDailyRewardClaimedCoreAsync(CancellationToken ct)
     {
         await new ReturnMainUiTask(_runtime).Start(ct);
 
@@ -119,11 +119,21 @@ public class CheckRewardsTask
             }, ct, 4, 1000);
 
         // OCR识别今日委托奖励是否已领取
-        var done = await NewRetry.WaitForElementAppear(
+        return await NewRetry.WaitForElementAppear(
             _runtime,
             GetConfirmRa(true, _dailyRewardsClaimedLocalizedString), null,
             ct, 4, 500);
+    }
 
+    /// <summary>
+    /// 检查每日委托奖励是否已领取：识别后延时并返回主界面，供一条龙前置判断使用。
+    /// 识别或操作异常直接向外抛出，由调用方决定如何处理。
+    /// </summary>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>已领取返回 true；未识别到「今日奖励已领取」返回 false</returns>
+    public async Task<bool> IsDailyRewardClaimedAsync(CancellationToken ct)
+    {
+        var done = await CheckDailyRewardClaimedCoreAsync(ct);
         await _runtime.Delay(200, ct);
         await new ReturnMainUiTask(_runtime).Start(ct);
         return done;
@@ -131,7 +141,8 @@ public class CheckRewardsTask
 
     private async Task StartOriginalAsync(CancellationToken ct)
     {
-        var done = await IsDailyRewardClaimedAsync(ct);
+        // 保持原顺序：识别 → 通知（截图仍为委托页）→ 延时 → 返回主界面；返回主界面失败也不丢失已提交的通知
+        var done = await CheckDailyRewardClaimedCoreAsync(ct);
         if (done)
         {
             Logger.LogInformation("检查每日奖励结果：{Msg}", "今日奖励已领取");
@@ -142,6 +153,8 @@ public class CheckRewardsTask
             Logger.LogWarning("检查每日奖励结果：{Msg}，请手动检查！", "未领取");
             Notify.Event(NotificationEvent.DailyReward).Error("检查到每日奖励未领取，请手动查看！");
         }
+        await _runtime.Delay(200, ct);
+        await new ReturnMainUiTask(_runtime).Start(ct);
     }
 
     /// <summary>

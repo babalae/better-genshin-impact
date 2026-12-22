@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Script.Group;
+using BetterGenshinImpact.GameTask.AutoGeniusInvokation.Exception;
 using BetterGenshinImpact.GameTask.Common.Job;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.GameTask.SoloTask;
@@ -199,13 +200,14 @@ public class OneDragonTask : ISoloTask<OneDragonParam, NoData>
     }
 
     /// <summary>
-    /// 判断是否为每日委托配置组任务（一条龙中的每日委托以配置组形式执行，按名称识别）
+    /// 判断是否为每日委托配置组任务（一条龙中的每日委托以配置组形式执行，按名称识别）。
+    /// 仅匹配配置组名与「每日委托」完全一致的任务，避免把名称相近、还含其他步骤的配置组整组跳过。
     /// </summary>
     /// <param name="task">一条龙任务项</param>
     /// <returns>是每日委托配置组返回 true</returns>
     private static bool IsDailyCommissionTask(OneDragonTaskItem task)
     {
-        return !task.IsBuiltIn && task.Name.Contains("每日委托");
+        return !task.IsBuiltIn && string.Equals(task.Name.Trim(), "每日委托", StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -224,9 +226,30 @@ public class OneDragonTask : ISoloTask<OneDragonParam, NoData>
         {
             throw;
         }
+        catch (NormalEndException)
+        {
+            // 停止信号不是检测失败，继续向外传播
+            throw;
+        }
         catch (Exception e)
         {
-            _logger.LogWarning(e, "一条龙：每日委托前检查奖励领取状态失败，继续执行每日委托");
+            _logger.LogWarning(e, "一条龙：每日委托前检查奖励领取状态失败，返回主界面后继续执行每日委托");
+            try
+            {
+                await new ReturnMainUiTask(_runtime).Start(ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (NormalEndException)
+            {
+                throw;
+            }
+            catch (Exception cleanupException)
+            {
+                _logger.LogWarning(cleanupException, "一条龙：每日委托前返回主界面失败");
+            }
             return false;
         }
     }
