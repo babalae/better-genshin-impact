@@ -20,7 +20,22 @@ public partial class PuloniaTaskNodeViewModel
     public bool CanEditOneDragonName => !PuloniaSoloTaskExecutor.IsSoloTaskType(TaskType);
 
     /// <summary>父组、参数或预设发生变化时刷新清单摘要绑定。</summary>
-    internal void NotifyConfigurationSummaryChanged() => OnPropertyChanged(nameof(ConfigurationSummary));
+    internal void NotifyConfigurationSummaryChanged()
+    {
+        _oneDragonRowText = null;
+        OnPropertyChanged(nameof(ConfigurationSummary));
+        OnPropertyChanged(nameof(OneDragonDetail));
+        OnPropertyChanged(nameof(OneDragonWarning));
+    }
+
+    /// <summary>清单行文字的缓存；配置变化时清空，避免两个属性各解析一次参数。</summary>
+    private (string Detail, string Warning)? _oneDragonRowText;
+
+    /// <summary>清单行第二行：任务最关键的选择；没有时为空字符串。</summary>
+    public string OneDragonDetail => (_oneDragonRowText ??= Document.GetOneDragonRowText(this)).Detail;
+
+    /// <summary>清单行的提示：还没有选择秘境或首领、与体力计划共用树脂等；没有时为空字符串。</summary>
+    public string OneDragonWarning => (_oneDragonRowText ??= Document.GetOneDragonRowText(this)).Warning;
 
     /// <summary>按地址中的稳定节点 ID 聚合行内子任务结果，避免重复名称互相串状态。</summary>
     internal void UpdateOneDragonStatus(PuloniaTaskRunView? run)

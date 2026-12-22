@@ -13,7 +13,7 @@ namespace BetterGenshinImpact.ViewModel.Pages;
 
 /// <summary>
 /// 一条龙的运行账户设置，始终编辑同一计划的 <see cref="PuloniaTaskPlan.AccountId"/>：
-/// 游戏里登录的账户（默认，不切换）或指定账户（运行前切换并核验 UID）。指定账户时清单首位显示“切换账户”准备项。
+/// 游戏里登录的账户（默认，不切换）或指定账户（运行前切换并核验 UID）。入口在页面顶部。
 /// 入口规则与文案和任务计划页共用 <see cref="PuloniaRunAccountText"/>。
 /// </summary>
 public partial class PuloniaOneDragonViewModel
@@ -22,9 +22,7 @@ public partial class PuloniaOneDragonViewModel
     public ObservableCollection<PuloniaGenshinAccountProfile> GenshinAccounts { get; } = [];
     /// <summary>运行账户下拉框的选项：“游戏里登录的账户”加填写了 UID 的账户；键为账户 ID，游戏里登录的账户为空字符串。</summary>
     public ObservableCollection<KeyValuePair<string, string>> RunAccountOptions { get; } = [];
-    /// <summary>是否正在查看固定首位的系统准备项。</summary>
-    [ObservableProperty] private bool _isAccountPreparationSelected;
-    /// <summary>运行账户保存或读取的反馈。</summary>
+    /// <summary>账户目录读取失败的说明；正常时为空。</summary>
     [ObservableProperty] private string _accountMessage = "";
 
     /// <summary>当前配置的运行账户设置：空字符串表示为游戏里登录的账户执行，否则为指定账户 ID。</summary>
@@ -42,22 +40,13 @@ public partial class PuloniaOneDragonViewModel
                 return;
             document.ApplyMutation(() => document.Plan.AccountId = accountId, document.SelectedNode);
             NotifyAccountBindingChanged();
-            AccountMessage = accountId is null
-                ? "已改为游戏里登录的账户，运行时不切换；将随当前配置自动保存。"
-                : "运行账户已更改，将随当前配置自动保存。";
         }
     }
 
-    /// <summary>当前配置是否指定了账户；运行前会切换到该账户，因此清单首位显示“切换账户”准备项。</summary>
-    public bool HasRunAccount => SelectedConfiguration?.Plan.AccountId is not null;
-
-    /// <summary>配置标题旁是否显示“运行账户”：计划指定了账户，或账户目录有多个账户时；只有一个账户且没有指定账户时不显示。</summary>
+    /// <summary>顶部是否显示“运行账户”：计划指定了账户，或账户目录有多个账户时；只有一个账户且没有指定账户时不显示。</summary>
     public bool ShowRunAccountEntry => PuloniaRunAccountText.ShouldShow(SelectedConfiguration?.Plan.AccountId, GenshinAccounts.Count);
 
-    /// <summary>配置标题旁显示的运行账户；指定的账户已删除或没有 UID 时明确说明。</summary>
-    public string RunAccountText => PuloniaRunAccountText.Describe(SelectedConfiguration?.Plan.AccountId, GenshinAccounts);
-
-    /// <summary>指定的运行账户不可用时的提示（账户已删除或没有 UID），显示在运行账户设置区；可用时为 null。</summary>
+    /// <summary>指定的运行账户不可用时的提示（账户已删除或没有 UID），显示在运行账户旁；可用时为 null。</summary>
     public string? RunAccountProblem => PuloniaRunAccountText.GetProblem(SelectedConfiguration?.Plan.AccountId, GenshinAccounts);
 
     /// <summary>是否需要显示运行账户不可用的提示。</summary>
@@ -67,9 +56,7 @@ public partial class PuloniaOneDragonViewModel
     private void NotifyAccountBindingChanged()
     {
         OnPropertyChanged(nameof(SelectedGenshinAccountId));
-        OnPropertyChanged(nameof(HasRunAccount));
         OnPropertyChanged(nameof(ShowRunAccountEntry));
-        OnPropertyChanged(nameof(RunAccountText));
         OnPropertyChanged(nameof(RunAccountProblem));
         OnPropertyChanged(nameof(HasRunAccountProblem));
         // 运行账户设置决定“运行于”单选还是多选；换配置或改设置后恢复默认选择
@@ -87,14 +74,11 @@ public partial class PuloniaOneDragonViewModel
         try { settings = await _store.LoadAccountSettingsAsync(); }
         catch (Exception ex) { AccountMessage = "账户目录读取失败，运行前请修复：" + ex.Message; return; }
         GenshinAccounts.Clear(); foreach (var account in settings.Accounts) GenshinAccounts.Add(account);
+        AccountMessage = "";
         RunAccountOptions.Clear();
         foreach (var option in PuloniaRunAccountText.BuildOptions(settings.Accounts)) RunAccountOptions.Add(option);
         NotifyAccountBindingChanged();
     }
-
-    /// <summary>选中固定的账户准备项，任务表仍保持原来的默认任务；运行账户入口也从这里进入。</summary>
-    [RelayCommand] private void SelectAccountPreparation()
-    { SelectedTask = null; IsAccountPreparationSelected = true; }
 
     /// <summary>打开账户窗口，新增账户、填写 UID 或登录资料。</summary>
     [RelayCommand] private void ManageGenshinAccounts() => _windows?.ShowAccounts();

@@ -47,6 +47,9 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
     /// <summary>计划的默认战斗队伍选择，与新一条龙页共用同一组件。</summary>
     public PuloniaDefaultCombatTeamViewModel DefaultCombatTeam { get; }
 
+    /// <summary>计划的“完成后”设置，与新一条龙页共用同一组件。</summary>
+    public PuloniaPlanCompletionViewModel Completion { get; } = new();
+
     /// <summary>战斗队伍目录与窗口入口；测试直接构造时为空。</summary>
     private readonly ICombatTeamService? _combatTeams;
 
@@ -598,6 +601,7 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
         NotifyRunAccountChanged();
         TriggerSettings.Document = newValue;
         DefaultCombatTeam.SetDocument(newValue);
+        Completion.SetDocument(newValue);
         // 移动提示只针对当时的计划，切换计划后不再保留
         ShowMoveSettingsNotice(null);
     }

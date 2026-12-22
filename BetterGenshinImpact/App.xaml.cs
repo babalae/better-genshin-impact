@@ -452,6 +452,8 @@ public partial class App : Application
                 services.AddSingleton<PuloniaTaskResourceCatalog>();
                 services.AddSingleton(_ => BetterGenshinImpact.Core.Script.Repositories.ScriptRepositoryStore.Shared);
                 services.AddSingleton<PuloniaRepositoryManagementService>();
+                // 计划的“完成后”设置：通知、检查每日奖励和关闭游戏、软件或电脑
+                services.AddSingleton<IPuloniaRunCompletion, PuloniaRunCompletion>();
                 // 每个实例都是协调器：读写本实例的 User/Pulonia/instances/<实例目录名>/state.json，消费本实例的队列。
                 // 调度宿主与页面都依赖接口，只注册这一份单例；容器关闭时释放它（IAsyncDisposable）。
                 services.AddSingleton<IPuloniaTaskService>(sp => new PuloniaTaskService(
@@ -463,7 +465,8 @@ public partial class App : Application
                     sp.GetRequiredService<TimeProvider>(),
                     sp.GetService<IPuloniaGenshinAccountSwitcher>(),
                     sp.GetRequiredService<ILogger<PuloniaTaskService>>(),
-                    sp.GetRequiredService<IPuloniaAccountService>()));
+                    sp.GetRequiredService<IPuloniaAccountService>(),
+                    sp.GetRequiredService<IPuloniaRunCompletion>()));
                 // Pulonia 一步下发（pulonia.run.*）：主实例用下发客户端提交、停止并跟踪下发到子实例的运行；
                 // 子实例用下发宿主接受下发并回报状态（随宿主启动订阅，主实例上不启用）。
                 // 两者都在首次使用时才取得多实例服务，避免与其构造互相依赖

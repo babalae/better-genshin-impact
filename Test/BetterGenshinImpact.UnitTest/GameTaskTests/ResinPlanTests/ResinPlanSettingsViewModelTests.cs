@@ -11,6 +11,7 @@ using BetterGenshinImpact.GameTask.SoloTask;
 using BetterGenshinImpact.View.Pages.SoloTaskSettings;
 using BetterGenshinImpact.ViewModel.SoloTaskSettings;
 using Newtonsoft.Json.Linq;
+using CardExpander = Wpf.Ui.Controls.CardExpander;
 
 namespace BetterGenshinImpact.UnitTest.GameTaskTests.ResinPlanTests;
 
@@ -170,6 +171,11 @@ public sealed class ResinPlanSettingsViewModelTests
         Assert.Contains("本次体力去向", texts);
         Assert.Contains("地脉移涌·地脉花", texts);
         Assert.Contains("2 次，用 80 原粹", string.Join("\n", texts));
+        // 活动日历默认收起，展开后显示各活动与调试时间
+        Assert.DoesNotContain("紊乱爆发期", texts);
+        VisualChildren(view).OfType<CardExpander>().Single().IsExpanded = true;
+        Layout(view);
+        texts = VisibleTexts(view);
         Assert.Contains("紊乱爆发期", texts);
         Assert.Contains("使用模拟时间", string.Join("\n", texts));
         Assert.Contains("备选秘境", texts);

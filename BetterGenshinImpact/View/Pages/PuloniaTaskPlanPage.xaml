@@ -924,6 +924,42 @@
                                                     Visibility="{Binding HasWarning, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                 </StackPanel>
                                 <!--
+                                    完成后：通知、检查每日奖励和关闭操作，与新一条龙页共用。按钮上显示当前设置，弹出层中修改。
+                                    弹出层打开时按钮不响应点击，避免点击按钮关闭弹出层后又立即打开。
+                                -->
+                                <Grid Margin="0,0,10,0"
+                                      VerticalAlignment="Center"
+                                      DataContext="{Binding ViewModel.Completion, Mode=OneWay}">
+                                    <ui:Button Padding="6,3"
+                                               MinHeight="0"
+                                               Appearance="Transparent"
+                                               BorderThickness="0"
+                                               Command="{Binding OpenCommand, Mode=OneWay}"
+                                               IsHitTestVisible="{Binding IsOpen, Mode=OneWay, Converter={StaticResource InverseBooleanConverter}}"
+                                               ToolTip="计划中的任务全部执行后做什么：检查每日奖励、发送通知、关闭游戏或关机"
+                                               AutomationProperties.Name="完成后">
+                                        <StackPanel Orientation="Horizontal">
+                                            <ui:SymbolIcon Margin="0,0,5,0"
+                                                           VerticalAlignment="Center"
+                                                           FontSize="14"
+                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                           Symbol="Flag24" />
+                                            <TextBlock VerticalAlignment="Center"
+                                                       FontSize="12"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                       Text="{Binding Summary, Mode=OneWay, StringFormat=完成后：{0}}" />
+                                        </StackPanel>
+                                    </ui:Button>
+                                    <ui:Flyout MinWidth="0"
+                                               MinHeight="0"
+                                               HorizontalAlignment="Left"
+                                               VerticalAlignment="Bottom"
+                                               IsOpen="{Binding IsOpen, Mode=TwoWay}"
+                                               Placement="Bottom">
+                                        <controls:PuloniaPlanCompletionView Width="440" />
+                                    </ui:Flyout>
+                                </Grid>
+                                <!--
                                     CD 按账户（统筹设计 5.6）：账户目录有多个账户时显示，默认按计划的运行账户（指定账户或本实例最近一次运行的账户）。
                                     临时改选只改变本页的任务树标记、摘要和路线 CD 表单，不修改计划和实例设置，切换计划或离开本页后恢复。
                                 -->

@@ -90,6 +90,16 @@
                 </DataTemplate.Triggers>
             </DataTemplate>
 
+            <!-- 周日奖励：空值表示不指定，直接写明，不显示空白选项。 -->
+            <DataTemplate x:Key="SundayChoiceTemplate">
+                <TextBlock x:Name="Choice" Text="{Binding Mode=OneWay}"/>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding Mode=OneWay}" Value="">
+                        <Setter TargetName="Choice" Property="Text" Value="{i18n:T 不指定}"/>
+                    </DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
+
             <!-- 活动日历：日期列与活动行使用相同的三列宽度。 -->
             <GridLength x:Key="CalendarNameWidth">84</GridLength>
             <GridLength x:Key="CalendarStatusWidth">168</GridLength>
@@ -161,9 +171,208 @@
             </DataTemplate>
         </ResourceDictionary>
     </UserControl.Resources>
-    <!-- 体力计划：先看结果（本次体力去向、活动日历），再按执行顺序逐项选择；决定体力去向的选择都在本页，弹窗只有队伍与战斗。 -->
+    <!-- 体力计划：先按执行顺序逐项选择，关闭的任务只留标题；末尾是只供查看的本次体力去向和活动日历。决定体力去向的选择都在本页，弹窗只有队伍与战斗。 -->
     <StackPanel>
-        <!-- 1. 填写体力，查看本次体力去向 -->
+        <ui:TextBlock Margin="4,0,0,0" FontTypography="BodyStrong" Text="{i18n:T 体力用在哪里}"/>
+        <TextBlock Style="{StaticResource SoloDescription}" Margin="4,4,0,10"
+                   Text="{i18n:T 从上到下依次执行，体力用完为止。每项下方的预计结果，按本页末尾“本次体力去向”中填写的体力计算。}"/>
+
+        <!-- 1. 用量限制：对下面全部任务生效 -->
+        <Border Style="{StaticResource PlanCard}">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
+                    <ui:NumberBox Width="130" Margin="0,0,12,0" Minimum="20" Maximum="2000" SmallChange="20" LargeChange="60" ClearButtonEnabled="False"
+                                  SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten"
+                                  Visibility="{Binding LimitResin, Mode=OneWay, Converter={StaticResource SoloVisibility}}"
+                                  Value="{Binding ResinLimit, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                  AutomationProperties.Name="{i18n:T 最多消耗的树脂点数}"/>
+                    <ui:ToggleSwitch VerticalAlignment="Center" IsChecked="{Binding LimitResin, Mode=TwoWay}"
+                                     AutomationProperties.Name="{i18n:T 限制本次消耗的体力}"/>
+                </StackPanel>
+                <StackPanel>
+                    <ui:TextBlock FontTypography="BodyStrong" Text="{i18n:T 限制本次消耗的体力}"/>
+                    <TextBlock Style="{StaticResource SoloDescription}" Text="{i18n:T 关闭时用完全部原粹与浓缩树脂；浓缩每个按 60 点计算。}"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- 2. 优先合成浓缩树脂 -->
+        <Border Style="{StaticResource PlanCard}">
+            <StackPanel>
+                <DockPanel>
+                    <ui:ToggleSwitch DockPanel.Dock="Right" Margin="16,0,0,0" VerticalAlignment="Top" IsChecked="{Binding CraftCondensedFirst, Mode=TwoWay}"
+                                     AutomationProperties.Name="{i18n:T 优先合成浓缩树脂}"/>
+                    <StackPanel>
+                        <ui:TextBlock FontTypography="BodyStrong" Text="{i18n:T 合成浓缩树脂}"/>
+                        <TextBlock Style="{StaticResource SoloDescription}" Text="{i18n:T 先把原粹合成浓缩，每 60 点一个；会为首领和移涌双倍留出原粹。}"/>
+                    </StackPanel>
+                </DockPanel>
+                <StackPanel Style="{StaticResource PlanChoice}" Visibility="{Binding CraftCondensedFirst, Mode=OneWay, Converter={StaticResource SoloVisibility}}">
+                    <TextBlock Style="{StaticResource PlanLabel}" Text="{i18n:T 合成台}"/>
+                    <ComboBox Width="120" ItemsSource="{x:Static tasksVm:ResinPlanSettingsViewModel.CountryChoices}"
+                              SelectedItem="{Binding CraftCountry, Mode=TwoWay}" AutomationProperties.Name="{i18n:T 合成台所在地区}"/>
+                </StackPanel>
+                <ItemsControl Style="{StaticResource PreviewLines}" ItemsSource="{Binding Preview.Lines[Craft], Mode=OneWay}"/>
+            </StackPanel>
+        </Border>
+
+        <!-- 3. 活动双倍：移涌活动与紊乱爆发期 -->
+        <Border Style="{StaticResource PlanCard}">
+            <StackPanel>
+                <DockPanel>
+                    <ui:ToggleSwitch DockPanel.Dock="Right" Margin="16,0,0,0" VerticalAlignment="Top" IsChecked="{Binding EventPriority, Mode=TwoWay}"
+                                     AutomationProperties.Name="{i18n:T 优先满足活动}"/>
+                    <StackPanel>
+                        <ui:TextBlock FontTypography="BodyStrong" Text="{i18n:T 活动双倍}"/>
+                        <TextBlock Style="{StaticResource SoloDescription}" Text="{i18n:T 移涌活动期间先用原粹领完当天 3 次双倍；紊乱爆发期把剩余体力优先用于幽境危战，暂停首领与秘境。}"/>
+                    </StackPanel>
+                </DockPanel>
+                <WrapPanel Visibility="{Binding EventPriority, Mode=OneWay, Converter={StaticResource SoloVisibility}}">
+                    <StackPanel Style="{StaticResource PlanChoice}">
+                        <CheckBox Style="{StaticResource PlanCheck}" Content="{i18n:T 每次只用 20 原粹}" IsChecked="{Binding EventStrictResin, Mode=TwoWay}"
+                                  ToolTip="{i18n:T 开启：20 原粹领取 3 次，共 60 点，全部享受双倍。关闭：40 原粹领取 2 次，共 80 点，少打一次。}"/>
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource PlanChoice}">
+                        <TextBlock Style="{StaticResource PlanLabel}" Text="{i18n:T 盛材移涌秘境}"/>
+                        <vio:CascadingComboBox Width="210" PlaceholderText="{i18n:T 与下方秘境一致}"
+                                               behavior:DomainCascadingComboBoxBehavior.ClearValue="{Binding MaterialOverflowDomain, Mode=TwoWay}"
+                                               behavior:DomainCascadingComboBoxBehavior.UseFullLabelsWhenOpen="True"
+                                               ItemsSource="{x:Static training:TrainingGuideDomainOptions.MaterialOverflowItems}"
+                                               SelectedCascadingItem="{Binding MaterialOverflowDomain, Mode=TwoWay, Converter={StaticResource DomainNameConverter}}"/>
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource PlanChoice}">
+                        <TextBlock Style="{StaticResource PlanLabel}" Text="{i18n:T 祝圣移涌秘境}"/>
+                        <vio:CascadingComboBox Width="210" PlaceholderText="{i18n:T 与下方秘境一致}"
+                                               behavior:DomainCascadingComboBoxBehavior.ClearValue="{Binding BlessingOverflowDomain, Mode=TwoWay}"
+                                               behavior:DomainCascadingComboBoxBehavior.UseFullLabelsWhenOpen="True"
+                                               ItemsSource="{x:Static training:TrainingGuideDomainOptions.BlessingOverflowItems}"
+                                               SelectedCascadingItem="{Binding BlessingOverflowDomain, Mode=TwoWay, Converter={StaticResource DomainNameConverter}}"/>
+                    </StackPanel>
+                </WrapPanel>
+                <TextBlock Style="{StaticResource SoloDescription}" Margin="0,8,0,0"
+                           Visibility="{Binding EventPriority, Mode=OneWay, Converter={StaticResource SoloVisibility}}"
+                           Text="{i18n:T 移涌秘境留空时与下方“秘境”一致；下方指定的秘境不适用于该活动时，跟随培养计划。地脉移涌使用下方“地脉花”的国家与类型。}"/>
+                <ItemsControl Style="{StaticResource PreviewLines}" ItemsSource="{Binding Preview.Lines[Event], Mode=OneWay}"/>
+            </StackPanel>
+        </Border>
+
+        <!-- 4. 首领讨伐 -->
+        <Border Style="{StaticResource PlanCard}">
+            <StackPanel>
+                <ContentControl Content="{Binding Boss, Mode=OneWay}" ContentTemplate="{StaticResource PlanEntryHeader}"
+                                HorizontalContentAlignment="Stretch" Focusable="False"/>
+                <WrapPanel Visibility="{Binding Boss.Enabled, Mode=OneWay, Converter={StaticResource SoloVisibility}}">
+                    <StackPanel Style="{StaticResource PlanChoice}">
+                        <TextBlock Style="{StaticResource PlanLabel}" Text="{i18n:T 首领}"/>
+                        <vio:CascadingComboBox Width="210" PlaceholderText="{i18n:T 请选择首领}"
+                                               behavior:DomainCascadingComboBoxBehavior.ClearValue="{Binding BossName, Mode=TwoWay}"
+                                               behavior:DomainCascadingComboBoxBehavior.UseFullLabelsWhenOpen="True"
+                                               ItemsSource="{x:Static helpers:AutoBossCascadingItems.Items}"
+                                               SelectedCascadingItem="{Binding BossName, Mode=TwoWay, Converter={StaticResource AutoBossNameConverter}}"/>
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource PlanChoice}">
+                        <TextBlock Style="{StaticResource PlanLabel}" Text="{i18n:T 讨伐次数}"/>
+                        <ui:NumberBox Width="110" Margin="0,0,12,0" Minimum="1" Maximum="999" SmallChange="1" ClearButtonEnabled="False"
+                                      SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten"
+                                      IsEnabled="{Binding BossExhaust, Mode=OneWay, Converter={StaticResource SoloInverse}}"
+                                      Value="{Binding BossRunCount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                      AutomationProperties.Name="{i18n:T 首领讨伐次数}"/>
+                        <CheckBox Style="{StaticResource PlanCheck}" Content="{i18n:T 用完原粹为止}" IsChecked="{Binding BossExhaust, Mode=TwoWay}"/>
+                    </StackPanel>
+                </WrapPanel>
+                <ItemsControl Style="{StaticResource PreviewLines}" ItemsSource="{Binding Preview.Lines[Boss], Mode=OneWay}"/>
+            </StackPanel>
+        </Border>
+
+        <!-- 5. 秘境：跟随培养计划，或指定秘境 -->
+        <Border Style="{StaticResource PlanCard}">
+            <StackPanel>
+                <ContentControl Content="{Binding Domain, Mode=OneWay}" ContentTemplate="{StaticResource PlanEntryHeader}"
+                                HorizontalContentAlignment="Stretch" Focusable="False"/>
+                <WrapPanel Visibility="{Binding Domain.Enabled, Mode=OneWay, Converter={StaticResource SoloVisibility}}">
+                    <StackPanel Style="{StaticResource PlanChoice}" MinHeight="32">
+                        <RadioButton Style="{StaticResource DomainSourceRadio}" Margin="0" Content="{i18n:T 跟随培养计划}"
+                                     IsChecked="{Binding DomainSource.IsTrainingPlan, Mode=TwoWay}"/>
+                        <RadioButton Style="{StaticResource DomainSourceRadio}" Content="{i18n:T 指定秘境}"
+                                     IsChecked="{Binding DomainSource.IsManualDomain, Mode=TwoWay}"/>
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource PlanChoice}"
+                                Visibility="{Binding DomainSource.IsManualDomain, Mode=OneWay, Converter={StaticResource SoloVisibility}}">
+                        <vio:CascadingComboBox Width="210" PlaceholderText="{i18n:T 请选择秘境}"
+                                               behavior:DomainCascadingComboBoxBehavior.ClearValue="{Binding DomainName, Mode=TwoWay}"
+                                               behavior:DomainCascadingComboBoxBehavior.UseFullLabelsWhenOpen="True"
+                                               ItemsSource="{x:Static helpers:DomainCascadingItems.Items}"
+                                               SelectedCascadingItem="{Binding DomainName, Mode=TwoWay, Converter={StaticResource DomainNameConverter}}"/>
+                        <TextBlock Style="{StaticResource PlanLabel}" Margin="16,0,8,0" Text="{i18n:T 周日奖励}"/>
+                        <ComboBox Width="104" ItemsSource="{x:Static tasksVm:AutoDomainSettingsViewModel.SundayChoices}" ItemTemplate="{StaticResource SundayChoiceTemplate}"
+                                  SelectedItem="{Binding DomainSunday, Mode=TwoWay}" ToolTip="{i18n:T 周日或限时全开时，按游戏内从左到右的顺序选择奖励。}"
+                                  AutomationProperties.Name="{i18n:T 周日或限时奖励}"/>
+                    </StackPanel>
+                </WrapPanel>
+                <ItemsControl Style="{StaticResource PreviewLines}" ItemsSource="{Binding Preview.Lines[TrainingDomain], Mode=OneWay}"/>
+            </StackPanel>
+        </Border>
+
+        <!-- 6. 幽境危战 -->
+        <Border Style="{StaticResource PlanCard}">
+            <StackPanel>
+                <ContentControl Content="{Binding Stygian, Mode=OneWay}" ContentTemplate="{StaticResource PlanEntryHeader}"
+                                HorizontalContentAlignment="Stretch" Focusable="False"/>
+                <StackPanel Style="{StaticResource PlanChoice}" Visibility="{Binding Stygian.Enabled, Mode=OneWay, Converter={StaticResource SoloVisibility}}">
+                    <TextBlock Style="{StaticResource PlanLabel}" Text="{i18n:T 第几个首领}"/>
+                    <ComboBox Width="72" ItemsSource="{x:Static tasksVm:AutoStygianOnslaughtSettingsViewModel.BossNumChoices}"
+                              SelectedItem="{Binding StygianBoss, Mode=TwoWay}" AutomationProperties.Name="{i18n:T 幽境危战首领序号}"/>
+                </StackPanel>
+                <ItemsControl Style="{StaticResource PreviewLines}" ItemsSource="{Binding Preview.Lines[Stygian], Mode=OneWay}"/>
+            </StackPanel>
+        </Border>
+
+        <!-- 7. 地脉花 -->
+        <Border Style="{StaticResource PlanCard}">
+            <StackPanel>
+                <ContentControl Content="{Binding LeyLine, Mode=OneWay}" ContentTemplate="{StaticResource PlanEntryHeader}"
+                                HorizontalContentAlignment="Stretch" Focusable="False"/>
+                <WrapPanel Visibility="{Binding LeyLine.Enabled, Mode=OneWay, Converter={StaticResource SoloVisibility}}">
+                    <StackPanel Style="{StaticResource PlanChoice}">
+                        <TextBlock Style="{StaticResource PlanLabel}" Text="{i18n:T 国家}"/>
+                        <ComboBox Width="120" ItemsSource="{x:Static tasksVm:ResinPlanSettingsViewModel.LeyLineCountryChoices}"
+                                  SelectedItem="{Binding LeyLineCountry, Mode=TwoWay}" AutomationProperties.Name="{i18n:T 地脉花国家}"/>
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource PlanChoice}">
+                        <TextBlock Style="{StaticResource PlanLabel}" Text="{i18n:T 类型}"/>
+                        <ComboBox Width="130" ItemsSource="{x:Static tasksVm:ResinPlanSettingsViewModel.LeyLineTypeChoices}"
+                                  SelectedItem="{Binding LeyLineType, Mode=TwoWay}" ToolTip="{i18n:T 启示之花产出角色经验书，藏金之花产出摩拉。}"
+                                  AutomationProperties.Name="{i18n:T 地脉花类型}"/>
+                    </StackPanel>
+                </WrapPanel>
+                <ItemsControl Style="{StaticResource PreviewLines}" ItemsSource="{Binding Preview.Lines[LeyLine], Mode=OneWay}"/>
+            </StackPanel>
+        </Border>
+
+        <!-- 8. 备选秘境：只在秘境跟随培养计划时使用 -->
+        <Border Style="{StaticResource PlanCard}"
+                Visibility="{Binding DomainSource.IsTrainingPlan, Mode=OneWay, Converter={StaticResource SoloVisibility}}">
+            <StackPanel>
+                <ui:TextBlock FontTypography="BodyStrong" Text="{i18n:T 备选秘境}"/>
+                <TextBlock Style="{StaticResource SoloDescription}" Text="{i18n:T 最后还有体力时刷取；地脉花开启时体力通常已经用完，想刷备选秘境请关闭地脉花。}"/>
+                <WrapPanel Visibility="{Binding Domain.Enabled, Mode=OneWay, Converter={StaticResource SoloVisibility}}">
+                    <StackPanel Style="{StaticResource PlanChoice}">
+                        <vio:CascadingComboBox Width="210" PlaceholderText="{i18n:T 留空则保留体力}"
+                                               behavior:DomainCascadingComboBoxBehavior.ClearValue="{Binding FallbackDomain, Mode=TwoWay}"
+                                               behavior:DomainCascadingComboBoxBehavior.UseFullLabelsWhenOpen="True"
+                                               ItemsSource="{x:Static training:TrainingGuideDomainOptions.Items}"
+                                               SelectedCascadingItem="{Binding FallbackDomain, Mode=TwoWay, Converter={StaticResource DomainNameConverter}}"/>
+                        <TextBlock Style="{StaticResource PlanLabel}" Margin="16,0,8,0" Text="{i18n:T 周日奖励}"/>
+                        <ComboBox Width="104" ItemsSource="{x:Static tasksVm:AutoDomainSettingsViewModel.SundayChoices}" ItemTemplate="{StaticResource SundayChoiceTemplate}"
+                                  SelectedItem="{Binding FallbackSunday, Mode=TwoWay}" ToolTip="{i18n:T 周日或限时全开时，按游戏内从左到右的顺序选择奖励。}"
+                                  AutomationProperties.Name="{i18n:T 备选秘境的周日或限时奖励}"/>
+                    </StackPanel>
+                </WrapPanel>
+                <ItemsControl Style="{StaticResource PreviewLines}" ItemsSource="{Binding Preview.Lines[FallbackDomain], Mode=OneWay}"/>
+            </StackPanel>
+        </Border>
+
+        <!-- 9. 填写体力，预览本次体力去向 -->
         <Border Style="{StaticResource PlanCard}">
             <StackPanel>
                 <ui:TextBlock FontTypography="BodyStrong" Text="{i18n:T 本次体力去向}"/>
@@ -183,16 +392,6 @@
                                       Value="{Binding Preview.Condensed, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                       AutomationProperties.Name="{i18n:T 当前浓缩树脂}"/>
                     </StackPanel>
-                    <!-- 用量限制属于任务设置，运行时生效 -->
-                    <StackPanel Style="{StaticResource PlanChoice}">
-                        <CheckBox Style="{StaticResource PlanCheck}" Content="{i18n:T 本次最多消耗}" IsChecked="{Binding LimitResin, Mode=TwoWay}"
-                                  ToolTip="{i18n:T 关闭时用完全部原粹与浓缩树脂；浓缩每个按 60 点计算。}"/>
-                        <ui:NumberBox Width="130" Margin="4,0,0,0" Minimum="20" Maximum="2000" SmallChange="20" LargeChange="60" ClearButtonEnabled="False"
-                                      SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten"
-                                      IsEnabled="{Binding LimitResin, Mode=OneWay}"
-                                      Value="{Binding ResinLimit, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                      AutomationProperties.Name="{i18n:T 最多消耗的树脂点数}"/>
-                    </StackPanel>
                 </WrapPanel>
                 <Separator Style="{StaticResource PlanSeparator}"/>
                 <ItemsControl Margin="0,4,0,0" Focusable="False" ItemsSource="{Binding Preview.Uses, Mode=OneWay}"
@@ -207,14 +406,19 @@
             </StackPanel>
         </Border>
 
-        <!-- 2. 活动日历；附加调试器时可以改成任意时间 -->
-        <Border Style="{StaticResource PlanCard}">
-            <StackPanel>
-                <DockPanel>
+        <!-- 10. 活动日历：只供查看，默认收起；附加调试器时可以改成任意时间 -->
+        <ui:CardExpander Margin="0,0,0,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentPadding="16,8,16,12">
+            <ui:CardExpander.Header>
+                <DockPanel Margin="0,0,12,0">
                     <TextBlock DockPanel.Dock="Right" FontSize="12" VerticalAlignment="Center" Text="{Binding Preview.TimeText, Mode=OneWay}"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                    <ui:TextBlock FontTypography="BodyStrong" Text="{i18n:T 活动日历}"/>
+                    <StackPanel>
+                        <ui:TextBlock FontTypography="BodyStrong" Text="{i18n:T 活动日历}"/>
+                        <TextBlock Style="{StaticResource SoloDescription}" Text="{i18n:T 查看移涌和幽境危战的开放时间。}"/>
+                    </StackPanel>
                 </DockPanel>
+            </ui:CardExpander.Header>
+            <StackPanel>
                 <Grid Margin="0,8,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="{StaticResource CalendarNameWidth}"/>
@@ -247,183 +451,6 @@
                     </StackPanel>
                 </WrapPanel>
             </StackPanel>
-        </Border>
-
-        <ui:TextBlock Margin="4,8,0,8" FontTypography="BodyStrong" Text="{i18n:T 体力用在哪里（从上到下依次执行）}"/>
-
-        <!-- 3. 优先合成浓缩树脂 -->
-        <Border Style="{StaticResource PlanCard}">
-            <StackPanel>
-                <DockPanel>
-                    <ui:ToggleSwitch DockPanel.Dock="Right" Margin="16,0,0,0" VerticalAlignment="Top" IsChecked="{Binding CraftCondensedFirst, Mode=TwoWay}"
-                                     AutomationProperties.Name="{i18n:T 优先合成浓缩树脂}"/>
-                    <StackPanel>
-                        <ui:TextBlock FontTypography="BodyStrong" Text="{i18n:T 合成浓缩树脂}"/>
-                        <TextBlock Style="{StaticResource SoloDescription}" Text="{i18n:T 先把原粹合成浓缩，每 60 点一个；会为首领和移涌双倍留出原粹。}"/>
-                    </StackPanel>
-                </DockPanel>
-                <StackPanel Style="{StaticResource PlanChoice}" IsEnabled="{Binding CraftCondensedFirst, Mode=OneWay}">
-                    <TextBlock Style="{StaticResource PlanLabel}" Text="{i18n:T 合成台}"/>
-                    <ComboBox Width="120" ItemsSource="{x:Static tasksVm:ResinPlanSettingsViewModel.CountryChoices}"
-                              SelectedItem="{Binding CraftCountry, Mode=TwoWay}" AutomationProperties.Name="{i18n:T 合成台所在地区}"/>
-                </StackPanel>
-                <ItemsControl Style="{StaticResource PreviewLines}" ItemsSource="{Binding Preview.Lines[Craft], Mode=OneWay}"/>
-            </StackPanel>
-        </Border>
-
-        <!-- 4. 活动双倍：移涌活动与紊乱爆发期 -->
-        <Border Style="{StaticResource PlanCard}">
-            <StackPanel>
-                <DockPanel>
-                    <ui:ToggleSwitch DockPanel.Dock="Right" Margin="16,0,0,0" VerticalAlignment="Top" IsChecked="{Binding EventPriority, Mode=TwoWay}"
-                                     AutomationProperties.Name="{i18n:T 优先满足活动}"/>
-                    <StackPanel>
-                        <ui:TextBlock FontTypography="BodyStrong" Text="{i18n:T 活动双倍}"/>
-                        <TextBlock Style="{StaticResource SoloDescription}" Text="{i18n:T 移涌活动期间先用原粹领完当天 3 次双倍；紊乱爆发期把剩余体力优先用于幽境危战，暂停首领与秘境。}"/>
-                    </StackPanel>
-                </DockPanel>
-                <WrapPanel IsEnabled="{Binding EventPriority, Mode=OneWay}">
-                    <StackPanel Style="{StaticResource PlanChoice}">
-                        <CheckBox Style="{StaticResource PlanCheck}" Content="{i18n:T 每次只用 20 原粹}" IsChecked="{Binding EventStrictResin, Mode=TwoWay}"
-                                  ToolTip="{i18n:T 开启：20 原粹领取 3 次，共 60 点，全部享受双倍。关闭：40 原粹领取 2 次，共 80 点，少打一次。}"/>
-                    </StackPanel>
-                    <StackPanel Style="{StaticResource PlanChoice}">
-                        <TextBlock Style="{StaticResource PlanLabel}" Text="{i18n:T 盛材移涌秘境}"/>
-                        <vio:CascadingComboBox Width="210" PlaceholderText="{i18n:T 与下方秘境一致}"
-                                               behavior:DomainCascadingComboBoxBehavior.ClearValue="{Binding MaterialOverflowDomain, Mode=TwoWay}"
-                                               behavior:DomainCascadingComboBoxBehavior.UseFullLabelsWhenOpen="True"
-                                               ItemsSource="{x:Static training:TrainingGuideDomainOptions.MaterialOverflowItems}"
-                                               SelectedCascadingItem="{Binding MaterialOverflowDomain, Mode=TwoWay, Converter={StaticResource DomainNameConverter}}"/>
-                    </StackPanel>
-                    <StackPanel Style="{StaticResource PlanChoice}">
-                        <TextBlock Style="{StaticResource PlanLabel}" Text="{i18n:T 祝圣移涌秘境}"/>
-                        <vio:CascadingComboBox Width="210" PlaceholderText="{i18n:T 与下方秘境一致}"
-                                               behavior:DomainCascadingComboBoxBehavior.ClearValue="{Binding BlessingOverflowDomain, Mode=TwoWay}"
-                                               behavior:DomainCascadingComboBoxBehavior.UseFullLabelsWhenOpen="True"
-                                               ItemsSource="{x:Static training:TrainingGuideDomainOptions.BlessingOverflowItems}"
-                                               SelectedCascadingItem="{Binding BlessingOverflowDomain, Mode=TwoWay, Converter={StaticResource DomainNameConverter}}"/>
-                    </StackPanel>
-                </WrapPanel>
-                <TextBlock Style="{StaticResource SoloDescription}" Margin="0,8,0,0"
-                           Text="{i18n:T 移涌秘境留空时与下方“秘境”一致；下方指定的秘境不适用于该活动时，跟随培养计划。地脉移涌使用下方“地脉花”的国家与类型。}"/>
-                <ItemsControl Style="{StaticResource PreviewLines}" ItemsSource="{Binding Preview.Lines[Event], Mode=OneWay}"/>
-            </StackPanel>
-        </Border>
-
-        <!-- 5. 首领讨伐 -->
-        <Border Style="{StaticResource PlanCard}">
-            <StackPanel>
-                <ContentControl Content="{Binding Boss, Mode=OneWay}" ContentTemplate="{StaticResource PlanEntryHeader}"
-                                HorizontalContentAlignment="Stretch" Focusable="False"/>
-                <WrapPanel IsEnabled="{Binding Boss.Enabled, Mode=OneWay}">
-                    <StackPanel Style="{StaticResource PlanChoice}">
-                        <TextBlock Style="{StaticResource PlanLabel}" Text="{i18n:T 首领}"/>
-                        <vio:CascadingComboBox Width="210" PlaceholderText="{i18n:T 请选择首领}"
-                                               behavior:DomainCascadingComboBoxBehavior.ClearValue="{Binding BossName, Mode=TwoWay}"
-                                               behavior:DomainCascadingComboBoxBehavior.UseFullLabelsWhenOpen="True"
-                                               ItemsSource="{x:Static helpers:AutoBossCascadingItems.Items}"
-                                               SelectedCascadingItem="{Binding BossName, Mode=TwoWay, Converter={StaticResource AutoBossNameConverter}}"/>
-                    </StackPanel>
-                    <StackPanel Style="{StaticResource PlanChoice}">
-                        <TextBlock Style="{StaticResource PlanLabel}" Text="{i18n:T 讨伐次数}"/>
-                        <ui:NumberBox Width="110" Margin="0,0,12,0" Minimum="1" Maximum="999" SmallChange="1" ClearButtonEnabled="False"
-                                      SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten"
-                                      IsEnabled="{Binding BossExhaust, Mode=OneWay, Converter={StaticResource SoloInverse}}"
-                                      Value="{Binding BossRunCount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                      AutomationProperties.Name="{i18n:T 首领讨伐次数}"/>
-                        <CheckBox Style="{StaticResource PlanCheck}" Content="{i18n:T 用完原粹为止}" IsChecked="{Binding BossExhaust, Mode=TwoWay}"/>
-                    </StackPanel>
-                </WrapPanel>
-                <ItemsControl Style="{StaticResource PreviewLines}" ItemsSource="{Binding Preview.Lines[Boss], Mode=OneWay}"/>
-            </StackPanel>
-        </Border>
-
-        <!-- 6. 秘境：跟随培养计划，或指定秘境 -->
-        <Border Style="{StaticResource PlanCard}">
-            <StackPanel>
-                <ContentControl Content="{Binding Domain, Mode=OneWay}" ContentTemplate="{StaticResource PlanEntryHeader}"
-                                HorizontalContentAlignment="Stretch" Focusable="False"/>
-                <WrapPanel IsEnabled="{Binding Domain.Enabled, Mode=OneWay}">
-                    <StackPanel Style="{StaticResource PlanChoice}" MinHeight="32">
-                        <RadioButton Style="{StaticResource DomainSourceRadio}" Margin="0" Content="{i18n:T 跟随培养计划}"
-                                     IsChecked="{Binding DomainSource.IsTrainingPlan, Mode=TwoWay}"/>
-                        <RadioButton Style="{StaticResource DomainSourceRadio}" Content="{i18n:T 指定秘境}"
-                                     IsChecked="{Binding DomainSource.IsManualDomain, Mode=TwoWay}"/>
-                    </StackPanel>
-                    <StackPanel Style="{StaticResource PlanChoice}"
-                                Visibility="{Binding DomainSource.IsManualDomain, Mode=OneWay, Converter={StaticResource SoloVisibility}}">
-                        <vio:CascadingComboBox Width="210" PlaceholderText="{i18n:T 请选择秘境}"
-                                               behavior:DomainCascadingComboBoxBehavior.ClearValue="{Binding DomainName, Mode=TwoWay}"
-                                               behavior:DomainCascadingComboBoxBehavior.UseFullLabelsWhenOpen="True"
-                                               ItemsSource="{x:Static helpers:DomainCascadingItems.Items}"
-                                               SelectedCascadingItem="{Binding DomainName, Mode=TwoWay, Converter={StaticResource DomainNameConverter}}"/>
-                        <TextBlock Style="{StaticResource PlanLabel}" Margin="16,0,8,0" Text="{i18n:T 周日奖励}"/>
-                        <ComboBox Width="72" ItemsSource="{x:Static tasksVm:AutoDomainSettingsViewModel.SundayChoices}"
-                                  SelectedItem="{Binding DomainSunday, Mode=TwoWay}" ToolTip="{i18n:T 周日或限时全开时，按游戏内从左到右的顺序选择奖励。}"
-                                  AutomationProperties.Name="{i18n:T 周日或限时奖励}"/>
-                    </StackPanel>
-                </WrapPanel>
-                <ItemsControl Style="{StaticResource PreviewLines}" ItemsSource="{Binding Preview.Lines[TrainingDomain], Mode=OneWay}"/>
-            </StackPanel>
-        </Border>
-
-        <!-- 7. 幽境危战 -->
-        <Border Style="{StaticResource PlanCard}">
-            <StackPanel>
-                <ContentControl Content="{Binding Stygian, Mode=OneWay}" ContentTemplate="{StaticResource PlanEntryHeader}"
-                                HorizontalContentAlignment="Stretch" Focusable="False"/>
-                <StackPanel Style="{StaticResource PlanChoice}" IsEnabled="{Binding Stygian.Enabled, Mode=OneWay}">
-                    <TextBlock Style="{StaticResource PlanLabel}" Text="{i18n:T 第几个首领}"/>
-                    <ComboBox Width="72" ItemsSource="{x:Static tasksVm:AutoStygianOnslaughtSettingsViewModel.BossNumChoices}"
-                              SelectedItem="{Binding StygianBoss, Mode=TwoWay}" AutomationProperties.Name="{i18n:T 幽境危战首领序号}"/>
-                </StackPanel>
-                <ItemsControl Style="{StaticResource PreviewLines}" ItemsSource="{Binding Preview.Lines[Stygian], Mode=OneWay}"/>
-            </StackPanel>
-        </Border>
-
-        <!-- 8. 地脉花 -->
-        <Border Style="{StaticResource PlanCard}">
-            <StackPanel>
-                <ContentControl Content="{Binding LeyLine, Mode=OneWay}" ContentTemplate="{StaticResource PlanEntryHeader}"
-                                HorizontalContentAlignment="Stretch" Focusable="False"/>
-                <WrapPanel IsEnabled="{Binding LeyLine.Enabled, Mode=OneWay}">
-                    <StackPanel Style="{StaticResource PlanChoice}">
-                        <TextBlock Style="{StaticResource PlanLabel}" Text="{i18n:T 国家}"/>
-                        <ComboBox Width="120" ItemsSource="{x:Static tasksVm:ResinPlanSettingsViewModel.LeyLineCountryChoices}"
-                                  SelectedItem="{Binding LeyLineCountry, Mode=TwoWay}" AutomationProperties.Name="{i18n:T 地脉花国家}"/>
-                    </StackPanel>
-                    <StackPanel Style="{StaticResource PlanChoice}">
-                        <TextBlock Style="{StaticResource PlanLabel}" Text="{i18n:T 类型}"/>
-                        <ComboBox Width="130" ItemsSource="{x:Static tasksVm:ResinPlanSettingsViewModel.LeyLineTypeChoices}"
-                                  SelectedItem="{Binding LeyLineType, Mode=TwoWay}" ToolTip="{i18n:T 启示之花产出角色经验书，藏金之花产出摩拉。}"
-                                  AutomationProperties.Name="{i18n:T 地脉花类型}"/>
-                    </StackPanel>
-                </WrapPanel>
-                <ItemsControl Style="{StaticResource PreviewLines}" ItemsSource="{Binding Preview.Lines[LeyLine], Mode=OneWay}"/>
-            </StackPanel>
-        </Border>
-
-        <!-- 9. 备选秘境：只在秘境跟随培养计划时使用 -->
-        <Border Style="{StaticResource PlanCard}"
-                Visibility="{Binding DomainSource.IsTrainingPlan, Mode=OneWay, Converter={StaticResource SoloVisibility}}">
-            <StackPanel>
-                <ui:TextBlock FontTypography="BodyStrong" Text="{i18n:T 备选秘境}"/>
-                <TextBlock Style="{StaticResource SoloDescription}" Text="{i18n:T 最后还有体力时刷取；地脉花开启时体力通常已经用完，想刷备选秘境请关闭地脉花。}"/>
-                <WrapPanel IsEnabled="{Binding Domain.Enabled, Mode=OneWay}">
-                    <StackPanel Style="{StaticResource PlanChoice}">
-                        <vio:CascadingComboBox Width="210" PlaceholderText="{i18n:T 留空则保留体力}"
-                                               behavior:DomainCascadingComboBoxBehavior.ClearValue="{Binding FallbackDomain, Mode=TwoWay}"
-                                               behavior:DomainCascadingComboBoxBehavior.UseFullLabelsWhenOpen="True"
-                                               ItemsSource="{x:Static training:TrainingGuideDomainOptions.Items}"
-                                               SelectedCascadingItem="{Binding FallbackDomain, Mode=TwoWay, Converter={StaticResource DomainNameConverter}}"/>
-                        <TextBlock Style="{StaticResource PlanLabel}" Margin="16,0,8,0" Text="{i18n:T 周日奖励}"/>
-                        <ComboBox Width="72" ItemsSource="{x:Static tasksVm:AutoDomainSettingsViewModel.SundayChoices}"
-                                  SelectedItem="{Binding FallbackSunday, Mode=TwoWay}" ToolTip="{i18n:T 周日或限时全开时，按游戏内从左到右的顺序选择奖励。}"
-                                  AutomationProperties.Name="{i18n:T 备选秘境的周日或限时奖励}"/>
-                    </StackPanel>
-                </WrapPanel>
-                <ItemsControl Style="{StaticResource PreviewLines}" ItemsSource="{Binding Preview.Lines[FallbackDomain], Mode=OneWay}"/>
-            </StackPanel>
-        </Border>
+        </ui:CardExpander>
     </StackPanel>
 </UserControl>

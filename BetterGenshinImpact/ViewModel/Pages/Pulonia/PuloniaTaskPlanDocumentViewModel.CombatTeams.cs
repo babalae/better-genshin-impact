@@ -9,7 +9,7 @@ using Newtonsoft.Json.Linq;
 
 namespace BetterGenshinImpact.ViewModel.Pages.Pulonia;
 
-/// <summary>计划的默认战斗队伍，以及任务实际使用的战斗队伍说明；取值规则与运行准备共用。</summary>
+/// <summary>计划的默认战斗队伍与“完成后”设置，以及任务实际使用的战斗队伍说明；取值规则与运行准备共用。</summary>
 public partial class PuloniaTaskPlanDocumentViewModel
 {
     /// <summary>战斗队伍目录的只读副本，由编辑会话统一刷新；未加载时为 null。</summary>
@@ -26,6 +26,17 @@ public partial class PuloniaTaskPlanDocumentViewModel
         {
             if (_plan.CombatTeamId != value)
                 ApplyMutation(() => _plan.CombatTeamId = value, null);
+        }
+    }
+
+    /// <summary>计划的“完成后”设置；修改形成一次撤销记录并自动保存。</summary>
+    internal PuloniaPlanCompletion Completion
+    {
+        get => _plan.Completion;
+        set
+        {
+            if (_plan.Completion != value)
+                ApplyMutation(() => _plan.Completion = value, null);
         }
     }
 

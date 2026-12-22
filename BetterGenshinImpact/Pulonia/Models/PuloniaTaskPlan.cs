@@ -53,7 +53,7 @@ public sealed class PuloniaTaskPlan
     public string? Description { get; set; }
 
     /// <summary>
-    /// 计划用途标记，仅用于界面归属分组，不参与执行逻辑；旧文件缺省时按普通计划读取。
+    /// 计划用途标记，用于界面归属分组和选择通知事件，不影响任务执行；旧文件缺省时按普通计划读取。
     /// </summary>
     [JsonProperty("purpose", Required = Required.DisallowNull)]
     public PuloniaTaskPlanPurpose Purpose { get; set; } = PuloniaTaskPlanPurpose.General;
@@ -83,4 +83,13 @@ public sealed class PuloniaTaskPlan
     /// </summary>
     [JsonProperty("combat_team_id")]
     public string? CombatTeamId { get; set; }
+
+    /// <summary>
+    /// “完成后”设置：通知、检查每日奖励和关闭操作。只对直接运行的计划生效，被引用时忽略。
+    /// </summary>
+    [JsonProperty("completion", Required = Required.DisallowNull)]
+    public PuloniaPlanCompletion Completion { get; set; } = new();
+
+    /// <summary>没有设置“完成后”时不写出，已有计划文件的内容不变。</summary>
+    public bool ShouldSerializeCompletion() => Completion != new PuloniaPlanCompletion();
 }

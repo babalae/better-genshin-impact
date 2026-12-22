@@ -26,4 +26,10 @@ public sealed class PuloniaTaskPlanViewState
     /// </summary>
     [JsonProperty("collapsed_task_ids", Required = Required.DisallowNull)]
     public Dictionary<string, List<string>> CollapsedTaskIds { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 新一条龙页上次选中的配置 ID，下次启动时恢复；配置已不存在时忽略。
+    /// </summary>
+    [JsonProperty("selected_one_dragon_id", NullValueHandling = NullValueHandling.Ignore)]
+    public string? SelectedOneDragonId { get; set; }
 }
