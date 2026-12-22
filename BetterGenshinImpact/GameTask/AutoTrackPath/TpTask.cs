@@ -1020,7 +1020,7 @@ public class TpTask : ITpTask
         throw new TpPointNotActivate(failureReason);
     }
 
-    private static void TrySaveTeleportFailureScreenshot(string reason, ImageRegion? capture = null)
+    private void TrySaveTeleportFailureScreenshot(string reason, ImageRegion? capture = null)
     {
         if (!RuntimeHelper.IsDebuggerAttached)
         {
