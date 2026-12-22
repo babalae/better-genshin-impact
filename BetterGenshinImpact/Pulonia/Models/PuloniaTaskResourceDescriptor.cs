@@ -60,6 +60,12 @@ public sealed class PuloniaTaskResourceDescriptor
     /// <summary>仓库索引中的标签，例如“战斗”“纳西妲”；目录和本地资源为空。</summary>
     public IReadOnlyList<string> Tags { get; init; } = [];
 
+    /// <summary>仓库索引中的脚本版本；只有仓库 JS 项目提供。</summary>
+    public string Version { get; init; } = string.Empty;
+
+    /// <summary>仓库索引中的作者名称，第一位为主要作者；只有仓库 JS 项目提供。</summary>
+    public IReadOnlyList<string> Authors { get; init; } = [];
+
     /// <summary>仓库索引中的说明；JS 项目的第一段是脚本的显示名称，没有说明时为空。</summary>
     public string Description { get; init; } = string.Empty;
 
@@ -92,6 +98,8 @@ public sealed class PuloniaTaskResourceDescriptor
         Location, IsDirectory, IsRootDirectory, Size, LastWriteTime, ChildResourceCount, Resource)
     {
         Tags = Tags,
+        Version = Version,
+        Authors = Authors,
         Description = Description
     };
 }

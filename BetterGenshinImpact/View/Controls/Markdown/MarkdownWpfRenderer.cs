@@ -38,6 +38,9 @@ namespace BetterGenshinImpact.View.Controls.Markdown;
 internal sealed class MarkdownWpfRenderer
 {
     private static readonly double[] HeadingFontSizes = [30, 25, 21, 18, 16, 14];
+
+    /// <summary>紧凑排版的标题字号，用于较窄的详情面板。</summary>
+    private static readonly double[] CompactHeadingFontSizes = [18, 16, 15, 14, 13, 13];
     private static readonly Regex ClosingHtmlTagRegex = new(
         "^<\\s*/\\s*([a-zA-Z0-9]+)\\s*>",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -83,8 +86,8 @@ internal sealed class MarkdownWpfRenderer
             Background = Brushes.Transparent,
             PagePadding = new Thickness(20, 16, 20, 24),
             ColumnWidth = double.PositiveInfinity,
-            FontSize = 14,
-            LineHeight = 22
+            FontSize = _owner.IsCompact ? 13 : 14,
+            LineHeight = _owner.IsCompact ? 21 : 22
         };
         document.SetResourceReference(TextElement.FontFamilyProperty, "TextThemeFontFamily");
         document.SetResourceReference(TextElement.ForegroundProperty, "MarkdownForegroundBrush");
@@ -347,7 +350,7 @@ internal sealed class MarkdownWpfRenderer
         var level = Math.Clamp(headingBlock.Level, 1, 6);
         var paragraph = new Paragraph
         {
-            FontSize = HeadingFontSizes[level - 1],
+            FontSize = (_owner.IsCompact ? CompactHeadingFontSizes : HeadingFontSizes)[level - 1],
             FontWeight = level <= 2 ? FontWeights.SemiBold : FontWeights.Medium,
             Margin = new Thickness(0, level == 1 ? 8 : 18, 0, level <= 2 ? 12 : 8),
             Padding = level <= 2 ? new Thickness(0, 0, 0, 7) : new Thickness(0),

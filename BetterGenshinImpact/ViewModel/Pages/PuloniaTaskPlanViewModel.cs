@@ -357,9 +357,12 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
     {
         if (targetNode is null)
             return;
-        // 1. 选择资源和常用运行选项
-        var creation = PuloniaTaskCreationDialog.Show(Session.TaskService.Definitions, Session.ResourceCatalog, taskType,
-            owner: Application.Current.MainWindow);
+        // 1. 选择资源和常用运行选项；JS 脚本使用独立的画廊窗口
+        var creation = taskType == "javascript"
+            ? PuloniaJavaScriptTaskCreationDialog.Show(Session.TaskService.Definitions, Session.ResourceCatalog,
+                Application.Current.MainWindow)
+            : PuloniaTaskCreationDialog.Show(Session.TaskService.Definitions, Session.ResourceCatalog, taskType,
+                owner: Application.Current.MainWindow);
         if (creation is null)
             return;
         var task = creation.Task;

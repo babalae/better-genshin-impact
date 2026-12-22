@@ -210,9 +210,20 @@ public sealed class PuloniaTaskResourceCatalog
                 directory, rootDirectory, size, time, count, reference)
             {
                 Tags = (node?["tags"] as JArray)?.Values<string?>().OfType<string>().ToArray() ?? [],
+                // 路线数量很多且界面不显示版本和作者，只为 JS 项目读取
+                Version = taskType == "javascript" ? node?.Value<string>("version") ?? string.Empty : string.Empty,
+                Authors = taskType == "javascript" ? ReadAuthors(node) : [],
                 Description = node?.Value<string>("description") ?? string.Empty
             });
         }
+    }
+
+    /// <summary>读取索引节点的作者名称；authors 为空时使用旧字段 author。</summary>
+    private static IReadOnlyList<string> ReadAuthors(JObject? node)
+    {
+        var names = (node?["authors"] as JArray)?.OfType<JObject>().Select(author => author.Value<string>("name"))
+            .Where(name => !string.IsNullOrWhiteSpace(name)).OfType<string>().ToArray() ?? [];
+        return names.Length == 0 && node?.Value<string>("author") is { Length: > 0 } single ? [single] : names;
     }
 
     /// <summary>

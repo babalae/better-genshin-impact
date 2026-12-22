@@ -42,6 +42,11 @@ public partial class PuloniaTaskCreationDialogViewModel : ViewModel
     private IReadOnlyList<PuloniaTaskResourceDescriptor> _allResources = [];
 
     /// <summary>
+    /// 尚未过滤的资源索引，供派生的添加窗口建立自己的列表；每次重新读取都会换成新的实例。
+    /// </summary>
+    protected IReadOnlyList<PuloniaTaskResourceDescriptor> AllResources => _allResources;
+
+    /// <summary>
     /// 防止较早的异步预览覆盖用户后来选择的资源。
     /// </summary>
     private int _previewGeneration;
@@ -278,6 +283,16 @@ public partial class PuloniaTaskCreationDialogViewModel : ViewModel
     /// 当前显示的资源预览；仓库 JS 预览持有一次性预览目录，切换或关闭时释放。
     /// </summary>
     private PuloniaTaskResourcePreview? _currentPreview;
+
+    /// <summary>
+    /// 当前显示的资源预览；正在读取或读取失败时为空。
+    /// </summary>
+    protected PuloniaTaskResourcePreview? CurrentPreview => _currentPreview;
+
+    /// <summary>
+    /// 最近一次资源详情读取；失败和取消都写入界面状态，等待它不会抛出异常。
+    /// </summary>
+    protected Task ResourcePreviewTask { get; private set; } = Task.CompletedTask;
 
     /// <summary>
     /// 当前 JS 项目自定义设置的加载状态或空状态说明。
@@ -527,7 +542,7 @@ public partial class PuloniaTaskCreationDialogViewModel : ViewModel
         SetSuggestedName(value.DisplayName);
         var cancellationTokenSource = new CancellationTokenSource();
         _previewCancellationTokenSource = cancellationTokenSource;
-        _ = LoadResourcePreviewAsync(value, generation, cancellationTokenSource);
+        ResourcePreviewTask = LoadResourcePreviewAsync(value, generation, cancellationTokenSource);
     }
 
     /// <summary>
@@ -752,9 +767,9 @@ public partial class PuloniaTaskCreationDialogViewModel : ViewModel
     }
 
     /// <summary>
-    /// 使用缓存索引完成不区分大小写的名称和路径过滤。
+    /// 使用缓存索引完成不区分大小写的名称和路径过滤；重新读取索引后也会调用。
     /// </summary>
-    private void ApplyResourceFilter()
+    protected virtual void ApplyResourceFilter()
     {
         var keyword = SearchText.Trim();
         if (IsPathingResourceSelector)
