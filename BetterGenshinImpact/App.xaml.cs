@@ -100,7 +100,7 @@ public partial class App : Application
     /// </summary>
     private readonly IHost _host = CreateStartupHost();
 
-    /// <summary>命令行自动退出时，窗口只释放资源，不再走交互确认或关闭到托盘。</summary>
+    /// <summary>命令行正在收尾，主窗口等待应用统一关闭并释放资源。</summary>
     internal bool IsCliShutdown { get; private set; }
 
     /// <summary>在 WPF 初始化资源之前发布已构建的应用服务。</summary>
@@ -771,6 +771,16 @@ public partial class App : Application
                 await pulonia.DisposeAsync();
         }
         catch (Exception ex) { _exceptionLog.Error(ex, "停止 Pulonia 任务服务时发生异常。"); }
+
+        // 无人值守退出只短暂等待有效草稿落盘，保存失败后继续关闭宿主。
+        try
+        {
+            var settings = _host.Services.GetRequiredService<QuestVoiceSettingsViewModel>();
+            if (!await settings.FlushSettingsAsync().WaitAsync(TimeSpan.FromSeconds(2)))
+                _exceptionLog.Warning("命令行退出前未能保存自动配音路线草稿。");
+        }
+        catch (TimeoutException) { _exceptionLog.Warning("命令行退出前等待保存自动配音路线草稿超时。"); }
+        catch (Exception ex) { _exceptionLog.Error(ex, "命令行退出前保存自动配音路线草稿时发生异常。"); }
 
         try { await StopHostAsync(); }
         catch (Exception ex) { _exceptionLog.Error(ex, "停止命令行宿主时发生异常。"); }

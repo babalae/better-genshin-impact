@@ -650,8 +650,12 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task OnClosingAsync(CancelEventArgs e)
     {
-        // 命令行已等待运行结束且宿主正在停止，无需再次发起交互式退出。
-        if (Application.Current is App { IsCliShutdown: true }) return;
+        // 命令行收尾时拦截手动关窗，最终调用 Application.Shutdown 时 WPF 会忽略此取消。
+        if (Application.Current is App { IsCliShutdown: true })
+        {
+            e.Cancel = true;
+            return;
+        }
 
         // “关闭到托盘”只隐藏当前实例，不应因为其他实例仍在运行而阻止隐藏窗口。
         if (Config.CommonConfig.ExitToTray)
