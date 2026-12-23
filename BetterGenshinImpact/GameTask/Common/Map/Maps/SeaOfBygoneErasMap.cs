@@ -76,7 +76,7 @@ public class SeaOfBygoneErasMap : SceneBaseMap
             Select(i => new Point(i.X, i.Y)).OrderBy(i => i.X).ThenBy(i => i.Y).ToList();
     }
 
-    public override Point2f GetBigMapPosition(Mat greyBigMapMat)
+    public override Point2f GetBigMapPosition(Mat greyBigMapMat, double? bigMapErrorLimit = null)
     {
         var rect = GetBigMapRectByTeleports(greyBigMapMat);
         if (rect != default)
@@ -84,10 +84,10 @@ public class SeaOfBygoneErasMap : SceneBaseMap
             return rect.GetCenterPoint();
         }
 
-        return base.GetBigMapPosition(greyBigMapMat);
+        return base.GetBigMapPosition(greyBigMapMat, bigMapErrorLimit);
     }
 
-    public override Rect GetBigMapRect(Mat greyBigMapMat)
+    public override Rect GetBigMapRect(Mat greyBigMapMat, double? bigMapErrorLimit = null)
     {
         var rect = GetBigMapRectByTeleports(greyBigMapMat);
         if (rect != default)
@@ -95,7 +95,7 @@ public class SeaOfBygoneErasMap : SceneBaseMap
             return rect;
         }
 
-        return base.GetBigMapRect(greyBigMapMat);
+        return base.GetBigMapRect(greyBigMapMat, bigMapErrorLimit);
     }
 
     private Rect GetBigMapRectByTeleports(Mat greyBigMapMat)

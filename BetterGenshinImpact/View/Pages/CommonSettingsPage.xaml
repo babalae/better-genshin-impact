@@ -7,6 +7,7 @@
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:pages="clr-namespace:BetterGenshinImpact.ViewModel.Pages"
       xmlns:config="clr-namespace:BetterGenshinImpact.Core.Config"
+      xmlns:trackPath="clr-namespace:BetterGenshinImpact.GameTask.AutoTrackPath"
       xmlns:media="clr-namespace:System.Windows.Media;assembly=PresentationCore"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
@@ -1519,6 +1520,44 @@
                               Margin="0,0,36,0"
                               ItemsSource="{Binding MapPathingTypes}"
                               SelectedItem="{Binding Config.PathingConditionConfig.MapMatchingMethod}" />
+                </Grid>
+
+            </ui:CardControl.Header>
+        </ui:CardControl>
+
+        <ui:CardControl Margin="0,0,0,12" Icon="{ui:SymbolIcon Map24}">
+            <ui:CardControl.Header>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:TextBlock Grid.Row="0"
+                                  Grid.Column="0"
+                                  FontTypography="Body"
+                                  Text="{i18n:T 大地图定位方式}"
+                                  TextWrapping="Wrap" />
+                    <ui:TextBlock Grid.Row="1"
+                                  Grid.Column="0"
+                                  Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
+                                  Text="{i18n:T 传送点网络通过传送锚点和七天神像推算大地图坐标。选择优先模式时，定位失败后会自动尝试另一种方式。}"
+                                  TextWrapping="Wrap" />
+                    <ComboBox Grid.Row="0"
+                              Grid.RowSpan="2"
+                              Grid.Column="1"
+                              MinWidth="120"
+                              Margin="16,0,36,0"
+                              VerticalAlignment="Center"
+                              SelectedValue="{Binding Config.TpConfig.BigMapPositioningMode, Mode=TwoWay}"
+                              SelectedValuePath="Tag">
+                        <ComboBoxItem Content="{i18n:T 仅使用原有定位}" Tag="{x:Static trackPath:BigMapPositioningMode.OriginalOnly}" />
+                        <ComboBoxItem Content="{i18n:T 优先使用原有定位}" Tag="{x:Static trackPath:BigMapPositioningMode.OriginalFirst}" />
+                        <ComboBoxItem Content="{i18n:T 优先使用传送点网络定位}" Tag="{x:Static trackPath:BigMapPositioningMode.LandmarkFirst}" />
+                    </ComboBox>
                 </Grid>
 
             </ui:CardControl.Header>

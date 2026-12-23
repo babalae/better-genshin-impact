@@ -2443,14 +2443,12 @@ public class TpTask : ITpTask
         using var mapScaleButtonRa = ra.Find(GetQuickTeleportRecognitionObject("MapScaleButton", ra));
         if (mapScaleButtonRa.IsExist())
         {
-            var point = RecognizeBigMapCenterPoint(mapName, ra.CacheGreyMat, expectedCenterPoint);
-
-            if (point.IsEmpty())
-            {
-                throw new MapPositionNotRecognizedException("大地图特征点匹配识别位置失败");
-            }
-
-            return point;
+            var positioning = new BigMapPositioning(_tpConfig, Logger);
+            mapName = positioning.NormalizeMapName(mapName);
+            return positioning.Resolve<Point2f>(
+                () => RecognizeBigMapCenterPoint(mapName, ra.CacheGreyMat, expectedCenterPoint, positioning.ErrorLimit(mapName)),
+                () => positioning.GetGrid(ra, mapName)?.WorldCenter(ra.Width, ra.Height))
+                ?? throw new MapPositionNotRecognizedException("大地图定位失败，原有定位和传送点网络均未获得可信坐标");
         }
         else
         {
@@ -2458,15 +2456,15 @@ public class TpTask : ITpTask
         }
     }
 
-    private Point2f RecognizeBigMapCenterPoint(string mapName, Mat greyMat, Point2f? expectedCenterPoint = null)
+    private Point2f RecognizeBigMapCenterPoint(string mapName, Mat greyMat, Point2f? expectedCenterPoint, double? errorLimit)
     {
         Point2f imagePoint;
         try
         {
             var map = MapManager.GetMap(mapName, _mapMatchingMethod);
             imagePoint = expectedCenterPoint is Point2f expectedPoint
-                ? map.GetBigMapPosition(greyMat, map.ConvertGenshinMapCoordinatesToImageCoordinates(expectedPoint))
-                : map.GetBigMapPosition(greyMat);
+                ? map.GetBigMapPosition(greyMat, map.ConvertGenshinMapCoordinatesToImageCoordinates(expectedPoint), errorLimit)
+                : map.GetBigMapPosition(greyMat, errorLimit);
         }
         catch (Exception ex) when (!IsTaskStopException(ex))
         {
@@ -2484,8 +2482,14 @@ public class TpTask : ITpTask
             (x, y) = (imagePoint.X * TeyvatMap.BigMap256ScaleTo2048, imagePoint.Y * TeyvatMap.BigMap256ScaleTo2048);
         }
 
-        return MapManager.GetMap(mapName, _mapMatchingMethod)
+        var point = MapManager.GetMap(mapName, _mapMatchingMethod)
             .ConvertImageCoordinatesToGenshinMapCoordinates(new Point2f(x, y))!.Value;
+        if (errorLimit.HasValue ? !float.IsFinite(point.X) || !float.IsFinite(point.Y) : point.IsEmpty())
+        {
+            throw new MapPositionNotRecognizedException("大地图特征点匹配识别位置失败");
+        }
+
+        return point;
     }
 
     private bool TryGetBigMapRect(
@@ -2493,23 +2497,18 @@ public class TpTask : ITpTask
         string mapName,
         out Rect bigMapInAllMapRect)
     {
-        bigMapInAllMapRect = default;
-        try
-        {
-            var map = MapManager.GetMap(mapName, _mapMatchingMethod);
-            var imageRect = map.GetBigMapRect(imageRegion.CacheGreyMat);
-            if (!TryConvertBigMapImageRect(mapName, map, imageRect, out var recognizedRect))
+        var positioning = new BigMapPositioning(_tpConfig, Logger);
+        mapName = positioning.NormalizeMapName(mapName);
+        var result = positioning.Resolve<Rect>(
+            () =>
             {
-                return false;
-            }
-
-            bigMapInAllMapRect = recognizedRect;
-            return true;
-        }
-        catch (Exception e) when (!IsTaskStopException(e))
-        {
-            return false;
-        }
+                var map = MapManager.GetMap(mapName, _mapMatchingMethod);
+                var imageRect = map.GetBigMapRect(imageRegion.CacheGreyMat, positioning.ErrorLimit(mapName));
+                return TryConvertBigMapImageRect(mapName, map, imageRect, out var rect) ? rect : null;
+            },
+            () => positioning.GetGrid(imageRegion, mapName)?.WorldRect(imageRegion.Width, imageRegion.Height));
+        bigMapInAllMapRect = result.GetValueOrDefault();
+        return result.HasValue;
     }
 
     private static bool TryConvertBigMapImageRect(
@@ -3889,7 +3888,8 @@ public class TpTask : ITpTask
         return !double.IsNaN(value) && !double.IsInfinity(value);
     }
 
-    private static bool IsTaskStopException(Exception exception)
+    // 定位失败可以改用备用方法，正常结束和取消任务必须原样向上传递。
+    internal static bool IsTaskStopException(Exception exception)
     {
         return exception is NormalEndException or OperationCanceledException;
     }
@@ -3906,7 +3906,10 @@ public class TpTask : ITpTask
     /// </summary>
     /// <param name="region"></param>
     /// <returns></returns>
-    public double GetBigMapZoomLevel(ImageRegion region)
+    public double GetBigMapZoomLevel(ImageRegion region) => ReadBigMapZoomLevel(region);
+
+    // 任务及地图遮罩都从当前截图读取滑块，不另外截取画面。
+    internal static double ReadBigMapZoomLevel(ImageRegion region)
     {
         var s = Bv.GetBigMapScale(region);
         // 1~6 的缩放等级

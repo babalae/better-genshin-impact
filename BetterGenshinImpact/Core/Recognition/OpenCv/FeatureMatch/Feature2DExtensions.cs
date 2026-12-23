@@ -47,9 +47,10 @@ public static class Feature2DExtensions
     /// <param name="queryMat">查询图像的 Mat 对象。</param>
     /// <param name="queryMatMask">查询图像的 Mask，用于限定检测特征的区域。</param>
     /// <param name="matcherType">描述符匹配器的类型，默认为 DescriptorMatcherType.FlannBased</param>
+    /// <param name="bigMapErrorLimit">大地图中心一致性误差上限，单位为底图像素。为空时保持原匹配逻辑。</param>
     /// <returns></returns>
     public static Point2f Match(this Feature2D feature2D, KeyPoint[] trainKeyPoints, Mat trainDescriptors, Mat queryMat, Mat? queryMatMask = null,
-        DescriptorMatcherType matcherType = DescriptorMatcherType.FlannBased)
+        DescriptorMatcherType matcherType = DescriptorMatcherType.FlannBased, double? bigMapErrorLimit = null)
     {
         SpeedTimer speedTimer = new();
 
@@ -59,6 +60,7 @@ public static class Feature2DExtensions
 #pragma warning restore CS8604 // 引用类型参数可能为 null。
         speedTimer.Record("模板生成KeyPoint");
 
+        if (bigMapErrorLimit.HasValue && queryKeyPoints.Length < 4) return default;
         var matches = GetMatcher(matcherType).Match(queryDescriptors, trainDescriptors);
         //Finding the Minimum and Maximum Distance
         double minDistance = 1000; //Backward approximation
@@ -103,11 +105,13 @@ public static class Feature2DExtensions
         // algorithm RANSAC Filter the matched results
         var pQuery = pointsQuery.ToPoint2d();
         var pTrain = pointsTrain.ToPoint2d();
-        var outMask = new Mat();
+        using var outMask = new Mat();
         // If the original matching result is null, Skip the filtering step
         if (pQuery.Count > 0 && pTrain.Count > 0)
         {
-            var hMat = Cv2.FindHomography(pQuery, pTrain, HomographyMethods.Ransac, mask: outMask);
+            if (bigMapErrorLimit.HasValue && pQuery.Count < 4) return default;
+            using var hMat = Cv2.FindHomography(pQuery, pTrain, HomographyMethods.Ransac, mask: outMask);
+            if (bigMapErrorLimit.HasValue && (hMat.Empty() || !Cv2.CheckRange(hMat, true))) return default;
             speedTimer.Record("FindHomography");
 
             // 1. 计算查询图像的中心点
@@ -119,6 +123,9 @@ public static class Feature2DExtensions
 
             // 3. 获取变换后的中心点
             var trainCenterPoint = transformedCenterPoints[0];
+            if (bigMapErrorLimit is double limit &&
+                !BigMapMatchValidator.IsValid(pointsQuery, pointsTrain, outMask, queryCenterPoint, trainCenterPoint, limit))
+                return default;
             speedTimer.Record("PerspectiveTransform");
             speedTimer.DebugPrint();
             return trainCenterPoint;
@@ -138,7 +145,7 @@ public static class Feature2DExtensions
     /// </summary>
     /// <returns></returns>
     public static Point2f KnnMatch(this Feature2D feature2D, KeyPoint[] trainKeyPoints, Mat trainDescriptors, Mat queryMat, Mat? queryMatMask = null,
-        DescriptorMatcherType matcherType = DescriptorMatcherType.FlannBased)
+        DescriptorMatcherType matcherType = DescriptorMatcherType.FlannBased, double? bigMapErrorLimit = null)
     {
         SpeedTimer speedTimer = new();
         using var queryDescriptors = new Mat();
@@ -177,9 +184,9 @@ public static class Feature2DExtensions
         speedTimer.Record("GetGoodMatchPoints");
 
         // 使用RANSAC找到变换矩阵
-        var mask = new Mat();
-        var hMat = Cv2.FindHomography(srcPts.ToList().ToPoint2d(), dstPts.ToList().ToPoint2d(), HomographyMethods.Ransac, 3.0, mask);
-        if (hMat.Empty())
+        using var mask = new Mat();
+        using var hMat = Cv2.FindHomography(srcPts.ToList().ToPoint2d(), dstPts.ToList().ToPoint2d(), HomographyMethods.Ransac, 3.0, mask);
+        if (hMat.Empty() || (bigMapErrorLimit.HasValue && !Cv2.CheckRange(hMat, true)))
         {
             return new Point2f();
         }
@@ -192,6 +199,9 @@ public static class Feature2DExtensions
         var centerPoint = new Point2f(w / 2f, h / 2f);
         Point2f[] centerPoints = [centerPoint];
         Point2f[] transformedCenter = Cv2.PerspectiveTransform(centerPoints, hMat);
+        if (bigMapErrorLimit is double limit &&
+            !BigMapMatchValidator.IsValid(srcPts, dstPts, mask, centerPoint, transformedCenter[0], limit))
+            return default;
 
         speedTimer.Record("PerspectiveTransform");
         speedTimer.DebugPrint();
@@ -264,7 +274,7 @@ public static class Feature2DExtensions
         Rect searchRect,
         Mat queryMat,
         Mat? queryMatMask = null,
-        int expandCells = 2)
+        int expandCells = 2, double? bigMapErrorLimit = null)
     {
         if (splitBlocks.Length == 0 || splitBlocks[0].Length == 0)
         {
@@ -294,7 +304,8 @@ public static class Feature2DExtensions
 
             using (descriptors)
             {
-                return feature2D.KnnMatch(mergedBlock.KeyPointArray, descriptors, queryMat, queryMatMask);
+                return feature2D.KnnMatch(mergedBlock.KeyPointArray, descriptors, queryMat, queryMatMask,
+                    bigMapErrorLimit: bigMapErrorLimit);
             }
         }
         catch
@@ -304,7 +315,7 @@ public static class Feature2DExtensions
     }
 
     public static Point2f[] KnnMatchCorners(this Feature2D feature2D, KeyPoint[] trainKeyPoints, Mat trainDescriptors, Mat queryMat, Mat? queryMatMask = null,
-        DescriptorMatcherType matcherType = DescriptorMatcherType.FlannBased)
+        DescriptorMatcherType matcherType = DescriptorMatcherType.FlannBased, double? bigMapErrorLimit = null)
     {
         SpeedTimer speedTimer = new();
         using var queryDescriptors = new Mat();
@@ -343,9 +354,9 @@ public static class Feature2DExtensions
         speedTimer.Record("GetGoodMatchPoints");
 
         // 使用RANSAC找到变换矩阵
-        var mask = new Mat();
-        var hMat = Cv2.FindHomography(srcPts.ToList().ToPoint2d(), dstPts.ToList().ToPoint2d(), HomographyMethods.Ransac, 3.0, mask);
-        if (hMat.Empty())
+        using var mask = new Mat();
+        using var hMat = Cv2.FindHomography(srcPts.ToList().ToPoint2d(), dstPts.ToList().ToPoint2d(), HomographyMethods.Ransac, 3.0, mask);
+        if (hMat.Empty() || (bigMapErrorLimit.HasValue && !Cv2.CheckRange(hMat, true)))
         {
             return [];
         }
@@ -360,14 +371,26 @@ public static class Feature2DExtensions
         objCorners[3] = new Point2f(queryMat.Cols, 0);
 
         var sceneCorners = Cv2.PerspectiveTransform(objCorners, hMat);
+        if (bigMapErrorLimit is double limit)
+        {
+            // 范围定位最终使用外接矩形。透视变形时其中心可能远离投影后的截图中心。
+            if (sceneCorners.Any(p => !float.IsFinite(p.X) || !float.IsFinite(p.Y))) return [];
+            var rect = Cv2.BoundingRect(sceneCorners);
+            var center = new Point2f(rect.X + rect.Width / 2f, rect.Y + rect.Height / 2f);
+            if (rect.Width <= 0 || rect.Height <= 0 ||
+                !BigMapMatchValidator.IsValid(srcPts, dstPts, mask, new Point2f(queryMat.Cols / 2f, queryMat.Rows / 2f), center, limit))
+                return [];
+        }
         speedTimer.Record("PerspectiveTransform");
         speedTimer.DebugPrint();
         return sceneCorners;
     }
 
-    public static Rect KnnMatchRect(this Feature2D feature2D, KeyPoint[] trainKeyPoints, Mat trainDescriptors, Mat queryMat, Mat? queryMatMask = null)
+    public static Rect KnnMatchRect(this Feature2D feature2D, KeyPoint[] trainKeyPoints, Mat trainDescriptors, Mat queryMat,
+        Mat? queryMatMask = null, double? bigMapErrorLimit = null)
     {
-        var corners = KnnMatchCorners(feature2D, trainKeyPoints, trainDescriptors, queryMat, queryMatMask);
+        var corners = KnnMatchCorners(feature2D, trainKeyPoints, trainDescriptors, queryMat, queryMatMask,
+            bigMapErrorLimit: bigMapErrorLimit);
         if (corners.Length == 0)
         {
             return default;
