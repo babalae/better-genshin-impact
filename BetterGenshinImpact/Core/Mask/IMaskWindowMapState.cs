@@ -1,5 +1,3 @@
-using System.Windows;
-
 namespace BetterGenshinImpact.Core.Mask;
 
 /// <summary>
@@ -10,7 +8,7 @@ public interface IMaskWindowMapState
     /// <summary>
     /// 字段为 null 表示不修改；多次调用合并为一个快照
     /// </summary>
-    void Update(bool? isInBigMap = null, Rect? bigMapViewport = null, Rect? miniMapViewport = null);
+    void Update(bool? isInBigMap = null, MaskMapViewport? bigMapViewport = null, MaskMapViewport? miniMapViewport = null);
 
     /// <summary>
     /// 退出大地图并清空两个视口。在任务开始、地图遮罩关闭时调用
@@ -22,9 +20,14 @@ public interface IMaskWindowMapState
 /// 地图点位区域的不可变快照
 /// </summary>
 /// <param name="IsInBigMap">是否在大地图界面</param>
-/// <param name="BigMapViewport">大地图视口（2048 级地图坐标），空矩形表示不显示</param>
-/// <param name="MiniMapViewport">小地图视口，空矩形表示不显示</param>
-public sealed record MaskWindowMapSnapshot(bool IsInBigMap, Rect BigMapViewport, Rect MiniMapViewport)
+/// <param name="BigMapViewport">大地图视口</param>
+/// <param name="MiniMapViewport">小地图视口</param>
+public sealed record MaskWindowMapSnapshot(bool IsInBigMap, MaskMapViewport BigMapViewport, MaskMapViewport MiniMapViewport)
 {
+    /// <summary>
+    /// 当前界面使用的视口：大地图界面为大地图视口，否则为小地图视口
+    /// </summary>
+    public MaskMapViewport ActiveViewport => IsInBigMap ? BigMapViewport : MiniMapViewport;
+
     public static MaskWindowMapSnapshot Empty { get; } = new(false, default, default);
 }

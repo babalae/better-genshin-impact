@@ -2,12 +2,10 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Core.Recognition.OpenCv;
-using BetterGenshinImpact.GameTask.AutoPathing;
 using BetterGenshinImpact.GameTask.Common.BgiVision;
 using BetterGenshinImpact.GameTask.Common.Element.Assets;
 using BetterGenshinImpact.GameTask.Common.Map.Maps;
 using BetterGenshinImpact.GameTask.Common.Map.Maps.Base;
-using BetterGenshinImpact.GameTask.Common.Map.Maps.Layer;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Mask;
@@ -50,8 +48,6 @@ public class MapMaskTrigger : ITaskTrigger
     /// </summary>
     private readonly MapMaskConfig _maskConfig;
 
-    private readonly string _mapMatchingMethod;
-
     private readonly TemplateMatchStabilityDetector _detector = new();
 
     private DateTime _prevExecute = DateTime.MinValue;
@@ -59,13 +55,20 @@ public class MapMaskTrigger : ITaskTrigger
     // 图像连续稳定次数
     private int _stableCount = 0;
 
-    private ISceneMap _teyvatMap => MapManager.GetMap(MapTypes.Teyvat, _mapMatchingMethod);
-    private OpenCvSharp.Rect _prevRect = default;
-    private readonly object _prevRectLock = new();
+    /// <summary>
+    /// 大地图识别，只在大地图后台线程上使用
+    /// </summary>
+    private readonly BigMapSceneLocator _bigMapLocator = new();
 
-    private const int RectDebounceThreshold = 3;
+    /// <summary>
+    /// 小地图识别，只在小地图后台线程上使用
+    /// </summary>
+    private readonly MiniMapSceneLocator _miniMapLocator = new();
 
-    private readonly NavigationInstance _navigationInstance = new();
+    /// <summary>
+    /// 最近一次识别到的地图，大、小地图都会更新。只用作大地图识别时最先匹配的地图，过期也不影响结果
+    /// </summary>
+    private volatile MapTypes _lastMapType = MapTypes.Teyvat;
 
     /// <summary>
     /// 创建地图遮罩触发器
@@ -77,7 +80,6 @@ public class MapMaskTrigger : ITaskTrigger
         _runtime = runtime;
         _config = config;
         _maskConfig = config.MapMaskConfig;
-        _mapMatchingMethod = config.PathingConditionConfig.MapMatchingMethod;
     }
 
 
@@ -143,7 +145,7 @@ public class MapMaskTrigger : ITaskTrigger
             var region = content.CaptureRectArea;
             var inBigMapUi = content.CurrentGameUiCategory == GameUiCategory.BigMap || Bv.IsInBigMapUi(region);
             var mapMatchingMethod = _config.PathingConditionConfig.MapMatchingMethod;
-            Rect? miniMapViewport = null;
+            MaskMapViewport? miniMapViewport = null;
 
             if (inBigMapUi)
             {
@@ -192,13 +194,8 @@ public class MapMaskTrigger : ITaskTrigger
                     }
                     else
                     {
-                        miniMapViewport = new Rect(0, 0, 0, 0);
+                        miniMapViewport = default(MaskMapViewport);
                     }
-                }
-
-                lock (_prevRectLock)
-                {
-                    _prevRect = default;
                 }
             }
 
@@ -319,34 +316,14 @@ public class MapMaskTrigger : ITaskTrigger
             return;
         }
 
-        OpenCvSharp.Rect prevRect;
-        lock (_prevRectLock)
+        var viewport = _bigMapLocator.Locate(workItem.Mat, _lastMapType);
+        if (viewport is { } located)
         {
-            prevRect = _prevRect;
+            _lastMapType = located.MapType;
         }
 
-        var sceneMap = (SceneBaseMap)MapManager.GetMap(MapTypes.Teyvat, workItem.MapMatchingMethod);
-        var rect256 = BigMapTeyvat256Layer.GetInstance(sceneMap).GetBigMapRect(workItem.Mat, prevRect);
-        if (rect256 != default)
-        {
-            if (rect256 is { Width: < 50, Height: < 40 } || rect256 is { Width: > 3000, Height: > 1800 })
-            {
-                lock (_prevRectLock)
-                {
-                    _prevRect = default;
-                }
-                return;
-            }
-
-            lock (_prevRectLock)
-            {
-                _prevRect = rect256;
-            }
-        }
-
-        const int s = TeyvatMap.BigMap256ScaleTo2048;
-        var rect2048 = new Rect(rect256.X * s, rect256.Y * s, rect256.Width * s, rect256.Height * s);
-        PublishMapState(bigMapViewport: rect2048);
+        // 识别失败时发布空视口，隐藏点位
+        PublishMapState(bigMapViewport: viewport ?? default(MaskMapViewport));
     }
 
     /// <summary>
@@ -363,16 +340,15 @@ public class MapMaskTrigger : ITaskTrigger
         using var imageRegion = new ImageRegion(workItem.Mat, 0, 0);
         workItem.Mat = null;
 
-        // 遮罩会持续收到新帧，分类的分区都匹配失败时等下一帧，不做耗时数秒的全图匹配
-        _navigationInstance.GetPositionStable(imageRegion, nameof(MapTypes.Teyvat), workItem.MapMatchingMethod, out var result, allowFullSearch: false);
-        if (result != null)
+        if (_miniMapLocator.Locate(imageRegion, workItem.MapMatchingMethod) is { } located)
         {
-            var sceneMap = MapManager.GetMap(MapTypes.Teyvat, workItem.MapMatchingMethod);
-            PublishMapState(miniMapViewport: CreateMiniMapViewport(result, sceneMap));
+            _lastMapType = located.MapType;
+            var sceneMap = MapManager.GetMap(located.MapType, workItem.MapMatchingMethod);
+            PublishMapState(miniMapViewport: new MaskMapViewport(located.MapType, CreateMiniMapViewport(located.Match, sceneMap)));
         }
         else
         {
-            PublishMapState(miniMapViewport: new Rect(0, 0, 0, 0));
+            PublishMapState(miniMapViewport: default(MaskMapViewport));
         }
     }
 
@@ -395,7 +371,7 @@ public class MapMaskTrigger : ITaskTrigger
     /// 写入遮罩窗口地图点位状态。任意线程调用，立即返回；多次写入由状态对象按字段合并，
     /// 遮罩窗口侧合并后在 UI 线程刷新
     /// </summary>
-    private void PublishMapState(bool? isInBigMap = null, Rect? bigMapViewport = null, Rect? miniMapViewport = null)
+    private void PublishMapState(bool? isInBigMap = null, MaskMapViewport? bigMapViewport = null, MaskMapViewport? miniMapViewport = null)
     {
         // 后台定位线程可能在本运行环境停止后才算完，此时结果已作废，直接丢弃（解绑时状态已由 GameRuntimeService 重置）
         if (_runtime.IsStopping)
