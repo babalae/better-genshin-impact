@@ -25,4 +25,7 @@ public static class HttpClientNames
 
     /// <summary>AI 模型提供方。请求带密钥，关闭自动重定向，避免密钥被转发到其他地址。超时 20 秒</summary>
     public const string AiProvider = "bgi-ai-provider";
+
+    /// <summary>SD2 小屏幕。局域网直连，关闭自动重定向。超时 3 秒。</summary>
+    public const string SmallDisplay = "bgi-small-display";
 }

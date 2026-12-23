@@ -305,6 +305,9 @@ public partial class AllConfig : ObservableObject
     /// </summary>
     public ExternalAccessConfig ExternalAccessConfig { get; set; } = new();
 
+    /// <summary>SD2 小屏幕的连接与状态发送配置。</summary>
+    public SmallDisplayConfig SmallDisplayConfig { get; set; } = new();
+
     /// <summary>
     /// 网络与代理设置
     /// </summary>

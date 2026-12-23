@@ -1,4 +1,5 @@
 using System;
+using BetterGenshinImpact.Service.SmallDisplay;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Core.Recognition.OpenCv;
@@ -203,6 +204,8 @@ public class MapMaskTrigger : ITaskTrigger
             }
 
             PublishMapState(isInBigMap: inBigMapUi, miniMapViewport: miniMapViewport);
+            if (inBigMapUi && _stableCount == 0)
+                SmallDisplayActivity.Observe("map-overlay", "地图遮罩");
         }
         catch (Exception e)
         {

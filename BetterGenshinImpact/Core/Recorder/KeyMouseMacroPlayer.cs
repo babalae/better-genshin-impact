@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Input;
+using BetterGenshinImpact.Service.SmallDisplay;
 using BetterGenshinImpact.Core.Recorder.Model;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.Common;
@@ -27,7 +28,9 @@ public class KeyMouseMacroPlayer
     /// <param name="macro">键鼠宏 JSON</param>
     /// <param name="ct">取消令牌</param>
     /// <param name="withDelay">是否在开始前倒计时 3 秒</param>
-    public static async Task PlayMacro(GameRuntime runtime, string macro, CancellationToken ct, bool withDelay = true)
+    /// <param name="displayName">独立回放时显示的脚本名称；配置组已有自己的项目名称。</param>
+    public static async Task PlayMacro(GameRuntime runtime, string macro, CancellationToken ct, bool withDelay = true,
+        string? displayName = null)
     {
         var script = JsonSerializer.Deserialize<KeyMouseScript>(macro, KeyMouseRecorder.JsonOptions) ?? throw new Exception("Failed to deserialize macro");
         // 按本运行环境的截图区域与 DPI 适配录制时的坐标
@@ -45,6 +48,8 @@ public class KeyMouseMacroPlayer
             TaskControl.Logger.LogInformation("开始重放");
         }
 
+        using var display = displayName is null || ct.IsCancellationRequested ? null :
+            SmallDisplayActivity.Show("input-playback", displayName, "键鼠回放");
         await PlayMacro(runtime, script.MacroEvents, ct);
     }
 

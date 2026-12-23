@@ -13,6 +13,7 @@ using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Service;
+using BetterGenshinImpact.Service.SmallDisplay;
 using BetterGenshinImpact.View.Windows;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
@@ -414,6 +415,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
                 {
                     InputHub.Background.Keyboard.KeyPress(User32.VK.VK_SPACE);
                 }
+                SmallDisplayActivity.Observe("auto-story", "自动剧情");
             }
 
             // 对话选项选择
@@ -1162,6 +1164,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
         {
             option.Click();
         }
+        SmallDisplayActivity.Observe("hangout", "自动邀约");
     }
 
     private void AutoHangoutSkipLog(string text)

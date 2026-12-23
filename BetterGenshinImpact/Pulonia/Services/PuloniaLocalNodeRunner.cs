@@ -6,6 +6,7 @@ using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Pulonia.Executors;
 using BetterGenshinImpact.Pulonia.Models;
+using BetterGenshinImpact.Service.SmallDisplay;
 
 namespace BetterGenshinImpact.Pulonia.Services;
 
@@ -64,6 +65,9 @@ internal sealed class PuloniaLocalNodeRunner
         // 4. 持有任务锁期间标记会话，执行器内部不能再通过 TaskRunner 启动任务
         using (lease is not null ? GameTaskSessionScope.Enter() : null)
         {
+            using var display = ct.IsCancellationRequested ? null :
+                SmallDisplayActivity.Show(PuloniaSoloTaskExecutor.ToTaskId(task.TaskType),
+                task.Name, "任务计划", task.TaskType, task.Resource?.RelativePath ?? task.Path);
             return await executor.ExecuteAsync(task, context, ct).ConfigureAwait(false);
         }
     }

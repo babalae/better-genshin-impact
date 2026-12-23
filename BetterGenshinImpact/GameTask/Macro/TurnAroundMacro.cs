@@ -1,6 +1,7 @@
 ﻿using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Input;
 using BetterGenshinImpact.Service;
+using BetterGenshinImpact.Service.SmallDisplay;
 using System.Threading;
 
 namespace BetterGenshinImpact.GameTask.Macro
@@ -20,6 +21,7 @@ namespace BetterGenshinImpact.GameTask.Macro
             }
 
             InputHub.Foreground.Mouse.MoveMouseBy(Config.MacroConfig.RunaroundMouseXInterval, 0);
+            SmallDisplayActivity.Observe("neuvillette-spin", "那维莱特转圈");
             Thread.Sleep(Config.MacroConfig.RunaroundInterval);
         }
     }

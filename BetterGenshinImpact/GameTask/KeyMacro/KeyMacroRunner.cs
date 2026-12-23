@@ -1,4 +1,5 @@
 using BetterGenshinImpact.GameTask.KeyMacro.Script;
+using BetterGenshinImpact.Service.SmallDisplay;
 using BetterGenshinImpact.Model;
 using Microsoft.Extensions.Logging;
 using System;
@@ -371,6 +372,7 @@ internal sealed class KeyMacroRunner
         try
         {
             var running = true;
+            using var display = SmallDisplayActivity.Show("macro", _name, "一键宏");
             while (running)
             {
                 var roundStart = Stopwatch.GetTimestamp();

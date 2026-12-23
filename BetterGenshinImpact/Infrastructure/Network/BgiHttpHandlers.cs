@@ -5,20 +5,20 @@ using System.Net.Http;
 namespace BetterGenshinImpact.Infrastructure.Network;
 
 /// <summary>
-/// 统一的主处理器：所有命名客户端都通过 <see cref="AppWebProxy"/> 决定代理，并使用相同的连接池策略
+/// 统一命名客户端的连接池策略，并按客户端的用途设置代理。
 /// </summary>
 public static class BgiHttpHandlers
 {
     /// <summary>
     /// 创建主处理器
     /// </summary>
-    /// <param name="proxy">程序代理</param>
+    /// <param name="proxy">程序代理；传空时直接连接局域网设备。</param>
     /// <param name="automaticDecompression">是否自动解压缩；断点续传下载需要关闭</param>
     /// <param name="allowAutoRedirect">是否自动跟随重定向；需要逐跳校验地址或请求带密钥时关闭</param>
-    public static SocketsHttpHandler CreatePrimary(IWebProxy proxy, bool automaticDecompression = true, bool allowAutoRedirect = true) => new()
+    public static SocketsHttpHandler CreatePrimary(IWebProxy? proxy, bool automaticDecompression = true, bool allowAutoRedirect = true) => new()
     {
         Proxy = proxy,
-        UseProxy = true,
+        UseProxy = proxy is not null,
         AutomaticDecompression = automaticDecompression ? DecompressionMethods.All : DecompressionMethods.None,
         AllowAutoRedirect = allowAutoRedirect,
         MaxAutomaticRedirections = 10,

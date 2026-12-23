@@ -57,6 +57,7 @@ using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.Service.KeyMacro;
 using BetterGenshinImpact.Service.Notification;
 using BetterGenshinImpact.Service.Notifier;
+using BetterGenshinImpact.Service.SmallDisplay;
 using BetterGenshinImpact.View;
 using BetterGenshinImpact.View.Mask;
 using BetterGenshinImpact.View.Pages;
@@ -286,6 +287,10 @@ public partial class App : Application
                 services.AddSingleton<PluginStoreService>();
                 services.AddSingleton<IPluginStoreSourcesDialog, PluginStoreSourcesDialog>();
                 services.AddSingleton<SoloTaskExecutionService>();
+                services.AddSingleton<SmallDisplayActivity>();
+                services.AddSingleton<SmallDisplayService>();
+                services.AddHostedService(sp => sp.GetRequiredService<SmallDisplayService>());
+                services.AddSingleton<SmallDisplaySettingsViewModel>();
                 services.AddSingleton<InstanceService>();
                 services.AddHostedService(sp => sp.GetRequiredService<InstanceService>());
                 // 外部访问服务：协议适配层统一复用同一能力服务，仅 Primary 实例实际监听端口。

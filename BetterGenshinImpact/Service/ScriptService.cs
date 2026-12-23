@@ -18,6 +18,7 @@ using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.Service.Notification;
 using BetterGenshinImpact.Service.Notification.Model.Enum;
+using BetterGenshinImpact.Service.SmallDisplay;
 using Microsoft.Extensions.Logging;
 
 namespace BetterGenshinImpact.Service;
@@ -27,9 +28,13 @@ public partial class ScriptService : IScriptService
     private readonly ILogger<ScriptService> _logger = App.GetLogger<ScriptService>();
     private readonly TaskTriggerDispatcher _triggers;
 
-    public ScriptService(TaskTriggerDispatcher triggers)
+    /// <summary>报告已进入执行体的调度器项目。</summary>
+    private readonly SmallDisplayActivity _smallDisplay;
+
+    public ScriptService(TaskTriggerDispatcher triggers, SmallDisplayActivity smallDisplay)
     {
         _triggers = triggers;
+        _smallDisplay = smallDisplay;
     }
 
     private static bool IsCurrentHourEqual(string input)
@@ -166,6 +171,7 @@ public partial class ScriptService : IScriptService
                     stopwatch.Reset();
                     stopwatch.Start();
 
+                    using var display = _smallDisplay.Begin(null, project.Name, groupName, project.Type, project.FolderName);
                     await ExecuteProject(runtime, project, ct);
 
                     //多次执行时及时中断

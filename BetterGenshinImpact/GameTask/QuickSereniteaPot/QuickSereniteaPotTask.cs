@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Input;
+using BetterGenshinImpact.Service.SmallDisplay;
 using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.Core.Simulator.Extensions;
 using BetterGenshinImpact.GameTask.AutoGeniusInvokation.Exception;
@@ -68,6 +69,7 @@ public class QuickSereniteaPotTask
         try
         {
             // 打开背包
+            SmallDisplayActivity.Observe("teapot-enter-exit", "一键进出尘歌壶");
             InputHub.Foreground.SimulateAction(GIActions.OpenInventory);
             runtime.CheckAndSleep(500);
             WaitForBagToOpen(runtime);

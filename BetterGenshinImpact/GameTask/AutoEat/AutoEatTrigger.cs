@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Service.SmallDisplay;
 using BetterGenshinImpact.Core.Input;
 using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.Core.Simulator.Extensions;
@@ -92,6 +93,7 @@ public class AutoEatTrigger : ITaskTrigger
                     {
                         // 使用便携营养袋
                         InputHub.Foreground.SimulateAction(GIActions.QuickUseGadget);
+                        SmallDisplayActivity.Observe("eat", "自动吃药");
                         _lastEatTime = now;
                         
                         _logger.LogInformation("检测到红血且不在CD，自动吃药");
@@ -107,6 +109,7 @@ public class AutoEatTrigger : ITaskTrigger
                 {
                     // 走原神动作映射，跟随“快捷使用小道具”键位配置
                     InputHub.Foreground.SimulateAction(GIActions.QuickUseGadget);
+                    SmallDisplayActivity.Observe("eat", "自动吃药");
                     _lastResurrectionTime = now;
                     _logger.LogInformation("检测到复活图标，自动复活");
                 }

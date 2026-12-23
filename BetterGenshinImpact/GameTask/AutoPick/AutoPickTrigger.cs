@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Input;
+using BetterGenshinImpact.Service.SmallDisplay;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.Core.Recognition.OCR;
@@ -340,7 +341,7 @@ public partial class AutoPickTrigger : ITaskTrigger
         if (_externalConfig is { ForceInteraction: true })
         {
             LogPick(content, "直接拾取");
-            InputHub.Foreground.Keyboard.KeyPress(_autoPickAssets.PickVk);
+            PickAndReport();
             return;
         }
 
@@ -493,14 +494,14 @@ public partial class AutoPickTrigger : ITaskTrigger
                 if (_whitelistModeFinalPickList.Contains(text))
                 {
                     LogPick(content, text);
-                    InputHub.Foreground.Keyboard.KeyPress(_autoPickAssets.PickVk);
+                    PickAndReport();
                 }
                 else if (_whitelistFuzzyMatcher.TryMatch(text, out var fuzzyRule)
                          && !_whitelistModeDoNotPickList.Contains(text))
                 {
                     // 精确未命中时才尝试模糊匹配；OCR 原文命中不拾取列表时以用户排除为准
                     LogFuzzyPick(content, fuzzyRule, text);
-                    InputHub.Foreground.Keyboard.KeyPress(_autoPickAssets.PickVk);
+                    PickAndReport();
                 }
 
                 return;
@@ -509,7 +510,7 @@ public partial class AutoPickTrigger : ITaskTrigger
             if (config.BlacklistModePickEnabled && _whiteList.Contains(text))
             {
                 LogPick(content, text);
-                InputHub.Foreground.Keyboard.KeyPress(_autoPickAssets.PickVk);
+                PickAndReport();
                 return;
             }
 
@@ -537,10 +538,17 @@ public partial class AutoPickTrigger : ITaskTrigger
             speedTimer.Record("黑名单判断");
 
             LogPick(content, text);
-            InputHub.Foreground.Keyboard.KeyPress(_autoPickAssets.PickVk);
+            PickAndReport();
         }
 
         speedTimer.DebugPrint();
+    }
+
+    /// <summary>发出已确认的拾取动作，再报告给小屏幕。</summary>
+    private void PickAndReport()
+    {
+        InputHub.Foreground.Keyboard.KeyPress(_autoPickAssets.PickVk);
+        SmallDisplayActivity.Observe("pickup", "自动拾取");
     }
 
     private bool DoNotPick(string text)

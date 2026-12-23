@@ -1,4 +1,5 @@
 ﻿using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Service.SmallDisplay;
 using BetterGenshinImpact.GameTask.Common;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Service;
@@ -25,6 +26,8 @@ public class QuickEnhanceArtifactMacro
         // SystemControl.ActivateWindow(TaskContext.Instance().GameHandle);
 
         var config = Config.MacroConfig;
+        using var display = SmallDisplayActivity.Show(
+            "artifact-enhance", "快速圣遗物强化", "快捷操作");
 
         // 快捷放入 1760x770
         runtime.GameRegion1080PPosClick(1760, 770);

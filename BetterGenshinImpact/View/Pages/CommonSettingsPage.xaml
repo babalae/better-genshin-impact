@@ -97,6 +97,37 @@
         </ui:CardControl>
 
         <ui:CardExpander Margin="0,0,0,12"
+                         DataContext="{Binding SmallDisplay, Mode=OneWay}"
+                         Icon="{ui:SymbolIcon Desktop24}">
+            <ui:CardExpander.Header>
+                <StackPanel>
+                    <ui:TextBlock Text="{i18n:T 连接小屏幕}" />
+                    <ui:TextBlock Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
+                                  Text="{Binding LinkStatus, Mode=OneWay}" />
+                </StackPanel>
+            </ui:CardExpander.Header>
+            <StackPanel IsEnabled="{Binding CanManage, Mode=OneWay}">
+                <TextBlock Margin="0,0,0,12" TextWrapping="Wrap"
+                           Text="{i18n:T 让电脑和 SD2 连到同一个局域网，输入小屏幕显示的 IP 和六位配对码。}" />
+                <WrapPanel Margin="0,0,0,10">
+                    <ui:TextBox Width="156" Margin="0,0,8,6" MaxLength="15"
+                                PlaceholderText="{i18n:T 小屏幕 IP}"
+                                Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" />
+                    <ui:TextBox Width="120" Margin="0,0,8,6" MaxLength="6"
+                                PlaceholderText="{i18n:T 六位配对码}"
+                                Text="{Binding PairCode, UpdateSourceTrigger=PropertyChanged}" />
+                    <ui:Button Margin="0,0,8,6" Appearance="Primary"
+                               Content="{i18n:T 连接}" Command="{Binding PairCommand}" />
+                    <ui:Button Margin="0,0,0,6" Content="{i18n:T 解除配对}"
+                               Command="{Binding UnpairCommand}" />
+                </WrapPanel>
+                <ui:ToggleSwitch Content="{i18n:T 发送任务状态}"
+                                 IsChecked="{Binding Config.Enabled, Mode=TwoWay}" />
+                <TextBlock Margin="0,6,0,0" Text="{Binding Feedback, Mode=OneWay}" TextWrapping="Wrap" />
+            </StackPanel>
+        </ui:CardExpander>
+
+        <ui:CardExpander Margin="0,0,0,12"
                          ContentPadding="0"
                          Icon="{ui:SymbolIcon Globe24}">
             <ui:CardExpander.Header>

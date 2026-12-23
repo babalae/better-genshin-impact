@@ -3,6 +3,7 @@ using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.GameTask.AutoGeniusInvokation.Exception;
 using BetterGenshinImpact.GameTask.Common;
 using BetterGenshinImpact.GameTask.Runtime;
+using BetterGenshinImpact.Service.SmallDisplay;
 using Microsoft.Extensions.Logging;
 using System;
 using static BetterGenshinImpact.GameTask.Common.TaskControl;
@@ -38,6 +39,7 @@ public class OneKeyExpeditionTask(GameRuntime runtime)
                 var ra = region.Find(RecognitionAssets.Get("AutoSkip", "Collect", region.Width, region.Height));
                 if (!ra.IsEmpty())
                 {
+                    using var display = SmallDisplayActivity.Show("dispatch-expedition", "自动重新派遣", "实时任务");
                     ra.Click();
                     Logger.LogInformation("探索派遣：{Text}", "全部领取");
                     _runtime.Sleep(1100);

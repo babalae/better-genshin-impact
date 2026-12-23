@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Service.SmallDisplay;
 using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.Core.Recognition.OpenCv;
 using BetterGenshinImpact.GameTask.Common;
@@ -134,6 +135,7 @@ internal class QuickTeleportTrigger : ITaskTrigger
         {
             ra.Click();
             hasTeleportButton = true;
+            SmallDisplayActivity.Observe("teleport", "快速传送");
             // if ((DateTime.Now - _prevClickTeleportButtonTime).TotalSeconds > 1)
             // {
             //     TaskControl.Logger.LogInformation("快速传送：传送");

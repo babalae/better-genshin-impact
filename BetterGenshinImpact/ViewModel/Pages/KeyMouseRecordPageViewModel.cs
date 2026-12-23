@@ -118,7 +118,7 @@ public partial class KeyMouseRecordPageViewModel : ViewModel
                 .RunThreadAsync(async (runtime, ct) =>
                 {
                     var script = await File.ReadAllTextAsync(path, ct);
-                    await KeyMouseMacroPlayer.PlayMacro(runtime, script, ct);
+                    await KeyMouseMacroPlayer.PlayMacro(runtime, script, ct, displayName: name);
                 });
         }
         catch (Exception e)

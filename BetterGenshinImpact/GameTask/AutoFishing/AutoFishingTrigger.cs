@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Service.SmallDisplay;
 using BetterGenshinImpact.Core.Input;
 using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.Core.Recognition.OCR;
@@ -348,6 +349,7 @@ namespace BetterGenshinImpact.GameTask.AutoFishing
                     // _logger.LogInformation("当前自动选饵抛竿状态[{Enabled}]", TaskContext.Instance().Config.AutoFishingConfig.AutoThrowRodEnabled.ToChinese());
                 }
 
+                SmallDisplayActivity.Observe("semi-auto-fishing", "半自动钓鱼");
                 return Status.Running;
             }
             else

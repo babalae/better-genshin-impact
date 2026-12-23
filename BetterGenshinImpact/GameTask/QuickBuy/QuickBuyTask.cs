@@ -4,6 +4,7 @@ using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.GameTask.Common;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.GameTask.Runtime;
+using BetterGenshinImpact.Service.SmallDisplay;
 using Microsoft.Extensions.Logging;
 
 namespace BetterGenshinImpact.GameTask.QuickBuy;
@@ -23,6 +24,7 @@ public class QuickBuyTask
             return;
         }
 
+        using var display = SmallDisplayActivity.Show("buy", "一键购买", "快捷操作");
         try
         {
             using ImageRegion ra = runtime.CaptureToRectArea();

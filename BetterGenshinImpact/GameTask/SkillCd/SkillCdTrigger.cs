@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Service.SmallDisplay;
 using BetterGenshinImpact.Core.Recognition.OCR;
 using BetterGenshinImpact.GameTask.AutoFight.Assets;
 using BetterGenshinImpact.GameTask.AutoFight.Config;
@@ -461,6 +462,7 @@ public class SkillCdTrigger : ITaskTrigger
             {
                 _cds[slot] = ocrVal;
                 _lastSetTime[slot] = DateTime.Now;
+                SmallDisplayActivity.Observe("skill-cooldown", "技能冷却提示");
                 
                 // 记录切人保护
                 _lastSwitchFromSlot = slot;

@@ -5,6 +5,7 @@ using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Model;
 using BetterGenshinImpact.Service;
+using BetterGenshinImpact.Service.SmallDisplay;
 using Gma.System.MouseKeyHook;
 using System;
 using System.Diagnostics;
@@ -126,11 +127,13 @@ public partial class MouseKeyMonitor : IDisposable
     private void OnSpaceTimerElapsed(object? sender, System.Timers.ElapsedEventArgs e)
     {
         InputHub.Background.Keyboard.KeyPress(_releaseControlKeyCode);
+        SmallDisplayActivity.Observe("space-repeat", "空格连发");
     }
 
     private void OnFTimerElapsed(object? sender, System.Timers.ElapsedEventArgs e)
     {
         InputHub.Background.Keyboard.KeyPress(_pickUpKeyCode);
+        SmallDisplayActivity.Observe("f-repeat", "F连发");
     }
 
     private void GlobalHookKeyDown(object? sender, KeyEventArgs e)

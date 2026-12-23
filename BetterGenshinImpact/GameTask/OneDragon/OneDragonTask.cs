@@ -14,6 +14,7 @@ using BetterGenshinImpact.GameTask.SoloTask;
 using BetterGenshinImpact.Model;
 using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.Service.Notification;
+using BetterGenshinImpact.Service.SmallDisplay;
 using BetterGenshinImpact.Service.Notification.Model.Enum;
 using BetterGenshinImpact.ViewModel.Pages;
 using Microsoft.Extensions.Logging;
@@ -141,7 +142,10 @@ public class OneDragonTask : ISoloTask<OneDragonParam, NoData>
                 if (task.IsBuiltIn)
                 {
                     _logger.LogInformation("一条龙任务执行: {Index}/{Count}", builtInIndex++, builtInCount);
-                    await task.Action!(_runtime, ct);
+                    using (SmallDisplayActivity.Show(null, task.Name, "一条龙", "one-dragon"))
+                    {
+                        await task.Action!(_runtime, ct);
+                    }
                     await Task.Delay(1000, ct);
                 }
                 else

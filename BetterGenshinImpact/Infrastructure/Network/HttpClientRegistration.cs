@@ -27,6 +27,14 @@ public static class HttpClientRegistration
         AddClient(services, proxy, HttpClientNames.Notification, TimeSpan.FromSeconds(30));
         AddClient(services, proxy, HttpClientNames.Script, TimeSpan.FromSeconds(60), allowAutoRedirect: false);
         AddClient(services, proxy, HttpClientNames.AiProvider, TimeSpan.FromSeconds(20), allowAutoRedirect: false);
+        services.AddHttpClient(HttpClientNames.SmallDisplay, client =>
+            {
+                client.Timeout = TimeSpan.FromSeconds(3);
+                client.MaxResponseContentBufferSize = 4096;
+            })
+            .ConfigurePrimaryHttpMessageHandler(() => BgiHttpHandlers.CreatePrimary(null, allowAutoRedirect: false))
+            .AddHttpMessageHandler<BgiHttpDefaultsHandler>()
+            .RemoveAllLoggers();
         return services;
     }
 

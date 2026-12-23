@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Service.SmallDisplay;
 using BetterGenshinImpact.Core.Script.Project;
 using BetterGenshinImpact.Core.Script.WebView;
 using BetterGenshinImpact.GameTask;
@@ -325,6 +326,8 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
     /// </summary>
     private async Task<(int successCount, int failCount)> UpdateAllSubscribedScriptsCore(ScriptConfig scriptConfig)
     {
+        using var display = SmallDisplayActivity.Show(
+            "script-repo-update", "脚本仓库更新", "脚本仓库");
         // 第一步：拉取最新仓库
         await UpdateCenterRepoSilently(scriptConfig);
 

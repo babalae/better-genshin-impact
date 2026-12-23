@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Service.SmallDisplay;
 using BetterGenshinImpact.Core.Input;
 using BetterGenshinImpact.Core.Recognition.OCR;
 using BetterGenshinImpact.Core.Simulator.Extensions;
@@ -200,6 +201,7 @@ public class AutoEatTask : BaseIndependentTask, ISoloTask<AutoEatParam, AutoEatD
                     {
                         // 模拟按键 "Z" 使用便携营养袋
                         InputHub.Foreground.SimulateAction(GIActions.QuickUseGadget);
+                        SmallDisplayActivity.Observe("eat", "自动吃药");
                         lastEatTime = now;
 
                         _logger.LogInformation("检测到红血，自动吃药");

@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Service.SmallDisplay;
 using BetterGenshinImpact.Core.Monitor;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.Common;
@@ -28,6 +29,9 @@ public class GlobalKeyMouseRecord : Singleton<GlobalKeyMouseRecord>
     private readonly ILogger<GlobalKeyMouseRecord> _logger = App.GetLogger<GlobalKeyMouseRecord>();
 
     private KeyMouseRecorder? _recorder;
+
+    /// <summary>录制器实际持有输入录制时的小屏幕状态。</summary>
+    private IDisposable? _displayRecording;
 
     /// <summary>
     /// 本次录制开始时传入的运行环境；录制期间的截图（主界面判断、视角记录）都使用它，未录制时为 null
@@ -93,6 +97,7 @@ public class GlobalKeyMouseRecord : Singleton<GlobalKeyMouseRecord>
                 .Subscribe(RelativeMouseMoved);
 
             _timer.Start();
+            _displayRecording = SmallDisplayActivity.Show("input-recording", "键鼠录制", "键鼠录制");
             Status = KeyMouseRecorderStatus.Recording;
 
             _logger.LogInformation("录制：已启动，相对鼠标捕获方式：{InputType}", inputType);
@@ -101,6 +106,8 @@ public class GlobalKeyMouseRecord : Singleton<GlobalKeyMouseRecord>
         catch (Exception ex)
         {
             _timer.Stop();
+            _displayRecording?.Dispose();
+            _displayRecording = null;
             try
             {
                 _relativeMouseSubscription?.Dispose();
@@ -149,6 +156,8 @@ public class GlobalKeyMouseRecord : Singleton<GlobalKeyMouseRecord>
         }
         finally
         {
+            _displayRecording?.Dispose();
+            _displayRecording = null;
             _logger.LogInformation("录制：{Text}", "结束录制");
             TaskTriggerDispatcher.Instance().StartTimer();
             Status = KeyMouseRecorderStatus.Stop;
