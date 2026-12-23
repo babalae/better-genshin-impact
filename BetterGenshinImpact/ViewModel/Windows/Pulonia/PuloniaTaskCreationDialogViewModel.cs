@@ -42,6 +42,11 @@ public partial class PuloniaTaskCreationDialogViewModel : ViewModel
     private IReadOnlyList<PuloniaTaskResourceDescriptor> _allResources = [];
 
     /// <summary>
+    /// 尚未过滤的资源索引，供派生的添加窗口建立自己的列表；每次重新读取都会换成新的实例。
+    /// </summary>
+    protected IReadOnlyList<PuloniaTaskResourceDescriptor> AllResources => _allResources;
+
+    /// <summary>
     /// 防止较早的异步预览覆盖用户后来选择的资源。
     /// </summary>
     private int _previewGeneration;
@@ -245,10 +250,22 @@ public partial class PuloniaTaskCreationDialogViewModel : ViewModel
     private ObservableCollection<PuloniaTaskResourceDescriptor> _filteredResources = [];
 
     /// <summary>
-    /// 过滤后展示的地图追踪目录树。
+    /// 过滤后的地图追踪目录树根节点；只保存层级与展开状态，界面显示 <see cref="VisibleResourceNodes"/>。
+    /// </summary>
+    private IReadOnlyList<PuloniaTaskResourceTreeNodeViewModel> _resourceTreeRoots = [];
+
+    /// <summary>
+    /// 地图追踪目录树按展开状态平铺后的可见节点。
+    /// 嵌套 TreeView 的分层虚拟化在数千条路线时展开和滚动明显卡顿；平铺后列表按行虚拟化，展开、折叠只插入或移除对应的行。
     /// </summary>
     [ObservableProperty]
-    private ObservableCollection<PuloniaTaskResourceTreeNodeViewModel> _filteredResourceTree = [];
+    private ObservableCollection<PuloniaTaskResourceTreeNodeViewModel> _visibleResourceNodes = [];
+
+    /// <summary>
+    /// 当前目录树对应的搜索关键字；按新关键字重建列表后才改变，视图据此滚动到选中项或列表顶部。
+    /// </summary>
+    [ObservableProperty]
+    private string _resourceTreeKeyword = string.Empty;
 
     /// <summary>
     /// 地图追踪目录树中当前选中的节点。
@@ -278,6 +295,16 @@ public partial class PuloniaTaskCreationDialogViewModel : ViewModel
     /// 当前显示的资源预览；仓库 JS 预览持有一次性预览目录，切换或关闭时释放。
     /// </summary>
     private PuloniaTaskResourcePreview? _currentPreview;
+
+    /// <summary>
+    /// 当前显示的资源预览；正在读取或读取失败时为空。
+    /// </summary>
+    protected PuloniaTaskResourcePreview? CurrentPreview => _currentPreview;
+
+    /// <summary>
+    /// 最近一次资源详情读取；失败和取消都写入界面状态，等待它不会抛出异常。
+    /// </summary>
+    protected Task ResourcePreviewTask { get; private set; } = Task.CompletedTask;
 
     /// <summary>
     /// 当前 JS 项目自定义设置的加载状态或空状态说明。
@@ -527,7 +554,7 @@ public partial class PuloniaTaskCreationDialogViewModel : ViewModel
         SetSuggestedName(value.DisplayName);
         var cancellationTokenSource = new CancellationTokenSource();
         _previewCancellationTokenSource = cancellationTokenSource;
-        _ = LoadResourcePreviewAsync(value, generation, cancellationTokenSource);
+        ResourcePreviewTask = LoadResourcePreviewAsync(value, generation, cancellationTokenSource);
     }
 
     /// <summary>
@@ -560,18 +587,28 @@ public partial class PuloniaTaskCreationDialogViewModel : ViewModel
                 ? "路线 CD：未识别刷新规则，成功后不会跳过；添加后可在“共享设置 → 路线 CD”中选择自定义周期。"
                 : $"路线 CD：{policy.MaterialName} · {policy.Description}";
         }
-        // 目录：统计索引中目录下的路线文件按自动识别的结果
-        var prefix = resource.RelativePath.TrimEnd('/', '\\') + "/";
-        var files = _allResources.Where(item => !item.IsDirectory
-            && item.RelativePath.Replace('\\', '/').StartsWith(prefix.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (files.Length == 0)
+        // 目录：统计索引中目录下的路线文件按自动识别的结果。
+        // 只按路径识别材料，不逐个建立刷新规则；选中整个仓库时也要统计数千条路线，需在点击时即时完成。
+        var prefix = resource.RelativePath.TrimEnd('/', '\\').Replace('\\', '/') + "/";
+        var fileCount = 0;
+        var unmatched = 0;
+        var materialCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var item in _allResources)
+        {
+            if (item.IsDirectory || !item.RelativePath.Replace('\\', '/').StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                continue;
+            fileCount++;
+            if (PuloniaRouteCooldown.TryRecognizeMaterial(item.FullPath, item.Resource, out var materialName))
+                materialCounts[materialName] = materialCounts.GetValueOrDefault(materialName) + 1;
+            else
+                unmatched++;
+        }
+        if (fileCount == 0)
             return null;
-        var policies = files.Select(item => PuloniaRouteCooldown.Resolve(item.FullPath, item.Resource, new JObject())).ToArray();
-        var unmatched = policies.Count(policy => policy.Source == PuloniaRouteRefreshRuleSource.Unmatched);
-        var groups = policies.Where(policy => policy.MaterialName is not null).GroupBy(policy => policy.MaterialName!)
-            .OrderByDescending(group => group.Count()).ToArray();
-        var recognized = string.Join("、", groups.Take(4).Select(group => $"{group.Key} {group.Count()}")) + (groups.Length > 4 ? " 等" : "");
-        return $"路线 CD：{files.Length} 个路线文件，识别 {files.Length - unmatched} 个"
+        // 数量相同时保持首次出现的顺序
+        var groups = materialCounts.OrderByDescending(pair => pair.Value).ToArray();
+        var recognized = string.Join("、", groups.Take(4).Select(pair => $"{pair.Key} {pair.Value}")) + (groups.Length > 4 ? " 等" : "");
+        return $"路线 CD：{fileCount} 个路线文件，识别 {fileCount - unmatched} 个"
                + (recognized.Length > 0 ? $"（{recognized}）" : string.Empty)
                + (unmatched > 0 ? $"，{unmatched} 个未识别刷新规则（成功后不会跳过）" : string.Empty) + "。";
     }
@@ -752,25 +789,33 @@ public partial class PuloniaTaskCreationDialogViewModel : ViewModel
     }
 
     /// <summary>
-    /// 使用缓存索引完成不区分大小写的名称和路径过滤。
+    /// 使用缓存索引完成不区分大小写的名称和路径过滤；重新读取索引后也会调用。
     /// </summary>
-    private void ApplyResourceFilter()
+    protected virtual void ApplyResourceFilter()
     {
         var keyword = SearchText.Trim();
         if (IsPathingResourceSelector)
         {
             var selectedRelativePath = SelectedResource?.RelativePath;
             FilteredResources = [];
-            FilteredResourceTree = BuildPathingResourceTree(keyword);
-            var selectedNode = FindTreeNode(FilteredResourceTree, selectedRelativePath);
+            _resourceTreeRoots = BuildPathingResourceTree(keyword);
+            var selectedNode = FindTreeNode(_resourceTreeRoots, selectedRelativePath);
+            // 恢复的选中项可能位于折叠的目录中（例如清空搜索后），展开其上级，让它在列表中可见并保持选中
+            for (var parent = selectedNode?.Parent; parent is not null; parent = parent.Parent)
+                parent.IsExpanded = true;
+            // 先换列表再恢复选中：列表控件只能选中已在列表中的节点
+            VisibleResourceNodes = new ObservableCollection<PuloniaTaskResourceTreeNodeViewModel>(
+                FlattenVisibleNodes(_resourceTreeRoots));
             SelectedResourceTreeNode = selectedNode;
             if (selectedNode is null)
                 SelectedResource = null;
+            ResourceTreeKeyword = keyword;
             return;
         }
 
         SelectedResourceTreeNode = null;
-        FilteredResourceTree = [];
+        _resourceTreeRoots = [];
+        VisibleResourceNodes = [];
         var matches = string.IsNullOrWhiteSpace(keyword)
             ? _allResources
             : _allResources.Where(resource => resource.SearchText.Contains(keyword,
@@ -884,9 +929,118 @@ public partial class PuloniaTaskCreationDialogViewModel : ViewModel
     }
 
     /// <summary>
+    /// 切换目录的展开状态：点击展开箭头或双击目录时使用；路线文件没有子项，不处理。
+    /// </summary>
+    [RelayCommand]
+    private void ToggleResourceNode(PuloniaTaskResourceTreeNodeViewModel? node)
+    {
+        if (node is not null)
+            SetResourceNodeExpanded(node, !node.IsExpanded);
+    }
+
+    /// <summary>
+    /// 展开目录：在列表中按方向键右时使用。
+    /// </summary>
+    [RelayCommand]
+    private void ExpandResourceNode(PuloniaTaskResourceTreeNodeViewModel? node)
+    {
+        if (node is not null)
+            SetResourceNodeExpanded(node, true);
+    }
+
+    /// <summary>
+    /// 折叠目录：在列表中按方向键左时使用。
+    /// 暂不像 TreeView 那样在文件上按左键跳到上级目录：列表的键盘焦点不会跟随选中项移动，跳转后上下键会从原位置继续。
+    /// </summary>
+    [RelayCommand]
+    private void CollapseResourceNode(PuloniaTaskResourceTreeNodeViewModel? node)
+    {
+        if (node is not null)
+            SetResourceNodeExpanded(node, false);
+    }
+
+    /// <summary>
+    /// 修改目录的展开状态，只在列表中插入或移除它下面的可见行，其余行和滚动位置保持不变。
+    /// </summary>
+    private void SetResourceNodeExpanded(PuloniaTaskResourceTreeNodeViewModel node, bool isExpanded)
+    {
+        if (!node.HasChildren || node.IsExpanded == isExpanded)
+            return;
+        var index = VisibleResourceNodes.IndexOf(node);
+        if (isExpanded)
+        {
+            node.IsExpanded = true;
+            if (index < 0)
+                return;
+            // 子目录保留各自的展开状态，重新展开时恢复原来的层级
+            var rows = new List<PuloniaTaskResourceTreeNodeViewModel>();
+            AppendVisibleDescendants(node, rows);
+            for (var i = 0; i < rows.Count; i++)
+                VisibleResourceNodes.Insert(index + 1 + i, rows[i]);
+            return;
+        }
+
+        // 1. 选中项在被折叠的目录中时改为选中该目录，与原目录树一致，避免选中项从列表中消失
+        if (IsDescendantOf(SelectedResourceTreeNode, node))
+            SelectedResourceTreeNode = node;
+        node.IsExpanded = false;
+        if (index < 0)
+            return;
+        // 2. 紧随其后、层级更深的连续行就是它的可见后代，从后往前移除
+        var end = index + 1;
+        while (end < VisibleResourceNodes.Count && VisibleResourceNodes[end].Depth > node.Depth)
+            end++;
+        for (var i = end - 1; i > index; i--)
+            VisibleResourceNodes.RemoveAt(i);
+    }
+
+    /// <summary>
+    /// 判断节点是否位于指定目录之下。
+    /// </summary>
+    private static bool IsDescendantOf(PuloniaTaskResourceTreeNodeViewModel? node, PuloniaTaskResourceTreeNodeViewModel ancestor)
+    {
+        for (var parent = node?.Parent; parent is not null; parent = parent.Parent)
+        {
+            if (ReferenceEquals(parent, ancestor))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// 按展开状态把目录树平铺为列表中的可见行，顺序与目录树自上而下一致。
+    /// </summary>
+    private static List<PuloniaTaskResourceTreeNodeViewModel> FlattenVisibleNodes(
+        IEnumerable<PuloniaTaskResourceTreeNodeViewModel> roots)
+    {
+        var rows = new List<PuloniaTaskResourceTreeNodeViewModel>();
+        foreach (var root in roots)
+        {
+            rows.Add(root);
+            AppendVisibleDescendants(root, rows);
+        }
+        return rows;
+    }
+
+    /// <summary>
+    /// 追加展开节点下当前可见的后代；折叠的节点不追加其子项。
+    /// </summary>
+    private static void AppendVisibleDescendants(PuloniaTaskResourceTreeNodeViewModel node,
+        List<PuloniaTaskResourceTreeNodeViewModel> rows)
+    {
+        if (!node.IsExpanded)
+            return;
+        foreach (var child in node.Children)
+        {
+            rows.Add(child);
+            AppendVisibleDescendants(child, rows);
+        }
+    }
+
+    /// <summary>
     /// 从轻量资源索引建立地图追踪目录树，并在搜索时保留命中项的祖先链。
     /// </summary>
-    private ObservableCollection<PuloniaTaskResourceTreeNodeViewModel> BuildPathingResourceTree(string keyword)
+    private IReadOnlyList<PuloniaTaskResourceTreeNodeViewModel> BuildPathingResourceTree(string keyword)
     {
         var childrenByParent = new Dictionary<string, List<PuloniaTaskResourceDescriptor>>(
             StringComparer.OrdinalIgnoreCase);
@@ -910,10 +1064,10 @@ public partial class PuloniaTaskCreationDialogViewModel : ViewModel
             children.Add(resource);
         }
 
-        var result = new ObservableCollection<PuloniaTaskResourceTreeNodeViewModel>();
+        var result = new List<PuloniaTaskResourceTreeNodeViewModel>();
         foreach (var root in roots)
         {
-            var node = BuildFilteredTreeNode(root, childrenByParent, keyword, includeCompleteSubtree: false);
+            var node = BuildFilteredTreeNode(root, null, childrenByParent, keyword, includeCompleteSubtree: false);
             if (node is not null)
                 result.Add(node);
         }
@@ -924,32 +1078,31 @@ public partial class PuloniaTaskCreationDialogViewModel : ViewModel
     /// 递归建立一个筛选后的树节点；目录自身命中时展示其完整子树。
     /// </summary>
     private static PuloniaTaskResourceTreeNodeViewModel? BuildFilteredTreeNode(
-        PuloniaTaskResourceDescriptor resource,
+        PuloniaTaskResourceDescriptor resource, PuloniaTaskResourceTreeNodeViewModel? parent,
         IReadOnlyDictionary<string, List<PuloniaTaskResourceDescriptor>> childrenByParent,
         string keyword, bool includeCompleteSubtree)
     {
         var currentMatches = string.IsNullOrWhiteSpace(keyword)
                              || resource.SearchText.Contains(keyword, StringComparison.OrdinalIgnoreCase);
         var includeAllChildren = includeCompleteSubtree || currentMatches;
-        var childNodes = new List<PuloniaTaskResourceTreeNodeViewModel>();
+        // 先建立当前节点，子节点才能记录上一级；没有命中的分支随后整体丢弃。
+        // 搜索时展开全部命中目录，否则只展开仓库根目录。
+        var node = new PuloniaTaskResourceTreeNodeViewModel(resource, parent,
+            resource.IsRootDirectory || !string.IsNullOrWhiteSpace(keyword));
         var relativePath = NormalizeRelativePath(resource.RelativePath);
         if (childrenByParent.TryGetValue(relativePath, out var children))
         {
             foreach (var child in children.OrderByDescending(item => item.IsDirectory)
                          .ThenBy(item => item.DisplayName, StringComparer.OrdinalIgnoreCase))
             {
-                var childNode = BuildFilteredTreeNode(child, childrenByParent, keyword, includeAllChildren);
+                var childNode = BuildFilteredTreeNode(child, node, childrenByParent, keyword, includeAllChildren);
                 if (childNode is not null)
-                    childNodes.Add(childNode);
+                    node.Children.Add(childNode);
             }
         }
 
-        if (!includeCompleteSubtree && !currentMatches && childNodes.Count == 0)
+        if (!includeCompleteSubtree && !currentMatches && node.Children.Count == 0)
             return null;
-        var node = new PuloniaTaskResourceTreeNodeViewModel(resource,
-            resource.IsRootDirectory || !string.IsNullOrWhiteSpace(keyword));
-        foreach (var childNode in childNodes)
-            node.Children.Add(childNode);
         return node;
     }
 

@@ -132,13 +132,16 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
     /// <param name="accountSwitcher">账号切换与核验</param>
     /// <param name="logger">日志；为空时不记录</param>
     /// <param name="accountService">账户目录与账户进度，其实例键决定读写哪个实例的运行状态；为空时按主实例使用同一存储建立</param>
+    /// <param name="completion">计划“完成后”设置用到的外部能力；为空时忽略这些设置</param>
     public PuloniaTaskService(PuloniaTaskStore store, PuloniaTaskBuilder builder,
         IEnumerable<IPuloniaTaskExecutor> executors, PuloniaGameTaskCoordinator gameTaskCoordinator,
         TaskStopService taskStopService, TimeProvider? timeProvider = null,
         IPuloniaGenshinAccountSwitcher? accountSwitcher = null,
-        ILogger<PuloniaTaskService>? logger = null, IPuloniaAccountService? accountService = null)
+        ILogger<PuloniaTaskService>? logger = null, IPuloniaAccountService? accountService = null,
+        IPuloniaRunCompletion? completion = null)
     {
         _store = store;
+        _completion = completion;
         _builder = builder;
         _accounts = accountService ?? new PuloniaAccountService(store, new PuloniaInstanceKeyProvider(PuloniaInstanceKey.Primary));
         // 每个实例只读写自己的 instances/<实例目录名>/state.json
@@ -549,7 +552,10 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
                         await ExecuteRunAsync(state).ConfigureAwait(false);
                     if (_runState.Failure is not null) return;
                 }
-                await _queueSignal.WaitAsync(_shutdown.Token).ConfigureAwait(false);
+                // 队列清空后执行登记的完成后操作；仍需等待（其他实例还在运行）时定期重试，新的运行照常唤醒
+                var isActionWaiting = await TryRunPendingActionAsync().ConfigureAwait(false);
+                await _queueSignal.WaitAsync(isActionWaiting ? CompletionRetryInterval : Timeout.InfiniteTimeSpan, _shutdown.Token)
+                    .ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (_shutdown.IsCancellationRequested)
@@ -608,6 +614,8 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
         // 本实例的停止热键、截图器停止与应用关闭作用于本实例的全部运行（含主实例下发的运行）
         using var stopRegistration = _taskStopService.Register(reason => RequestCancellation(state, reason));
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(state.Cancellation.Token, _shutdown.Token);
+        var completionPlan = ReadCompletionPlan(state);
+        await NotifyRunStartedAsync(state, completionPlan).ConfigureAwait(false);
         Exception? error = null;
         try
         {
@@ -615,6 +623,8 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
             await PrepareRunAccountAsync(state, runCancellation.Token).ConfigureAwait(false);
             // 节点失败的结论记录在运行状态中，根节点返回的编排信号不再参与最终判定。
             await ExecuteTaskAsync(state, state.Snapshot.RootTask, runCancellation.Token).ConfigureAwait(false);
+            // 任务全部走完后按计划的“完成后”设置检查奖励，仍可随本次运行停止
+            await CheckRunRewardsAsync(state, completionPlan, runCancellation.Token).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -637,6 +647,8 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
         }
         LogRunResult(state);
         await CompleteStateAsync(state).ConfigureAwait(false);
+        // 归档之后再通知和登记完成后操作，关闭软件或电脑不会丢失执行记录
+        await FinishRunCompletionAsync(state, completionPlan, status).ConfigureAwait(false);
     }
 
     /// <summary>

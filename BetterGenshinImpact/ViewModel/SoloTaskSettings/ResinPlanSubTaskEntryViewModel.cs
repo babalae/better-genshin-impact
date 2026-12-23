@@ -46,8 +46,8 @@ public sealed partial class ResinPlanSubTaskEntryViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(Summary))]
     private JObject _param;
 
-    /// <summary>卡片摘要：实际使用的战斗队伍。</summary>
-    public string Summary => "战斗队伍：" + CombatTeamText.Describe(Param["combat"], _planTeamId, _combatTeams?.Teams);
+    /// <summary>实际使用的战斗队伍，例如“主队（默认）”。</summary>
+    public string Summary => CombatTeamText.Describe(Param["combat"], _planTeamId, _combatTeams?.Teams);
 
     /// <summary>是否可以打开子任务设置弹窗。</summary>
     public bool CanEdit => _dialogs is not null;

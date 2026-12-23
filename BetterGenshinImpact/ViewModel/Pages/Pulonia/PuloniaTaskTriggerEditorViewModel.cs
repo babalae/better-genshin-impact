@@ -8,7 +8,6 @@ using BetterGenshinImpact.Model;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
-using CommunityToolkit.Mvvm.Input;
 
 namespace BetterGenshinImpact.ViewModel.Pages.Pulonia;
 
@@ -36,8 +35,14 @@ public partial class PuloniaTaskTriggerEditorViewModel : ObservableObject
     [ObservableProperty] private bool _catchUp = true;
     /// <summary>忙碌策略。</summary>
     [ObservableProperty] private PuloniaTaskBusyPolicy _busyPolicy;
-    /// <summary>计算结果或错误，不把非法表达式提交到存储。</summary>
-    [ObservableProperty] private string _previewText = "";
+    /// <summary>预览标题：定时为时间规则，快捷键为按键；配置无效时说明需要修改。</summary>
+    [ObservableProperty] private string _previewTitle = "";
+    /// <summary>预览说明：运行范围、执行实例与计算时间用的时区；配置无效时为空。</summary>
+    [ObservableProperty] private string _previewDetail = "";
+    /// <summary>接下来几次执行时间；快捷键触发或配置无效时为空。</summary>
+    [ObservableProperty] private IReadOnlyList<PuloniaTriggerNextRun> _nextRuns = [];
+    /// <summary>配置无效的原因，有效时为空；不把非法配置提交到存储。</summary>
+    [ObservableProperty] private string _previewError = "";
     /// <summary>当前草稿是否通过全部校验。</summary>
     [ObservableProperty] private bool _isValid;
 
@@ -50,12 +55,16 @@ public partial class PuloniaTaskTriggerEditorViewModel : ObservableObject
     public bool IsSchedule => !IsHotkey;
     /// <summary>捕获控件识别的类型名称，与快捷键设置页保持一致。</summary>
     public string HotkeyTypeName => HotkeyType.ToChineseName();
-    /// <summary>界面展示的本地化类型名称。</summary>
-    public string LocalizedHotkeyTypeName => HotkeyType.ToLocalizedName();
+    /// <summary>快捷键类型选项，使用界面展示的本地化名称。</summary>
+    public IReadOnlyDictionary<HotKeyTypeEnum, string> HotkeyTypes { get; } = new Dictionary<HotKeyTypeEnum, string>
+    {
+        [HotKeyTypeEnum.KeyboardMonitor] = HotKeyTypeEnum.KeyboardMonitor.ToLocalizedName(),
+        [HotKeyTypeEnum.GlobalRegister] = HotKeyTypeEnum.GlobalRegister.ToLocalizedName()
+    };
     /// <summary>当前热键类型支持的输入及生效条件。</summary>
     public string HotkeyHelp => HotkeyType == HotKeyTypeEnum.GlobalRegister
-        ? "全局热键：支持组合键或功能键，BGI 运行时生效。普通键请搭配 Ctrl / Alt / Win；F12 为系统保留。"
-        : "键鼠监听：支持键盘单键或鼠标侧键，不支持组合键。与现有快捷键一致，启动功能、开启键鼠监听且游戏在前台时生效。";
+        ? "支持组合键或功能键；普通键要搭配 Ctrl / Alt / Win，F12 为系统保留。"
+        : "支持键盘单键或鼠标侧键，不支持组合键；启动功能、开启键鼠监听且游戏在前台时生效。";
     /// <summary>原神服务器使用的固定时区选项。</summary>
     public IReadOnlyDictionary<PuloniaTaskServerTimeZone, string> ServerTimeZones { get; }
         = new Dictionary<PuloniaTaskServerTimeZone, string>
@@ -67,9 +76,9 @@ public partial class PuloniaTaskTriggerEditorViewModel : ObservableObject
     /// <summary>忙碌策略的用户文本。</summary>
     public IReadOnlyDictionary<PuloniaTaskBusyPolicy, string> BusyPolicies { get; } = new Dictionary<PuloniaTaskBusyPolicy, string>
     {
-        [PuloniaTaskBusyPolicy.Skip] = "同计划已忙碌：跳过 / 合并（推荐）",
-        [PuloniaTaskBusyPolicy.QueueOnce] = "同计划运行后：再排一次",
-        [PuloniaTaskBusyPolicy.StopCurrent] = "停止当前任务，清理后优先执行"
+        [PuloniaTaskBusyPolicy.Skip] = "跳过或合并（推荐）",
+        [PuloniaTaskBusyPolicy.QueueOnce] = "运行完后再排一次",
+        [PuloniaTaskBusyPolicy.StopCurrent] = "停止当前任务，优先执行"
     };
     /// <summary>完整计划或编辑树内可选子树。</summary>
     public IReadOnlyDictionary<string, string> Targets { get; }
@@ -179,7 +188,8 @@ public partial class PuloniaTaskTriggerEditorViewModel : ObservableObject
     protected override void OnPropertyChanged(PropertyChangedEventArgs e)
     {
         base.OnPropertyChanged(e);
-        if (_initializing || e.PropertyName is nameof(PreviewText) or nameof(IsValid)) return;
+        if (_initializing || e.PropertyName is nameof(PreviewTitle) or nameof(PreviewDetail) or nameof(NextRuns)
+                or nameof(PreviewError) or nameof(IsValid)) return;
         RefreshPreview();
     }
 
@@ -191,17 +201,11 @@ public partial class PuloniaTaskTriggerEditorViewModel : ObservableObject
             RefreshPreview();
     }
 
-    /// <summary>沿用快捷键页面的类型切换交互，清空不兼容的旧键值，等待用户重新捕获。</summary>
-    [RelayCommand]
-    private void SwitchHotkeyType()
-        => HotkeyType = HotkeyType == HotKeyTypeEnum.GlobalRegister ? HotKeyTypeEnum.KeyboardMonitor : HotKeyTypeEnum.GlobalRegister;
-
-    /// <summary>切换类型时同步输入规则、帮助和预览，不将组合键偷偷转换成监听单键。</summary>
+    /// <summary>切换类型时清空不兼容的旧键值并等待用户重新捕获，同步输入规则、帮助和预览，不将组合键偷偷转换成监听单键。</summary>
     partial void OnHotkeyTypeChanged(HotKeyTypeEnum value)
     {
         if (!_initializing) Hotkey = HotKey.None;
         OnPropertyChanged(nameof(HotkeyTypeName));
-        OnPropertyChanged(nameof(LocalizedHotkeyTypeName));
         OnPropertyChanged(nameof(HotkeyHelp));
     }
 
@@ -260,42 +264,72 @@ public partial class PuloniaTaskTriggerEditorViewModel : ObservableObject
         return result;
     }
 
-    /// <summary>预览日程含义和接下来五次执行（服务器时间，与本机时间不同时附注本机时间），非法配置直接展示错误并阻止保存。</summary>
+    /// <summary>预览触发规则、运行位置和接下来五次执行（服务器时间，与本机时间不同时附注本机时间）；非法配置展示原因并阻止保存。</summary>
     private void RefreshPreview()
     {
         try
         {
             var trigger = BuildTrigger();
+            var scope = Targets.TryGetValue(TargetTaskId, out var target) ? target.Trim('　') : "运行范围已不存在";
             if (IsHotkey)
             {
-                PreviewText = "保存后在左侧卡片启用。" + HotkeyHelp + " 快捷键冲突会在下方显示。";
-                IsValid = true;
+                ShowPreview("按下 " + trigger.Hotkey, $"{scope} · {PuloniaInstanceKey.Describe(PuloniaInstanceKey.Primary)}", []);
                 return;
             }
-            var utcOffset = PuloniaTaskSchedule.GetUtcOffset(trigger.ServerTimeZone);
-            var cron = new PuloniaCronExpression(trigger.Cron);
-            var culture = CultureInfo.GetCultureInfo("zh-CN");
-            var lines = new List<string>();
-            var after = DateTimeOffset.UtcNow;
-            for (var index = 0; index < 5; index++)
-            {
-                var next = cron.Next(after, utcOffset);
-                if (next is null) break;
-                var line = next.Value.ToOffset(utcOffset).ToString("MM-dd ddd HH:mm", culture);
-                // 本机时区与服务器时区不同时附注本机时间，避免用户按本机时钟误判
-                var localOffset = TimeZoneInfo.Local.GetUtcOffset(next.Value);
-                if (localOffset != utcOffset)
-                    line += "（本机 " + next.Value.ToOffset(localOffset).ToString("MM-dd HH:mm", culture) + "）";
-                lines.Add(line);
-                after = next.Value;
-            }
+            var nextRuns = ListNextRuns(trigger);
             var instances = string.Join("、", InstanceOptions.Where(option => option.IsSelected).Select(option => option.InstanceName));
-            PreviewText = PuloniaCronDescriber.Describe(trigger.Cron)
-                          + "（服务器时间 UTC" + ((int)trigger.ServerTimeZone).ToString("+0;-0", CultureInfo.InvariantCulture) + "）\n"
-                          + (lines.Count > 0 ? "接下来执行：\n" + string.Join("\n", lines) : "未来八年没有可执行时间。")
-                          + "\n执行实例：" + instances;
-            IsValid = true;
+            ShowPreview(PuloniaCronDescriber.Describe(trigger.Cron),
+                $"{scope} · {instances} · 服务器时间 UTC{((int)trigger.ServerTimeZone).ToString("+0;-0", CultureInfo.InvariantCulture)}"
+                + (nextRuns.Count > 0 ? "" : " · 未来八年没有可执行时间"), nextRuns);
         }
-        catch (Exception ex) { PreviewText = "配置无效：" + ex.Message; IsValid = false; }
+        catch (Exception ex)
+        {
+            ShowPreview("设置还不完整", "", [], ex.Message);
+        }
+    }
+
+    /// <summary>更新预览的各部分；没有错误时允许保存。</summary>
+    /// <param name="title">预览标题</param>
+    /// <param name="detail">预览说明</param>
+    /// <param name="nextRuns">接下来几次执行时间</param>
+    /// <param name="error">配置无效的原因；有效时为空</param>
+    private void ShowPreview(string title, string detail, IReadOnlyList<PuloniaTriggerNextRun> nextRuns, string error = "")
+    {
+        PreviewTitle = title;
+        PreviewDetail = detail;
+        NextRuns = nextRuns;
+        PreviewError = error;
+        IsValid = error.Length == 0;
+    }
+
+    /// <summary>按触发器的服务器时区计算接下来五次执行时间。</summary>
+    /// <param name="trigger">已校验的定时触发器</param>
+    /// <returns>按先后排列的执行时间；没有可执行时间时为空。</returns>
+    private static IReadOnlyList<PuloniaTriggerNextRun> ListNextRuns(PuloniaTaskTrigger trigger)
+    {
+        var utcOffset = PuloniaTaskSchedule.GetUtcOffset(trigger.ServerTimeZone);
+        var cron = new PuloniaCronExpression(trigger.Cron);
+        var culture = CultureInfo.GetCultureInfo("zh-CN");
+        var runs = new List<PuloniaTriggerNextRun>();
+        var after = DateTimeOffset.UtcNow;
+        for (var index = 0; index < 5; index++)
+        {
+            var next = cron.Next(after, utcOffset);
+            if (next is null) break;
+            var server = next.Value.ToOffset(utcOffset);
+            // 本机时区与服务器时区不同时附注本机时间，避免用户按本机时钟误判
+            var localOffset = TimeZoneInfo.Local.GetUtcOffset(next.Value);
+            var localText = localOffset == utcOffset ? "" : "本机 " + next.Value.ToOffset(localOffset).ToString("MM-dd HH:mm", culture);
+            runs.Add(new PuloniaTriggerNextRun(server.ToString("MM-dd ddd", culture), server.ToString("HH:mm", culture), localText, index == 0));
+            after = next.Value;
+        }
+        return runs;
     }
 }
+
+/// <summary>执行预览中的一次执行时间。</summary>
+/// <param name="Date">服务器日期与星期，例如“12-24 周四”。</param>
+/// <param name="Time">服务器时刻，例如“04:00”。</param>
+/// <param name="LocalText">与服务器时区不同时附注的本机时间；相同时为空。</param>
+/// <param name="IsFirst">是否为最近一次，界面用强调色标出。</param>
+public sealed record PuloniaTriggerNextRun(string Date, string Time, string LocalText, bool IsFirst);

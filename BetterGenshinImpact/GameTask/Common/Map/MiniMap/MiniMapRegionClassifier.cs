@@ -15,7 +15,7 @@ using OpenCvSharp;
 
 namespace BetterGenshinImpact.GameTask.Common.Map.MiniMap;
 
-/// <summary>小地图区域分类器。输入小地图，按概率返回当前地图内最可能的搜索范围，不涉及特征匹配。</summary>
+/// <summary>小地图区域分类器。输入小地图，按概率返回最可能的地图或指定地图内的搜索范围，不涉及特征匹配。</summary>
 internal sealed class MiniMapRegionClassifier
 {
     /// <summary>类别映射文件。</summary>
@@ -73,6 +73,35 @@ internal sealed class MiniMapRegionClassifier
     /// <param name="count">返回数量。</param>
     public IReadOnlyList<MiniMapRegion> Classify(Mat miniMap, MapTypes mapType, int count)
     {
+        var probabilities = Predict(miniMap);
+        return _regions
+            .Select((region, index) => (Region: region, Probability: probabilities[index]))
+            .Where(item => item.Region.MapType == mapType)
+            .OrderByDescending(item => item.Probability)
+            .Take(count)
+            .Select(item => item.Region)
+            .ToList();
+    }
+
+    /// <summary>返回最可能的若干张地图，按概率从高到低排列。地图的概率是它全部分区的概率之和。</summary>
+    /// <param name="miniMap">小地图外接正方形，BGR 三通道。</param>
+    /// <param name="count">返回数量。</param>
+    public IReadOnlyList<MapTypes> ClassifyMaps(Mat miniMap, int count)
+    {
+        var probabilities = Predict(miniMap);
+        return _regions
+            .Select((region, index) => (region.MapType, Probability: probabilities[index]))
+            .GroupBy(item => item.MapType)
+            .OrderByDescending(group => group.Sum(item => item.Probability))
+            .Take(count)
+            .Select(group => group.Key)
+            .ToList();
+    }
+
+    /// <summary>执行一次推理，返回各类别的概率，顺序与 <see cref="_regions"/> 一致。</summary>
+    /// <param name="miniMap">小地图外接正方形，BGR 三通道。</param>
+    private float[] Predict(Mat miniMap)
+    {
         // 与训练数据一致：圆外填黑，按面积插值缩放，RGB 通道，像素值归一化到 0～1
         using var mask = new Mat(miniMap.Size(), MatType.CV_8UC1, Scalar.Black);
         Cv2.Circle(mask, miniMap.Width / 2, miniMap.Height / 2, miniMap.Width / 2, Scalar.White, -1);
@@ -90,14 +119,7 @@ internal sealed class MiniMapRegionClassifier
         ]);
 
         // 输出已是概率，无需再做 Softmax
-        var probabilities = results[0].AsEnumerable<float>().ToArray();
-        return _regions
-            .Select((region, index) => (Region: region, Probability: probabilities[index]))
-            .Where(item => item.Region.MapType == mapType)
-            .OrderByDescending(item => item.Probability)
-            .Take(count)
-            .Select(item => item.Region)
-            .ToList();
+        return results[0].AsEnumerable<float>().ToArray();
     }
 
     /// <summary>将类别映射转换为搜索范围，合并类展开全部成员。</summary>

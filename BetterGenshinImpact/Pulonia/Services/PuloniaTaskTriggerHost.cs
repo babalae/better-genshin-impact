@@ -42,6 +42,8 @@ public sealed class PuloniaTaskTriggerHost(PuloniaTaskStore store, IPuloniaTaskS
     public IReadOnlyList<PuloniaTaskTriggerStatus> Statuses { get; private set; } = [];
     /// <summary>调度与平台入口的可见状态。</summary>
     public string Status { get; private set; } = "调度器尚未启动。";
+    /// <summary>调度未运行、检查失败、有计划无法读取或热键注册失败；界面据此决定是否醒目显示 <see cref="Status"/>。</summary>
+    public bool HasProblem { get; private set; } = true;
     /// <summary>平台状态或游标变化通知；订阅者负责切换 UI 线程。</summary>
     public event EventHandler? Changed;
 
@@ -132,10 +134,12 @@ public sealed class PuloniaTaskTriggerHost(PuloniaTaskStore store, IPuloniaTaskS
                                  ? "本实例调度运行中：检查本实例负责的定时，并注册计划热键（仅在程序运行时生效）。"
                                  : "本实例调度运行中：检查执行实例包含本实例的定时；计划热键只在主实例生效。")
                              + planLoadError + _hotkeyError;
+                    HasProblem = planLoadError.Length > 0 || _hotkeyError.Length > 0;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     Status = "调度检查失败，未继续自动触发：" + ex.Message;
+                    HasProblem = true;
                     logger.LogError(ex, "Pulonia 调度检查失败");
                     // 下一轮重新读档，不能用读档失败之前的缓存触发。
                     version = -1;
@@ -238,7 +242,7 @@ public sealed class PuloniaTaskTriggerHost(PuloniaTaskStore store, IPuloniaTaskS
     {
         try { await tasks.FireHotkeyAsync(planId, triggerId, _lifetime.Token).ConfigureAwait(false); }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
-        catch (Exception ex) { logger.LogError(ex, "Pulonia 热键触发失败"); Status = "热键触发失败：" + ex.Message; }
+        catch (Exception ex) { logger.LogError(ex, "Pulonia 热键触发失败"); Status = "热键触发失败：" + ex.Message; HasProblem = true; }
     }
 
     /// <summary>
@@ -260,6 +264,7 @@ public sealed class PuloniaTaskTriggerHost(PuloniaTaskStore store, IPuloniaTaskS
         {
             logger.LogError(ex, "Pulonia 启动入口失败");
             Status = "启动请求失败：" + ex.Message;
+            HasProblem = true;
             Changed?.Invoke(this, EventArgs.Empty);
             return 1;
         }

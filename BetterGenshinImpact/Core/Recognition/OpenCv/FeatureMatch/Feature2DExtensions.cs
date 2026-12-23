@@ -223,8 +223,25 @@ public static class Feature2DExtensions
             return null;
         }
 
-        // 应用比例测试来过滤匹配点
         var matches = GetMatcher(matcherType).KnnMatch(query.GetDescriptors(trainDescriptors.Type()), trainDescriptors, k: 2);
+        return EstimateTransform(query, trainKeyPoints, matches);
+    }
+
+    /// <summary>与已建好索引的训练特征匹配，规则与上一个重载相同。</summary>
+    /// <param name="query">查询图特征。</param>
+    /// <param name="train">训练图特征及索引。</param>
+    internal static FeatureTransform? KnnMatchTransform(QueryFeatures query, IndexedTrainFeatures train)
+    {
+        return query.IsEmpty ? null : EstimateTransform(query, train.KeyPoints, train.KnnMatch(query.Descriptors));
+    }
+
+    /// <summary>由最近邻匹配结果计算变换和内点数，匹配点不足时返回 null。</summary>
+    /// <param name="query">查询图特征。</param>
+    /// <param name="trainKeyPoints">训练图特征点。</param>
+    /// <param name="matches">每个查询特征最接近的两个训练特征。</param>
+    private static FeatureTransform? EstimateTransform(QueryFeatures query, KeyPoint[] trainKeyPoints, DMatch[][] matches)
+    {
+        // 应用比例测试来过滤匹配点
         var goodMatches = matches
             .Where(match => match.Length == 2 && match[0].Distance < 0.75 * match[1].Distance)
             .Select(match => match[0])

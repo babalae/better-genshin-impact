@@ -19,6 +19,8 @@ namespace BetterGenshinImpact.ViewModel.Pages.Pulonia;
 /// </summary>
 public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposable
 {
+    /// <summary>新增草稿时的下一步说明。</summary>
+    private const string NewTriggerMessage = "新触发器默认关闭，保存后在左侧打开开关。";
     /// <summary>负责保存计划文档的编辑会话。</summary>
     private readonly PuloniaPlanEditingSession _session;
     /// <summary>提供运行时状态的唯一调度宿主；测试中可为空。</summary>
@@ -48,7 +50,9 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
     [ObservableProperty] private PuloniaTaskTriggerEditorViewModel? _triggerEditor;
     /// <summary>程序内调度、热键注册和错误反馈。</summary>
     [ObservableProperty] private string _triggerStatus = "定时与快捷键只在 BGI 运行时生效。";
-    /// <summary>最近一次保存、启用或删除的结果。</summary>
+    /// <summary>调度或热键注册是否有问题；有问题时直接显示 <see cref="TriggerStatus"/>，正常时只放在提示中。</summary>
+    [ObservableProperty] private bool _hasTriggerProblem;
+    /// <summary>最近一次保存、启用或删除的结果，以及新增草稿的下一步。</summary>
     [ObservableProperty] private string _message = "";
     /// <summary>正在保存触发配置，期间禁用触发器界面。</summary>
     [ObservableProperty] private bool _isBusy;
@@ -126,6 +130,7 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
     private void UpdateTriggerStatus()
     {
         TriggerStatus = _triggerHost?.Status ?? "调度服务不可用，定时与快捷键暂不会执行。";
+        HasTriggerProblem = _triggerHost?.HasProblem ?? true;
         var local = _instances.CurrentInstanceKey;
         foreach (var item in Triggers)
         {
@@ -144,7 +149,7 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
     }
 
     /// <summary>
-    /// 其他执行实例的状态行（统筹设计 9.5）：例如“云原神 · 小号a：在线，已处理到 04:30”“云原神 · 小号b：未运行”；
+    /// 其他执行实例的状态行（统筹设计 9.5）：例如“云原神 · 小号a：在线，已处理到 04:30”“云原神 · 小号b：未运行，尚未处理过”；
     /// 游标在提交、合并和遗漏时都会前移，是否真的提交了运行要看执行记录。
     /// </summary>
     /// <param name="trigger">定时触发器</param>
@@ -173,7 +178,7 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
             var processed = cursor?.LastOccurrenceUtc is { } last
                 ? "已处理到 " + last.ToOffset(PuloniaTaskSchedule.GetUtcOffset(trigger.ServerTimeZone)).ToString("MM-dd HH:mm")
                 : "尚未处理过";
-            lines.Add(info.Online ? $"{name}：在线，{processed}" : $"{name}：未运行（{processed}，启动后按补触发规则处理）");
+            lines.Add(info.Online ? $"{name}：在线，{processed}" : $"{name}：未运行，{processed}");
         }
         return lines;
     }
@@ -241,6 +246,7 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
         if (!ReferenceEquals(Document, document)) return;
         SelectedTrigger = null;
         TriggerEditor = CreateEditor(trigger, document.Plan);
+        Message = NewTriggerMessage;
     }
 
     /// <summary>新增默认关闭的快捷键草稿，默认采用软件推荐的键鼠监听模式和 F8；可在编辑区切换为全局热键。</summary>
@@ -251,6 +257,7 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
         SelectedTrigger = null;
         TriggerEditor = CreateEditor(new PuloniaTaskTrigger
         { Kind = PuloniaTaskTriggerKind.Hotkey, HotkeyType = HotKeyTypeEnum.KeyboardMonitor, Hotkey = "F8" }, Document.Plan);
+        Message = NewTriggerMessage;
     }
 
     /// <summary>卡片开关独立修改启用状态并立即保存，不提交右侧尚未保存的配置字段。</summary>
@@ -330,7 +337,7 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
             {
                 Refresh();
                 SelectedTrigger = Triggers.FirstOrDefault(item => item.Trigger.Id == trigger.Id);
-                Message = trigger.Enabled ? "触发器已保存，稍后开始生效。" : "触发器已保存；使用列表卡片上的开关启用。";
+                Message = trigger.Enabled ? "已保存，稍后开始生效。" : "已保存，打开左侧开关后开始生效。";
             }
         }
         catch (Exception ex) { await ThemedMessageBox.ErrorAsync(ex.Message, "触发配置无效"); }
@@ -356,11 +363,15 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
         Refresh();
     }
 
-    /// <summary>放弃当前触发器草稿，恢复已保存配置或关闭新增表单。</summary>
+    /// <summary>放弃当前触发器草稿，恢复已保存配置；放弃新增时关闭表单并回到列表中的第一项。</summary>
     [RelayCommand]
     private void CancelTriggerEdit()
-        => TriggerEditor = SelectedTrigger is not null && Document is not null
+    {
+        Message = "";
+        TriggerEditor = SelectedTrigger is not null && Document is not null
             ? CreateEditor(SelectedTrigger.Trigger, Document.Plan) : null;
+        SelectedTrigger ??= Triggers.FirstOrDefault();
+    }
 
     /// <summary>窗口关闭或页面释放时解除会话与调度宿主的事件订阅。</summary>
     public void Dispose()

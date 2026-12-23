@@ -16,6 +16,8 @@ internal static class PuloniaOneDragonDefaults
     internal static PuloniaTaskPlan CreatePlan(string name, IEnumerable<PuloniaTaskDefinition> definitions) => new()
     {
         Name = name, Purpose = PuloniaTaskPlanPurpose.OneDragon,
+        // 与旧一条龙一致：结束时检查每日奖励并发送通知，不关闭游戏或软件
+        Completion = new PuloniaPlanCompletion { CheckRewards = true, Notify = true },
         RootTask = new PuloniaTask
         {
             Name = name,

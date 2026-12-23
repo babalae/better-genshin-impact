@@ -63,6 +63,8 @@ public static class PuloniaTaskValidator
         // 默认战斗队伍：为空表示使用外层计划或全局默认；队伍是否存在由运行准备读取目录检查。
         if (plan.CombatTeamId is not null)
             ValidateId(plan.CombatTeamId, location + "/combat_team_id");
+        if (!Enum.IsDefined(plan.Completion.Action))
+            throw new PuloniaTaskValidationException(location + "/completion", "完成后操作无效。");
         var triggerIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var trigger in plan.Triggers)
         {

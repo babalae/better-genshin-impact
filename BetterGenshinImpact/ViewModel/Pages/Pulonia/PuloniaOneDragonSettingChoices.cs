@@ -95,7 +95,7 @@ internal static class PuloniaOneDragonSettingChoices
             "revive_retry_count" => "角色死亡后复活并重新挑战的次数，0 表示不重试。",
             "timeout" => "单次战斗超过这个时间后结束本次战斗。",
             "auto_eat" => "挑战期间自动使用便携营养袋中的食物恢复。",
-            "one_dragon_mode" => "适合一条龙连续执行，开始前不再传送回七天神像。",
+            "one_dragon_mode" => "关闭时先传送到七天神像再开始；开启后直接前往地脉花。",
             "seek_enemy_enabled" => "实验功能：战斗中没有锁定敌人时，按间隔转动视角寻找敌人。",
             "dire_prestige_target" => "勋望达到目标后停止领取，0 表示不限制。",
             "target_items" => "按材料名称和数量提前停止；不填写时不限制。",

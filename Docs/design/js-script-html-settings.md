@@ -346,7 +346,7 @@ Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' '
 
 ### 11.3 添加任务（任务计划与新一条龙共用）
 
-- `PuloniaTaskCreationResult` 增加 `HasSettingsHtml`。创建弹窗预览到声明了设置页的项目时，不显示内嵌基础表单，提示“此脚本提供设置页面，点击“添加任务”后会打开。”
+- `PuloniaTaskCreationResult` 增加 `HasSettingsHtml`。创建弹窗预览到声明了设置页的项目时，不显示内嵌基础表单，提示“此脚本提供设置页面，点击“添加任务”后会打开。”任务计划添加 JS 脚本使用独立的 `PuloniaJavaScriptTaskCreationDialog`，有设置页或基础设置时按钮显示为“添加并设置”，添加后的流程不变。
 - 新增 `PuloniaJavaScriptTaskCreationSettings.EditAsync`（View 层）：添加弹窗确认后、插入任务树前调用。声明了设置页时打开设置页面（`mode` 为 `create`），按第 9 节写入或询问；打不开时有基础表单则改用基础表单，没有则询问是否仍然添加。没有设置页时，任务计划沿用原来的基础表单弹窗，新一条龙已在添加弹窗内嵌基础表单，不再弹出。
 - `PuloniaTaskPlanViewModel.AddTask` 改为 `AddTaskAsync`，五个添加命令改为返回 `Task`；`PuloniaOneDragonViewModel.AddTask` 改为异步。资源根目录按任务类型从能力定义读取。
 

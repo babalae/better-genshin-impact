@@ -27,143 +27,11 @@
 
     <ui:FluentWindow.Resources>
         <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="/BetterGI;component/View/Controls/Resin/ResinUsageResources.xaml" /></ResourceDictionary.MergedDictionaries>
-        <!--
-        原生 TreeViewItem 在深色主题下会回退到高饱和系统蓝色，并让图标继承错误前景色。
-        资源树沿用任务计划树的主题化交互：自绘展开箭头、柔和悬停/选中背景和左侧强调条。
-        -->
-        <Style x:Key="PathingResourceTreeViewItemStyle" TargetType="TreeViewItem">
-            <Setter Property="Margin" Value="0,1" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
-            <Setter Property="ToolTip" Value="{Binding RelativePath}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="TreeViewItem">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="22" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-
-                            <ToggleButton x:Name="Expander"
-                                          Grid.Row="0"
-                                          Grid.Column="0"
-                                          Width="22"
-                                          Height="34"
-                                          HorizontalAlignment="Center"
-                                          VerticalAlignment="Center"
-                                          Background="Transparent"
-                                          BorderThickness="0"
-                                          Focusable="False"
-                                          IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
-                                <ToggleButton.Template>
-                                    <ControlTemplate TargetType="ToggleButton">
-                                        <Grid Background="Transparent">
-                                            <Path x:Name="Chevron"
-                                                  Width="5"
-                                                  Height="9"
-                                                  HorizontalAlignment="Center"
-                                                  VerticalAlignment="Center"
-                                                  Data="M 0,0 L 4,4.5 L 0,9"
-                                                  RenderTransformOrigin="0.5,0.5"
-                                                  Stroke="{DynamicResource TextFillColorSecondaryBrush}"
-                                                  StrokeEndLineCap="Round"
-                                                  StrokeLineJoin="Round"
-                                                  StrokeStartLineCap="Round"
-                                                  StrokeThickness="1.4" />
-                                        </Grid>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Chevron"
-                                                        Property="Stroke"
-                                                        Value="{DynamicResource TextFillColorPrimaryBrush}" />
-                                            </Trigger>
-                                            <Trigger Property="IsChecked" Value="True">
-                                                <Setter TargetName="Chevron" Property="RenderTransform">
-                                                    <Setter.Value>
-                                                        <RotateTransform Angle="90" />
-                                                    </Setter.Value>
-                                                </Setter>
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </ToggleButton.Template>
-                            </ToggleButton>
-
-                            <Border x:Name="HeaderBorder"
-                                    Grid.Row="0"
-                                    Grid.Column="1"
-                                    MinHeight="34"
-                                    Background="{TemplateBinding Background}"
-                                    BorderBrush="Transparent"
-                                    BorderThickness="1"
-                                    CornerRadius="5"
-                                    SnapsToDevicePixels="True">
-                                <Grid>
-                                    <Border x:Name="SelectionIndicator"
-                                            Width="3"
-                                            Height="20"
-                                            Margin="2,0,0,0"
-                                            HorizontalAlignment="Left"
-                                            VerticalAlignment="Center"
-                                            Background="{DynamicResource AccentFillColorDefaultBrush}"
-                                            CornerRadius="2"
-                                            Visibility="Collapsed" />
-                                    <ContentPresenter x:Name="PART_Header"
-                                                      HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                                                      ContentSource="Header"
-                                                      RecognizesAccessKey="True"
-                                                      SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
-                                </Grid>
-                            </Border>
-
-                            <ItemsPresenter x:Name="ItemsHost"
-                                            Grid.Row="1"
-                                            Grid.Column="1"
-                                            HorizontalAlignment="Stretch" />
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="HasItems" Value="False">
-                                <Setter TargetName="Expander" Property="Visibility" Value="Hidden" />
-                            </Trigger>
-                            <Trigger Property="IsExpanded" Value="False">
-                                <Setter TargetName="ItemsHost" Property="Visibility" Value="Collapsed" />
-                            </Trigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="HeaderBorder"
-                                        Property="Background"
-                                        Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="HeaderBorder"
-                                        Property="Background"
-                                        Value="{DynamicResource ControlFillColorSecondaryBrush}" />
-                                <Setter TargetName="HeaderBorder"
-                                        Property="BorderBrush"
-                                        Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
-                                <Setter TargetName="SelectionIndicator" Property="Visibility" Value="Visible" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="HeaderBorder" Property="Opacity" Value="0.45" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/BetterGI;component/View/Controls/Resin/ResinUsageResources.xaml" />
+                <!-- 地图追踪资源目录树的平铺列表样式，新一条龙“添加步骤”弹窗共用。 -->
+                <ResourceDictionary Source="/BetterGI;component/View/Controls/PuloniaResourceTreeListStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
         <!--
         JS 脚本和录制资源列表使用独立容器模板，避免原生 ListBoxItem 在深色主题下
         回退到系统选中色，同时让名称与路径占满左侧资源栏并正确省略过长文本。
@@ -453,81 +321,27 @@
                                        Content="刷新" />
                         </StackPanel>
                         <Grid Grid.Row="2" Margin="0,8,0,0">
-                            <!-- 地图追踪保留 d-v3 易理解的目录层级，同时用 Behavior 维持 MVVM 选中状态。 -->
-                            <TreeView Padding="0"
-                                      Background="Transparent"
-                                      BorderThickness="0"
-                                      Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                                      ItemContainerStyle="{StaticResource PathingResourceTreeViewItemStyle}"
-                                      ItemsSource="{Binding FilteredResourceTree}"
-                                      ScrollViewer.CanContentScroll="True"
-                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                      VirtualizingPanel.IsVirtualizing="True"
-                                      VirtualizingPanel.VirtualizationMode="Recycling">
-                                <TreeView.Style>
-                                    <Style TargetType="TreeView">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsPathingResourceSelector}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TreeView.Style>
+                            <!--
+                            地图追踪保留 d-v3 易理解的目录层级：目录树按展开状态平铺成行，用按行虚拟化的列表显示，
+                            嵌套 TreeView 在数千条路线时展开和滚动明显卡顿。选中、展开与折叠都经视图模型，维持 MVVM。
+                            -->
+                            <ListBox ItemsSource="{Binding VisibleResourceNodes, Mode=OneWay}"
+                                     SelectedItem="{Binding SelectedResourceTreeNode, Mode=TwoWay}"
+                                     Style="{StaticResource PuloniaResourceTreeListStyle}"
+                                     Visibility="{Binding IsPathingResourceSelector, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <ListBox.InputBindings>
+                                    <KeyBinding Key="Right"
+                                                Command="{Binding ExpandResourceNodeCommand, Mode=OneWay}"
+                                                CommandParameter="{Binding SelectedResourceTreeNode, Mode=OneWay}" />
+                                    <KeyBinding Key="Left"
+                                                Command="{Binding CollapseResourceNodeCommand, Mode=OneWay}"
+                                                CommandParameter="{Binding SelectedResourceTreeNode, Mode=OneWay}" />
+                                </ListBox.InputBindings>
+                                <!-- 搜索结果更新后回到选中项或列表顶部；同一关键字刷新时保持位置。 -->
                                 <i:Interaction.Behaviors>
-                                    <behavior:TreeViewSelectedItemBehavior SelectedItem="{Binding SelectedResourceTreeNode, Mode=TwoWay}" />
+                                    <behavior:ListBoxSelectionScrollBehavior ContentKey="{Binding ResourceTreeKeyword, Mode=OneWay}" />
                                 </i:Interaction.Behaviors>
-                                <!-- TreeView 的 ItemContainerStyle 不会自动传给全部递归层级，补充隐式样式避免子目录回退系统模板。 -->
-                                <TreeView.Resources>
-                                    <Style BasedOn="{StaticResource PathingResourceTreeViewItemStyle}"
-                                           TargetType="TreeViewItem" />
-                                </TreeView.Resources>
-                                <TreeView.ItemTemplate>
-                                    <HierarchicalDataTemplate ItemsSource="{Binding Children}">
-                                        <Grid MinHeight="32" Margin="8,0,6,0">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <ui:SymbolIcon FontSize="16"
-                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                           Margin="0,0,8,0"
-                                                           Symbol="Folder24">
-                                                <ui:SymbolIcon.Style>
-                                                    <Style TargetType="ui:SymbolIcon">
-                                                        <Setter Property="Visibility" Value="Collapsed" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsDirectory}" Value="True">
-                                                                <Setter Property="Visibility" Value="Visible" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </ui:SymbolIcon.Style>
-                                            </ui:SymbolIcon>
-                                            <ui:SymbolIcon FontSize="16"
-                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                           Margin="0,0,8,0"
-                                                           Symbol="Document24">
-                                                <ui:SymbolIcon.Style>
-                                                    <Style TargetType="ui:SymbolIcon">
-                                                        <Setter Property="Visibility" Value="Visible" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsDirectory}" Value="True">
-                                                                <Setter Property="Visibility" Value="Collapsed" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </ui:SymbolIcon.Style>
-                                            </ui:SymbolIcon>
-                                            <TextBlock Grid.Column="1"
-                                                       VerticalAlignment="Center"
-                                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                                                       Text="{Binding DisplayName}"
-                                                       TextTrimming="CharacterEllipsis" />
-                                        </Grid>
-                                    </HierarchicalDataTemplate>
-                                </TreeView.ItemTemplate>
-                            </TreeView>
+                            </ListBox>
 
                             <ListBox Padding="0"
                                      Background="Transparent"
