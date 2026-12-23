@@ -65,6 +65,9 @@ public sealed class FileCache : IFileCache, IStorageAreaProvider, IDisposable
     /// </summary>
     private readonly CancellationTokenSource _lifetime = new();
 
+    // 同一实例通过多个单例注册使用，只执行一次释放。
+    private bool _disposed;
+
     /// <param name="rootDirectory">缓存根目录，通常是 <see cref="AppPaths.FileCache"/></param>
     /// <param name="timeProvider">时间来源</param>
     /// <param name="logger">日志</param>
@@ -345,6 +348,8 @@ public sealed class FileCache : IFileCache, IStorageAreaProvider, IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         _lifetime.Cancel();
         _lifetime.Dispose();
         _memory.Dispose();
