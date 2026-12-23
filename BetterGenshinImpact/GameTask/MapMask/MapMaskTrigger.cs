@@ -350,21 +350,15 @@ public class MapMaskTrigger : ITaskTrigger
             () => positioning.GetGrid(workItem.Mat, nameof(MapTypes.Teyvat), workItem.BigMapZoom ?? positioning.ReadZoom(workItem.Mat)),
             () => BigMapTeyvat256Layer.GetInstance(sceneMap).GetBigMapRect(workItem.Mat, prevRect,
                 positioning.ErrorLimit(nameof(MapTypes.Teyvat))), out var rect2048);
-        if (rect256 != default)
+        // 默认模式遇到异常视口时仅清缓存。优先模式两种方法均失败时同步清除缓存和已发布的点位。
+        if (positioning.Enabled || rect256 != default)
         {
-            if (IsAbnormalViewport(rect256, positioning, workItem.Mat.Width, workItem.Mat.Height))
-            {
-                lock (_prevRectLock)
-                {
-                    _prevRect = default;
-                }
-                return;
-            }
-
+            bool skipPublish = !positioning.Enabled && IsAbnormalViewport(rect256, positioning, workItem.Mat.Width, workItem.Mat.Height);
             lock (_prevRectLock)
             {
-                _prevRect = rect256;
+                _prevRect = skipPublish ? default : rect256;
             }
+            if (skipPublish) return;
         }
 
         PublishMapState(bigMapViewport: rect2048);
@@ -388,14 +382,12 @@ public class MapMaskTrigger : ITaskTrigger
         const int s = TeyvatMap.BigMap256ScaleTo2048;
         static OpenCvSharp.Rect To256(OpenCvSharp.Rect r) => new(r.X / s, r.Y / s, r.Width / s, r.Height / s);
 
-        // 在尝试备用方法前检查视口尺寸。均失败时保留异常矩形，让上层按原逻辑清空局部搜索缓存。
-        OpenCvSharp.Rect rejected = default;
+        // 优先模式在尝试备用方法前检查尺寸，均失败时返回零矩形。默认模式沿用发布前检查。
         OpenCvSharp.Rect? Check(OpenCvSharp.Rect image)
         {
             if (image.Width <= 0 || image.Height <= 0) return null;
-            if (!IsAbnormalViewport(To256(image), positioning, width, height)) return image;
-            rejected = image;
-            return null;
+            if (positioning.Enabled && IsAbnormalViewport(To256(image), positioning, width, height)) return null;
+            return image;
         }
 
         var image = positioning.Resolve<OpenCvSharp.Rect>(() =>
@@ -404,7 +396,7 @@ public class MapMaskTrigger : ITaskTrigger
             return Check(new OpenCvSharp.Rect(rect.X * s, rect.Y * s, rect.Width * s, rect.Height * s));
         }, () => landmarks() is { } grid
             ? Check(map.ConvertGenshinMapCoordinatesToImageCoordinates(grid.WorldRect(width, height)))
-            : null) ?? rejected;
+            : null) ?? default;
 
         viewport = new Rect(image.X, image.Y, image.Width, image.Height);
         return To256(image);

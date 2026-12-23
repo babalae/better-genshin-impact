@@ -171,6 +171,26 @@ public class BigMapLandmarkTests
         Assert.Equal(3840, viewport.Width);
     }
 
+    // 优先模式下背景高度异常且网络失败，零视口必须覆盖已发布的可点击区域。
+    [Theory]
+    [InlineData(BigMapPositioningMode.OriginalFirst)]
+    [InlineData(BigMapPositioningMode.LandmarkFirst)]
+    public void FailedMapMaskFallbackClearsPreviousViewport(BigMapPositioningMode mode)
+    {
+        var map = MapManager.GetMap("Teyvat", "TemplateMatch");
+        var policy = new BigMapPositioning(new TpConfig { BigMapPositioningMode = mode });
+        var state = new BetterGenshinImpact.Core.Mask.MaskWindowMapState();
+        state.Update(isInBigMap: true, bigMapViewport: new System.Windows.Rect(400, 320, 1280, 720));
+
+        var cache = MapMaskTrigger.ResolveViewport(map, policy, 1920, 1080,
+            () => null, () => new Rect(50, 40, 60, 34), out var viewport);
+        state.Update(bigMapViewport: viewport);
+
+        Assert.Equal(default(Rect), cache);
+        Assert.Equal(default(System.Windows.Rect), state.Current.BigMapViewport);
+        Assert.True(state.Current.IsInBigMap);
+    }
+
     // 归一后的滑块中心直接使用基准坐标，同步定位和遮罩读数应一致。
     [Theory]
     [InlineData(468, 1)]
