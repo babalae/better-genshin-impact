@@ -692,9 +692,12 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
         try
         {
             if (!await QuestVoiceSettingsExitGuard.PrepareAsync()) return;
+            if (Application.Current is App { IsCliShutdown: true }) return;
             // 有下载正在进行时确认退出，已下载的部分保留供下次续传。
             // 配音草稿保存成功后再确认，避免保存失败却保留下载退出授权。
             if (!DownloadCenter.ConfirmExit()) return;
+            // 保持本次关窗取消，让命令行流程在 Dispatcher 仍可用时完成收尾。
+            if (Application.Current is App app && app.TryCancelCliRunOnExit()) return;
             _questVoiceCloseApproved = true;
             Application.Current.MainWindow.Close();
         }

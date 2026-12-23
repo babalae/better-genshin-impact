@@ -16,6 +16,12 @@ namespace BetterGenshinImpact.Pulonia.Services;
 /// <summary>把 CLI 控制参数映射到本实例的 Pulonia 队列，运行状态和历史均由任务服务维护。</summary>
 public sealed class PuloniaCliRunner(IPuloniaTaskService tasks, PuloniaTaskStore store, ILogger<PuloniaCliRunner> logger)
 {
+    /// <summary>自动退出进程只有一次启动请求，窗口显示后、提交前的退出信号也要保留。</summary>
+    private readonly TaskCompletionSource _exitRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>窗口和托盘共用本次运行的取消路径，不取消归档等待。</summary>
+    internal void RequestExit() => _exitRequested.TrySetResult();
+
     /// <summary>列举计划不依赖应用宿主，保留存储层的顺序，只输出调用方需要的元数据。</summary>
     internal static async Task WritePlansAsync(PuloniaTaskStore store, string? outputPath)
     {
@@ -43,7 +49,7 @@ public sealed class PuloniaCliRunner(IPuloniaTaskService tasks, PuloniaTaskStore
         {
             using var cancel = options.CancelEventName is { } name ? EventWaitHandle.OpenExisting(name) : null;
             // 预先发出的停止信号必须在入队之前消费，不能让第一个节点抢先开始。
-            if (cancel?.WaitOne(0) == true)
+            if ((options.ExitOnComplete && _exitRequested.Task.IsCompleted) || cancel?.WaitOne(0) == true)
             {
                 WriteResult(options.ResultPath, options.PuloniaPlanId, "cancelled");
                 return 130;
@@ -68,7 +74,7 @@ public sealed class PuloniaCliRunner(IPuloniaTaskService tasks, PuloniaTaskStore
                 catch (Exception ex) { logger.LogWarning(ex, "无法写入 Pulonia 运行 {RunId} 的初始状态", runId); }
             }
 
-            try { run = await WaitAsync(runId, cancel, ct).ConfigureAwait(false); }
+            try { run = await WaitAsync(runId, cancel, options.ExitOnComplete, ct).ConfigureAwait(false); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 // 令牌只取消等待。若运行已归档则交付真实结果，否则保留已发布的进度快照。
@@ -76,7 +82,7 @@ public sealed class PuloniaCliRunner(IPuloniaTaskService tasks, PuloniaTaskStore
                 if (!run.IsHistorical)
                 {
                     logger.LogWarning("已停止等待 Pulonia 运行 {RunId}，尚未确认终态", runId);
-                    return 130;
+                    return options.ExitOnComplete ? 1 : 130;
                 }
             }
         }
@@ -104,14 +110,15 @@ public sealed class PuloniaCliRunner(IPuloniaTaskService tasks, PuloniaTaskStore
     }
 
     /// <summary>事件只唤醒一次等待，取消和完成都在调用链内等待，完成后撤销后台注册。</summary>
-    private async Task<PuloniaTaskRunView> WaitAsync(string runId, EventWaitHandle? cancel, CancellationToken ct)
+    private async Task<PuloniaTaskRunView> WaitAsync(string runId, EventWaitHandle? cancel, bool exitOnComplete, CancellationToken ct)
     {
         var completion = tasks.WaitForCompletionAsync(runId, ct);
-        if (cancel is null)
+        if (cancel is null && !exitOnComplete)
             return await completion.ConfigureAwait(false);
 
-        var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var registration = ThreadPool.RegisterWaitForSingleObject(cancel, (_, _) => signal.TrySetResult(),
+        // 常驻实例的每次请求仍使用各自的信号。
+        var signal = exitOnComplete ? _exitRequested : new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var registration = cancel is null ? null : ThreadPool.RegisterWaitForSingleObject(cancel, (_, _) => signal.TrySetResult(),
             null, Timeout.Infinite, executeOnlyOnce: true);
         try
         {
@@ -125,7 +132,7 @@ public sealed class PuloniaCliRunner(IPuloniaTaskService tasks, PuloniaTaskStore
             }
             return await completion.ConfigureAwait(false);
         }
-        finally { registration.Unregister(null); }
+        finally { registration?.Unregister(null); }
     }
 
     /// <summary>参数校验失败时尚无解析结果，只取计划 ID 和结果路径用于报告，不把非法 ID 用作文件名。</summary>

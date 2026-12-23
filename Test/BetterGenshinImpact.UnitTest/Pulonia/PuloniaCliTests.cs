@@ -261,8 +261,10 @@ public sealed class PuloniaCliTests : IDisposable
     }
 
     /// <summary>取消等待不会取消运行或用提交失败覆盖快照。</summary>
-    [Fact]
-    public async Task WaitCancelled_PreservesSubmittedSnapshot()
+    [Theory]
+    [InlineData(false, 130)]
+    [InlineData(true, 1)]
+    public async Task WaitCancelled_PreservesSubmittedSnapshot(bool exitOnComplete, int code)
     {
         await SavePlanAsync();
         using var wait = new CancellationTokenSource();
@@ -272,10 +274,11 @@ public sealed class PuloniaCliTests : IDisposable
             await release.Task.WaitAsync(ct);
             return PuloniaTaskOutcome.Success("完成");
         });
-        var run = RunAsync(service, Parse("--pulonia-run", "plan", "--result", ResultPath), wait.Token);
+        var run = RunAsync(service, Parse("--pulonia-run", "plan", "--result", ResultPath,
+            exitOnComplete ? "--exit-on-complete" : "--no-forward"), wait.Token);
         var progress = await ReadProgressAsync(run);
         wait.Cancel();
-        Assert.Equal(130, await run);
+        Assert.Equal(code, await run);
         Assert.True(JToken.DeepEquals(progress, ReadResult()));
         release.SetResult();
         var completed = await service.WaitForCompletionAsync(progress.Value<string>("runId")!).WaitAsync(TimeSpan.FromSeconds(15));
@@ -346,9 +349,11 @@ public sealed class PuloniaCliTests : IDisposable
 
     /// <summary>预置事件不得入队，运行中发出事件只取消本次运行，随后排队的请求正常结束。</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task CancelEvent_OnlyStopsSubmittedRun(bool signaled)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task Cancellation_OnlyStopsSubmittedRun(bool signaled, bool windowExit)
     {
         var name = $@"Local\bgi-cli-{Guid.NewGuid():N}";
         using var cancel = new EventWaitHandle(signaled, EventResetMode.AutoReset, name);
@@ -362,8 +367,11 @@ public sealed class PuloniaCliTests : IDisposable
                 await Task.Delay(Timeout.Infinite, ct);
             return PuloniaTaskOutcome.Success("完成");
         });
-        var run = RunAsync(service, Parse("--result", ResultPath, "--pulonia-run", "plan",
-            "--no-power-action", "--cancel-event", name, "--exit-on-complete"));
+        var runner = new PuloniaCliRunner(service, _store, NullLogger<PuloniaCliRunner>.Instance);
+        if (windowExit && signaled) runner.RequestExit();
+        var options = Parse(["--result", ResultPath, "--pulonia-run", "plan", "--no-power-action",
+            "--exit-on-complete", .. windowExit ? Array.Empty<string>() : new[] { "--cancel-event", name }]);
+        var run = runner.RunAsync(options).WaitAsync(TimeSpan.FromSeconds(15));
         if (signaled)
         {
             Assert.Equal(130, await run);
@@ -377,7 +385,8 @@ public sealed class PuloniaCliTests : IDisposable
             var other = await service.EnqueueAsync(new PuloniaTaskRequest { PlanId = "plan" });
             var initial = await ReadProgressAsync(run);
             Assert.Equal(id, initial.Value<string>("runId"));
-            cancel.Set();
+            if (windowExit) runner.RequestExit();
+            else cancel.Set();
             Assert.Equal(130, await run);
             Assert.Equal(id, ReadResult().Value<string>("runId"));
             Assert.Equal(1, ReadResult()["nodeSummary"]!.Value<int>("cancelled"));
@@ -431,8 +440,10 @@ public sealed class PuloniaCliTests : IDisposable
     }
 
     /// <summary>目标仍在排队时，取消事件不得停止正在执行的另一次运行。</summary>
-    [Fact]
-    public async Task CancelEvent_QueuedRunDoesNotStopCurrentRun()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Cancellation_QueuedRunDoesNotStopCurrentRun(bool windowExit)
     {
         await SavePlanAsync();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -449,15 +460,41 @@ public sealed class PuloniaCliTests : IDisposable
         service.RunChanged += (_, e) => queued.TrySetResult(e.RunId);
         var name = $@"Local\bgi-cli-{Guid.NewGuid():N}";
         using var cancel = new EventWaitHandle(false, EventResetMode.ManualReset, name);
-        var run = RunAsync(service, Parse("--pulonia-run", "plan", "--cancel-event", name, "--result", ResultPath));
+        var runner = new PuloniaCliRunner(service, _store, NullLogger<PuloniaCliRunner>.Instance);
+        var options = Parse(["--pulonia-run", "plan", "--cancel-event", name, "--result", ResultPath,
+            .. windowExit ? new[] { "--exit-on-complete" } : Array.Empty<string>()]);
+        var run = runner.RunAsync(options).WaitAsync(TimeSpan.FromSeconds(15));
         var target = await queued.Task.WaitAsync(TimeSpan.FromSeconds(15));
-        cancel.Set();
+        if (windowExit) runner.RequestExit();
+        else cancel.Set();
         Assert.Equal(130, await run);
+        Assert.Equal("cancelled", ReadResult().Value<string>("status"));
         Assert.Equal(target, ReadResult().Value<string>("runId"));
         Assert.Equal(PuloniaTaskRunStatus.Running, (await service.GetRunAsync(active)).Status);
         release.SetResult();
         var completed = await service.WaitForCompletionAsync(active).WaitAsync(TimeSpan.FromSeconds(15));
         Assert.Equal(PuloniaTaskRunStatus.Succeeded, completed.Status);
+    }
+
+    /// <summary>已归档的运行收到迟到的退出请求时仍交付原始结果。</summary>
+    [Fact]
+    public async Task ExitAfterCompletion_PreservesOutcome()
+    {
+        await SavePlanAsync();
+        var entered = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var service = CreateService((context, _, _) =>
+        {
+            entered.SetResult(context.RunId);
+            return Task.FromResult(PuloniaTaskOutcome.Success("完成"));
+        });
+        var runner = new PuloniaCliRunner(service, _store, NullLogger<PuloniaCliRunner>.Instance);
+        var run = runner.RunAsync(Parse("--pulonia-run", "plan", "--result", ResultPath, "--exit-on-complete"));
+        var id = await entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        await service.WaitForCompletionAsync(id).WaitAsync(TimeSpan.FromSeconds(15));
+        runner.RequestExit();
+        Assert.Equal(0, await run.WaitAsync(TimeSpan.FromSeconds(15)));
+        Assert.Equal("completed", ReadResult().Value<string>("status"));
+        Assert.Equal(id, ReadResult().Value<string>("runId"));
     }
 
     /// <summary>单个纯计算节点的测试计划。</summary>

@@ -103,6 +103,18 @@ public partial class App : Application
     /// <summary>命令行正在收尾，主窗口等待应用统一关闭并释放资源。</summary>
     internal bool IsCliShutdown { get; private set; }
 
+    /// <summary>保留启动请求的结果，Dispatcher 尚未恢复启动续体时也能取到已确定的退出码。</summary>
+    private Task<int>? _cliRun;
+
+    /// <summary>通过退出检查后，自动退出的进程只请求取消，统一由启动流程等待归档并关闭。</summary>
+    internal bool TryCancelCliRunOnExit()
+    {
+        if (IsCliShutdown) return true;
+        if (!CommandLineOptions.Instance.ExitOnComplete) return false;
+        _host.Services.GetRequiredService<PuloniaCliRunner>().RequestExit();
+        return true;
+    }
+
     /// <summary>在 WPF 初始化资源之前发布已构建的应用服务。</summary>
     public App()
     {
@@ -673,7 +685,8 @@ public partial class App : Application
             var options = CommandLineOptions.Instance;
             if (options.IsManagedPuloniaRun)
             {
-                var code = await _host.Services.GetRequiredService<PuloniaTaskTriggerHost>().HandleActivationAsync(options);
+                _cliRun = _host.Services.GetRequiredService<PuloniaTaskTriggerHost>().HandleActivationAsync(options);
+                var code = await _cliRun;
                 if (options.ExitOnComplete)
                     await ShutdownCliAsync(code);
             }
@@ -862,6 +875,9 @@ public partial class App : Application
     /// </summary>
     protected override async void OnExit(ExitEventArgs e)
     {
+        // 直接 Shutdown 或系统注销时，WPF 不等待异步收尾。未确认终态不能按成功或取消退出。
+        if (CommandLineOptions.Instance.ExitOnComplete)
+            e.ApplicationExitCode = _cliRun is { IsCompletedSuccessfully: true } ? _cliRun.Result : 1;
         base.OnExit(e);
         try
         {
