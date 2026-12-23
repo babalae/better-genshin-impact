@@ -109,9 +109,17 @@ internal readonly struct BigMapPositioning(TpConfig config, ILogger? logger = nu
 
         var locator = LandmarkLocator.ForMap(map.ToString());
         var icons = MapLandmarkDetector.Detect(gray);
-        // 实测旧日之海的滑块全程对应 1～4 档，仅换算地标拟合的比例先验。
-        double networkZoom = map == MapTypes.SeaOfBygoneEras ? 1 + (level - 1) * 3 / 5 : level;
-        var grid = locator.EstimateGrid(icons, gray.Width, networkZoom, LandmarkPixelsPerUnit, out var scale, gray.Height);
+        // 同一滑块行程对应的网络档位因地图而异，仅对已实测的独立地图换算。
+        double networkZoom = map switch
+        {
+            MapTypes.TheChasm or MapTypes.Enkanomiya or MapTypes.SeaOfBygoneEras or
+                MapTypes.AncientSacredMountain or MapTypes.TempleOfSpace => 1 + (level - 1) * 3 / 5,
+            MapTypes.MoonCanon => 1 + (level - 1) * 8 / 5,
+            _ => level
+        };
+        // 霜月的网络档位可超过 6。仍用原始读数校验滑块，拟合先验为 2.361 / 网络档位。
+        double scaleFactor = LandmarkPixelsPerUnit * (level / networkZoom);
+        var grid = locator.EstimateGrid(icons, gray.Width, level, scaleFactor, out var scale, gray.Height);
         logger?.LogDebug("传送点网络定位，地图 {Map}，滑块读数 {Zoom:F2}，网络档位 {NetworkZoom:F2}，网络比例 {Scale:F4}，内点 {Count}，误差 {Rms:F2} px",
             mapName, level, networkZoom, scale, grid?.LandmarkCount ?? 0, grid?.ErrorPx);
         return grid;

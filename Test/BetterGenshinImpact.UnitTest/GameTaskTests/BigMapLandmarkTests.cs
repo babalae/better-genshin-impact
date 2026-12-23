@@ -203,7 +203,7 @@ public class BigMapLandmarkTests
         using var icon = GameTaskManager.LoadAssetImage("AutoTrackPath", "MapWaypointCore.png", 1920, 1080);
         using (var target = new Mat(reference, new Rect(40, 528, slider.Width, slider.Height)))
             slider.CopyTo(target);
-        const double scale = 2.361 / 3.5;
+        const double scale = 2.361 / 2.5; // 渊下宫滑块读数 3.5 对应网络档位 2.5。
         foreach (var point in MapLazyAssets.Get().ScenesDic["Enkanomiya"].Points.Where(p => p.Id is "1" or "2" or "3" or "4"))
         {
             int x = (int)Math.Round(reference.Width / 2 + (1200 - point.X) * scale);
@@ -630,28 +630,39 @@ public class BigMapLandmarkTests
         Assert.InRange(Math.Abs(center.Y - rect.Y - rect.Height / 2d), 0, 1);
     }
 
-    // 独立地图没有神像时，也能单靠本场景的锚点定位。
+    // 用真实锚点投影到无背景地图，验证独立地图的滑块中点。霜月高档位仅作合成边界验证。
     [Theory]
-    [InlineData("TheChasm")]
-    [InlineData("Enkanomiya")]
-    [InlineData("SeaOfBygoneEras")]
-    [InlineData("AncientSacredMountain")]
-    [InlineData("TempleOfSpace")]
-    [InlineData("MoonCanon")]
-    public void IndependentMapUsesItsOwnWaypointsWithoutStatues(string name)
+    [InlineData("TheChasm", 3.5, 2.5)]
+    [InlineData("Enkanomiya", 3.5, 2.5)]
+    [InlineData("SeaOfBygoneEras", 3.5, 2.5)]
+    [InlineData("AncientSacredMountain", 3.5, 2.5)]
+    [InlineData("TempleOfSpace", 3.5, 2.5)]
+    [InlineData("MoonCanon", 3.5, 5)]
+    [InlineData("MoonCanon", 6, 9)]
+    public void IndependentMapUsesItsOwnWaypointsWithoutStatues(string name, double slider, double networkZoom)
     {
         // 用本场景 tp.json 中锚点最密集的视野模拟无背景大地图。
         var anchors = MapLazyAssets.Get().ScenesDic[name].Points.Where(p => p.Type == "TeleportWaypoint").ToArray();
-        const double scale = 2d / 3;
+        double scale = 2.361 / networkZoom;
         // 按模拟视口的半宽和半高判断锚点是否可见。
         bool InView(GiTpPosition a, GiTpPosition b) =>
             Math.Abs(a.X - b.X) * scale < 850 && Math.Abs(a.Y - b.Y) * scale < 420;
         var center = anchors.MaxBy(a => anchors.Count(b => InView(a, b)))!;
-        var icons = anchors.Where(p => InView(center, p)).Select(p => new MapLandmark(LandmarkKind.Waypoint,
-            960 + (int)Math.Round((center.X - p.X) * scale), 540 + (int)Math.Round((center.Y - p.Y) * scale))).ToList();
+        using var frame = new Mat(1080, 1920, MatType.CV_8UC1, Scalar.All(30));
+        using var icon = GameTaskManager.LoadAssetImage("AutoTrackPath", "MapWaypointCore.png", 1920, 1080, ImreadModes.Grayscale);
+        foreach (var p in anchors.Where(p => InView(center, p)))
+        {
+            int x = 960 + (int)Math.Round((center.X - p.X) * scale);
+            int y = 540 + (int)Math.Round((center.Y - p.Y) * scale);
+            using var target = new Mat(frame, new Rect(x - 12, y - 18, icon.Width, icon.Height));
+            icon.CopyTo(target);
+        }
 
-        var grid = LandmarkLocator.ForMap(name).EstimateGrid(icons, 1920, 3, 2, out _);
+        var policy = new BigMapPositioning(new TpConfig { BigMapPositioningMode = BigMapPositioningMode.LandmarkFirst });
+        var grid = policy.GetGrid(frame, name, slider);
         Assert.NotNull(grid);
+        Assert.Null(policy.GetGrid(frame, name, slider - 1));
+        if (slider == 6) Assert.Null(policy.GetGrid(frame, name, 6.06));
         var position = grid.WorldCenter(1920, 1080);
         Assert.InRange(Math.Abs(center.X - position.X), 0, 1);
         Assert.InRange(Math.Abs(center.Y - position.Y), 0, 1);
