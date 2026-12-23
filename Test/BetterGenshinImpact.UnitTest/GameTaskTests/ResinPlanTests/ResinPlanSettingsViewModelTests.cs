@@ -11,7 +11,6 @@ using BetterGenshinImpact.GameTask.SoloTask;
 using BetterGenshinImpact.View.Pages.SoloTaskSettings;
 using BetterGenshinImpact.ViewModel.SoloTaskSettings;
 using Newtonsoft.Json.Linq;
-using CardExpander = Wpf.Ui.Controls.CardExpander;
 
 namespace BetterGenshinImpact.UnitTest.GameTaskTests.ResinPlanTests;
 
@@ -171,14 +170,20 @@ public sealed class ResinPlanSettingsViewModelTests
         Assert.Contains("本次体力去向", texts);
         Assert.Contains("地脉移涌·地脉花", texts);
         Assert.Contains("2 次，用 80 原粹", string.Join("\n", texts));
-        // 活动日历默认收起，展开后显示各活动与调试时间
-        Assert.DoesNotContain("紊乱爆发期", texts);
-        VisualChildren(view).OfType<CardExpander>().Single().IsExpanded = true;
-        Layout(view);
-        texts = VisibleTexts(view);
+        // 体力去向和活动日历在最上方，不需要展开；其后才是各任务的设置
+        string[] sections = ["本次体力去向", "活动日历", "用量与合成", "活动双倍", "首领讨伐", "秘境", "幽境危战", "地脉花", "备选秘境"];
+        Assert.Equal(sections, texts.Where(sections.Contains));
         Assert.Contains("紊乱爆发期", texts);
         Assert.Contains("使用模拟时间", string.Join("\n", texts));
         Assert.Contains("备选秘境", texts);
+        // 关闭的任务只留一句说明，开启后换成预计结果和选择项
+        Assert.Contains(viewModel.Boss.Description, texts);
+        Assert.DoesNotContain("讨伐次数", texts);
+        viewModel.Boss.Enabled = true;
+        Layout(view);
+        texts = VisibleTexts(view);
+        Assert.DoesNotContain(viewModel.Boss.Description, texts);
+        Assert.Contains("讨伐次数", texts);
 
         viewModel.DomainSource.IsManualDomain = true;
         Layout(view);

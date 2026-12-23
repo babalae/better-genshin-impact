@@ -104,7 +104,7 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
     /// <summary>触发设置窗口的实例目录；测试直接构造时为空，窗口按会话建立只含本地目录的实例目录。</summary>
     private readonly PuloniaTriggerInstanceCatalog? _triggerInstances;
     // 所有实例都能提交运行：子实例界面提交的运行在本实例执行；只有主实例能经“运行于”下发到子实例。
-    /// <summary>执行记录窗口与账户窗口的入口；测试直接构造时为空。</summary>
+    /// <summary>执行记录、账户与触发设置窗口的入口；测试直接构造时为空。</summary>
     private readonly IPuloniaWindowService? _windows;
 
     /// <summary>注入共用编辑会话，界面只维护选择和右侧设置区，设置修改即时写入计划。</summary>
@@ -116,7 +116,7 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
     /// <param name="instances">多实例服务，提供运行实例选项</param>
     /// <param name="triggerHost">调度宿主，为触发设置窗口提供运行反馈</param>
     /// <param name="settingsDialogs">共享设置、方案与路线 CD 窗口入口；测试直接构造时为空</param>
-    /// <param name="windows">执行记录窗口与账户窗口的入口；测试直接构造时为空</param>
+    /// <param name="windows">执行记录、账户与触发设置窗口的入口；测试直接构造时为空</param>
     /// <param name="runOverview">跨实例运行视图；为空时按本实例建立（测试用）</param>
     /// <param name="triggerInstances">触发设置窗口的实例目录（执行实例选项与其他实例的游标）；测试直接构造时为空</param>
     /// <param name="combatTeams">战斗队伍目录与窗口入口；测试直接构造时为空</param>
@@ -400,8 +400,7 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
         if (SelectedConfiguration is not { } document) return;
         // 窗口专属的触发配置视图模型直接编辑共享文档，关闭时解除订阅；不复制页面或编辑会话。
         using var triggers = new PuloniaPlanTriggersViewModel(Session, _triggerHost, _triggerInstances) { Document = document };
-        new PromptDialog("", "一条龙触发设置", new PuloniaTaskTriggerView { DataContext = triggers }, null)
-        { Owner = Application.Current.MainWindow, Width = 1000, Height = 720, SizeToContent = SizeToContent.Manual }.ShowDialog();
+        _windows?.ShowTriggers(triggers);
     }
     /// <summary>打开执行记录窗口，只看当前配置的记录；窗口中可以改为查看全部计划。</summary>
     [RelayCommand]

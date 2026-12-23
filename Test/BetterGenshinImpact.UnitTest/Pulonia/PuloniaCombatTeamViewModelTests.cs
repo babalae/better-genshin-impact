@@ -149,7 +149,7 @@ public sealed class PuloniaCombatTeamViewModelTests : IDisposable
         var edits = 0;
         plan.Edited += (_, _) => edits++;
         plan.SetPlanCombatTeam(service.Main.Id);
-        Assert.Equal(("战斗队伍：雷抗队", "战斗队伍：主队（默认）", 0), (plan.Boss.Summary, plan.Domain.Summary, edits));
+        Assert.Equal(("雷抗队", "主队（默认）", 0), (plan.Boss.Summary, plan.Domain.Summary, edits));
     }
 
     /// <summary>执行记录中的来源按界面文字显示；队伍名可以包含斜杠，其他来源不受影响。</summary>
