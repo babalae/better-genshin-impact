@@ -49,16 +49,51 @@ public class BigMapLandmarkTests
     }
 
     // 真实提瓦特 2242、2241、2240 与一个误命中，不能跳到 2052、1923、2034 附近。
-    [Fact]
-    public void RejectConflictingRealTeyvatSolutionsWithOneExtraHit()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-780)]
+    [InlineData(-800)]
+    [InlineData(-820)]
+    [InlineData(-850)]
+    [InlineData(-910)]
+    [InlineData(800)]
+    [InlineData(820)]
+    [InlineData(850)]
+    [InlineData(878)]
+    public void RejectConflictingRealTeyvatSolutionsWithOneExtraHit(int shift)
     {
         List<MapLandmark> icons =
         [
-            new(LandmarkKind.Waypoint, 960, 440.15), new(LandmarkKind.Waypoint, 959, 606.15),
-            new(LandmarkKind.Waypoint, 1028, 538.15), new(LandmarkKind.Waypoint, 927, 857.15)
+            new(LandmarkKind.Waypoint, 960 + shift, 440.15), new(LandmarkKind.Waypoint, 959 + shift, 606.15),
+            new(LandmarkKind.Waypoint, 1028 + shift, 538.15), new(LandmarkKind.Waypoint, 927 + shift, 857.15)
         ];
         var locator = LandmarkLocator.ForMap("Teyvat");
         Assert.Null(locator.EstimateGrid(icons, 1920, 4, 2.361, out var fitted));
+        Assert.InRange(fitted!.Value, .590, .591);
+
+        // 滑块中心 Y=559，误命中上移一像素。三点解略超 4%，仍需否决刚好在门槛内的四点解。
+        const double zoom = 1 + 5 * (559 - 468) / 144d;
+        icons[3] = icons[3] with { Y = 856.15 };
+        Assert.Null(locator.EstimateGrid(icons, 1920, zoom, 2.361, out var four));
+        Assert.InRange(four!.Value * zoom / 2.361, 1.03, 1.04);
+        icons.RemoveAt(3);
+        Assert.Null(locator.EstimateGrid(icons, 1920, zoom, 2.361, out var three));
+        Assert.InRange(three!.Value * zoom / 2.361, 1.04, 1.06);
+    }
+
+    // 两处一像素扰动使三点和四点解的残差比不足两倍，仍不能采信远处的四点解。
+    [Theory]
+    [InlineData(4)]
+    [InlineData(1 + 5 * (554 - 468) / 144d)]
+    public void RejectConflictingTeyvatSolutionsWithPixelRounding(double zoom)
+    {
+        List<MapLandmark> icons =
+        [
+            new(LandmarkKind.Waypoint, 960, 440.15), new(LandmarkKind.Waypoint, 959, 607.15),
+            new(LandmarkKind.Waypoint, 1027, 538.15), new(LandmarkKind.Waypoint, 927, 857.15)
+        ];
+        var locator = LandmarkLocator.ForMap("Teyvat");
+        Assert.Null(locator.EstimateGrid(icons, 1920, zoom, 2.361, out var fitted));
         Assert.InRange(fitted!.Value, .590, .591);
     }
 

@@ -12,6 +12,9 @@ namespace BetterGenshinImpact.GameTask.AutoTrackPath;
 // 直接拟合世界坐标到截图像素的等比例变换。游戏世界坐标 X 向左、Y 向上。
 internal sealed record LandmarkGrid(double OffsetX, double OffsetY, double PixelsPerUnit, double ErrorPx, int LandmarkCount)
 {
+    // 局部拟合可靠但外推过远的候选只能用于消歧。
+    public bool CanExtrapolate { get; init; } = true;
+
     // 把视口中心从截图像素换算为世界坐标。
     public Point2f WorldCenter(int width, int height) =>
         new((float)((OffsetX - width / 2d) / PixelsPerUnit), (float)((OffsetY - height / 2d) / PixelsPerUnit));
@@ -25,6 +28,8 @@ internal sealed record LandmarkGrid(double OffsetX, double OffsetY, double Pixel
 // 将可见图标与场景内已知地标配对，估计当前视口的位置和缩放。
 internal sealed class LandmarkLocator
 {
+    // 点对搜索范围也用于稀疏解消歧，防止滑块读数临界时漏掉竞争解。
+    private const double SearchScaleDeviation = .06;
     // 拟合比例与滑块估计值之间允许的最大相对偏差。
     private const double MaxScaleDeviation = .04;
     // 场景数据由 MapLazyAssets 在进程内只加载一次，索引跟随场景复用。
@@ -110,7 +115,7 @@ internal sealed class LandmarkLocator
                     double vx = q.X - p.X, vy = q.Y - p.Y;
                     if (Math.Abs(vy - dy / prior) > tolerance) continue;
                     double k = (dx * vx + dy * vy) / (vx * vx + vy * vy);
-                    if (!double.IsFinite(k) || Math.Abs(k / prior - 1) > .06 ||
+                    if (!double.IsFinite(k) || Math.Abs(k / prior - 1) > SearchScaleDeviation ||
                         Math.Abs(dx - k * vx) > 4 || Math.Abs(dy - k * vy) > 4) continue;
                     var result = Fit(icons, a.X + p.X * k, a.Y + p.Y * k, k, width, height, matches, used);
                     if (result != null) solutions.Add(result);
@@ -122,13 +127,14 @@ internal sealed class LandmarkLocator
         if (best == null) return null;
         // 滑块只约束候选范围和最终验收，不参与最小二乘计算。
         networkScale = best.PixelsPerUnit;
-        if (Math.Abs(best.PixelsPerUnit / prior - 1) > MaxScaleDeviation) return null;
-        // 四点解可能只因多一个误命中而胜出。少一点但残差显著更小的三点解也要参与消歧。
+        if (!best.CanExtrapolate || Math.Abs(best.PixelsPerUnit / prior - 1) > MaxScaleDeviation) return null;
+        // 四点解可能只因多一个误命中而胜出。像素取整会改变残差比，不能据此排除三点竞争解。
+        // 稀疏解在搜索范围内均参与消歧，只有满足更严格的比例和外推条件才能返回。
+        double conflictLimit = best.LandmarkCount <= 4 ? SearchScaleDeviation : MaxScaleDeviation;
         foreach (var other in solutions)
         {
-            if (other == best || Math.Abs(other.PixelsPerUnit / prior - 1) > MaxScaleDeviation) continue;
-            if (other.LandmarkCount != best.LandmarkCount &&
-                !(best.LandmarkCount == 4 && other.LandmarkCount == 3 && other.ErrorPx * 2 < best.ErrorPx)) continue;
+            if (other == best || Math.Abs(other.PixelsPerUnit / prior - 1) > conflictLimit) continue;
+            if (best.LandmarkCount > 4 && other.LandmarkCount != best.LandmarkCount) continue;
 
             // 两个逆变换之差对各轴都是线性的，端点的最大偏差覆盖整个视口（含中心）。
             double ratio = prior / best.PixelsPerUnit;
@@ -199,13 +205,14 @@ internal sealed class LandmarkLocator
 
         // 稀疏点集中在边缘时，比例误差会被外推放大。按至少一个模板像素的定位误差
         // 估算中心偏移，超过视口消歧容差时不采用该解。
+        bool canExtrapolate = true;
         if (matches.Count <= 4)
         {
             double distance = Math.Sqrt(Square(sx - width / 2d) + Square(sy - height / 2d));
             double radius = k * Math.Sqrt(spread / matches.Count);
-            if (Math.Max(1, rms) * distance > 10 * radius) return null;
+            canExtrapolate = Math.Max(1, rms) * distance <= 10 * radius;
         }
-        return new LandmarkGrid(sx + k * mx, sy + k * my, k, rms, matches.Count);
+        return new LandmarkGrid(sx + k * mx, sy + k * my, k, rms, matches.Count) { CanExtrapolate = canExtrapolate };
     }
 
     // 计算距离与残差的平方项。
