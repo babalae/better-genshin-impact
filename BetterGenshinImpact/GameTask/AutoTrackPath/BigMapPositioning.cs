@@ -1,4 +1,6 @@
 using System;
+using BetterGenshinImpact.Core.Recognition;
+using BetterGenshinImpact.Core.Recognition.OpenCv;
 using BetterGenshinImpact.GameTask.Common.Map.Maps.Base;
 using BetterGenshinImpact.GameTask.Model.Area;
 using Microsoft.Extensions.Logging;
@@ -13,11 +15,12 @@ internal readonly struct BigMapPositioning(TpConfig config, ILogger? logger = nu
 {
     // 固定当前帧的模式，避免排队时用户修改设置影响该帧。
     private readonly BigMapPositioningMode _mode = config.BigMapPositioningMode;
-    // 缩放为 1 时每个世界单位对应的屏幕像素数。
-    private readonly double _mapScaleFactor = config.MapScaleFactor;
+    // 各场景直接用世界坐标拟合。1080P、缩放等级 1 时的像素比例固定，
+    // 不使用可能保留旧值 2.661 的拖图配置 MapScaleFactor。
+    private const double LandmarkPixelsPerUnit = 2.361;
 
     // 仅在两种优先模式中启用网络和原定位校验。
-    private bool Enabled => _mode is BigMapPositioningMode.OriginalFirst or BigMapPositioningMode.LandmarkFirst;
+    public bool Enabled => _mode is BigMapPositioningMode.OriginalFirst or BigMapPositioningMode.LandmarkFirst;
 
     // JS 允许传入不同大小写的地图名。两种方法必须按同一地图名执行图层换算。
     public string NormalizeMapName(string name) =>
@@ -56,36 +59,61 @@ internal readonly struct BigMapPositioning(TpConfig config, ILogger? logger = nu
         }
     }
 
-    // 遮罩的灰度图在后台处理，滑块必须从入队时的同一帧读取。
-    public double? ReadZoom(ImageRegion frame)
+    // 固定该帧滑块的基准坐标，后台无需访问配置或原始截图区域。
+    private readonly int _zoomStart = config.ZoomStartY;
+    private readonly int _zoomEnd = config.ZoomEndY;
+
+    // 归一化可能把超宽的低矮窗口放大，按区域树中的原始捕获尺寸判断网络是否可用。
+    public bool CanUseLandmarks(ImageRegion frame) => Enabled && frame.GetAssetScale() == 1;
+
+    // 沿用原有按钮判定。仅网络定位复用滑块中心，不影响背景定位。
+    public bool CheckMap(ImageRegion frame, out double? zoom, bool allowSettingsOnly = false)
     {
-        if (!Enabled) return null;
-        try
+        zoom = null;
+        if (frame.SrcMat.Empty()) return false;
+        var slider = RecognitionAssets.Get("QuickTeleport", "MapScaleButton", frame);
+        if (slider.RegionOfInterest != slider.RegionOfInterest.ClampTo(frame.SrcMat)) return false;
+        using var button = frame.Find(slider);
+        if (button.IsExist())
         {
-            return TpTask.ReadBigMapZoomLevel(frame);
+            if (CanUseLandmarks(frame)) zoom = Zoom(button.Y + button.Height / 2d);
+            return true;
         }
-        catch (Exception ex) when (!TpTask.IsTaskStopException(ex))
-        {
-            logger?.LogDebug(ex, "无法读取传送点网络定位所需的地图缩放");
-            return null;
-        }
+
+        // 未分类的遮罩帧也可通过设置按钮确认地图界面。
+        if (!allowSettingsOnly) return false;
+        using var settings = frame.Find(RecognitionAssets.Get("QuickTeleport", "MapSettingsButton", frame));
+        return settings.IsExist();
     }
 
-    // 同步定位时按需读取当前帧的滑块。
-    public LandmarkGrid? GetGrid(ImageRegion frame, string mapName) =>
-        GetGrid(frame.CacheGreyMat, mapName, ReadZoom(frame));
+    // 任务与遮罩均使用已归一到 1080P 的整帧坐标。
+    private double Zoom(double centerY) => 6 - 5 * (_zoomEnd - centerY) / (_zoomEnd - _zoomStart);
+
+    // 遮罩已知处于地图时，在后台真正需要网络定位时才读取同帧灰度图。
+    public double? ReadZoom(Mat gray)
+    {
+        if (!Enabled || gray.Width < 1920 || gray.Height < 1080) return null;
+        var slider = RecognitionAssets.Get("QuickTeleport", "MapScaleButton", gray.Width, gray.Height);
+        using var roi = new Mat(gray, slider.RegionOfInterest);
+        var template = slider.TemplateImageGreyMat!;
+        var match = MatchTemplateHelper.FindBestMatch(roi, template, slider.TemplateMatchMode, slider.MaskMat, slider.Threshold);
+        return match is { } hit ? Zoom(slider.RegionOfInterest.Y + hit.Location.Y + template.Height / 2d) : null;
+    }
 
     // 用同帧图像和缩放读数计算世界坐标与屏幕像素之间的映射。
     public LandmarkGrid? GetGrid(Mat gray, string mapName, double? zoom)
     {
-        if (!Enabled || zoom is not double level || !double.IsFinite(level) || level is < .95 or > 6.05 ||
+        if (!Enabled || gray.Width < 1920 || gray.Height < 1080 ||
+            zoom is not double level || !double.IsFinite(level) || level is < .95 or > 6.05 ||
             !Enum.TryParse<MapTypes>(mapName, true, out var map) || !Enum.IsDefined(map)) return null;
 
         var locator = LandmarkLocator.ForMap(map.ToString());
         var icons = MapLandmarkDetector.Detect(gray);
-        var grid = locator.EstimateGrid(icons, gray.Width, level, _mapScaleFactor, out var scale);
-        logger?.LogDebug("传送点网络定位，地图 {Map}，缩放 {Zoom:F2}，网络比例 {Scale:F4}，内点 {Count}，误差 {Rms:F2} px",
-            mapName, zoom, scale, grid?.LandmarkCount ?? 0, grid?.ErrorPx);
+        // 实测旧日之海的滑块全程对应 1～4 档，仅换算地标拟合的比例先验。
+        double networkZoom = map == MapTypes.SeaOfBygoneEras ? 1 + (level - 1) * 3 / 5 : level;
+        var grid = locator.EstimateGrid(icons, gray.Width, networkZoom, LandmarkPixelsPerUnit, out var scale, gray.Height);
+        logger?.LogDebug("传送点网络定位，地图 {Map}，滑块读数 {Zoom:F2}，网络档位 {NetworkZoom:F2}，网络比例 {Scale:F4}，内点 {Count}，误差 {Rms:F2} px",
+            mapName, level, networkZoom, scale, grid?.LandmarkCount ?? 0, grid?.ErrorPx);
         return grid;
     }
 }

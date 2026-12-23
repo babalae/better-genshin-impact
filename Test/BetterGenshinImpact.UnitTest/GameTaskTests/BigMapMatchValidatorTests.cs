@@ -15,6 +15,22 @@ public class BigMapMatchValidatorTests
     // 同一变换下的底图中心，用作误差基准。
     private static readonly Point2f TrainCenter = new(70, 65);
 
+    // 用生产单应变换和投影链验证中央九点，默认路径仍保留未经校验的外接矩形。
+    [Fact]
+    public void RejectDistortedViewportWithCentralInliers()
+    {
+        var query = (from x in new[] { 230, 240, 250 }
+                     from y in new[] { 125, 135, 145 }
+                     select new Point2f(x, y)).ToArray();
+        var train = query.Select(p => new Point2f(500 + 1.25f * (p.X - 240), 500 + .75f * (p.Y - 135))).ToArray();
+        var size = new Size(480, 270);
+        var raw = Feature2DExtensions.ProjectCorners(query, train, size, null, new());
+        Assert.Equal(new Rect(200, 398, 601, 204), Cv2.BoundingRect(raw));
+        Assert.Empty(Feature2DExtensions.ProjectCorners(query, train, size, 5, new()));
+        var translated = query.Select(p => new Point2f(p.X + 260, p.Y + 365)).ToArray();
+        Assert.Equal(4, Feature2DExtensions.ProjectCorners(query, translated, size, 5, new()).Length);
+    }
+
     // 只使用内点，验证中心误差恰好达到阈值及超限时的判定。
     [Fact]
     public void IgnoresOutliersAndChecksOriginalCenterInTrainPixels()

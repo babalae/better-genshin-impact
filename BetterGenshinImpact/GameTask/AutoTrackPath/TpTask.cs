@@ -2397,12 +2397,12 @@ public class TpTask : ITpTask
             ct.ThrowIfCancellationRequested();
             // 判断是否在地图界面
             using var ra = _runtime.CaptureToRectArea();
-            using var mapScaleButtonRa = ra.Find(GetQuickTeleportRecognitionObject("MapScaleButton", ra));
-            if (mapScaleButtonRa.IsExist())
+            var positioning = new BigMapPositioning(_tpConfig, Logger);
+            if (positioning.CheckMap(ra, out var zoom))
             {
                 try
                 {
-                    if (!TryGetBigMapRect(ra, mapName, out rect))
+                    if (!TryGetBigMapRect(ra, zoom, positioning, mapName, out rect))
                     {
                         throw new RetryException("大地图范围识别失败");
                     }
@@ -2440,14 +2440,13 @@ public class TpTask : ITpTask
     {
         // 判断是否在地图界面
         using var ra = _runtime.CaptureToRectArea();
-        using var mapScaleButtonRa = ra.Find(GetQuickTeleportRecognitionObject("MapScaleButton", ra));
-        if (mapScaleButtonRa.IsExist())
+        var positioning = new BigMapPositioning(_tpConfig, Logger);
+        if (positioning.CheckMap(ra, out var zoom))
         {
-            var positioning = new BigMapPositioning(_tpConfig, Logger);
             mapName = positioning.NormalizeMapName(mapName);
             return positioning.Resolve<Point2f>(
                 () => RecognizeBigMapCenterPoint(mapName, ra.CacheGreyMat, expectedCenterPoint, positioning.ErrorLimit(mapName)),
-                () => positioning.GetGrid(ra, mapName)?.WorldCenter(ra.Width, ra.Height))
+                () => positioning.GetGrid(ra.CacheGreyMat, mapName, zoom)?.WorldCenter(ra.Width, ra.Height))
                 ?? throw new MapPositionNotRecognizedException("大地图定位失败，原有定位和传送点网络均未获得可信坐标");
         }
         else
@@ -2494,10 +2493,11 @@ public class TpTask : ITpTask
 
     private bool TryGetBigMapRect(
         ImageRegion imageRegion,
+        double? zoom,
+        BigMapPositioning positioning,
         string mapName,
         out Rect bigMapInAllMapRect)
     {
-        var positioning = new BigMapPositioning(_tpConfig, Logger);
         mapName = positioning.NormalizeMapName(mapName);
         var result = positioning.Resolve<Rect>(
             () =>
@@ -2506,7 +2506,7 @@ public class TpTask : ITpTask
                 var imageRect = map.GetBigMapRect(imageRegion.CacheGreyMat, positioning.ErrorLimit(mapName));
                 return TryConvertBigMapImageRect(mapName, map, imageRect, out var rect) ? rect : null;
             },
-            () => positioning.GetGrid(imageRegion, mapName)?.WorldRect(imageRegion.Width, imageRegion.Height));
+            () => positioning.GetGrid(imageRegion.CacheGreyMat, mapName, zoom)?.WorldRect(imageRegion.Width, imageRegion.Height));
         bigMapInAllMapRect = result.GetValueOrDefault();
         return result.HasValue;
     }
@@ -3906,10 +3906,7 @@ public class TpTask : ITpTask
     /// </summary>
     /// <param name="region"></param>
     /// <returns></returns>
-    public double GetBigMapZoomLevel(ImageRegion region) => ReadBigMapZoomLevel(region);
-
-    // 任务及地图遮罩都从当前截图读取滑块，不另外截取画面。
-    internal static double ReadBigMapZoomLevel(ImageRegion region)
+    public double GetBigMapZoomLevel(ImageRegion region)
     {
         var s = Bv.GetBigMapScale(region);
         // 1~6 的缩放等级

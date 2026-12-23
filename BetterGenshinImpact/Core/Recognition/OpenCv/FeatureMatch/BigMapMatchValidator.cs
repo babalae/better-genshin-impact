@@ -9,7 +9,8 @@ internal static class BigMapMatchValidator
 {
     // 大地图只平移和等比缩放。用内点独立估计缩放，再检验原算法给出的中心，不替换其坐标。
     public static bool IsValid(IReadOnlyList<Point2f> query, IReadOnlyList<Point2f> train, Mat mask,
-        Point2f queryCenter, Point2f trainCenter, double errorLimit)
+        Point2f queryCenter, Point2f trainCenter, double errorLimit,
+        Point2f[]? queryCorners = null, Point2f[]? trainCorners = null)
     {
         if (query.Count != train.Count || mask.Rows != query.Count || mask.Cols != 1 ||
             mask.Type() != MatType.CV_8UC1 || !double.IsFinite(errorLimit) || errorLimit <= 0 ||
@@ -53,6 +54,18 @@ internal static class BigMapMatchValidator
 
         double scale = dot / spread;
         if (!double.IsFinite(scale) || scale <= 0) return false;
+
+        // 范围定位还要验证视口边界。中央内点无法单独约束远处的透视变形。
+        if (queryCorners != null || trainCorners != null)
+        {
+            if (queryCorners?.Length != 4 || trainCorners?.Length != 4) return false;
+            for (int i = 0; i < 4; i++)
+            {
+                double dx = trainCorners[i].X - nx - scale * (queryCorners[i].X - mx);
+                double dy = trainCorners[i].Y - ny - scale * (queryCorners[i].Y - my);
+                if (!double.IsFinite(dx + dy) || dx * dx + dy * dy > errorLimit * errorLimit) return false;
+            }
+        }
 
         // 以候选中心为基准，在底图像素坐标系中计算均方根误差。
         double sum = 0;

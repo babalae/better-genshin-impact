@@ -146,7 +146,19 @@ public class MapMaskTrigger : ITaskTrigger
         try
         {
             var region = content.CaptureRectArea;
-            var inBigMapUi = content.CurrentGameUiCategory == GameUiCategory.BigMap || Bv.IsInBigMapUi(region);
+            var positioning = new BigMapPositioning(_config.TpConfig, _logger);
+            var inBigMapUi = content.CurrentGameUiCategory == GameUiCategory.BigMap;
+            double? zoom = null;
+            if (!inBigMapUi && positioning.Enabled)
+            {
+                // 仅设置按钮命中时仍可使用背景，标记滑块已查找，避免后台重复识别。
+                inBigMapUi = positioning.CheckMap(region, out zoom, allowSettingsOnly: true);
+                zoom ??= double.NaN;
+            }
+            else if (!inBigMapUi)
+            {
+                inBigMapUi = Bv.IsInBigMapUi(region);
+            }
             var mapMatchingMethod = _config.PathingConditionConfig.MapMatchingMethod;
             Rect? miniMapViewport = null;
 
@@ -167,12 +179,12 @@ public class MapMaskTrigger : ITaskTrigger
 
                 if (_stableCount == 0)
                 {
-                    var positioning = new BigMapPositioning(_config.TpConfig, _logger);
                     EnqueueBigMapCompute(new ComputeWorkItem
                     {
                         MapMatchingMethod = mapMatchingMethod,
                         Positioning = positioning,
-                        BigMapZoom = positioning.ReadZoom(region),
+                        // 克隆灰度图后没有原始捕获区域，入队前排除不支持网络定位的帧。
+                        BigMapZoom = positioning.CanUseLandmarks(region) ? zoom : double.NaN,
                         Mat = region.CacheGreyMat.Clone()
                     });
                 }
@@ -335,12 +347,12 @@ public class MapMaskTrigger : ITaskTrigger
         var sceneMap = (SceneBaseMap)MapManager.GetMap(MapTypes.Teyvat, workItem.MapMatchingMethod);
         var positioning = workItem.Positioning;
         var rect256 = ResolveViewport(sceneMap, positioning, workItem.Mat.Width, workItem.Mat.Height,
-            () => positioning.GetGrid(workItem.Mat, nameof(MapTypes.Teyvat), workItem.BigMapZoom),
+            () => positioning.GetGrid(workItem.Mat, nameof(MapTypes.Teyvat), workItem.BigMapZoom ?? positioning.ReadZoom(workItem.Mat)),
             () => BigMapTeyvat256Layer.GetInstance(sceneMap).GetBigMapRect(workItem.Mat, prevRect,
                 positioning.ErrorLimit(nameof(MapTypes.Teyvat))), out var rect2048);
         if (rect256 != default)
         {
-            if (IsAbnormalViewport(rect256))
+            if (IsAbnormalViewport(rect256, positioning, workItem.Mat.Width, workItem.Mat.Height))
             {
                 lock (_prevRectLock)
                 {
@@ -359,8 +371,15 @@ public class MapMaskTrigger : ITaskTrigger
     }
 
     // 按 256 级图层尺寸排除异常视口。
-    private static bool IsAbnormalViewport(OpenCvSharp.Rect rect) =>
-        rect is { Width: < 50, Height: < 40 } or { Width: > 3000, Height: > 1800 };
+    private static bool IsAbnormalViewport(OpenCvSharp.Rect rect, BigMapPositioning positioning, int width, int height)
+    {
+        if (!positioning.Enabled)
+            return rect is { Width: < 50, Height: < 40 } or { Width: > 3000, Height: > 1800 };
+
+        // 两轴应等比缩放，允许底图取整和四角校验各自的误差。
+        return rect.Width is < 50 or > 3000 || rect.Height is < 40 or > 1800 ||
+               Math.Abs(rect.Width * (double)height - rect.Height * (double)width) > 11d * (width + height);
+    }
 
     // 遮罩使用 2048 图层，原背景算法的局部搜索缓存使用 256 图层。
     internal static OpenCvSharp.Rect ResolveViewport(ISceneMap map, BigMapPositioning positioning, int width, int height,
@@ -374,7 +393,7 @@ public class MapMaskTrigger : ITaskTrigger
         OpenCvSharp.Rect? Check(OpenCvSharp.Rect image)
         {
             if (image.Width <= 0 || image.Height <= 0) return null;
-            if (!IsAbnormalViewport(To256(image))) return image;
+            if (!IsAbnormalViewport(To256(image), positioning, width, height)) return image;
             rejected = image;
             return null;
         }

@@ -78,6 +78,9 @@ public class SeaOfBygoneErasMap : SceneBaseMap
 
     public override Point2f GetBigMapPosition(Mat greyBigMapMat, double? bigMapErrorLimit = null)
     {
+        // 旧版两点定位仅用于默认模式。优先模式由统一策略执行三地标网络和背景校验。
+        if (bigMapErrorLimit.HasValue) return base.GetBigMapPosition(greyBigMapMat, bigMapErrorLimit);
+
         var rect = GetBigMapRectByTeleports(greyBigMapMat);
         if (rect != default)
         {
@@ -89,6 +92,9 @@ public class SeaOfBygoneErasMap : SceneBaseMap
 
     public override Rect GetBigMapRect(Mat greyBigMapMat, double? bigMapErrorLimit = null)
     {
+        // 旧版两点定位仅用于默认模式。优先模式由统一策略执行三地标网络和背景校验。
+        if (bigMapErrorLimit.HasValue) return base.GetBigMapRect(greyBigMapMat, bigMapErrorLimit);
+
         var rect = GetBigMapRectByTeleports(greyBigMapMat);
         if (rect != default)
         {

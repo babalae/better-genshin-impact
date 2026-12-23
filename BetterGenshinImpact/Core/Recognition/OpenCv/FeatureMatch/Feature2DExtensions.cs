@@ -352,8 +352,12 @@ public static class Feature2DExtensions
         var dstPts = goodMatches.Select(m => trainKeyPoints[m.TrainIdx].Pt).ToArray();
 
         speedTimer.Record("GetGoodMatchPoints");
+        return ProjectCorners(srcPts, dstPts, queryMat.Size(), bigMapErrorLimit, speedTimer);
+    }
 
-        // 使用RANSAC找到变换矩阵
+    // 从通过比例测试的点对推算视口，优先模式同时校验中心和四角。
+    internal static Point2f[] ProjectCorners(Point2f[] srcPts, Point2f[] dstPts, Size size, double? bigMapErrorLimit, SpeedTimer speedTimer)
+    {
         using var mask = new Mat();
         using var hMat = Cv2.FindHomography(srcPts.ToList().ToPoint2d(), dstPts.ToList().ToPoint2d(), HomographyMethods.Ransac, 3.0, mask);
         if (hMat.Empty() || (bigMapErrorLimit.HasValue && !Cv2.CheckRange(hMat, true)))
@@ -364,12 +368,7 @@ public static class Feature2DExtensions
         speedTimer.Record("FindHomography");
 
         // 返回四个角点
-        var objCorners = new Point2f[4];
-        objCorners[0] = new Point2f(0, 0);
-        objCorners[1] = new Point2f(0, queryMat.Rows);
-        objCorners[2] = new Point2f(queryMat.Cols, queryMat.Rows);
-        objCorners[3] = new Point2f(queryMat.Cols, 0);
-
+        Point2f[] objCorners = [new(0, 0), new(0, size.Height), new(size.Width, size.Height), new(size.Width, 0)];
         var sceneCorners = Cv2.PerspectiveTransform(objCorners, hMat);
         if (bigMapErrorLimit is double limit)
         {
@@ -378,7 +377,7 @@ public static class Feature2DExtensions
             var rect = Cv2.BoundingRect(sceneCorners);
             var center = new Point2f(rect.X + rect.Width / 2f, rect.Y + rect.Height / 2f);
             if (rect.Width <= 0 || rect.Height <= 0 ||
-                !BigMapMatchValidator.IsValid(srcPts, dstPts, mask, new Point2f(queryMat.Cols / 2f, queryMat.Rows / 2f), center, limit))
+                !BigMapMatchValidator.IsValid(srcPts, dstPts, mask, new Point2f(size.Width / 2f, size.Height / 2f), center, limit, objCorners, sceneCorners))
                 return [];
         }
         speedTimer.Record("PerspectiveTransform");

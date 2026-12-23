@@ -1,4 +1,7 @@
 using System.Text.Json;
+using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.GameTask.Model.Area;
+using BetterGenshinImpact.Service;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.AutoGeniusInvokation.Exception;
 using BetterGenshinImpact.GameTask.AutoTrackPath;
@@ -26,6 +29,210 @@ public class BigMapLandmarkTests
     private static List<MapLandmark> Icons(int shiftX, int shiftY) =>
         Landmarks.Select(p => new MapLandmark(p.Type == "Goddess" ? LandmarkKind.Statue : LandmarkKind.Waypoint,
             (int)(shiftX - p.X), (int)(shiftY - p.Y))).ToList();
+
+    // 使用完整配置及生产序列化器，确认嵌套配置变更能触发保存通知。
+    [Theory]
+    [InlineData(BigMapPositioningMode.OriginalOnly)]
+    [InlineData(BigMapPositioningMode.OriginalFirst)]
+    [InlineData(BigMapPositioningMode.LandmarkFirst)]
+    public void SerializePositioningModeWithProductionOptions(BigMapPositioningMode mode)
+    {
+        var config = new AllConfig();
+        bool changed = false;
+        config.OnAnyChangedAction = () => changed = true;
+        config.InitEvent();
+        config.TpConfig.BigMapPositioningMode = mode;
+        Assert.True(changed);
+        var json = JsonSerializer.Serialize(config, ConfigService.JsonOptions);
+        Assert.DoesNotContain("preferBigMapLandmarks", json);
+        Assert.Equal(mode, JsonSerializer.Deserialize<AllConfig>(json, ConfigService.JsonOptions)!.TpConfig.BigMapPositioningMode);
+    }
+
+    // 真实提瓦特 2242、2241、2240 与一个误命中，不能跳到 2052、1923、2034 附近。
+    [Fact]
+    public void RejectConflictingRealTeyvatSolutionsWithOneExtraHit()
+    {
+        List<MapLandmark> icons =
+        [
+            new(LandmarkKind.Waypoint, 960, 440.15), new(LandmarkKind.Waypoint, 959, 606.15),
+            new(LandmarkKind.Waypoint, 1028, 538.15), new(LandmarkKind.Waypoint, 927, 857.15)
+        ];
+        var locator = LandmarkLocator.ForMap("Teyvat");
+        Assert.Null(locator.EstimateGrid(icons, 1920, 4, 2.361, out var fitted));
+        Assert.InRange(fitted!.Value, .590, .591);
+    }
+
+    // 两组点在首个图标处重合，比例差异导致视口远端分离。
+    [Fact]
+    public void AmbiguityCheckIsIndependentOfIconOrder()
+    {
+        var icons = Icons(-400, 2700);
+        var origin = Landmarks[0];
+        var other = Landmarks.Skip(1).Select(p => new GiTpPosition
+        {
+            Id = p.Id + "2", Type = p.Type,
+            Position = [origin.Position[0] + (p.Position[0] - origin.Position[0]) / 1.03m, 0,
+                        origin.Position[2] + (p.Position[2] - origin.Position[2]) / 1.03m]
+        });
+        var locator = new LandmarkLocator(Landmarks.Concat(other));
+        for (int i = 0; i < icons.Count; i++)
+        {
+            Assert.Null(locator.EstimateGrid(icons, 1920, 2, 2, out _));
+            icons.Add(icons[0]);
+            icons.RemoveAt(0);
+        }
+    }
+
+    // 渊下宫 14、17、20 仅有约一像素检测偏差，同一布局移至视口中心仍可可靠定位。
+    [Fact]
+    public void RejectUnreliableExtrapolationAtMapEdge()
+    {
+        var locator = LandmarkLocator.ForMap("Enkanomiya");
+        List<MapLandmark> icons =
+        [
+            new(LandmarkKind.Waypoint, 156, 181.15), new(LandmarkKind.Waypoint, 264, 290.15),
+            new(LandmarkKind.Waypoint, 235, 201.15)
+        ];
+        Assert.Null(locator.EstimateGrid(icons, 1920, 5, 2.361, out _));
+        var centered = icons.Select(p => p with { X = p.X + 740, Y = p.Y + 316 }).ToList();
+        var grid = locator.EstimateGrid(centered, 1920, 5, 2.361, out _);
+        Assert.NotNull(grid);
+        Assert.Equal(3, grid.LandmarkCount);
+        Assert.InRange(grid.ErrorPx, .4, .6);
+    }
+
+    // 原定位单轴越界或宽高比异常时，检查实际遮罩分支调用网络并使用恢复的矩形。
+    [Theory]
+    [InlineData(4000, 200)]
+    [InlineData(20, 500)]
+    [InlineData(600, 5)]
+    [InlineData(601, 204)]
+    public void FallbackAfterInvalidViewport(int width, int height)
+    {
+        var map = MapManager.GetMap("Teyvat", "TemplateMatch");
+        var policy = new BigMapPositioning(new TpConfig { BigMapPositioningMode = BigMapPositioningMode.OriginalFirst });
+        int attempts = 0;
+        var result = MapMaskTrigger.ResolveViewport(map, policy, 1920, 1080,
+            () => { attempts++; return new LandmarkGrid(800, 600, 1, 0, 3); },
+            () => new Rect(0, 0, width, height), out var viewport);
+        Assert.Equal(1, attempts);
+        Assert.Equal(new Size(480, 270), result.Size);
+        Assert.Equal(3840, viewport.Width);
+    }
+
+    // 归一后的滑块中心直接使用基准坐标，同步定位和遮罩读数应一致。
+    [Theory]
+    [InlineData(468, 1)]
+    [InlineData(540, 3.5)]
+    [InlineData(612, 6)]
+    public void ReadZoomOnNormalizedFrame(int y, double expected)
+    {
+        var policy = new BigMapPositioning(new TpConfig { BigMapPositioningMode = BigMapPositioningMode.LandmarkFirst });
+        using var frame = new ImageRegion(new Mat(1080, 1920, MatType.CV_8UC3, Scalar.All(30)), 0, 0);
+        using var slider = GameTaskManager.LoadAssetImage("QuickTeleport", "MapScaleButton.png", 1920, 1080);
+        using var target = new Mat(frame.SrcMat, new Rect(40, y - slider.Height / 2, slider.Width, slider.Height));
+        slider.CopyTo(target);
+        Assert.True(policy.CheckMap(frame, out var zoom));
+        Assert.Equal(expected, zoom!.Value, 5);
+        Assert.Equal(zoom, policy.ReadZoom(frame.CacheGreyMat));
+    }
+
+    // 构造带真实滑块和四个渊下宫锚点的整帧，覆盖高分辨率归一与超宽屏视口中心换算。
+    [Theory]
+    [InlineData(1920, 1080)]
+    [InlineData(2560, 1440)]
+    [InlineData(3840, 2160)]
+    [InlineData(2560, 1080)]
+    [InlineData(3440, 1440, 2.661)]
+    public void LandmarkDetectionUsesNormalizedFrame(int width, int height, double dragFactor = 2.361)
+    {
+        var policy = new BigMapPositioning(new TpConfig { BigMapPositioningMode = BigMapPositioningMode.LandmarkFirst, MapScaleFactor = dragFactor });
+        using var reference = new Mat(1080, width * 1080 / height, MatType.CV_8UC3, Scalar.All(30));
+        using var slider = GameTaskManager.LoadAssetImage("QuickTeleport", "MapScaleButton.png", 1920, 1080);
+        using var icon = GameTaskManager.LoadAssetImage("AutoTrackPath", "MapWaypointCore.png", 1920, 1080);
+        using (var target = new Mat(reference, new Rect(40, 528, slider.Width, slider.Height)))
+            slider.CopyTo(target);
+        const double scale = 2.361 / 3.5;
+        foreach (var point in MapLazyAssets.Get().ScenesDic["Enkanomiya"].Points.Where(p => p.Id is "1" or "2" or "3" or "4"))
+        {
+            int x = (int)Math.Round(reference.Width / 2 + (1200 - point.X) * scale);
+            int y = (int)Math.Round(540 - point.Y * scale);
+            using var target = new Mat(reference, new Rect(x - 12, y - 18, icon.Width, icon.Height));
+            icon.CopyTo(target);
+        }
+        var raw = reference.Resize(new Size(width, height));
+        using var frame = new GameCaptureRegion(raw, 0, 0).DeriveTo1080P();
+        Assert.True(policy.CheckMap(frame, out var zoom));
+        var grid = policy.GetGrid(frame.CacheGreyMat, "Enkanomiya", zoom);
+        Assert.NotNull(grid);
+        Assert.Equal(4, grid.LandmarkCount);
+        var center = grid.WorldCenter(frame.Width, frame.Height);
+        Assert.InRange(Math.Abs(center.X - 1200), 0, 2);
+        Assert.InRange(Math.Abs(center.Y), 0, 2);
+    }
+
+    // 用旧日之海实测的首、中、末档比例投影真实锚点。末档实机隐藏锚点，比例由背景特征估算。
+    [Theory]
+    [InlineData(1, 2.33827, 1.1)]
+    [InlineData(3.5, .93182, 3.33)]
+    [InlineData(6, .58468, 5.75)]
+    public void SeaOfBygoneErasUsesFourLevelZoomPrior(double slider, double pixelsPerUnit, double wrongSlider)
+    {
+        const string map = "SeaOfBygoneEras";
+        var policy = new BigMapPositioning(new TpConfig { BigMapPositioningMode = BigMapPositioningMode.LandmarkFirst });
+        using var frame = new Mat(1080, 1920, MatType.CV_8UC1, Scalar.All(30));
+        using var icon = GameTaskManager.LoadAssetImage("AutoTrackPath", "MapWaypointCore.png", 1920, 1080, ImreadModes.Grayscale);
+        int count = 0;
+        foreach (var p in MapLazyAssets.Get().ScenesDic[map].Points.Where(p => p.Id is "12" or "13" or "16" or "17"))
+        {
+            int x = (int)Math.Round(960 + (3770 - p.X) * pixelsPerUnit);
+            int y = (int)Math.Round(540 + (1470 - p.Y) * pixelsPerUnit);
+            using var target = new Mat(frame, new Rect(x - 12, y - 18, icon.Width, icon.Height));
+            icon.CopyTo(target);
+            if (++count == 2) Assert.Null(policy.GetGrid(frame, map, slider));
+        }
+
+        var grid = policy.GetGrid(frame, map, slider);
+        Assert.NotNull(grid);
+        Assert.Equal(4, grid.LandmarkCount);
+        var center = grid.WorldCenter(1920, 1080);
+        Assert.InRange(Math.Abs(center.X - 3770), 0, 2);
+        Assert.InRange(Math.Abs(center.Y - 1470), 0, 2);
+        // 错误读数对应的比例偏差在 4%～6% 之间，仍应被最终验收拒绝。
+        Assert.Null(policy.GetGrid(frame, map, wrongSlider));
+        Assert.Null(new BigMapPositioning(new TpConfig()).GetGrid(frame, map, slider));
+    }
+
+    // 旧配置仍用于拖图。用提瓦特整帧验证网络按实际投影验收，拒绝仅符合旧倍率的滑块读数。
+    [Theory]
+    [InlineData(2.661, BigMapPositioningMode.LandmarkFirst)]
+    [InlineData(2.66, BigMapPositioningMode.OriginalFirst)]
+    public void LandmarkScaleIsIndependentOfSavedDragFactor(double dragFactor, BigMapPositioningMode mode)
+    {
+        var config = JsonSerializer.Deserialize<TpConfig>(
+            JsonSerializer.Serialize(new { mapScaleFactor = dragFactor }, ConfigService.JsonOptions), ConfigService.JsonOptions)!;
+        config.BigMapPositioningMode = mode;
+        var policy = new BigMapPositioning(config);
+        using var frame = new Mat(1080, 1920, MatType.CV_8UC1, Scalar.All(30));
+        using var icon = GameTaskManager.LoadAssetImage("AutoTrackPath", "MapWaypointCore.png", 1920, 1080, ImreadModes.Grayscale);
+        const double zoom = 4;
+        const double scale = 2.361 / zoom;
+        foreach (var p in MapLazyAssets.Get().ScenesDic["Teyvat"].Points.Where(p => p.Id is "2175" or "2232" or "2242" or "2243"))
+        {
+            int x = (int)Math.Round(960 + (4164 - p.X) * scale);
+            int y = (int)Math.Round(540 + (10706 - p.Y) * scale);
+            using var target = new Mat(frame, new Rect(x - 12, y - 18, icon.Width, icon.Height));
+            icon.CopyTo(target);
+        }
+
+        var grid = policy.GetGrid(frame, "Teyvat", zoom);
+        Assert.NotNull(grid);
+        var center = grid.WorldCenter(1920, 1080);
+        Assert.InRange(Math.Abs(center.X - 4164), 0, 2);
+        Assert.InRange(Math.Abs(center.Y - 10706), 0, 2);
+        Assert.Null(policy.GetGrid(frame, "Teyvat", dragFactor / scale));
+        Assert.Equal(dragFactor, config.MapScaleFactor);
+    }
 
     // 默认配置应跳过网络定位和额外的原定位校验。
     [Fact]
@@ -188,6 +395,86 @@ public class BigMapLandmarkTests
         for (int i = 0; i < 3; i++)
             icons.Add(new MapLandmark(LandmarkKind.Waypoint, 70 + 840 * i, 100));
         Assert.Null(new LandmarkLocator(Landmarks).EstimateGrid(icons, 1920, 2, 2, out _));
+    }
+
+    // 非连续奇数尺寸截图中，四角贴边与不同采样相位的图标均应还原到原图位置。
+    [Fact]
+    public void RefineWindowsOnStridedFramePreservesEdgesAndPixelPhases()
+    {
+        using var canvas = new Mat(130, 220, MatType.CV_8UC1, Scalar.All(96));
+        using var frame = new Mat(canvas, new Rect(5, 9, 193, 111));
+        Assert.False(frame.IsContinuous());
+        using var icon = GameTaskManager.LoadAssetImage("AutoTrackPath", "MapWaypointCore.png", 1920, 1080, ImreadModes.Grayscale);
+        using var core = new Mat(icon, new Rect(2, 3, 21, 15));
+        Point[] positions = [new(0, 0), new(172, 0), new(0, 96), new(172, 96), new(31, 31), new(62, 51), new(101, 60)];
+        foreach (var p in positions)
+        {
+            using var target = new Mat(frame, new Rect(p, core.Size()));
+            core.CopyTo(target);
+        }
+
+        var hits = MapLandmarkDetector.Detect(frame);
+        Assert.Equal(positions.Length, hits.Count);
+        foreach (var p in positions)
+            Assert.Contains(new MapLandmark(LandmarkKind.Waypoint, p.X + 10, p.Y + 15.15), hits);
+    }
+
+    // 叠加固定的块状亮度扰动。奇数起点会改变半图采样相位，原图仍满足锚点精验条件。
+    [Fact]
+    public void WaypointAtOddOffsetSurvivesBlockNoise()
+    {
+        using var icon = GameTaskManager.LoadAssetImage("AutoTrackPath", "MapWaypointCore.png", 1920, 1080, ImreadModes.Grayscale);
+        using var core = new Mat(icon, new Rect(2, 3, 21, 15));
+        using var frame = new Mat(32, 40, MatType.CV_8UC1, Scalar.All(96));
+        var random = new Random(112);
+        for (int y = 0; y < core.Height; y += 4)
+        for (int x = 0; x < core.Width; x += 4)
+        {
+            int delta = random.Next(-68, 69);
+            for (int v = y; v < Math.Min(y + 4, core.Height); v++)
+            for (int u = x; u < Math.Min(x + 4, core.Width); u++)
+                frame.Set(v + 9, u + 9, (byte)Math.Clamp(core.At<byte>(v, u) + delta, 0, 255));
+        }
+        Assert.Contains(new MapLandmark(LandmarkKind.Waypoint, 19, 24.15), MapLandmarkDetector.Detect(frame));
+    }
+
+    // 粗筛无法区分 2×2 块内的高频纹理，原分辨率精验必须剔除这类候选。
+    [Fact]
+    public void CoarsePeakAloneCannotPassFullResolutionThreshold()
+    {
+        using var icon = GameTaskManager.LoadAssetImage("AutoTrackPath", "MapWaypointCore.png", 1920, 1080, ImreadModes.Grayscale);
+        using var core = new Mat(icon, new Rect(2, 3, 20, 14));
+        using var half = core.Resize(new Size(10, 7), 0, 0, InterpolationFlags.Area);
+        using var frame = new Mat(90, 120, MatType.CV_8UC1, Scalar.All(96));
+        for (int y = 0; y < 14; y++)
+        for (int x = 0; x < 20; x++)
+        {
+            int mean = 64 + half.At<byte>(y / 2, x / 2) / 2;
+            frame.Set(30 + y, 40 + x, (byte)(mean + ((x + y) % 2 == 0 ? 64 : -64)));
+        }
+        Assert.Empty(MapLandmarkDetector.Detect(frame));
+    }
+
+    // 精验窗口放不下时直接匹配整图，小于模板时跳过。
+    [Fact]
+    public void SmallTemplateAndInvalidFrameSizesAreHandled()
+    {
+        using var icon = GameTaskManager.LoadAssetImage("AutoTrackPath", "MapWaypointCore.png", 1920, 1080, ImreadModes.Grayscale);
+        using var core = new Mat(icon, new Rect(2, 3, 21, 15));
+        Assert.Equal(new MapLandmark(LandmarkKind.Waypoint, 10, 15.15), Assert.Single(MapLandmarkDetector.Detect(core)));
+        using var tiny = new Mat(1, 1, MatType.CV_8UC1, Scalar.Black);
+        Assert.Empty(MapLandmarkDetector.Detect(tiny));
+    }
+
+    // 人工密铺超出配对预算时不能截取部分图标拟合。
+    [Fact]
+    public void ExcessiveLandmarkDensityRejectsWholeFrame()
+    {
+        using var icon = GameTaskManager.LoadAssetImage("AutoTrackPath", "MapWaypointCore.png", 1920, 1080, ImreadModes.Grayscale);
+        using var core = new Mat(icon, new Rect(2, 3, 21, 15));
+        using var frame = new Mat();
+        Cv2.Repeat(core, 33, 33, frame);
+        Assert.Empty(MapLandmarkDetector.Detect(frame));
     }
 
     // 加入右下角层级标识后，锚点中心应保持不变。
