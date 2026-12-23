@@ -81,6 +81,22 @@ public class BigMapLandmarkTests
         Assert.InRange(three!.Value * zoom / 2.361, 1.04, 1.06);
     }
 
+    // 两个额外干扰使真实三点解仅占一半，仍需否决支持率达标但位置冲突的四点解。
+    [Fact]
+    public void RejectConflictingTeyvatSolutionWithLowSupportCompetitor()
+    {
+        List<MapLandmark> icons =
+        [
+            new(LandmarkKind.Waypoint, 960, 440.15), new(LandmarkKind.Waypoint, 959, 606.15),
+            new(LandmarkKind.Waypoint, 1028, 538.15), new(LandmarkKind.Waypoint, 927, 857.15),
+            new(LandmarkKind.Waypoint, 350, 300.15), new(LandmarkKind.Waypoint, 1600, 750.15)
+        ];
+        const double zoom = 1 + 5 * (554 - 468) / 144d;
+        var locator = LandmarkLocator.ForMap("Teyvat");
+        Assert.Null(locator.EstimateGrid(icons, 1920, zoom, 2.361, out var fitted));
+        Assert.InRange(fitted!.Value, .590, .591);
+    }
+
     // 两处一像素扰动使三点和四点解的残差比不足两倍，仍不能采信远处的四点解。
     [Theory]
     [InlineData(4)]
@@ -386,6 +402,7 @@ public class BigMapLandmarkTests
     [InlineData(1, 0)]
     [InlineData(0, 1)]
     [InlineData(1, 2)]
+    [InlineData(0, 2)]
     public void MissingAndNewWaypointsDoNotMoveTheCenter(int missing, int added)
     {
         var icons = Icons(-400, 2700);

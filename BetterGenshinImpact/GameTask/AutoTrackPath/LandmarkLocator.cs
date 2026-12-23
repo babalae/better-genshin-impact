@@ -32,6 +32,8 @@ internal sealed class LandmarkLocator
     private const double SearchScaleDeviation = .06;
     // 拟合比例与滑块估计值之间允许的最大相对偏差。
     private const double MaxScaleDeviation = .04;
+    // 最终定位至少要匹配画面中六成图标。
+    private const double MinInlierRatio = .6;
     // 场景数据由 MapLazyAssets 在进程内只加载一次，索引跟随场景复用。
     private static readonly ConcurrentDictionary<GiWorldScene, LandmarkLocator> _locators = new();
     // 保存坐标快照，避免热循环中反复将 decimal 转换为 double。
@@ -124,7 +126,7 @@ internal sealed class LandmarkLocator
         }
 
         var best = solutions.OrderByDescending(s => s.LandmarkCount).ThenBy(s => s.ErrorPx).FirstOrDefault();
-        if (best == null) return null;
+        if (best == null || best.LandmarkCount < icons.Length * MinInlierRatio) return null;
         // 滑块只约束候选范围和最终验收，不参与最小二乘计算。
         networkScale = best.PixelsPerUnit;
         if (!best.CanExtrapolate || Math.Abs(best.PixelsPerUnit / prior - 1) > MaxScaleDeviation) return null;
@@ -173,7 +175,9 @@ internal sealed class LandmarkLocator
                 matches.Add((icon, point));
         }
         // 未显示的地标不计入分母。画面中的新增锚点可以不匹配，仅用已对应的地标拟合。
-        if (matches.Count < 3 || matches.Count < visible.Length * .6) return null;
+        // 四点解仍能达标时，保留三点竞争解用于消歧。需要五点及以上时提前淘汰支持不足的候选。
+        double required = visible.Length * MinInlierRatio;
+        if (matches.Count < 3 || (required > 4 && matches.Count < required)) return null;
 
         // 对所有内点做等比例最小二乘拟合，同时校正缩放读数的量化偏差和像素偏移。
         double mx = 0, my = 0, sx = 0, sy = 0;
