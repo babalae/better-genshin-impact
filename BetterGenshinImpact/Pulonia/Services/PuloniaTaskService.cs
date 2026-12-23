@@ -133,15 +133,17 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
     /// <param name="logger">日志；为空时不记录</param>
     /// <param name="accountService">账户目录与账户进度，其实例键决定读写哪个实例的运行状态；为空时按主实例使用同一存储建立</param>
     /// <param name="completion">计划“完成后”设置用到的外部能力；为空时忽略这些设置</param>
+    /// <param name="exitOnComplete">本进程由 --exit-on-complete 启动，运行归档后由命令行流程带退出码退出</param>
     public PuloniaTaskService(PuloniaTaskStore store, PuloniaTaskBuilder builder,
         IEnumerable<IPuloniaTaskExecutor> executors, PuloniaGameTaskCoordinator gameTaskCoordinator,
         TaskStopService taskStopService, TimeProvider? timeProvider = null,
         IPuloniaGenshinAccountSwitcher? accountSwitcher = null,
         ILogger<PuloniaTaskService>? logger = null, IPuloniaAccountService? accountService = null,
-        IPuloniaRunCompletion? completion = null)
+        IPuloniaRunCompletion? completion = null, bool exitOnComplete = false)
     {
         _store = store;
         _completion = completion;
+        _exitOnComplete = exitOnComplete;
         _builder = builder;
         _accounts = accountService ?? new PuloniaAccountService(store, new PuloniaInstanceKeyProvider(PuloniaInstanceKey.Primary));
         // 每个实例只读写自己的 instances/<实例目录名>/state.json

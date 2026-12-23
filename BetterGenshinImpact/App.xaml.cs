@@ -506,7 +506,8 @@ public partial class App : Application
                     sp.GetService<IPuloniaGenshinAccountSwitcher>(),
                     sp.GetRequiredService<ILogger<PuloniaTaskService>>(),
                     sp.GetRequiredService<IPuloniaAccountService>(),
-                    sp.GetRequiredService<IPuloniaRunCompletion>()));
+                    sp.GetRequiredService<IPuloniaRunCompletion>(),
+                    CommandLineOptions.Instance.ExitOnComplete));
                 // Pulonia 一步下发（pulonia.run.*）：主实例用下发客户端提交、停止并跟踪下发到子实例的运行；
                 // 子实例用下发宿主接受下发并回报状态（随宿主启动订阅，主实例上不启用）。
                 // 两者都在首次使用时才取得多实例服务，避免与其构造互相依赖

@@ -37,7 +37,7 @@ public class CommandLineOptions
     public string? PuloniaPlanId { get; private set; }
     /// <summary>计划列表写入文件，未指定时写标准输出。</summary>
     public string? OutputPath { get; private set; }
-    /// <summary>运行归档后退出本次启动的进程。</summary>
+    /// <summary>运行归档后退出本次启动的进程；计划的通知和奖励检查照常进行，“完成后”的关闭操作（含关机）不执行，由调用方负责。</summary>
     public bool ExitOnComplete { get; private set; }
     /// <summary>本次运行的 JSON 结果文件。</summary>
     public string? ResultPath { get; private set; }
@@ -48,7 +48,7 @@ public class CommandLineOptions
     /// <summary>由发起进程负责退出码、结果文件和取消事件，不能把这些操作转交给已有实例。</summary>
     public bool RequiresExclusiveInstance => NoForward || ExitOnComplete
         || !string.IsNullOrWhiteSpace(ResultPath) || !string.IsNullOrWhiteSpace(CancelEventName);
-    /// <summary>仅抑制 BetterGI 内置的系统电源操作（SystemControl.Shutdown()），不限制用户编写的 shell 任务节点。</summary>
+    /// <summary>仅抑制 BetterGI 内置的系统电源操作（SystemControl.Shutdown()），不限制用户编写的 shell 任务节点；计划“完成后”的关机改为只关闭游戏。</summary>
     public bool NoPowerAction { get; private set; }
     /// <summary>仅带运行控制参数的请求走托管流程，普通命令仍只入队。</summary>
     public bool IsManagedPuloniaRun => Action == CommandLineAction.PuloniaRun
