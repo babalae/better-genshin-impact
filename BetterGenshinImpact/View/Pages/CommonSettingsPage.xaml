@@ -1544,7 +1544,7 @@
                     <ui:TextBlock Grid.Row="1"
                                   Grid.Column="0"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="{i18n:T 传送点网络通过传送锚点和七天神像推算大地图坐标。选择优先模式时，定位失败后会自动尝试另一种方式。}"
+                                  Text="{i18n:T 传送点网络至少需 1920×1080 分辨率和 3 个地标（传送锚点或七天神像）。优先模式会校验背景定位，首选失败时自动尝试另一种方式。旧日之海的两点定位仅限默认的“仅使用原有定位”。}"
                                   TextWrapping="Wrap" />
                     <ComboBox Grid.Row="0"
                               Grid.RowSpan="2"
