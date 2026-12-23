@@ -1,0 +1,168 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:pulonia="clr-namespace:BetterGenshinImpact.ViewModel.Windows.Pulonia"
+                    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <!--
+        地图追踪资源目录树的平铺列表，任务计划“添加任务”弹窗与新一条龙“添加步骤”弹窗共用，DataContext 为 PuloniaTaskCreationDialogViewModel。
+        1. 视图模型按展开状态把目录树平铺成 VisibleResourceNodes，ListBox 按行虚拟化；
+           嵌套 TreeView 的分层虚拟化在数千条路线时展开和滚动明显卡顿。
+        2. 行沿用原资源树的主题化交互：按层级缩进、自绘展开箭头、柔和悬停/选中背景和左侧强调条，
+           避免原生控件在深色主题下回退到高饱和系统蓝色、图标继承错误前景色。
+        3. 展开与折叠经视图模型命令完成：按下箭头或双击目录切换；方向键右展开、左折叠的键绑定写在使用处的 ListBox 上。
+        样式继承应用资源中的 WPF-UI 默认样式，只能用于依赖应用资源的窗口。
+    -->
+
+    <!--  行内容：目录或路线文件图标与名称；只用一个图标按类型切换符号，比两个图标切换可见性少建一半控件  -->
+    <DataTemplate x:Key="PuloniaResourceTreeRowTemplate" DataType="{x:Type pulonia:PuloniaTaskResourceTreeNodeViewModel}">
+        <Grid MinHeight="32" Margin="8,0,6,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <ui:SymbolIcon x:Name="Icon"
+                           Margin="0,0,8,0"
+                           FontSize="16"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           Symbol="Document24" />
+            <TextBlock Grid.Column="1"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                       Text="{Binding DisplayName, Mode=OneWay}"
+                       TextTrimming="CharacterEllipsis" />
+        </Grid>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsDirectory, Mode=OneWay}" Value="True">
+                <Setter TargetName="Icon" Property="Symbol" Value="Folder24" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!--  行容器：缩进、展开箭头与可选中的标题区；选中背景只覆盖标题区，与原目录树一致  -->
+    <Style x:Key="PuloniaResourceTreeRowStyle" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+        <Setter Property="Margin" Value="0,1" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="ToolTip" Value="{Binding RelativePath, Mode=OneWay}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="22" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!--  按层级缩进  -->
+                        <FrameworkElement Width="{Binding IndentWidth, Mode=OneWay}" />
+
+                        <!--  展开箭头：按下即切换，与原目录树的展开按钮一致，不选中该行  -->
+                        <Border x:Name="Expander"
+                                Grid.Column="1"
+                                Background="Transparent"
+                                Visibility="Hidden">
+                            <Border.InputBindings>
+                                <MouseBinding Command="{Binding DataContext.ToggleResourceNodeCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                              CommandParameter="{Binding Mode=OneWay}"
+                                              MouseAction="LeftClick" />
+                            </Border.InputBindings>
+                            <Path x:Name="Chevron"
+                                  Width="5"
+                                  Height="9"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"
+                                  Data="M 0,0 L 4,4.5 L 0,9"
+                                  RenderTransformOrigin="0.5,0.5"
+                                  Stroke="{DynamicResource TextFillColorSecondaryBrush}"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  StrokeStartLineCap="Round"
+                                  StrokeThickness="1.4" />
+                        </Border>
+
+                        <!--  标题区：单击选中，双击目录切换展开  -->
+                        <Border x:Name="HeaderBorder"
+                                Grid.Column="2"
+                                MinHeight="34"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="Transparent"
+                                BorderThickness="1"
+                                CornerRadius="5"
+                                SnapsToDevicePixels="True">
+                            <Border.InputBindings>
+                                <MouseBinding Command="{Binding DataContext.ToggleResourceNodeCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                              CommandParameter="{Binding Mode=OneWay}"
+                                              MouseAction="LeftDoubleClick" />
+                            </Border.InputBindings>
+                            <Grid>
+                                <Border x:Name="SelectionIndicator"
+                                        Width="3"
+                                        Height="20"
+                                        Margin="2,0,0,0"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Center"
+                                        Background="{DynamicResource AccentFillColorDefaultBrush}"
+                                        CornerRadius="2"
+                                        Visibility="Collapsed" />
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                  SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <DataTrigger Binding="{Binding HasChildren, Mode=OneWay}" Value="True">
+                            <Setter TargetName="Expander" Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsExpanded, Mode=OneWay}" Value="True">
+                            <Setter TargetName="Chevron" Property="RenderTransform">
+                                <Setter.Value>
+                                    <RotateTransform Angle="90" />
+                                </Setter.Value>
+                            </Setter>
+                        </DataTrigger>
+                        <Trigger SourceName="Expander" Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chevron" Property="Stroke" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="HeaderBorder" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="HeaderBorder" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+                            <Setter TargetName="HeaderBorder" Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+                            <Setter TargetName="SelectionIndicator" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="HeaderBorder" Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <!--  WPF-UI 的滚动条浮在列表内容之上，出现滚动条时让出宽度，避免盖住名称  -->
+            <DataTrigger Binding="{Binding ComputedVerticalScrollBarVisibility, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ScrollViewer}}" Value="Visible">
+                <Setter Property="Margin" Value="0,1,14,1" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!--  列表：按行虚拟化并复用行容器；键盘输入名称可跳到对应行  -->
+    <Style x:Key="PuloniaResourceTreeListStyle" TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+        <Setter Property="SelectionMode" Value="Single" />
+        <Setter Property="TextSearch.TextPath" Value="DisplayName" />
+        <Setter Property="ItemContainerStyle" Value="{StaticResource PuloniaResourceTreeRowStyle}" />
+        <Setter Property="ItemTemplate" Value="{StaticResource PuloniaResourceTreeRowTemplate}" />
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+        <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+        <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
+    </Style>
+</ResourceDictionary>

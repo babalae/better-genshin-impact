@@ -118,6 +118,17 @@ public static class PuloniaRouteCooldown
         => CreateRule(GetFileIdentity(path, resource), resource?.RelativePath ?? path ?? string.Empty, parameters[ParameterName]);
 
     /// <summary>
+    /// 只按目录识别路线所属的材料或类别，结果与 <see cref="Resolve"/> 自动识别时的材料一致，但不建立规则；
+    /// 供添加弹窗统计整个目录这类批量场景使用。
+    /// </summary>
+    /// <param name="path">本地路线路径；仓库资源可为空。</param>
+    /// <param name="resource">仓库资源定位；本地资源为空。</param>
+    /// <param name="materialName">识别到的材料或类别目录名。</param>
+    /// <returns>是否识别到刷新规则。</returns>
+    public static bool TryRecognizeMaterial(string? path, ScriptResourceReference? resource, out string materialName)
+        => PuloniaRouteRefreshRuleCatalog.TryMatch(resource?.RelativePath ?? path ?? string.Empty, out materialName, out _);
+
+    /// <summary>
     /// 从完成记录中的路线身份和一份路线 CD 设置生成刷新规则，供目录引用与 CD 总览在不展开目录时判定。
     /// 路线身份中的路径已转小写，规则表中的中文目录名不受影响。
     /// </summary>

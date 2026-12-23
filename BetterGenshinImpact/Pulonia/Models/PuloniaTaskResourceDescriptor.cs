@@ -70,9 +70,14 @@ public sealed class PuloniaTaskResourceDescriptor
     public string Description { get; init; } = string.Empty;
 
     /// <summary>
+    /// 首次搜索时拼接的组合文本；索引被缓存复用，每次输入都重新拼接会产生大量临时字符串。
+    /// </summary>
+    private string? _searchText;
+
+    /// <summary>
     /// 搜索使用的组合文本。
     /// </summary>
-    public string SearchText => DisplayName + "\n" + RelativePath + "\n" + Location;
+    public string SearchText => _searchText ??= DisplayName + "\n" + RelativePath + "\n" + Location;
 
     /// <summary>
     /// 建立一项不可变资源描述。

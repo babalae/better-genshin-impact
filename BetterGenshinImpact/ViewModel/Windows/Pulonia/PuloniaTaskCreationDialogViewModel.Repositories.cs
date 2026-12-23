@@ -128,7 +128,8 @@ public partial class PuloniaTaskCreationDialogViewModel
         _filterCancellationTokenSource?.Cancel();
         _allResources = [];
         FilteredResources = [];
-        FilteredResourceTree = [];
+        _resourceTreeRoots = [];
+        VisibleResourceNodes = [];
         SelectedResourceTreeNode = null;
         SelectedResource = null;
     }
