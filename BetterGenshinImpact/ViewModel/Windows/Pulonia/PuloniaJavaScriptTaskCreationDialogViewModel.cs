@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
+using BetterGenshinImpact.Core.Script.Repositories;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
+using BetterGenshinImpact.Service;
 using BetterGenshinImpact.Service.I18n;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -17,6 +19,9 @@ namespace BetterGenshinImpact.ViewModel.Windows.Pulonia;
 /// </summary>
 public sealed partial class PuloniaJavaScriptTaskCreationDialogViewModel : PuloniaTaskCreationDialogViewModel
 {
+    /// <summary>读取脚本自定义封面的仓库存储。</summary>
+    private readonly ScriptRepositoryStore _repositories;
+
     /// <summary>已建立卡片的资源索引，用于判断索引是否更换。</summary>
     private IReadOnlyList<PuloniaTaskResourceDescriptor> _indexedResources = [];
 
@@ -71,6 +76,7 @@ public sealed partial class PuloniaJavaScriptTaskCreationDialogViewModel : Pulon
     public PuloniaJavaScriptTaskCreationDialogViewModel(IReadOnlyList<PuloniaTaskDefinition> definitions,
         PuloniaTaskResourceCatalog resourceCatalog) : base(definitions, resourceCatalog, "javascript")
     {
+        _repositories = resourceCatalog.Repositories;
     }
 
     /// <summary>是否有选中的脚本。</summary>
@@ -118,6 +124,7 @@ public sealed partial class PuloniaJavaScriptTaskCreationDialogViewModel : Pulon
                 .ThenBy(script => script.Name, StringComparer.CurrentCulture)
                 .ToArray();
             UpdateCategories();
+            _ = LoadCustomCoversAsync(_allScripts);
         }
 
         // 2. 筛选；原来选中的脚本仍在结果中时保留选择，否则选中第一项
@@ -139,6 +146,38 @@ public sealed partial class PuloniaJavaScriptTaskCreationDialogViewModel : Pulon
         // 3. 显示选中脚本的详情，并让列表滚动到选中项
         ShowSelectedScript();
         ListKey = category + "/" + keyword;
+    }
+
+    /// <summary>
+    /// 在后台读取作者提供的封面，读到后替换自动封面；读取失败时保留自动封面。
+    /// </summary>
+    /// <param name="scripts">同一仓库的脚本卡片。</param>
+    private async Task LoadCustomCoversAsync(IReadOnlyList<PuloniaJavaScriptCardViewModel> scripts)
+    {
+        if (scripts.FirstOrDefault()?.Resource.Resource is not { } reference)
+            return;
+        try
+        {
+            var covers = await _repositories.ReadCoversAsync(reference.RepositoryId,
+                scripts.Select(script => script.Resource.Resource!.RelativePath).ToArray());
+            foreach (var script in scripts)
+            {
+                if (!covers.TryGetValue(script.Resource.Resource!.RelativePath, out var bytes))
+                    continue;
+                try
+                {
+                    script.SetCustomCover(await ImageSourceDecoder.DecodeAsync(bytes));
+                }
+                catch (Exception)
+                {
+                    // 图片损坏或格式不支持，继续处理其他脚本
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // 仓库暂时无法读取，全部保留自动封面
+        }
     }
 
     /// <summary>
