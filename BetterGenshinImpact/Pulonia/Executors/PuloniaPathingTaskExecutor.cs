@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Core.Script.Dependence.Model.TimerConfig;
 using BetterGenshinImpact.Core.Script.Repositories;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.AutoPathing;
@@ -80,9 +81,9 @@ public sealed class PuloniaPathingTaskExecutor : IPuloniaTaskExecutor
 
         var parameters = task.Parameters;
         var partyConfig = PuloniaTaskCommonSettings.FromParameters("pathing", parameters).PathingConfig;
-        // 触发器租约仅属于当前节点，异常或取消时也会撤销。
+        // 触发器租约仅属于当前节点，异常或取消时也会撤销。自动拾取使用滚轮选择，白名单物品不在当前行时也能拾取。
         using var autoPick = partyConfig.AutoPickEnabled
-            ? TaskTriggerDispatcher.Instance().AddTrigger("AutoPick", null) : null;
+            ? TaskTriggerDispatcher.Instance().AddTrigger("AutoPick", new AutoPickExternalConfig { ScrollPick = true }) : null;
         using var autoEat = partyConfig.AutoEatEnabled
             ? TaskTriggerDispatcher.Instance().AddTrigger("AutoEat", null) : null;
 

@@ -289,7 +289,7 @@
                                     </StackPanel>
                                     <ui:TextBlock Margin="0,4,0,0"
                                                   Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
-                                                  Text="{i18n:T 只拾取列表中的文本，其他文本全部忽略}"
+                                                  Text="{i18n:T 只拾取列表中的文本，其他文本全部忽略；地图追踪时会用滚轮选中列表中的物品}"
                                                   TextWrapping="Wrap" />
                                 </StackPanel>
                             </Grid>
