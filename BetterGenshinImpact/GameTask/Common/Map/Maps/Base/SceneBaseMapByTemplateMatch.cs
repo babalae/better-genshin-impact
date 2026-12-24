@@ -30,7 +30,8 @@ public abstract class SceneBaseMapByTemplateMatch : SceneBaseMap
                     if (_layers.Count == 0)
                     {
                         // 纯图像匹配可以脱离 WPF 运行，加载素材时不要为日志启动应用宿主。
-                        var logger = Application.Current is App ? TaskControl.Logger : null;
+                        // 只有提瓦特主世界加载耗时明显，其他地图不输出加载提示。
+                        var logger = Type == MapTypes.Teyvat && Application.Current is App ? TaskControl.Logger : null;
                         logger?.LogInformation("[TemplateMatch]提瓦特大陆地图模板加载中，可能耗时较久，请耐心等待...");
                         Layers = BaseMapLayerByTemplateMatch.LoadLayers(this);
                         logger?.LogInformation("地图特征点加载完成！");
