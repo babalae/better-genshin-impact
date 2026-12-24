@@ -197,7 +197,7 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
                 {
                     moved = true;
                     previous = null;
-                    await tp.MoveMapTo(completed.Star.X, completed.Star.Y, mapName, level);
+                    await tp.MoveMapToMarker(completed.Star.X, completed.Star.Y, mapName, level);
                     await runtime.Delay(500, ct);
                     // 拖图后视口已变，即使在最大放大档也要从头采样确认两帧。
                     attempt = -1;
@@ -381,7 +381,7 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
                     movement = movement with { PlayerOrigin = view.Value.Grid.WorldCenter(width, height) };
                     zoomCenter = null;
                     CheckBinding(runtime, ct);
-                    await tp.MoveMapTo(destination.X, destination.Y, mapName, level);
+                    await tp.MoveMapToMarker(destination.X, destination.Y, mapName, level);
                     await runtime.Delay(500, ct);
                     continue;
                 }

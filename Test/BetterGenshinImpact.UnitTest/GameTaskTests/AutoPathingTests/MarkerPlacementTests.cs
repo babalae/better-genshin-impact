@@ -35,6 +35,58 @@ public class MarkerPlacementTests
     }
 
     [Fact]
+    public void WindriseOrientationReusesTheMeasuredStarWithoutRelaxingMovement()
+    {
+        var point = new Point2d(-1137.6543, 2321.8052);
+        var first = MarkerProjection.FromView(new Rect(-2086, 1473, 1638, 921), 1920, 1080, 2.01)!.Value;
+        var facing = Target with { FacingOnly = true };
+        Assert.Equal(new Point(808, 85), first.Project(point));
+        Assert.Equal(MarkerStep.Outside, MarkerPlacement.Decide(point, facing, first, [Icon(810, 86)], 1920, 1080).Step);
+        facing = facing with { PlayerOrigin = first.WorldCenter(1920, 1080) };
+        // 将同一视口平移到目标居中，仍按拖图前的角色坐标判断净距和方向。
+        var moved = first with { OffsetX = first.OffsetX + 152, OffsetY = first.OffsetY + 455 };
+        Assert.Equal(new Point(960, 540), moved.Project(point));
+        Assert.Equal(MarkerStep.Reuse, MarkerPlacement.Decide(point, facing, moved, [Icon(962, 541)], 1920, 1080).Step);
+
+        // 风起地实帧：最近星距投影 1.816 px、1.994 世界单位，另一颗星在其下方约 57 px。
+        var grid = MarkerProjection.FromView(new Rect(-2321, 1341, 2108, 1186), 1920, 1080, 2.56)!.Value;
+        var star = Icon(844, 187) with { Score = .956 };
+        MapTarget[] hits = [star, Icon(840, 244)];
+        var choice = MarkerPlacement.Decide(point, facing, grid, hits, 1920, 1080);
+        Assert.Equal(MarkerStep.Reuse, choice.Step);
+        Assert.Equal(new Point(844, 187), choice.Pixel);
+        Assert.InRange(choice.Error!.Value, 3.98, 4.0);
+        Assert.InRange(choice.FacingCorrection, -.258, -.257);
+        Assert.Equal(MarkerStep.CheckOverlap, MarkerPlacement.Decide(point, Target, grid, hits, 1920, 1080).Step);
+        Assert.Equal(MarkerStep.Reuse, MarkerPlacement.Decide(point, Path, grid, hits, 1920, 1080).Step);
+        Assert.Equal(MarkerStep.Unconfirmed, MarkerPlacement.Decide(point, facing, grid, hits, 1920, 1080,
+            [new Point(844, 187), new Point(840, 244)]).Step);
+    }
+
+    [Fact]
+    public void OrientationAllowanceRequiresAnUnambiguousNativeStarWithinBothLimits()
+    {
+        var facing = Target with { FacingOnly = true };
+        var grid = new MarkerProjection(800, 540, 1.5, 1.5);
+        var star = Icon(803, 540);
+        MarkerStep Decide(MarkerProjection projection, params MapTarget[] hits) =>
+            MarkerPlacement.Decide(default, facing, projection, hits, 1920, 1080).Step;
+
+        Assert.Equal(MarkerStep.Reuse, Decide(grid, star));
+        // 像素偏差略超 3 时取整仍为 3，世界偏差略超 2 时像素偏差仍为 3。
+        Assert.Equal(MarkerStep.CheckOverlap, Decide(new MarkerProjection(799.99, 540, 2, 2), star));
+        Assert.Equal(MarkerStep.CheckOverlap, Decide(new MarkerProjection(800, 540, 1.49, 1.49), star));
+        Assert.Equal(MarkerStep.Obstructed, Decide(grid, star with { Supplemental = true }));
+        Assert.NotEqual(MarkerStep.Reuse, Decide(grid, star with { Selected = true }));
+        Assert.NotEqual(MarkerStep.Reuse, Decide(grid, star with { Score = .88 }));
+        Assert.Equal(MarkerStep.Obstructed, Decide(grid, star, Icon(841, 540)));
+        Assert.Equal(MarkerStep.Obstructed, Decide(grid, star, Icon(801, 541, Statue)));
+        // 位置命中新容差，但方向偏差约 2.77°，不得转为新建或清理。
+        Assert.Throws<InvalidOperationException>(() =>
+            Decide(new MarkerProjection(1022, 540, 1.5, 1.5), Icon(1022, 543)));
+    }
+
+    [Fact]
     public void OrientationRejectsTransverseOffsetWithoutAuthorizingCleanup()
     {
         // 相距 25 世界单位，横向偏移 1，位置误差刚好合格但方向误差约 2.29°。

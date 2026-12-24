@@ -1517,6 +1517,12 @@ public class TpTask : ITpTask
         await MoveMapToCore(x, y, mapName, finalZoomLevel, true, 0);
     }
 
+    // 标记导航最宽的禁点边距为底部 140 px，另留 10 px 给投影取整和图标偏移。
+    // 可见半径叠加在通用边距上，同时扩大左上角禁区，仅用于选星和停止追踪时的拖图。
+    internal Task MoveMapToMarker(double x, double y, string mapName, double finalZoomLevel) =>
+        MoveMapToCore(x, y, mapName, finalZoomLevel, true,
+            150 * Math.Min(_captureRect.Width / 1920d, 1) - MapClickSafeMargin * _zoomOutMax1080PRatio);
+
     /// <summary>
     /// 点击大地图上的指定坐标。
     /// </summary>

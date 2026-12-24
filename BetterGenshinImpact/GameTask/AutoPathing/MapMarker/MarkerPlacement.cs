@@ -85,12 +85,24 @@ internal readonly record struct MarkerPlacement(MarkerStep Step, Point Pixel, do
             var tolerance = verifying
                 ? Math.Max(movement.ArrivalDistance, 3 * scale / grid.PixelsPerUnit * movement.ImageScale)
                 : movement.ArrivalDistance;
-            if (distance <= tolerance)
+            // 方位点只需确认方向。普通旧星的测量偏差限于 2 世界单位和未取整投影的 3 px 内，
+            // 仍须通过下方的角色净距和 2° 校验。补识别、保存后回读和移动节点沿用原精度。
+            var icon = new Point(nearest.X, nearest.Y);
+            bool facingReuse = !verifying && movement.FacingOnly && distance > tolerance &&
+                !sawLightStar && !nearest.Supplemental && !nearest.Selected && nearest.Score >= .89 &&
+                distance <= 2 * movement.ImageScale &&
+                new Point2d(grid.OffsetX - destination.X * grid.PixelsPerUnit,
+                    grid.OffsetY - destination.Y * grid.PixelsPerUnitY).DistanceTo(new Point2d(icon.X, icon.Y)) <= 3 * scale;
+            if (distance <= tolerance || facingReuse)
             {
-                var icon = new Point(nearest.X, nearest.Y);
                 if (!CanClick(icon, width, height)) return new(MarkerStep.Outside, icon);
                 if (PlayerDistance(icon, movement, grid, width, height) < CenterClearance(width))
                     return new(MarkerStep.TooClose, icon);
+                // 额外容差不能用于混选。沿用停止时的 48 px 邻星间距，其他地标也不能遮住投影或星心。
+                if (facingReuse && targets.Any(t => t != nearest && (t.Kind == Star
+                        ? icon.DistanceTo(new Point(t.X, t.Y)) <= 48 * scale
+                        : Overlaps(t, icon, scale) || Overlaps(t, projected, scale))))
+                    return new(MarkerStep.Obstructed, icon);
                 // 原有近星丢失时不能仅靠位置变化认定新星，必须还能在另一处找到它。
                 if (starsBeforeCreation != null && starsBeforeCreation.Any(old =>
                         Math.Abs(old.X - icon.X) < 18 * scale + nearest.Width / 2d &&
