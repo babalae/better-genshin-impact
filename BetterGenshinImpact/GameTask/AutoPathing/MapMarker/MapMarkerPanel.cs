@@ -218,7 +218,7 @@ internal sealed class MapMarkerPanel : IDisposable
     }
 
     // 仅在预期的界面区域匹配操作按钮。
-    public PinScreen Read(Mat gray, PinState expected = PinState.Map)
+    public PinScreen Read(Mat gray, PinState expected = PinState.Map, bool stopping = false)
     {
         var scale = Math.Min(gray.Width / 1920d, 1);
         using var resized = new Mat();
@@ -292,9 +292,9 @@ internal sealed class MapMarkerPanel : IDisposable
                 // 批量管理和追踪共用六角星详情，两个入口的点击位置不同。
                 // “停止追踪”也含有“追踪”二字，先识别完整按钮。
                 int x = w - 108, y = h - 72;
-                if (Find("StopTracking", x, y, 16, 12))
+                if (FindAt("StopTracking", x, y, 16, 12) is { } stop)
                     return expected == PinState.OpenManager ? new(PinState.Other) :
-                        new(PinState.ExistingStar, Tracking: TrackButton.Stop);
+                        new(PinState.ExistingStar, stopping ? Button(stop.X, stop.Y) : default, TrackButton.Stop);
                 if (Find("PinTrack", x, y, 12, 10))
                     return expected == PinState.OpenManager
                         ? new(PinState.OpenManager, Button(w - 46, h - 149), TrackButton.Start)
@@ -308,12 +308,13 @@ internal sealed class MapMarkerPanel : IDisposable
 
         if (expected is PinState.Map or PinState.ExistingStar or PinState.OpenManager)
         {
-            // 同一位置有多个对象时，只选择列表里最上方的六角星。
+            // 开始追踪可选最上方的六角星，停止时只允许唯一的六角星选项。
             var template = Template("PinChoiceStar");
             var roi = new Rect(w - 623 - template.Width / 2 - 12, 100, template.Width + 24, h - 200);
             if (roi.Height < template.Height || roi.X < 0) return new(PinState.Other);
             using var strip = new Mat(image, roi);
             var rows = MatchTemplateHelper.MatchOnePicForOnePic(strip, template, threshold: .86);
+            Point? choice = null;
             foreach (var row in rows.OrderBy(r => r.Y))
             {
                 int y = roi.Y + row.Y + row.Height / 2;
@@ -323,10 +324,13 @@ internal sealed class MapMarkerPanel : IDisposable
                 using var white = new Mat();
                 Cv2.InRange(label, new Scalar(210), new Scalar(255), white);
                 if (Cv2.CountNonZero(white) < 40) continue;
-                // 只有普通追踪在点击后可选最上方一条。定位前已有列表或管理路径都禁止点击。
+                // 定位前已有列表或管理路径都禁止点击。
                 if (expected != PinState.ExistingStar) return new(PinState.Other);
-                return new(PinState.ChooseStar, Button(labelX, y));
+                if (choice != null) return new(PinState.Other);
+                choice = Button(labelX, y);
+                if (!stopping) break;
             }
+            if (choice is { } rowButton) return new(PinState.ChooseStar, rowButton);
         }
         return new(PinState.Map);
     }

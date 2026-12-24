@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Input;
+using BetterGenshinImpact.Core.Simulator.Extensions;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.GameTask.Common;
 using BetterGenshinImpact.GameTask.AutoTrackPath;
@@ -22,6 +23,9 @@ namespace BetterGenshinImpact.GameTask.AutoPathing.MapMarker;
 // 只执行当前节点的移动或原地转向。传送、动作、重试及下一节点仍由 PathExecutor 负责。
 internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
 {
+    // 仅同一实例刚完成的节点可停止。保存实际选中星的世界位置，不能跨视口复用像素。
+    private (MarkerMovement Leg, Point2d Destination, Point2d Star)? _completed;
+
     // 解绑或输入后端已切换时，旧节点不得继续操作窗口。
     internal static void CheckBinding(GameRuntime runtime, CancellationToken ct)
     {
@@ -89,18 +93,173 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
         ct.ThrowIfCancellationRequested();
         if (movement.FacingOnly) Logger.LogInformation("标记导航 原地朝向 {Point}", destination);
         else Logger.LogInformation("标记导航 前往 {Point}，移动模式 {Mode}", destination, movement.MoveMode);
-        var correction = await TrackStarAsync(movement, destination, ct);
-        movement = movement with { FacingCorrection = correction };
-        var result = await new MarkerWalker(runtime).RunAsync(ct, movement, endJudgment);
+        _completed = null;
+        var tracked = await TrackStarAsync(movement, destination, ct);
+        var result = await new MarkerWalker(runtime).RunAsync(ct,
+            movement with { FacingCorrection = tracked.Choice.FacingCorrection }, endJudgment);
         ct.ThrowIfCancellationRequested();
         if (!result.Arrived)
             throw new InvalidOperationException($"标记导航未{(movement.FacingOnly ? "朝向" : "到达")} {destination}，{result.State}。");
+        var grid = tracked.Grid;
+        _completed = (movement, destination, new Point2d((grid.OffsetX - tracked.Choice.Pixel.X) / grid.PixelsPerUnit,
+            (grid.OffsetY - tracked.Choice.Pixel.Y) / grid.PixelsPerUnitY));
         if (movement.FacingOnly) Logger.LogInformation("标记导航 已朝向 {Point}", destination);
         else Logger.LogInformation("标记导航 已到达 {Point}", destination);
     }
 
+    // 仅查看刚完成的目标详情。与建点分开，不执行保存、清理或开始追踪。
+    public async Task StopTrackingAsync(MarkerMovement movement, Point2d destination, CancellationToken ct)
+    {
+        CheckBinding(runtime, ct);
+        if (_completed is not { } completed || completed.Leg != movement || completed.Destination != destination)
+            throw new InvalidOperationException("没有对应的已完成标记，禁止停止追踪。");
+        _completed = null;
+        using var panel = new MapMarkerPanel();
+        using var detector = new MapTargetDetector();
+        var mapName = movement.Map.ToString();
+        Logger.LogInformation("标记导航 准备停止追踪 {Point}，原追踪星 {Star}", destination, completed.Star);
+        int width, height;
+        using (var main = CaptureFrame(runtime, ct))
+        {
+            width = main.Width;
+            height = main.Height;
+            if (!Bv.IsInMainUi(main) || Bv.IsInBigMapUi(main))
+                throw new InvalidOperationException("停止追踪前未确认主界面。");
+            MapMarkerPanel.CheckFrame(runtime, main, width, height, ct);
+            runtime.Input.Foreground.SimulateAction(GIActions.OpenMap);
+        }
+        await runtime.Delay(550, ct);
+        for (int i = 0; i < 40; i++)
+        {
+            using var frame = CaptureFrame(runtime, ct);
+            MapMarkerPanel.CheckFrame(runtime, frame, width, height, ct);
+            if (Bv.IsInBigMapUi(frame)) break;
+            await runtime.Delay(150, ct);
+        }
+
+        bool moved = false;
+        double zoomLimit = double.MaxValue;
+        foreach (var level in ZoomLevels(TpTask.GetDisplayTpPointZoomLevel(mapName)))
+        {
+            if (level >= zoomLimit) continue;
+            using (var before = CaptureMap(panel, width, height, ct))
+            {
+                var zoom = tp.GetBigMapZoomLevel(before);
+                MapMarkerPanel.CheckFrame(runtime, before, width, height, ct);
+                await tp.AdjustMapZoomLevel(zoom, level);
+            }
+            await runtime.Delay(500, ct);
+            MarkerView? previous = null;
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                if (attempt > 0) await runtime.Delay(250, ct);
+                using var frame = CaptureMap(panel, width, height, ct);
+                if (!tp.TryGetBigMapView(frame, mapName, out var world, out var zoom) ||
+                    MarkerProjection.FromView(world, width, height, zoom) is not { } grid)
+                {
+                    previous = null;
+                    continue;
+                }
+
+                var projected = grid.Project(completed.Star);
+                var choice = new MarkerPlacement(MarkerStep.Outside, projected);
+                if (MarkerPlacement.CanClick(projected, width, height))
+                {
+                    var targets = detector.DetectForPlacement(frame.CacheGreyMat, projected);
+                    if (!targets.Any(t => t.Kind == MapTargetDetector.Star &&
+                            projected.DistanceTo(new Point(t.X, t.Y)) <= 6 * Math.Min(width / 1920d, 1)) &&
+                        detector.FindExistingStar(frame.CacheGreyMat, projected, movement, grid) is { } star)
+                        targets.Add(star);
+                    choice = LocateTrackedStar(projected, targets, frame.SrcMat, !movement.FacingOnly && !moved);
+                    // 一帧发现邻星即放弃本档，不能等它漏检后点击。放大后重新做双帧定位。
+                    if (choice.Step == MarkerStep.Obstructed)
+                    {
+                        zoomLimit = Math.Min(level, zoom);
+                        Logger.LogDebug("标记导航 停止追踪有邻星遮挡，缩放 {Zoom:F2}，位置 {Pixel}，本档不点击", zoom, choice.Pixel);
+                        break;
+                    }
+                }
+                var view = new MarkerView(choice, projected, zoom, grid, world);
+                if (previous is not { } last || !view.IsStableWith(last, width, height))
+                {
+                    previous = view;
+                    continue;
+                }
+                Logger.LogDebug("标记导航 停止追踪定位 {Step}，缩放 {Zoom:F2}，投影 {Projected}，位置 {Pixel}",
+                    choice.Step, zoom, projected, choice.Pixel);
+                MapMarkerPanel.CheckFrame(runtime, frame, width, height, ct);
+                if (choice.Step == MarkerStep.Outside && movement.FacingOnly && !moved)
+                {
+                    moved = true;
+                    previous = null;
+                    await tp.MoveMapTo(completed.Star.X, completed.Star.Y, mapName, level);
+                    await runtime.Delay(500, ct);
+                    continue;
+                }
+                if (choice.Step is not (MarkerStep.Reuse or MarkerStep.CoveredByPlayer)) break;
+                frame.ClickTo(choice.Pixel.X, choice.Pixel.Y);
+                await new RouteTrackingPanel(stopping: true).SelectAsync(runtime, panel, width, height, ct);
+                Logger.LogInformation("标记导航 已停止追踪 {Point}，已返回主界面", destination);
+                return;
+            }
+        }
+        throw new InvalidOperationException("无法稳定定位原追踪星，未点击停止追踪。");
+    }
+
+    // 已到达时角色可能盖住整颗星。仅允许已确认星的重投影与实际角色箭头重合，详情仍须独立确认。
+    internal static MarkerPlacement LocateTrackedStar(Point projected, IReadOnlyList<MapTarget> targets,
+        Mat image, bool arrived)
+    {
+        var scale = Math.Min(image.Width / 1920d, 1);
+        var stars = targets.Where(t => t.Kind == MapTargetDetector.Star &&
+            projected.DistanceTo(new Point(t.X, t.Y)) <= 6 * scale).ToArray();
+        // 6 px 只用于认定目标。实际点击必须检查整个图标范围，箭头遮挡时不能排除任何可见星。
+        bool Blocked(Point pixel, MapTarget? selected) => targets.Any(t => t.Kind == MapTargetDetector.Star &&
+            t != selected && MarkerPlacement.BlocksStarClick(t, pixel, scale));
+        if (stars.Length > 1) return new(MarkerStep.Obstructed, projected);
+        if (stars.Length == 1 && stars[0].Score >= .82)
+        {
+            var pixel = new Point(stars[0].X, stars[0].Y);
+            if (Blocked(pixel, stars[0])) return new(MarkerStep.Obstructed, pixel);
+            if (MarkerPlacement.CanClick(pixel, image.Width, image.Height)) return new(MarkerStep.Reuse, pixel);
+        }
+        if (arrived && stars.Length == 0 && MarkerPlacement.CenterDistance(projected, image.Width, image.Height) <= 20 * scale &&
+            image.Channels() is 3 or 4)
+        {
+            if (Blocked(projected, null)) return new(MarkerStep.Obstructed, projected);
+            // 角色箭头在 1080p 下约 36 px。中心须有足够的青色像素，且不能是铺满窗口的同色背景。
+            int radius = (int)Math.Round(25 * scale);
+            using var area = new Mat(image, new Rect(image.Width / 2 - radius, image.Height / 2 - radius,
+                radius * 2 + 1, radius * 2 + 1));
+            using var arrow = new Mat();
+            Cv2.InRange(area, new Scalar(200, 175, 0, 0), new Scalar(255, 255, 90, 255), arrow);
+            int inner = (int)Math.Round(11 * scale);
+            using var core = new Mat(arrow, new Rect(radius - inner, radius - inner, inner * 2 + 1, inner * 2 + 1));
+            if (Cv2.CountNonZero(core) > core.Width * core.Height / 2 && Cv2.CountNonZero(arrow) < area.Width * area.Height / 2)
+                return new(MarkerStep.CoveredByPlayer, projected);
+        }
+        return new(MarkerStep.Unconfirmed, projected);
+    }
+
+    private ImageRegion CaptureMap(MapMarkerPanel panel, int width, int height, CancellationToken ct)
+    {
+        var frame = CaptureFrame(runtime, ct);
+        try
+        {
+            MapMarkerPanel.CheckFrame(runtime, frame, width, height, ct);
+            if (!Bv.IsInBigMapUi(frame) || panel.Read(frame.CacheGreyMat).State != PinState.Map)
+                throw new InvalidOperationException("标记导航未能确认大地图已就绪。");
+            return frame;
+        }
+        catch
+        {
+            frame.Dispose();
+            throw;
+        }
+    }
+
     // 每个节点独立开图、选点、确认。失败不进入普通移动或批量重试。
-    private async Task<double> TrackStarAsync(MarkerMovement movement, Point2d destination, CancellationToken ct)
+    private async Task<MarkerView> TrackStarAsync(MarkerMovement movement, Point2d destination, CancellationToken ct)
     {
         var mapName = movement.Map.ToString();
         using var detector = new MapTargetDetector();
@@ -138,7 +297,7 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
             if (!blocked && level < 2) break;
 
             double zoom;
-            using (var before = CaptureMap()) zoom = tp.GetBigMapZoomLevel(before);
+            using (var before = CaptureMap(panel, width, height, ct)) zoom = tp.GetBigMapZoomLevel(before);
             CheckBinding(runtime, ct);
             await tp.AdjustMapZoomLevel(zoom, level);
             await runtime.Delay(500, ct);
@@ -165,7 +324,7 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
                 if (selection == MarkerStep.Reuse)
                 {
                     await new RouteTrackingPanel().SelectAsync(runtime, panel, width, height, ct);
-                    return view.Value.Choice.FacingCorrection;
+                    return view.Value;
                 }
                 if (selection == MarkerStep.CheckOverlap)
                 {
@@ -216,24 +375,6 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
             }
         }
         throw new InvalidOperationException($"标记导航无法追踪 {destination}，{failure}。");
-
-        ImageRegion CaptureMap()
-        {
-            ct.ThrowIfCancellationRequested();
-            var frame = CaptureFrame(runtime, ct);
-            try
-            {
-                MapMarkerPanel.CheckFrame(runtime, frame, width, height, ct);
-                if (!Bv.IsInBigMapUi(frame) || panel.Read(frame.CacheGreyMat).State != PinState.Map)
-                    throw new InvalidOperationException("标记导航未能确认大地图已就绪。");
-                return frame;
-            }
-            catch
-            {
-                frame.Dispose();
-                throw;
-            }
-        }
 
         MarkerView? ReadPlan(ImageRegion frame, double level, HashSet<Point> observedStars)
         {
@@ -318,7 +459,7 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
             for (int attempt = 0; attempt < 4; attempt++)
             {
                 if (attempt != 0) await runtime.Delay(250, ct);
-                using var frame = CaptureMap();
+                using var frame = CaptureMap(panel, width, height, ct);
                 if (ReadPlan(frame, level, observedStars) is not { } plan ||
                     created != null && plan.Choice.Step != MarkerStep.Reuse)
                 {

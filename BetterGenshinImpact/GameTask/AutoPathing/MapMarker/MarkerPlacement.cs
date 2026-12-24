@@ -8,7 +8,7 @@ using static BetterGenshinImpact.GameTask.AutoPathing.MapMarker.MapTargetDetecto
 namespace BetterGenshinImpact.GameTask.AutoPathing.MapMarker;
 
 // 区分可点击操作与需要重新定位的情况。
-internal enum MarkerStep { Reuse, Create, CheckOverlap, TooClose, Obstructed, Outside, Unconfirmed }
+internal enum MarkerStep { Reuse, Create, CheckOverlap, TooClose, Obstructed, Outside, Unconfirmed, CoveredByPlayer }
 
 // 在同一帧中判断是否复用，点击已有六角星时直接使用它的图标中心。
 internal readonly record struct MarkerPlacement(MarkerStep Step, Point Pixel, double? Error = null, Point? Blocker = null)
@@ -104,8 +104,7 @@ internal readonly record struct MarkerPlacement(MarkerStep Step, Point Pixel, do
                 {
                     // 回读时邻星必须有创建前的证据，出现多个新候选则不能确认身份。
                     if (verifying && !WasPresent(other)) return new(MarkerStep.Obstructed, icon);
-                    var radius = Math.Sqrt(other.Width * other.Width + other.Height * other.Height) / 2d;
-                    if (icon.DistanceTo(new Point(other.X, other.Y)) <= radius + 3 * scale)
+                    if (BlocksStarClick(other, icon, scale))
                         return new(MarkerStep.Obstructed, icon);
                 }
                 var reuse = new MarkerPlacement(MarkerStep.Reuse, icon, distance);
@@ -198,13 +197,20 @@ internal readonly record struct MarkerPlacement(MarkerStep Step, Point Pixel, do
         return (new MarkerPlacement(MarkerStep.Create, result.Pixel), grid);
     }
 
+    // 复用和停止追踪都要避开邻星的点击半径，另留 3 像素的定位余量。
+    internal static bool BlocksStarClick(MapTarget other, Point pixel, double scale)
+    {
+        var radius = Math.Sqrt(other.Width * other.Width + other.Height * other.Height) / 2d;
+        return pixel.DistanceTo(new Point(other.X, other.Y)) <= radius + 3 * scale;
+    }
+
     // 计入待创建星标尺寸判断点击区域是否冲突。
     private static bool Overlaps(MapTarget target, Point pixel, double scale) =>
         Math.Abs(target.X - pixel.X) < 18 * scale + target.Width / 2d &&
         Math.Abs(target.Y - pixel.Y) < 20 * scale + target.Height / 2d;
 
     // 避开左上角面板、滑块及地图边缘。
-    private static bool CanClick(Point pixel, int width, int height)
+    internal static bool CanClick(Point pixel, int width, int height)
     {
         double scale = Math.Min(width / 1920d, 1);
         return pixel.X > 105 * scale && pixel.X < width - 100 * scale &&

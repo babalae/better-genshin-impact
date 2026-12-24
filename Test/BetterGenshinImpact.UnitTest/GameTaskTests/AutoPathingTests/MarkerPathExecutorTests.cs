@@ -41,6 +41,42 @@ public class MarkerPathExecutorTests
     }
 
     [Theory]
+    [InlineData("path")]
+    [InlineData("target")]
+    [InlineData("orientation")]
+    public void LastMapMarkerSpansTeleportsAndPrecedesOrdinaryTail(string type)
+    {
+        // 三个标记点坐标相同，只有第二段的最后一个标记点需要停止追踪。
+        var first = RoutePoint(type, true);
+        var middle = RoutePoint(type, true);
+        var last = RoutePoint(type, true);
+        List<List<WaypointForTrack>> segments =
+        [
+            [first, RoutePoint("path")],
+            [RoutePoint("teleport"), middle, last, RoutePoint("target")],
+            [RoutePoint("teleport", true), RoutePoint("orientation")]
+        ];
+        Assert.Same(last, PathExecutor.FindLastMapMarker(segments));
+    }
+
+    [Fact]
+    public void LastMapMarkerIgnoresFlaggedTeleportsAndUnmarkedNodes()
+    {
+        Assert.Null(PathExecutor.FindLastMapMarker([]));
+        Assert.Null(PathExecutor.FindLastMapMarker(
+            [[RoutePoint("teleport", true), RoutePoint("path"), RoutePoint("target"), RoutePoint("orientation")]]));
+        var only = RoutePoint("target", true);
+        Assert.Same(only, PathExecutor.FindLastMapMarker([[RoutePoint("teleport"), only]]));
+    }
+
+    private static WaypointForTrack RoutePoint(string type, bool marked = false)
+    {
+        var point = new Waypoint { Type = type };
+        point.PointExtParams.UseMapMarker = marked;
+        return new WaypointForTrack(point, "Teyvat", "TemplateMatch");
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void OrientationCannotSupplyMarkerDistanceOrCauseEarlyArrival(bool marked)

@@ -52,6 +52,64 @@ public class MarkerPlacementTests
     }
 
     [Fact]
+    public void StopUsesProjectedLastStarUnderPlayerInsteadOfVisiblePreviousStar()
+    {
+        // 低语森林末点：前一颗星仍清晰可见，末星被角色箭头覆盖。
+        using var image = new Mat(1080, 1920, MatType.CV_8UC3, Scalar.All(80));
+        var projected = new Point(961, 536);
+        var previous = Icon(956, 610);
+        MarkerPlacement Locate(bool arrived) =>
+            MapMarkerNavigation.LocateTrackedStar(projected, [previous], image, arrived);
+        Assert.Equal(MarkerStep.Unconfirmed, Locate(true).Step);
+        Cv2.FillConvexPoly(image, new[] { new Point(960, 520), new Point(941, 557), new Point(979, 557) },
+            new Scalar(255, 207, 0));
+        var covered = Locate(true);
+        Assert.Equal(MarkerStep.CoveredByPlayer, covered.Step);
+        Assert.Equal(projected, covered.Pixel);
+        Assert.Equal(MarkerStep.Unconfirmed, Locate(false).Step);
+        Assert.Equal(MarkerStep.Unconfirmed,
+            MapMarkerNavigation.LocateTrackedStar(new Point(960, 570), [previous], image, true).Step);
+        image.SetTo(new Scalar(255, 207, 0));
+        Assert.Equal(MarkerStep.Unconfirmed, Locate(true).Step);
+    }
+
+    [Fact]
+    public void StopWaitsForZoomToSeparateNeighborFromActualClick()
+    {
+        using var image = new Mat(1080, 1920, MatType.CV_8UC3, Scalar.All(80));
+        Cv2.FillConvexPoly(image, new[] { new Point(960, 520), new Point(941, 557), new Point(979, 557) },
+            new Scalar(255, 207, 0));
+        var projected = new Point(960, 540);
+        MarkerStep Locate(params MapTarget[] hits) =>
+            MapMarkerNavigation.LocateTrackedStar(projected, hits, image, true).Step;
+
+        // 同一对星放大后由 14 px 分开到 28 px，角色遮挡和目标可见时均需重新核验。
+        var target = Icon(960, 540);
+        var near = Icon(974, 540);
+        var separated = Icon(988, 540);
+        Assert.Equal(MarkerStep.Obstructed, Locate(near));
+        Assert.Equal(MarkerStep.Obstructed, Locate(target, near));
+        Assert.Equal(MarkerStep.CoveredByPlayer, Locate(separated));
+        Assert.Equal(MarkerStep.Reuse, Locate(target, separated));
+        // 投影距邻星 28 px，但实际可见星中心距邻星只有 26 px。
+        Assert.Equal(MarkerStep.Obstructed, Locate(Icon(962, 540), separated));
+    }
+
+    [Fact]
+    public void StopAtDistantOrientationRequiresOneStarAtTheReprojectedPosition()
+    {
+        using var image = new Mat(1080, 1920, MatType.CV_8UC3, Scalar.All(80));
+        MarkerPlacement Locate(params MapTarget[] targets) =>
+            MapMarkerNavigation.LocateTrackedStar(new Point(700, 500), targets, image, false);
+        Assert.Equal(MarkerStep.Unconfirmed, Locate(Icon(712, 500)).Step);
+        Assert.Equal(MarkerStep.Unconfirmed, Locate(Icon(700, 500, MapTargetDetector.Waypoint)).Step);
+        Assert.Equal(MarkerStep.Obstructed, Locate(Icon(695, 500), Icon(705, 500)).Step);
+        var visible = Locate(Icon(701, 499), Icon(760, 500));
+        Assert.Equal(MarkerStep.Reuse, visible.Step);
+        Assert.Equal(new Point(701, 499), visible.Pixel);
+    }
+
+    [Fact]
     public void OrientationUsesFloatingProjectionAndOriginalCenterAfterPanning()
     {
         var facing = Target with { FacingOnly = true };

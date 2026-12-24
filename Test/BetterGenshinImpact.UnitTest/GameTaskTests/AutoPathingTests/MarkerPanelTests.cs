@@ -130,6 +130,31 @@ public class MarkerPanelTests
     }
 
     [Fact]
+    public void StopRequiresStableStopThenStableStartAndNeverStartsTracking()
+    {
+        var flow = new RouteTrackingPanel(stopping: true);
+        var choice = new PinScreen(PinState.ChooseStar, new Point(1356, 734));
+        var stop = Tracked with { Button = Existing.Button };
+        Assert.Equal(TrackStep.Wait, flow.Advance(choice));
+        Assert.Equal(TrackStep.ClickChoice, flow.Advance(choice));
+        Assert.Equal(TrackStep.Wait, flow.Advance(choice));
+        foreach (var wrong in new[] { Existing, Tracked, stop with { State = PinState.CreateStar },
+                     stop with { State = PinState.Other }, stop with { Tracking = TrackButton.Unknown } })
+        {
+            Assert.Equal(TrackStep.Wait, flow.Advance(wrong));
+            Assert.Equal(TrackStep.Wait, flow.Advance(wrong));
+        }
+        Assert.Equal(TrackStep.Wait, flow.Advance(stop));
+        Assert.Equal(TrackStep.ClickStop, flow.Advance(stop));
+        Assert.Equal(TrackStep.Wait, flow.Advance(stop));
+        Assert.Equal(TrackStep.Wait, flow.Advance(Existing));
+        Assert.Equal(TrackStep.Wait, flow.Advance(stop));
+        Assert.Equal(TrackStep.Wait, flow.Advance(stop));
+        Assert.Equal(TrackStep.Wait, flow.Advance(Existing));
+        Assert.Equal(TrackStep.Confirmed, flow.Advance(Existing));
+    }
+
+    [Fact]
     public async Task CancelBeforeAnyPanelInput()
     {
         using var panel = new MapMarkerPanel();
@@ -138,6 +163,8 @@ public class MarkerPanelTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => panel.ConfirmBlockerAsync(null!, 1920, 1080, ct));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => panel.ClearStarsAsync(null!, 1920, 1080, ct));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new RouteTrackingPanel().SelectAsync(null!, panel, 1920, 1080, ct));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            new MapMarkerNavigation(null!, null!).StopTrackingAsync(default, default, ct));
     }
 
     private static void Place(Mat frame, string name, int x, int y)
@@ -175,6 +202,7 @@ public class MarkerPanelTests
         Assert.Equal(new PinScreen(PinState.OpenManager, new Point(1874, 931), TrackButton.Start), panel.Read(image, PinState.OpenManager));
         Place(image, "StopTracking", 1812, 1008);
         Assert.Equal(Tracked, panel.Read(image, PinState.ExistingStar));
+        Assert.Equal(Tracked with { Button = Existing.Button }, panel.Read(image, PinState.ExistingStar, stopping: true));
         Assert.Equal(PinState.Other, panel.Read(image, PinState.OpenManager).State);
         Place(image, "PinStatueTitle", 1549, 36);
         Assert.Equal(new PinScreen(PinState.Other), panel.Read(image, PinState.ExistingStar));
@@ -220,6 +248,10 @@ public class MarkerPanelTests
         // CaptureMap 使用默认状态，定位前已有列表必须拒绝，点击后普通追踪仍选第一条。
         Assert.Equal(PinState.Other, panel.Read(image).State);
         Assert.Equal(new PinScreen(PinState.ChooseStar, new Point(1356, 660)), panel.Read(image, PinState.ExistingStar));
+        Assert.Equal(PinState.Other, panel.Read(image, PinState.ExistingStar, stopping: true).State);
+        Cv2.Rectangle(image, new Rect(1330, 724, 35, 20), Scalar.All(38), -1);
+        Assert.Equal(new PinScreen(PinState.ChooseStar, new Point(1356, 660)),
+            panel.Read(image, PinState.ExistingStar, stopping: true));
         Assert.Equal(PinState.Other, panel.Read(image, PinState.OpenManager).State);
         Assert.Equal(PinState.Map, panel.Read(image, PinState.Create).State);
     }
