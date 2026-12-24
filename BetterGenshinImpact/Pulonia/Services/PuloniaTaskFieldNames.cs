@@ -21,7 +21,7 @@ public static class PuloniaTaskFieldNames
         { "strategy_name", "战斗策略名称" },
         { "revive_retry_count", "死亡重试次数" }, { "timeout", "战斗超时（秒）" },
         { "boss_num", "幽境首领序号" },
-        { "one_dragon_mode", "地脉花一条龙模式" }, { "max_artifact_star", "分解最大星级" },
+        { "one_dragon_mode", "开始前不传送回七天神像" }, { "max_artifact_star", "分解最大星级" },
         { "auto_artifact_salvage", "结束后分解圣遗物" }, { "reward_recognition_enabled", "识别奖励" },
         { "sunday_selected_value", "周日奖励序号" }, { "ley_line_outcrop_type", "地脉花类型" },
         { "return_to_statue_after_each_round", "每轮结束回神像" },

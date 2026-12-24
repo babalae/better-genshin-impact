@@ -27,6 +27,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
 using BetterGenshinImpact.GameTask.Common.Element.Assets;
+using BetterGenshinImpact.GameTask.Common.Map.Maps.Base;
 using BetterGenshinImpact.Service;
 using BetterGenshinImpact.Model.MaskMap;
 using BetterGenshinImpact.Service.Model;
@@ -73,7 +74,7 @@ namespace BetterGenshinImpact.ViewModel
         [ObservableProperty] private MaskWindowDrawingStyle _drawingStyle = MaskWindowDrawingStyle.Default;
 
         /// <summary>
-        /// 大地图点位视口（2048 级地图坐标）
+        /// 大地图点位视口（<see cref="_pointsMapType"/> 的底图坐标）
         /// </summary>
         [ObservableProperty] private Rect _bigMapViewport;
 
@@ -234,6 +235,12 @@ namespace BetterGenshinImpact.ViewModel
         private CancellationTokenSource? _mapPointListCts;
         private int _mapLabelItemsLoadVersion;
         private int _mapPointsLoadVersion;
+
+        /// <summary>
+        /// <see cref="MapPoints"/> 所属的地图。跟随当前界面的视口切换，只在 UI 线程上读写
+        /// </summary>
+        private MapTypes _pointsMapType = MapTypes.Teyvat;
+
         private readonly HashSet<string> _hiddenMapPointIds = new(StringComparer.Ordinal);
         private readonly SemaphoreSlim _iconLoadSemaphore = new(10, 10);
         private bool _isRestoringMapMaskState;
@@ -316,8 +323,40 @@ namespace BetterGenshinImpact.ViewModel
         {
             var snapshot = _mapSource.Current;
             IsInBigMapUi = snapshot.IsInBigMap;
-            BigMapViewport = snapshot.BigMapViewport;
-            MiniMapViewport = snapshot.MiniMapViewport;
+
+            // 没有定位结果时保留原来的点位，避免识别偶尔失败时反复加载
+            var active = snapshot.ActiveViewport;
+            if (active.HasArea && active.MapType != _pointsMapType)
+            {
+                SwitchPointsMap(active.MapType);
+            }
+
+            BigMapViewport = GetViewportOnPointsMap(snapshot.BigMapViewport);
+            MiniMapViewport = GetViewportOnPointsMap(snapshot.MiniMapViewport);
+        }
+
+        /// <summary>
+        /// 切换点位所属的地图：先清空旧地图的点位，再按已勾选的类型重新加载
+        /// </summary>
+        private void SwitchPointsMap(MapTypes mapType)
+        {
+            _pointsMapType = mapType;
+            PointInfoPopup.Close();
+            ReplaceMapPoints([]);
+            if (SelectedMapLabelItems.Count > 0)
+            {
+                StartRefreshSelectedMapPoints();
+            }
+
+            _ = RefreshMapLabelPointCountsAsync();
+        }
+
+        /// <summary>
+        /// 大、小地图共用一份点位，视口与点位不在同一张地图时返回空矩形
+        /// </summary>
+        private Rect GetViewportOnPointsMap(MaskMapViewport viewport)
+        {
+            return viewport.MapType == _pointsMapType ? viewport.Rect : default;
         }
 
         private void OnMaskWindowConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -496,6 +535,7 @@ namespace BetterGenshinImpact.ViewModel
             if (IsMapPointPickerOpen)
             {
                 await EnsureLabelTreeLoadedAsync();
+                await RefreshMapLabelPointCountsAsync();
             }
         }
 
@@ -998,6 +1038,8 @@ namespace BetterGenshinImpact.ViewModel
                 await SelectMapLabelCategory(MapLabelCategories.FirstOrDefault());
                 await RestoreSelectedMapLabelItemsFromStorageAsync();
                 _isMapLabelTreeLoaded = true;
+                // 加载期间用户可能已经打开选择列表
+                _ = RefreshMapLabelPointCountsAsync();
             }
             catch (Exception ex)
             {
@@ -1010,6 +1052,38 @@ namespace BetterGenshinImpact.ViewModel
                 // {
                 //     _ = EnsureLabelTreeLoadedAsync();
                 // }
+            }
+        }
+
+        /// <summary>
+        /// 把选择列表中的点位数刷新为当前地图的数量。选择列表打开时才查询
+        /// </summary>
+        private async Task RefreshMapLabelPointCountsAsync()
+        {
+            if (!_isMapLabelTreeLoaded || !IsMapPointPickerOpen)
+            {
+                return;
+            }
+
+            var mapType = _pointsMapType;
+            var loadVersion = _mapLabelTreeLoadVersion;
+            try
+            {
+                var counts = await _maskMapPointService.GetPointCountsAsync(mapType);
+                // 查询期间切换了地图或数据源，结果作废
+                if (mapType != _pointsMapType || loadVersion != _mapLabelTreeLoadVersion)
+                {
+                    return;
+                }
+
+                foreach (var item in MapLabelCategories.SelectMany(x => x.Items))
+                {
+                    item.PointCount = item.LabelIds.Sum(id => counts.GetValueOrDefault(id));
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "查询地图 {MapType} 的点位数时发生异常", mapType);
             }
         }
 
@@ -1070,9 +1144,10 @@ namespace BetterGenshinImpact.ViewModel
                 return null;
             }
 
-            return MapLabelCategories
-                .SelectMany(x => x.Items)
-                .FirstOrDefault(x => x.Id == id);
+            // 空荧酒馆的合并项以组内最小的物品 ID 为标识，新增地区后标识可能变小，此时按组内包含的 ID 查找
+            var items = MapLabelCategories.SelectMany(x => x.Items).ToList();
+            return items.FirstOrDefault(x => x.Id == id)
+                   ?? items.FirstOrDefault(x => x.LabelIds.Contains(id));
         }
 
         private void SaveSelectedMapLabelItemsToStorage()
@@ -1102,10 +1177,10 @@ namespace BetterGenshinImpact.ViewModel
             _mapPointListCts?.Cancel();
             _mapPointListCts = new CancellationTokenSource();
             var ct = _mapPointListCts.Token;
-            _ = RefreshSelectedMapPointsAsync(loadVersion, ct);
+            _ = RefreshSelectedMapPointsAsync(_pointsMapType, loadVersion, ct);
         }
 
-        private async Task RefreshSelectedMapPointsAsync(int loadVersion, CancellationToken ct)
+        private async Task RefreshSelectedMapPointsAsync(MapTypes mapType, int loadVersion, CancellationToken ct)
         {
             try
             {
@@ -1135,11 +1210,17 @@ namespace BetterGenshinImpact.ViewModel
                 }
 
                 var selectedModels = selectedItems.Select(x => x.ToModel()).ToList();
-                var result = await service.GetPointsAsync(selectedModels, ct);
+                var result = await service.GetPointsAsync(mapType, selectedModels, ct);
                 ct.ThrowIfCancellationRequested();
 
                 await Application.Current.Dispatcher.InvokeAsync(() =>
                 {
+                    // 排队等待 UI 线程期间可能又切换了地图或勾选，旧结果不能覆盖新点位
+                    if (ct.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
                     MapPointLabels = new ObservableCollection<MaskMapPointLabel>(result.Labels);
                     ReplaceMapPoints(result.Points);
                 }, DispatcherPriority.Background);
@@ -1522,8 +1603,12 @@ namespace BetterGenshinImpact.ViewModel
         public IReadOnlyList<string> LabelIds { get; }
         public string Name { get; }
         public string IconUrl { get; }
-        public int PointCount { get; }
         public string ParentId { get; }
+
+        /// <summary>
+        /// 当前地图上的点位数
+        /// </summary>
+        [ObservableProperty] private int _pointCount;
 
         [ObservableProperty] private ImageSource? _iconImage;
 

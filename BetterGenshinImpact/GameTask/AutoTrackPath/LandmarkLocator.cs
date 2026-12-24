@@ -29,11 +29,11 @@ internal sealed record LandmarkGrid(double OffsetX, double OffsetY, double Pixel
 internal sealed class LandmarkLocator
 {
     // 点对搜索范围也用于稀疏解消歧，防止滑块读数临界时漏掉竞争解。
-    private const double SearchScaleDeviation = .06;
+    internal const double SearchScaleDeviation = .06;
     // 拟合比例与滑块估计值之间允许的最大相对偏差。
     private const double MaxScaleDeviation = .04;
     // 最终定位至少要匹配画面中六成图标。
-    private const double MinInlierRatio = .6;
+    internal const double MinInlierRatio = .6;
     // 场景数据由 MapLazyAssets 在进程内只加载一次，索引跟随场景复用。
     private static readonly ConcurrentDictionary<GiWorldScene, LandmarkLocator> _locators = new();
     // 保存坐标快照，避免热循环中反复将 decimal 转换为 double。

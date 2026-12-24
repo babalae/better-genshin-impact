@@ -233,8 +233,28 @@ public static class Feature2DExtensions
             return null;
         }
 
-        // 应用比例测试来过滤匹配点
         var matches = GetMatcher(matcherType).KnnMatch(query.GetDescriptors(trainDescriptors.Type()), trainDescriptors, k: 2);
+        return EstimateTransform(query, trainKeyPoints, matches);
+    }
+
+    /// <summary>与已建好索引的训练特征匹配，规则与上一个重载相同。</summary>
+    /// <param name="query">查询图特征。</param>
+    /// <param name="train">训练图特征及索引。</param>
+    /// <param name="bigMapErrorLimit">优先模式下大地图的底图像素误差上限。</param>
+    internal static FeatureTransform? KnnMatchTransform(QueryFeatures query, IndexedTrainFeatures train, double? bigMapErrorLimit = null)
+    {
+        return query.IsEmpty ? null : EstimateTransform(query, train.KeyPoints, train.KnnMatch(query.Descriptors), bigMapErrorLimit);
+    }
+
+    /// <summary>由最近邻匹配结果计算变换和内点数，匹配点不足时返回 null。</summary>
+    /// <param name="query">查询图特征。</param>
+    /// <param name="trainKeyPoints">训练图特征点。</param>
+    /// <param name="matches">每个查询特征最接近的两个训练特征。</param>
+    /// <param name="bigMapErrorLimit">仅大地图优先模式校验中心和四角。</param>
+    private static FeatureTransform? EstimateTransform(QueryFeatures query, KeyPoint[] trainKeyPoints, DMatch[][] matches,
+        double? bigMapErrorLimit = null)
+    {
+        // 应用比例测试来过滤匹配点
         var goodMatches = matches
             .Where(match => match.Length == 2 && match[0].Distance < 0.75 * match[1].Distance)
             .Select(match => match[0])
@@ -245,10 +265,10 @@ public static class Feature2DExtensions
         }
 
         // 使用RANSAC找到变换矩阵
-        var srcPts = goodMatches.Select(m => query.KeyPoints[m.QueryIdx].Pt).ToList().ToPoint2d();
-        var dstPts = goodMatches.Select(m => trainKeyPoints[m.TrainIdx].Pt).ToList().ToPoint2d();
+        var srcPts = goodMatches.Select(m => query.KeyPoints[m.QueryIdx].Pt).ToList();
+        var dstPts = goodMatches.Select(m => trainKeyPoints[m.TrainIdx].Pt).ToList();
         using var mask = new Mat();
-        using var hMat = Cv2.FindHomography(srcPts, dstPts, HomographyMethods.Ransac, 3.0, mask);
+        using var hMat = Cv2.FindHomography(srcPts.ToPoint2d(), dstPts.ToPoint2d(), HomographyMethods.Ransac, 3.0, mask);
         if (hMat.Empty())
         {
             return null;
@@ -259,6 +279,16 @@ public static class Feature2DExtensions
         var step = query.ImageSize.Width / 4f;
         var points = Cv2.PerspectiveTransform(
             [center, new Point2f(center.X + step, center.Y), new Point2f(center.X, center.Y + step)], hMat);
+        // 复用同一次单应变换和内点掩码，避免局部内点掩盖远端的透视畸变。
+        if (bigMapErrorLimit is double limit)
+        {
+            var size = query.ImageSize;
+            Point2f[] corners = [new(0, 0), new(0, size.Height), new(size.Width, size.Height), new(size.Width, 0)];
+            if (!Cv2.CheckRange(hMat, true) || !BigMapMatchValidator.IsValid(srcPts, dstPts, mask, center, points[0],
+                    limit, corners, Cv2.PerspectiveTransform(corners, hMat)))
+                return null;
+        }
+
         return new FeatureTransform(
             points[0],
             new Point2f((points[1].X - points[0].X) / step, (points[1].Y - points[0].Y) / step),

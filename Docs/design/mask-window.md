@@ -274,15 +274,19 @@ public readonly record struct MaskWindowState(bool IsVisible, Rect Bounds);
 public interface IMaskWindowMapState
 {
     /// 任意线程调用。字段为 null 表示不修改；多次调用合并为一个快照
-    void Update(bool? isInBigMap = null, Rect? bigMapViewport = null, Rect? miniMapViewport = null);
+    void Update(bool? isInBigMap = null, MaskMapViewport? bigMapViewport = null, MaskMapViewport? miniMapViewport = null);
 
     /// 退出大地图并清空两个视口。在任务开始、地图遮罩关闭时调用
     void Reset();
 }
 
-public sealed record MaskWindowMapSnapshot(bool IsInBigMap, Rect BigMapViewport, Rect MiniMapViewport);
+public sealed record MaskWindowMapSnapshot(bool IsInBigMap, MaskMapViewport BigMapViewport, MaskMapViewport MiniMapViewport);
+
+/// 视口及其所属地图，两者一起更新
+public readonly record struct MaskMapViewport(MapTypes MapType, Rect Rect);
 ```
 
+- 视口带有所属地图，ViewModel 据此切换点位，见[地图遮罩支持独立地图设计](map-mask-scenes.md)。
 - `MaskWindowMapState` 同时实现 `IMaskWindowSnapshotSource<MaskWindowMapSnapshot>`。
 - `MapMaskTrigger` 现有的合并逻辑（`PendingUiUpdate`、`TryScheduleUiApply`）拆成两部分：字段合并移到 `MaskWindowMapState.Update`，UI 调度交给 VM 的 `UiCoalescer`。
 - `PointsCanvas` 和 `MiniMapPointsCanvas` 新增 `Viewport` 依赖属性，绑定到 VM。`UpdateViewport` 改为私有方法，在依赖属性的回调中调用。

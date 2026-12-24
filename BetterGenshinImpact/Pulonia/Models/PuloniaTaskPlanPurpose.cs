@@ -1,7 +1,7 @@
 namespace BetterGenshinImpact.Pulonia.Models;
 
 /// <summary>
-/// 任务计划的用途标记，仅用于界面归属分组，不参与执行逻辑。
+/// 任务计划的用途标记，用于界面归属分组和选择通知事件，不影响任务执行。
 /// </summary>
 public enum PuloniaTaskPlanPurpose
 {

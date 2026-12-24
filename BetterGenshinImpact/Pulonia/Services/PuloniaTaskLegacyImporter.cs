@@ -222,7 +222,22 @@ public sealed class PuloniaTaskLegacyImporter
             if (nodeCount > 10000) throw new InvalidOperationException("旧一条龙展开配置组后超过一万个节点。");
         }
         if (!string.IsNullOrEmpty(dragon.NextTaskId)) result.Differences.Add(location + "：旧从此执行标记未当作新历史断点导入。");
-        if (!string.IsNullOrEmpty(dragon.CompletionAction)) result.Differences.Add(location + "：完成后操作“" + dragon.CompletionAction + "”未自动执行，请显式配置后处理步骤。");
+        // 旧一条龙固定在结束时检查每日奖励并发送开始、结束通知，导入后保持一致，可在“完成后”中关闭
+        plan.Completion = new PuloniaPlanCompletion
+        {
+            Action = dragon.CompletionAction switch
+            {
+                "关闭游戏" => PuloniaCompletionAction.CloseGame,
+                "关闭软件" => PuloniaCompletionAction.CloseApp,
+                "关闭游戏和软件" => PuloniaCompletionAction.CloseGameAndApp,
+                "关机" => PuloniaCompletionAction.Shutdown,
+                _ => PuloniaCompletionAction.None
+            },
+            CheckRewards = true,
+            Notify = true
+        };
+        if (plan.Completion.Action != PuloniaCompletionAction.None)
+            result.Differences.Add(location + "：完成后操作“" + dragon.CompletionAction + "”已导入到“完成后”，请核对后再运行。");
         result.Differences.Add(location + "：秘境、首领、幽境和地脉花的隐式业务配置已按导入时的全局配置写入各任务参数，战斗策略按名称保存并在运行时解析；旧领取流程结果仍需核验。");
     }
 

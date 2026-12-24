@@ -193,6 +193,7 @@ public partial class PuloniaPlanEditingSession : ObservableObject
             var combatTeamFailure = await ReloadCombatTeamsAsync();
             var plans = await _store.ListPlansWithFailuresAsync();
             var viewState = await LoadViewStateAsync();
+            SelectedOneDragonId = viewState.SelectedOneDragonId;
 
             // 2. 按用途建立文档；首次使用时补一份普通计划
             Documents.Clear();

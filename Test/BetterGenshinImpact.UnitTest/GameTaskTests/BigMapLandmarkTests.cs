@@ -1,5 +1,9 @@
 using System.Text.Json;
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Core.Mask;
+using BetterGenshinImpact.Core.Recognition.OpenCv.FeatureMatch;
+using BetterGenshinImpact.GameTask.Common.Map.Maps.Base;
+using WpfRect = System.Windows.Rect;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.Service;
 using BetterGenshinImpact.GameTask;
@@ -160,15 +164,21 @@ public class BigMapLandmarkTests
     [InlineData(601, 204)]
     public void FallbackAfterInvalidViewport(int width, int height)
     {
-        var map = MapManager.GetMap("Teyvat", "TemplateMatch");
         var policy = new BigMapPositioning(new TpConfig { BigMapPositioningMode = BigMapPositioningMode.OriginalFirst });
+        var recovered = new MaskMapViewport(MapTypes.Enkanomiya, new WpfRect(400, 320, 1280, 720));
         int attempts = 0;
-        var result = MapMaskTrigger.ResolveViewport(map, policy, 1920, 1080,
-            () => { attempts++; return new LandmarkGrid(800, 600, 1, 0, 3); },
-            () => new Rect(0, 0, width, height), out var viewport);
+        var result = policy.Resolve<MaskMapViewport>(() => CheckTeyvatViewport(width, height),
+            () => { attempts++; return recovered; });
         Assert.Equal(1, attempts);
-        Assert.Equal(new Size(480, 270), result.Size);
-        Assert.Equal(3840, viewport.Width);
+        Assert.Equal(recovered, result);
+    }
+
+    // 将提瓦特 256 级特征尺寸转到底图，走遮罩实际使用的校验。
+    private static MaskMapViewport? CheckTeyvatViewport(int width, int height)
+    {
+        var map = (SceneBaseMap)MapManager.GetMap(MapTypes.Teyvat, "SIFT");
+        return BigMapSceneLocator.CheckViewport(map, 2000, 1000, width * 8, height * 8, new Size(1920, 1080)) is { } valid
+            ? new MaskMapViewport(map.Type, valid) : null;
     }
 
     // 优先模式下背景高度异常且网络失败，零视口必须覆盖已发布的可点击区域。
@@ -177,17 +187,16 @@ public class BigMapLandmarkTests
     [InlineData(BigMapPositioningMode.LandmarkFirst)]
     public void FailedMapMaskFallbackClearsPreviousViewport(BigMapPositioningMode mode)
     {
-        var map = MapManager.GetMap("Teyvat", "TemplateMatch");
         var policy = new BigMapPositioning(new TpConfig { BigMapPositioningMode = mode });
-        var state = new BetterGenshinImpact.Core.Mask.MaskWindowMapState();
-        state.Update(isInBigMap: true, bigMapViewport: new System.Windows.Rect(400, 320, 1280, 720));
+        var state = new MaskWindowMapState();
+        var previous = new MaskMapViewport(MapTypes.Enkanomiya, new WpfRect(400, 320, 1280, 720));
+        state.Update(isInBigMap: true, bigMapViewport: previous);
 
-        var cache = MapMaskTrigger.ResolveViewport(map, policy, 1920, 1080,
-            () => null, () => new Rect(50, 40, 60, 34), out var viewport);
-        state.Update(bigMapViewport: viewport);
+        var result = policy.Resolve<MaskMapViewport>(() => CheckTeyvatViewport(60, 34), () => null);
+        state.Update(bigMapViewport: result ?? default(MaskMapViewport));
 
-        Assert.Equal(default(Rect), cache);
-        Assert.Equal(default(System.Windows.Rect), state.Current.BigMapViewport);
+        Assert.Null(result);
+        Assert.False(state.Current.ActiveViewport.HasArea);
         Assert.True(state.Current.IsInBigMap);
     }
 
@@ -301,6 +310,7 @@ public class BigMapLandmarkTests
         var center = grid.WorldCenter(1920, 1080);
         Assert.InRange(Math.Abs(center.X - 4164), 0, 2);
         Assert.InRange(Math.Abs(center.Y - 10706), 0, 2);
+        AssertMaskProjection(frame, policy, zoom, MapTypes.Teyvat, grid);
         Assert.Null(policy.GetGrid(frame, "Teyvat", dragFactor / scale));
         Assert.Equal(dragFactor, config.MapScaleFactor);
     }
@@ -603,35 +613,107 @@ public class BigMapLandmarkTests
         Assert.Null(locator.EstimateGrid(Icons(-400, 2700), 1920, 2, 2, out _));
     }
 
-    // 验证遮罩回退顺序，并区分 2048 级显示坐标和 256 级缓存坐标。
-    [Fact]
-    public void MapMaskPrefersLandmarksAndFallsBackToBackgroundIn256Layer()
+    // 遮罩不知道地图名，自动识别后的底图视口应与已知地图的世界坐标转换一致。
+    private static void AssertMaskProjection(Mat frame, BigMapPositioning policy, double zoom, MapTypes mapType, LandmarkGrid grid)
     {
-        var map = MapManager.GetMap("Teyvat", "TemplateMatch");
-        var grid = new LandmarkGrid(-400, 2700, 1.25, .6, 3);
-        var expected = map.ConvertGenshinMapCoordinatesToImageCoordinates(grid.WorldRect(1920, 1080));
+        var result = BigMapSceneLocator.LocateLandmarks(frame, policy, zoom);
+        Assert.NotNull(result);
+        Assert.Equal(mapType, result.Value.MapType);
+        var map = MapManager.GetMap(mapType, "SIFT");
+        var rect = map.ConvertGenshinMapCoordinatesToImageCoordinates(grid.WorldRect(frame.Width, frame.Height));
+        Assert.Equal(new WpfRect(rect.X, rect.Y, rect.Width, rect.Height), result.Value.Rect);
+    }
+
+    // 渊下宫 1、2、3 能唯一确定地图。加入一个无关图标后，仅未知场景要求背景确认。
+    [Fact]
+    public void MapMaskAcceptsOnlyFullySupportedThreePointScene()
+    {
         var policy = new BigMapPositioning(new TpConfig { BigMapPositioningMode = BigMapPositioningMode.LandmarkFirst });
-        var previous = MapMaskTrigger.ResolveViewport(map, policy, 1920, 1080, () => grid,
-            () => throw new InvalidOperationException("网络定位成功时不应读取背景"), out var viewport);
-        Assert.Equal(new System.Windows.Rect(expected.X, expected.Y, expected.Width, expected.Height), viewport);
-        Assert.Equal(new Rect(expected.X / 8, expected.Y / 8, expected.Width / 8, expected.Height / 8), previous);
+        using var frame = new Mat(1080, 1920, MatType.CV_8UC1, Scalar.All(30));
+        using var icon = GameTaskManager.LoadAssetImage("AutoTrackPath", "MapWaypointCore.png", 1920, 1080, ImreadModes.Grayscale);
+        foreach (var (x, y) in new[] { (766, 977), (602, 647), (1027, 411) })
+        {
+            using var target = new Mat(frame, new Rect(x - 12, y - 18, icon.Width, icon.Height));
+            icon.CopyTo(target);
+        }
 
-        var background = new Rect(50, 40, 160, 90);
-        var result = MapMaskTrigger.ResolveViewport(map, policy, 1920, 1080, () => null, () => background, out var fallback);
-        Assert.Equal(background, result);
-        Assert.Equal(new System.Windows.Rect(400, 320, 1280, 720), fallback);
+        Assert.Equal(MapTypes.Enkanomiya, policy.GetSceneGrid(frame, 3.5)?.Map);
+        // 唯一候选也不能凭 4%～6% 的比例偏差输出。
+        Assert.Null(policy.GetSceneGrid(frame, 1 + 5 * (546 - 468) / 144d));
+        using var extra = new Mat(frame, new Rect(1738, 182, icon.Width, icon.Height));
+        icon.CopyTo(extra);
+        Assert.NotNull(policy.GetGrid(frame, "Enkanomiya", 3.5));
+        Assert.Null(policy.GetSceneGrid(frame, 3.5));
+    }
 
-        var originalFirst = new BigMapPositioning(new TpConfig { BigMapPositioningMode = BigMapPositioningMode.OriginalFirst });
-        Assert.Equal(previous, MapMaskTrigger.ResolveViewport(map, originalFirst, 1920, 1080,
-            () => grid, () => default, out var recovered));
-        Assert.Equal(viewport, recovered);
-        var abnormal = new Rect(0, 0, 4000, 2500);
-        Assert.Equal(previous, MapMaskTrigger.ResolveViewport(map, originalFirst, 1920, 1080,
-            () => grid, () => abnormal, out _));
-        Assert.Equal(abnormal, MapMaskTrigger.ResolveViewport(map, new BigMapPositioning(new TpConfig()), 1920, 1080,
-            () => throw new InvalidOperationException("默认档不应执行网络定位"), () => abnormal, out _));
-        Assert.Equal(background, MapMaskTrigger.ResolveViewport(map, originalFirst, 1920, 1080,
-            () => throw new InvalidOperationException("原定位成功时不应执行网络定位"), () => background, out _));
+    // 渊下宫 1、2、3、4 加两个干扰图标，唯一的四点解仍可定位。
+    [Fact]
+    public void MapMaskAcceptsUniqueFourPointSceneWithTwoExtraIcons()
+    {
+        var policy = new BigMapPositioning(new TpConfig { BigMapPositioningMode = BigMapPositioningMode.LandmarkFirst });
+        using var frame = new Mat(1080, 1920, MatType.CV_8UC1, Scalar.All(30));
+        using var icon = GameTaskManager.LoadAssetImage("AutoTrackPath", "MapWaypointCore.png", 1920, 1080, ImreadModes.Grayscale);
+        foreach (var (x, y) in new[] { (766, 977), (602, 647), (1027, 411), (1292, 222), (1750, 200), (1550, 850) })
+        {
+            using var target = new Mat(frame, new Rect(x - 12, y - 18, icon.Width, icon.Height));
+            icon.CopyTo(target);
+        }
+        Assert.Equal(6, MapLandmarkDetector.Detect(frame).Count);
+        var match = policy.GetSceneGrid(frame, 3.5);
+        Assert.Equal(MapTypes.Enkanomiya, match?.Map);
+        Assert.Equal(4, match?.Grid.LandmarkCount);
+    }
+
+    // 三角形同时匹配提瓦特 1063、926、884 和渊下宫 17、22、31。另加两图各自的 841 和 14 后两边均有四个内点。
+    [Theory]
+    [InlineData(540, 885, 638)]
+    [InlineData(544, 885, 638)]
+    [InlineData(545, 885, 638)]
+    [InlineData(540, 884, 639)]
+    [InlineData(544, 884, 639)]
+    [InlineData(545, 884, 639)]
+    [InlineData(544, 884, 639, 5)]
+    [InlineData(545, 884, 639, 5)]
+    [InlineData(544, 884, 639, 6)]
+    [InlineData(545, 884, 639, 6)]
+    public void MapMaskRejectsCrossSceneTriangle(int sliderY, int secondX, int thirdX, int count = 3)
+    {
+        var policy = new BigMapPositioning(new TpConfig { BigMapPositioningMode = BigMapPositioningMode.LandmarkFirst });
+        using var frame = new Mat(1080, 1920, MatType.CV_8UC1, Scalar.All(30));
+        using var icon = GameTaskManager.LoadAssetImage("AutoTrackPath", "MapWaypointCore.png", 1920, 1080, ImreadModes.Grayscale);
+        var positions = new[] { (1260, 430), (secondX, 741), (thirdX, 388), (425, 274), (1040, 208), (1550, 850) };
+        foreach (var (x, y) in positions.Take(count))
+        {
+            using var target = new Mat(frame, new Rect(x - 12, y - 18, icon.Width, icon.Height));
+            icon.CopyTo(target);
+        }
+        Assert.Equal(count, MapLandmarkDetector.Detect(frame).Count);
+        double zoom = 1 + 5 * (sliderY - 468) / 144d;
+        // 544、545 时提瓦特比例偏差超过 4%，仍在 6% 搜索范围内；渊下宫始终通过单图验收。
+        var teyvat = policy.GetGrid(frame, "Teyvat", zoom);
+        if (sliderY == 540) Assert.NotNull(teyvat);
+        else Assert.Null(teyvat);
+        Assert.Equal(count == 3 ? 3 : 4, policy.GetGrid(frame, "Enkanomiya", zoom)?.LandmarkCount);
+        Assert.Null(BigMapSceneLocator.LocateLandmarks(frame, policy, zoom));
+    }
+
+    // 中央内点的横纵缩放差仍在上游 10% 容差内，四角已明显偏离等比变换。
+    [Fact]
+    public void IndexedBackgroundChecksCornersOnlyInPriorityModes()
+    {
+        var points = (from x in new[] { 225, 235, 245, 255 }
+                      from y in new[] { 125, 135, 145 }
+                      select new KeyPoint(x, y, 1)).ToArray();
+        using var descriptors = new Mat(points.Length, 128, MatType.CV_32FC1, Scalar.All(0));
+        for (int i = 0; i < points.Length; i++) descriptors.Set(i, i, 1f);
+        using var query = new QueryFeatures(points, descriptors.Clone(), new Size(480, 270));
+        var distorted = points.Select(p => new KeyPoint(500 + (p.Pt.X - 240) * 1.04f,
+            500 + (p.Pt.Y - 135) * .96f, 1)).ToArray();
+        var index = new IndexedTrainFeatures(distorted, descriptors);
+        var raw = Feature2DExtensions.KnnMatchTransform(query, index);
+        Assert.True(raw.HasValue && raw.Value.IsUniformScale(.1f));
+        Assert.Null(Feature2DExtensions.KnnMatchTransform(query, index, 5));
+        Assert.NotNull(Feature2DExtensions.KnnMatchTransform(query, new IndexedTrainFeatures(points, descriptors), 5));
     }
 
     // 不同分辨率与比例下，整数矩形中心应与浮点中心一致，允许取整误差。
@@ -681,6 +763,7 @@ public class BigMapLandmarkTests
         var policy = new BigMapPositioning(new TpConfig { BigMapPositioningMode = BigMapPositioningMode.LandmarkFirst });
         var grid = policy.GetGrid(frame, name, slider);
         Assert.NotNull(grid);
+        AssertMaskProjection(frame, policy, slider, Enum.Parse<MapTypes>(name), grid);
         Assert.Null(policy.GetGrid(frame, name, slider - 1));
         if (slider == 6) Assert.Null(policy.GetGrid(frame, name, 6.06));
         var position = grid.WorldCenter(1920, 1080);

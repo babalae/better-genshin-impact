@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.Core.Recognition.OpenCv;
 using BetterGenshinImpact.GameTask.Common.Map.Maps.Base;
@@ -107,10 +108,54 @@ internal readonly struct BigMapPositioning(TpConfig config, ILogger? logger = nu
             zoom is not double level || !double.IsFinite(level) || level is < .95 or > 6.05 ||
             !Enum.TryParse<MapTypes>(mapName, true, out var map) || !Enum.IsDefined(map)) return null;
 
-        var locator = LandmarkLocator.ForMap(map.ToString());
+        var grid = FitGrid(MapLandmarkDetector.Detect(gray), gray.Size(), map, level, out var networkZoom, out var scale);
+        logger?.LogDebug("传送点网络定位，地图 {Map}，滑块读数 {Zoom:F2}，网络档位 {NetworkZoom:F2}，网络比例 {Scale:F4}，内点 {Count}，误差 {Rms:F2} px",
+            mapName, level, networkZoom, scale, grid?.LandmarkCount ?? 0, grid?.ErrorPx);
+        return grid;
+    }
+
+    // 遮罩没有目标地图。只检测一次图标，再分别按各地图的滑块先验拟合。
+    public (MapTypes Map, LandmarkGrid Grid)? GetSceneGrid(Mat gray, double? zoom)
+    {
+        if (!Enabled || gray.Width < 1920 || gray.Height < 1080 ||
+            zoom is not double level || !double.IsFinite(level) || level is < .95 or > 6.05) return null;
+
         var icons = MapLandmarkDetector.Detect(gray);
+        if (icons.Count < 3) return null;
+
+        (MapTypes Map, LandmarkGrid Grid)? result = null;
+        double networkZoom = 0;
+        var size = gray.Size();
+        foreach (var map in Enum.GetValues<MapTypes>())
+        {
+            var grid = FitGrid(icons, size, map, level, out var candidateZoom, out var scale);
+            if (grid == null)
+            {
+                // 只要四个内点仍能达到最低支持率，搜索范围内的拟合解就能否决其他地图，但不能直接输出。
+                if (icons.Count * LandmarkLocator.MinInlierRatio <= 4 && scale is double fitted &&
+                    Math.Abs(fitted * candidateZoom / LandmarkPixelsPerUnit - 1) <= LandmarkLocator.SearchScaleDeviation)
+                    return null;
+                continue;
+            }
+
+            // 上次地图只能提示背景搜索顺序。多图成立或仅凭部分图标组成的三角形，均交给背景定位。
+            if (result.HasValue || (grid.LandmarkCount == 3 && icons.Count > 3)) return null;
+            result = (map, grid);
+            networkZoom = candidateZoom;
+        }
+
+        if (result is { } match)
+            logger?.LogDebug("遮罩网络定位，地图 {Map}，滑块读数 {Zoom:F2}，网络档位 {NetworkZoom:F2}，网络比例 {Scale:F4}，内点 {Count}，误差 {Rms:F2} px",
+                match.Map, level, networkZoom, match.Grid.PixelsPerUnit, match.Grid.LandmarkCount, match.Grid.ErrorPx);
+        return result;
+    }
+
+    // 已知地图与自动判图共用比例换算及几何校验。
+    private static LandmarkGrid? FitGrid(List<MapLandmark> icons, Size size, MapTypes map, double level,
+        out double networkZoom, out double? scale)
+    {
         // 同一滑块行程对应的网络档位因地图而异，仅对已实测的独立地图换算。
-        double networkZoom = map switch
+        networkZoom = map switch
         {
             MapTypes.TheChasm or MapTypes.Enkanomiya or MapTypes.SeaOfBygoneEras or
                 MapTypes.AncientSacredMountain or MapTypes.TempleOfSpace => 1 + (level - 1) * 3 / 5,
@@ -119,9 +164,6 @@ internal readonly struct BigMapPositioning(TpConfig config, ILogger? logger = nu
         };
         // 霜月的网络档位可超过 6。仍用原始读数校验滑块，拟合先验为 2.361 / 网络档位。
         double scaleFactor = LandmarkPixelsPerUnit * (level / networkZoom);
-        var grid = locator.EstimateGrid(icons, gray.Width, level, scaleFactor, out var scale, gray.Height);
-        logger?.LogDebug("传送点网络定位，地图 {Map}，滑块读数 {Zoom:F2}，网络档位 {NetworkZoom:F2}，网络比例 {Scale:F4}，内点 {Count}，误差 {Rms:F2} px",
-            mapName, level, networkZoom, scale, grid?.LandmarkCount ?? 0, grid?.ErrorPx);
-        return grid;
+        return LandmarkLocator.ForMap(map.ToString()).EstimateGrid(icons, size.Width, level, scaleFactor, out scale, size.Height);
     }
 }

@@ -43,6 +43,20 @@ public sealed class MaskMapPointService : IMaskMapPointService
         (1, 298, "活动")
     };
 
+    /// <summary>
+    /// 米游社与 HoYoLAB 的地图 ID，来自 v1/map/list 接口
+    /// </summary>
+    private static readonly IReadOnlyDictionary<MapTypes, int> MihoyoMapIds = new Dictionary<MapTypes, int>
+    {
+        [MapTypes.Teyvat] = 2,
+        [MapTypes.Enkanomiya] = 7,
+        [MapTypes.TheChasm] = 9,
+        [MapTypes.SeaOfBygoneEras] = 34,
+        [MapTypes.AncientSacredMountain] = 36,
+        [MapTypes.TempleOfSpace] = 37,
+        [MapTypes.MoonCanon] = 40
+    };
+
     private readonly ILogger<MaskMapPointService> _logger;
     private readonly IAppCache _cache;
     private readonly IHoYoLabMapApiService _hoyolabMapApi;
@@ -79,12 +93,22 @@ public sealed class MaskMapPointService : IMaskMapPointService
         };
     }
 
-    public Task<MaskMapPointsResult> GetPointsAsync(IReadOnlyList<MaskMapPointLabel> selectedItems, CancellationToken ct = default)
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, int>> GetPointCountsAsync(MapTypes mapType, CancellationToken ct = default)
     {
         return GetProvider() switch
         {
-            MapPointApiProvider.KongyingTavern => GetKongyingPointsAsync(selectedItems, ct),
-            _ => GetMihoyoPointsAsync(selectedItems, ct)
+            MapPointApiProvider.KongyingTavern => GetKongyingPointCountsAsync(mapType, ct),
+            _ => GetMihoyoPointCountsAsync(mapType, ct)
+        };
+    }
+
+    public Task<MaskMapPointsResult> GetPointsAsync(MapTypes mapType, IReadOnlyList<MaskMapPointLabel> selectedItems, CancellationToken ct = default)
+    {
+        return GetProvider() switch
+        {
+            MapPointApiProvider.KongyingTavern => GetKongyingPointsAsync(mapType, selectedItems, ct),
+            _ => GetMihoyoPointsAsync(mapType, selectedItems, ct)
         };
     }
 
@@ -112,7 +136,7 @@ public sealed class MaskMapPointService : IMaskMapPointService
         ApiResponse<LabelTreeData>? resp = null;
         try
         {
-            resp = await GetMihoyoCompatibleApi().GetLabelTreeAsync(new LabelTreeRequest(), ct);
+            resp = await GetMihoyoLabelTreeCachedAsync(MapTypes.Teyvat, ct);
         }
         catch (Exception ex)
         {
@@ -163,7 +187,51 @@ public sealed class MaskMapPointService : IMaskMapPointService
         return categories;
     }
 
-    private async Task<MaskMapPointsResult> GetMihoyoPointsAsync(IReadOnlyList<MaskMapPointLabel> selectedItems, CancellationToken ct)
+    /// <summary>
+    /// 查询米游社、HoYoLAB 指定地图上各类型的点位数。类型树在每张地图上相同，只有点位数不同
+    /// </summary>
+    private async Task<IReadOnlyDictionary<string, int>> GetMihoyoPointCountsAsync(MapTypes mapType, CancellationToken ct)
+    {
+        var resp = await GetMihoyoLabelTreeCachedAsync(mapType, ct);
+        // 没有子类型的分类自身就是一个可勾选的类型，与 GetMihoyoLabelCategoriesAsync 一致
+        return resp.Data.Tree
+            .SelectMany(category => (category.Children ?? []).Append(category))
+            .GroupBy(node => node.Id)
+            .ToDictionary(group => group.Key.ToString(CultureInfo.InvariantCulture), group => group.First().PointCount);
+    }
+
+    /// <summary>
+    /// 获取指定地图的类型树并缓存。请求失败时抛出异常，不缓存失败结果
+    /// </summary>
+    private Task<ApiResponse<LabelTreeData>> GetMihoyoLabelTreeCachedAsync(MapTypes mapType, CancellationToken ct)
+    {
+        var api = GetMihoyoCompatibleApi();
+        var request = new LabelTreeRequest { MapId = MihoyoMapIds[mapType] };
+        return _cache.GetOrAddAsync(
+                GetMihoyoCacheKey("label-tree", mapType),
+                async entry =>
+                {
+                    entry.AbsoluteExpirationRelativeToNow = CacheDuration;
+                    var resp = await api.GetLabelTreeAsync(request, CancellationToken.None);
+                    return resp.Retcode == 0 && resp.Data != null
+                        ? resp
+                        : throw new InvalidOperationException($"获取地图点位类型失败: {resp.Retcode} {resp.Message}");
+                })
+            .WaitAsync(ct);
+    }
+
+    /// <summary>
+    /// 米游社、HoYoLAB 的缓存键前缀，区分站点、地图和 HoYoLAB 语言
+    /// </summary>
+    private string GetMihoyoCacheKey(string category, MapTypes mapType)
+    {
+        var site = GetProvider() == MapPointApiProvider.HoYoLab
+            ? $"hoyolab:{HoYoLabMapApiService.NormalizeLanguage(_config.MapMaskConfig.HoYoLabLanguage)}"
+            : "mihoyo-map";
+        return $"{site}:{category}:{MihoyoMapIds[mapType]}";
+    }
+
+    private async Task<MaskMapPointsResult> GetMihoyoPointsAsync(MapTypes mapType, IReadOnlyList<MaskMapPointLabel> selectedItems, CancellationToken ct)
     {
         if (selectedItems.Count == 0)
         {
@@ -202,7 +270,7 @@ public sealed class MaskMapPointService : IMaskMapPointService
         ApiResponse<PointListData> resp;
         try
         {
-            resp = await GetMihoyoPointListCacheAsync(parentLabelIds, ct);
+            resp = await GetMihoyoPointListCacheAsync(mapType, parentLabelIds, ct);
         }
         catch (Exception ex)
         {
@@ -216,7 +284,7 @@ public sealed class MaskMapPointService : IMaskMapPointService
             return new MaskMapPointsResult { Labels = labels, Points = Array.Empty<MaskMapPoint>() };
         }
 
-        var map = MapManager.GetMap(MapTypes.Teyvat, _config.PathingConditionConfig.MapMatchingMethod);
+        var map = MapManager.GetMap(mapType, _config.PathingConditionConfig.MapMatchingMethod);
         var points = resp.Data.PointList
             .Where(x => selectedSecondLevelIds.Contains(x.LabelId.ToString(CultureInfo.InvariantCulture)))
             .Select(x =>
@@ -229,7 +297,7 @@ public sealed class MaskMapPointService : IMaskMapPointService
                     LabelId = x.LabelId.ToString(CultureInfo.InvariantCulture)
                 };
 
-                (m.GameX, m.GameY) = GameWebMapCoordinateConverter.MysWebToGame(m.X, m.Y);
+                (m.GameX, m.GameY) = GameWebMapCoordinateConverter.MysWebToGame(mapType, m.X, m.Y);
                 var imageCoordinates = map.ConvertGenshinMapCoordinatesToImageCoordinates(new Point2f((float)m.GameX, (float)m.GameY));
                 (m.ImageX, m.ImageY) = (imageCoordinates.X, imageCoordinates.Y);
                 return m;
@@ -243,17 +311,13 @@ public sealed class MaskMapPointService : IMaskMapPointService
         };
     }
 
-    private Task<ApiResponse<PointListData>> GetMihoyoPointListCacheAsync(IReadOnlyList<int> parentLabelIds, CancellationToken ct)
+    private Task<ApiResponse<PointListData>> GetMihoyoPointListCacheAsync(MapTypes mapType, IReadOnlyList<int> parentLabelIds, CancellationToken ct)
     {
         var labelIds = parentLabelIds?.Distinct().OrderBy(x => x).ToArray() ?? Array.Empty<int>();
-        var provider = GetProvider();
-        var providerKey = provider == MapPointApiProvider.HoYoLab ? "hoyolab" : "mihoyo-map";
-        var langSegment = provider == MapPointApiProvider.HoYoLab
-            ? $":lang:{HoYoLabMapApiService.NormalizeLanguage(_config.MapMaskConfig.HoYoLabLanguage)}"
-            : string.Empty;
-        var key = $"{providerKey}:point-list:2:ys_obc{langSegment}:{string.Join(",", labelIds)}";
+        var key = $"{GetMihoyoCacheKey("point-list", mapType)}:{string.Join(",", labelIds)}";
         var request = new PointListRequest
         {
+            MapId = MihoyoMapIds[mapType],
             LabelIds = labelIds.ToList()
         };
         var api = GetMihoyoCompatibleApi();
@@ -423,7 +487,19 @@ public sealed class MaskMapPointService : IMaskMapPointService
             .WaitAsync(ct);
     }
 
-    private async Task<MaskMapPointsResult> GetKongyingPointsAsync(IReadOnlyList<MaskMapPointLabel> selectedItems, CancellationToken ct)
+    /// <summary>
+    /// 查询空荧酒馆指定地图上各物品的点位数
+    /// </summary>
+    private async Task<IReadOnlyDictionary<string, int>> GetKongyingPointCountsAsync(MapTypes mapType, CancellationToken ct)
+    {
+        var items = await GetKongyingItemTypeListCachedAsync(ct);
+        return items
+            .Where(x => x.Id != null && KongyingAreaMap.GetMapType(x.AreaId) == mapType)
+            .GroupBy(x => x.Id!.Value)
+            .ToDictionary(group => group.Key.ToString(CultureInfo.InvariantCulture), group => group.First().Count ?? 0);
+    }
+
+    private async Task<MaskMapPointsResult> GetKongyingPointsAsync(MapTypes mapType, IReadOnlyList<MaskMapPointLabel> selectedItems, CancellationToken ct)
     {
         if (selectedItems.Count == 0)
         {
@@ -433,13 +509,19 @@ public sealed class MaskMapPointService : IMaskMapPointService
         IEnumerable<string> GetEffectiveIds(MaskMapPointLabel item) =>
             item.LabelIds is { Count: > 0 } ? item.LabelIds : new[] { item.LabelId };
 
+        // 点位不直接带地区，按物品所在地区判断属于哪张地图。勾选项合并了各地区的同名物品，这里只取当前地图的
+        var itemIdsOnMap = (await GetKongyingItemTypeListCachedAsync(ct))
+            .Where(x => x.Id != null && KongyingAreaMap.GetMapType(x.AreaId) == mapType)
+            .Select(x => x.Id!.Value)
+            .ToHashSet();
+
         var selectedItemIdsInOrder = new List<long>(capacity: selectedItems.Count);
         var selectedItemIds = new HashSet<long>();
         foreach (var item in selectedItems)
         {
             foreach (var idStr in GetEffectiveIds(item))
             {
-                if (!long.TryParse(idStr, out var id))
+                if (!long.TryParse(idStr, out var id) || !itemIdsOnMap.Contains(id))
                 {
                     continue;
                 }
@@ -481,7 +563,7 @@ public sealed class MaskMapPointService : IMaskMapPointService
         }
 
         var markersByItemId = await GetKongyingMarkersByItemIdCachedAsync(ct);
-        var map = MapManager.GetMap(MapTypes.Teyvat, _config.PathingConditionConfig.MapMatchingMethod);
+        var map = MapManager.GetMap(mapType, _config.PathingConditionConfig.MapMatchingMethod);
 
         var markerById = new Dictionary<long, (MarkerVo Marker, long LabelItemId)>();
         foreach (var selectedItemId in selectedItemIdsInOrder)
@@ -545,7 +627,7 @@ public sealed class MaskMapPointService : IMaskMapPointService
                     }
             };
             
-            (m.GameX, m.GameY) = GameWebMapCoordinateConverter.KongyingTavernToGame(m.X, m.Y);
+            (m.GameX, m.GameY) = GameWebMapCoordinateConverter.KongyingTavernToGame(mapType, m.X, m.Y);
             var imageCoordinates = map.ConvertGenshinMapCoordinatesToImageCoordinates(new Point2f((float)m.GameX, (float)m.GameY));
             (m.ImageX, m.ImageY) = (imageCoordinates.X, imageCoordinates.Y);
             points.Add(m);
@@ -596,7 +678,7 @@ public sealed class MaskMapPointService : IMaskMapPointService
 
     private Task<IReadOnlyList<ItemTypeVo>> GetKongyingItemTypeListCachedAsync(CancellationToken ct)
     {
-        const string cacheKey = "kongying-tavern:item-types:area-filter-v1";
+        const string cacheKey = "kongying-tavern:item-types:area-filter-v2";
         return _cache.GetOrAddAsync<IReadOnlyList<ItemTypeVo>>(
                 cacheKey,
                 async entry =>
@@ -604,7 +686,7 @@ public sealed class MaskMapPointService : IMaskMapPointService
                     entry.AbsoluteExpirationRelativeToNow = CacheDuration;
                     var list = await _kongyingTavernApi.GetItemTypeListAsync(CancellationToken.None);
                     return list
-                        .Where(x => x.AreaId == null || !KongyingTavernApiService.MaskMapItemTypeExcludedAreaIds.Contains(x.AreaId.Value))
+                        .Where(x => KongyingAreaMap.GetMapType(x.AreaId) != null)
                         .ToList();
                 })
             .WaitAsync(ct);

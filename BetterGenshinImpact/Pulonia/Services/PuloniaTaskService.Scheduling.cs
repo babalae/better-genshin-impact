@@ -339,7 +339,7 @@ public sealed partial class PuloniaTaskService
             if (cursor is not null) cursor.LastOccurrenceUtc = occurrence;
             var runId = await EnqueueCoreAsync(request,
                 cursor is null ? null : (state, _) => PutCursor(state, cursor), ct).ConfigureAwait(false);
-            SetTriggerStatus(plan, trigger, PuloniaTaskTriggerOutcome.Submitted, "请求与调度游标已一并保存。", next, runId);
+            SetTriggerStatus(plan, trigger, PuloniaTaskTriggerOutcome.Submitted, string.Empty, next, runId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

@@ -1309,7 +1309,7 @@
                                                                                        HorizontalAlignment="Right"
                                                                                        TextAlignment="Right"
                                                                                        Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
-                                                                                       Text="{Binding PointCount}" />
+                                                                                       Text="{Binding PointCount, Mode=OneWay}" />
 
                                                                             <TextBlock VerticalAlignment="Center"
                                                                                        Foreground="White"

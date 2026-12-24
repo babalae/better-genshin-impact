@@ -123,12 +123,13 @@ public partial class PuloniaTaskCreationDialogViewModel
     }
 
     /// <summary>清除旧来源的资源和参数预览，禁止加载失败时继续选择旧资源。</summary>
-    private void ClearResourceSelection()
+    protected virtual void ClearResourceSelection()
     {
         _filterCancellationTokenSource?.Cancel();
         _allResources = [];
         FilteredResources = [];
-        FilteredResourceTree = [];
+        _resourceTreeRoots = [];
+        VisibleResourceNodes = [];
         SelectedResourceTreeNode = null;
         SelectedResource = null;
     }

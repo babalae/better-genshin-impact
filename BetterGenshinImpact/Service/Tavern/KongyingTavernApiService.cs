@@ -44,9 +44,6 @@ public class KongyingTavernApiService : IKongyingTavernApiService
     private DateTimeOffset _cachedTokenExpiresAt = DateTimeOffset.MinValue;
     private static readonly TimeSpan RefreshBeforeExpiry = TimeSpan.FromMinutes(1);
 
-    // 来自 https://cloud.yuanshen.site/api/area/get/list 列出地区
-    internal static readonly IReadOnlySet<long> MaskMapItemTypeExcludedAreaIds = new HashSet<long> { 7, 25, 42, 16, 4, 8, 10, 26, 32, 43, 48, 53, 55, 56 };
-
     /// <summary>
     /// 不经 DI 创建（测试用），使用独立的缓存和客户端
     /// </summary>

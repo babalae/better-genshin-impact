@@ -2,129 +2,408 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior"
-             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-             xmlns:hotkey="clr-namespace:BetterGenshinImpact.View.Controls.HotKey"
              xmlns:controls="clr-namespace:BetterGenshinImpact.View.Controls"
              xmlns:converters="clr-namespace:BetterGenshinImpact.View.Converters"
+             xmlns:hotkey="clr-namespace:BetterGenshinImpact.View.Controls.HotKey"
+             xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              Foreground="{DynamicResource TextFillColorPrimaryBrush}"
              ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
              ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
     <!--
         任务计划页“触发方式”页签与一条龙“定时与热键”窗口共用此视图，DataContext 为 PuloniaPlanTriggersViewModel。
-        启用只通过列表卡片上的开关（立即保存）；右侧编辑区只保存配置字段。
+        左侧为触发器列表，右侧自上而下为执行预览和各项设置；较长的规则放在标题旁的提示中。
+        启用只通过列表中的开关（立即保存）；右侧编辑区只保存配置字段。
     -->
     <UserControl.Resources>
-        <behavior:BindingProxy x:Key="TriggerPageProxy" Data="{Binding}" />
-        <BooleanToVisibilityConverter x:Key="BoolVisibility" />
-        <converters:BooleanToVisibilityRevertConverter x:Key="BoolVisibilityRevert" />
-        <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap" /></Style>
-        <Style x:Key="Label" TargetType="TextBlock"><Setter Property="Margin" Value="0,14,0,6" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
-        <Style TargetType="ui:TextBox" BasedOn="{StaticResource DefaultTextBoxStyle}"><Setter Property="MinWidth" Value="56" /><Setter Property="VerticalContentAlignment" Value="Center" /></Style>
-        <Style TargetType="ComboBox" BasedOn="{StaticResource DefaultComboBoxStyle}">
-            <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="MinWidth" Value="0" />
-        </Style>
-        <!-- 不使用系统 ListBox 高亮，保持深浅主题文字对比和卡片选中反馈。 -->
-        <Style x:Key="TriggerCardStyle" TargetType="ListBoxItem">
-            <Setter Property="Margin" Value="0,0,0,8" />
-            <Setter Property="Padding" Value="12" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
-            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="Card" Padding="{TemplateBinding Padding}" CornerRadius="6" BorderThickness="1"
-                                Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}">
-                            <ContentPresenter HorizontalAlignment="Stretch" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Card" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
-                                <Setter TargetName="Card" Property="Background">
-                                    <Setter.Value><SolidColorBrush Color="{DynamicResource AccentFillColorDefault}" Opacity="0.12" /></Setter.Value>
-                                </Setter>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/BetterGI;component/View/Controls/Style/SidebarStyles.xaml" />
+                <ResourceDictionary Source="/BetterGI;component/View/Controls/Style/SettingCardStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <behavior:BindingProxy x:Key="TriggerPageProxy" Data="{Binding}" />
+            <BooleanToVisibilityConverter x:Key="BoolVisibility" />
+            <converters:BooleanToVisibilityRevertConverter x:Key="BoolVisibilityRevert" />
+            <converters:AdaptiveUniformGridColumnsConverter x:Key="AdaptiveColumns" />
+            <Style TargetType="ui:TextBox" BasedOn="{StaticResource DefaultTextBoxStyle}">
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+            </Style>
+            <Style TargetType="ComboBox" BasedOn="{StaticResource DefaultComboBoxStyle}">
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="MinWidth" Value="0" />
+            </Style>
+            <!--  没有内容时不占位置的文字  -->
+            <Style x:Key="OptionalText" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                <Style.Triggers>
+                    <Trigger Property="Text" Value="">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+            <!--  触发器图标：定时为时钟，快捷键为键盘  -->
+            <Style x:Key="TriggerIcon" TargetType="ui:SymbolIcon">
+                <Setter Property="Symbol" Value="Clock24" />
+                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsHotkey, Mode=OneWay}" Value="True">
+                        <Setter Property="Symbol" Value="Keyboard24" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <!--  接下来的一次执行；最近一次用强调色标出  -->
+            <DataTemplate x:Key="NextRunTemplate">
+                <Border x:Name="Tile"
+                        Margin="0,0,8,8"
+                        Padding="10,7"
+                        Background="{DynamicResource ControlFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="5">
+                    <StackPanel>
+                        <TextBlock x:Name="Date"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Text="{Binding Date, Mode=OneWay}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Margin="0,2,0,0"
+                                   FontSize="16"
+                                   FontWeight="SemiBold"
+                                   Text="{Binding Time, Mode=OneWay}" />
+                        <TextBlock Margin="0,2,0,0"
+                                   FontSize="11"
+                                   Style="{StaticResource OptionalText}"
+                                   Text="{Binding LocalText, Mode=OneWay}"
+                                   TextTrimming="CharacterEllipsis"
+                                   TextWrapping="NoWrap"
+                                   ToolTip="{Binding LocalText, Mode=OneWay}" />
+                    </StackPanel>
+                </Border>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding IsFirst, Mode=OneWay}" Value="True">
+                        <Setter TargetName="Tile" Property="Background">
+                            <Setter.Value>
+                                <SolidColorBrush Opacity="0.14" Color="{DynamicResource AccentFillColorDefault}" />
+                            </Setter.Value>
+                        </Setter>
+                        <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                        <Setter TargetName="Date" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                    </DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
+        </ResourceDictionary>
     </UserControl.Resources>
     <UserControl.Style>
         <Style TargetType="UserControl">
-            <Style.Triggers><DataTrigger Binding="{Binding IsBusy, Mode=OneWay}" Value="True"><Setter Property="IsEnabled" Value="False" /></DataTrigger></Style.Triggers>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsBusy, Mode=OneWay}" Value="True">
+                    <Setter Property="IsEnabled" Value="False" />
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
     </UserControl.Style>
+
     <Grid Margin="12">
-        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-        <StackPanel Margin="0,0,0,12">
-            <WrapPanel>
-                <Button Margin="0,0,8,6" Content="新增定时触发" Command="{Binding AddScheduleTriggerCommand, Mode=OneWay}" />
-                <Button Margin="0,0,8,6" Content="新增快捷键触发" Command="{Binding AddHotkeyTriggerCommand, Mode=OneWay}"
-                        ToolTip="默认使用键鼠监听 F8，可在右侧切换为全局热键" />
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="260" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!--  触发器列表：自上而下为标题、列表、新增与删除  -->
+        <Border Margin="0,0,16,0" Style="{StaticResource SidebarPanel}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!--  标题、数量与调度说明  -->
+                <StackPanel Margin="0,4,0,10" Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource SidebarTitle}" Text="{i18n:T 触发方式}" />
+                    <TextBlock Style="{StaticResource SidebarCount}" Text="{Binding Triggers.Count, Mode=OneWay}" />
+                    <ui:SymbolIcon Margin="6,1,0,0"
+                                   VerticalAlignment="Center"
+                                   FontSize="14"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                   Symbol="Info16"
+                                   ToolTipService.InitialShowDelay="200">
+                        <ui:SymbolIcon.ToolTip>
+                            <ToolTip>
+                                <StackPanel MaxWidth="360">
+                                    <TextBlock Text="{i18n:T 仅在 BGI 运行时生效。列表中的开关会立即保存，不提交右侧未保存的修改。}" TextWrapping="Wrap" />
+                                    <TextBlock Margin="0,6,0,0" Text="{Binding Data.TriggerStatus, Source={StaticResource TriggerPageProxy}, Mode=OneWay}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </ToolTip>
+                        </ui:SymbolIcon.ToolTip>
+                    </ui:SymbolIcon>
+                </StackPanel>
+
+                <ListBox Grid.Row="1"
+                         behavior:RightClickSelectBehavior.Enabled="True"
+                         AutomationProperties.Name="{i18n:T 触发器列表}"
+                         ItemsSource="{Binding Triggers, Mode=OneWay}"
+                         SelectedItem="{Binding SelectedTrigger, Mode=TwoWay}"
+                         Style="{StaticResource SidebarList}">
+                    <ListBox.ContextMenu>
+                        <!--  ContextMenu 不在可视树内，从 PlacementTarget 取回触发器列表的数据上下文  -->
+                        <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                            <MenuItem Command="{Binding DeleteTriggerCommand, Mode=OneWay}"
+                                      CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}"
+                                      Header="{i18n:T 删除}" />
+                        </ContextMenu>
+                    </ListBox.ContextMenu>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <!--  第一行为图标、规则和开关，状态在下方占满剩余宽度；规则较长时换行，保证能看到时间  -->
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <ui:SymbolIcon Margin="0,2,8,0"
+                                               VerticalAlignment="Top"
+                                               FontSize="16"
+                                               Style="{StaticResource TriggerIcon}" />
+                                <TextBlock Grid.Column="1"
+                                           Style="{StaticResource SidebarItemName}"
+                                           Text="{Binding Title, Mode=OneWay}"
+                                           TextWrapping="Wrap" />
+                                <ui:ToggleSwitch Grid.Column="2"
+                                                 Margin="8,0,0,0"
+                                                 VerticalAlignment="Top"
+                                                 AutomationProperties.Name="{i18n:T 启用或停用触发器}"
+                                                 Command="{Binding Data.ToggleTriggerEnabledCommand, Source={StaticResource TriggerPageProxy}, Mode=OneWay}"
+                                                 CommandParameter="{Binding}"
+                                                 IsChecked="{Binding Enabled, Mode=OneWay}"
+                                                 OffContent=""
+                                                 OnContent=""
+                                                 ToolTip="{i18n:T 启用 / 停用（立即保存）}" />
+                                <TextBlock Grid.Row="1"
+                                           Grid.Column="1"
+                                           Grid.ColumnSpan="2"
+                                           Margin="0,4,0,0"
+                                           Style="{StaticResource OptionalText}"
+                                           Text="{Binding RuntimeText, Mode=OneWay}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <!--  调度异常：正常时只在标题旁的提示中说明  -->
+                <TextBlock Grid.Row="2"
+                           Margin="12,8,8,0"
+                           FontSize="12"
+                           Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                           Text="{Binding TriggerStatus, Mode=OneWay}"
+                           TextWrapping="Wrap"
+                           Visibility="{Binding HasTriggerProblem, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+
+                <Border Grid.Row="3" Style="{StaticResource SidebarFooter}">
+                    <DockPanel LastChildFill="False">
+                        <ui:DropDownButton Height="32"
+                                           Padding="12,0"
+                                           Content="{i18n:T 添加}"
+                                           Icon="{ui:SymbolIcon Add24}">
+                            <ui:DropDownButton.Flyout>
+                                <ContextMenu>
+                                    <ui:MenuItem Command="{Binding Data.AddScheduleTriggerCommand, Source={StaticResource TriggerPageProxy}, Mode=OneWay}"
+                                                 Header="{i18n:T 定时}"
+                                                 Icon="{ui:SymbolIcon Clock24}" />
+                                    <ui:MenuItem Command="{Binding Data.AddHotkeyTriggerCommand, Source={StaticResource TriggerPageProxy}, Mode=OneWay}"
+                                                 Header="{i18n:T 快捷键}"
+                                                 Icon="{ui:SymbolIcon Keyboard24}" />
+                                </ContextMenu>
+                            </ui:DropDownButton.Flyout>
+                        </ui:DropDownButton>
+                        <ui:Button AutomationProperties.Name="{i18n:T 删除选中的触发器}"
+                                   Command="{Binding DeleteTriggerCommand, Mode=OneWay}"
+                                   DockPanel.Dock="Right"
+                                   Icon="{ui:SymbolIcon Delete24}"
+                                   ToolTip="{i18n:T 删除}">
+                            <ui:Button.Style>
+                                <Style TargetType="ui:Button" BasedOn="{StaticResource SidebarIconButton}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SelectedTrigger, Mode=OneWay}" Value="{x:Null}">
+                                            <Setter Property="IsEnabled" Value="False" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ui:Button.Style>
+                        </ui:Button>
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!--  还没有触发器：说明用途并直接给出两种添加入口  -->
+        <StackPanel Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <StackPanel.Style>
+                <Style TargetType="StackPanel">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding TriggerEditor, Mode=OneWay}" Value="{x:Null}">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </StackPanel.Style>
+            <ui:SymbolIcon HorizontalAlignment="Center"
+                           FontSize="40"
+                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                           Symbol="CalendarClock24" />
+            <ui:TextBlock Margin="0,12,0,0"
+                          HorizontalAlignment="Center"
+                          FontTypography="BodyStrong"
+                          Text="{i18n:T 到点或按下快捷键时自动执行}"
+                          TextAlignment="Center"
+                          TextWrapping="Wrap" />
+            <TextBlock Margin="0,4,0,0"
+                       HorizontalAlignment="Center"
+                       Style="{StaticResource OptionalText}"
+                       Text="{i18n:T 仅在 BGI 运行时生效}" />
+            <WrapPanel Margin="0,16,0,0" HorizontalAlignment="Center">
+                <ui:Button Margin="4"
+                           Appearance="Primary"
+                           Command="{Binding AddScheduleTriggerCommand, Mode=OneWay}"
+                           Content="{i18n:T 添加定时}"
+                           Icon="{ui:SymbolIcon Clock24}" />
+                <ui:Button Margin="4"
+                           Command="{Binding AddHotkeyTriggerCommand, Mode=OneWay}"
+                           Content="{i18n:T 添加快捷键}"
+                           Icon="{ui:SymbolIcon Keyboard24}" />
             </WrapPanel>
-            <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                       Text="仅在 BGI 运行时生效。新触发器默认关闭：先保存配置，再使用列表卡片上的开关启用。开关会立即保存，不提交右侧未保存的修改。" />
         </StackPanel>
-        <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-            <ListBox ItemsSource="{Binding Triggers, Mode=OneWay}" SelectedItem="{Binding SelectedTrigger, Mode=TwoWay}" ItemContainerStyle="{StaticResource TriggerCardStyle}"
-                     behavior:RightClickSelectBehavior.Enabled="True"
-                     Padding="0" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                <ListBox.ContextMenu>
-                    <!-- ContextMenu 不在可视树内，从 PlacementTarget 取回触发器列表的数据上下文。 -->
-                    <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-                        <MenuItem Header="删除"
-                                  Command="{Binding DeleteTriggerCommand, Mode=OneWay}"
-                                  CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}" />
-                    </ContextMenu>
-                </ListBox.ContextMenu>
-                <ListBox.ItemTemplate><DataTemplate>
-                    <StackPanel>
-                        <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                            <TextBlock Margin="0,0,8,0" FontSize="12" Text="{Binding Summary, Mode=OneWay}" VerticalAlignment="Center" />
-                            <ui:ToggleSwitch Grid.Column="1" OnContent="" OffContent="" VerticalAlignment="Center"
-                                             IsChecked="{Binding Enabled, Mode=OneWay}"
-                                             Command="{Binding Data.ToggleTriggerEnabledCommand, Source={StaticResource TriggerPageProxy}, Mode=OneWay}"
-                                             CommandParameter="{Binding}" ToolTip="启用 / 停用（立即保存）"
-                                             AutomationProperties.Name="启用或停用触发器" />
-                        </Grid>
-                        <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding RuntimeText, Mode=OneWay}" />
-                    </StackPanel>
-                </DataTemplate></ListBox.ItemTemplate>
-            </ListBox>
-            <TextBlock Grid.Column="2" Margin="18" Text="选择触发器查看配置，或点击上方按钮新增。">
-                <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap" /><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding TriggerEditor, Mode=OneWay}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></TextBlock.Style>
-            </TextBlock>
-            <Grid Grid.Column="2">
-                <Grid.Style><Style TargetType="Grid"><Style.Triggers><DataTrigger Binding="{Binding TriggerEditor, Mode=OneWay}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></Grid.Style>
-                <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="0,0,12,12" DataContext="{Binding TriggerEditor, Mode=OneWay}">
-                        <StackPanel Visibility="{Binding IsSchedule, Mode=OneWay, Converter={StaticResource BoolVisibility}}">
-                            <!-- 定时触发只保存控件输出的一份 Cron：简单设置与 Cron 模式只是两种编辑方式，不建立额外日程状态。 -->
-                            <controls:PuloniaScheduleEditor DataContext="{Binding ScheduleEditor, Mode=OneWay}" />
-                            <TextBlock Style="{StaticResource Label}" Text="服务器时区（上面的时间按此时区计算）" />
-                            <ComboBox ItemsSource="{Binding ServerTimeZones, Mode=OneWay}" DisplayMemberPath="Value" SelectedValuePath="Key"
-                                      SelectedValue="{Binding ServerTimeZone, Mode=TwoWay}" />
-                            <!--
-                                执行实例（统筹设计 9.5）：列出主实例、桌面分身与已建立的云原神实例，不要求在线。
-                                计划没有指定账户时可多选，指定账户时只能选一个（单选按钮，互斥由视图模型处理）。
-                            -->
-                            <TextBlock Style="{StaticResource Label}" Text="执行实例" />
-                            <ItemsControl ItemsSource="{Binding InstanceOptions, Mode=OneWay}" AutomationProperties.Name="执行实例">
+
+        <!--  选中触发器的编辑区  -->
+        <Grid Grid.Column="1">
+            <Grid.Style>
+                <Style TargetType="Grid">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding TriggerEditor, Mode=OneWay}" Value="{x:Null}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Grid.Style>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="0,0,14,4" DataContext="{Binding TriggerEditor, Mode=OneWay}">
+                    <!--  执行预览：规则、运行位置和接下来几次时间放在最上方，修改下面的设置时随即更新  -->
+                    <HeaderedContentControl Margin="4,0,0,8" Style="{StaticResource SettingSection}" Header="{i18n:T 执行预览}" />
+                    <Border Style="{StaticResource SettingCard}">
+                        <StackPanel>
+                            <DockPanel Style="{StaticResource SettingRow}">
+                                <ui:SymbolIcon Margin="0,0,12,0"
+                                               VerticalAlignment="Center"
+                                               FontSize="24">
+                                    <ui:SymbolIcon.Style>
+                                        <Style TargetType="ui:SymbolIcon" BasedOn="{StaticResource TriggerIcon}">
+                                            <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsValid, Mode=OneWay}" Value="False">
+                                                    <Setter Property="Symbol" Value="Warning24" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ui:SymbolIcon.Style>
+                                </ui:SymbolIcon>
+                                <!--  新增草稿还没有保存，左侧列表中没有对应项  -->
+                                <Border Margin="8,0,0,0"
+                                        Padding="6,1"
+                                        VerticalAlignment="Center"
+                                        CornerRadius="4"
+                                        DockPanel.Dock="Right">
+                                    <Border.Background>
+                                        <SolidColorBrush Opacity="0.16" Color="{DynamicResource AccentFillColorDefault}" />
+                                    </Border.Background>
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Data.SelectedTrigger, Source={StaticResource TriggerPageProxy}, Mode=OneWay}" Value="{x:Null}">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock FontSize="11"
+                                               Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                               Text="{i18n:T 新增，未保存}" />
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <ui:TextBlock FontTypography="BodyStrong" Text="{Binding PreviewTitle, Mode=OneWay}" TextWrapping="Wrap" />
+                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource OptionalText}" Text="{Binding PreviewDetail, Mode=OneWay}" />
+                                    <TextBlock Margin="0,2,0,0"
+                                               Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                                               Style="{StaticResource OptionalText}"
+                                               Text="{Binding PreviewError, Mode=OneWay}" />
+                                </StackPanel>
+                            </DockPanel>
+                            <Border>
+                                <Border.Style>
+                                    <Style TargetType="Border" BasedOn="{StaticResource SettingBody}">
+                                        <Setter Property="Padding" Value="16,12,8,4" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding NextRuns.Count, Mode=OneWay}" Value="0">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <ItemsControl AutomationProperties.Name="{i18n:T 接下来的执行时间}"
+                                              Focusable="False"
+                                              ItemTemplate="{StaticResource NextRunTemplate}"
+                                              ItemsSource="{Binding NextRuns, Mode=OneWay}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <UniformGrid Columns="{Binding ActualWidth, Mode=OneWay, RelativeSource={RelativeSource Self}, Converter={StaticResource AdaptiveColumns}, ConverterParameter='104,5'}" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                </ItemsControl>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!--  定时：执行时间与执行实例  -->
+                    <StackPanel Visibility="{Binding IsSchedule, Mode=OneWay, Converter={StaticResource BoolVisibility}}">
+                        <!--  定时触发只保存控件输出的一份 Cron：简单设置与 Cron 模式只是两种编辑方式，不建立额外日程状态  -->
+                        <controls:PuloniaScheduleEditor />
+                        <!--
+                            执行实例（统筹设计 9.5）：列出主实例、桌面分身与已建立的云原神实例，不要求在线。
+                            计划没有指定账户时可多选，指定账户时只能选一个（单选按钮，互斥由视图模型处理）。
+                        -->
+                        <HeaderedContentControl Style="{StaticResource SettingSection}"
+                                                Header="{i18n:T 执行实例}"
+                                                Content="{Binding InstanceHint, Mode=OneWay}" />
+                        <Border Padding="16,10,4,10" Style="{StaticResource SettingCard}">
+                            <ItemsControl AutomationProperties.Name="{i18n:T 执行实例}"
+                                          Focusable="False"
+                                          ItemsSource="{Binding InstanceOptions, Mode=OneWay}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Grid Margin="0,2">
+                                        <Grid Margin="0,0,24,0">
                                             <CheckBox Content="{Binding InstanceName, Mode=OneWay}"
                                                       IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                      Style="{StaticResource SettingCheck}"
                                                       Visibility="{Binding IsMultiSelect, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
                                             <RadioButton Content="{Binding InstanceName, Mode=OneWay}"
                                                          IsChecked="{Binding IsSelected, Mode=TwoWay}"
@@ -133,52 +412,103 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       Text="{Binding InstanceHint, Mode=OneWay}" />
-                        </StackPanel>
-                        <StackPanel Visibility="{Binding IsHotkey, Mode=OneWay, Converter={StaticResource BoolVisibility}}">
-                            <TextBlock Style="{StaticResource Label}" Text="快捷键（点击类型按钮可切换模式）" />
-                            <Grid>
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                <ui:Button Margin="0,0,8,0" MinHeight="36" Content="{Binding LocalizedHotkeyTypeName, Mode=OneWay}"
-                                           Command="{Binding SwitchHotkeyTypeCommand, Mode=OneWay}" ToolTip="切换全局热键 / 键鼠监听；切换后需重新设置键值" />
-                                <!-- 显式复用现有热键控件样式及类型名称，避免白底和错误捕获规则。 -->
-                                <hotkey:HotKeyTextBox Grid.Column="1" MinWidth="56" MinHeight="36" Padding="12,6"
-                                                      Style="{StaticResource DefaultTextBoxStyle}" TextAlignment="Center" VerticalContentAlignment="Center"
-                                                      HotKeyTypeName="{Binding HotkeyTypeName, Mode=OneWay}" Hotkey="{Binding Hotkey, Mode=TwoWay}"
-                                                      ToolTip="点击后按下快捷键；Delete / Backspace / Esc 清空。键鼠监听支持鼠标侧键。" />
-                            </Grid>
-                            <TextBlock Margin="0,8,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12" Text="{Binding HotkeyHelp, Mode=OneWay}" />
-                            <!-- 热键触发器没有执行实例：计划热键只在主实例注册和执行。 -->
-                            <TextBlock Margin="0,4,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12" Text="{Binding InstanceHint, Mode=OneWay}" />
-                        </StackPanel>
-                        <Border Margin="0,12,0,0" Padding="12" CornerRadius="6" Background="{DynamicResource SubtleFillColorSecondaryBrush}"><TextBlock Text="{Binding PreviewText, Mode=OneWay}" /></Border>
-                        <TextBlock Style="{StaticResource Label}" Text="运行范围" />
-                        <ComboBox ItemsSource="{Binding Targets, Mode=OneWay}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding TargetTaskId, Mode=TwoWay}" />
-                        <!-- 触发器不再选择账户：运行账户由计划的运行账户设置和游戏里的 UID 决定。 -->
-                        <TextBlock Style="{StaticResource Label}" Text="同一计划已忙碌时" />
-                        <ComboBox ItemsSource="{Binding BusyPolicies, Mode=OneWay}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding BusyPolicy, Mode=TwoWay}" />
-                        <TextBlock Margin="0,6,0,0" FontSize="12" Text="不同计划自动排队依次执行，不会同时操作游戏。选择“停止当前任务”时，保存或启用前会再次确认。" />
-                        <TextBlock Style="{StaticResource Label}" Text="允许延迟启动（分钟）" />
-                        <ui:TextBox Text="{Binding WindowMinutes, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                        <CheckBox Margin="0,10,0,0" Content="离线 / 睡眠后，只补仍可延迟启动的最近一次" IsChecked="{Binding CatchUp, Mode=TwoWay}"
-                                  Visibility="{Binding IsSchedule, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+                        </Border>
                     </StackPanel>
-                </ScrollViewer>
-                <WrapPanel Grid.Row="1" Margin="0,12,0,0">
-                    <ui:Button Margin="0,0,8,4" Appearance="Primary" Content="保存配置" Command="{Binding SaveTriggerCommand, Mode=OneWay}" IsEnabled="{Binding TriggerEditor.IsValid, Mode=OneWay}" />
-                    <ui:Button Margin="0,0,8,4" Content="取消" Command="{Binding CancelTriggerEditCommand, Mode=OneWay}" />
-                    <ui:Button Margin="0,0,0,4" Appearance="Danger" Content="删除" Command="{Binding DeleteTriggerCommand, Mode=OneWay}">
-                        <ui:Button.Style><Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}"><Style.Triggers><DataTrigger Binding="{Binding SelectedTrigger, Mode=OneWay}" Value="{x:Null}"><Setter Property="IsEnabled" Value="False" /></DataTrigger></Style.Triggers></Style></ui:Button.Style>
-                    </ui:Button>
-                </WrapPanel>
-            </Grid>
+
+                    <!--  快捷键：没有执行实例，计划热键只在主实例注册和执行  -->
+                    <StackPanel Visibility="{Binding IsHotkey, Mode=OneWay, Converter={StaticResource BoolVisibility}}">
+                        <HeaderedContentControl Style="{StaticResource SettingSection}"
+                                                Header="{i18n:T 快捷键}"
+                                                Content="{Binding InstanceHint, Mode=OneWay}" />
+                        <Border Style="{StaticResource SettingCard}">
+                            <StackPanel Margin="16,12,4,0">
+                                <UniformGrid Style="{StaticResource SettingFields}">
+                                    <HeaderedContentControl Style="{StaticResource SettingField}" Header="{i18n:T 类型}">
+                                        <ComboBox AutomationProperties.Name="{i18n:T 快捷键类型}"
+                                                  DisplayMemberPath="Value"
+                                                  ItemsSource="{Binding HotkeyTypes, Mode=OneWay}"
+                                                  SelectedValue="{Binding HotkeyType, Mode=TwoWay}"
+                                                  SelectedValuePath="Key"
+                                                  ToolTip="{i18n:T 切换后需要重新设置按键}" />
+                                    </HeaderedContentControl>
+                                    <HeaderedContentControl Style="{StaticResource SettingField}" Header="{i18n:T 按键}">
+                                        <!--  显式复用现有热键控件样式及类型名称，避免白底和错误捕获规则  -->
+                                        <hotkey:HotKeyTextBox MinWidth="0"
+                                                              HotKeyTypeName="{Binding HotkeyTypeName, Mode=OneWay}"
+                                                              Hotkey="{Binding Hotkey, Mode=TwoWay}"
+                                                              Style="{StaticResource DefaultTextBoxStyle}"
+                                                              TextAlignment="Center"
+                                                              ToolTip="{i18n:T 点击后按下快捷键；Delete / Backspace / Esc 清空。键鼠监听支持鼠标侧键。}"
+                                                              VerticalContentAlignment="Center" />
+                                    </HeaderedContentControl>
+                                </UniformGrid>
+                                <TextBlock Margin="0,0,12,12" Style="{StaticResource OptionalText}" Text="{Binding HotkeyHelp, Mode=OneWay}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!--  运行规则；触发器不再选择账户：运行账户由计划的运行账户设置和游戏里的 UID 决定  -->
+                    <HeaderedContentControl Style="{StaticResource SettingSection}"
+                                            Header="{i18n:T 运行规则}"
+                                            Content="{i18n:T 不同计划自动排队依次执行，不会同时操作游戏。选择“停止当前任务”时，保存或启用前会再次确认。}" />
+                    <Border Style="{StaticResource SettingCard}">
+                        <StackPanel Margin="16,12,4,0">
+                            <UniformGrid Style="{StaticResource SettingFields}">
+                                <HeaderedContentControl Style="{StaticResource SettingField}" Header="{i18n:T 运行范围}">
+                                    <ComboBox AutomationProperties.Name="{i18n:T 运行范围}"
+                                              DisplayMemberPath="Value"
+                                              ItemsSource="{Binding Targets, Mode=OneWay}"
+                                              SelectedValue="{Binding TargetTaskId, Mode=TwoWay}"
+                                              SelectedValuePath="Key" />
+                                </HeaderedContentControl>
+                                <HeaderedContentControl Style="{StaticResource SettingField}" Header="{i18n:T 同一计划正在运行时}">
+                                    <ComboBox AutomationProperties.Name="{i18n:T 同一计划正在运行时}"
+                                              DisplayMemberPath="Value"
+                                              ItemsSource="{Binding BusyPolicies, Mode=OneWay}"
+                                              SelectedValue="{Binding BusyPolicy, Mode=TwoWay}"
+                                              SelectedValuePath="Key" />
+                                </HeaderedContentControl>
+                                <HeaderedContentControl Style="{StaticResource SettingField}" Header="{i18n:T 允许延迟启动（分钟）}">
+                                    <ui:TextBox AutomationProperties.Name="{i18n:T 允许延迟启动（分钟）}"
+                                                Text="{Binding WindowMinutes, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                ToolTip="{i18n:T 超过这个时间仍未启动时，放弃本次执行}" />
+                                </HeaderedContentControl>
+                            </UniformGrid>
+                            <CheckBox Margin="0,0,12,8"
+                                      Content="{i18n:T 离线或睡眠错过后，补执行最近一次}"
+                                      IsChecked="{Binding CatchUp, Mode=TwoWay}"
+                                      Style="{StaticResource SettingCheck}"
+                                      ToolTip="{i18n:T 只补仍在允许延迟时间内的最近一次}"
+                                      Visibility="{Binding IsSchedule, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!--  保存结果与操作  -->
+            <Border Grid.Row="1"
+                    Margin="0,0,14,0"
+                    Padding="4,12,0,0"
+                    BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
+                    BorderThickness="0,1,0,0">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <ui:Button MinWidth="96"
+                                   Margin="0,0,8,0"
+                                   Appearance="Primary"
+                                   Command="{Binding SaveTriggerCommand, Mode=OneWay}"
+                                   Content="{i18n:T 保存}"
+                                   IsEnabled="{Binding TriggerEditor.IsValid, Mode=OneWay}" />
+                        <ui:Button MinWidth="96"
+                                   Command="{Binding CancelTriggerEditCommand, Mode=OneWay}"
+                                   Content="{i18n:T 放弃修改}" />
+                    </StackPanel>
+                    <TextBlock Margin="0,0,12,0"
+                               VerticalAlignment="Center"
+                               Style="{StaticResource OptionalText}"
+                               Text="{Binding Message, Mode=OneWay}" />
+                </DockPanel>
+            </Border>
         </Grid>
-        <StackPanel Grid.Row="2" Margin="0,12,0,0">
-            <TextBlock FontSize="12" Text="{Binding Message, Mode=OneWay}">
-                <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap" /><Style.Triggers><DataTrigger Binding="{Binding Message, Mode=OneWay}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></TextBlock.Style>
-            </TextBlock>
-            <TextBlock Text="{Binding TriggerStatus, Mode=OneWay}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-        </StackPanel>
     </Grid>
 </UserControl>

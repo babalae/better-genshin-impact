@@ -6,7 +6,7 @@
  Background="{DynamicResource ApplicationBackgroundBrush}" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
  ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
  ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
- <ui:FluentWindow.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="../../Controls/PuloniaOneDragonResources.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary></ui:FluentWindow.Resources>
+ <ui:FluentWindow.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="../../Controls/PuloniaOneDragonResources.xaml"/><ResourceDictionary Source="/BetterGI;component/View/Controls/PuloniaResourceTreeListStyles.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary></ui:FluentWindow.Resources>
  <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <ui:TitleBar Title="{Binding WindowTitle}" ShowMaximize="False" ShowMinimize="False"/>
   <ui:Card Grid.Row="1" Margin="20,10,20,12"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -25,10 +25,11 @@
       <ListBox.Style><Style TargetType="ListBox"><Style.Triggers><DataTrigger Binding="{Binding IsPathingResourceSelector}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></ListBox.Style>
       <ListBox.ItemTemplate><DataTemplate><StackPanel><TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"/><TextBlock Text="{Binding RelativePath}" TextTrimming="CharacterEllipsis" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
      </ListBox>
-     <TreeView ItemsSource="{Binding FilteredResourceTree}" ItemContainerStyle="{StaticResource TaskTreeViewItemStyle}" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Visibility="{Binding IsPathingResourceSelector, Converter={StaticResource DragonBoolVisibility}}">
-      <TreeView.ItemTemplate><HierarchicalDataTemplate ItemsSource="{Binding Children}"><TextBlock Text="{Binding DisplayName}" ToolTip="{Binding RelativePath}" TextTrimming="CharacterEllipsis" Margin="4,6"/></HierarchicalDataTemplate></TreeView.ItemTemplate>
-      <b:Interaction.Behaviors><behavior:TreeViewSelectedItemBehavior SelectedItem="{Binding SelectedResourceTreeNode, Mode=TwoWay}"/></b:Interaction.Behaviors>
-     </TreeView>
+     <!-- 地图追踪目录树按展开状态平铺成行并按行虚拟化，与任务计划添加弹窗共用样式；选中、展开与折叠都经视图模型。 -->
+     <ListBox ItemsSource="{Binding VisibleResourceNodes, Mode=OneWay}" SelectedItem="{Binding SelectedResourceTreeNode, Mode=TwoWay}" Style="{StaticResource PuloniaResourceTreeListStyle}" Visibility="{Binding IsPathingResourceSelector, Mode=OneWay, Converter={StaticResource DragonBoolVisibility}}">
+      <ListBox.InputBindings><KeyBinding Key="Right" Command="{Binding ExpandResourceNodeCommand, Mode=OneWay}" CommandParameter="{Binding SelectedResourceTreeNode, Mode=OneWay}"/><KeyBinding Key="Left" Command="{Binding CollapseResourceNodeCommand, Mode=OneWay}" CommandParameter="{Binding SelectedResourceTreeNode, Mode=OneWay}"/></ListBox.InputBindings>
+      <b:Interaction.Behaviors><behavior:ListBoxSelectionScrollBehavior ContentKey="{Binding ResourceTreeKeyword, Mode=OneWay}"/></b:Interaction.Behaviors>
+     </ListBox>
     </Grid>
    </Grid></ui:Card>
    <TabControl Grid.Column="2" BorderThickness="0">

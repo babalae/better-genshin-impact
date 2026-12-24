@@ -12,7 +12,7 @@ namespace BetterGenshinImpact.View.Windows.Pulonia;
 
 /// <summary>
 /// 执行记录窗口与账户窗口：非模态，各自最多一个。窗口不设置所有者，可以和主窗口并排查看，也不会挡在主窗口上面；
-/// 主窗口退出时程序随之退出，两个窗口一并关闭。
+/// 主窗口退出时程序随之退出，两个窗口一并关闭。触发设置窗口是主窗口的模态子窗口。
 /// </summary>
 /// <param name="services">打开窗口时才取用视图模型；账户窗口的视图模型依赖本服务，不能在构造时注入。</param>
 public sealed class PuloniaWindowService(IServiceProvider services) : IPuloniaWindowService
@@ -62,6 +62,10 @@ public sealed class PuloniaWindowService(IServiceProvider services) : IPuloniaWi
         _historyWindow.ViewModel.PlanFilterId = planId;
         ShowWindow(_historyWindow);
     }
+
+    /// <inheritdoc />
+    public void ShowTriggers(PuloniaPlanTriggersViewModel triggers)
+        => new PuloniaTriggerSettingsWindow(triggers) { Owner = Application.Current.MainWindow }.ShowDialog();
 
     /// <inheritdoc />
     public void ActivateMainWindow()

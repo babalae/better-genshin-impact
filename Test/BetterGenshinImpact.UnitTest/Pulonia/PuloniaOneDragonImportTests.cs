@@ -1,6 +1,7 @@
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask.Common.Job;
 using BetterGenshinImpact.Pulonia.Executors;
+using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using Newtonsoft.Json.Linq;
 
@@ -56,6 +57,7 @@ public sealed class PuloniaOneDragonImportTests : IDisposable
         Assert.Equal(new[] { "每天重复", "精锻用魔矿" }, nodes[4].Parameters["secret_treasure_objects"]!.Values<string>());
         // 一条龙自有字段直接写入节点任务参数
         Assert.Contains(result.Differences, d => d.Contains("关机"));
+        Assert.Equal(new PuloniaPlanCompletion { Action = PuloniaCompletionAction.Shutdown, CheckRewards = true, Notify = true }, result.Plans[0].Completion);
         Assert.Contains(result.Differences, d => d.Contains("断点"));
         Assert.Contains(result.Differences, d => d.Contains("保留原粹树脂数"));
         Assert.Equal(json, await File.ReadAllTextAsync(file));
