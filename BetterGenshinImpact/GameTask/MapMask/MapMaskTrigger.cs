@@ -6,6 +6,7 @@ using BetterGenshinImpact.GameTask.Common.BgiVision;
 using BetterGenshinImpact.GameTask.Common.Element.Assets;
 using BetterGenshinImpact.GameTask.Common.Map.Maps;
 using BetterGenshinImpact.GameTask.Common.Map.Maps.Base;
+using BetterGenshinImpact.GameTask.MapMask.Track;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Mask;
@@ -14,6 +15,7 @@ using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Helpers;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
+using Vanara.PInvoke;
 using Rect = System.Windows.Rect;
 
 namespace BetterGenshinImpact.GameTask.MapMask;
@@ -52,6 +54,46 @@ public class MapMaskTrigger : ITaskTrigger
     /// </summary>
     private readonly MapMaskConfig _maskConfig;
 
+    /// <summary>
+    /// 移动轨迹记录。随本触发器运行，自动任务期间触发器停用，记录也随之停止
+    /// </summary>
+    private readonly MapTrackRecorder _trackRecorder;
+
+    /// <summary>
+    /// 只为记录轨迹而定位时的间隔。轨迹最多每 0.5 秒一个点，不需要像遮罩那样每帧定位
+    /// </summary>
+    private static readonly TimeSpan TrackLocateInterval = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>
+    /// 轨迹样本的最短间隔。遮罩在每帧定位时，跳过多余的动作识别
+    /// </summary>
+    private static readonly TimeSpan TrackSampleInterval = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>
+    /// 两次读取跳跃键的间隔超过它时，忽略期间的按键：可能是触发器停用时按下的
+    /// </summary>
+    private static readonly TimeSpan JumpKeyPollTimeout = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>
+    /// 上一次提交小地图定位的时间，只在调度线程上使用
+    /// </summary>
+    private TimeSpan _prevMiniMapEnqueue = TimeSpan.MinValue;
+
+    /// <summary>
+    /// 上一个轨迹样本的截图时间，只在小地图后台线程上使用
+    /// </summary>
+    private TimeSpan _prevTrackSample = TimeSpan.MinValue;
+
+    /// <summary>
+    /// 上一次读取跳跃键的时间，只在调度线程上使用
+    /// </summary>
+    private TimeSpan _prevJumpKeyPoll = TimeSpan.MinValue;
+
+    /// <summary>
+    /// 上一次读取时跳跃键是否按着，只在调度线程上使用
+    /// </summary>
+    private bool _prevJumpKeyDown;
+
     private readonly TemplateMatchStabilityDetector _detector = new();
 
     private DateTime _prevExecute = DateTime.MinValue;
@@ -79,8 +121,10 @@ public class MapMaskTrigger : ITaskTrigger
     /// </summary>
     /// <param name="runtime">本触发器所属的运行环境</param>
     /// <param name="config">配置根</param>
-    public MapMaskTrigger(GameRuntime runtime, AllConfig config)
+    /// <param name="trackRecorder">移动轨迹记录</param>
+    public MapMaskTrigger(GameRuntime runtime, AllConfig config, MapTrackRecorder trackRecorder)
     {
+        _trackRecorder = trackRecorder;
         _runtime = runtime;
         _config = config;
         _maskConfig = config.MapMaskConfig;
@@ -90,6 +134,10 @@ public class MapMaskTrigger : ITaskTrigger
     private sealed class ComputeWorkItem : IDisposable
     {
         public required string MapMatchingMethod { get; init; }
+
+        /// <summary>截图时间。定位在后台执行，完成时已经过去了一段时间</summary>
+        public TimeSpan CapturedAt { get; init; }
+
         public Mat? Mat { get; set; }
 
         public void Dispose()
@@ -137,6 +185,14 @@ public class MapMaskTrigger : ITaskTrigger
     /// <param name="content">捕获到的画面内容</param>
     public void OnCapture(CaptureContent content)
     {
+        var now = _trackRecorder.Now;
+        var isTrackEnabled = _trackRecorder.IsEnabled;
+        if (isTrackEnabled)
+        {
+            // 放在下面的间隔判断之前，每帧都读取，避免漏掉短按
+            PollJumpKey(now);
+        }
+
         if ((DateTime.Now - _prevExecute).TotalMilliseconds <= 50)
         {
             return;
@@ -153,6 +209,11 @@ public class MapMaskTrigger : ITaskTrigger
 
             if (inBigMapUi)
             {
+                if (isTrackEnabled)
+                {
+                    _trackRecorder.ReportBigMap();
+                }
+
                 // 大地图遮罩关闭，且没有其他功能需要位置时，不识别大地图
                 if (_maskConfig.BigMapMaskEnabled || _runtime.MaskWindowMapState.IsPositionRequested)
                 {
@@ -183,22 +244,20 @@ public class MapMaskTrigger : ITaskTrigger
             else
             {
                 // 主界面上展示小地图
-                if (_maskConfig.MiniMapMaskEnabled || _runtime.MaskWindowMapState.IsPositionRequested)
+                // 只为记录轨迹时降低定位频率
+                if (_maskConfig.MiniMapMaskEnabled || _runtime.MaskWindowMapState.IsPositionRequested
+                    || (isTrackEnabled && IsElapsed(_prevMiniMapEnqueue, now, TrackLocateInterval)))
                 {
                     if (Bv.IsInMainUi(region))
                     {
+                        _prevMiniMapEnqueue = now;
                         var srcMat = region.SrcMat.Clone();
                         EnqueueMiniMapCompute(new ComputeWorkItem
                         {
                             MapMatchingMethod = mapMatchingMethod,
+                            CapturedAt = now,
                             Mat = srcMat
                         });
-
-                        // 自动记录路径
-                        if (_maskConfig.PathAutoRecordEnabled)
-                        {
-                            // ...
-                        }
                     }
                     else
                     {
@@ -353,12 +412,81 @@ public class MapMaskTrigger : ITaskTrigger
             _lastMapType = located.MapType;
             var sceneMap = MapManager.GetMap(located.MapType, workItem.MapMatchingMethod);
             PublishMapState(miniMapViewport: new MaskMapViewport(located.MapType, CreateMiniMapViewport(located.Match, sceneMap)));
+
+            // 自动记录路径
+            RecordTrack(imageRegion, located.MapType, located.Match, sceneMap, workItem.CapturedAt);
         }
         else
         {
             PublishMapState(miniMapViewport: default(MaskMapViewport));
         }
     }
+
+    /// <summary>
+    /// 把一次成功的定位交给轨迹记录，同时识别同一帧画面中的动作
+    /// </summary>
+    /// <param name="imageRegion">定位所用的主界面截图</param>
+    /// <param name="mapType">所在地图</param>
+    /// <param name="match">定位结果</param>
+    /// <param name="sceneMap">所在地图的坐标换算</param>
+    /// <param name="capturedAt">截图时间</param>
+    private void RecordTrack(ImageRegion imageRegion, MapTypes mapType, MiniMapMatchResult match, ISceneMap sceneMap, TimeSpan capturedAt)
+    {
+        // 停用或停止之后才算完的结果已作废，自动任务开始后不能再写入
+        if (!_trackRecorder.IsEnabled || !_active || _runtime.IsStopping
+            || !IsElapsed(_prevTrackSample, capturedAt, TrackSampleInterval)
+            || sceneMap.ConvertImageCoordinatesToGenshinMapCoordinates(match.ImagePosition) is not { } position)
+        {
+            return;
+        }
+
+        _prevTrackSample = capturedAt;
+        var motion = Bv.GetMotionStatus(imageRegion) switch
+        {
+            MotionStatus.Climb => MapTrackMotion.Climb,
+            MotionStatus.Fly => MapTrackMotion.Fly,
+            _ => MapTrackMotion.Normal
+        };
+        _trackRecorder.Report(
+            new MapTrackSample(capturedAt, mapType, position.X, position.Y, motion, match.IsGroupLayer ? match.LayerId : null),
+            IsJumpSupported);
+    }
+
+    /// <summary>
+    /// 能否识别跳跃。跳跃没有画面特征，只能读取本机按键；网页版的操作可能来自触屏或手柄，不判断。
+    /// 没有设置跳跃键时同样无法识别
+    /// </summary>
+    private bool IsJumpSupported => _runtime.Kind == GameRuntimeKind.Win32Window
+                                    && _config.KeyBindingsConfig.Jump is not (KeyId.None or KeyId.Unknown);
+
+    /// <summary>
+    /// 读取跳跃键，按下时通知轨迹记录
+    /// </summary>
+    /// <param name="now">当前时间</param>
+    private void PollJumpKey(TimeSpan now)
+    {
+        if (!IsJumpSupported)
+        {
+            return;
+        }
+
+        // 最高位表示正按着，最低位表示上次读取之后按过，用来补上两帧之间的短按
+        var state = User32.GetAsyncKeyState((int)_config.KeyBindingsConfig.Jump.ToVK());
+        var isRecent = !IsElapsed(_prevJumpKeyPoll, now, JumpKeyPollTimeout);
+        if (isRecent && !_prevJumpKeyDown && (state & 0x8001) != 0)
+        {
+            _trackRecorder.ReportJumpKey();
+        }
+
+        _prevJumpKeyDown = (state & 0x8000) != 0;
+        _prevJumpKeyPoll = now;
+    }
+
+    /// <summary>
+    /// 距上一次是否已经超过指定间隔。上一次为 <see cref="TimeSpan.MinValue"/> 表示从未执行
+    /// </summary>
+    private static bool IsElapsed(TimeSpan previous, TimeSpan now, TimeSpan interval) =>
+        previous == TimeSpan.MinValue || now - previous >= interval;
 
     /// <summary>将小地图定位中心及显示范围转换为场景原生图像视口。</summary>
     internal static Rect CreateMiniMapViewport(MiniMapMatchResult result, ISceneMap map)

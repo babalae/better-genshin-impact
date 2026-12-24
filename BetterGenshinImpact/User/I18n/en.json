@@ -430,6 +430,8 @@
   "启用后，每日刷取配置将会失效。": "When enabled, daily farming settings are ignored.",
   "启用大地图遮罩": "Enable World Map Overlay",
   "启用奖励识别": "Enable Reward Recognition",
+  "记录移动轨迹": "Record Movement Track",
+  "用小地图记录走过的路线和动作，保存在本机": "Record your route and actions using the minimap; saved on this PC",
   "启用小地图遮罩": "Enable Minimap Overlay",
   "启用微信 Clawbot 通知": "Enable WeChat Clawbot Notifications",
   "启用快捷键传送": "Enable Hotkey Teleport",

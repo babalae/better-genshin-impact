@@ -17,6 +17,7 @@ using BetterGenshinImpact.GameTask.AutoEat;
 using BetterGenshinImpact.GameTask.AutoPick;
 using BetterGenshinImpact.GameTask.AutoSkip;
 using BetterGenshinImpact.GameTask.Common.BgiVision;
+using BetterGenshinImpact.GameTask.MapMask.Track;
 using BetterGenshinImpact.GameTask.Runtime;
 using Fischless.GameCapture.Graphics;
 using BetterGenshinImpact.Service;
@@ -37,6 +38,11 @@ namespace BetterGenshinImpact.GameTask
         /// 配置根，触发器创建时一并传入
         /// </summary>
         private readonly AllConfig _config;
+
+        /// <summary>
+        /// 移动轨迹记录，触发器创建时传入，停止截图时结束当前文件
+        /// </summary>
+        private readonly MapTrackRecorder _mapTrackRecorder;
 
         private readonly System.Timers.Timer _timer = new();
         private int _inferencePauseCount;
@@ -136,12 +142,14 @@ namespace BetterGenshinImpact.GameTask
             ILogger<TaskTriggerDispatcher> logger,
             OverlayMetricsService metricsService,
             IMaskWindowHost maskWindowHost,
-            AllConfig config)
+            AllConfig config,
+            MapTrackRecorder mapTrackRecorder)
         {
             _logger = logger;
             _metricsService = metricsService;
             _maskWindowHost = maskWindowHost;
             _config = config;
+            _mapTrackRecorder = mapTrackRecorder;
             _timer.Elapsed += Tick;
             //_timer.Tick += Tick;
         }
@@ -301,7 +309,7 @@ namespace BetterGenshinImpact.GameTask
             // 上一次会话中仍处于启用状态的触发器交给下一帧调用 OnDisabled，清理它们留在遮罩上的内容
             // （退役触发器持有的是旧运行环境，OnDisabled 只能清理借用的遮罩单例）
             var previousSlots = _slots;
-            _slots = GameTaskManager.CreateTriggers(runtime, _config).Select(t => new TriggerSlot(t)).ToList();
+            _slots = GameTaskManager.CreateTriggers(runtime, _config, _mapTrackRecorder).Select(t => new TriggerSlot(t)).ToList();
             lock (_leaseLock)
             {
                 _retiredSlots.AddRange(previousSlots);
@@ -337,6 +345,7 @@ namespace BetterGenshinImpact.GameTask
             }
 
             _metricsService.SetGameWindow(null);
+            _mapTrackRecorder.Stop();
 
             _gameRect = RECT.Empty;
             _prevGameActive = false;

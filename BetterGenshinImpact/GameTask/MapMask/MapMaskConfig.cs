@@ -33,7 +33,7 @@ public partial class MapMaskConfig : ObservableObject
     private bool _miniMapMaskEnabled = false;
     
     /// <summary>
-    /// 自动记录路径功能是否启用
+    /// 自动记录路径（移动轨迹）功能是否启用，地图遮罩开启时才生效，不要求开启小地图遮罩
     /// </summary>
     [ObservableProperty]
     private bool _pathAutoRecordEnabled = false;
