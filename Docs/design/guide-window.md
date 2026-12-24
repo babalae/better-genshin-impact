@@ -279,7 +279,7 @@ stateDiagram-v2
 
 - 有可配置快捷键的按钮在提示中写出对应快捷键，例如“鼠标穿透（Ctrl+Alt+P）”；没绑定时不写。
 - 在窗口栏空白处滚动鼠标调整不透明度。
-- 宽度不够时按优先级把按钮收进 ⋯ 菜单，每一档都给标题留出至少约 60 DIP：小于 640 收“网页”区，小于 560 收 ⌨ ◎，小于 500 收“收藏”区，小于 430 收倍速、🔊、CC、⛶。⏯、⚙、⋯、—、✕ 始终保留，最小宽度 320 DIP 时也能放下。默认宽度 480 DIP 时显示播放区全部按钮。
+- 宽度不够时按优先级把按钮收进 ⋯ 菜单，每一档都给标题留出至少约 60 DIP：小于 666 收“网页”区，小于 586 收 ⌨ ◎，小于 526 收“收藏”区，小于 456 收倍速、🔊、CC、跟跑、⛶。⏯、⚙、⋯、—、✕ 始终保留，最小宽度 320 DIP 时也能放下。默认宽度 480 DIP 时显示播放区全部按钮。
 - 编辑地址时收起标题以外的全部按钮，地址框占满整条窗口栏。
 - “始终置顶”不放在窗口栏上（很少切换），在 ⚙ 菜单中。
 
@@ -450,6 +450,7 @@ sequenceDiagram
 | 不透明度降低 | `GuideOpacityDownHotkey` | 空 | 全局热键 |
 | 鼠标穿透开关 | `GuideClickThroughHotkey` | 空 | 全局热键 |
 | 字幕浮窗开关 | `GuideSubtitleHotkey` | 空 | 全局热键 |
+| 视频跟跑开关 | `GuideRouteHotkey` | 空 | 全局热键 |
 
 - 每项仍按 `HotKeyConfig` 的约定保存“快捷键 + 类型”两个属性；除表中四项外，其余快捷键值均为 `""`。
 - 四个方向键均使用键鼠监听，按键会同时传给游戏。
@@ -816,6 +817,7 @@ classDiagram
         +ToggleInteraction()
         +ToggleImmersive()
         +ToggleSubtitle()
+        +ToggleRoute()
         +ChangeOpacity(step)
         +OpenFromClipboard()
     }

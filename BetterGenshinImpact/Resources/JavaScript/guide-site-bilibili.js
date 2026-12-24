@@ -56,7 +56,7 @@
         .replace(/-哔哩哔哩.*$/, '')
         .trim();
 
-    /** 视频标识与标题 */
+    /** 视频标识、标题与 UP 主头像地址（读不到时为 null） */
     const info = () => {
         const u = parseUrl();
         let key = null;
@@ -76,7 +76,7 @@
                 title = `${title} · ${page.part}`;
             }
         }
-        return { videoKey: key, title };
+        return { videoKey: key, title, avatar: (data && data.owner && data.owner.face) || null };
     };
 
     /** 合集列表中的当前项：优先按 data-key 与 BV 号匹配 */

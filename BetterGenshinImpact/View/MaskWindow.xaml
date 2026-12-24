@@ -14,6 +14,7 @@
         xmlns:sys="clr-namespace:System;assembly=System.Runtime"
         xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
         xmlns:mask="clr-namespace:BetterGenshinImpact.View.Mask"
+        xmlns:route="clr-namespace:BetterGenshinImpact.GuideRoute.Mask"
         xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior"
         Title="MaskWindow"
         Width="500"
@@ -127,6 +128,36 @@
                     Grid.Column="0"
                     Grid.ColumnSpan="6"
                     ClipToBounds="True">
+                <!--  视频跟跑的路线，在点位下方  -->
+                <route:MapRouteCanvas IsMiniMap="True"
+                                      Scene="{Binding RouteScene, Mode=OneWay}"
+                                      Viewport="{Binding RouteMiniMapViewport, Mode=OneWay}"
+                                      Visibility="{Binding IsRouteVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Canvas.Left>
+                        <MultiBinding Converter="{StaticResource OverlayRelativeOrAbsoluteConverter}">
+                            <Binding Mode="OneWay" Path="MiniMapOverlayLeftRatio" />
+                            <Binding Path="ActualWidth" RelativeSource="{RelativeSource AncestorType=Window}" />
+                        </MultiBinding>
+                    </Canvas.Left>
+                    <Canvas.Top>
+                        <MultiBinding Converter="{StaticResource OverlayRelativeOrAbsoluteConverter}">
+                            <Binding Mode="OneWay" Path="MiniMapOverlayTopRatio" />
+                            <Binding Path="ActualHeight" RelativeSource="{RelativeSource AncestorType=Window}" />
+                        </MultiBinding>
+                    </Canvas.Top>
+                    <route:MapRouteCanvas.Width>
+                        <MultiBinding Converter="{StaticResource OverlayRelativeOrAbsoluteConverter}">
+                            <Binding Mode="OneWay" Path="MiniMapOverlaySizeRatio" />
+                            <Binding Path="ActualHeight" RelativeSource="{RelativeSource AncestorType=Window}" />
+                        </MultiBinding>
+                    </route:MapRouteCanvas.Width>
+                    <route:MapRouteCanvas.Height>
+                        <MultiBinding Converter="{StaticResource OverlayRelativeOrAbsoluteConverter}">
+                            <Binding Mode="OneWay" Path="MiniMapOverlaySizeRatio" />
+                            <Binding Path="ActualHeight" RelativeSource="{RelativeSource AncestorType=Window}" />
+                        </MultiBinding>
+                    </route:MapRouteCanvas.Height>
+                </route:MapRouteCanvas>
                 <controls:MiniMapPointsCanvas Visibility="{Binding IsMiniMapMaskVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
                                               PointsSource="{Binding MapPoints}"
                                               LabelsSource="{Binding MapPointLabels}"
@@ -729,6 +760,15 @@
                     </Style>
                 </Border.Style>
             </Border>
+
+            <!--  视频跟跑的路线，在点位下方  -->
+            <route:MapRouteCanvas Grid.Row="0"
+                                  Grid.RowSpan="4"
+                                  Grid.Column="0"
+                                  Grid.ColumnSpan="6"
+                                  Scene="{Binding RouteScene, Mode=OneWay}"
+                                  Viewport="{Binding RouteBigMapViewport, Mode=OneWay}"
+                                  Visibility="{Binding IsRouteVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
 
             <controls:PointsCanvas Grid.Row="0" Grid.Column="0" Grid.RowSpan="4" Grid.ColumnSpan="6"
                                    x:Name="PointsCanvasControl"

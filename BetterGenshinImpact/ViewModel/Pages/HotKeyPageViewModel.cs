@@ -1164,6 +1164,7 @@ public partial class HotKeyPageViewModel : ObservableObject, IViewModel
         Add("不透明度降低", nameof(HotKeyConfig.GuideOpacityDownHotkey), (_, _) => guide.ChangeOpacity(-1), false);
         Add("鼠标穿透开关", nameof(HotKeyConfig.GuideClickThroughHotkey), (_, _) => guide.ToggleClickThrough(), true);
         Add("字幕浮窗开关", nameof(HotKeyConfig.GuideSubtitleHotkey), (_, _) => guide.ToggleSubtitle(), true);
+        Add("视频跟跑开关", nameof(HotKeyConfig.GuideRouteHotkey), (_, _) => guide.ToggleRoute(), true);
     }
 
     /// <summary>

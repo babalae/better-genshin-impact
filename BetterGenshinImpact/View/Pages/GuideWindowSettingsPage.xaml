@@ -622,6 +622,64 @@
                 </StackPanel>
             </ui:CardExpander>
 
+            <!--  视频跟跑  -->
+            <ui:CardExpander Margin="0,0,0,12"
+                             ContentPadding="0"
+                             Icon="{ui:SymbolIcon Directions24}">
+                <ui:CardExpander.Header>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <ui:TextBlock Style="{StaticResource GuideItemTitle}" Text="{i18n:T 视频跟跑}" />
+                            <ui:TextBlock Style="{StaticResource GuideItemDescription}" Text="{i18n:T 识别 B 站攻略视频里的小地图，把作者的路线提前画到你的大、小地图上}" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1"
+                                         Margin="0,0,24,0"
+                                         IsChecked="{Binding Config.RouteEnabled, Mode=TwoWay}" />
+                    </Grid>
+                </ui:CardExpander.Header>
+                <StackPanel>
+                    <Grid Margin="16,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <ui:TextBlock Style="{StaticResource GuideItemTitle}" Text="{i18n:T 自动等待}" />
+                            <ui:TextBlock Style="{StaticResource GuideItemDescription}" Text="{i18n:T 视频领先太多时自动暂停，跟上后继续播放}" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1"
+                                         Margin="0,0,36,0"
+                                         IsChecked="{Binding Config.RouteAutoWait, Mode=TwoWay}" />
+                    </Grid>
+                    <Grid Margin="16,12" IsEnabled="{Binding Config.RouteAutoWait, Mode=OneWay}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ui:TextBlock Style="{StaticResource GuideItemTitle}" Text="{i18n:T 领先多少秒后等待}" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1"
+                                    Margin="0,0,36,0"
+                                    Orientation="Horizontal">
+                            <Slider Width="200"
+                                    VerticalAlignment="Center"
+                                    IsSnapToTickEnabled="True"
+                                    Maximum="60"
+                                    Minimum="3"
+                                    TickFrequency="1"
+                                    Value="{Binding Config.RouteWaitSeconds, Mode=TwoWay}" />
+                            <TextBlock Width="44"
+                                       Margin="8,0,0,0"
+                                       VerticalAlignment="Center"
+                                       Text="{Binding Config.RouteWaitSeconds, Mode=OneWay}" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </ui:CardExpander>
+
             <!--  快捷键  -->
             <ui:CardExpander Margin="0,0,0,12"
                              ContentPadding="0"

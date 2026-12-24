@@ -3,6 +3,7 @@ using BetterGenshinImpact.Core.Mask;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.AutoSkip;
 using BetterGenshinImpact.GameTask.SkillCd;
+using BetterGenshinImpact.GuideRoute.Mask;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.Ui;
 using System.ComponentModel;
@@ -84,6 +85,21 @@ namespace BetterGenshinImpact.ViewModel
         [ObservableProperty] private Rect _miniMapViewport;
 
         /// <summary>
+        /// 视频跟跑的路线
+        /// </summary>
+        [ObservableProperty] private MapRouteScene _routeScene = MapRouteScene.Empty;
+
+        /// <summary>
+        /// 路线使用的大地图视口，不在大地图界面时为空
+        /// </summary>
+        [ObservableProperty] private MaskMapViewport _routeBigMapViewport;
+
+        /// <summary>
+        /// 路线使用的小地图视口，在大地图界面时为空
+        /// </summary>
+        [ObservableProperty] private MaskMapViewport _routeMiniMapViewport;
+
+        /// <summary>
         /// 布局编辑模式或大地图界面需要交互，其余时候鼠标穿透到游戏
         /// </summary>
         public bool IsClickThrough => !(Config.MaskWindowConfig.OverlayLayoutEditEnabled || IsInBigMapUi);
@@ -107,6 +123,11 @@ namespace BetterGenshinImpact.ViewModel
         /// 大地图点位遮罩（点位、点位选择器）：处于大地图界面且不在遮罩布局编辑模式时显示
         /// </summary>
         public bool IsBigMapMaskVisible => IsInBigMapUi && !Config.MaskWindowConfig.OverlayLayoutEditEnabled;
+
+        /// <summary>
+        /// 视频跟跑的路线：遮罩布局编辑模式下隐藏。与地图遮罩是否开启无关
+        /// </summary>
+        public bool IsRouteVisible => !Config.MaskWindowConfig.OverlayLayoutEditEnabled;
 
         /// <summary>
         /// 点位加载提示：遮罩布局编辑模式下隐藏
@@ -277,6 +298,7 @@ namespace BetterGenshinImpact.ViewModel
             IMaskMapPointService maskMapPointService,
             IMaskWindowSnapshotSource<MaskWindowDrawingSnapshot> drawingSource,
             IMaskWindowSnapshotSource<MaskWindowMapSnapshot> mapSource,
+            IMaskWindowSnapshotSource<MapRouteScene> routeSource,
             ILogger<MaskWindowViewModel> logger,
             GameRuntimeService runtimeService,
             IMaskWindowDrawingBoard drawingBoard)
@@ -298,6 +320,9 @@ namespace BetterGenshinImpact.ViewModel
             _metricsCoalescer = new UiCoalescer(ApplyPendingMetrics, priority: DispatcherPriority.Background);
             _drawingSource.Changed += _drawingCoalescer.Request;
             _mapSource.Changed += _mapCoalescer.Request;
+            // 路线由跟跑服务限频写入，这里只切换到界面线程
+            var routeCoalescer = new UiCoalescer(() => RouteScene = routeSource.Current);
+            routeSource.Changed += routeCoalescer.Request;
             Config.MaskWindowConfig.PropertyChanged += OnMaskWindowConfigPropertyChanged;
             Config.AutoSkipConfig.PropertyChanged += OnAutoSkipConfigPropertyChanged;
             Config.SkillCdConfig.PropertyChanged += OnSkillCdConfigPropertyChanged;
@@ -321,7 +346,12 @@ namespace BetterGenshinImpact.ViewModel
 
         private void ApplyMapSnapshot()
         {
-            var snapshot = _mapSource.Current;
+            var located = _mapSource.Current;
+            RouteBigMapViewport = located.IsInBigMap ? located.BigMapViewport : default;
+            RouteMiniMapViewport = located.IsInBigMap ? default : located.MiniMapViewport;
+
+            // 只开启视频跟跑时也有定位结果，此时不显示点位，也不能让点位选择器拦截鼠标
+            var snapshot = Config.MapMaskConfig.Enabled ? located : MaskWindowMapSnapshot.Empty;
             IsInBigMapUi = snapshot.IsInBigMap;
 
             // 没有定位结果时保留原来的点位，避免识别偶尔失败时反复加载
@@ -406,6 +436,7 @@ namespace BetterGenshinImpact.ViewModel
         {
             OnPropertyChanged(nameof(IsMiniMapMaskVisible));
             OnPropertyChanged(nameof(IsBigMapMaskVisible));
+            OnPropertyChanged(nameof(IsRouteVisible));
             OnPropertyChanged(nameof(IsMapPointsLoadingVisible));
 
             if (Config.MaskWindowConfig.OverlayLayoutEditEnabled)
@@ -416,13 +447,17 @@ namespace BetterGenshinImpact.ViewModel
         }
 
         /// <summary>
-        /// 小地图点位遮罩开关变化时刷新可见性
+        /// 小地图点位遮罩开关变化时刷新可见性；地图遮罩开关变化时重新决定是否显示点位
         /// </summary>
         private void OnMapMaskConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
             if (e.PropertyName == nameof(MapMaskConfig.MiniMapMaskEnabled))
             {
                 OnPropertyChanged(nameof(IsMiniMapMaskVisible));
+            }
+            else if (e.PropertyName == nameof(MapMaskConfig.Enabled))
+            {
+                _mapCoalescer.Request();
             }
         }
 

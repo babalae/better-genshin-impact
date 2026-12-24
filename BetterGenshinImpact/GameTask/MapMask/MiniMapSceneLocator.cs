@@ -38,7 +38,8 @@ internal sealed class MiniMapSceneLocator
 
         // 不知道在哪张地图，或传送到了别的地图：按可能性依次尝试
         _currentMap = null;
-        foreach (var mapType in GetCandidates(imageRegion).Where(type => type != lastMap))
+        using var miniMap = new Mat(imageRegion.SrcMat, MapAssets.Get(imageRegion).MimiMapRect);
+        foreach (var mapType in GetCandidates(miniMap).Where(type => type != lastMap))
         {
             if (LocateIn(mapType) is { } candidateMatch)
             {
@@ -61,9 +62,9 @@ internal sealed class MiniMapSceneLocator
     /// 返回候选地图。分类只看小地图内容，可能把提瓦特认成其他地图，因此最后总会再试提瓦特；
     /// 分类资源缺失时也只剩提瓦特
     /// </summary>
-    private static IEnumerable<MapTypes> GetCandidates(ImageRegion imageRegion)
+    /// <param name="miniMap">小地图外接正方形，BGR 三通道。</param>
+    internal static IEnumerable<MapTypes> GetCandidates(Mat miniMap)
     {
-        using var miniMap = new Mat(imageRegion.SrcMat, MapAssets.Get(imageRegion).MimiMapRect);
         var classified = MiniMapRegionClassifier.Shared?.ClassifyMaps(miniMap, CandidateCount) ?? [];
         return classified.Append(MapTypes.Teyvat).Distinct();
     }
