@@ -207,6 +207,25 @@ public partial class PathExecutor
         }
     }
 
+    // 从当前路线上下文解析下一个路径点，先按真实后继判断能否进入角色分支。
+    internal static bool TryResolveHurryOnNext(WaypointForTrack waypoint, IReadOnlyList<WaypointForTrack>? currentList,
+        int currentIndex, out WaypointForTrack? nextWaypoint)
+    {
+        nextWaypoint = currentList != null && currentIndex >= 0 && currentIndex + 1 < currentList.Count
+            ? currentList[currentIndex + 1] : null;
+
+        // 赶路逻辑只在 Run/Dash 路段触发，Fly 路段不处理
+        // 终点（nextWaypoint == null）不受此限制，需要进入角色分支执行接近下车
+        if (nextWaypoint != null
+            && waypoint.MoveMode != MoveModeEnum.Run.Code
+            && waypoint.MoveMode != MoveModeEnum.Dash.Code)
+            return false;
+
+        // 进入标记段前按赶路终点收尾，避免把技能状态带入下一段。
+        if (nextWaypoint?.UseMapMarker == true) nextWaypoint = null;
+        return true;
+    }
+
     /// <summary>
     /// 赶路逻辑：处理角色特化赶路、接近节点检测、防误飞等。
     /// 在主循环的通用移动逻辑之前调用。
@@ -214,9 +233,7 @@ public partial class PathExecutor
     /// <returns>true = 跳过本次通用移动逻辑（continue）；false = 继续执行通用移动逻辑</returns>
     private async Task<bool> ExecuteHurryOnAsync(
         WaypointForTrack waypoint,
-        WaypointForTrack? nextWaypoint,
         double distance,
-        double? nextDistance,
         bool isPoint,
         Avatar? avatar,
         ImageRegion screen2,
@@ -234,12 +251,10 @@ public partial class PathExecutor
             return false;
         }
 
-        // 赶路逻辑只在 Run/Dash 路段触发，Fly 路段不处理
-        // 终点（nextWaypoint == null）不受此限制，需要进入角色分支执行接近下车
-        if (nextWaypoint != null
-            && waypoint?.MoveMode != MoveModeEnum.Run.Code
-            && waypoint?.MoveMode != MoveModeEnum.Dash.Code)
+        if (!TryResolveHurryOnNext(waypoint, CurWaypoints.Item2, CurWaypoint.Item1, out var nextWaypoint))
             return false;
+        double? nextDistance = nextWaypoint == null ? null
+            : Navigation.GetDistance(waypoint, new Point2f((float)nextWaypoint.X, (float)nextWaypoint.Y));
 
         // Logger.LogInformation("[赶路调试] ExecuteHurryOnAsync: avatar={a}, dist={d}, nextDist={nd}, moveMode={m}, type={t}, num={n}, pending={pa}",
         //     avatar.Name, Math.Round(distance, 1), nextDistance, waypoint?.MoveMode, waypoint?.Type, num, state.PendingApproach);
@@ -1786,22 +1801,7 @@ public partial class PathExecutor
             var avatar = _combatScenes?.SelectAvatar(_hurryOnAvatar);
             // Logger.LogInformation("[赶路调试] TryHurryOnAsync  entry: avatar={a}(hurryOn={ha}), dist={d}, moveMode={m}, type={t}, diff={df}, rotStable={rs}",
             //     _hurryOnAvatar, PartyConfig.HurryOnAvatar, Math.Round(distance, 1), waypoint?.MoveMode, waypoint?.Type, Math.Round(diff, 1), hurryOnState.RotationStableCount);
-            // 从当前路线上下文解析下一个路径点
-            WaypointForTrack? nextWaypoint = null;
-            double? nextDistance = null;
-            var currentList = CurWaypoints.Item2;
-            var currentIndex = CurWaypoint.Item1;
-            if (currentList != null
-                && currentIndex >= 0
-                && currentIndex + 1 < currentList.Count
-                // 进入标记段前按赶路终点收尾，避免把技能状态带入下一段。
-                && !currentList[currentIndex + 1].UseMapMarker)
-            {
-                nextWaypoint = currentList[currentIndex + 1];
-                nextDistance = Navigation.GetDistance(waypoint, new Point2f((float)nextWaypoint.X, (float)nextWaypoint.Y));
-            }
-
-            var result = await ExecuteHurryOnAsync(waypoint, nextWaypoint, distance, nextDistance, true, avatar, screen, num, hurryOnState, default);
+            var result = await ExecuteHurryOnAsync(waypoint, distance, true, avatar, screen, num, hurryOnState, default);
             // Logger.LogInformation("[赶路调试] TryHurryOnAsync  exit: result={r}", result);
             return result;
         }

@@ -87,6 +87,35 @@ public class MarkerPathExecutorTests
     }
 
     [Theory]
+    [InlineData("walk", false)]
+    [InlineData("jump", false)]
+    [InlineData("fly", false)]
+    [InlineData("swim", false)]
+    [InlineData("run", true)]
+    [InlineData("dash", true)]
+    public void HurryOnChecksModeBeforeTreatingMarkerAsRouteEnd(string mode, bool canHurry)
+    {
+        var current = new WaypointForTrack(new Waypoint { Type = "path", MoveMode = mode }, "Teyvat", "TemplateMatch");
+        var next = new Waypoint { Type = "path", MoveMode = "run" };
+        var normal = new WaypointForTrack(next, "Teyvat", "TemplateMatch");
+        next.PointExtParams.UseMapMarker = true;
+        var marker = new WaypointForTrack(next, "Teyvat", "TemplateMatch");
+
+        // 普通后继与标记后继使用同一入口限制。通过后只有普通后继可以延续赶路。
+        Assert.Equal(canHurry, PathExecutor.TryResolveHurryOnNext(current, [current, normal], 0, out var ordinaryNext));
+        Assert.Equal(canHurry, PathExecutor.TryResolveHurryOnNext(current, [current, marker], 0, out var markerNext));
+        if (canHurry)
+        {
+            Assert.Same(normal, ordinaryNext);
+            Assert.Null(markerNext);
+        }
+
+        // 真终点保留所有模式的接近下车逻辑。
+        Assert.True(PathExecutor.TryResolveHurryOnNext(current, [current], 0, out var end));
+        Assert.Null(end);
+    }
+
+    [Theory]
     [InlineData("walk")]
     [InlineData("run")]
     [InlineData("dash")]
