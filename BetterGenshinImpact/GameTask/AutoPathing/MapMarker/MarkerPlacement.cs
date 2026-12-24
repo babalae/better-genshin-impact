@@ -15,7 +15,7 @@ internal readonly record struct MarkerPlacement(MarkerStep Step, Point Pixel, do
 {
     internal double FacingCorrection { get; init; }
 
-    // 实测在 1080p 下离中心约 54 像素仍可能点中箭头下的锚点，先留出 60 像素。
+    // 实测在 1080p 下离角色约 54 像素仍可能点中箭头下的锚点，先留出 60 像素。
     private const double ClearanceAt1080P = 60;
     // 把安全净距换算到当前帧。
     internal static double CenterClearance(int width) => ClearanceAt1080P * Math.Min(width / 1920d, 1);
@@ -24,12 +24,22 @@ internal readonly record struct MarkerPlacement(MarkerStep Step, Point Pixel, do
     internal static double CenterDistance(Point pixel, int width, int height) =>
         pixel.DistanceTo(new Point(width / 2, height / 2));
 
+    // 拖图后按当前视口的两轴比例重投影角色，保留亚像素精度，避免临界净距向上取整。
+    internal static double PlayerDistance(Point pixel, MarkerMovement movement, MarkerProjection grid, int width, int height)
+    {
+        if (movement.PlayerOrigin is not { } origin) return CenterDistance(pixel, width, height);
+        var dx = grid.OffsetX - origin.X * grid.PixelsPerUnit - pixel.X;
+        var dy = grid.OffsetY - origin.Y * grid.PixelsPerUnitY - pixel.Y;
+        return Math.Sqrt(dx * dx + dy * dy);
+    }
+
     // 缩放读数越小地图越大。多留少量滚轮量化余量，实际能否点击仍按下一帧判断。
-    internal static double ZoomForClearance(double zoom, double requestedZoom, double distance, int width, Point2d destination)
+    internal static double ZoomForClearance(double zoom, double requestedZoom, double distance, int width, Point2d destination,
+        bool moved = false)
     {
         if (requestedZoom <= 1)
             throw new InvalidOperationException($"标记导航拒绝路线，节点 {destination} 已尝试最大放大（实测缩放 {zoom:F2}），" +
-                $"距离屏幕中心仅 {distance:F1} px，至少需要 {CenterClearance(width):F1} px。");
+                $"距离{(moved ? "角色" : "屏幕中心")}仅 {distance:F1} px，至少需要 {CenterClearance(width):F1} px。");
         var desiredDistance = (ClearanceAt1080P + 4) * Math.Min(width / 1920d, 1);
         return Math.Max(1, zoom * distance / desiredDistance);
     }
@@ -43,7 +53,7 @@ internal readonly record struct MarkerPlacement(MarkerStep Step, Point Pixel, do
         double scale = Math.Min(width / 1920d, 1);
         var projected = grid.Project(destination);
         if (!CanClick(projected, width, height)) return new(MarkerStep.Outside, projected);
-        if (!verifying && CenterDistance(projected, width, height) < CenterClearance(width))
+        if (!verifying && PlayerDistance(projected, movement, grid, width, height) < CenterClearance(width))
             return new(MarkerStep.TooClose, projected);
 
         // 补识别不能替换旧星，不能与遮挡物或另一颗近星混用。可区分的边角邻星仍走下方原有校验。
@@ -79,7 +89,7 @@ internal readonly record struct MarkerPlacement(MarkerStep Step, Point Pixel, do
             {
                 var icon = new Point(nearest.X, nearest.Y);
                 if (!CanClick(icon, width, height)) return new(MarkerStep.Outside, icon);
-                if (CenterDistance(icon, width, height) < CenterClearance(width))
+                if (PlayerDistance(icon, movement, grid, width, height) < CenterClearance(width))
                     return new(MarkerStep.TooClose, icon);
                 // 原有近星丢失时不能仅靠位置变化认定新星，必须还能在另一处找到它。
                 if (starsBeforeCreation != null && starsBeforeCreation.Any(old =>
@@ -102,7 +112,7 @@ internal readonly record struct MarkerPlacement(MarkerStep Step, Point Pixel, do
                 if (!movement.FacingOnly) return reuse;
 
                 // 按两轴实际比例还原世界坐标，用未取整的节点方向校正关图后的星标方向。
-                var origin = movement.FacingOrigin ?? grid.WorldCenter(width, height);
+                var origin = movement.PlayerOrigin ?? grid.WorldCenter(width, height);
                 var starWorld = new Point2d((grid.OffsetX - icon.X) / grid.PixelsPerUnit,
                     (grid.OffsetY - icon.Y) / grid.PixelsPerUnitY);
                 double Bearing(Point2d p) => Math.Atan2(origin.Y - p.Y, origin.X - p.X);
@@ -128,7 +138,7 @@ internal readonly record struct MarkerPlacement(MarkerStep Step, Point Pixel, do
         var click = new Point(projected.X + (int)Math.Round(2 * scale, MidpointRounding.AwayFromZero),
             projected.Y - (int)Math.Round(scale, MidpointRounding.AwayFromZero));
         if (!CanClick(click, width, height)) return new(MarkerStep.Outside, click);
-        if (CenterDistance(click, width, height) < CenterClearance(width))
+        if (PlayerDistance(click, movement, grid, width, height) < CenterClearance(width))
             return new(MarkerStep.TooClose, click);
 
         // 其他图标也挡住目标时，清星并不能解决问题。
@@ -176,8 +186,8 @@ internal readonly record struct MarkerPlacement(MarkerStep Step, Point Pixel, do
                 var minScale = Math.Min(projection.PixelsPerUnit, projection.PixelsPerUnitY);
                 return plan.Error > movement.ArrivalDistance + margin * movement.ImageScale / minScale &&
                        Inside(projected) && Inside(plan.Pixel) &&
-                       CenterDistance(plan.Pixel, width, height) >= CenterClearance(width) + margin &&
-                       CenterDistance(projected, width, height) >= CenterClearance(width) + margin;
+                       PlayerDistance(plan.Pixel, movement, projection, width, height) >= CenterClearance(width) + margin &&
+                       PlayerDistance(projected, movement, projection, width, height) >= CenterClearance(width) + margin;
             }
 
             bool Inside(Point pixel) =>

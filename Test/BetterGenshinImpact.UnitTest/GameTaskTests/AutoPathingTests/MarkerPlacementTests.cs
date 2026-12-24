@@ -63,7 +63,7 @@ public class MarkerPlacementTests
         Assert.Equal(MarkerStep.Reuse, choice.Step);
         Assert.InRange(choice.FacingCorrection, -1.3, -1.2);
         var moved = grid with { OffsetY = grid.OffsetY + 100 };
-        var after = MarkerPlacement.Decide(default, facing with { FacingOrigin = grid.WorldCenter(1920, 1080) },
+        var after = MarkerPlacement.Decide(default, facing with { PlayerOrigin = grid.WorldCenter(1920, 1080) },
             moved, [Icon(1022, 642)], 1920, 1080);
         Assert.Equal(choice.FacingCorrection, after.FacingCorrection, 6);
     }
@@ -416,6 +416,54 @@ public class MarkerPlacementTests
 
         MarkerPlacement Verify(MapTarget[] hits) =>
             MarkerPlacement.Decide(Destination, Target, Grid(1), hits, 1920, 1080, starsBeforeCreation: []);
+    }
+
+    [Fact]
+    public void PanningAnOffscreenDestinationToCenterAllowsCreationAndReuse()
+    {
+        var before = new MarkerProjection(2000, 540, 2, 2);
+        Assert.Equal(MarkerStep.Outside, MarkerPlacement.Decide(default, Path, before, [], 1920, 1080).Step);
+        var moved = Path with { PlayerOrigin = before.WorldCenter(1920, 1080) };
+        var grid = before with { OffsetX = 960 };
+        var plan = MarkerPlacement.Decide(default, moved, grid, [], 1920, 1080);
+        Assert.Equal(MarkerStep.Create, plan.Step);
+        Assert.Equal(new Point(962, 539), plan.Pixel);
+        Assert.Equal(MarkerStep.Reuse, MarkerPlacement.Decide(default, moved, grid, [Icon(960, 540)], 1920, 1080, []).Step);
+        Assert.Equal(MarkerStep.Obstructed, MarkerPlacement.Decide(default, moved, grid,
+            [Icon(960, 540, MapTargetDetector.Waypoint)], 1920, 1080).Step);
+    }
+
+    [Fact]
+    public void PannedClearanceFollowsPlayerAcrossZoomAndChecksActualClick()
+    {
+        var moved = Path with { PlayerOrigin = new Point2d(0, 40) };
+        var grid = new MarkerProjection(700, 500, 1, 1);
+        var first = MarkerPlacement.Decide(default, moved, grid, [], 1920, 1080);
+        Assert.Equal(MarkerStep.TooClose, first.Step);
+        var distance = MarkerPlacement.PlayerDistance(first.Pixel, moved, grid, 1920, 1080);
+        Assert.Equal(40d, distance);
+        Assert.Equal(1.25, MarkerPlacement.ZoomForClearance(2, 2, distance, 1920, default, true));
+
+        // 目标净距已达 60，但补偿点击和旧星中心都更靠近角色。回读也需检查星标中心。
+        var edge = new MarkerProjection(544, 480, 1.5, 1.5);
+        Assert.Equal(MarkerStep.TooClose, MarkerPlacement.Decide(default, moved, edge, [], 1920, 1080).Step);
+        Assert.Equal(MarkerStep.TooClose, MarkerPlacement.Decide(default, moved, edge, [Icon(544, 479)], 1920, 1080, []).Step);
+        var enlarged = new MarkerProjection(544, 480, 1.6, 1.6);
+        Assert.Equal(MarkerStep.Create, MarkerPlacement.Decide(default, moved, enlarged, [], 1920, 1080).Step);
+    }
+
+    [Fact]
+    public void PannedOverlapStillRequiresPlayerClearanceWithCalibrationMargin()
+    {
+        var grid = new MarkerProjection(700, 500, 2, 2);
+        var moved = Target with { PlayerOrigin = new Point2d(31, 0) };
+        var old = Icon(710, 500);
+        var initial = MarkerPlacement.Decide(default, moved, grid, [old], 1920, 1080);
+        Assert.Equal(MarkerStep.CheckOverlap, initial.Step);
+        // 两次投影都须满足 60 px 加残差和取整余量。校准后仅余 60.76 px，不能授权管理。
+        var result = MarkerPlacement.Recheck(default, moved, grid, initial, [old], 1920, 1080,
+            new TpTask.MapProjectionTransform(.98, 1, 14, 0), 1);
+        Assert.Equal(MarkerStep.Create, result.Choice.Step);
     }
 
     [Theory]

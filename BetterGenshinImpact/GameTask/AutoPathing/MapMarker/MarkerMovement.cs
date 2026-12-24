@@ -10,8 +10,8 @@ namespace BetterGenshinImpact.GameTask.AutoPathing.MapMarker;
 internal readonly record struct MarkerMovement(string MoveMode, bool Precise, double WorldLength = 0, MapTypes Map = MapTypes.Teyvat,
     bool FacingOnly = false)
 {
-    // 拖图后屏幕中心不再代表角色。方位点保留拖图前的世界中心和选星后的有符号角差。
-    internal OpenCvSharp.Point2d? FacingOrigin { get; init; }
+    // 仅拖图时记录角色世界坐标，供后续净距和方位校正共用。
+    internal OpenCvSharp.Point2d? PlayerOrigin { get; init; }
     internal double FacingCorrection { get; init; }
     internal const double FacingTolerance = 2;
 

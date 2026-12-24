@@ -155,11 +155,11 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
                 var selection = view.Value.Choice.Step;
                 if (selection == MarkerStep.TooClose)
                 {
-                    var distance = MarkerPlacement.CenterDistance(view.Value.Choice.Pixel, width, height);
+                    var distance = MarkerPlacement.PlayerDistance(view.Value.Choice.Pixel, movement, view.Value.Grid, width, height);
                     blocked = true;
-                    zoomLimit = MarkerPlacement.ZoomForClearance(view.Value.Zoom, level, distance, width, destination);
+                    zoomLimit = MarkerPlacement.ZoomForClearance(view.Value.Zoom, level, distance, width, destination, moved);
                     zoomCenter = view.Value.Grid.WorldCenter(width, height);
-                    Logger.LogInformation("标记导航 目标距中心 {Distance:F1} px，放大后重新定位", distance);
+                    Logger.LogInformation("标记导航 目标距角色 {Distance:F1} px，放大后重新定位", distance);
                     break;
                 }
                 if (selection == MarkerStep.Reuse)
@@ -200,8 +200,8 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
                     failure = "目标不在大地图可点击范围内";
                     if (moved) break;
                     moved = true;
-                    if (movement.FacingOnly)
-                        movement = movement with { FacingOrigin = view.Value.Grid.WorldCenter(width, height) };
+                    // 两帧视口已稳定。仅首次拖图前的视口中心代表角色，之后缩放不能覆盖它。
+                    movement = movement with { PlayerOrigin = view.Value.Grid.WorldCenter(width, height) };
                     zoomCenter = null;
                     CheckBinding(runtime, ct);
                     await tp.MoveMapTo(destination.X, destination.Y, mapName, level);
