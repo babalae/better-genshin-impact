@@ -1803,7 +1803,6 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
         {
             if (!await WaitForRewardResultReady())
             {
-                Logger.LogWarning("自动秘境：奖励结果页未检测到退出按钮，已跳过本轮奖励识别");
                 return null;
             }
 
@@ -1845,18 +1844,33 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
         return null;
     }
 
+    /// <summary>等待奖励页退出按钮出现，结算动画或加载较慢时最多再等两轮。</summary>
     private async Task<bool> WaitForRewardResultReady()
     {
-        for (var i = 0; i < 20; i++)
+        const int maxRetries = 2;
+        const int checksPerAttempt = 20;
+        const int maxChecks = (maxRetries + 1) * checksPerAttempt;
+        for (var check = 1; check <= maxChecks; check++)
         {
+            if (check > 1)
+                await _runtime.Delay(300, _ct);
+
             using var capture = _runtime.CaptureToRectArea();
             using var exitRegion = capture.Find(RecognitionAssets.Get("AutoFight", "Exit", capture));
             if (exitRegion.IsExist())
             {
+                Logger.LogInformation("自动秘境：第 {Count} 次检测到奖励结果页退出按钮", check);
                 return true;
             }
-            await _runtime.Delay(300, _ct);
+
+            if (check < maxChecks && check % checksPerAttempt == 0)
+            {
+                Logger.LogInformation("自动秘境：已检测 {Count} 次，暂未找到奖励结果页退出按钮，准备重试（{Retry}/{MaxRetries}）",
+                    check, check / checksPerAttempt, maxRetries);
+            }
         }
+
+        Logger.LogWarning("自动秘境：检测 {Count} 次后仍未找到奖励结果页退出按钮，已跳过本轮奖励识别", maxChecks);
         return false;
     }
 
