@@ -121,33 +121,25 @@ public sealed class PuloniaJavaScriptGalleryTests : IDisposable
         Assert.Equal("1.2", scripts["A"].WithFullPath("x").Version);
     }
 
-    /// <summary>清单声明的封面会替换自动封面；没有声明、越出项目、文件缺失或图片损坏时保留自动封面。</summary>
+    /// <summary>脚本目录下的 cover.png 会替换自动封面；没有图片或图片损坏时保留自动封面。</summary>
     [Fact]
-    public async Task Cover_UsesManifestImageAndFallsBack()
+    public async Task Cover_UsesCoverFileAndFallsBack()
     {
         var directory = Path.Combine(_root, "repos", "source");
-        var manifests = new Dictionary<string, string>
-        {
-            ["Custom"] = ""","cover":"assets/cover.png" """, ["None"] = "", ["Outside"] = ""","cover":"../Custom/assets/cover.png" """,
-            ["Missing"] = ""","cover":"missing.png" """, ["Broken"] = ""","cover":"manifest.json" """
-        };
-        foreach (var (name, cover) in manifests)
-        {
+        string[] names = ["Custom", "None", "Broken"];
+        foreach (var name in names)
             Directory.CreateDirectory(Path.Combine(directory, "repo", "js", name));
-            await File.WriteAllTextAsync(Path.Combine(directory, "repo", "js", name, "manifest.json"),
-                $$"""{"name":"{{name}}","version":"1","main":"main.js"{{cover}}}""");
-        }
-        Directory.CreateDirectory(Path.Combine(directory, "repo", "js", "Custom", "assets"));
-        await File.WriteAllBytesAsync(Path.Combine(directory, "repo", "js", "Custom", "assets", "cover.png"), Convert.FromBase64String(
+        await File.WriteAllBytesAsync(Path.Combine(directory, "repo", "js", "Custom", "cover.png"), Convert.FromBase64String(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="));
+        await File.WriteAllTextAsync(Path.Combine(directory, "repo", "js", "Broken", "cover.png"), "不是图片");
         await File.WriteAllTextAsync(Path.Combine(directory, "repo.json"),
             """{"indexes":[{"name":"js","type":"directory","children":["""
-            + string.Join(',', manifests.Keys.Select(name => $$"""{"name":"{{name}}","type":"directory","version":"1"}""")) + "]}]}");
+            + string.Join(',', names.Select(name => $$"""{"name":"{{name}}","type":"directory","version":"1"}""")) + "]}]}");
         var store = new ScriptRepositoryStore(Path.Combine(_root, "resources"), Path.Combine(_root, "repos"));
         var registration = await store.RegisterAsync(directory);
 
         // 只返回能够读取的文件，内容是否为图片由界面解码时判断
-        var covers = await store.ReadCoversAsync(registration.Id, manifests.Keys.Select(name => "js/" + name).ToArray());
+        var covers = await store.ReadCoversAsync(registration.Id, names.Select(name => "js/" + name).ToArray());
         Assert.Equal(["js/Broken", "js/Custom"], covers.Keys.Order(StringComparer.Ordinal));
 
         // 弹窗只读取当前选择的仓库
@@ -156,11 +148,11 @@ public sealed class PuloniaJavaScriptGalleryTests : IDisposable
             new PuloniaTaskResourceCatalog(store));
         await dialog.InitializeAsync();
         var scripts = dialog.Scripts.ToDictionary(script => script.Name);
-        Assert.Equal(manifests.Count, scripts.Count);
+        Assert.Equal(names.Length, scripts.Count);
         for (var i = 0; i < 100 && scripts["Custom"].Cover is not ImageBrush; i++)
             await Task.Delay(50);
         Assert.True(Assert.IsType<ImageBrush>(scripts["Custom"].Cover).IsFrozen);
-        Assert.All(["None", "Outside", "Missing", "Broken"], name => Assert.IsType<DrawingBrush>(scripts[name].Cover));
+        Assert.All(["None", "Broken"], name => Assert.IsType<DrawingBrush>(scripts[name].Cover));
         dialog.Close();
     }
 

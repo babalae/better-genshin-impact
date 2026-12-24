@@ -30,12 +30,6 @@ public class Manifest
     /// </summary>
     public string SettingsHtml { get; set; } = string.Empty;
 
-    /// <summary>
-    /// 自定义封面图片（manifest 中的 cover），相对项目根目录，支持 png、jpg 和 webp；为空时使用自动生成的封面。
-    /// 只用于展示，图片缺失或无法读取不影响脚本运行。
-    /// </summary>
-    public string Cover { get; set; } = string.Empty;
-
     public string[] Scripts { get; set; } = [];
     public string[] Library { get; set; } = [];
     public string[] SavedFiles { get; set; } = [];

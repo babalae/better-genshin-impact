@@ -17,6 +17,9 @@ namespace BetterGenshinImpact.Core.Script.Repositories;
 /// </summary>
 public sealed partial class ScriptRepositoryStore
 {
+    /// <summary>脚本自定义封面的固定文件名，放在 JS 项目根目录。</summary>
+    private const string CoverFileName = "cover.png";
+
     /// <summary>脚本封面图片的大小上限，超过时不使用。</summary>
     private const int MaxCoverBytes = 2 * 1024 * 1024;
 
@@ -204,8 +207,8 @@ public sealed partial class ScriptRepositoryStore
     }
 
     /// <summary>
-    /// 读取 JS 项目在清单 cover 中声明的封面图片，不写入磁盘。
-    /// 没有声明、清单或图片无法读取以及图片过大的项目不在结果中，由界面使用自动封面。
+    /// 读取 JS 项目根目录下的封面图片 cover.png，不写入磁盘。
+    /// 没有封面、图片无法读取或过大的项目不在结果中，由界面使用自动封面。
     /// </summary>
     /// <param name="repositoryId">仓库 ID</param>
     /// <param name="projectPaths">JS 项目相对仓库 repo/ 内容目录的路径</param>
@@ -223,11 +226,9 @@ public sealed partial class ScriptRepositoryStore
                 ct.ThrowIfCancellationRequested();
                 try
                 {
-                    var root = "repo/" + projectPath + "/";
-                    var cover = Manifest.FromJson(snapshot.ReadText(root + "manifest.json")).Cover;
-                    if (string.IsNullOrWhiteSpace(cover)) continue;
-                    // 先规范化封面路径，不允许用 .. 读取项目以外的文件
-                    var bytes = snapshot.ReadBytes(root + ScriptRepositorySnapshot.NormalizePath(cover));
+                    var path = "repo/" + projectPath + "/" + CoverFileName;
+                    if (!snapshot.FileExists(path)) continue;
+                    var bytes = snapshot.ReadBytes(path);
                     if (bytes.Length <= MaxCoverBytes) covers[projectPath] = bytes;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
