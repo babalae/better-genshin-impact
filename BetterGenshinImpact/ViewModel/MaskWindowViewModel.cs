@@ -184,6 +184,9 @@ namespace BetterGenshinImpact.ViewModel
         /// </summary>
         [ObservableProperty] private double _displayDpiScale = 1.0;
 
+        /// <summary>
+        /// 是否处于大地图界面，且需要显示大地图遮罩。地图遮罩或大地图遮罩关闭时始终为 false，鼠标保持穿透
+        /// </summary>
         [ObservableProperty] private bool _isInBigMapUi;
 
         [ObservableProperty] private bool _isMapPointPickerOpen;
@@ -360,7 +363,10 @@ namespace BetterGenshinImpact.ViewModel
             RouteMiniMapViewport = located.IsInBigMap ? default : located.MiniMapViewport;
 
             // 只开启视频跟跑时也有定位结果，此时不显示点位，也不能让点位选择器拦截鼠标
-            var snapshot = Config.MapMaskConfig.Enabled ? located : MaskWindowMapSnapshot.Empty;
+            // 大地图遮罩关闭时，在大地图界面同样按没有定位结果处理
+            var mapMaskConfig = Config.MapMaskConfig;
+            var isMaskEnabled = mapMaskConfig.Enabled && (mapMaskConfig.BigMapMaskEnabled || !located.IsInBigMap);
+            var snapshot = isMaskEnabled ? located : MaskWindowMapSnapshot.Empty;
             IsInBigMapUi = snapshot.IsInBigMap;
 
             // 没有定位结果时保留原来的点位，避免识别偶尔失败时反复加载
@@ -456,15 +462,16 @@ namespace BetterGenshinImpact.ViewModel
         }
 
         /// <summary>
-        /// 小地图点位遮罩开关变化时刷新可见性；地图遮罩开关变化时重新决定是否显示点位
+        /// 小地图点位遮罩开关变化时刷新可见性；地图遮罩、大地图遮罩开关变化时重新决定是否显示点位
         /// </summary>
         private void OnMapMaskConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
             if (e.PropertyName == nameof(MapMaskConfig.MiniMapMaskEnabled))
             {
                 OnPropertyChanged(nameof(IsMiniMapMaskVisible));
+                RestoreMapPointsForMiniMap();
             }
-            else if (e.PropertyName == nameof(MapMaskConfig.Enabled))
+            else if (e.PropertyName is nameof(MapMaskConfig.Enabled) or nameof(MapMaskConfig.BigMapMaskEnabled))
             {
                 _mapCoalescer.Request();
             }
@@ -1033,6 +1040,36 @@ namespace BetterGenshinImpact.ViewModel
                 return;
             }
 
+            RestoreSavedMapPoints();
+        }
+
+        /// <summary>
+        /// 小地图从没有定位结果变为有结果时，加载已勾选的点位
+        /// </summary>
+        partial void OnMiniMapViewportChanged(Rect oldValue, Rect newValue)
+        {
+            if (oldValue.Width <= 0)
+            {
+                RestoreMapPointsForMiniMap();
+            }
+        }
+
+        /// <summary>
+        /// 小地图需要显示点位时加载已勾选的点位。大地图遮罩关闭时不会进入大地图的加载流程，只能由小地图触发
+        /// </summary>
+        private void RestoreMapPointsForMiniMap()
+        {
+            if (Config.MapMaskConfig.MiniMapMaskEnabled && MiniMapViewport.Width > 0)
+            {
+                RestoreSavedMapPoints();
+            }
+        }
+
+        /// <summary>
+        /// 程序启动后首次需要显示点位时，恢复上次勾选的点位。没有勾选过则不请求数据
+        /// </summary>
+        private void RestoreSavedMapPoints()
+        {
             if (!_isMapLabelTreeLoaded && HasSavedMapLabelSelection())
             {
                 _ = EnsureLabelTreeLoadedAsync();

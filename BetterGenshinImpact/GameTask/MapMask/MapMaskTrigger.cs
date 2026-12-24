@@ -153,27 +153,31 @@ public class MapMaskTrigger : ITaskTrigger
 
             if (inBigMapUi)
             {
-                if (_detector.IsStable(region.CacheGreyMat))
+                // 大地图遮罩关闭，且没有其他功能需要位置时，不识别大地图
+                if (_maskConfig.BigMapMaskEnabled || _runtime.MaskWindowMapState.IsPositionRequested)
                 {
-                    _stableCount++;
-                    if (_stableCount >= 20)
+                    if (_detector.IsStable(region.CacheGreyMat))
+                    {
+                        _stableCount++;
+                        if (_stableCount >= 20)
+                        {
+                            _stableCount = 0;
+                        }
+                    }
+                    else
                     {
                         _stableCount = 0;
                     }
-                }
-                else
-                {
-                    _stableCount = 0;
-                }
 
-                if (_stableCount == 0)
-                {
-                    var greyMat = region.CacheGreyMat.Clone();
-                    EnqueueBigMapCompute(new ComputeWorkItem
+                    if (_stableCount == 0)
                     {
-                        MapMatchingMethod = mapMatchingMethod,
-                        Mat = greyMat
-                    });
+                        var greyMat = region.CacheGreyMat.Clone();
+                        EnqueueBigMapCompute(new ComputeWorkItem
+                        {
+                            MapMatchingMethod = mapMatchingMethod,
+                            Mat = greyMat
+                        });
+                    }
                 }
             }
             else
