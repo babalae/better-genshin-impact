@@ -200,7 +200,6 @@ public class OneDragonTask : ISoloTask<OneDragonParam, NoData>
     {
         try
         {
-            Notify.Event(NotificationEvent.DragonStart).Success("配置组任务启动");
             await Task.Delay(500, ct);
             var filePath = Path.Combine(ScriptGroupFolder, $"{groupName}.json");
             var group = ScriptGroup.FromJson(await File.ReadAllTextAsync(filePath, ct));
