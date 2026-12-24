@@ -32,6 +32,7 @@ using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.GameTask.Runtime.Win32;
 using BetterGenshinImpact.GameTask.Runtime.WebPage;
 using BetterGenshinImpact.GuideRoute;
+using BetterGenshinImpact.GuideRoute.Files;
 using BetterGenshinImpact.GuideRoute.Locating;
 using BetterGenshinImpact.GuideRoute.Mask;
 using BetterGenshinImpact.GuideRoute.Pointer;
@@ -410,6 +411,8 @@ public partial class App : Application
                 services.AddSingleton<VideoPointerState>();
                 services.AddSingleton<IMaskWindowSnapshotSource<VideoPointerScene>>(sp => sp.GetRequiredService<VideoPointerState>());
                 services.AddSingleton<VideoPointerService>();
+                services.AddSingleton<VideoRouteFileStore>();
+                services.AddSingleton<VideoRouteGenerator>();
                 services.AddSingleton<GuideRouteService>();
                 services.AddSingleton<GuideWindowService>();
                 services.AddSingleton<IGuideWindowService>(sp => sp.GetRequiredService<GuideWindowService>());

@@ -56,7 +56,10 @@
         .replace(/-哔哩哔哩.*$/, '')
         .trim();
 
-    /** 视频标识、标题与 UP 主头像地址（读不到时为 null） */
+    /**
+     * 视频标识、标题、UP 主头像与名称，以及离线生成路线需要的 BV 号、分 P（读不到时为 null）。
+     * part 取自分 P 列表：videoData.cid 始终是第 1 P 的，不能使用
+     */
     const info = () => {
         const u = parseUrl();
         let key = null;
@@ -76,7 +79,16 @@
                 title = `${title} · ${page.part}`;
             }
         }
-        return { videoKey: key, title, avatar: (data && data.owner && data.owner.face) || null };
+        const part = data && Array.isArray(data.pages) && data.pages[u.p - 1];
+        return {
+            videoKey: key,
+            title,
+            avatar: (data && data.owner && data.owner.face) || null,
+            author: (data && data.owner && data.owner.name) || null,
+            bvid: u.bv,
+            page: u.p,
+            part: part && part.cid ? { cid: part.cid, duration: part.duration } : null,
+        };
     };
 
     /** 合集列表中的当前项：优先按 data-key 与 BV 号匹配 */

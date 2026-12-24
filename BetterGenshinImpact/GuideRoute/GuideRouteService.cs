@@ -8,6 +8,7 @@ using BetterGenshinImpact.Core.Mask;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.GuideRoute.Capture;
+using BetterGenshinImpact.GuideRoute.Files;
 using BetterGenshinImpact.GuideRoute.Locating;
 using BetterGenshinImpact.GuideRoute.Mask;
 using BetterGenshinImpact.GuideRoute.Pointer;
@@ -44,6 +45,8 @@ public sealed class GuideRouteService
     private readonly IVideoMiniMapDetector _detector;
     private readonly VideoRouteRecognizer _recognizer;
     private readonly VideoPointerService _pointer;
+    private readonly VideoRouteFileStore _fileStore;
+    private readonly VideoRouteGenerator _generator;
     private readonly ILogger<GuideRouteService> _logger;
 
     /// <summary>合并玩家位置、路线和播放位置的变化，限制刷新频率</summary>
@@ -69,6 +72,12 @@ public sealed class GuideRouteService
 
     /// <summary>最近收到的 UP 主头像</summary>
     private GuideAvatar? _avatar;
+
+    /// <summary>当前视频的路线文件。可以使用时不再识别画面，直接显示全程路线</summary>
+    private VideoRouteFileResult _file = new(VideoRouteFileStatus.None);
+
+    /// <summary>是否已经提示过路线文件不能使用，每个视频只提示一次</summary>
+    private bool _hasNoticedFile;
 
     /// <summary>无法识别的视频标识，换视频后重新尝试</summary>
     private string? _failedVideoId;
@@ -116,6 +125,9 @@ public sealed class GuideRouteService
 
         /// <summary>正常</summary>
         Ready,
+
+        /// <summary>已载入路线文件</summary>
+        Loaded,
     }
 
     public GuideRouteService(
@@ -128,6 +140,8 @@ public sealed class GuideRouteService
         IVideoMiniMapDetector detector,
         VideoRouteRecognizer recognizer,
         VideoPointerService pointer,
+        VideoRouteFileStore fileStore,
+        VideoRouteGenerator generator,
         ILogger<GuideRouteService> logger)
     {
         _allConfig = configService.Get();
@@ -140,6 +154,11 @@ public sealed class GuideRouteService
         _recognizer = recognizer;
         _pointer = pointer;
         _pointer.NoticeRaised += text => RunOnUi(() => NoticeRaised?.Invoke(text));
+        _fileStore = fileStore;
+        _generator = generator;
+        _generator.Changed += UpdateGenerateState;
+        _generator.NoticeRaised += text => NoticeRaised?.Invoke(text);
+        _generator.Saved += LoadFile;
         _logger = logger;
         _refresh = new UiCoalescer(Refresh, TimeSpan.FromMilliseconds(100));
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (_, _) => _refresh.Request(),
@@ -177,13 +196,14 @@ public sealed class GuideRouteService
         source.PlayheadChanged += OnPlayheadChanged;
         source.AvatarReceived += OnAvatarReceived;
         source.Failed += OnSourceFailed;
+        source.VideoChanged += OnVideoChanged;
         Config.PropertyChanged += OnConfigChanged;
         _runtimeService.Started += OnEnvironmentChanged;
         _runtimeService.Stopped += OnEnvironmentChanged;
         _dispatcher.TaskModeChanged += OnTaskModeChanged;
         _recognizer.RouteChanged += _refresh.Request;
         _mapSource.Changed += OnMapChanged;
-        UpdateCapture();
+        LoadFile();
     }
 
     /// <summary>
@@ -196,11 +216,14 @@ public sealed class GuideRouteService
             return;
         }
 
+        _generator.Cancel();
         source.IsCapturing = false;
+        source.IsTracking = false;
         source.FrameArrived -= _recognizer.Enqueue;
         source.PlayheadChanged -= OnPlayheadChanged;
         source.AvatarReceived -= OnAvatarReceived;
         source.Failed -= OnSourceFailed;
+        source.VideoChanged -= OnVideoChanged;
         Config.PropertyChanged -= OnConfigChanged;
         _runtimeService.Started -= OnEnvironmentChanged;
         _runtimeService.Stopped -= OnEnvironmentChanged;
@@ -212,29 +235,35 @@ public sealed class GuideRouteService
         _playhead = null;
         _avatar = null;
         _failedVideoId = null;
-        UpdateCapture();
+        LoadFile();
     }
 
     /// <summary>
-    /// 按开关和运行状态决定是否需要画面
+    /// 按开关、运行状态和路线文件决定是否需要播放位置和画面
     /// </summary>
     private void UpdateCapture()
     {
         var blocked = GetBlockedStatus();
-        var isCapturing = blocked == null;
-        if (_source is { } source && source.IsCapturing != isCapturing)
+        var isActive = blocked == null;
+        if (_source is { } source)
         {
-            source.IsCapturing = isCapturing;
-            if (isCapturing)
+            // 已有全程路线时不用再识别画面
+            source.IsCapturing = isActive && _file.Route == null;
+            if (source.IsTracking != isActive)
             {
-                LogStarted();
+                source.IsTracking = isActive;
+                if (isActive)
+                {
+                    LogStarted();
+                }
             }
         }
 
         // 地图遮罩未开启时，也要识别玩家自己的位置
-        _mapState.IsPositionRequested = isCapturing;
-        _timer.IsEnabled = isCapturing;
-        _pointer.IsActive = isCapturing && Config.RoutePointerEnabled;
+        _mapState.IsPositionRequested = isActive;
+        _timer.IsEnabled = isActive;
+        _pointer.IsActive = isActive && Config.RoutePointerEnabled;
+        _generator.SetPaused(_dispatcher.IsInTask);
         if (blocked is { } status)
         {
             // 停下来时放开自己暂停的视频，路线保留，恢复后继续使用
@@ -245,6 +274,7 @@ public sealed class GuideRouteService
         }
         else
         {
+            NoticeFile();
             _refresh.Request();
         }
     }
@@ -273,11 +303,11 @@ public sealed class GuideRouteService
     }
 
     /// <summary>
-    /// 开始识别时记录日志。不要求先打开地图遮罩，只提醒显示上的差别
+    /// 开启时记录日志。不要求先打开地图遮罩，只提醒显示上的差别
     /// </summary>
     private void LogStarted()
     {
-        _logger.LogInformation("视频跟跑：开始识别小窗视频的路线");
+        _logger.LogInformation("视频跟跑：已开启");
         if (!_allConfig.MaskWindowConfig.MaskEnabled)
         {
             _logger.LogWarning("视频跟跑：遮罩窗口未启用，路线无法显示。请在“启动”页开启遮罩窗口");
@@ -333,6 +363,97 @@ public sealed class GuideRouteService
 
     #endregion
 
+    #region 路线文件与离线生成
+
+    /// <summary>
+    /// 当前视频变化：结束上一个视频的生成，查找新视频的路线文件
+    /// </summary>
+    private void OnVideoChanged()
+    {
+        _generator.Cancel();
+        _hasNoticedFile = false;
+        LoadFile();
+    }
+
+    /// <summary>
+    /// 读取当前视频的路线文件，换视频或生成完成后调用
+    /// </summary>
+    private void LoadFile()
+    {
+        _file = _source?.Video is { } video ? _fileStore.Load(video) : new VideoRouteFileResult(VideoRouteFileStatus.None);
+        UpdateGenerateState();
+        UpdateCapture();
+    }
+
+    /// <summary>
+    /// 路线文件存在但不能使用时提示一次，改为实时识别
+    /// </summary>
+    private void NoticeFile()
+    {
+        var text = _file.Status switch
+        {
+            VideoRouteFileStatus.Unsupported => "路线文件需要更新 BetterGI 后才能使用",
+            VideoRouteFileStatus.Replaced => "视频已被替换，请重新生成全程路线",
+            VideoRouteFileStatus.Broken => "路线文件已损坏，请重新生成全程路线",
+            _ => null,
+        };
+        if (text != null && !_hasNoticedFile)
+        {
+            _hasNoticedFile = true;
+            NoticeRaised?.Invoke(text);
+        }
+    }
+
+    /// <summary>
+    /// 开始或取消生成当前视频的全程路线。不需要开启跟跑，也不需要启动截图器
+    /// </summary>
+    public void ToggleGenerate()
+    {
+        if (_generator.IsRunning)
+        {
+            _generator.Cancel();
+            NoticeRaised?.Invoke("已取消生成");
+            return;
+        }
+
+        if (_source is not { Video: { } video } source)
+        {
+            return;
+        }
+
+        if (!_detector.IsAvailable)
+        {
+            NoticeRaised?.Invoke("缺少小地图检测模型");
+            return;
+        }
+
+        _generator.Start(source, video, _dispatcher.IsInTask);
+        NoticeRaised?.Invoke(_dispatcher.IsInTask ? "任务结束后开始生成全程路线" : "开始生成全程路线");
+    }
+
+    /// <summary>
+    /// 更新离线生成的菜单状态
+    /// </summary>
+    private void UpdateGenerateState()
+    {
+        State.IsGenerating = _generator.IsRunning;
+        State.CanGenerate = _generator.IsRunning || _source?.Video != null;
+        State.IsRouteFileNewer = _file.Status is VideoRouteFileStatus.Newer or VideoRouteFileStatus.Unsupported;
+        State.GenerateText = _generator switch
+        {
+            { IsPaused: true } => $"取消生成（{_generator.Percent}%，任务中暂停）",
+            { IsRunning: true } => $"取消生成（{_generator.Percent}%）",
+            _ => _file.Status switch
+            {
+                VideoRouteFileStatus.None => "生成全程路线",
+                VideoRouteFileStatus.Outdated => "更新全程路线",
+                _ => "重新生成全程路线",
+            },
+        };
+    }
+
+    #endregion
+
     #region 刷新
 
     /// <summary>
@@ -381,7 +502,7 @@ public sealed class GuideRouteService
             return;
         }
 
-        var route = _recognizer.Route;
+        var route = _file.Route ?? _recognizer.Route;
         if (_playhead is not { VideoId: { } videoId } playhead)
         {
             _maskState.Publish(MapRouteScene.Empty);
@@ -480,16 +601,20 @@ public sealed class GuideRouteService
         {
             SetStatus(Status.Waiting);
         }
-        else if (ahead != null)
+        else if (ahead != null || route == _file.Route)
         {
             var target = route.PositionAt(follow.Progress);
             if (target is { } position && player is { } current && position.MapType != current.MapType)
             {
                 SetStatus(Status.OtherMap, position.MapType.GetDescription());
             }
-            else
+            else if (ahead != null)
             {
                 SetStatus(Status.Ready, Math.Max(0, ahead.Time - time).ToString("F0"));
+            }
+            else
+            {
+                SetStatus(Status.Loaded, _file.Status == VideoRouteFileStatus.Outdated ? "，路线文件可更新" : string.Empty);
             }
         }
         else if (_failedVideoId == videoId)
@@ -526,6 +651,7 @@ public sealed class GuideRouteService
             Status.NotLocated => "小地图无法识别，画质请选 1080P",
             Status.OtherMap => $"视频在：{detail}",
             Status.Waiting => "等你跟上",
+            Status.Loaded => $"已载入全程路线{detail}",
             _ => $"已识别到后面 {detail} 秒",
         };
         if (status == _status)
@@ -535,7 +661,8 @@ public sealed class GuideRouteService
 
         // 识别过程中的短暂切换不提示：菜单、过场时会反复出现
         var isTransient = status is Status.Off or Status.InTask or Status.Recognizing
-                          || status == Status.Ready && _status is Status.Waiting or Status.NoMiniMap or Status.NotLocated;
+                          || status == Status.Ready && _status is Status.Waiting or Status.NoMiniMap or Status.NotLocated
+                          || status == Status.Loaded && _status is Status.Waiting;
         _status = status;
         if (!isTransient)
         {

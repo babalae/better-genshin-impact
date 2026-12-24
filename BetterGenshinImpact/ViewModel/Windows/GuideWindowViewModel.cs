@@ -8,8 +8,10 @@ using System.Windows.Threading;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GuideRoute;
 using BetterGenshinImpact.Service.Guide;
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.View.Pages;
+using BetterGenshinImpact.View.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Wpf.Ui;
@@ -54,6 +56,9 @@ public partial class GuideWindowViewModel : ObservableObject, IViewModel
 
     /// <summary>视频跟跑的状态</summary>
     private readonly GuideRouteState _routeState;
+
+    /// <summary>视频跟跑，用于离线生成全程路线</summary>
+    private readonly GuideRouteService _routeService;
 
     /// <summary>鼠标进入计时</summary>
     private readonly DispatcherTimer _enterTimer;
@@ -147,6 +152,7 @@ public partial class GuideWindowViewModel : ObservableObject, IViewModel
         INavigationService navigationService, GuideRouteService routeService)
     {
         _service = service;
+        _routeService = routeService;
         _routeState = routeService.State;
         _library = library;
         _navigationService = navigationService;
@@ -216,7 +222,11 @@ public partial class GuideWindowViewModel : ObservableObject, IViewModel
 
     /// <summary>跟跑按钮提示，附上当前状态</summary>
     public string RouteToolTip => WithHotkey("视频跟跑：把视频里的路线画到地图上", _hotKeyConfig.GuideRouteHotkey)
-                                  + (string.IsNullOrEmpty(_routeState.StatusText) ? string.Empty : $"\n{_routeState.StatusText}");
+                                  + (string.IsNullOrEmpty(_routeState.StatusText) ? string.Empty : $"\n{_routeState.StatusText}")
+                                  + (_routeState.IsGenerating ? $"\n正在生成全程路线，可在设置菜单中{_routeState.GenerateText}" : string.Empty);
+
+    /// <summary>视频跟跑状态，离线生成的菜单项直接绑定</summary>
+    public GuideRouteState RouteState => _routeState;
 
     /// <summary>沉浸按钮提示</summary>
     public string ImmersiveToolTip => "沉浸模式（B 站网页全屏）";
@@ -697,6 +707,26 @@ public partial class GuideWindowViewModel : ObservableObject, IViewModel
     /// <summary>视频跟跑开关</summary>
     [RelayCommand]
     private void ToggleRoute() => _service.ToggleRoute();
+
+    /// <summary>开始或取消离线生成全程路线。会丢失较新的内容时先确认</summary>
+    [RelayCommand]
+    private void ToggleGenerateRoute()
+    {
+        if (!_routeState.IsGenerating && _routeState.IsRouteFileNewer)
+        {
+            var result = ThemedMessageBox.Question(
+                I18nService.Instance.Translate("已有的路线文件由更新版本的 BetterGI 生成，重新生成会丢失其中较新的内容。是否继续？"),
+                I18nService.Instance.Translate("重新生成全程路线"),
+                MessageBoxButton.OKCancel,
+                MessageBoxResult.Cancel);
+            if (result != MessageBoxResult.OK)
+            {
+                return;
+            }
+        }
+
+        _routeService.ToggleGenerate();
+    }
 
     /// <summary>沉浸模式开关</summary>
     [RelayCommand]

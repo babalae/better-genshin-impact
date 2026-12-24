@@ -34,8 +34,14 @@ public sealed class GuideFrameBridge(ILogger logger) : IGuideFrameSource, IDispo
     /// <summary>共享内存编号</summary>
     private int _bufferSerial;
 
-    /// <summary>是否需要画面</summary>
+    /// <summary>是否需要提前识别播放位置附近的画面</summary>
     private bool _isCapturing;
+
+    /// <summary>是否需要播放位置</summary>
+    private bool _isTracking;
+
+    /// <summary>是否正在离线生成</summary>
+    private bool _isGenerating;
 
     /// <summary>
     /// 共享内存。仍有画面在识别线程上使用时，等它们归还后再释放
@@ -86,6 +92,29 @@ public sealed class GuideFrameBridge(ILogger logger) : IGuideFrameSource, IDispo
     public event Action<string>? Failed;
 
     /// <inheritdoc />
+    public GuideVideoInfo? Video { get; private set; }
+
+    /// <inheritdoc />
+    public event Action? VideoChanged;
+
+    /// <inheritdoc />
+    public event Action<GuideGenerateProgress>? GenerateProgressed;
+
+    /// <inheritdoc />
+    public bool IsTracking
+    {
+        get => _isTracking;
+        set
+        {
+            if (_isTracking != value)
+            {
+                _isTracking = value;
+                PostCapture();
+            }
+        }
+    }
+
+    /// <inheritdoc />
     public bool IsCapturing
     {
         get => _isCapturing;
@@ -97,6 +126,20 @@ public sealed class GuideFrameBridge(ILogger logger) : IGuideFrameSource, IDispo
                 PostCapture();
             }
         }
+    }
+
+    /// <inheritdoc />
+    public void StartGenerating(string videoId)
+    {
+        _isGenerating = true;
+        Post(new { type = "routeGenerate", videoId, enabled = true });
+    }
+
+    /// <inheritdoc />
+    public void StopGenerating()
+    {
+        _isGenerating = false;
+        Post(new { type = "routeGenerate", enabled = false });
     }
 
     /// <summary>
@@ -140,8 +183,17 @@ public sealed class GuideFrameBridge(ILogger logger) : IGuideFrameSource, IDispo
                 // 页面重新加载，之前的共享内存对新页面无效
                 Retire();
                 PostCapture();
+                SetVideo(null);
                 break;
-            case "routeBuffer" when IsCapturing:
+            case "routeVideo":
+                // 刚换视频时只有标识，信息读到后再发一次
+                SetVideo(GuideVideoInfo.Parse(message));
+                break;
+            case "routeGenerate" when _isGenerating && GuideGenerateProgress.Parse(message) is { } progress:
+                _isGenerating = progress.State == GuideGenerateState.Running;
+                GenerateProgressed?.Invoke(progress);
+                break;
+            case "routeBuffer" when IsCapturing || _isGenerating:
                 Allocate(GuideFrameMessage.ReadInt(message, "bytes") ?? 0);
                 break;
             case "routeFrame":
@@ -162,6 +214,18 @@ public sealed class GuideFrameBridge(ILogger logger) : IGuideFrameSource, IDispo
     }
 
     /// <summary>
+    /// 更新当前视频的信息
+    /// </summary>
+    private void SetVideo(GuideVideoInfo? video)
+    {
+        if (Video != video)
+        {
+            Video = video;
+            VideoChanged?.Invoke();
+        }
+    }
+
+    /// <summary>
     /// 收到画面：包装成对象交给订阅方，没有订阅方时直接归还
     /// </summary>
     private void OnFrame(JObject json)
@@ -176,7 +240,8 @@ public sealed class GuideFrameBridge(ILogger logger) : IGuideFrameSource, IDispo
         var frame = new GuideVideoFrame(message.VideoId, message.Time, message.Width, message.Height,
             shared.Address + message.Slot * (nint)shared.SlotBytes,
             () => _dispatcher.BeginInvoke(() => Release(shared, message.Slot)));
-        if (IsCapturing && FrameArrived is { } handler)
+        // 刚停止识别时仍在途中的画面也照常处理：页面已经把所在的分片记为完成，不会再送
+        if (FrameArrived is { } handler)
         {
             handler(frame);
         }
@@ -254,9 +319,9 @@ public sealed class GuideFrameBridge(ILogger logger) : IGuideFrameSource, IDispo
     }
 
     /// <summary>
-    /// 告诉页面是否需要画面
+    /// 告诉页面是否需要播放位置和画面
     /// </summary>
-    private void PostCapture() => Post(new { type = "routeCapture", enabled = _isCapturing });
+    private void PostCapture() => Post(new { type = "routeCapture", tracking = _isTracking, enabled = _isCapturing });
 
     /// <summary>
     /// 发送消息到页面
@@ -281,6 +346,8 @@ public sealed class GuideFrameBridge(ILogger logger) : IGuideFrameSource, IDispo
     {
         _core = null;
         _isCapturing = false;
+        _isTracking = false;
+        _isGenerating = false;
         Retire();
     }
 }

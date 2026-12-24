@@ -8,7 +8,12 @@ namespace BetterGenshinImpact.GuideRoute.Capture;
 public interface IGuideFrameSource
 {
     /// <summary>
-    /// 是否需要画面。关闭时网页仍留存已缓冲的压缩数据，重新开启后可以立即识别
+    /// 是否需要播放位置。已有路线文件时不用识别画面，但仍然需要播放位置
+    /// </summary>
+    bool IsTracking { get; set; }
+
+    /// <summary>
+    /// 是否需要提前识别播放位置附近的画面。关闭时网页仍留存已缓冲的压缩数据，重新开启后可以立即识别
     /// </summary>
     bool IsCapturing { get; set; }
 
@@ -31,6 +36,33 @@ public interface IGuideFrameSource
     /// 当前视频无法提前识别（编码不支持、页面结构变化等），参数为原因
     /// </summary>
     event Action<string>? Failed;
+
+    /// <summary>
+    /// 当前视频的信息。还没读到，或不是带 BV 号的普通视频时为 null
+    /// </summary>
+    GuideVideoInfo? Video { get; }
+
+    /// <summary>
+    /// <see cref="Video"/> 变化：换视频、切集、页面刷新
+    /// </summary>
+    event Action? VideoChanged;
+
+    /// <summary>
+    /// 开始离线生成：由页面请求整个视频，画面同样通过 <see cref="FrameArrived"/> 送出。
+    /// 停止后再次开始会接着上次的进度
+    /// </summary>
+    /// <param name="videoId">视频标识，页面已经切换到其他视频时报告失败</param>
+    void StartGenerating(string videoId);
+
+    /// <summary>
+    /// 停止离线生成，之后不再报告进度
+    /// </summary>
+    void StopGenerating();
+
+    /// <summary>
+    /// 离线生成的进度和结果
+    /// </summary>
+    event Action<GuideGenerateProgress>? GenerateProgressed;
 }
 
 /// <summary>

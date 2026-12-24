@@ -621,6 +621,11 @@
                                 <ui:MenuItem Command="{Binding ToggleDanmakuCommand}"
                                              Header="{i18n:T 弹幕（B 站）}"
                                              IsChecked="{Binding State.Danmaku, Mode=OneWay, TargetNullValue=False}" />
+                                <ui:MenuItem Command="{Binding ToggleGenerateRouteCommand}"
+                                             Header="{Binding RouteState.GenerateText, Mode=OneWay}"
+                                             Icon="{ui:SymbolIcon Directions24}"
+                                             IsEnabled="{Binding RouteState.CanGenerate, Mode=OneWay}"
+                                             ToolTip="{i18n:T 提前识别整个视频，以后打开时直接显示全程路线（B 站视频）}" />
                                 <ui:MenuItem Header="{i18n:T 网页缩放}" Icon="{ui:SymbolIcon Search24}">
                                     <b:Interaction.Behaviors>
                                         <behavior:MenuOptionsBehavior Options="{Binding ZoomOptions}" />

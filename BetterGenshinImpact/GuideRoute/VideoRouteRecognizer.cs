@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Tasks;
 using BetterGenshinImpact.GuideRoute.Capture;
 using BetterGenshinImpact.GuideRoute.Locating;
 using BetterGenshinImpact.GuideRoute.Routes;
@@ -19,8 +20,8 @@ namespace BetterGenshinImpact.GuideRoute;
 /// <param name="logger">日志</param>
 public sealed class VideoRouteRecognizer(VideoMiniMapLocator locator, ILogger<VideoRouteRecognizer> logger) : IDisposable
 {
-    /// <summary>待处理的画面</summary>
-    private readonly BlockingCollection<GuideVideoFrame> _frames = [];
+    /// <summary>待处理的工作：识别一帧画面，或通知前面的画面已经识别完</summary>
+    private readonly BlockingCollection<Action> _works = [];
 
     /// <summary>当前视频的样本，按视频时间保存，只在识别线程上使用</summary>
     private readonly Dictionary<double, RouteSample> _samples = [];
@@ -49,13 +50,39 @@ public sealed class VideoRouteRecognizer(VideoMiniMapLocator locator, ILogger<Vi
     /// </summary>
     public void Enqueue(GuideVideoFrame frame)
     {
+        AddWork(() =>
+        {
+            using (frame)
+            {
+                Process(frame);
+            }
+
+            RouteChanged?.Invoke();
+        });
+    }
+
+    /// <summary>
+    /// 等已经加入的画面全部识别完，返回此时的路线，在界面线程调用
+    /// </summary>
+    public Task<VideoRoute> FlushAsync()
+    {
+        var completion = new TaskCompletionSource<VideoRoute>(TaskCreationOptions.RunContinuationsAsynchronously);
+        AddWork(() => completion.SetResult(Route));
+        return completion.Task;
+    }
+
+    /// <summary>
+    /// 交给识别线程，首次使用时启动线程
+    /// </summary>
+    private void AddWork(Action work)
+    {
         if (_thread == null)
         {
             _thread = new Thread(Run) { IsBackground = true, Name = "GuideRoute", Priority = ThreadPriority.BelowNormal };
             _thread.Start();
         }
 
-        _frames.Add(frame);
+        _works.Add(work);
     }
 
     /// <summary>
@@ -63,16 +90,11 @@ public sealed class VideoRouteRecognizer(VideoMiniMapLocator locator, ILogger<Vi
     /// </summary>
     private void Run()
     {
-        foreach (var frame in _frames.GetConsumingEnumerable())
+        foreach (var work in _works.GetConsumingEnumerable())
         {
             try
             {
-                using (frame)
-                {
-                    Process(frame);
-                }
-
-                RouteChanged?.Invoke();
+                work();
             }
             catch (Exception e)
             {
@@ -102,5 +124,5 @@ public sealed class VideoRouteRecognizer(VideoMiniMapLocator locator, ILogger<Vi
     /// <summary>
     /// 结束识别线程
     /// </summary>
-    public void Dispose() => _frames.CompleteAdding();
+    public void Dispose() => _works.CompleteAdding();
 }
