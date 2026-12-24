@@ -83,16 +83,51 @@ public class MarkerPlacementTests
         MarkerStep Locate(params MapTarget[] hits) =>
             MapMarkerNavigation.LocateTrackedStar(projected, hits, image, true).Step;
 
-        // 同一对星放大后由 14 px 分开到 28 px，角色遮挡和目标可见时均需重新核验。
+        // 从 14 px 放大到 28 px 仍不够。雪地实测 38 px 也会出现两个同名选项。
         var target = Icon(960, 540);
         var near = Icon(974, 540);
-        var separated = Icon(988, 540);
+        var separated = Icon(1010, 540);
         Assert.Equal(MarkerStep.Obstructed, Locate(near));
         Assert.Equal(MarkerStep.Obstructed, Locate(target, near));
+        Assert.Equal(MarkerStep.Obstructed, Locate(Icon(988, 540)));
+        Assert.Equal(MarkerStep.Obstructed, Locate(Icon(965, 502)));
+        Assert.Equal(MarkerStep.Obstructed, Locate(target, Icon(965, 502)));
         Assert.Equal(MarkerStep.CoveredByPlayer, Locate(separated));
         Assert.Equal(MarkerStep.Reuse, Locate(target, separated));
-        // 投影距邻星 28 px，但实际可见星中心距邻星只有 26 px。
+        // 投影距邻星 50 px，但实际可见星中心距邻星只有 48 px。
         Assert.Equal(MarkerStep.Obstructed, Locate(Icon(962, 540), separated));
+    }
+
+    [Fact]
+    public void StopStartsAtActualTrackingZoomAndOnlyEnlarges()
+    {
+        Assert.Equal(new[] { 1.24, 1 }, MapMarkerNavigation.StopZoomLevels(1.24));
+        Assert.Equal(new[] { 1.75, 1.5, 1.25, 1 }, MapMarkerNavigation.StopZoomLevels(1.75));
+        Assert.Equal(new[] { 1d }, MapMarkerNavigation.StopZoomLevels(1));
+    }
+
+    [Fact]
+    public void StopChecksBrightSnowNeighborWithoutCountingTheTrackedStarItself()
+    {
+        var path = System.IO.Path.Combine(AppContext.BaseDirectory, "GameTask", "AutoPathing", "MapMarker",
+            "Assets", "1920x1080", "MapStar.png");
+        using var template = Cv2.ImRead(path, ImreadModes.Grayscale);
+        Assert.False(template.Empty());
+        using var image = new Mat(1080, 1920, MatType.CV_8UC1, Scalar.All(235));
+        using var shape = new Mat();
+        Cv2.Threshold(template, shape, 225, 255, ThresholdTypes.Binary);
+        var pixel = new Point(960, 544);
+        bool Blocked(int x, int y)
+        {
+            image.SetTo(Scalar.All(235));
+            using var patch = new Mat(image, new Rect(x - template.Width / 2, y - template.Height / 2,
+                template.Width, template.Height));
+            patch.SetTo(Scalar.All(255), shape);
+            return HasBrightStopNeighbor(image, template, pixel, 48);
+        }
+        Assert.False(Blocked(960, 544));
+        Assert.True(Blocked(965, 506));
+        Assert.False(Blocked(968, 483));
     }
 
     [Fact]

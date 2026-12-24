@@ -24,7 +24,7 @@ namespace BetterGenshinImpact.GameTask.AutoPathing.MapMarker;
 internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
 {
     // 仅同一实例刚完成的节点可停止。保存实际选中星的世界位置，不能跨视口复用像素。
-    private (MarkerMovement Leg, Point2d Destination, Point2d Star)? _completed;
+    private (MarkerMovement Leg, Point2d Destination, Point2d Star, double Zoom)? _completed;
 
     // 解绑或输入后端已切换时，旧节点不得继续操作窗口。
     internal static void CheckBinding(GameRuntime runtime, CancellationToken ct)
@@ -102,7 +102,7 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
             throw new InvalidOperationException($"标记导航未{(movement.FacingOnly ? "朝向" : "到达")} {destination}，{result.State}。");
         var grid = tracked.Grid;
         _completed = (movement, destination, new Point2d((grid.OffsetX - tracked.Choice.Pixel.X) / grid.PixelsPerUnit,
-            (grid.OffsetY - tracked.Choice.Pixel.Y) / grid.PixelsPerUnitY));
+            (grid.OffsetY - tracked.Choice.Pixel.Y) / grid.PixelsPerUnitY), tracked.Zoom);
         if (movement.FacingOnly) Logger.LogInformation("标记导航 已朝向 {Point}", destination);
         else Logger.LogInformation("标记导航 已到达 {Point}", destination);
     }
@@ -117,7 +117,7 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
         using var panel = new MapMarkerPanel();
         using var detector = new MapTargetDetector();
         var mapName = movement.Map.ToString();
-        Logger.LogInformation("标记导航 准备停止追踪 {Point}，原追踪星 {Star}", destination, completed.Star);
+        Logger.LogInformation("标记导航 准备停止追踪 {Point}，原追踪星 {Star}，原缩放 {Zoom:F2}", destination, completed.Star, completed.Zoom);
         int width, height;
         using (var main = CaptureFrame(runtime, ct))
         {
@@ -139,7 +139,7 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
 
         bool moved = false;
         double zoomLimit = double.MaxValue;
-        foreach (var level in ZoomLevels(TpTask.GetDisplayTpPointZoomLevel(mapName)))
+        foreach (var level in StopZoomLevels(completed.Zoom))
         {
             if (level >= zoomLimit) continue;
             using (var before = CaptureMap(panel, width, height, ct))
@@ -161,6 +161,8 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
                     continue;
                 }
 
+                // 滚轮量化可能导致请求放大后实际仍停在冲突档位。
+                if (zoom >= zoomLimit) break;
                 var projected = grid.Project(completed.Star);
                 var choice = new MarkerPlacement(MarkerStep.Outside, projected);
                 if (MarkerPlacement.CanClick(projected, width, height))
@@ -171,6 +173,9 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
                         detector.FindExistingStar(frame.CacheGreyMat, projected, movement, grid) is { } star)
                         targets.Add(star);
                     choice = LocateTrackedStar(projected, targets, frame.SrcMat, !movement.FacingOnly && !moved);
+                    if (choice.Step is (MarkerStep.Reuse or MarkerStep.CoveredByPlayer) &&
+                        detector.HasBrightStopNeighbor(frame.CacheGreyMat, choice.Pixel, StopClearance))
+                        choice = new MarkerPlacement(MarkerStep.Obstructed, choice.Pixel);
                     // 一帧发现邻星即放弃本档，不能等它漏检后点击。放大后重新做双帧定位。
                     if (choice.Step == MarkerStep.Obstructed)
                     {
@@ -194,6 +199,8 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
                     previous = null;
                     await tp.MoveMapTo(completed.Star.X, completed.Star.Y, mapName, level);
                     await runtime.Delay(500, ct);
+                    // 拖图后视口已变，即使在最大放大档也要从头采样确认两帧。
+                    attempt = -1;
                     continue;
                 }
                 if (choice.Step is not (MarkerStep.Reuse or MarkerStep.CoveredByPlayer)) break;
@@ -206,6 +213,16 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
         throw new InvalidOperationException("无法稳定定位原追踪星，未点击停止追踪。");
     }
 
+    // 停止时先复用实际选星档位，仍无法区分才逐档放大，避免缩小后将两星合并成同名列表。
+    internal static IEnumerable<double> StopZoomLevels(double zoom)
+    {
+        for (; zoom > 1; zoom -= .25) yield return zoom;
+        yield return 1;
+    }
+
+    // 雪地实测相隔 38 px 仍会触发同名列表。停止时留出两个星标的半对角线之和。
+    private const int StopClearance = 48;
+
     // 已到达时角色可能盖住整颗星。仅允许已确认星的重投影与实际角色箭头重合，详情仍须独立确认。
     internal static MarkerPlacement LocateTrackedStar(Point projected, IReadOnlyList<MapTarget> targets,
         Mat image, bool arrived)
@@ -215,7 +232,8 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
             projected.DistanceTo(new Point(t.X, t.Y)) <= 6 * scale).ToArray();
         // 6 px 只用于认定目标。实际点击必须检查整个图标范围，箭头遮挡时不能排除任何可见星。
         bool Blocked(Point pixel, MapTarget? selected) => targets.Any(t => t.Kind == MapTargetDetector.Star &&
-            t != selected && MarkerPlacement.BlocksStarClick(t, pixel, scale));
+            t != selected && (MarkerPlacement.BlocksStarClick(t, pixel, scale) ||
+                pixel.DistanceTo(new Point(t.X, t.Y)) <= StopClearance * scale));
         if (stars.Length > 1) return new(MarkerStep.Obstructed, projected);
         if (stars.Length == 1 && stars[0].Score >= .82)
         {

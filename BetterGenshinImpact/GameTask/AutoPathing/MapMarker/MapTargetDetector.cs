@@ -213,6 +213,31 @@ internal sealed class MapTargetDetector : IDisposable
             (int)Math.Round(32 * scale), (int)Math.Round(36 * scale), score) { Supplemental = true });
     }
 
+    // 停止追踪时，雪地上漏检的邻星也可能触发同名列表。高亮轮廓只用于拦截，不作为点击依据。
+    internal bool HasBrightStopNeighbor(Mat image, Point pixel, int radius) =>
+        HasBrightStopNeighbor(image, Template("MapStar"), pixel, radius);
+
+    internal static bool HasBrightStopNeighbor(Mat image, Mat template, Point pixel, int radius)
+    {
+        if (image.Width < 1920) return false;
+        var window = new Rect(pixel.X - template.Width / 2 - radius, pixel.Y - template.Height / 2 - radius,
+            template.Width + 2 * radius, template.Height + 2 * radius);
+        if (window.X < 0 || window.Y < 0 || window.Right > image.Width || window.Bottom > image.Height) return true;
+        using var crop = new Mat(image, window);
+        using var white = new Mat();
+        using var shape = new Mat();
+        using var scores = new Mat();
+        Cv2.Threshold(crop, white, 245, 255, ThresholdTypes.Binary);
+        Cv2.Threshold(template, shape, 225, 255, ThresholdTypes.Binary);
+        Cv2.MatchTemplate(white, shape, scores, TemplateMatchModes.CCoeffNormed);
+        using var ring = new Mat(scores.Size(), MatType.CV_8UC1, Scalar.All(0));
+        var center = new Point(radius, radius);
+        Cv2.Circle(ring, center, radius, Scalar.All(255), -1);
+        Cv2.Circle(ring, center, 6, Scalar.All(0), -1);
+        Cv2.MinMaxLoc(scores, out _, out var peak, out _, out _, ring);
+        return peak >= .90;
+    }
+
     // 极浅背景会淹没普通白色轮廓。仅凭高亮不能加入通用检测或确认保存成功。
     internal MapTarget? FindExistingStar(Mat image, Point projected, MarkerMovement movement, MarkerProjection grid) =>
         FindExistingStar(image, Template("MapStar"), projected, movement, grid, forReuse: true);
