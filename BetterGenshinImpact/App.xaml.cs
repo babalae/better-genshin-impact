@@ -106,11 +106,18 @@ public partial class App : Application
     /// <summary>保留启动请求的结果，Dispatcher 尚未恢复启动续体时也能取到已确定的退出码。</summary>
     private Task<int>? _cliRun;
 
-    /// <summary>通过退出检查后，自动退出的进程只请求取消，统一由启动流程等待归档并关闭。</summary>
+    /// <summary>用户已确认关闭窗口或从托盘退出，启动流程将在交付结果后关闭应用。</summary>
+    private bool _cliCloseRequested;
+
+    /// <summary>通过退出检查后，由启动流程等待自动退出或仍需交付结果文件的运行归档并关闭。</summary>
     internal bool TryCancelCliRunOnExit()
     {
-        if (IsCliShutdown) return true;
-        if (!CommandLineOptions.Instance.ExitOnComplete) return false;
+        if (IsCliShutdown || _cliCloseRequested) return true;
+        var options = CommandLineOptions.Instance;
+        // 已交付结果的常驻实例按普通流程关闭。
+        if (!options.ExitOnComplete && (options.ResultPath is null || _cliRun is { IsCompleted: true }))
+            return false;
+        _cliCloseRequested = true;
         _host.Services.GetRequiredService<PuloniaCliRunner>().RequestExit();
         return true;
     }
@@ -687,7 +694,7 @@ public partial class App : Application
             {
                 _cliRun = _host.Services.GetRequiredService<PuloniaTaskTriggerHost>().HandleActivationAsync(options);
                 var code = await _cliRun;
-                if (options.ExitOnComplete)
+                if (options.ExitOnComplete || _cliCloseRequested)
                     await ShutdownCliAsync(code);
             }
         }

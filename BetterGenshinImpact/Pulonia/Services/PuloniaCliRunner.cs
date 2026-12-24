@@ -16,7 +16,7 @@ namespace BetterGenshinImpact.Pulonia.Services;
 /// <summary>把 CLI 控制参数映射到本实例的 Pulonia 队列，运行状态和历史均由任务服务维护。</summary>
 public sealed class PuloniaCliRunner(IPuloniaTaskService tasks, PuloniaTaskStore store, ILogger<PuloniaCliRunner> logger)
 {
-    /// <summary>自动退出进程只有一次启动请求，窗口显示后、提交前的退出信号也要保留。</summary>
+    /// <summary>需要自动退出或交付结果文件的请求只能独占启动，窗口显示后、提交前的退出信号也要保留。</summary>
     private readonly TaskCompletionSource _exitRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>窗口和托盘共用本次运行的取消路径，不取消归档等待。</summary>
@@ -45,11 +45,12 @@ public sealed class PuloniaCliRunner(IPuloniaTaskService tasks, PuloniaTaskStore
     {
         string? runId = null;
         PuloniaTaskRunView run;
+        var watchExit = options.ExitOnComplete || options.ResultPath is not null;
         try
         {
             using var cancel = options.CancelEventName is { } name ? EventWaitHandle.OpenExisting(name) : null;
             // 预先发出的停止信号必须在入队之前消费，不能让第一个节点抢先开始。
-            if ((options.ExitOnComplete && _exitRequested.Task.IsCompleted) || cancel?.WaitOne(0) == true)
+            if ((watchExit && _exitRequested.Task.IsCompleted) || cancel?.WaitOne(0) == true)
             {
                 WriteResult(options.ResultPath, options.PuloniaPlanId, "cancelled");
                 return 130;
@@ -74,7 +75,7 @@ public sealed class PuloniaCliRunner(IPuloniaTaskService tasks, PuloniaTaskStore
                 catch (Exception ex) { logger.LogWarning(ex, "无法写入 Pulonia 运行 {RunId} 的初始状态", runId); }
             }
 
-            try { run = await WaitAsync(runId, cancel, options.ExitOnComplete, ct).ConfigureAwait(false); }
+            try { run = await WaitAsync(runId, cancel, watchExit, ct).ConfigureAwait(false); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 // 令牌只取消等待。若运行已归档则交付真实结果，否则保留已发布的进度快照。
@@ -110,14 +111,14 @@ public sealed class PuloniaCliRunner(IPuloniaTaskService tasks, PuloniaTaskStore
     }
 
     /// <summary>事件只唤醒一次等待，取消和完成都在调用链内等待，完成后撤销后台注册。</summary>
-    private async Task<PuloniaTaskRunView> WaitAsync(string runId, EventWaitHandle? cancel, bool exitOnComplete, CancellationToken ct)
+    private async Task<PuloniaTaskRunView> WaitAsync(string runId, EventWaitHandle? cancel, bool watchExit, CancellationToken ct)
     {
         var completion = tasks.WaitForCompletionAsync(runId, ct);
-        if (cancel is null && !exitOnComplete)
+        if (cancel is null && !watchExit)
             return await completion.ConfigureAwait(false);
 
         // 常驻实例的每次请求仍使用各自的信号。
-        var signal = exitOnComplete ? _exitRequested : new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var signal = watchExit ? _exitRequested : new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var registration = cancel is null ? null : ThreadPool.RegisterWaitForSingleObject(cancel, (_, _) => signal.TrySetResult(),
             null, Timeout.Infinite, executeOnlyOnce: true);
         try

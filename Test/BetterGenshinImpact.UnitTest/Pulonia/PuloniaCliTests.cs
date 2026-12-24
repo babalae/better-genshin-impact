@@ -349,11 +349,13 @@ public sealed class PuloniaCliTests : IDisposable
 
     /// <summary>预置事件不得入队，运行中发出事件只取消本次运行，随后排队的请求正常结束。</summary>
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
-    public async Task Cancellation_OnlyStopsSubmittedRun(bool signaled, bool windowExit)
+    [InlineData(true, false, true)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, false)]
+    public async Task Cancellation_OnlyStopsSubmittedRun(bool signaled, bool windowExit, bool exitOnComplete)
     {
         var name = $@"Local\bgi-cli-{Guid.NewGuid():N}";
         using var cancel = new EventWaitHandle(signaled, EventResetMode.AutoReset, name);
@@ -370,7 +372,8 @@ public sealed class PuloniaCliTests : IDisposable
         var runner = new PuloniaCliRunner(service, _store, NullLogger<PuloniaCliRunner>.Instance);
         if (windowExit && signaled) runner.RequestExit();
         var options = Parse(["--result", ResultPath, "--pulonia-run", "plan", "--no-power-action",
-            "--exit-on-complete", .. windowExit ? Array.Empty<string>() : new[] { "--cancel-event", name }]);
+            .. exitOnComplete ? new[] { "--exit-on-complete" } : Array.Empty<string>(),
+            .. windowExit ? Array.Empty<string>() : new[] { "--cancel-event", name }]);
         var run = runner.RunAsync(options).WaitAsync(TimeSpan.FromSeconds(15));
         if (signaled)
         {
@@ -389,6 +392,8 @@ public sealed class PuloniaCliTests : IDisposable
             else cancel.Set();
             Assert.Equal(130, await run);
             Assert.Equal(id, ReadResult().Value<string>("runId"));
+            Assert.Equal(Path.GetRelativePath(Global.StartUpPath, _store.GetHistoryPath("plan", id)),
+                ReadResult().Value<string>("historyPath"));
             Assert.Equal(1, ReadResult()["nodeSummary"]!.Value<int>("cancelled"));
             var next = await service.WaitForCompletionAsync(other).WaitAsync(TimeSpan.FromSeconds(15));
             Assert.Equal(PuloniaTaskRunStatus.Succeeded, next.Status);
@@ -439,11 +444,12 @@ public sealed class PuloniaCliTests : IDisposable
         Assert.Equal(id, Assert.Single(await _store.ListHistoryAsync()).RunId);
     }
 
-    /// <summary>目标仍在排队时，取消事件不得停止正在执行的另一次运行。</summary>
+    /// <summary>目标仍在排队时，取消事件或关窗只归档目标运行，不停止正在执行的另一次运行。</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Cancellation_QueuedRunDoesNotStopCurrentRun(bool windowExit)
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task Cancellation_QueuedRunDoesNotStopCurrentRun(bool windowExit, bool exitOnComplete)
     {
         await SavePlanAsync();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -461,15 +467,20 @@ public sealed class PuloniaCliTests : IDisposable
         var name = $@"Local\bgi-cli-{Guid.NewGuid():N}";
         using var cancel = new EventWaitHandle(false, EventResetMode.ManualReset, name);
         var runner = new PuloniaCliRunner(service, _store, NullLogger<PuloniaCliRunner>.Instance);
-        var options = Parse(["--pulonia-run", "plan", "--cancel-event", name, "--result", ResultPath,
-            .. windowExit ? new[] { "--exit-on-complete" } : Array.Empty<string>()]);
+        var options = Parse(["--pulonia-run", "plan", "--result", ResultPath,
+            .. exitOnComplete ? new[] { "--exit-on-complete" } : Array.Empty<string>(),
+            .. windowExit ? Array.Empty<string>() : new[] { "--cancel-event", name }]);
         var run = runner.RunAsync(options).WaitAsync(TimeSpan.FromSeconds(15));
         var target = await queued.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal("queued", (await ReadProgressAsync(run)).Value<string>("status"));
         if (windowExit) runner.RequestExit();
         else cancel.Set();
         Assert.Equal(130, await run);
-        Assert.Equal("cancelled", ReadResult().Value<string>("status"));
-        Assert.Equal(target, ReadResult().Value<string>("runId"));
+        var result = ReadResult();
+        Assert.Equal("cancelled", result.Value<string>("status"));
+        Assert.Equal(target, result.Value<string>("runId"));
+        Assert.Equal(Path.GetRelativePath(Global.StartUpPath, _store.GetHistoryPath("plan", target)),
+            result.Value<string>("historyPath"));
         Assert.Equal(PuloniaTaskRunStatus.Running, (await service.GetRunAsync(active)).Status);
         release.SetResult();
         var completed = await service.WaitForCompletionAsync(active).WaitAsync(TimeSpan.FromSeconds(15));
