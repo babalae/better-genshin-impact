@@ -117,6 +117,24 @@ public class BigMapLandmarkTests
         Assert.InRange(fitted!.Value, .590, .591);
     }
 
+    // 真实提瓦特地标构造的长边：1173、1337、1325 满足验收，8、10、950 仅有消歧资格。
+    [Fact]
+    public void LongSeedPairsKeepCompetitorNearLowerScaleBound()
+    {
+        List<MapLandmark> icons =
+        [
+            new(LandmarkKind.Waypoint, 1454, 555.15), new(LandmarkKind.Waypoint, 1364, 526.15),
+            new(LandmarkKind.Waypoint, 465, 537.15)
+        ];
+        var points = MapLazyAssets.Get().ScenesDic["Teyvat"].Points;
+        var competitor = new LandmarkLocator(points.Where(p => p.Id is "8" or "10" or "950"));
+        Assert.Null(competitor.EstimateGrid(icons, 1920, 6, 2.361, out var scale));
+        Assert.InRange(scale!.Value * 6 / 2.361, .941, .942);
+
+        Assert.Null(LandmarkLocator.ForMap("Teyvat").EstimateGrid(icons, 1920, 6, 2.361, out var best));
+        Assert.InRange(best!.Value * 6 / 2.361, 1.020, 1.021);
+    }
+
     // 两组点在首个图标处重合，比例差异导致视口远端分离。
     [Fact]
     public void AmbiguityCheckIsIndependentOfIconOrder()

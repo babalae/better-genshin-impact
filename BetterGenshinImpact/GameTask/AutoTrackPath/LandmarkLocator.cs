@@ -105,7 +105,8 @@ internal sealed class LandmarkLocator
             var a = icons[first];
             var b = icons[second];
             double dx = a.X - b.X, dy = a.Y - b.Y;
-            double tolerance = (.05 * length + 5) / prior;
+            // 由单轴残差不超过 4 px 和比例下界反推世界坐标搜索范围，保留 5 px 余量。
+            double tolerance = (SearchScaleDeviation * length + 5) / ((1 - SearchScaleDeviation) * prior);
             foreach (var p in _points)
             {
                 if (!Compatible(p, a)) continue;
