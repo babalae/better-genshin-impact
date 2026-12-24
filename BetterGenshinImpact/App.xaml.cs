@@ -34,6 +34,7 @@ using BetterGenshinImpact.GameTask.Runtime.WebPage;
 using BetterGenshinImpact.GuideRoute;
 using BetterGenshinImpact.GuideRoute.Locating;
 using BetterGenshinImpact.GuideRoute.Mask;
+using BetterGenshinImpact.GuideRoute.Pointer;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.Extensions;
 using BetterGenshinImpact.Helpers.Win32;
@@ -405,6 +406,10 @@ public partial class App : Application
                 services.AddSingleton<VideoRouteRecognizer>();
                 services.AddSingleton<MapRouteState>();
                 services.AddSingleton<IMaskWindowSnapshotSource<MapRouteScene>>(sp => sp.GetRequiredService<MapRouteState>());
+                services.AddSingleton<VideoMiniMapStore>();
+                services.AddSingleton<VideoPointerState>();
+                services.AddSingleton<IMaskWindowSnapshotSource<VideoPointerScene>>(sp => sp.GetRequiredService<VideoPointerState>());
+                services.AddSingleton<VideoPointerService>();
                 services.AddSingleton<GuideRouteService>();
                 services.AddSingleton<GuideWindowService>();
                 services.AddSingleton<IGuideWindowService>(sp => sp.GetRequiredService<GuideWindowService>());

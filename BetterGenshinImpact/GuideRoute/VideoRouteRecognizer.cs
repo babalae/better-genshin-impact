@@ -90,7 +90,7 @@ public sealed class VideoRouteRecognizer(VideoMiniMapLocator locator, ILogger<Vi
         if (frame.VideoId != Route.VideoId)
         {
             _samples.Clear();
-            locator.Reset();
+            locator.Reset(frame.VideoId);
         }
 
         using var bgra = frame.AsMat();

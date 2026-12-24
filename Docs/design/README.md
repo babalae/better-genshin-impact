@@ -29,6 +29,7 @@
 - [JS 脚本自定义 HTML 设置页](js-script-html-settings.md)（第 3 版，已在 `feat/js-html-settings` 分支实现，待界面验收）
 - [悬浮小窗（攻略小窗）](guide-window.md)（第 2 版，已确认，实施中；首版代码已完成，待游戏内验证）
 - [视频跟跑：识别小窗视频的路线，画到地图遮罩](guide-route.md)（第 2 版，已实现，待游戏内验收；拦截 B 站播放器的视频数据提前识别小地图，最多领先约 74 秒，拖动进度条后跟着读新的流；代码集中在 `BetterGenshinImpact/GuideRoute/`）
+- [屏幕指引：在屏幕四周指出视频人物的方向和距离](guide-pointer.md)（第 2 版，已实现，待游戏内验收；视频跟跑的衍生功能，镜头朝向从小地图识别，目标位置优先用跟跑的定位结果，失败时用两张小地图直接匹配兜底；含识别率与匹配距离的实测数据）
 - [自动配音优化](questvoice-simplification.md)（第 4 版，已实施，待游戏内验收；入口并入实时触发页，OCR 直接使用全局 OCR 及其配置）
 - [插件系统与 OCR 模型插件化](plugin-system.md)（第 2 版，部分实施；可插拔机制、插件宿主、插件页、插件设置界面已实现，主程序只保留 PP-OCRv6，其他模型作为 6 个插件在 `bettergi-plugins` 仓库中；传送任务抽出接口 `ITpTask`，经可插拔能力 `ITpTaskFactory` 创建，PR #3697 的实验传送作为插件提供完整实现；待界面与游戏内验收）
 - [插件页改版与插件商店](plugin-store.md)（第 3 版，已实现，插件仓库的索引与 CI 在 bettergi-plugins；插件有图标与封面，卡片网格展示，分“已安装”“商店”两个标签，功能选择放在插件详情页；商店从 JSON 索引拉取，内置 CNB、GitHub 两个官方源并支持自定义源，安装包可来自 Release 或 NuGet；取代 plugin-system.md 中未实现的 NuGet 浏览与检查更新）

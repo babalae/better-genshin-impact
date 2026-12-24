@@ -27,13 +27,14 @@ public enum RouteFollowStatus
 /// 跟随结果
 /// </summary>
 /// <param name="Status">跟随状态</param>
-/// <param name="Progress">走到了路线的哪里，用视频时间表示</param>
+/// <param name="Progress">走到了路线的哪里，用视频时间表示。还没就位时等于播放位置</param>
+/// <param name="Walked">玩家走过的路线到哪里为止，用视频时间表示。还没就位时为开始播放的位置，视频播过的部分不算走过</param>
 /// <param name="Target">需要前往的位置，正在跟随时为 null</param>
-public readonly record struct RouteFollowResult(RouteFollowStatus Status, double Progress, RoutePosition? Target);
+public readonly record struct RouteFollowResult(RouteFollowStatus Status, double Progress, double Walked, RoutePosition? Target);
 
 /// <summary>
 /// 根据玩家位置、路线和播放位置计算进度（见 Docs/design/guide-route.md 第 9 节）。
-/// 不依赖界面和线程。进度只前进不后退，拖动进度条后由调用方 <see cref="Reset"/>
+/// 不依赖界面和线程。跟随中进度只前进不后退，离开路线后按玩家的位置重新确定；拖动进度条后由调用方 <see cref="Reset"/>
 /// </summary>
 public sealed class RouteFollower
 {
@@ -43,11 +44,11 @@ public sealed class RouteFollower
     /// <summary>跟随时只在前方这段路程内找最近点，避免路线交叉或折返时跳到后面</summary>
     private const double LookAheadDistance = 80;
 
-    /// <summary>还没就位时，从播放位置之前多少秒开始找</summary>
+    /// <summary>还没就位时，从开始播放的位置之前多少秒开始找</summary>
     private const double JoinLookBehindSeconds = 120;
 
-    /// <summary>离开路线后，从进度之前多少秒开始找</summary>
-    private const double RejoinLookBehindSeconds = 10;
+    /// <summary>还没就位时，最多找到播放位置之后多少秒。玩家可能只是碰巧站在后面的路线上，例如上一次跟跑结束的地方</summary>
+    private const double JoinLookAheadSeconds = 30;
 
     /// <summary>离开路线持续多少毫秒才算偏离</summary>
     private const long OffDelayMs = 3000;
@@ -63,6 +64,9 @@ public sealed class RouteFollower
 
     /// <summary>当前进度，就位后有效</summary>
     private double _progress;
+
+    /// <summary>重新就位时的播放位置，还没更新过时为 null。视频先播放、玩家后到起点时，据此仍能从头开始</summary>
+    private double? _startPlayhead;
 
     /// <summary>开始离开路线的时刻（毫秒），在路线上时为 null</summary>
     private long? _offSince;
@@ -80,6 +84,7 @@ public sealed class RouteFollower
     public void Reset()
     {
         _status = RouteFollowStatus.NotJoined;
+        _startPlayhead = null;
         _offSince = null;
     }
 
@@ -92,6 +97,7 @@ public sealed class RouteFollower
     /// <param name="now">当前时刻（毫秒）</param>
     public RouteFollowResult Update(IReadOnlyList<RouteSegment> segments, double playhead, RoutePosition? player, long now)
     {
+        var start = _startPlayhead ??= playhead;
         if (player is { } position)
         {
             if (_status == RouteFollowStatus.Following)
@@ -100,29 +106,35 @@ public sealed class RouteFollower
             }
             else
             {
-                Join(segments, playhead, position);
+                Join(segments, start, playhead, position);
             }
         }
 
-        var progress = _status == RouteFollowStatus.NotJoined ? playhead : _progress;
-        return new RouteFollowResult(_status, progress,
+        var (progress, walked) = _status == RouteFollowStatus.NotJoined ? (playhead, start) : (_progress, _progress);
+        return new RouteFollowResult(_status, progress, walked,
             _status == RouteFollowStatus.Following ? null : RouteMath.PositionAt(segments, progress));
     }
 
     /// <summary>
     /// 不在路线上时，找玩家附近的路线。有多处时取时间上离播放位置（或离开时的进度）最近的
     /// </summary>
-    private void Join(IReadOnlyList<RouteSegment> segments, double playhead, RoutePosition player)
+    /// <param name="segments">全部路段</param>
+    /// <param name="start">重新就位时的播放位置</param>
+    /// <param name="playhead">播放位置</param>
+    /// <param name="player">玩家位置</param>
+    private void Join(IReadOnlyList<RouteSegment> segments, double start, double playhead, RoutePosition player)
     {
-        var (anchor, from) = _status switch
+        var (anchor, from, to) = _status switch
         {
-            RouteFollowStatus.NotJoined => (playhead, playhead - JoinLookBehindSeconds),
-            RouteFollowStatus.Off => (_progress, _progress - RejoinLookBehindSeconds),
-            _ => (_progress, _progress),
+            RouteFollowStatus.NotJoined => (playhead, start - JoinLookBehindSeconds, playhead + JoinLookAheadSeconds),
+            // 整条路线都找：之前的进度可能有误，玩家也可能回头重走
+            RouteFollowStatus.Off => (_progress, double.NegativeInfinity, double.PositiveInfinity),
+            _ => (_progress, _progress, GetNextSegmentLimit(segments, player)),
         };
         var hits = segments
             .Where(segment => segment.MapType == player.MapType && segment.EndTime >= from)
             .SelectMany(segment => FindPasses(segment, player.Point, from, double.PositiveInfinity))
+            .Where(hit => hit.Time <= to)
             .ToList();
         if (hits.Count == 0)
         {
@@ -132,6 +144,24 @@ public sealed class RouteFollower
         _progress = hits.MinBy(hit => Math.Abs(hit.Time - anchor)).Time;
         _status = RouteFollowStatus.Following;
         _offSince = null;
+    }
+
+    /// <summary>
+    /// 前往下一段时最多找到哪个时间。玩家还在上一段的终点时只看下一段：后面的路线可能又经过这里，不能跳过去
+    /// </summary>
+    private double GetNextSegmentLimit(IReadOnlyList<RouteSegment> segments, RoutePosition player)
+    {
+        for (var i = 1; i < segments.Count; i++)
+        {
+            if (segments[i].EndTime >= _progress)
+            {
+                return IsNear(segments[i - 1], segments[i - 1].Points[^1], player, JoinDistance)
+                    ? segments[i].EndTime
+                    : double.PositiveInfinity;
+            }
+        }
+
+        return double.PositiveInfinity;
     }
 
     /// <summary>
@@ -190,10 +220,10 @@ public sealed class RouteFollower
     }
 
     /// <summary>
-    /// 玩家是否到达某个点
+    /// 玩家是否在某个点附近，默认按到达的距离判断
     /// </summary>
-    private static bool IsNear(RouteSegment segment, RoutePoint point, RoutePosition player) =>
-        segment.MapType == player.MapType && RouteMath.Distance(segment.MapType, point.Position, player.Point) <= ArriveDistance;
+    private static bool IsNear(RouteSegment segment, RoutePoint point, RoutePosition player, double distance = ArriveDistance) =>
+        segment.MapType == player.MapType && RouteMath.Distance(segment.MapType, point.Position, player.Point) <= distance;
 
     /// <summary>
     /// 找出路段经过玩家附近的每一次，返回每次离玩家最近的位置，按时间排列

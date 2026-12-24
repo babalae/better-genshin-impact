@@ -5,6 +5,7 @@ using BetterGenshinImpact.GameTask.Common.Element.Assets;
 using BetterGenshinImpact.GameTask.Common.Map.Maps;
 using BetterGenshinImpact.GameTask.Common.Map.Maps.Base;
 using BetterGenshinImpact.GameTask.MapMask;
+using BetterGenshinImpact.GuideRoute.Pointer;
 using BetterGenshinImpact.GuideRoute.Routes;
 using OpenCvSharp;
 using WindowsPoint = System.Windows.Point;
@@ -16,7 +17,8 @@ namespace BetterGenshinImpact.GuideRoute.Locating;
 /// 不使用 NavigationInstance：它会把位置广播给地图查看器，视频的位置会和玩家自己的混在一起
 /// </summary>
 /// <param name="detector">小地图位置检测</param>
-public sealed class VideoMiniMapLocator(IVideoMiniMapDetector detector)
+/// <param name="store">保存裁出的小地图，供屏幕指引直接匹配</param>
+public sealed class VideoMiniMapLocator(IVideoMiniMapDetector detector, VideoMiniMapStore store)
 {
     /// <summary>地图匹配方式。固定使用 SIFT，不跟随用户设置</summary>
     private const string MatchingMethod = "SIFT";
@@ -48,8 +50,10 @@ public sealed class VideoMiniMapLocator(IVideoMiniMapDetector detector)
     /// <summary>
     /// 换视频时清空
     /// </summary>
-    public void Reset()
+    /// <param name="videoId">新的视频标识</param>
+    public void Reset(string videoId)
     {
+        store.Reset(videoId);
         _matches.Clear();
         _box = null;
         _failures = 0;
@@ -69,6 +73,7 @@ public sealed class VideoMiniMapLocator(IVideoMiniMapDetector detector)
         }
 
         using var miniMap = Crop(frame, box);
+        store.Add(time, miniMap);
         if (Match(miniMap, FindPrevious(time)) is not { } match)
         {
             _failures++;

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -18,6 +19,9 @@ public sealed record VideoRoute(
 {
     /// <summary>样本间隔超过多少秒算作还没识别到那里</summary>
     private const double CoverageGapSeconds = 3;
+
+    /// <summary>离识别到的时间多少秒以内，人物仍算在那个位置附近</summary>
+    private const double KnownSeconds = 3;
 
     /// <summary>
     /// 没有路线
@@ -44,6 +48,22 @@ public sealed record VideoRoute(
         return spot != null && (segment == null || spot.Time < segment.StartTime)
             ? spot.Position
             : RouteMath.PositionAt(Segments, time);
+    }
+
+    /// <summary>
+    /// 视频中的人物在某个时间确实所在的位置。与 <see cref="PositionAt"/> 不同，
+    /// 落在两段路线之间（传送、长时间识别失败）时返回 null，不会给出还没走到的下一段起点
+    /// </summary>
+    public RoutePosition? KnownPositionAt(double time)
+    {
+        var segment = Segments.FirstOrDefault(segment => segment.EndTime >= time);
+        if (segment?.StartTime <= time)
+        {
+            return RouteMath.PositionAt(Segments, time);
+        }
+
+        return Spots.FirstOrDefault(spot => Math.Abs(spot.Time - time) <= KnownSeconds)?.Position
+               ?? (segment?.StartTime - time <= KnownSeconds ? RouteMath.PositionAt(Segments, time) : null);
     }
 
     /// <summary>

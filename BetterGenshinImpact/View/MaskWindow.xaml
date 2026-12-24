@@ -15,6 +15,7 @@
         xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
         xmlns:mask="clr-namespace:BetterGenshinImpact.View.Mask"
         xmlns:route="clr-namespace:BetterGenshinImpact.GuideRoute.Mask"
+        xmlns:pointer="clr-namespace:BetterGenshinImpact.GuideRoute.Pointer"
         xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior"
         Title="MaskWindow"
         Width="500"
@@ -769,6 +770,14 @@
                                   Scene="{Binding RouteScene, Mode=OneWay}"
                                   Viewport="{Binding RouteBigMapViewport, Mode=OneWay}"
                                   Visibility="{Binding IsRouteVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
+            <!--  屏幕指引：在屏幕四周指出视频人物的方向和距离，只在主界面显示  -->
+            <pointer:VideoPointerCanvas Grid.Row="0"
+                                        Grid.RowSpan="4"
+                                        Grid.Column="0"
+                                        Grid.ColumnSpan="6"
+                                        Scene="{Binding PointerScene, Mode=OneWay}"
+                                        Visibility="{Binding IsRouteVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
 
             <controls:PointsCanvas Grid.Row="0" Grid.Column="0" Grid.RowSpan="4" Grid.ColumnSpan="6"
                                    x:Name="PointsCanvasControl"

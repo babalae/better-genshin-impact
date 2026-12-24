@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="520" viewBox="0 0 1200 520" role="img" aria-label="屏幕指引示意图">
+<style>text { font-family: 'Microsoft YaHei UI', 'Segoe UI', 'Noto Sans CJK SC', sans-serif; }</style>
+<rect width="1200" height="520" fill="#F3F3F3"/>
+<text x="24.0" y="34.0" font-size="15" fill="#1A1A1A" font-weight="600" text-anchor="start">1. 小地图：算出目标相对镜头的转角</text>
+<circle cx="190" cy="230" r="130" fill="#5E7F63" stroke="#E9E2CF" stroke-width="4"/>
+<path d="M190 230 L157.1 107.3 A127 127 0 0 1 312.7 197.1 Z" fill="#FFFFFF" fill-opacity=".32"/>
+<line x1="190" y1="230" x2="253.5" y2="120.0" stroke="#FFFFFF" stroke-width="2.5"/>
+<line x1="190" y1="230" x2="280.2" y2="262.8" stroke="#FFB020" stroke-width="2.5" stroke-dasharray="6 5"/>
+<path d="M216.0 185.0 A52 52 0 0 1 238.9 247.8" fill="none" stroke="#10202C" stroke-width="2.5"/>
+<text x="263.3" y="208.3" font-size="15" fill="#FFFFFF" font-weight="700" text-anchor="middle">80°</text>
+<circle cx="280.2" cy="262.8" r="8" fill="#FFB020" stroke="#FFFFFF" stroke-width="2"/>
+<path d="M190 220 L197 238 L190 234 L183 238 Z" fill="#35D0FF" stroke="#10202C" stroke-width="1.5"/>
+<text x="190.0" y="390.0" font-size="13" fill="#1A1A1A" font-weight="400" text-anchor="middle">白色扇形：镜头朝向（从小地图识别）</text>
+<text x="190.0" y="412.0" font-size="13" fill="#1A1A1A" font-weight="400" text-anchor="middle">橙点：视频里的人</text>
+<text x="190.0" y="434.0" font-size="13" fill="#0B6E93" font-weight="600" text-anchor="middle">目标在镜头右边 80°</text>
+<text x="400.0" y="34.0" font-size="15" fill="#1A1A1A" font-weight="600" text-anchor="start">2. 屏幕：沿椭圆放在同样的转角上，上方就是镜头正前方</text>
+<rect x="400" y="54" width="776" height="436.5" rx="6" fill="#6F8FA8"/><path d="M400 284 Q600 224 790 279 T1176 264 V484.5 Q1176 490.5 1170 490.5 H406 Q400 490.5 400 484.5 Z" fill="#6B8F68"/>
+<circle cx="467.9" cy="104.5" r="42.8" fill="#5E7F63" stroke="#E9E2CF" stroke-width="2"/>
+<rect x="1083.0" y="155.0" width="68.7" height="24.2" rx="6" fill="#10202C" fill-opacity=".35"/>
+<rect x="1083.0" y="193.4" width="68.7" height="24.2" rx="6" fill="#10202C" fill-opacity=".35"/>
+<rect x="1083.0" y="231.8" width="68.7" height="24.2" rx="6" fill="#10202C" fill-opacity=".35"/>
+<rect x="1083.0" y="270.2" width="68.7" height="24.2" rx="6" fill="#10202C" fill-opacity=".35"/>
+<circle cx="1123.5" cy="442.0" r="25.1" fill="#10202C" fill-opacity=".35"/><circle cx="1058.8" cy="450.1" r="18.2" fill="#10202C" fill-opacity=".35"/>
+<ellipse cx="788.0" cy="272.25" rx="256.1" ry="157.1" fill="none" stroke="#FFFFFF" stroke-opacity=".6" stroke-width="1.5" stroke-dasharray="5 6"/>
+<circle cx="788.0" cy="258.25" r="8" fill="#F3F3F3"/><path d="M777.0 296.25 Q788.0 258.25 799.0 296.25 Z" fill="#F3F3F3"/>
+<g opacity="1"><g transform="translate(1034.1 228.9) rotate(80)"><path d="M0 -33 L11 -18 L0 -22 L-11 -18 Z" fill="#FFB020" stroke="#10202C" stroke-width="1.5"/></g>
+<circle cx="1034.1" cy="228.9" r="17" fill="#FFFFFF" stroke="#10202C" stroke-opacity=".7" stroke-width="1.5"/><circle cx="1034.1" cy="228.9" r="15" fill="#F6C9A8"/><circle cx="1029.1" cy="227.9" r="1.8" fill="#10202C"/><circle cx="1039.1" cy="227.9" r="1.8" fill="#10202C"/><path d="M1030.1 233.9 Q1034.1 237.9 1038.1 233.9" fill="none" stroke="#10202C" stroke-width="1.5"/>
+<rect x="1014.1" y="249.9" width="40" height="18" rx="9" fill="#10202C" fill-opacity=".8"/>
+<text x="1034.1" y="263.9" font-size="12" fill="#FFFFFF" font-weight="600" text-anchor="middle">126</text>
+<text x="1034.1" y="284.9" font-size="12.5" fill="#FFFFFF" font-weight="600" text-anchor="middle">右边 80°</text>
+</g>
+<g opacity="0.5"><g transform="translate(788.0 115.1) rotate(0)"><path d="M0 -33 L11 -18 L0 -22 L-11 -18 Z" fill="#FFB020" stroke="#10202C" stroke-width="1.5"/></g>
+<circle cx="788.0" cy="115.1" r="17" fill="#FFFFFF" stroke="#10202C" stroke-opacity=".7" stroke-width="1.5"/><circle cx="788.0" cy="115.1" r="15" fill="#F6C9A8"/><circle cx="783.0" cy="114.1" r="1.8" fill="#10202C"/><circle cx="793.0" cy="114.1" r="1.8" fill="#10202C"/><path d="M784.0 120.1 Q788.0 124.1 792.0 120.1" fill="none" stroke="#10202C" stroke-width="1.5"/>
+<rect x="768.0" y="136.1" width="40" height="18" rx="9" fill="#10202C" fill-opacity=".8"/>
+<text x="788.0" y="150.1" font-size="12" fill="#FFFFFF" font-weight="600" text-anchor="middle">126</text>
+<text x="788.0" y="171.1" font-size="12.5" fill="#FFFFFF" font-weight="600" text-anchor="middle">正前方</text>
+</g>
+<g opacity="0.5"><g transform="translate(702.5 420.4) rotate(-150)"><path d="M0 -33 L11 -18 L0 -22 L-11 -18 Z" fill="#FFB020" stroke="#10202C" stroke-width="1.5"/></g>
+<circle cx="702.5" cy="420.4" r="17" fill="#FFFFFF" stroke="#10202C" stroke-opacity=".7" stroke-width="1.5"/><circle cx="702.5" cy="420.4" r="15" fill="#F6C9A8"/><circle cx="697.5" cy="419.4" r="1.8" fill="#10202C"/><circle cx="707.5" cy="419.4" r="1.8" fill="#10202C"/><path d="M698.5 425.4 Q702.5 429.4 706.5 425.4" fill="none" stroke="#10202C" stroke-width="1.5"/>
+<rect x="682.5" y="383.4" width="40" height="18" rx="9" fill="#10202C" fill-opacity=".8"/>
+<text x="702.5" y="397.4" font-size="12" fill="#FFFFFF" font-weight="600" text-anchor="middle">126</text>
+<text x="702.5" y="374.4" font-size="12.5" fill="#FFFFFF" font-weight="600" text-anchor="middle">左后方 150°</text>
+</g>
+<text x="788.0" y="512.5" font-size="13" fill="#555" font-weight="400" text-anchor="middle">同一时间只显示一个，半透明的两个表示镜头转到其他方向时的位置</text>
+</svg>

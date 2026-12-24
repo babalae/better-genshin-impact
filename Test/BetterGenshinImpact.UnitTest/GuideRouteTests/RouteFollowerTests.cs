@@ -53,6 +53,50 @@ public sealed class RouteFollowerTests
         Assert.Equal(80, result.Target!.Value.Point.X, 3);
     }
 
+    /// <summary>从头播放，但玩家还在路线后段（上一次跟跑结束的地方）：不能把前面的路线当作走过。</summary>
+    [Fact]
+    public void Join_PlayerNearLaterRoute_DoesNotSkipAhead()
+    {
+        RouteSegment[] route = [Path((0, 0, 0), (75, 600, 0))];
+        var result = Update(route, 0, 590, 5);
+        Assert.Equal(RouteFollowStatus.NotJoined, result.Status);
+        Assert.Equal(0, result.Walked);
+
+        // 回到起点后正常跟随
+        Assert.Equal(RouteFollowStatus.Following, Update(route, 10, 0, 3).Status);
+        Assert.Equal(5, Update(route, 15, 40, 3).Progress, 1);
+    }
+
+    /// <summary>视频先播放、玩家很久以后才到起点：之前的路线仍是没走过的，到起点后从头跟随。</summary>
+    [Fact]
+    public void Join_PlayerArrivesLate_StartsFromBeginning()
+    {
+        RouteSegment[] route = [Path((0, 0, 0), (200, 1600, 0))];
+        Update(route, 0, 0, 900);
+        var waiting = Update(route, 130, 0, 900);
+        Assert.Equal(0, waiting.Walked);
+        Assert.Equal(130, waiting.Progress);
+        Assert.Equal(1040, waiting.Target!.Value.Point.X, 1);
+
+        var joined = Update(route, 130, 0, 3);
+        Assert.Equal(RouteFollowStatus.Following, joined.Status);
+        Assert.Equal(0, joined.Progress, 1);
+        Assert.Equal(joined.Progress, joined.Walked);
+    }
+
+    /// <summary>进度跑到了后面，玩家回到前面重走时能够恢复。</summary>
+    [Fact]
+    public void Off_PlayerReturnsToEarlierRoute_GoesBack()
+    {
+        RouteSegment[] route = [Path((0, 0, 0), (75, 600, 0))];
+        Assert.Equal(70, Update(route, 70, 560, 0).Progress, 1);
+        Update(route, 70, 80, 0, 1000);
+        Assert.Equal(RouteFollowStatus.Off, Update(route, 70, 80, 0, 4000).Status);
+        var back = Update(route, 70, 80, 0, 4100);
+        Assert.Equal(RouteFollowStatus.Following, back.Status);
+        Assert.Equal(10, back.Progress, 1);
+    }
+
     [Fact]
     public void Following_AdvancesWithPlayerNotVideo()
     {
@@ -142,6 +186,23 @@ public sealed class RouteFollowerTests
         var next = Update(route, 62, 2005, 2000);
         Assert.Equal(RouteFollowStatus.Following, next.Status);
         Assert.InRange(next.Progress, 60, 61);
+    }
+
+    /// <summary>走到一段的终点还没传送，更后面的路线又经过这里：仍然指向下一段，不能跳过它。</summary>
+    [Fact]
+    public void SegmentEnd_LaterSegmentPassesHere_StillPointsToNextSegment()
+    {
+        RouteSegment[] route =
+        [
+            Path((0, 0, 0), (30, 240, 0)), Path((35, 5000, 5000), (55, 5160, 5000)), Path((60, 240, 60), (75, 240, 10)),
+        ];
+        Update(route, 25, 200, 0);
+        Assert.Equal(RouteFollowStatus.NextSegment, Update(route, 30, 238, 0).Status);
+        var waiting = Update(route, 30, 238, 0);
+        Assert.Equal(RouteFollowStatus.NextSegment, waiting.Status);
+        Assert.Equal(35, waiting.Progress);
+
+        Assert.InRange(Update(route, 40, 5010, 5000).Progress, 35, 37);
     }
 
     [Fact]

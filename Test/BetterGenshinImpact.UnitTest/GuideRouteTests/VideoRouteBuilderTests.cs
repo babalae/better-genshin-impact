@@ -159,4 +159,28 @@ public sealed class VideoRouteBuilderTests
         Assert.Equal(BetterGenshinImpact.GameTask.Common.Map.Maps.TeyvatMap.TeyvatMapImageBlockWidth / 1024d,
             RouteMath.PixelsPerUnit(MapTypes.Teyvat));
     }
+
+    /// <summary>屏幕指引只使用确实识别到的位置，传送途中不能提前指向下一段。</summary>
+    [Fact]
+    public void KnownPosition_BetweenSegments_IsNull()
+    {
+        var route = Create(Run(0, 20, 1000, 1000), Run(30, 20, 9000, 9000));
+        Assert.Equal(2, route.Segments.Count);
+        Assert.Equal(route.PositionAt(5), route.KnownPositionAt(5));
+        Assert.NotNull(route.PositionAt(20));
+        Assert.Null(route.KnownPositionAt(20));
+        // 快到下一段时可以指向它的起点
+        Assert.Equal(new Point(9000, 9000), route.KnownPositionAt(28)!.Value.Point);
+        Assert.Null(route.KnownPositionAt(60));
+    }
+
+    [Fact]
+    public void KnownPosition_Spot_IsKnownOnlyNearItsTime()
+    {
+        var route = Create(Run(10, 1, 1000, 1000));
+        Assert.Single(route.Spots);
+        Assert.NotNull(route.KnownPositionAt(12));
+        Assert.NotNull(route.PositionAt(20));
+        Assert.Null(route.KnownPositionAt(20));
+    }
 }

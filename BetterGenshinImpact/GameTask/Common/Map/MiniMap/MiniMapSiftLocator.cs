@@ -32,8 +32,11 @@ internal sealed class MiniMapSiftLocator(SceneBaseMap map)
     /// <summary>层比例下限，普通地图为 1，留 10% 余量。</summary>
     private const float MinLayerScale = 0.9f;
 
-    /// <summary>层比例上限，城区和分层最大为 3，留 10% 余量。</summary>
-    private const float MaxLayerScale = 3.3f;
+    /// <summary>
+    /// 层比例上限，城区和分层最大为 3，留 20% 余量。
+    /// 视频作者放大小地图时常裁掉一圈边缘，画面比游戏中再大 5%～14%，城区会达到 3.4 左右
+    /// </summary>
+    private const float MaxLayerScale = 3.6f;
 
     /// <summary>点位距分层高亮范围多远以内时匹配该层，单位为游戏单位。</summary>
     private const int GroupLayerNearbyDistance = 100;

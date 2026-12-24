@@ -275,6 +275,12 @@ public partial class GuideWindowConfig : ObservableObject
     private int _routeWaitSeconds = 8;
 
     /// <summary>
+    /// 视频跟跑：屏幕指引，在屏幕四周指出视频人物的方向和距离（见 Docs/design/guide-pointer.md）
+    /// </summary>
+    [ObservableProperty]
+    private bool _routePointerEnabled = true;
+
+    /// <summary>
     /// 智能透明：鼠标穿透时，鼠标经过小窗自动淡化，露出下方的游戏画面
     /// </summary>
     [ObservableProperty]

@@ -648,6 +648,19 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel>
+                            <ui:TextBlock Style="{StaticResource GuideItemTitle}" Text="{i18n:T 屏幕指引}" />
+                            <ui:TextBlock Style="{StaticResource GuideItemDescription}" Text="{i18n:T 在屏幕四周指出视频人物的方向和距离，需要把游戏的小地图锁定设为“锁定方向”}" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1"
+                                         Margin="0,0,36,0"
+                                         IsChecked="{Binding Config.RoutePointerEnabled, Mode=TwoWay}" />
+                    </Grid>
+                    <Grid Margin="16,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
                             <ui:TextBlock Style="{StaticResource GuideItemTitle}" Text="{i18n:T 自动等待}" />
                             <ui:TextBlock Style="{StaticResource GuideItemDescription}" Text="{i18n:T 视频领先太多时自动暂停，跟上后继续播放}" />
                         </StackPanel>

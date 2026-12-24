@@ -32,7 +32,7 @@ public sealed class MapRouteCanvas : FrameworkElement
     /// <summary>小地图上画出接下来多少秒的路线。只画一段，避免折返的路线叠在一起</summary>
     private const double AheadSeconds = 60;
 
-    /// <summary>小地图上保留走过的多少秒</summary>
+    /// <summary>头像和传送标记走过多少秒后从小地图上去掉。走过的路线不受此限制</summary>
     private const double PassedSeconds = 5;
 
     /// <summary>方向箭头的间隔（DIP）</summary>
@@ -147,17 +147,22 @@ public sealed class MapRouteCanvas : FrameworkElement
     }
 
     /// <summary>
-    /// 小地图：走过的几秒、接下来的一分钟、终点标记、视频人物、方向指示
+    /// 小地图：走过的路线、接下来的一分钟、终点标记、视频人物、方向指示
     /// </summary>
     private void DrawMiniMap(DrawingContext dc)
     {
+        // 走过的全部画出，小地图范围外的由圆形裁剪去掉。最先画，折返时不盖住接下来的路线
+        var segments = Scene.Segments.Where(segment => segment.MapType == Viewport.MapType).ToList();
+        foreach (var segment in segments)
+        {
+            DrawPath(dc, segment, double.NegativeInfinity, Scene.Walked, true);
+        }
+
         var from = Scene.Progress - PassedSeconds;
         var to = Scene.Progress + AheadSeconds;
-        foreach (var segment in Scene.Segments.Where(segment => segment.MapType == Viewport.MapType
-                                                                && segment.EndTime >= from && segment.StartTime <= to))
+        foreach (var segment in segments.Where(segment => segment.EndTime >= from && segment.StartTime <= to))
         {
-            DrawPath(dc, segment, from, Scene.Progress, true);
-            DrawPath(dc, segment, Scene.Progress, to, false);
+            DrawPath(dc, segment, Math.Max(from, Scene.Walked), to, false);
 
             // 走完这一段需要传送到下一段。停在原地的路段由头像标出
             if (!segment.IsStanding && segment.EndTime <= to && segment != Scene.Segments[^1])
@@ -189,8 +194,8 @@ public sealed class MapRouteCanvas : FrameworkElement
 
         foreach (var segment in Scene.Segments.Where(segment => segment.MapType == Viewport.MapType))
         {
-            DrawPath(dc, segment, double.NegativeInfinity, Scene.Progress, true);
-            DrawPath(dc, segment, Scene.Progress, double.PositiveInfinity, false);
+            DrawPath(dc, segment, double.NegativeInfinity, Scene.Walked, true);
+            DrawPath(dc, segment, Scene.Walked, double.PositiveInfinity, false);
         }
 
         DrawAvatars(dc, double.NegativeInfinity, double.PositiveInfinity);
@@ -200,7 +205,7 @@ public sealed class MapRouteCanvas : FrameworkElement
         {
             if (Scene.Segments[i].MapType == Viewport.MapType)
             {
-                DrawNumber(dc, ToScreen(Scene.Segments[i].Points[0].Position), i + 1, Scene.Segments[i].EndTime < Scene.Progress);
+                DrawNumber(dc, ToScreen(Scene.Segments[i].Points[0].Position), i + 1, Scene.Segments[i].EndTime < Scene.Walked);
             }
         }
     }
@@ -218,7 +223,7 @@ public sealed class MapRouteCanvas : FrameworkElement
             .ToList();
         foreach (var point in points)
         {
-            DrawAvatar(dc, ToScreen(point.Position.Point), point.EndTime < Scene.Progress);
+            DrawAvatar(dc, ToScreen(point.Position.Point), point.EndTime < Scene.Walked);
         }
 
         // 人物就在头像的位置时，不再重复画圆点

@@ -3,6 +3,7 @@ using BetterGenshinImpact.Core.Recognition.ONNX;
 using BetterGenshinImpact.GameTask.Common.Element.Assets;
 using BetterGenshinImpact.GameTask.Common.Map.Maps.Base;
 using BetterGenshinImpact.GuideRoute.Locating;
+using BetterGenshinImpact.GuideRoute.Pointer;
 using BetterGenshinImpact.UnitTest.GameTaskTests.MapMaskTests;
 using OpenCvSharp;
 using Xunit.Abstractions;
@@ -76,7 +77,7 @@ public sealed class VideoMiniMapLocatorTests(ITestOutputHelper output)
         }
 
         var detector = new FakeDetector(() => new Rect(0, -hidden, 560, 560));
-        var locator = new VideoMiniMapLocator(detector);
+        var locator = new VideoMiniMapLocator(detector, new VideoMiniMapStore());
         for (var i = 0; i < 4; i++)
         {
             var sample = locator.Locate(frame, 100 + i * 0.5);
@@ -92,12 +93,52 @@ public sealed class VideoMiniMapLocatorTests(ITestOutputHelper output)
         Assert.Equal(2, detector.Calls);
     }
 
+    /// <summary>视频开头是传送界面，之后出现作者放大并裁掉边缘的城区小地图，仍能定位。城区本身是 3 倍，裁边后超过 3.3 倍。</summary>
+    [Theory]
+    [InlineData(1.07)]
+    [InlineData(1.14)]
+    public void Locate_CroppedCityMiniMapAfterTeleportScreen_ReturnsPosition(double zoom)
+    {
+        if (!HasFile(@"Assets\Model\Map\minimap_classify.onnx"))
+        {
+            return;
+        }
+
+        // 只保留中间一部分再放大，与视频作者的做法相同
+        using var screenshot = MapMaskTestImages.Load("minimap-city");
+        var rect = MapAssets.MimiMapRect1080P;
+        var margin = (int)Math.Round((rect.Width - rect.Width / zoom) / 2);
+        using var center = new Mat(screenshot, new Rect(rect.X + margin, rect.Y + margin, rect.Width - margin * 2, rect.Height - margin * 2));
+        using var enlarged = center.Resize(new Size(568, 568), interpolation: InterpolationFlags.Cubic);
+        using var frame = new Mat(1080, 1920, MatType.CV_8UC3, Scalar.Gray);
+        using (var target = new Mat(frame, new Rect(0, 0, 568, 568)))
+        {
+            enlarged.CopyTo(target);
+        }
+
+        // 前几帧在传送界面，没有小地图
+        var calls = 0;
+        var locator = new VideoMiniMapLocator(new FakeDetector(() => ++calls <= 6 ? null : new Rect(0, 0, 568, 568)), new VideoMiniMapStore());
+        for (var i = 0; i < 6; i++)
+        {
+            Assert.False(locator.Locate(frame, i * 0.5).HasMiniMap);
+        }
+
+        for (var i = 6; i < 9; i++)
+        {
+            var sample = locator.Locate(frame, i * 0.5);
+            Assert.NotNull(sample.Position);
+            Assert.InRange(sample.Position.Value.Point.X, 24350, 24362);
+            Assert.InRange(sample.Position.Value.Point.Y, 4724, 4736);
+        }
+    }
+
     [Fact]
     public void Locate_NoMiniMap_SkipsMatchingAndDetectsEveryFrame()
     {
         using var frame = new Mat(108, 192, MatType.CV_8UC3, Scalar.Black);
         var detector = new FakeDetector(() => null);
-        var locator = new VideoMiniMapLocator(detector);
+        var locator = new VideoMiniMapLocator(detector, new VideoMiniMapStore());
         for (var i = 0; i < 3; i++)
         {
             var sample = locator.Locate(frame, i * 0.5);

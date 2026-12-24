@@ -10,6 +10,7 @@ using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.GuideRoute.Capture;
 using BetterGenshinImpact.GuideRoute.Locating;
 using BetterGenshinImpact.GuideRoute.Mask;
+using BetterGenshinImpact.GuideRoute.Pointer;
 using BetterGenshinImpact.GuideRoute.Routes;
 using BetterGenshinImpact.Helpers.Extensions;
 using BetterGenshinImpact.Helpers.Ui;
@@ -42,6 +43,7 @@ public sealed class GuideRouteService
     private readonly TaskTriggerDispatcher _dispatcher;
     private readonly IVideoMiniMapDetector _detector;
     private readonly VideoRouteRecognizer _recognizer;
+    private readonly VideoPointerService _pointer;
     private readonly ILogger<GuideRouteService> _logger;
 
     /// <summary>合并玩家位置、路线和播放位置的变化，限制刷新频率</summary>
@@ -125,6 +127,7 @@ public sealed class GuideRouteService
         TaskTriggerDispatcher dispatcher,
         IVideoMiniMapDetector detector,
         VideoRouteRecognizer recognizer,
+        VideoPointerService pointer,
         ILogger<GuideRouteService> logger)
     {
         _allConfig = configService.Get();
@@ -135,6 +138,8 @@ public sealed class GuideRouteService
         _dispatcher = dispatcher;
         _detector = detector;
         _recognizer = recognizer;
+        _pointer = pointer;
+        _pointer.NoticeRaised += text => RunOnUi(() => NoticeRaised?.Invoke(text));
         _logger = logger;
         _refresh = new UiCoalescer(Refresh, TimeSpan.FromMilliseconds(100));
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (_, _) => _refresh.Request(),
@@ -229,6 +234,7 @@ public sealed class GuideRouteService
         // 地图遮罩未开启时，也要识别玩家自己的位置
         _mapState.IsPositionRequested = isCapturing;
         _timer.IsEnabled = isCapturing;
+        _pointer.IsActive = isCapturing && Config.RoutePointerEnabled;
         if (blocked is { } status)
         {
             // 停下来时放开自己暂停的视频，路线保留，恢复后继续使用
@@ -290,6 +296,7 @@ public sealed class GuideRouteService
         switch (e.PropertyName)
         {
             case nameof(GuideWindowConfig.RouteEnabled):
+            case nameof(GuideWindowConfig.RoutePointerEnabled):
                 RunOnUi(UpdateCapture);
                 break;
             case nameof(GuideWindowConfig.RouteAutoWait) when !Config.RouteAutoWait:
@@ -340,6 +347,7 @@ public sealed class GuideRouteService
         {
             _follower.Reset();
             _autoWait.Reset();
+            _pointer.Hide();
         }
 
         _refresh.Request();
@@ -377,6 +385,7 @@ public sealed class GuideRouteService
         if (_playhead is not { VideoId: { } videoId } playhead)
         {
             _maskState.Publish(MapRouteScene.Empty);
+            _pointer.Hide();
             SetStatus(Status.NoVideo);
             return;
         }
@@ -392,13 +401,16 @@ public sealed class GuideRouteService
         var player = GetPlayerPosition();
         var follow = _follower.Update(route.Segments, time, player, now);
         var video = route.PositionAt(time);
-        _maskState.Publish(new MapRouteScene(route.Segments, follow.Progress, video,
+        var avatar = _avatar?.VideoId == videoId ? _avatar.Image : null;
+        _maskState.Publish(new MapRouteScene(route.Segments, follow.Progress, follow.Walked, video,
             // 还没有路线时，先指向视频中的人物
             route.Segments.Count == 0 ? video : follow.Target)
         {
             Spots = route.Spots,
-            Avatar = _avatar?.VideoId == videoId ? _avatar.Image : null,
+            Avatar = avatar,
         });
+        _pointer.Update(new VideoPointerInput(videoId, time, player == null ? default : _mapSource.Current.MiniMapViewport,
+            route.KnownPositionAt(time), avatar));
         UpdateAutoWait(follow, time, playhead.Paused);
         UpdateStatus(route, time, videoId, player, follow);
     }

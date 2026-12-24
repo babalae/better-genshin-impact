@@ -4,6 +4,7 @@ using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.AutoSkip;
 using BetterGenshinImpact.GameTask.SkillCd;
 using BetterGenshinImpact.GuideRoute.Mask;
+using BetterGenshinImpact.GuideRoute.Pointer;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.Ui;
 using System.ComponentModel;
@@ -100,6 +101,11 @@ namespace BetterGenshinImpact.ViewModel
         [ObservableProperty] private MaskMapViewport _routeMiniMapViewport;
 
         /// <summary>
+        /// 屏幕指引：视频人物的方向和距离
+        /// </summary>
+        [ObservableProperty] private VideoPointerScene _pointerScene = VideoPointerScene.Hidden;
+
+        /// <summary>
         /// 布局编辑模式或大地图界面需要交互，其余时候鼠标穿透到游戏
         /// </summary>
         public bool IsClickThrough => !(Config.MaskWindowConfig.OverlayLayoutEditEnabled || IsInBigMapUi);
@@ -125,7 +131,7 @@ namespace BetterGenshinImpact.ViewModel
         public bool IsBigMapMaskVisible => IsInBigMapUi && !Config.MaskWindowConfig.OverlayLayoutEditEnabled;
 
         /// <summary>
-        /// 视频跟跑的路线：遮罩布局编辑模式下隐藏。与地图遮罩是否开启无关
+        /// 视频跟跑的路线和屏幕指引：遮罩布局编辑模式下隐藏。与地图遮罩是否开启无关
         /// </summary>
         public bool IsRouteVisible => !Config.MaskWindowConfig.OverlayLayoutEditEnabled;
 
@@ -299,6 +305,7 @@ namespace BetterGenshinImpact.ViewModel
             IMaskWindowSnapshotSource<MaskWindowDrawingSnapshot> drawingSource,
             IMaskWindowSnapshotSource<MaskWindowMapSnapshot> mapSource,
             IMaskWindowSnapshotSource<MapRouteScene> routeSource,
+            IMaskWindowSnapshotSource<VideoPointerScene> pointerSource,
             ILogger<MaskWindowViewModel> logger,
             GameRuntimeService runtimeService,
             IMaskWindowDrawingBoard drawingBoard)
@@ -323,6 +330,8 @@ namespace BetterGenshinImpact.ViewModel
             // 路线由跟跑服务限频写入，这里只切换到界面线程
             var routeCoalescer = new UiCoalescer(() => RouteScene = routeSource.Current);
             routeSource.Changed += routeCoalescer.Request;
+            var pointerCoalescer = new UiCoalescer(() => PointerScene = pointerSource.Current);
+            pointerSource.Changed += pointerCoalescer.Request;
             Config.MaskWindowConfig.PropertyChanged += OnMaskWindowConfigPropertyChanged;
             Config.AutoSkipConfig.PropertyChanged += OnAutoSkipConfigPropertyChanged;
             Config.SkillCdConfig.PropertyChanged += OnSkillCdConfigPropertyChanged;
