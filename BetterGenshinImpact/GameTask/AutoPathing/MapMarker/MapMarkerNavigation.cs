@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Input;
+using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.Core.Simulator.Extensions;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.GameTask.Common;
@@ -129,12 +130,16 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
             runtime.Input.Foreground.SimulateAction(GIActions.OpenMap);
         }
         await runtime.Delay(550, ct);
-        for (int i = 0; i < 40; i++)
+
+        double? ReadStopZoom()
         {
             using var frame = CaptureFrame(runtime, ct);
             MapMarkerPanel.CheckFrame(runtime, frame, width, height, ct);
-            if (Bv.IsInBigMapUi(frame)) break;
-            await runtime.Delay(150, ct);
+            if (!StopScaleReady(frame, panel)) return null;
+            MapMarkerPanel.CheckFrame(runtime, frame, width, height, ct);
+            var zoom = tp.GetBigMapZoomLevel(frame);
+            MapMarkerPanel.CheckFrame(runtime, frame, width, height, ct);
+            return zoom;
         }
 
         bool moved = false;
@@ -142,19 +147,18 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
         foreach (var level in StopZoomLevels(completed.Zoom))
         {
             if (level >= zoomLimit) continue;
-            using (var before = CaptureMap(panel, width, height, ct))
-            {
-                var zoom = tp.GetBigMapZoomLevel(before);
-                MapMarkerPanel.CheckFrame(runtime, before, width, height, ct);
-                await tp.AdjustMapZoomLevel(zoom, level);
-            }
+            var currentZoom = await WaitForStopZoomAsync(ReadStopZoom, runtime.Delay, ct);
+            CheckBinding(runtime, ct);
+            await tp.AdjustMapZoomLevel(currentZoom, level);
             await runtime.Delay(500, ct);
             MarkerView? previous = null;
             for (int attempt = 0; attempt < 4; attempt++)
             {
                 if (attempt > 0) await runtime.Delay(250, ct);
-                using var frame = CaptureMap(panel, width, height, ct);
-                if (!tp.TryGetBigMapView(frame, mapName, out var world, out var zoom) ||
+                using var frame = CaptureFrame(runtime, ct);
+                MapMarkerPanel.CheckFrame(runtime, frame, width, height, ct);
+                if (!StopScaleReady(frame, panel) ||
+                    !tp.TryGetBigMapView(frame, mapName, out var world, out var zoom) ||
                     MarkerProjection.FromView(world, width, height, zoom) is not { } grid)
                 {
                     previous = null;
@@ -211,6 +215,29 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
             }
         }
         throw new InvalidOperationException("无法稳定定位原追踪星，未点击停止追踪。");
+    }
+
+    // 设置按钮可能先于滑块出现。只在同一帧确认滑块和纯地图后读取缩放。
+    internal static bool StopScaleReady(ImageRegion frame, MapMarkerPanel panel)
+    {
+        using var slider = frame.Find(RecognitionAssets.Get("QuickTeleport", "MapScaleButton", frame));
+        if (slider.IsEmpty()) return false;
+        if (panel.Read(frame.CacheGreyMat).State != PinState.Map)
+            throw new InvalidOperationException("停止追踪时地图面板未关闭，停止操作。");
+        return true;
+    }
+
+    // 保留开图等待上限，等待期间不持有截图。仅缺少滑块可重试，其他异常直接传出。
+    internal static async Task<double> WaitForStopZoomAsync(Func<double?> read,
+        Func<int, CancellationToken, Task> delay, CancellationToken ct)
+    {
+        for (int i = 0; i < 40; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (read() is { } zoom) return zoom;
+            if (i < 39) await delay(150, ct);
+        }
+        throw new TimeoutException("停止追踪时等待大地图缩放滑块超时。");
     }
 
     // 停止时先复用实际选星档位，仍无法区分才逐档放大，避免缩小后将两星合并成同名列表。

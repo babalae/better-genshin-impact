@@ -1,4 +1,8 @@
+using BetterGenshinImpact.Core.Mask;
+using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.GameTask.AutoPathing.MapMarker;
+using BetterGenshinImpact.GameTask.Common.BgiVision;
+using BetterGenshinImpact.GameTask.Model.Area;
 using OpenCvSharp;
 
 namespace BetterGenshinImpact.UnitTest.GameTaskTests.AutoPathingTests;
@@ -167,13 +171,75 @@ public class MarkerPanelTests
             new MapMarkerNavigation(null!, null!).StopTrackingAsync(default, default, ct));
     }
 
-    private static void Place(Mat frame, string name, int x, int y)
+    private static void Place(Mat frame, string name, int x, int y, string task = "AutoPathing/MapMarker")
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "GameTask", "AutoPathing", "MapMarker", "Assets", "1920x1080", name + ".png");
+        var path = Path.Combine(AppContext.BaseDirectory, "GameTask", task, "Assets", "1920x1080", name + ".png");
         using var icon = Cv2.ImRead(path, ImreadModes.Grayscale);
         Assert.False(icon.Empty());
         using var area = new Mat(frame, new Rect(x - icon.Width / 2, y - icon.Height / 2, icon.Width, icon.Height));
         icon.CopyTo(area);
+    }
+
+    // 用项目模板模拟开图过程，不需要实际游戏窗口或玩家截图。
+    private static GameCaptureRegion StopFrame(bool slider, bool detail = false)
+    {
+        using var gray = new Mat(1080, 1920, MatType.CV_8UC1, Scalar.All(38));
+        Place(gray, "MapSettingsButton", 57, 1020, "QuickTeleport");
+        // 保留滑轨，避免纯色区域使带遮罩的归一化匹配分母为零。
+        Cv2.Line(gray, new Point(48, 440), new Point(48, 639), Scalar.All(180));
+        if (slider) Place(gray, "MapScaleButton", 48, 500, "QuickTeleport");
+        if (detail) Place(gray, "PinManage", 1874, 931);
+        return new GameCaptureRegion(gray.CvtColor(ColorConversionCodes.GRAY2BGR), 0, 0,
+            drawingBoard: NullMaskWindowDrawingBoard.Instance);
+    }
+
+    [Fact]
+    public async Task StopWaitsForSliderEvenWhenSettingsAreAlreadyVisible()
+    {
+        using var panel = new MapMarkerPanel();
+        using var settings = StopFrame(false);
+        using var ready = StopFrame(true);
+        Assert.True(Bv.IsInBigMapUi(settings));
+        Assert.False(MapMarkerNavigation.StopScaleReady(settings, panel));
+        int frames = 0, waits = 0;
+        double? Read()
+        {
+            var frame = ++frames == 3 ? ready : settings;
+            if (!MapMarkerNavigation.StopScaleReady(frame, panel)) return null;
+            // 与实际读取缩放相同，在通过检查的原帧再次识别滑块，直接核对其位置。
+            using var slider = frame.Find(RecognitionAssets.Get("QuickTeleport", "MapScaleButton", frame));
+            Assert.True(slider.IsExist());
+            return slider.Y + slider.Height / 2d;
+        }
+        var y = await MapMarkerNavigation.WaitForStopZoomAsync(Read, (ms, _) =>
+        {
+            Assert.Equal(150, ms);
+            waits++;
+            return Task.CompletedTask;
+        }, CancellationToken.None);
+        Assert.Equal(500d, y);
+        Assert.Equal((3, 2), (frames, waits));
+    }
+
+    [Fact]
+    public async Task StopTimesOutWithoutSliderAndRejectsAnOpenPanelImmediately()
+    {
+        using var panel = new MapMarkerPanel();
+        using var settings = StopFrame(false);
+        using var detail = StopFrame(true, detail: true);
+        int frames = 0;
+        double? Read()
+        {
+            frames++;
+            return MapMarkerNavigation.StopScaleReady(settings, panel) ? 1d : null;
+        }
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            MapMarkerNavigation.WaitForStopZoomAsync(Read, (_, _) => Task.CompletedTask, CancellationToken.None));
+        Assert.Equal(40, frames);
+        Assert.Throws<InvalidOperationException>(() => MapMarkerNavigation.StopScaleReady(detail, panel));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            MapMarkerNavigation.WaitForStopZoomAsync(Read, (_, _) => Task.CompletedTask, new CancellationToken(true)));
+        Assert.Equal(40, frames);
     }
 
     [Fact]
