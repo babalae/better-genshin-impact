@@ -27,6 +27,10 @@ public class Waypoint
     public class ExtParams
     {
         public Misidentification Misidentification { get; set; } = new();
+        // path、target 追踪六角星移动，orientation 只原地转向。默认关闭，传送点忽略此项。
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool UseMapMarker { get; set; }
+
         public string Description { get; set; } = "";
         //normal 小怪,elite 精英,legendary 传奇
         public string MonsterTag { get; set; }

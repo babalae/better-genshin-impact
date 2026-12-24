@@ -163,7 +163,7 @@ public class TpTask : ITpTask
         public required double Error { get; init; }
     }
 
-    private readonly record struct MapProjectionTransform(
+    internal readonly record struct MapProjectionTransform(
         double ScaleX,
         double ScaleY,
         double OffsetX,
@@ -1860,7 +1860,7 @@ public class TpTask : ITpTask
         return Math.Max(displayTpPointZoomLevel, currentZoomLevel - MapPositionRecognitionRecoveryZoomStep);
     }
 
-    private static double GetDisplayTpPointZoomLevel(string mapName)
+    internal static double GetDisplayTpPointZoomLevel(string mapName)
     {
         return string.Equals(mapName, MapTypes.MoonCanon.ToString(), StringComparison.Ordinal)
             ? MoonCanonDisplayTpPointZoomLevel
@@ -2486,6 +2486,42 @@ public class TpTask : ITpTask
 
         return MapManager.GetMap(mapName, _mapMatchingMethod)
             .ConvertImageCoordinatesToGenshinMapCoordinates(new Point2f(x, y))!.Value;
+    }
+
+    // 标记操作只使用调用方提供的这一帧，禁止在定位与识别图标之间重新截图。
+    internal bool TryGetBigMapView(ImageRegion frame, string mapName, out Rect worldRect, out double zoom)
+    {
+        ct.ThrowIfCancellationRequested();
+        worldRect = default;
+        zoom = GetBigMapZoomLevel(frame);
+        var located = zoom is >= .95 and <= 6.05 && TryGetBigMapRect(frame, mapName, out worldRect);
+        // 原范围识别会把异常转换成失败，取消不能被视为需要换档重试。
+        ct.ThrowIfCancellationRequested();
+        return located;
+    }
+
+    // 批量删除不可撤回。复用传送点击前的独立图标配对，拒绝仅靠背景匹配放行。
+    internal (MapProjectionTransform Transform, double Residual)? CalibrateMarkerLocation(
+        ImageRegion frame, string mapName, Rect worldRect, Point target)
+    {
+        ct.ThrowIfCancellationRequested();
+        var expected = GetVisibleExpectedMapIcons(mapName, worldRect);
+        var observed = GetVisibleMapIcons(frame, target.X, target.Y, expected);
+        var alignment = EstimateAbsoluteMapIconAlignment(expected, observed);
+        var (x, y) = alignment.Transform.Apply(target.X, target.Y);
+        if (!IsMarkerLocationVerified(alignment.Pairs.Count, alignment.MeanError,
+                GetDistance(x, y, target.X, target.Y), _zoomOutMax1080PRatio)) return null;
+
+        // 保留完整变换，最差配对残差用于判定旧星是否可能仍在复用范围内。
+        return (alignment.Transform, alignment.Pairs.Max(pair => pair.Error));
+    }
+
+    // 至少两个配对且整体误差、实际点击位置修正均足够小，才允许清理。
+    internal static bool IsMarkerLocationVerified(int pairs, double meanError, double correction, double scale)
+    {
+        var limit = 3 * scale;
+        return pairs >= 2 && double.IsFinite(limit) && limit > 0 &&
+               meanError >= 0 && meanError <= limit && correction >= 0 && correction <= limit;
     }
 
     private bool TryGetBigMapRect(

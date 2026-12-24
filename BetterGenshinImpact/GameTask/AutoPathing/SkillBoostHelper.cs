@@ -1793,7 +1793,9 @@ public partial class PathExecutor
             var currentIndex = CurWaypoint.Item1;
             if (currentList != null
                 && currentIndex >= 0
-                && currentIndex + 1 < currentList.Count)
+                && currentIndex + 1 < currentList.Count
+                // 进入标记段前按赶路终点收尾，避免把技能状态带入下一段。
+                && !currentList[currentIndex + 1].UseMapMarker)
             {
                 nextWaypoint = currentList[currentIndex + 1];
                 nextDistance = Navigation.GetDistance(waypoint, new Point2f((float)nextWaypoint.X, (float)nextWaypoint.Y));
