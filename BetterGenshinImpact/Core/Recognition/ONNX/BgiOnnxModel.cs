@@ -20,11 +20,7 @@ public class BgiOnnxModel
 
     // 模型注册在这里，这样可以方便预先对模型预热和缓存管理等操作，避免冲突。
     // 硬编码虽然不那么优雅，但是也没想到什么好的解决办法
-    /// <summary>
-    /// yap文字识别
-    /// </summary>
-    public static readonly BgiOnnxModel YapModelTraining =
-        Register("YapModelTraining", @"Assets\Model\Yap\model_training.onnx");
+    // Yap 拾取文字识别模型已移入插件 yap_pick（bettergi-plugins 仓库）
 
     /// <summary>
     /// 钓鱼模型

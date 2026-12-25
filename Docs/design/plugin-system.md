@@ -1,6 +1,6 @@
 # BetterGI 插件系统设计（含 OCR 模型插件化）
 
-状态：第 2 版，部分实施。可插拔机制、插件宿主、插件页、插件设置界面、OCR 改造和传送改造已实现，OCR 插件和实验传送插件在独立仓库 `bettergi-plugins` 中；已编译并通过临时验证测试，待界面与游戏内验收。实施情况与设计的差异见[第 19 节](#19-实施步骤)。  
+状态：第 2 版，部分实施。可插拔机制、插件宿主、插件页、插件设置界面、OCR 改造、传送改造和拾取文字识别改造已实现，OCR 插件、实验传送插件和 Yap 拾取识别插件在独立仓库 `bettergi-plugins` 中；已编译并通过临时验证测试，待界面与游戏内验收。实施情况与设计的差异见[第 19 节](#19-实施步骤)。  
 相关文档：[基础设施统一](infrastructure-foundation.md)（下载、临时文件、延迟清理） · [配置持久化](config-persistence.md) · [独立任务合同](task-contract.md)（插件任务标识格式） · [三种实例的能力边界](instance-capability-boundaries.md)
 
 版本说明：第 1 版为每个可插拔能力手写声明、配置字段和设置界面，并为 OCR 单独写了切换代理。第 2 版改为通用机制：可插拔能力就是带特性的接口，实现就是带特性的类，发现、选择、热切换、回退全部由主程序统一完成，新增可插拔能力只需要按[第 7 节](#7-可插拔能力改造配方)的步骤抽接口。OCR 不再迁移旧配置，插件改名为 `ppocr`，插件可以通过 NuGet 发布和安装，并按单文件发布调整了加载方式。第 2 版修订：代码命名由 `ExtensionPoint`、`Extension` 改为 `Pluggable`、`PluggableImpl`，中文术语“扩展点”改为“可插拔能力”，原因见[第 4 节](#4-术语)；代码目录合并为 `Core/Plugins/`，按使用者分层，见[第 6 节](#6-总体思路)。第 2 版实施时的调整：插件在独立仓库 `bettergi-plugins` 中开发；OCR 插件改为每个“版本 + 语言”一个，见 [17.4](#174-ocr-插件)。
@@ -548,7 +548,7 @@ MainProject/
 `Directory.Build.targets` 为设置了 `BgiPluginId` 的工程完成：
 
 1. 以 `ProjectReference` 引用主程序工程（`Private=false`，按 x64 编译），主程序及其依赖不进入插件目录；`src/Shared` 的源码默认编入，`BgiIncludeSharedSource=false` 时跳过；
-2. 引用 `BetterGI.Assets.Model`（`ExcludeAssets=all`、`GeneratePathProperty=true`），只取工程用 `BgiPaddleOcrModel`、`BgiPaddleOcrFile` 声明的模型目录和文件；工程用 `BgiPluginContent` 声明的自带资源（路径相对工程目录）按相同的相对路径放进插件目录；
+2. 引用 `BetterGI.Assets.Model`（`ExcludeAssets=all`、`GeneratePathProperty=true`），只取工程用 `BgiPaddleOcrModel`、`BgiPaddleOcrFile`、`BgiAssetsModelFile`（PaddleOCR 以外的模型文件）声明的模型目录和文件；工程用 `BgiPluginContent` 声明的自带资源（路径相对工程目录）按相同的相对路径放进插件目录；
 3. 构建后生成插件目录 `artifacts/plugins/<插件标识>/`（入口程序集、pdb、deps.json、模型与资源、`plugin.json`）和安装包 `artifacts/<插件标识>-<版本>.zip`。`sdk_version` 取主程序工程的 `Version`；
 4. Debug 构建时把插件目录复制到主程序 Debug 输出的 `Plugins/` 下，便于本地调试，插件仍需要在插件页手动启用；`-p:BgiCopyToHost=false` 关闭；
 5. `dotnet pack` 把插件目录放进包内 `plugin/`，包类型 `BetterGIPlugin`，不声明依赖，输出到 `artifacts/`。
@@ -1125,8 +1125,8 @@ public sealed class PpOcrV5KoreanService(BgiOnnxSessionFactory sessions, IPlugin
 | 3. 插件页 | 导航项、三个标签、从文件安装（zip、nupkg）、卸载、刷新、打开目录、`.pending` 升级和延迟删除 | 安装后出现在列表中并可启用；压缩包含 `..` 路径时拒绝；卸载已加载的插件，重启后目录被删除；升级已加载的插件，重启后生效；新增一个临时可插拔能力后“功能选择”自动出现对应一行 | 部分实现：没有标签和“浏览”，其余已实现 |
 | 4. 开发包与 OCR 插件 | `BetterGI.PluginSdk` 工程与 targets；`bettergi-plugins` 仓库中的 6 个 OCR 插件 | 分别选择 6 个插件的实现后日志中的模型名正确，识别结果与改造前对应模型一致；停用插件后回退 V6 并提示，再次启用后恢复原选择；`dotnet pack` 生成的 nupkg 可从文件安装；只引用开发包 nupkg 的示例工程能编译并被加载 | OCR 插件已实现；开发包未实现 |
 | 5. NuGet 安装 | 浏览、按包标识安装、检查更新；CI 推送开发包和插件、附加插件安装包 | 能从 nuget.org 搜索、安装、更新 OCR 插件；下载中断后续传；不兼容版本有提示并能选择其他版本 | 未实现 |
-| 6. 资源包 | 维护者发布去掉 V4、V5 的 `BetterGI.Assets.Model`，主程序升级引用 | 主程序输出不再有 V4、V5 模型；插件模型文件完整 | 待维护者发布新资源包 |
-| 7. 后续可插拔能力 | 按第 7 节逐个改造，每个可插拔能力单独提交。传送已改造（第 18 节），脚本的大地图移动（`moveMapTo`、`clickMapPoint`）经 `ITpTask` 一并替换。其余候选：队伍切换（7 个文件中 10 处调用）、地图特征匹配（`"SIFT"`、`"TemplateMatch"` 改为内置实现）、自动拾取文字识别（Paddle、Yap） | 内置实现行为与改造前一致；插件页自动出现对应可插拔能力 | 传送已实现，待游戏内验收；其余不做 |
+| 6. 资源包 | 维护者发布去掉 V4、V5 和 Yap 的 `BetterGI.Assets.Model`，主程序升级引用 | 主程序输出不再有 V4、V5、Yap 模型；插件模型文件完整 | 待维护者发布新资源包 |
+| 7. 后续可插拔能力 | 按第 7 节逐个改造，每个可插拔能力单独提交。传送已改造（第 18 节），脚本的大地图移动（`moveMapTo`、`clickMapPoint`）经 `ITpTask` 一并替换；自动拾取文字识别已改造（第 22 节）。其余候选：队伍切换（7 个文件中 10 处调用）、地图特征匹配（`"SIFT"`、`"TemplateMatch"` 改为内置实现） | 内置实现行为与改造前一致；插件页自动出现对应可插拔能力 | 传送、拾取文字识别已实现，待游戏内验收；其余不做 |
 
 第 1 至 6 步完成 OCR 需求和插件系统，第 7 步按需要持续进行。
 
@@ -1189,3 +1189,33 @@ public sealed class PpOcrV5KoreanService(BgiOnnxSessionFactory sessions, IPlugin
 1. NuGet 源默认只有 nuget.org，是否需要再加一个国内可访问的备用源（例如 CNB 的制品库）？
 2. 是否在 nuget.org 为 `BetterGI.` 申请前缀保留，用于标记官方插件？开发包和官方插件用哪个账号发布？
 3. alpha 版本是否也发布 `BetterGI.PluginSdk`（版本号带 alpha 后缀）？发布的话，第三方插件可以提前适配，但用 alpha 开发包编译的插件只能在该 alpha 及更高版本上运行。
+
+## 22. 拾取文字识别改造
+
+自动拾取原来在 Paddle 和内置的 [Yap](https://github.com/Alex-Beng/Yap) 模型之间二选一。Yap 已不推荐使用，但它的模型约 15.6 MB，一直随主程序分发，因此移到插件中，主程序只保留 Paddle。
+
+### 22.1 可插拔能力
+
+| 类型 | 位置 | 作用 |
+| --- | --- | --- |
+| `IPickTextRecognizer`（标识 `pick_text`，显示名“拾取文字识别”） | `GameTask/AutoPick/IPickTextRecognizer.cs` | `string Recognize(Mat textMat)`：识别拾取键右侧的一行 BGR 文字图像，返回原始文字 |
+| `PaddlePickTextRecognizer`（`builtin.paddle`，默认） | `GameTask/AutoPick/PaddlePickTextRecognizer.cs` | 截出文字部分后交给全局 OCR，行为与改造前相同 |
+
+- 没有把 Yap 做成 `IOcrService` 的实现：它只能识别单行的拾取文字，没有文字检测，字典也有限，不能当通用 OCR 用。
+- 触发器负责计算文字区域、判断是否正在播放拾取动画、清理无效字符，实现只负责从图像到文字。
+- 滚轮拾取用 `Pluggable.Get<IPickTextRecognizer>("builtin.paddle")` 固定使用内置实现，不受选择影响（见[滚轮拾取](scroll-pick.md)）。
+
+### 22.2 配置与界面
+
+- 删除 `AutoPickConfig.OcrEngine` 和实时触发页的“选择自动拾取文字识别引擎”，改在插件详情页的“功能 › 拾取文字识别”中选择，保存在 `PluginConfig.Selections`。
+- 与 OCR 一样不迁移旧配置：原来选择 Yap 的用户升级后使用 Paddle，需要安装插件后重新选择。
+
+### 22.3 Yap 插件
+
+插件在 `bettergi-plugins` 仓库的 `src/BetterGI.Plugin.YapPick/`，插件标识 `yap_pick`，实现 `yap_pick.model`。推理代码（原 `Core/Recognition/ONNX/SVTR/`）、预处理（原 `OcrUtils.ToTensorYapDnn`）、模型和字典都在插件中，模型文件构建时用 `BgiAssetsModelFile` 从资源包复制到 `Models/Yap/`。插件收到 BGR 图像后先转灰度再缩放，与原来使用截图灰度图的结果一致。
+
+### 22.4 验证情况
+
+临时测试（运行后已删除）用 19 行真实的拾取文字截图对比：插件与改造前的 Yap 代码结果全部相同。从 zip 读取插件、经独立加载上下文加载、选中、并发调用、停用后回退且选择保留、重新登记后恢复都通过；选中 Yap 时，滚轮拾取使用的固定代理仍返回 Paddle 的结果。CPU 推理一行的中位数：Yap 4.5 ms，Paddle 7.4 ms。
+
+没有在游戏中运行，插件页中的安装、启用、选择以及实际拾取需要人工验收。

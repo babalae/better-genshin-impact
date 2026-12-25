@@ -33,8 +33,6 @@ public partial class TriggerSettingsPageViewModel : ViewModel
 
     [ObservableProperty] private string[] _selectChatOptionTypeNames = [SelectChatOptionTypes.UseMouse, SelectChatOptionTypes.UseInteractionKey];
 
-    [ObservableProperty] private string[] _pickOcrEngineNames = [PickOcrEngineEnum.Paddle.ToString(), PickOcrEngineEnum.Yap.ToString()];
-
     [ObservableProperty] private bool _isBlacklistAutoPickMode;
 
     [ObservableProperty] private bool _isWhitelistAutoPickMode;

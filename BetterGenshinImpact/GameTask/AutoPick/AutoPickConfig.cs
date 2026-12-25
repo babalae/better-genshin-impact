@@ -36,13 +36,7 @@ namespace BetterGenshinImpact.GameTask.AutoPick
         /// </summary>
         [ObservableProperty] private int _itemTextRightOffset = 400;
 
-        /// <summary>
-        /// 文字识别引擎
-        /// - Paddle
-        /// - Yap
-        /// </summary>
-        [ObservableProperty]
-        private string _ocrEngine = PickOcrEngineEnum.Paddle.ToString();
+        // 文字识别引擎改为可插拔能力 IPickTextRecognizer，选择保存在 PluginConfig.Selections；旧的 ocrEngine 字段不再读取，默认使用 Paddle，Yap 由插件 yap_pick 提供
 
         /// <summary>
         /// 急速模式

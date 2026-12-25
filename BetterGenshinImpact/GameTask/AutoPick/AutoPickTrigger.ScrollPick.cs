@@ -44,8 +44,9 @@ public partial class AutoPickTrigger
             return;
         }
 
-        // 2. 当前行该拾取时直接拾取。固定使用 Paddle，保证当前行和其他行的识别结果一致
-        var text = IsExcludeIcon(region, pickRect, scale) ? string.Empty : RecognizeRowText(region, pickRect, scale, usePaddle: true);
+        // 2. 当前行该拾取时直接拾取。固定使用内置的 Paddle，保证当前行和其他行的识别结果一致
+        var text = IsExcludeIcon(region, pickRect, scale) ? string.Empty
+            : RecognizeRowText(region, pickRect, scale, Pluggable.Get<IPickTextRecognizer>(PaddlePickTextRecognizer.ImplementationId));
         if (text is null)
         {
             return;
@@ -102,7 +103,7 @@ public partial class AutoPickTrigger
                 }
 
                 using var rowMat = new Mat(region.SrcMat, textRect);
-                if (CropText(rowMat) is { } textMat)
+                if (PaddlePickTextRecognizer.CropText(rowMat) is { } textMat)
                 {
                     rows.Add(row);
                     textMats.Add(textMat);

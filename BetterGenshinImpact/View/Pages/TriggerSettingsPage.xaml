@@ -179,33 +179,6 @@
                         Margin="0,0,8,0"
                         IsChecked="{Binding Config.AutoPickConfig.FastModeEnabled, Mode=TwoWay}" />
                 </Grid>-->
-                <Grid Margin="16">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <ui:TextBlock Grid.Row="0"
-                                  Grid.Column="0"
-                                  FontTypography="Body"
-                                  Text="{i18n:T 选择自动拾取文字识别引擎}"
-                                  TextWrapping="Wrap" />
-                    <ui:TextBlock Grid.Row="1"
-                                  Grid.Column="0"
-                                  Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="{i18n:T Paddle可识别所有文字，速度慢，消耗少；Yap可识别部分文字，快且准，消耗大}"
-                                  TextWrapping="Wrap" />
-                    <ComboBox Grid.Row="0"
-                              Grid.RowSpan="2"
-                              Grid.Column="1"
-                              Width="100"
-                              Margin="0,0,8,0"
-                              ItemsSource="{Binding PickOcrEngineNames}"
-                              SelectedItem="{Binding Config.AutoPickConfig.OcrEngine, Mode=TwoWay}" />
-                </Grid>
                 <StackPanel Margin="16,16,16,8">
                     <ui:TextBlock FontTypography="BodyStrong"
                                   Text="{i18n:T 黑白名单模式}"

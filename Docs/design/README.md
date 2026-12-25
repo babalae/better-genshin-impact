@@ -32,7 +32,7 @@
 - [轨迹记录与上传：用小地图记录玩家走过的路线](map-track.md)（第 3 版，第一期已实现，待游戏内验收；地图遮罩的新开关，把位置、时间和跳跃、攀爬、飞行写入 `User/MapTrack` 下的 JSONL 文件，纳入存储空间；上传为第二期，默认关闭，服务端推荐 Cloudflare Worker + R2）
 - [屏幕指引：在屏幕四周指出视频人物的方向和距离](guide-pointer.md)（第 2 版，已实现，待游戏内验收；视频跟跑的衍生功能，镜头朝向从小地图识别，目标位置优先用跟跑的定位结果，失败时用两张小地图直接匹配兜底；含识别率与匹配距离的实测数据）
 - [自动配音优化](questvoice-simplification.md)（第 4 版，已实施，待游戏内验收；入口并入实时触发页，OCR 直接使用全局 OCR 及其配置）
-- [插件系统与 OCR 模型插件化](plugin-system.md)（第 2 版，部分实施；可插拔机制、插件宿主、插件页、插件设置界面已实现，主程序只保留 PP-OCRv6，其他模型作为 6 个插件在 `bettergi-plugins` 仓库中；传送任务抽出接口 `ITpTask`，经可插拔能力 `ITpTaskFactory` 创建，PR #3697 的实验传送作为插件提供完整实现；待界面与游戏内验收）
+- [插件系统与 OCR 模型插件化](plugin-system.md)（第 2 版，部分实施；可插拔机制、插件宿主、插件页、插件设置界面已实现，主程序只保留 PP-OCRv6，其他模型作为 6 个插件在 `bettergi-plugins` 仓库中；传送任务抽出接口 `ITpTask`，经可插拔能力 `ITpTaskFactory` 创建，PR #3697 的实验传送作为插件提供完整实现；自动拾取的文字识别抽出接口 `IPickTextRecognizer`，Yap 移到插件 `yap_pick`；待界面与游戏内验收）
 - [插件页改版与插件商店](plugin-store.md)（第 3 版，已实现，插件仓库的索引与 CI 在 bettergi-plugins；插件有图标与封面，卡片网格展示，分“已安装”“商店”两个标签，功能选择放在插件详情页；商店从 JSON 索引拉取，内置 CNB、GitHub 两个官方源并支持自定义源，安装包可来自 Release 或 NuGet；取代 plugin-system.md 中未实现的 NuGet 浏览与检查更新）
 - [界面语言插件化](ui-language-plugin.md)（第 1 版，已实施，待界面验收；插件用程序集特性 `[assembly: UiLanguage]` 声明界面语言并可覆盖内置语言，意大利语迁移为 `bettergi-plugins` 中的 `lang_it` 插件）
 - [按键宏：不识图的键鼠宏](key-macro.md)（第 2 版，已确认，第一期实施中，2026-10-31；每个宏保存为 `User/BgiMacro` 下的一个 txt，单独绑定快捷键，支持单次、按住循环、切换循环；只有基础键鼠指令和 wait，解析与执行独立于战斗策略；提供步骤视图和带高亮、补全、实时校验的脚本视图）
