@@ -601,7 +601,11 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
             if (MapLazyAssets.Get().DomainPositionMap.TryGetValue(_guideDomainName ?? _taskParam.DomainName, out var domainPosition))
             {
                 Logger.LogInformation("自动秘境：传送到秘境{Text}", _guideDomainName ?? _taskParam.DomainName);
-                await Pluggable.Get<ITpTaskFactory>().Create(_runtime, _allConfig, _ct).Tp(domainPosition.X, domainPosition.Y);
+                // 优先通过冒险之证的秘境定位按钮传送，失败时改用大地图坐标传送
+                if (!await TryTpDomainByHandbook(_guideDomainName ?? _taskParam.DomainName, domainPosition.Type, domainPosition))
+                {
+                    await Pluggable.Get<ITpTaskFactory>().Create(_runtime, _allConfig, _ct).Tp(domainPosition.X, domainPosition.Y);
+                }
                 await _runtime.Delay(1000, _ct);
                 if (!await Bv.WaitForMainUi(_runtime, _ct) && _guidePlanning)
                     throw new InvalidOperationException("传送后未确认回到主界面，停止接近秘境入口");
