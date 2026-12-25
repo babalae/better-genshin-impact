@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Script.Group;
+using BetterGenshinImpact.GameTask.AutoGeniusInvokation.Exception;
 using BetterGenshinImpact.GameTask.Common.Job;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.GameTask.SoloTask;
@@ -146,6 +147,13 @@ public class OneDragonTask : ISoloTask<OneDragonParam, NoData>
                 }
                 else
                 {
+                    // 每日委托前先检查今日委托奖励是否已经领取（例如已用历练点直接完成），已领取则跳过，不再执行每日委托脚本
+                    if (IsDailyCommissionTask(task) && await IsDailyRewardClaimedAsync(ct))
+                    {
+                        _logger.LogInformation("一条龙：今日委托奖励已领取，跳过配置组任务：{Name}", task.Name);
+                        continue;
+                    }
+
                     _logger.LogInformation("配置组任务执行: {Index}/{Count}", scriptGroupIndex++, scriptGroupCount);
                     await RunScriptGroupAsync(task.Name, ct);
                 }
@@ -189,6 +197,61 @@ public class OneDragonTask : ISoloTask<OneDragonParam, NoData>
 
         _logger.LogInformation("一条龙：任务将从 {Name} 开始执行", tasks[index].Name);
         return tasks.Skip(index).ToList();
+    }
+
+    /// <summary>
+    /// 判断是否为每日委托配置组任务（一条龙中的每日委托以配置组形式执行，按名称识别）。
+    /// 仅匹配配置组名与「每日委托」完全一致的任务，避免把名称相近、还含其他步骤的配置组整组跳过。
+    /// </summary>
+    /// <param name="task">一条龙任务项</param>
+    /// <returns>是每日委托配置组返回 true</returns>
+    private static bool IsDailyCommissionTask(OneDragonTaskItem task)
+    {
+        return !task.IsBuiltIn && string.Equals(task.Name.Trim(), "每日委托", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// 每日委托执行前检查「今日委托奖励」是否已领取（包括通过历练点直接完成每日委托的情况）。
+    /// 检测本身失败时只记录警告并返回 false，按原流程继续执行每日委托。
+    /// </summary>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>今日委托奖励已领取返回 true；未领取或检测失败返回 false</returns>
+    private async Task<bool> IsDailyRewardClaimedAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await new CheckRewardsTask(_runtime, _config).IsDailyRewardClaimedAsync(ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (NormalEndException)
+        {
+            // 停止信号不是检测失败，继续向外传播
+            throw;
+        }
+        catch (Exception e)
+        {
+            _logger.LogWarning(e, "一条龙：每日委托前检查奖励领取状态失败，返回主界面后继续执行每日委托");
+            try
+            {
+                await new ReturnMainUiTask(_runtime).Start(ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (NormalEndException)
+            {
+                throw;
+            }
+            catch (Exception cleanupException)
+            {
+                _logger.LogWarning(cleanupException, "一条龙：每日委托前返回主界面失败");
+            }
+            return false;
+        }
     }
 
     /// <summary>
