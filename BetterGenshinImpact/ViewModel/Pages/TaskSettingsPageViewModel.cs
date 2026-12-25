@@ -84,6 +84,11 @@ public partial class TaskSettingsPageViewModel : ViewModel
     public DomainSourceViewModel AutoDomainSource { get; }
 
     /// <summary>
+    /// 自动秘境的自定义秘境编辑器：添加 BetterGI 尚未收录的新秘境。
+    /// </summary>
+    public CustomDomainListEditorViewModel AutoDomainCustomDomains { get; }
+
+    /// <summary>
     /// 合成收益预留率是否可编辑：刷取偏好为“充分刷取”时任务固定按 0% 计算，此项不生效。
     /// </summary>
     public bool IsTrainingGuideReservePercentEditable => Config.AutoDomainConfig.TrainingGuideRunPreference == 0;
@@ -300,6 +305,7 @@ public partial class TaskSettingsPageViewModel : ViewModel
         // 秘境来源只拆分界面选项，跟随培养计划仍保存为 domain_name 的提升指南选项值
         AutoDomainSource = new DomainSourceViewModel(() => Config.AutoDomainConfig.DomainName,
             value => Config.AutoDomainConfig.DomainName = value);
+        AutoDomainCustomDomains = new CustomDomainListEditorViewModel(Config.AutoDomainConfig.CustomDomains);
         RefreshAutoBossTargetItems();
         RefreshAutoDomainTargetItems();
         RefreshAutoLeyLineTargetItems();

@@ -124,11 +124,13 @@ public partial class AutoDomainTask
     /// 通过冒险之证传送到秘境门口。成功返回 true；任何一步失败都会回到主界面并返回 false，
     /// 由调用方决定是否改用大地图坐标传送。
     /// </summary>
-    /// <param name="domainName">秘境名称。</param>
+    /// <param name="domainName">秘境名称；自定义秘境为用户填写的完整名称。</param>
     /// <param name="domainType">秘境类型（BlessDomain / ForgeryDomain / MasteryDomain），决定点击哪个分类。</param>
-    /// <param name="targetTp">秘境传送点，用于在大地图候选列表中挑选匹配项。</param>
+    /// <param name="targetTp">已收录秘境的传送点，用于在大地图候选列表中挑选匹配项；自定义秘境为 null。</param>
+    /// <param name="isCustomDomain">是否为自定义秘境：名称必须完全一致才算匹配，避免命中名称相近的其他秘境。</param>
     /// <returns>是否已传送到秘境门口。</returns>
-    private async Task<bool> TryTpDomainByHandbook(string domainName, string? domainType, GiTpPosition targetTp)
+    private async Task<bool> TryTpDomainByHandbook(string domainName, string? domainType, GiTpPosition? targetTp,
+        bool isCustomDomain = false)
     {
         var gameLanguage = _allConfig.OtherConfig.GameCultureInfoName;
         if (!IsHandbookTeleportSupported())
@@ -139,9 +141,9 @@ public partial class AutoDomainTask
 
         var categoryKey = domainType switch
         {
-            "BlessDomain" => GameTextKeys.Domain.HandbookBlessing,
-            "ForgeryDomain" => GameTextKeys.Domain.HandbookForgery,
-            "MasteryDomain" => GameTextKeys.Domain.HandbookMastery,
+            CustomDomainTypes.Blessing => GameTextKeys.Domain.HandbookBlessing,
+            CustomDomainTypes.Forgery => GameTextKeys.Domain.HandbookForgery,
+            CustomDomainTypes.Mastery => GameTextKeys.Domain.HandbookMastery,
             _ => null
         };
         if (categoryKey == null)
@@ -175,7 +177,7 @@ public partial class AutoDomainTask
             }
 
             // 3. 在秘境列表中找到目标并点击定位按钮（查找到列表底部仍未找到时抛出异常），等待跳转大地图
-            await ClickHandbookDomainPin(domainName);
+            await ClickHandbookDomainPin(domainName, exactMatch: isCustomDomain);
 
             if (!await WaitForBigMapFromHandbook())
             {
@@ -201,7 +203,8 @@ public partial class AutoDomainTask
         catch (Exception e) when (e is not (OperationCanceledException or NormalEndException))
         {
             Logger.LogDebug(e, "自动秘境：通过冒险之证传送失败");
-            Logger.LogWarning("自动秘境：通过冒险之证传送失败（{Reason}），改用大地图传送", e.Message);
+            Logger.LogWarning("自动秘境：通过冒险之证传送失败（{Reason}），{Next}", e.Message,
+                targetTp != null ? "改用大地图传送" : "自定义秘境没有地图坐标，无法改用大地图传送");
             try
             {
                 await new ReturnMainUiTask(_runtime).Start(_ct);
@@ -270,8 +273,9 @@ public partial class AutoDomainTask
     /// 连续确认列表不再移动才视为到底。找到目标后不滚动再读一次，两次位置一致（列表已停稳）才点击。
     /// </summary>
     /// <param name="domainName">秘境名称。</param>
+    /// <param name="exactMatch">为 true 时名称必须完全一致才算匹配，避免自定义秘境命中名称相近的其他秘境。</param>
     /// <exception cref="InvalidOperationException">查找到列表底部仍未找到，或列表一直没有到底。</exception>
-    private async Task ClickHandbookDomainPin(string domainName)
+    private async Task ClickHandbookDomainPin(string domainName, bool exactMatch)
     {
         var target = NormalizeGuideDomainName(domainName);
         _runtime.GameRegion1080PPosMove(HandbookListScrollX, HandbookListScrollY);
@@ -310,7 +314,9 @@ public partial class AutoDomainTask
                     // 名称行完整可见才点击；向下滚动后列表不动说明已到底，底部被裁切的行不会再往上移，也接受
                     var atBottom = !scrollingUp && unchanged;
                     var candidates = rows
-                        .Where(r => NormalizeGuideDomainName(r.Text).Contains(target, StringComparison.Ordinal))
+                        .Where(r => exactMatch
+                            ? NormalizeGuideDomainName(r.Text) == target
+                            : NormalizeGuideDomainName(r.Text).Contains(target, StringComparison.Ordinal))
                         .Select(r => new Rect(r.X, r.Y, r.Width, r.Height))
                         .ToList();
                     var visibleIndex = candidates.FindIndex(r => r.Bottom <= capture.Height * HandbookListVisibleBottom);
@@ -480,13 +486,14 @@ public partial class AutoDomainTask
     }
 
     /// <summary>
-    /// 是否为秘境名称行：已收录的秘境名称。
+    /// 是否为秘境名称行：已收录的秘境名称，或自定义秘境名称（新秘境尚未收录）。
     /// </summary>
     /// <param name="normalizedText">规范化后的 OCR 文字。</param>
     /// <returns>是秘境名称行时返回 true。</returns>
     private bool IsHandbookDomainRow(string normalizedText)
     {
-        return HandbookKnownDomainNames.Value.Contains(normalizedText);
+        return HandbookKnownDomainNames.Value.Contains(normalizedText)
+               || _customDomains.Any(entry => NormalizeGuideDomainName(entry.Name) == normalizedText);
     }
 
     /// <summary>

@@ -132,6 +132,9 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
     /// <summary>材料目标是否已全部达成。</summary>
     private bool _itemStopReached;
 
+    /// <summary>本次运行开始时自定义秘境列表的快照；运行期间界面增删不影响本次运行，也避免跨线程读取集合。</summary>
+    private IReadOnlyList<CustomDomainEntry> _customDomains = [];
+
     private CancellationToken _ct;
 
     private ObservableCollection<OneDragonFlowConfig> ConfigList = [];
@@ -221,6 +224,7 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
         _combatScriptBag = null;
         _comboBuildTask = null;
         _guideDomainName = null;
+        _customDomains = [.. _allConfig.AutoDomainConfig.CustomDomains];
 
         // 1. 解析战斗策略路径：JS、旧入口传入的是已存在的路径；任务计划保存的可能是策略名，需要先解析
         if (param.Combat.Validate(CombatCapability) is { } combatProblem)
@@ -231,12 +235,14 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
         var strategyPath = strategy.Path;
         Logger.LogInformation("自动秘境：{Combat}", CombatSetupText.Summary(param.Combat));
 
-        // 2. 选择了具体秘境时必须能找到传送点。未选择秘境（站在秘境门口直接开始）与“根据提升指南选择秘境”保持原有流程
+        // 2. 选择了具体秘境时必须能找到传送点或自定义秘境。未选择秘境（站在秘境门口直接开始）与“根据提升指南选择秘境”保持原有流程
         if (!string.IsNullOrEmpty(param.DomainName)
             && param.DomainName != TrainingGuideOption
-            && !MapLazyAssets.Get().DomainPositionMap.ContainsKey(param.DomainName))
+            && !MapLazyAssets.Get().DomainPositionMap.ContainsKey(param.DomainName)
+            && FindCustomDomain(param.DomainName) == null)
         {
-            return SoloTaskResult.Failed(SoloTaskReasons.InvalidParameter, $"未找到对应的秘境{param.DomainName}的传送点。");
+            return SoloTaskResult.Failed(SoloTaskReasons.InvalidParameter,
+                $"未找到对应的秘境{param.DomainName}的传送点。尚未收录的新秘境可在「独立任务-自动秘境-自定义秘境」中添加。");
         }
 
         // 2.5 解析本次运行的自定义培养目标；未传入时为 null，沿用游戏内培养计划
@@ -596,30 +602,61 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
                 ?? throw new InvalidOperationException("提升指南：没有可用的材料秘境，停止任务");
         }
         // 传送到秘境
-        if (!string.IsNullOrEmpty(_guideDomainName ?? _taskParam.DomainName))
+        var domainName = _guideDomainName ?? _taskParam.DomainName;
+        if (!string.IsNullOrEmpty(domainName))
         {
-            if (MapLazyAssets.Get().DomainPositionMap.TryGetValue(_guideDomainName ?? _taskParam.DomainName, out var domainPosition))
+            if (MapLazyAssets.Get().DomainPositionMap.TryGetValue(domainName, out var domainPosition))
             {
-                Logger.LogInformation("自动秘境：传送到秘境{Text}", _guideDomainName ?? _taskParam.DomainName);
+                Logger.LogInformation("自动秘境：传送到秘境{Text}", domainName);
                 // 优先通过冒险之证的秘境定位按钮传送，失败时改用大地图坐标传送
-                if (!await TryTpDomainByHandbook(_guideDomainName ?? _taskParam.DomainName, domainPosition.Type, domainPosition))
+                if (!await TryTpDomainByHandbook(domainName, domainPosition.Type, domainPosition))
                 {
                     await Pluggable.Get<ITpTaskFactory>().Create(_runtime, _allConfig, _ct).Tp(domainPosition.X, domainPosition.Y);
                 }
-                await _runtime.Delay(1000, _ct);
-                if (!await Bv.WaitForMainUi(_runtime, _ct) && _guidePlanning)
-                    throw new InvalidOperationException("传送后未确认回到主界面，停止接近秘境入口");
+            }
+            else if (FindCustomDomain(domainName) is { } customDomain)
+            {
+                // 自定义秘境没有地图坐标，只能通过冒险之证传送，失败时无法回退
+                Logger.LogInformation("自动秘境：传送到自定义秘境{Text}（{Type}）", domainName,
+                    CustomDomainTypes.GetLabel(customDomain.Type));
+                if (!IsHandbookTeleportSupported())
+                {
+                    throw new Exception($"自定义秘境{domainName}只能通过冒险之证传送，目前只支持简体中文游戏");
+                }
 
-                await ApproachDomainEntrance(_guideDomainName ?? _taskParam.DomainName);
-                await _runtime.Delay(300, _ct);
-
+                if (!await TryTpDomainByHandbook(customDomain.Name, customDomain.Type, null, isCustomDomain: true))
+                {
+                    throw new Exception($"自定义秘境{domainName}只能通过冒险之证传送，传送失败，请检查秘境类型和名称是否与游戏内一致");
+                }
             }
             else
             {
-                Logger.LogError("自动秘境：未找到对应的秘境{Text}的传送点", _taskParam.DomainName);
-                throw new Exception($"未找到对应的秘境{_taskParam.DomainName}的传送点");
+                Logger.LogError("自动秘境：未找到对应的秘境{Text}的传送点", domainName);
+                throw new Exception($"未找到对应的秘境{domainName}的传送点");
             }
+
+            await _runtime.Delay(1000, _ct);
+            if (!await Bv.WaitForMainUi(_runtime, _ct) && _guidePlanning)
+                throw new InvalidOperationException("传送后未确认回到主界面，停止接近秘境入口");
+
+            await ApproachDomainEntrance(domainName);
+            await _runtime.Delay(300, _ct);
         }
+    }
+
+    /// <summary>
+    /// 按名称查找自定义秘境。已收录的秘境优先：名称与已收录的秘境相同时返回 null，按已收录的秘境处理。
+    /// </summary>
+    /// <param name="domainName">秘境名称。</param>
+    /// <returns>自定义秘境；名称为空、已收录或不存在时为 null。</returns>
+    private CustomDomainEntry? FindCustomDomain(string? domainName)
+    {
+        if (string.IsNullOrEmpty(domainName) || MapLazyAssets.Get().DomainPositionMap.ContainsKey(domainName))
+        {
+            return null;
+        }
+
+        return CustomDomainCatalog.Find(_customDomains, domainName);
     }
 
     /// <summary>
@@ -728,12 +765,24 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
         }
 
         var domainName = _guideDomainName ?? _taskParam.DomainName;
-        if (!string.IsNullOrEmpty(domainName)
-            && MapLazyAssets.Get().DomainPositionMap.TryGetValue(domainName, out var domainPosition)
-            && "至冬".Equals(domainPosition.Country, StringComparison.Ordinal))
+        // 至冬秘境门口有多个交互项，按名称选择；自定义秘境不知道所在地区，也一律按完整名称选择
+        string? domainOptionName = null;
+        var domainKind = "至冬秘境";
+        if (FindCustomDomain(domainName) is { } customDomain)
         {
-            var domainOptionName = domainPosition.Name ?? domainName;
-            Logger.LogInformation("自动秘境：至冬秘境使用文本OCR选择交互项 {Text}", domainOptionName);
+            domainOptionName = customDomain.Name;
+            domainKind = "自定义秘境";
+        }
+        else if (!string.IsNullOrEmpty(domainName)
+                 && MapLazyAssets.Get().DomainPositionMap.TryGetValue(domainName, out var domainPosition)
+                 && "至冬".Equals(domainPosition.Country, StringComparison.Ordinal))
+        {
+            domainOptionName = domainPosition.Name ?? domainName;
+        }
+
+        if (domainOptionName != null)
+        {
+            Logger.LogInformation("自动秘境：{Kind}使用文本OCR选择交互项 {Text}", domainKind, domainOptionName);
             if (!await new ChooseFOptionTask(_runtime, _allConfig).SingleSelectText(domainOptionName, _ct))
             {
                 Logger.LogWarning("未能通过文本OCR选择秘境，直接F");

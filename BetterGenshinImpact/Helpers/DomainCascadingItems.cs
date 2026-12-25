@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.Linq;
+using BetterGenshinImpact.GameTask.AutoDomain;
 using BetterGenshinImpact.GameTask.Common.Element.Assets;
+using BetterGenshinImpact.Service;
 using Wpf.Ui.Violeta.Controls;
 
 namespace BetterGenshinImpact.Helpers;
@@ -8,6 +10,7 @@ namespace BetterGenshinImpact.Helpers;
 /// <summary>
 /// 秘境级联选择框的选项：第一级为国家，第二级为该国家的秘境（显示“秘境名 | 奖励”，Tag 为秘境名）。
 /// 只列出真实的秘境；“跟随培养计划”属于秘境来源，由界面的单选项单独选择，不放在这里。
+/// 最后一组为用户添加的自定义秘境（<see cref="AutoDomainConfig.CustomDomains"/>）。
 /// </summary>
 public static class DomainCascadingItems
 {
@@ -60,7 +63,46 @@ public static class DomainCascadingItems
                     })
             ))
             .ToList();
+        // 自定义秘境放在最后：选择框打开时会自动展开第一个分组，空的分组放在前面会让它无法展开
+        items.Add(new CascadingItem(CustomGroupLabel, CustomDomainChildren()));
         return items;
+    }
+
+    /// <summary>自定义秘境分组的标题。</summary>
+    public const string CustomGroupLabel = "自定义秘境";
+
+    /// <summary>
+    /// 自定义秘境节点缓存，按标签复用同一个实例，保证选中值转换器返回的节点与下拉列表中的节点一致。
+    /// </summary>
+    private static readonly Dictionary<string, ICascadingItem> CustomItemCache = new();
+
+    /// <summary><see cref="CustomItemCache"/> 的锁。</summary>
+    private static readonly object CustomItemCacheLock = new();
+
+    /// <summary>
+    /// 自定义秘境节点（显示“秘境名 | 自定义·类型”，Tag 为秘境名）。
+    /// 迭代器每次枚举都会重新读取配置，新增或删除后再次打开选择框即可看到变化。
+    /// </summary>
+    /// <returns>自定义秘境节点。</returns>
+    private static IEnumerable<ICascadingItem> CustomDomainChildren()
+    {
+        // 集合只在界面线程修改，先取快照再枚举
+        var entries = ConfigService.Config?.AutoDomainConfig.CustomDomains.ToList() ?? [];
+        foreach (var entry in entries)
+        {
+            var label = $"{entry.Name} | 自定义·{CustomDomainTypes.GetLabel(entry.Type)}";
+            ICascadingItem? item;
+            lock (CustomItemCacheLock)
+            {
+                if (!CustomItemCache.TryGetValue(label, out item))
+                {
+                    item = new CascadingItem(label) { Tag = entry.Name };
+                    CustomItemCache[label] = item;
+                }
+            }
+
+            yield return item;
+        }
     }
 
     private static string FormatRewards(IEnumerable<string> rewards)
