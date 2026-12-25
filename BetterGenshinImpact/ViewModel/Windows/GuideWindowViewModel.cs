@@ -6,9 +6,12 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.GuideRoute;
 using BetterGenshinImpact.Service.Guide;
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.View.Pages;
+using BetterGenshinImpact.View.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Wpf.Ui;
@@ -35,21 +38,27 @@ public partial class GuideWindowViewModel : ObservableObject, IViewModel
     // 各分组按优先级依次放入，每档都给标题留出至少约 60 的宽度
 
     /// <summary>窗口栏放下全部按钮（含后退、刷新）需要的宽度（DIP）</summary>
-    private const double FullBarWidth = 640;
+    private const double FullBarWidth = 666;
 
     /// <summary>窗口栏放下交互模式、鼠标穿透按钮需要的宽度（DIP）</summary>
-    private const double WindowBarWidth = 560;
+    private const double WindowBarWidth = 586;
 
     /// <summary>窗口栏放下收藏区需要的宽度（DIP）</summary>
-    private const double LibraryBarWidth = 500;
+    private const double LibraryBarWidth = 526;
 
-    /// <summary>窗口栏放下倍速、音量、字幕、沉浸按钮需要的宽度（DIP）</summary>
-    private const double PlayBarWidth = 430;
+    /// <summary>窗口栏放下倍速、音量、字幕、跟跑、沉浸按钮需要的宽度（DIP）</summary>
+    private const double PlayBarWidth = 456;
 
     private readonly IGuideWindowService _service;
     private readonly GuideLibraryStore _library;
     private readonly INavigationService _navigationService;
     private readonly HotKeyConfig _hotKeyConfig;
+
+    /// <summary>视频跟跑的状态</summary>
+    private readonly GuideRouteState _routeState;
+
+    /// <summary>视频跟跑，用于离线生成全程路线</summary>
+    private readonly GuideRouteService _routeService;
 
     /// <summary>鼠标进入计时</summary>
     private readonly DispatcherTimer _enterTimer;
@@ -140,9 +149,11 @@ public partial class GuideWindowViewModel : ObservableObject, IViewModel
     /// <param name="library">收藏与观看记录</param>
     /// <param name="navigationService">主窗口导航</param>
     public GuideWindowViewModel(IGuideWindowService service, IConfigService configService, GuideLibraryStore library,
-        INavigationService navigationService)
+        INavigationService navigationService, GuideRouteService routeService)
     {
         _service = service;
+        _routeService = routeService;
+        _routeState = routeService.State;
         _library = library;
         _navigationService = navigationService;
         _hotKeyConfig = configService.Get().HotKeyConfig;
@@ -156,6 +167,7 @@ public partial class GuideWindowViewModel : ObservableObject, IViewModel
         _idleTimer.Stop();
         _osdTimer.Stop();
         State.PropertyChanged += OnStatePropertyChanged;
+        _routeState.PropertyChanged += OnRouteStateChanged;
         Config.PropertyChanged += OnConfigPropertyChanged;
     }
 
@@ -208,6 +220,14 @@ public partial class GuideWindowViewModel : ObservableObject, IViewModel
     /// <summary>字幕按钮提示</summary>
     public string SubtitleToolTip => WithHotkey("字幕浮窗", _hotKeyConfig.GuideSubtitleHotkey);
 
+    /// <summary>跟跑按钮提示，附上当前状态</summary>
+    public string RouteToolTip => WithHotkey("视频跟跑：把视频里的路线画到地图上", _hotKeyConfig.GuideRouteHotkey)
+                                  + (string.IsNullOrEmpty(_routeState.StatusText) ? string.Empty : $"\n{_routeState.StatusText}")
+                                  + (_routeState.IsGenerating ? $"\n正在生成全程路线，可在设置菜单中{_routeState.GenerateText}" : string.Empty);
+
+    /// <summary>视频跟跑状态，离线生成的菜单项直接绑定</summary>
+    public GuideRouteState RouteState => _routeState;
+
     /// <summary>沉浸按钮提示</summary>
     public string ImmersiveToolTip => "沉浸模式（B 站网页全屏）";
 
@@ -249,6 +269,11 @@ public partial class GuideWindowViewModel : ObservableObject, IViewModel
     }
 
     /// <summary>
+    /// 跟跑状态变化：刷新按钮提示
+    /// </summary>
+    private void OnRouteStateChanged(object? sender, PropertyChangedEventArgs e) => OnPropertyChanged(nameof(RouteToolTip));
+
+    /// <summary>
     /// 配置变化：同步依赖配置的展示属性
     /// </summary>
     private void OnConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -270,6 +295,7 @@ public partial class GuideWindowViewModel : ObservableObject, IViewModel
         _idleTimer.Stop();
         _osdTimer.Stop();
         State.PropertyChanged -= OnStatePropertyChanged;
+        _routeState.PropertyChanged -= OnRouteStateChanged;
         Config.PropertyChanged -= OnConfigPropertyChanged;
     }
 
@@ -677,6 +703,30 @@ public partial class GuideWindowViewModel : ObservableObject, IViewModel
     /// <summary>字幕浮窗开关</summary>
     [RelayCommand]
     private void ToggleSubtitle() => _service.ToggleSubtitle();
+
+    /// <summary>视频跟跑开关</summary>
+    [RelayCommand]
+    private void ToggleRoute() => _service.ToggleRoute();
+
+    /// <summary>开始或取消离线生成全程路线。会丢失较新的内容时先确认</summary>
+    [RelayCommand]
+    private void ToggleGenerateRoute()
+    {
+        if (!_routeState.IsGenerating && _routeState.IsRouteFileNewer)
+        {
+            var result = ThemedMessageBox.Question(
+                I18nService.Instance.Translate("已有的路线文件由更新版本的 BetterGI 生成，重新生成会丢失其中较新的内容。是否继续？"),
+                I18nService.Instance.Translate("重新生成全程路线"),
+                MessageBoxButton.OKCancel,
+                MessageBoxResult.Cancel);
+            if (result != MessageBoxResult.OK)
+            {
+                return;
+            }
+        }
+
+        _routeService.ToggleGenerate();
+    }
 
     /// <summary>沉浸模式开关</summary>
     [RelayCommand]

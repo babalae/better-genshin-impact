@@ -31,6 +31,11 @@ using BetterGenshinImpact.GameTask.QuestVoice.Features.Routing;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.GameTask.Runtime.Win32;
 using BetterGenshinImpact.GameTask.Runtime.WebPage;
+using BetterGenshinImpact.GuideRoute;
+using BetterGenshinImpact.GuideRoute.Files;
+using BetterGenshinImpact.GuideRoute.Locating;
+using BetterGenshinImpact.GuideRoute.Mask;
+using BetterGenshinImpact.GuideRoute.Pointer;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.Extensions;
 using BetterGenshinImpact.Helpers.Win32;
@@ -454,6 +459,20 @@ public partial class App : Application
                 services.AddTransient<GuideSubtitleWindowViewModel>();
                 services.AddTransient<GuideSubtitleWindow>();
                 services.AddSingleton<Func<IGuideSubtitleView>>(sp => () => sp.GetRequiredService<GuideSubtitleWindow>());
+                // 视频跟跑：代码集中在 GuideRoute 目录，见 Docs/design/guide-route.md
+                services.AddSingleton<IVideoMiniMapDetector>(sp => new YoloMiniMapDetector(() =>
+                    sp.GetRequiredService<BgiOnnxFactory>().CreateYoloPredictor(BgiOnnxModel.MiniMapDetect)));
+                services.AddSingleton<VideoMiniMapLocator>();
+                services.AddSingleton<VideoRouteRecognizer>();
+                services.AddSingleton<MapRouteState>();
+                services.AddSingleton<IMaskWindowSnapshotSource<MapRouteScene>>(sp => sp.GetRequiredService<MapRouteState>());
+                services.AddSingleton<VideoMiniMapStore>();
+                services.AddSingleton<VideoPointerState>();
+                services.AddSingleton<IMaskWindowSnapshotSource<VideoPointerScene>>(sp => sp.GetRequiredService<VideoPointerState>());
+                services.AddSingleton<VideoPointerService>();
+                services.AddSingleton<VideoRouteFileStore>();
+                services.AddSingleton<VideoRouteGenerator>();
+                services.AddSingleton<GuideRouteService>();
                 services.AddSingleton<GuideWindowService>();
                 services.AddSingleton<IGuideWindowService>(sp => sp.GetRequiredService<GuideWindowService>());
                 services.AddHostedService(sp => sp.GetRequiredService<GuideWindowService>());

@@ -17,6 +17,12 @@ namespace BetterGenshinImpact.Core.Script.Repositories;
 /// </summary>
 public sealed partial class ScriptRepositoryStore
 {
+    /// <summary>脚本自定义封面的固定文件名，放在 JS 项目根目录。</summary>
+    private const string CoverFileName = "cover.png";
+
+    /// <summary>脚本封面图片的大小上限，超过时不使用。</summary>
+    private const int MaxCoverBytes = 2 * 1024 * 1024;
+
     /// <summary>
     /// 列出仓库目录引用中的 JSON 资源，返回相对该目录、使用正斜杠的路径，按忽略大小写的序号排序。
     /// 运行准备和创建任务共用这一份清单与顺序。
@@ -198,6 +204,40 @@ public sealed partial class ScriptRepositoryStore
             throw new IOException("saved_files 包含不安全的路径。");
         return relative.StartsWith(pattern.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase)
                || FileSystemName.MatchesSimpleExpression(pattern, relative, true);
+    }
+
+    /// <summary>
+    /// 读取 JS 项目根目录下的封面图片 cover.png，不写入磁盘。
+    /// 没有封面、图片无法读取或过大的项目不在结果中，由界面使用自动封面。
+    /// </summary>
+    /// <param name="repositoryId">仓库 ID</param>
+    /// <param name="projectPaths">JS 项目相对仓库 repo/ 内容目录的路径</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>以项目路径为键的图片原始内容</returns>
+    public async Task<IReadOnlyDictionary<string, byte[]>> ReadCoversAsync(string repositoryId,
+        IReadOnlyList<string> projectPaths, CancellationToken ct = default)
+    {
+        using var snapshot = await OpenCurrentAsync(repositoryId, ct).ConfigureAwait(false);
+        return await Task.Run(() =>
+        {
+            var covers = new Dictionary<string, byte[]>();
+            foreach (var projectPath in projectPaths)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    var path = "repo/" + projectPath + "/" + CoverFileName;
+                    if (!snapshot.FileExists(path)) continue;
+                    var bytes = snapshot.ReadBytes(path);
+                    if (bytes.Length <= MaxCoverBytes) covers[projectPath] = bytes;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // 封面只用于展示，单个项目读取失败不影响其他项目
+                }
+            }
+            return covers;
+        }, ct).ConfigureAwait(false);
     }
 
     /// <summary>

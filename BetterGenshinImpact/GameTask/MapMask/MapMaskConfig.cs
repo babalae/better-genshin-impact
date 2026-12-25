@@ -21,6 +21,12 @@ public partial class MapMaskConfig : ObservableObject
     private bool _enabled = false;
     
     /// <summary>
+    /// 大地图遮罩（点位和点位选择按钮）是否启用。关闭后小地图仍使用已勾选的点位
+    /// </summary>
+    [ObservableProperty]
+    private bool _bigMapMaskEnabled = true;
+
+    /// <summary>
     /// 小地图遮罩是否启用
     /// </summary>
     [ObservableProperty]

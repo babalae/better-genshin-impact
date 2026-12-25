@@ -9,6 +9,7 @@ using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Mask;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.Runtime;
+using BetterGenshinImpact.GuideRoute;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Infrastructure.WebView;
 using BetterGenshinImpact.Service.Instance;
@@ -68,6 +69,12 @@ public sealed class GuideWindowService : IGuideWindowService, IHostedService, ID
     private readonly IMaskWindowHost _maskWindowHost;
     private readonly Func<IGuideWindowView> _windowFactory;
     private readonly Func<IGuideSubtitleView> _subtitleFactory;
+
+    /// <summary>
+    /// 视频跟跑，打开、关闭小窗时挂接
+    /// </summary>
+    private readonly GuideRouteService _routeService;
+
     private readonly ILogger<GuideWindowService> _logger;
 
     /// <summary>
@@ -174,6 +181,7 @@ public sealed class GuideWindowService : IGuideWindowService, IHostedService, ID
         InstanceBootstrap instanceBootstrap,
         Func<IGuideWindowView> windowFactory,
         Func<IGuideSubtitleView> subtitleFactory,
+        GuideRouteService routeService,
         ILogger<GuideWindowService> logger)
     {
         _allConfig = configService.Get();
@@ -183,6 +191,7 @@ public sealed class GuideWindowService : IGuideWindowService, IHostedService, ID
         _maskWindowHost = maskWindowHost;
         _windowFactory = windowFactory;
         _subtitleFactory = subtitleFactory;
+        _routeService = routeService;
         _logger = logger;
         IsAvailable = instanceBootstrap.Context.IsRoot;
         State.IsTopmost = Config.Topmost;
@@ -231,6 +240,7 @@ public sealed class GuideWindowService : IGuideWindowService, IHostedService, ID
             _runtimeService.Stopped += OnRuntimeStopped;
             _dispatcher.TaskModeChanged += OnTaskModeChanged;
             _maskWindowHost.StateChanged += OnMaskWindowStateChanged;
+            _routeService.NoticeRaised += text => State.ShowOsd(text, 2500);
             // 这两个事件在系统事件钩子的回调里同步触发，异常一旦抛回系统会使整个进程崩溃，经 Invoke 只记录日志
             _watcher.StateChanged += (s, e) => Invoke(() => OnGameStateChanged(s, e));
             _watcher.GameMoved += (s, e) => Invoke(() => OnGameMoved(s, e));
@@ -414,6 +424,7 @@ public sealed class GuideWindowService : IGuideWindowService, IHostedService, ID
         _player.SubtitleChanged += OnPlayerSubtitleChanged;
         _player.EventRaised += OnPlayerEventRaised;
         _player.SetZoom(Config.ZoomFactor);
+        _routeService.Attach(view.Frames, _player);
         view.Closed += OnViewClosed;
         Config.WasOpen = true;
         State.IsOpen = true;
@@ -481,6 +492,7 @@ public sealed class GuideWindowService : IGuideWindowService, IHostedService, ID
             player.EventRaised -= OnPlayerEventRaised;
         }
 
+        _routeService.Detach();
         _view = null;
         _player = null;
         _interaction = false;
@@ -905,6 +917,14 @@ public sealed class GuideWindowService : IGuideWindowService, IHostedService, ID
         State.ShowOsd(Config.SubtitleWindowEnabled
             ? State.HasSubtitle ? "字幕浮窗：开" : "字幕浮窗：开（当前视频没有字幕）"
             : "字幕浮窗：关");
+    });
+
+    /// <inheritdoc />
+    public void ToggleRoute() => RunOnUi(() =>
+    {
+        // 开启后的结果由跟跑服务提示，例如没有启动截图器
+        Config.RouteEnabled = !Config.RouteEnabled;
+        State.ShowOsd(Config.RouteEnabled ? "跟跑：开" : "跟跑：关");
     });
 
     /// <inheritdoc />

@@ -123,7 +123,7 @@
                     <RowDefinition Height="96" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <Border Background="{Binding Cover, Mode=OneWay}" CornerRadius="8,8,0,0" />
+                <Border Background="{Binding Cover, Mode=OneWay}" CornerRadius="8,8,0,0" RenderOptions.BitmapScalingMode="HighQuality" />
                 <StackPanel Grid.Row="1" Margin="14,10,14,12">
                     <TextBlock FontSize="14"
                                FontWeight="SemiBold"
@@ -343,7 +343,7 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
-                        <Border Background="{Binding SelectedScript.Cover, Mode=OneWay}" CornerRadius="7,7,0,0" />
+                        <Border Background="{Binding SelectedScript.Cover, Mode=OneWay}" CornerRadius="7,7,0,0" RenderOptions.BitmapScalingMode="HighQuality" />
 
                         <!--  名称、作者、版本与标签  -->
                         <Border Grid.Row="1"
