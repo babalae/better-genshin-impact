@@ -8,6 +8,7 @@
       xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior"
       xmlns:helpers="clr-namespace:BetterGenshinImpact.Helpers"
       xmlns:training="clr-namespace:BetterGenshinImpact.GameTask.AutoDomain.TrainingGuide"
+      xmlns:autodomain="clr-namespace:BetterGenshinImpact.GameTask.AutoDomain"
       xmlns:markup="clr-namespace:BetterGenshinImpact.Markup"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:pages="clr-namespace:BetterGenshinImpact.ViewModel.Pages"
@@ -1693,6 +1694,94 @@
                                                    ItemsSource="{x:Static helpers:DomainCascadingItems.Items}"
                                                    SelectedCascadingItem="{Binding Config.AutoDomainConfig.DomainName, Mode=TwoWay, Converter={StaticResource DomainNameConverter}}" />
                         </Grid>
+
+                        <!--  自定义秘境：BetterGI 尚未收录的新秘境，添加后出现在各处秘境选择框的「自定义秘境」分组中，只能通过冒险之证传送  -->
+                        <ui:CardExpander Margin="16,0,16,16"
+                                         ContentPadding="0"
+                                         DataContext="{Binding AutoDomainCustomDomains, Mode=OneWay}"
+                                         IsExpanded="False">
+                            <ui:CardExpander.Header>
+                                <StackPanel>
+                                    <ui:TextBlock FontTypography="Body"
+                                                  Text="{i18n:T 自定义秘境}"
+                                                  TextWrapping="Wrap" />
+                                    <ui:TextBlock Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
+                                                  Text="{i18n:T 添加 BetterGI 尚未收录的新秘境，添加后可在秘境选择框的「自定义秘境」分组中选择。只能通过冒险之证传送，仅支持简体中文游戏}"
+                                                  TextWrapping="Wrap" />
+                                </StackPanel>
+                            </ui:CardExpander.Header>
+                            <StackPanel Margin="16">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox Grid.Column="0"
+                                              MinWidth="150"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="{i18n:T 秘境类型}"
+                                              SelectedValue="{Binding NewType, Mode=TwoWay}"
+                                              SelectedValuePath="Tag">
+                                        <ComboBoxItem Content="{i18n:T 圣遗物}" Tag="{x:Static autodomain:CustomDomainTypes.Blessing}" />
+                                        <ComboBoxItem Content="{i18n:T 武器突破素材}" Tag="{x:Static autodomain:CustomDomainTypes.Forgery}" />
+                                        <ComboBoxItem Content="{i18n:T 天赋突破素材}" Tag="{x:Static autodomain:CustomDomainTypes.Mastery}" />
+                                    </ComboBox>
+                                    <ui:TextBox Grid.Column="1"
+                                                Margin="8,0,0,0"
+                                                VerticalAlignment="Center"
+                                                AutomationProperties.Name="{i18n:T 秘境完整名称（需与游戏内一致）}"
+                                                PlaceholderText="{i18n:T 秘境完整名称（需与游戏内一致）}"
+                                                Text="{Binding NewName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    <ui:Button Grid.Column="2"
+                                               Margin="8,0,0,0"
+                                               VerticalAlignment="Center"
+                                               Appearance="Primary"
+                                               Command="{Binding AddCommand, Mode=OneWay}"
+                                               Content="{i18n:T 添加}" />
+                                </Grid>
+                                <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding Items, Mode=OneWay}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,4,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="150" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" VerticalAlignment="Center">
+                                                    <TextBlock.Style>
+                                                        <Style BasedOn="{StaticResource {x:Type TextBlock}}" TargetType="TextBlock">
+                                                            <Setter Property="Text" Value="{i18n:T 圣遗物}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Type, Mode=OneWay}" Value="{x:Static autodomain:CustomDomainTypes.Forgery}">
+                                                                    <Setter Property="Text" Value="{i18n:T 武器突破素材}" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Type, Mode=OneWay}" Value="{x:Static autodomain:CustomDomainTypes.Mastery}">
+                                                                    <Setter Property="Text" Value="{i18n:T 天赋突破素材}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <ui:TextBlock Grid.Column="1"
+                                                              Margin="8,0,0,0"
+                                                              VerticalAlignment="Center"
+                                                              Text="{Binding Name, Mode=OneWay}"
+                                                              TextWrapping="Wrap" />
+                                                <ui:Button Grid.Column="2"
+                                                           Margin="8,0,0,0"
+                                                           VerticalAlignment="Center"
+                                                           Command="{Binding DataContext.DeleteCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}, Mode=OneWay}"
+                                                           CommandParameter="{Binding}"
+                                                           Icon="{ui:SymbolIcon Delete24}"
+                                                           ToolTip="{i18n:T 删除}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ui:CardExpander>
 
                         <Separator Margin="16,0" BorderThickness="0,1,0,0" />
 

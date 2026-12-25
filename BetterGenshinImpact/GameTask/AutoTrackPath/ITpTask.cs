@@ -46,6 +46,17 @@ public interface ITpTask
     Task<(double, double)> Tp(double tpX, double tpY, string mapName = "Teyvat", bool force = false);
 
     /// <summary>
+    /// 大地图已由其他入口（如冒险之证秘境页的定位按钮）打开并选中目标后，确认传送面板并等待传送完成。
+    /// 不移动地图、不点击地图点位。
+    /// </summary>
+    /// <remarks>
+    /// 默认实现直接返回 false，表示不支持，调用方应改用 <see cref="Tp"/>；新增此成员不要求已有的插件实现做任何修改。
+    /// </remarks>
+    /// <param name="targetTp">目标传送点，用于在候选列表中挑选匹配项；目标不在传送点数据中时为 null。</param>
+    /// <returns>已确认传送并等待完成时返回 true；传送面板未出现或实现不支持时返回 false。</returns>
+    Task<bool> ConfirmTeleportInOpenedBigMap(GiTpPosition? targetTp) => Task.FromResult(false);
+
+    /// <summary>
     /// 移动大地图，使指定坐标进入可点击区域。可能移动不准，调用方可以重试。
     /// </summary>
     /// <param name="x">目标 x 坐标。</param>

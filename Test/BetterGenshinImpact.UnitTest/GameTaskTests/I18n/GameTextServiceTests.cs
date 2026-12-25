@@ -25,6 +25,11 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.I18n
                 "SereniteaPot.TubbyTitle",
                 "SereniteaPot.Trust",
                 "SereniteaPot.RealmDepot",
+                // 冒险之证传送仅支持简体中文客户端（秘境名称数据只有简中），暂无其他语言文本
+                "Domain.HandbookTab",
+                "Domain.HandbookBlessing",
+                "Domain.HandbookForgery",
+                "Domain.HandbookMastery",
             ],
             ["en"] =
             [
@@ -37,6 +42,11 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.I18n
                 "SereniteaPot.TubbyTitle",
                 "SereniteaPot.Trust",
                 "SereniteaPot.RealmDepot",
+                // 冒险之证传送仅支持简体中文客户端（秘境名称数据只有简中），暂无其他语言文本
+                "Domain.HandbookTab",
+                "Domain.HandbookBlessing",
+                "Domain.HandbookForgery",
+                "Domain.HandbookMastery",
             ],
             ["fr"] =
             [
@@ -49,6 +59,11 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.I18n
                 "SereniteaPot.TubbyTitle",
                 "SereniteaPot.Trust",
                 "SereniteaPot.RealmDepot",
+                // 冒险之证传送仅支持简体中文客户端（秘境名称数据只有简中），暂无其他语言文本
+                "Domain.HandbookTab",
+                "Domain.HandbookBlessing",
+                "Domain.HandbookForgery",
+                "Domain.HandbookMastery",
             ],
         };
 
