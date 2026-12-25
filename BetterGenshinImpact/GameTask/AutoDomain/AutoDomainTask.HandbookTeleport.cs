@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -67,6 +68,9 @@ public partial class AutoDomainTask
 
     /// <summary>估算不出行距时使用的默认行距，相对画面高度（1080P 下约 144 像素）。</summary>
     private const double HandbookDefaultRowSpacing = .133;
+
+    /// <summary>实测行距与默认行距允许的相对偏差，超出时视为不可靠。</summary>
+    private const double HandbookRowSpacingTolerance = .2;
 
     /// <summary>滚回列表顶部时每轮向上滚动的格数。</summary>
     private const int HandbookScrollToTopNotches = 20;
@@ -224,8 +228,31 @@ public partial class AutoDomainTask
     /// <returns>游戏语言为简体中文时返回 true。</returns>
     private bool IsHandbookTeleportSupported()
     {
-        var effectiveLanguage = GameTextService.Instance.GetEffectiveLanguage(_allConfig.OtherConfig.GameCultureInfoName);
-        return string.Equals(effectiveLanguage, GameTextService.BaseLanguage, StringComparison.Ordinal);
+        // 按配置的语言判断，不用 GetEffectiveLanguage：语言插件停用时它会回退为简体中文，但游戏客户端仍是原语言
+        var gameLanguage = _allConfig.OtherConfig.GameCultureInfoName;
+        if (string.IsNullOrEmpty(gameLanguage))
+        {
+            // 未配置时按基准语言处理
+            return true;
+        }
+
+        try
+        {
+            // 沿父区域查找，兼容 zh-CN 等简体中文别名
+            for (var culture = CultureInfo.GetCultureInfo(gameLanguage); !string.IsNullOrEmpty(culture.Name); culture = culture.Parent)
+            {
+                if (string.Equals(culture.Name, GameTextService.BaseLanguage, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+        catch (CultureNotFoundException)
+        {
+            // 无法识别的语言名不能确认是简体中文，按不支持处理
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -412,7 +439,7 @@ public partial class AutoDomainTask
     /// </summary>
     /// <param name="Signature">按纵坐标排列的全部文字，测不出位移时用来判断内容是否变化。</param>
     /// <param name="DomainRows">可识别的秘境名称（规范化）到名称中心纵坐标的映射，用来测量滚动位移。</param>
-    /// <param name="RowSpacing">行距（像素）；可识别的秘境名称不足两行时为默认行距。</param>
+    /// <param name="RowSpacing">行距（像素）；无法从秘境名称估算时为默认行距。</param>
     private sealed record HandbookListPage(string Signature, IReadOnlyDictionary<string, double> DomainRows, double RowSpacing);
 
     /// <summary>
@@ -497,11 +524,12 @@ public partial class AutoDomainTask
     }
 
     /// <summary>
-    /// 用相邻两行秘境名称的纵向距离估算行距。名称之间若夹着未收录的秘境，差值会是行距的整数倍，取最小值。
+    /// 用相邻两行秘境名称的纵向距离估算行距。名称之间若夹着未收录或漏识别的秘境，差值会是行距的整数倍，
+    /// 先按默认行距折算为单行，再舍弃与默认行距相差过大的结果，取最小值。
     /// </summary>
     /// <param name="rows">秘境列表名称列的 OCR 结果。</param>
     /// <param name="captureHeight">截图高度。</param>
-    /// <returns>行距（像素）；可识别的秘境名称不足两行时为 null。</returns>
+    /// <returns>行距（像素）；可识别的秘境名称不足两行，或无法确定单行行距时为 null。</returns>
     private double? EstimateHandbookRowSpacing(IEnumerable<Region> rows, int captureHeight)
     {
         var centers = rows
@@ -509,8 +537,11 @@ public partial class AutoDomainTask
             .Select(r => r.Y + r.Height / 2d)
             .OrderBy(y => y)
             .ToList();
+        // 秘境任务只支持 16:9，默认行距在各分辨率下都成立，可用来判断差值跨了几行
+        var defaultSpacing = captureHeight * HandbookDefaultRowSpacing;
         var spacings = centers.Zip(centers.Skip(1), (a, b) => b - a)
-            .Where(d => d >= captureHeight * .05 && d <= captureHeight * .3)
+            .Select(d => d / Math.Max(1, Math.Round(d / defaultSpacing)))
+            .Where(d => Math.Abs(d - defaultSpacing) <= defaultSpacing * HandbookRowSpacingTolerance)
             .ToList();
         return spacings.Count == 0 ? null : spacings.Min();
     }

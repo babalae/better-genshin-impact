@@ -1445,7 +1445,12 @@ public class TpTask : ITpTask
         {
             return await new TpTask(_runtime, _config, timeoutCts.Token).ConfirmTeleportInOpenedBigMapCore(targetTp);
         }
-        catch (OperationCanceledException e) when (!ct.IsCancellationRequested && timeoutCts.IsCancellationRequested)
+        // Delay 在令牌已取消时抛出 NormalEndException，内部超时须一并转换为超时错误，调用方才能改用其他传送方式；
+        // 用户取消和运行环境停止仍按原异常传播
+        catch (Exception e) when (e is OperationCanceledException or NormalEndException
+                                  && !ct.IsCancellationRequested
+                                  && !_runtime.IsStopping
+                                  && timeoutCts.IsCancellationRequested)
         {
             TrySaveTeleportFailureScreenshot("确认已打开的传送面板超时");
             throw new TimeoutException($"确认传送面板超过 {TeleportTimeoutMs / 1000} 秒", e);

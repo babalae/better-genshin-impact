@@ -768,8 +768,10 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
         // 至冬秘境门口有多个交互项，按名称选择；自定义秘境不知道所在地区，也一律按完整名称选择
         string? domainOptionName = null;
         var domainKind = "至冬秘境";
+        var isCustomDomain = false;
         if (FindCustomDomain(domainName) is { } customDomain)
         {
+            isCustomDomain = true;
             domainOptionName = customDomain.Name;
             domainKind = "自定义秘境";
         }
@@ -785,6 +787,12 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
             Logger.LogInformation("自动秘境：{Kind}使用文本OCR选择交互项 {Text}", domainKind, domainOptionName);
             if (!await new ChooseFOptionTask(_runtime, _allConfig).SingleSelectText(domainOptionName, _ct))
             {
+                // 自定义秘境无法确认当前选中的是不是目标，直接按交互键可能触发其他交互项，因此停止任务
+                if (isCustomDomain)
+                {
+                    throw new Exception($"未能在秘境门口找到自定义秘境{domainOptionName}的交互项，请检查秘境名称是否与游戏内一致");
+                }
+
                 Logger.LogWarning("未能通过文本OCR选择秘境，直接F");
                 await NewRetry.WaitForElementDisappear(_runtime,
                     pickAssets.PickRo,
