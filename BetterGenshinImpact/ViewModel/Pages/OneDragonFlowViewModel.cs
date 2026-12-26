@@ -402,22 +402,7 @@ public partial class OneDragonFlowViewModel : ViewModel
 
     public void SaveConfig()
     {
-        if (SelectedConfig == null)
-        {
-            return;
-        }
-
-        SelectedConfig.TaskDefinitions.Clear();
-        SelectedConfig.TaskEnabledList.Clear();
-        SelectedConfig.TaskOrder.Clear();
-        foreach (var task in TaskList)
-        {
-            SelectedConfig.TaskDefinitions[task.Id] = task.Name;
-            SelectedConfig.TaskEnabledList[task.Id] = task.IsEnabled;
-            SelectedConfig.TaskOrder.Add(task.Id);
-        }
-
-        WriteConfig(SelectedConfig);
+        WriteConfig(SelectedConfig, TaskList);
     }
     
     [RelayCommand]
@@ -507,7 +492,7 @@ public partial class OneDragonFlowViewModel : ViewModel
         WriteConfig(config);
     }
 
-    public void WriteConfig(OneDragonFlowConfig? config)
+    public void WriteConfig(OneDragonFlowConfig? config, IEnumerable<OneDragonTaskItem>? tasks = null)
     {
         if (config == null)
         {
@@ -516,6 +501,22 @@ public partial class OneDragonFlowViewModel : ViewModel
 
         try
         {
+            // 改名事件只在本进程内触发，写回前还要核对其他实例保存的任务名。
+            var latest = OneDragonFlowConfigStore.Load(config.Name);
+            _syncingScriptGroupRename = true;
+            try
+            {
+                if (!PrepareTasksForSave(config, tasks, latest))
+                {
+                    _logger.LogWarning("一条龙旧版任务已在其他实例中变更，跳过保存：{Name}", config.Name);
+                    Toast.Warning("其他实例已更改任务，请重新打开一条龙页面后再编辑");
+                    return;
+                }
+            }
+            finally
+            {
+                _syncingScriptGroupRename = false;
+            }
             // 原子写入：其他实例中运行的一条龙可能正在读取这个文件
             OneDragonFlowConfigStore.Write(config);
         }
@@ -679,13 +680,65 @@ public partial class OneDragonFlowViewModel : ViewModel
         }
     }
 
+    /// <summary>按稳定 ID 合并其他实例的改名，保留本地新增、删除、排序、开关及其他设置。</summary>
+    internal static bool PrepareTasksForSave(OneDragonFlowConfig config, IEnumerable<OneDragonTaskItem>? tasks,
+        OneDragonFlowConfig? latest)
+    {
+        var definitions = config.TaskDefinitions ??= new();
+        if (latest != null && definitions.Count == 0 && config.TaskEnabledList is { Count: > 0 } &&
+            (latest.TaskDefinitions is { Count: > 0 } || latest.TaskEnabledList == null ||
+             !config.TaskEnabledList.Keys.ToHashSet().SetEquals(latest.TaskEnabledList.Keys)))
+        {
+            // 旧格式以名称为键，异步改名或格式升级后没有可靠的 ID 可以配对。
+            return false;
+        }
+
+        if (tasks == null)
+        {
+            // 未选中配置也可能因首领计数回调触发保存。
+            if (latest?.TaskDefinitions != null)
+            {
+                foreach (var id in definitions.Keys)
+                {
+                    if (latest.TaskDefinitions.TryGetValue(id, out var name))
+                    {
+                        definitions[id] = name;
+                    }
+                }
+            }
+            return true;
+        }
+
+        var names = new Dictionary<string, string>();
+        var enabled = new Dictionary<string, bool>();
+        var order = new List<string>();
+        foreach (var task in tasks)
+        {
+            if (latest?.TaskDefinitions != null && definitions.TryGetValue(task.Id, out var previous) && task.Name == previous &&
+                latest.TaskDefinitions.TryGetValue(task.Id, out var current) && current != previous)
+            {
+                task.Name = current;
+            }
+            names[task.Id] = task.Name;
+            enabled[task.Id] = task.IsEnabled;
+            order.Add(task.Id);
+        }
+        config.TaskDefinitions = names;
+        config.TaskEnabledList = enabled;
+        config.TaskOrder = order;
+        return true;
+    }
+
     /// <summary>在排队的首领计数回调保存配置之前，同步当前任务列表和其他已加载配置。</summary>
     private void OnScriptGroupReferencesRenamed(string configName, string oldName, string newName)
     {
         _syncingScriptGroupRename = true;
         try
         {
-            SyncScriptGroupReferences(ConfigList, SelectedConfig, TaskList, configName, oldName, newName);
+            if (!SyncScriptGroupReferences(ConfigList, SelectedConfig, TaskList, configName, oldName, newName))
+            {
+                _logger.LogWarning("旧版一条龙缓存中已有同名任务，跳过同步：{Config} {Task}", configName, newName);
+            }
         }
         finally
         {
@@ -694,13 +747,20 @@ public partial class OneDragonFlowViewModel : ViewModel
     }
 
     /// <summary>只同步成功写入的配置，保留当前任务对象及其开关、顺序和执行状态。</summary>
-    internal static void SyncScriptGroupReferences(IEnumerable<OneDragonFlowConfig> configs,
+    internal static bool SyncScriptGroupReferences(IEnumerable<OneDragonFlowConfig> configs,
         OneDragonFlowConfig? selected, IEnumerable<OneDragonTaskItem> tasks, string configName, string oldName, string newName)
     {
         var config = configs.FirstOrDefault(c => c.Name == configName);
         if (config == null)
         {
-            return;
+            return true;
+        }
+
+        // 先检查旧版键冲突，避免任务列表已改名但开关字典更新失败。
+        if (config.TaskDefinitions is not { Count: > 0 } && config.TaskEnabledList?.ContainsKey(oldName) == true
+            && config.TaskEnabledList.ContainsKey(newName))
+        {
+            return false;
         }
 
         if (config == selected)
@@ -732,6 +792,7 @@ public partial class OneDragonFlowViewModel : ViewModel
                 config.NextTaskId = newName;
             }
         }
+        return true;
     }
 
     /// <summary>

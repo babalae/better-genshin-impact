@@ -122,7 +122,23 @@ public static class OneDragonFlowConfigStore
                 continue;
             }
 
-            ScriptGroupReferencesRenamed?.Invoke(Path.GetFileNameWithoutExtension(path), oldName, newName);
+            // 文件已保存。某个页面的旧缓存失效时，其余页面和文件仍需继续同步。
+            var handlers = ScriptGroupReferencesRenamed;
+            if (handlers == null)
+            {
+                continue;
+            }
+            foreach (Action<string, string, string> notify in handlers.GetInvocationList())
+            {
+                try
+                {
+                    notify(Path.GetFileNameWithoutExtension(path), oldName, newName);
+                }
+                catch (Exception e)
+                {
+                    onError(path, e);
+                }
+            }
         }
     }
 
