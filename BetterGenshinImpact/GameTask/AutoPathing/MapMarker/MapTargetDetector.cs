@@ -8,11 +8,11 @@ namespace BetterGenshinImpact.GameTask.AutoPathing.MapMarker;
 // 坐标、框和波纹半径使用截图像素。小地图距离按 1080P 记录，便于对照不同分辨率。
 internal sealed record MapTarget(string Kind, int X, int Y, int Width, int Height, double Score)
 {
-    public bool Supplemental { get; init; } // 浅色背景补识别，大地图仅允许安全复用或回读，小地图必须关联波纹
+    public bool Supplemental { get; init; } // 浅色背景补识别，大地图仅允许安全复用或回读，小地图首次锁定必须关联波纹
     public bool AlignmentOnly { get; init; } // 原圆心的局部扩张仅续接对齐，不能重新判定到达
     public bool RecoveryOnly { get; init; } // 停车复核只允许恢复转向和普通前进
     public double? PreviousRingDistance { get; init; } // 近身双帧复核的前一帧实测距离，只允许微调
-    public bool Selected { get; init; } // 已选中的星不能作为批量清理依据
+    public bool Selected { get; init; } // 已选中的牛头不能作为批量清理依据
     public bool Tracking { get; set; } // 本帧已通过波纹验证的目标
     public Ripple? Wave { get; set; } // 已确认的波纹
     public double? Distance { get; init; } // 归一化的小地图距离
@@ -25,10 +25,10 @@ internal sealed record MapTarget(string Kind, int X, int Y, int Width, int Heigh
 internal sealed record Ripple(int X, int Y, int Radius, double Coverage,
     double? Distance = null, double? Angle = null, double Spread = 1);
 
-// 大地图识别星标和遮挡物，小地图依据波纹确认当前目标。
+// 大地图识别牛头标记和遮挡物，小地图依据波纹确认当前目标。
 internal sealed class MapTargetDetector : IDisposable
 {
-    public const string Star = "六角星"; // 唯一可选的导航目标
+    public const string Bull = "牛头"; // 唯一可选的导航目标
     public const string Statue = "神像"; // 遮挡物或错误追踪目标
     public const string Waypoint = "锚点"; // 可能遮挡标点的传送锚点
     public const string StandaloneRipple = "独立波纹"; // 图标被箭头遮挡时的独立波纹
@@ -36,10 +36,10 @@ internal sealed class MapTargetDetector : IDisposable
     private readonly Dictionary<string, Mat> _templates = new(); // 当前节点持有的灰度模板
     private readonly MiniRippleGuard _waveGuard = new(); // 跨帧验证波纹扩张
     private MapTarget? _lastTracked; // 最近一次由波纹锁定的目标
-    private (MapTarget Star, Ripple Wave, long Time)? _stoppedRing;
+    private (MapTarget Bull, Ripple Wave, long Time)? _stoppedRing;
     private (Ripple Anchor, Ripple Wave, long Time)? _localRing;
-    private (MapTarget Star, Ripple Wave, long Time)? _nearRing;
-    private bool _starLocked;
+    private (MapTarget Bull, Ripple Wave, long Time)? _nearRing;
+    private bool _bullLocked;
     private long? _lastCompetition;
     private long _lastSeen; // 最近锁定时间，单位毫秒
 
@@ -61,7 +61,7 @@ internal sealed class MapTargetDetector : IDisposable
         _stoppedRing = null;
         _localRing = null;
         _nearRing = null;
-        _starLocked = false;
+        _bullLocked = false;
         _lastCompetition = null;
         _waveGuard.Reset();
     }
@@ -76,14 +76,14 @@ internal sealed class MapTargetDetector : IDisposable
 
     // 按画面类型归一化图标尺寸，输出原帧位置。
     public List<MapTarget> Detect(Mat gray, bool bigMap, Rect miniRect, long time,
-        Ripple? aligning = null, bool requireExpansion = false, MapTarget? stoppedStar = null, MapTarget? nearStar = null) =>
-        DetectCore(gray, bigMap, miniRect, time, null, aligning, requireExpansion, stoppedStar, nearStar);
+        Ripple? aligning = null, bool requireExpansion = false, MapTarget? stoppedBull = null, MapTarget? nearBull = null) =>
+        DetectCore(gray, bigMap, miniRect, time, null, aligning, requireExpansion, stoppedBull, nearBull);
 
     internal List<MapTarget> DetectForPlacement(Mat gray, Point projected) =>
         DetectCore(gray, true, default, 0, projected);
 
     private List<MapTarget> DetectCore(Mat gray, bool bigMap, Rect miniRect, long time, Point? projected,
-        Ripple? aligning = null, bool requireExpansion = false, MapTarget? stoppedStar = null, MapTarget? nearStar = null)
+        Ripple? aligning = null, bool requireExpansion = false, MapTarget? stoppedBull = null, MapTarget? nearBull = null)
     {
         var hits = new List<MapTarget>();
         var area = bigMap ? new Rect(0, 0, gray.Width, gray.Height) : miniRect;
@@ -96,19 +96,20 @@ internal sealed class MapTargetDetector : IDisposable
 
         if (bigMap)
         {
-            Search("MapStarSelected", Star, .86, 40, 44);
-            Search("MapStar", Star, .89, 32, 36);
-            // 带层级角标的实拍模板向右下扩展，坐标仍取图标主体中心。
-            Search("MapStarLayer", Star, .89, 32, 36, -3, -4);
+            // 选中外圈和普通图标在深浅地图上的背景反差不同，分别匹配实拍模板。
+            Search("MapBullSelected", Bull, .90, 40, 44);
+            Search("MapBullSelectedDark", Bull, .90, 40, 44);
+            Search("MapBull", Bull, .90, 34, 36);
+            Search("MapBullDark", Bull, .90, 34, 36);
             if (projected is Point point)
-                AddLightStar(image, Template("MapStar"), point, scale, hits);
+                AddLightBull(image, Template("MapBull"), point, scale, hits);
             Search("MapStatueSelected", Statue, .84, 44, 62);
             // 仅匹配主体上部，避开右下角的层级徽标，锚点仍取完整图标中心。
             Search("MapStatue", Statue, .86, 36, 54, 10);
             Search("MapStatueLockedLayer", Statue, .88, 36, 54, -3, -4);
             Search("MapStatueLayer", Statue, .88, 36, 54, -3, -4);
             Search("MapStatueLayerBlue", Statue, .88, 36, 54, -3, -4);
-            // 六角星紧贴未解锁神像时，窄模板避开两侧的相邻图标。
+            // 牛头紧贴未解锁神像时，窄模板避开两侧的相邻图标。
             Search("MapStatueCore", Statue, .91, 36, 54, 10);
             Search("StatueOfTheSeven", Statue, .84, 36, 54, 5, 3);
             Search("MapWaypoint", Waypoint, .82, 28, 42, 9);
@@ -121,21 +122,30 @@ internal sealed class MapTargetDetector : IDisposable
         }
         else
         {
-            Search("MiniStar", Star, .85, 20, 22);
-            Search("MiniStarLayer", Star, .86, 20, 22, -2, -3);
+            var bull = Template("MiniBull");
+            var mask = Template("MiniBullMask");
+            using var scores = new Mat();
+            Cv2.MatchTemplate(image, bull, scores, TemplateMatchModes.CCoeffNormed, mask);
+            Collect(scores, bull, "MiniBull", Bull, .88, 20, 22);
+            // 派蒙、相邻地标和雪地会覆盖双角边缘，中心菱形与两侧白底仍可独立定位。
+            Search("MiniBullCore", Bull, .93, 20, 22);
             Search("MiniStatue", Statue, .80, 22, 32);
             // 角标向右突出 4 像素，方向和波纹仍以神像主体为中心。
             Search("MiniStatueLayer", Statue, .86, 22, 32, offsetX: -2);
             Search("MiniStatueLayerLight", Statue, .86, 22, 32, offsetX: -2);
-            var hint = AddMiniLightStars(image, Template("MiniStar"), hits, area, scale);
+            var shape = Template("MiniBullShape");
+            var hint = AddMiniLightBulls(image, shape, hits, area, scale);
+            // 原有强匹配及白色连通域优先。远处雪地弱峰须通过白色主体和菱形反差检查。
+            Collect(scores, bull, "MiniBull", Bull, .70, 20, 22, weak: true);
             MarkActive(image, hits, area, scale, time, requireExpansion);
             if (requireExpansion && aligning != null)
                 ContinueExpansion(image, hits, area, scale, aligning);
-            RecoverStoppedStar(image, hits, area, scale, time, stoppedStar);
-            RecoverOccluded(image, hits, area, scale, time, stoppedStar, hint);
-            ReacquireNear(image, hits, area, scale, time, nearStar);
-            // 未关联追踪波纹的弱候选不能参与两圈之间的延续移动。
-            hits.RemoveAll(t => t.Supplemental && !t.Tracking);
+            RecoverStoppedBull(image, hits, area, scale, time, stoppedBull);
+            RecoverOccluded(image, hits, area, scale, time, stoppedBull, hint);
+            ReacquireNear(image, hits, area, scale, time, nearBull);
+            // 已锁定后仅保留通过主体校验的远处牛头，交给导航器按实际位移消歧，不赋予波纹身份。
+            hits.RemoveAll(t => t.Supplemental && !t.Tracking &&
+                (!_bullLocked || t.Kind != Bull || t.Distance is not > 25));
         }
 
         return hits;
@@ -144,7 +154,16 @@ internal sealed class MapTargetDetector : IDisposable
         {
             var template = Template(name);
             using var scores = new Mat();
-            Cv2.MatchTemplate(image, template, scores, TemplateMatchModes.CCoeffNormed);
+            // 普通和跨层牛头共用主体。掩膜由实拍角标轮廓与牛头交集提取，原图尺寸和中心不变。
+            var mask = name == "MapBull" ? Template(name + "Mask") : null;
+            // 全图保留旧牛头位置用于排除，创建与复用只对投影圆内的中心计数。
+            Cv2.MatchTemplate(image, template, scores, TemplateMatchModes.CCoeffNormed, mask);
+            Collect(scores, template, name, kind, threshold, width, height, offsetY, offsetX);
+        }
+
+        void Collect(Mat scores, Mat template, string name, string kind, double threshold, int width, int height,
+            int offsetY = 0, int offsetX = 0, bool weak = false)
+        {
             // 每个阈值连通域只取最高点，保留同类的多个目标。
             using var peaks = new Mat();
             Cv2.InRange(scores, new Scalar(threshold), new Scalar(1.001), peaks);
@@ -159,22 +178,29 @@ internal sealed class MapTargetDetector : IDisposable
                 int dx = x - 106, dy = y - 106;
                 double distance = Math.Sqrt(dx * dx + dy * dy);
                 if (!bigMap && distance > 94) continue;
-                if (bigMap && kind == Star)
+                // 首锁仍避开近身单帧强环范围，锁定后允许在进入箭头遮挡区前续跟。
+                if (weak && (score >= .88 || distance <= (_bullLocked ? 25 : 32) ||
+                    !HasSnowBullBody(image, x, y, Template("MiniBullShape"), Template("MiniBullMask")))) continue;
+                if (bigMap && kind == Bull)
                 {
-                    // 编辑面板的星形按钮及批量筛选图标不能作为路线点。
-                    if (Math.Abs(x - (image.Width - 246)) < 8 && Math.Abs(y - 136) < 8 && image.At<byte>(83, image.Width - 250) > 160)
+                    // 编辑面板的牛头图标按钮及批量筛选图标不能作为路线点。
+                    if (Math.Abs(x - (image.Width - 429)) < 8 && Math.Abs(y - 136) < 8 && image.At<byte>(83, image.Width - 429) > 160)
                         continue;
-                    if (Math.Abs(x - 551) < 8 && Math.Abs(y - (image.Height - 163)) < 8 && image.At<byte>(image.Height - 15, 355) < 105)
+                    if (x >= 360 && Math.Abs(Math.IEEERemainder(x - 382, 166)) < 8 &&
+                        Math.Abs(y - (image.Height - 163)) < 8 && image.At<byte>(image.Height - 15, 355) < 105)
                         continue;
-                    if (image.At<byte>(y, x) < 130) continue;
+                    // 选中态有白色圆心，普通牛头和带角标牛头则必须保留暗色菱形。
+                    if (name is not ("MapBullSelected" or "MapBullSelectedDark") && !HasBullCore(image, x, y)) continue;
                 }
+                if (!bigMap && kind == Bull && image.At<byte>(y - 1, x) >= 210) continue;
                 int px = area.X + (int)Math.Round(x * scale);
                 int py = area.Y + (int)Math.Round(y * scale);
                 if (hits.Any(t => t.Kind == kind && Math.Abs(t.X - px) < 10 * scale && Math.Abs(t.Y - py) < 10 * scale))
                     continue;
                 hits.Add(new MapTarget(kind, px, py, (int)Math.Round(width * scale), (int)Math.Round(height * scale), Math.Round(score, 3))
                 {
-                    Selected = name == "MapStarSelected",
+                    Supplemental = weak,
+                    Selected = name is "MapBullSelected" or "MapBullSelectedDark",
                     Distance = bigMap ? null : Math.Round(distance, 1),
                     Angle = bigMap || distance == 0 ? null : Math.Round((Math.Atan2(dy, dx) * 180 / Math.PI + 360) % 360, 1)
                 });
@@ -182,13 +208,35 @@ internal sealed class MapTargetDetector : IDisposable
         }
     }
 
-    // 雪地会降低灰度相关性。只在投影附近核对白色轮廓，搜索半径包含投影漂移和回读取整误差。
-    internal static void AddLightStar(Mat image, Mat template, Point projected, double scale, List<MapTarget> hits)
+    // 仅在实拍角标掩膜内比较白色主体交并比及中心菱形反差，避开雪地背景。
+    private static bool HasSnowBullBody(Mat image, int x, int y, Mat shape, Mat mask)
     {
-        const int radius = 6;
-        if (hits.Any(t => t.Kind == Star && Math.Abs(t.X - projected.X) <= radius * scale &&
-                          Math.Abs(t.Y - projected.Y) <= radius * scale)) return;
+        using var patch = new Mat(image, new Rect(x - mask.Width / 2, y - mask.Height / 2, mask.Width, mask.Height));
+        using var expected = new Mat();
+        using var actual = new Mat();
+        using var overlap = new Mat();
+        Cv2.BitwiseAnd(shape, mask, expected);
+        Cv2.Threshold(patch, actual, 230, 255, ThresholdTypes.Binary);
+        Cv2.BitwiseAnd(actual, mask, actual);
+        Cv2.BitwiseAnd(expected, actual, overlap);
+        int common = Cv2.CountNonZero(overlap);
+        if (common < .60 * (Cv2.CountNonZero(expected) + Cv2.CountNonZero(actual) - common)) return false;
+        using var center = new Mat(image, new Rect(x - 1, y - 2, 3, 3));
+        return Cv2.Mean(patch, expected).Val0 - Cv2.Mean(center).Val0 >= 60;
+    }
 
+    // 以菱形两侧白底作局部参照，避免浅色地形或实心白图标被当作牛头。
+    private static bool HasBullCore(Mat image, int x, int y)
+    {
+        int center = image.At<byte>(y, x);
+        return center <= 205 && image.At<byte>(y, x - 6) - center >= 24 &&
+               image.At<byte>(y, x + 6) - center >= 24;
+    }
+
+    // 浅色背景可能淹没牛头轮廓。按中心距离取候选，完整模板外扩，避免漏掉圆周上的邻标。
+    internal static void AddLightBull(Mat image, Mat template, Point projected, double scale, List<MapTarget> hits)
+    {
+        const int radius = MarkerPlacement.SearchRadius;
         int x = (int)Math.Round(projected.X / scale), y = (int)Math.Round(projected.Y / scale);
         int left = x - radius - template.Width / 2, top = y - radius - template.Height / 2;
         int width = template.Width + 2 * radius, height = template.Height + 2 * radius;
@@ -201,21 +249,29 @@ internal sealed class MapTargetDetector : IDisposable
         Cv2.Threshold(crop, white, 225, 255, ThresholdTypes.Binary);
         Cv2.Threshold(template, shape, 225, 255, ThresholdTypes.Binary);
         Cv2.MatchTemplate(white, shape, scores, TemplateMatchModes.CCoeffNormed);
-        Cv2.MinMaxLoc(scores, out _, out var match, out _, out var peak);
-        if (!(match >= .90)) return;
+        while (true)
+        {
+            Cv2.MinMaxLoc(scores, out _, out var match, out _, out var peak);
+            if (!(match >= .90)) return;
+            Cv2.Circle(scores, peak, 9, Scalar.All(0), -1);
+            int cx = x + peak.X - radius, cy = y + peak.Y - radius;
+            var point = new Point((int)Math.Round(cx * scale), (int)Math.Round(cy * scale));
+            if (point.DistanceTo(projected) > radius * scale ||
+                hits.Any(t => t.Kind == Bull && point.DistanceTo(new Point(t.X, t.Y)) < 10 * scale)) continue;
 
-        x += peak.X - radius;
-        y += peak.Y - radius;
-        // 灰度必须在同一峰位验证。只有轮廓吻合时仍记录疑点，交由决策层阻止危险操作。
-        Cv2.MatchTemplate(crop, template, scores, TemplateMatchModes.CCoeffNormed);
-        double score = image.At<byte>(y, x) > 225 ? scores.At<float>(peak.Y, peak.X) : 0;
-        hits.Add(new MapTarget(Star, (int)Math.Round(x * scale), (int)Math.Round(y * scale),
-            (int)Math.Round(32 * scale), (int)Math.Round(36 * scale), score) { Supplemental = true });
+            // 轮廓和灰度必须命中同一位置。仅轮廓吻合时保留疑点，禁止新建或清理。
+            using var patch = new Mat(crop, new Rect(peak.X, peak.Y, template.Width, template.Height));
+            using var similarity = new Mat();
+            Cv2.MatchTemplate(patch, template, similarity, TemplateMatchModes.CCoeffNormed);
+            double score = HasBullCore(image, cx, cy) ? similarity.At<float>(0, 0) : 0;
+            hits.Add(new MapTarget(Bull, point.X, point.Y,
+                (int)Math.Round(34 * scale), (int)Math.Round(36 * scale), score) { Supplemental = true });
+        }
     }
 
-    // 停止追踪时，雪地上漏检的邻星也可能触发同名列表。高亮轮廓只用于拦截，不作为点击依据。
+    // 停止追踪时，雪地上漏检的邻近的牛头也可能触发同名列表。高亮轮廓只用于拦截，不作为点击依据。
     internal bool HasBrightStopNeighbor(Mat image, Point pixel, int radius) =>
-        HasBrightStopNeighbor(image, Template("MapStar"), pixel, radius);
+        HasBrightStopNeighbor(image, Template("MapBull"), pixel, radius);
 
     internal static bool HasBrightStopNeighbor(Mat image, Mat template, Point pixel, int radius)
     {
@@ -238,12 +294,12 @@ internal sealed class MapTargetDetector : IDisposable
         return peak >= .90;
     }
 
-    // 极浅背景会淹没普通白色轮廓。仅凭高亮不能加入通用检测或确认保存成功。
-    internal MapTarget? FindExistingStar(Mat image, Point projected, MarkerMovement movement, MarkerProjection grid) =>
-        FindExistingStar(image, Template("MapStar"), projected, movement, grid, forReuse: true);
+    // 极浅背景会淹没普通白色轮廓。仅凭高亮不能确认牛头，仍需核验主体。
+    internal MapTarget? FindExistingBull(Mat image, Point projected, MarkerMovement movement, MarkerProjection grid) =>
+        FindExistingBull(image, Template("MapBull"), projected, movement, grid);
 
-    internal static MapTarget? FindExistingStar(Mat image, Mat template, Point projected,
-        MarkerMovement movement, MarkerProjection grid, bool forReuse = false)
+    internal static MapTarget? FindExistingBull(Mat image, Mat template, Point projected,
+        MarkerMovement movement, MarkerProjection grid)
     {
         // 仅核对原尺寸素材，避免插值改变高光边界。
         const int radius = 6, inset = 6;
@@ -265,11 +321,10 @@ internal sealed class MapTargetDetector : IDisposable
         // 轮廓可疑即保留位置。只有投影附近唯一的强峰，才在原峰位去除背景边缘核验灰度主体。
         var center = new Point(projected.X + peak.X - radius, projected.Y + peak.Y - radius);
         double score = 0;
-        // 雪地旧星的同一轮廓可能有相邻像素同时过线。复用只排除峰外竞争，保存后仍要求唯一强峰。
-        double threshold = forReuse ? .93 : .95;
+        // 雪地旧牛头的同一轮廓可能有相邻像素同时过线。只排除峰外竞争。
+        const double threshold = .93;
         Cv2.Threshold(scores, scores, threshold, 1, ThresholdTypes.Binary);
-        if (forReuse)
-            Cv2.Rectangle(scores, new Rect(peak.X - 1, peak.Y - 1, 3, 3), Scalar.All(0), -1);
+        Cv2.Rectangle(scores, new Rect(peak.X - 1, peak.Y - 1, 3, 3), Scalar.All(0), -1);
         // 普通路径最多按 2 个世界单位换算，另计两轴各半像素的投影取整误差。复用仍需通过原到达精度判定。
         double limit = 2;
         if (!movement.Precise && !movement.FacingOnly)
@@ -278,95 +333,20 @@ internal sealed class MapTargetDetector : IDisposable
             var scale = Math.Min(grid.PixelsPerUnit, grid.PixelsPerUnitY);
             limit = Math.Clamp(worldRadius * scale + Math.Sqrt(.5), 2, radius);
         }
-        if (match > threshold && Cv2.CountNonZero(scores) == (forReuse ? 0 : 1) && center.DistanceTo(projected) <= limit &&
-            image.At<byte>(center.Y, center.X) > 245)
+        if (match > threshold && Cv2.CountNonZero(scores) == 0 && center.DistanceTo(projected) <= limit &&
+            HasBullCore(image, center.X, center.Y))
         {
             using var core = new Mat(template, new Rect(inset, inset, template.Width - 2 * inset, template.Height - 2 * inset));
             using var patch = new Mat(crop, new Rect(peak.X + inset, peak.Y + inset, core.Width, core.Height));
             Cv2.MatchTemplate(patch, core, scores, TemplateMatchModes.CCoeffNormed);
             var similarity = scores.At<float>(0, 0);
-            if (similarity >= (forReuse ? .85f : .88f)) score = similarity;
+            if (similarity >= .85f) score = similarity;
         }
-        return new MapTarget(Star, center.X, center.Y, 32, 36, score) { Supplemental = true };
+        return new MapTarget(Bull, center.X, center.Y, 34, 36, score) { Supplemental = true };
     }
 
-    // 仅保存原始 1080p 的局部灰度。直接新建已排除普通、浅色及高亮轮廓，再排除被遮挡的旧星主体。
-    internal bool CaptureBefore(Mat image, Point projected, Mat snapshot) =>
-        CaptureBefore(image, Template("MapStar"), projected, snapshot);
-
-    private static Rect StarWindow(Point center) => new(center.X - 48, center.Y - 48, 96, 96);
-
-    internal static bool CaptureBefore(Mat image, Mat template, Point projected, Mat snapshot)
-    {
-        var window = StarWindow(projected);
-        if (image.Width != 1920 || image.Height != 1080 || template.Width != 36 || template.Height != 40 ||
-            window.X < 0 || window.Y < 0 || window.Right > image.Width || window.Bottom > image.Height) return false;
-
-        using var crop = new Mat(image, window);
-        using var area = new Mat(crop, new Rect(30, 28, 36, 40));
-        using var core = new Mat(template, new Rect(6, 6, 24, 28));
-        using var scores = new Mat();
-        Cv2.MatchTemplate(area, core, scores, TemplateMatchModes.CCoeffNormed);
-        Cv2.MinMaxLoc(scores, out _, out var peak, out _, out _);
-        if (!(peak < .82)) return false;
-        crop.CopyTo(snapshot);
-        return true;
-    }
-
-    // 仅供保存后缺星时验证变化。单独的高亮峰不能证明新星出现。
-    internal MapTarget? ReadNewStar(Mat image, Point projected, Point click, MarkerMovement movement,
-        MarkerProjection grid, Mat first, Mat second) =>
-        ReadNewStar(image, Template("MapStar"), projected, click, movement, grid, first, second);
-
-    internal static MapTarget? ReadNewStar(Mat image, Mat template, Point projected, Point click,
-        MarkerMovement movement, MarkerProjection grid, Mat first, Mat second)
-    {
-        var window = StarWindow(projected);
-        if (image.Width != 1920 || image.Height != 1080 || template.Width != 36 || template.Height != 40 ||
-            window.X < 0 || window.Y < 0 || window.Right > image.Width || window.Bottom > image.Height ||
-            first.Width != 96 || first.Height != 96 || second.Width != 96 || second.Height != 96) return null;
-        var star = FindExistingStar(image, template, projected, movement, grid);
-        if (star is not { Score: >= .88f }) return null;
-        var center = new Point(star.X, star.Y);
-        if (center.DistanceTo(projected) > Math.Sqrt(2) || center.DistanceTo(click) > 1) return null;
-
-        using var crop = new Mat(image, window);
-        var search = new Rect(24, 22, 48, 52);
-        using var inside = new Mat(crop, search);
-        using var shape = new Mat();
-        using var expanded = new Mat();
-        using var kernel = Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(5, 5));
-        Cv2.Threshold(template, shape, 225, 255, ThresholdTypes.Binary);
-        Cv2.Dilate(shape, expanded, kernel);
-        int ring = Cv2.CountNonZero(expanded) - Cv2.CountNonZero(shape);
-        return ring > 0 && Changed(first) && Changed(second) ? star : null;
-
-        bool Changed(Mat before)
-        {
-            using var prior = new Mat(before, search);
-            var outside = Cv2.Norm(before, crop, NormTypes.L1) - Cv2.Norm(prior, inside, NormTypes.L1);
-            if (outside > 3 * (96 * 96 - 48 * 52)) return false;
-
-            // 白色星体逐点增亮，同时至少一半外沿变暗，排除整体提亮和局部闪光。
-            int dark = 0;
-            for (int y = 0; y < shape.Height; y++)
-            for (int x = 0; x < shape.Width; x++)
-            {
-                if (expanded.At<byte>(y, x) == 0) continue;
-                int row = star.Y - window.Y - 20 + y, col = star.X - window.X - 18 + x;
-                int value = crop.At<byte>(row, col), delta = value - before.At<byte>(row, col);
-                if (shape.At<byte>(y, x) != 0)
-                {
-                    if (value <= 225 || delta < 16) return false;
-                }
-                else if (delta <= -16) dark++;
-            }
-            return dark * 2 >= ring;
-        }
-    }
-
-    // 雪地星标旁的圆形图标会污染整块灰度模板。只比较同一白色连通域，普通星和角标星优先。
-    private Point? AddMiniLightStars(Mat image, Mat template, List<MapTarget> hits, Rect area, double scale)
+    // 雪地牛头标记旁的圆形图标会污染整块灰度模板。只比较同一白色连通域，普通牛头和角标牛头优先。
+    private Point? AddMiniLightBulls(Mat image, Mat shape, List<MapTarget> hits, Rect area, double scale)
     {
         Point? hint = null;
         int hints = 0;
@@ -374,35 +354,33 @@ internal sealed class MapTargetDetector : IDisposable
         using var labels = new Mat();
         using var stats = new Mat();
         using var centroids = new Mat();
-        // 画面阈值略高于模板，断开雪地上星形与邻近圆标之间的浅色连接。
+        // 模板取实拍牛头的白色连通域，画面阈值略高以断开与邻近圆标的浅色连接。
         Cv2.Threshold(image, white, 230, 255, ThresholdTypes.Binary);
         int count = Cv2.ConnectedComponentsWithStats(white, labels, stats, centroids);
-        using var shape = new Mat();
         using var scores = new Mat();
         using var kernel = new Mat();
         for (int i = 1; i < count; i++)
         {
             int Stat(ConnectedComponentsTypes field) => stats.At<int>(i, (int)field);
             int w = Stat(ConnectedComponentsTypes.Width), h = Stat(ConnectedComponentsTypes.Height);
-            // 归一化后星形主体约为 18×20，原模板含 169 个白色像素。
-            if (w is < 15 or > 21 || h is < 15 or > 22 || Stat(ConnectedComponentsTypes.Area) is < 135 or > 209)
+            // 归一化后牛头约为 20×22，角和下缘可能被箭头遮住。
+            if (w is < 16 or > 22 || h is < 15 or > 23 || Stat(ConnectedComponentsTypes.Area) is < 145 or > 225)
                 continue;
             int left = Stat(ConnectedComponentsTypes.Left), top = Stat(ConnectedComponentsTypes.Top);
             int x = left + w / 2, y = top + h / 2;
-            // 蓝箭头会遮掉朝向小地图中心的星尖，包围盒中心随之偏移。仅已锁近星允许校正缺口。
-            bool near = _starLocked && _lastTracked?.Wave is { Distance: <= 25 } &&
+            // 蓝箭头会遮掉朝向小地图中心的牛角，包围盒中心随之偏移。仅已锁定的近处牛头允许校正缺口。
+            bool near = _bullLocked && _lastTracked?.Wave is { Distance: <= 25 } &&
                 Math.Abs(x - 106) <= 24 && Math.Abs(y - 106) <= 24;
             if (!near && h < 17) continue;
-            int margin = near && (h < 19 || w < 16) ? 3 : 1;
-            var window = new Rect(x - template.Width / 2 - margin, y - template.Height / 2 - margin,
-                template.Width + 2 * margin, template.Height + 2 * margin);
+            int margin = near && (h < 21 || w < 19) ? 3 : 1;
+            var window = new Rect(x - shape.Width / 2 - margin, y - shape.Height / 2 - margin,
+                shape.Width + 2 * margin, shape.Height + 2 * margin);
             if (window.X < 0 || window.Y < 0 || window.Right > image.Width || window.Bottom > image.Height) continue;
 
             // 轮廓和原模板必须在同一位置匹配。
             using var local = new Mat(labels, window);
             using var component = new Mat();
             Cv2.InRange(local, Scalar.All(i), Scalar.All(i), component);
-            if (shape.Empty()) Cv2.Threshold(template, shape, 225, 255, ThresholdTypes.Binary);
             Cv2.MatchTemplate(component, shape, scores, TemplateMatchModes.CCoeffNormed);
             Cv2.MinMaxLoc(scores, out _, out var score, out _, out var peak);
             if (!(score >= .86)) continue;
@@ -412,16 +390,16 @@ internal sealed class MapTargetDetector : IDisposable
             int dx = x - 106, dy = y - 106;
             double distance = Math.Sqrt(dx * dx + dy * dy);
             int px = area.X + (int)Math.Round(x * scale), py = area.Y + (int)Math.Round(y * scale);
-            if (distance > 94 || hits.Any(t => t.Kind == Star && Math.Abs(t.X - px) < 10 * scale &&
+            if (distance > 94 || hits.Any(t => t.Kind == Bull && Math.Abs(t.X - px) < 10 * scale &&
                                              Math.Abs(t.Y - py) < 10 * scale)) continue;
-            if (left <= x - template.Width / 2 || top <= y - template.Height / 2 ||
-                left + w >= x + template.Width / 2 || top + h >= y + template.Height / 2) continue;
-            using var body = new Mat(component, new Rect(peak.X, peak.Y, template.Width, template.Height));
-            Cv2.MatchTemplate(body, template, scores, TemplateMatchModes.CCoeffNormed);
-            float grayScore = scores.At<float>(0, 0);
-            using var center = new Mat(image, new Rect(x - 1, y - 1, 3, 3));
-            Cv2.MinMaxLoc(center, out var min, out _, out _, out _);
-            if (min < 245) continue;
+            if (left <= x - shape.Width / 2 || top <= y - shape.Height / 2 ||
+                left + w >= x + shape.Width / 2 || top + h >= y + shape.Height / 2) continue;
+            using var body = new Mat(component, new Rect(peak.X, peak.Y, shape.Width, shape.Height));
+            // 小地图牛头中心是暗色菱形。用本帧的白色主体作参照，避免实心亮斑通过。
+            using var center = new Mat(image, new Rect(x - 1, y - 2, 3, 3));
+            using var patch = new Mat(image, new Rect(window.X + peak.X, window.Y + peak.Y, shape.Width, shape.Height));
+            double whiteMean = Cv2.Mean(patch, body).Val0;
+            if (whiteMean - Cv2.Mean(center).Val0 < 40) continue;
 
             // 双向检查形状。只允许搜环提示在箭头半径内缺少不到一成的白色主体。
             using var expanded = new Mat();
@@ -429,21 +407,20 @@ internal sealed class MapTargetDetector : IDisposable
             Cv2.Dilate(body, expanded, kernel);
             Cv2.Subtract(shape, expanded, diff);
             int missing = Cv2.CountNonZero(diff);
-            if (!(grayScore >= (missing == 0 ? .88f : .86f))) continue;
+            if (missing == 0 && score < .88) continue;
             if (missing != 0)
             {
                 if (!near || missing > 16) continue;
-                Cv2.Circle(diff, 106 - x + template.Width / 2, 106 - y + template.Height / 2, 11, Scalar.All(0), -1);
+                Cv2.Circle(diff, 106 - x + shape.Width / 2, 106 - y + shape.Height / 2, 11, Scalar.All(0), -1);
                 if (Cv2.CountNonZero(diff) != 0) continue;
             }
             Cv2.Subtract(expanded, body, diff);
-            using var patch = new Mat(image, new Rect(window.X + peak.X, window.Y + peak.Y, template.Width, template.Height));
-            if (Cv2.Mean(patch, body).Val0 - Cv2.Mean(patch, diff).Val0 < 40) continue;
+            if (whiteMean - Cv2.Mean(patch, diff).Val0 < 40) continue;
             Cv2.Dilate(shape, expanded, kernel);
             Cv2.Subtract(body, expanded, diff);
             if (Cv2.CountNonZero(diff) != 0) continue;
 
-            // 残星只提示搜环位置，不能作为候选图标、初锁或加速依据。
+            // 残缺的牛头只提示搜环位置，不能作为候选图标、初锁或加速依据。
             if (missing != 0)
             {
                 hint = new Point(x, y);
@@ -452,7 +429,7 @@ internal sealed class MapTargetDetector : IDisposable
             }
             if (shifted) continue;
 
-            hits.Add(new MapTarget(Star, px, py,
+            hits.Add(new MapTarget(Bull, px, py,
                 (int)Math.Round(20 * scale), (int)Math.Round(22 * scale), Math.Round(score, 3))
             {
                 Supplemental = true,
@@ -466,7 +443,7 @@ internal sealed class MapTargetDetector : IDisposable
     // 全图粗搜可能遗漏已锁近环。只复核原圆心的扩张，不接受单帧强环，也不写全图历史。
     internal static void ContinueExpansion(Mat image, List<MapTarget> hits, Rect area, double scale, Ripple previous)
     {
-        // 包括多颗补识别星都有波纹、无法选出唯一目标的情况。
+        // 包括多个补识别牛头都有波纹、无法选出唯一目标的情况。
         if (hits.Any(t => t.Wave != null)) return;
         int x = (int)Math.Round((previous.X - area.X) / scale);
         int y = (int)Math.Round((previous.Y - area.Y) / scale);
@@ -480,22 +457,22 @@ internal sealed class MapTargetDetector : IDisposable
         });
     }
 
-    // 全图粗搜漏掉被箭头遮住的近星时，停车后只在原星附近验证两帧同心外扩，不写全图历史。
-    internal void RecoverStoppedStar(Mat image, List<MapTarget> hits, Rect area, double scale, long time, MapTarget? star)
+    // 全图粗搜漏掉被箭头遮住的近处牛头时，停车后只在原牛头附近验证两帧同心外扩，不写全图历史。
+    internal void RecoverStoppedBull(Mat image, List<MapTarget> hits, Rect area, double scale, long time, MapTarget? bull)
     {
         var previous = _stoppedRing;
         _stoppedRing = null;
-        // 包括尚未剔除的弱星。全图有其他图标或有效波纹时，不能借局部结果消除歧义。
-        if (star == null || hits.Any(t => t.Kind != StandaloneRipple || t.Wave != null)) return;
-        int x = (int)Math.Round((star.X - area.X) / scale);
-        int y = (int)Math.Round((star.Y - area.Y) / scale);
+        // 包括尚未剔除的弱牛头。全图有其他图标或有效波纹时，不能借局部结果消除歧义。
+        if (bull == null || hits.Any(t => t.Kind != StandaloneRipple || t.Wave != null)) return;
+        int x = (int)Math.Round((bull.X - area.X) / scale);
+        int y = (int)Math.Round((bull.Y - area.Y) / scale);
         if (FindRipple(image, x, y, 4, area, scale) is not { Coverage: >= .75, Spread: >= .68, Distance: > 8 } wave ||
-            wave.Distance >= star.Distance) return;
-        int dx = wave.X - star.X, dy = wave.Y - star.Y;
+            wave.Distance >= bull.Distance) return;
+        int dx = wave.X - bull.X, dy = wave.Y - bull.Y;
         if (dx * dx + dy * dy > 16 * scale * scale) return;
 
-        _stoppedRing = (star, wave, time);
-        if (previous is not { } last || !ReferenceEquals(last.Star, star) || time - last.Time is not (>= 80 and <= 320) ||
+        _stoppedRing = (bull, wave, time);
+        if (previous is not { } last || !ReferenceEquals(last.Bull, bull) || time - last.Time is not (>= 80 and <= 320) ||
             wave.X != last.Wave.X || wave.Y != last.Wave.Y ||
             (wave.Radius - last.Wave.Radius) / scale is not (>= 4 and <= 12)) return;
         hits.Add(new MapTarget(StandaloneRipple, wave.X, wave.Y, 0, 0, wave.Coverage)
@@ -504,15 +481,15 @@ internal sealed class MapTargetDetector : IDisposable
         });
     }
 
-    // 箭头遮住近星时，画面其他位置的固定亮弧可能挤掉全图粗搜中的真环。
-    // 只在已锁星的最后实测圆心附近另找一峰，必须有两帧同心扩张，不借用全图历史。
+    // 箭头遮住近处牛头时，画面其他位置的固定亮弧可能挤掉全图粗搜中的真环。
+    // 只在已锁牛头的最后实测圆心附近另找一峰，必须有两帧同心扩张，不借用全图历史。
     private void RecoverOccluded(Mat image, List<MapTarget> hits, Rect area, double scale, long time,
         MapTarget? stopped, Point? hint)
     {
         var previous = _localRing;
         _localRing = null;
         // 已进入微调后只由导航器授权 ContinueExpansion，不能凭旧圆心重启对齐。
-        if (!_starLocked || _lastTracked?.Wave is not { Distance: > 8 and <= 25 } anchor ||
+        if (!_bullLocked || _lastTracked?.Wave is not { Distance: > 8 and <= 25 } anchor ||
             hits.Any(t => t.Wave != null))
             return;
         if (stopped != null ? !ReferenceEquals(stopped.Wave, anchor) : time - _lastSeen > 2500)
@@ -552,24 +529,24 @@ internal sealed class MapTargetDetector : IDisposable
     }
 
     // 仅接纳刚刚发出停车指令的同一实测环。沿用近环复核的授权、时限和清空逻辑。
-    internal void ParkedAtBoundary(MapTarget star)
+    internal void ParkedAtBoundary(MapTarget bull)
     {
-        if (star.Wave is { } wave && _lastTracked is { Kind: StandaloneRipple } &&
+        if (bull.Wave is { } wave && _lastTracked is { Kind: StandaloneRipple } &&
             ReferenceEquals(_lastTracked.Wave, wave) &&
             _lastSeen - _lastCompetition is not (>= 0 and <= 320))
-            _nearRing = (star, wave, _lastSeen);
+            _nearRing = (bull, wave, _lastSeen);
     }
 
     // 从小地图中心独立搜环，不能用旧位置代替本帧的圆心或半径。
-    private void ReacquireNear(Mat image, List<MapTarget> hits, Rect area, double scale, long time, MapTarget? star)
+    private void ReacquireNear(Mat image, List<MapTarget> hits, Rect area, double scale, long time, MapTarget? bull)
     {
         var previous = _nearRing;
         _nearRing = null;
-        if (star == null || time - _lastCompetition is >= 0 and <= 320) return;
+        if (bull == null || time - _lastCompetition is >= 0 and <= 320) return;
         // 全图也命中同一独立环时，仍须经过局部唯一性和双帧扩张校验。
         var global = hits.FirstOrDefault(t => t.Wave != null);
-        if (global != null && (previous == null || !ReferenceEquals(previous.Value.Star, star) ||
-                !ReferenceEquals(previous.Value.Wave, star.Wave) ||
+        if (global != null && (previous == null || !ReferenceEquals(previous.Value.Bull, bull) ||
+                !ReferenceEquals(previous.Value.Wave, bull.Wave) ||
                 global is not { Kind: StandaloneRipple, Tracking: true,
                     RecoveryOnly: false, AlignmentOnly: false, Wave.Distance: > 8 and <= 8.5 } ||
                 hits.Count(t => t.Wave != null) > 1)) return;
@@ -580,8 +557,8 @@ internal sealed class MapTargetDetector : IDisposable
                           Math.Abs(t.Y - wave.Y) <= 12 * scale)) return;
 
         // 首帧可被箭头遮住一部分，末帧及两帧平均覆盖率仍须达到 75%。
-        _nearRing = (star, wave, time);
-        if (previous is not { } last || !ReferenceEquals(last.Star, star) || time - last.Time is not (>= 80 and <= 320) ||
+        _nearRing = (bull, wave, time);
+        if (previous is not { } last || !ReferenceEquals(last.Bull, bull) || time - last.Time is not (>= 80 and <= 320) ||
             wave.Coverage < .75 || wave.Coverage + last.Wave.Coverage < 1.5 ||
             Math.Abs(wave.X - last.Wave.X) + Math.Abs(wave.Y - last.Wave.Y) > scale ||
             (wave.Radius - last.Wave.Radius) / scale is not (>= 4 and <= 12)) return;
@@ -593,11 +570,11 @@ internal sealed class MapTargetDetector : IDisposable
         });
     }
 
-    // 在星标周围和小地图内部搜索追踪波纹。
+    // 在牛头标记周围和小地图内部搜索追踪波纹。
     private void MarkActive(Mat image, List<MapTarget> hits, Rect area, double scale, long time, bool requireExpansion)
     {
-        // 与波纹关联窗口一致，邻星短暂掉检时仍须验证扩张。
-        if (hits.Any(t => t.Kind == Star && hits.Any(u => u.Kind == Star && !ReferenceEquals(u, t) &&
+        // 与波纹关联窗口一致，邻近的牛头短暂掉检时仍须验证扩张。
+        if (hits.Any(t => t.Kind == Bull && hits.Any(u => u.Kind == Bull && !ReferenceEquals(u, t) &&
             new Point(t.X, t.Y).DistanceTo(new Point(u.X, u.Y)) <= 24 * scale)))
             _lastCompetition = time;
         bool competing = time - _lastCompetition is >= 0 and <= 320;
@@ -606,11 +583,13 @@ internal sealed class MapTargetDetector : IDisposable
             int x = (int)Math.Round((target.X - area.X) / scale);
             int y = (int)Math.Round((target.Y - area.Y) / scale);
             if (FindRipple(image, x, y, 1, area, scale) is not { } wave) continue;
-            if (_waveGuard.Confirm(target.Kind, wave, time, scale, competing && target.Kind == Star))
+            // 近身新放行的低分候选不能凭单帧亮环取得追踪权。
+            if (_waveGuard.Confirm(target.Kind, wave, time, scale,
+                    target.Kind == Bull && (competing || target.Supplemental && target.Score < .88)))
                 target.Wave = wave;
         }
 
-        // 未通过校验的旧星附近圆弧不应阻止全图搜索。箭头挡住六角星时只剩独立波纹。
+        // 未通过校验的旧牛头附近圆弧不应阻止全图搜索。箭头挡住牛头时只剩独立波纹。
         if (!hits.Any(t => !t.Supplemental && t.Wave != null) && FindMiniRipple(image, area, scale) is { } ring)
         {
             var pulse = new MapTarget(StandaloneRipple, ring.X, ring.Y, 0, 0, ring.Coverage)
@@ -618,28 +597,28 @@ internal sealed class MapTargetDetector : IDisposable
                 Distance = ring.Distance, Angle = ring.Angle
             };
             hits.Add(pulse);
-            bool conflicts = _lastTracked is { Kind: Star, Distance: > 30 } last && time - _lastSeen <= 2300 &&
+            bool conflicts = _lastTracked is { Kind: Bull, Distance: > 30 } last && time - _lastSeen <= 2300 &&
                 (Math.Abs(last.X - ring.X) > 20 * scale || Math.Abs(last.Y - ring.Y) > 20 * scale);
             if (!conflicts && _waveGuard.Confirm(StandaloneRipple, ring, time, scale, requireExpansion || competing))
                 pulse.Wave = ring;
         }
 
-        // 两颗相邻星同时有环时不能靠覆盖率猜测，也不能从当前锁定跳到另一颗。
-        if (competing && hits.Count(t => t.Kind == Star && t.Wave != null) > 1 &&
+        // 两个相邻的牛头同时有环时不能靠覆盖率猜测，也不能从当前锁定跳到另一个。
+        if (competing && hits.Count(t => t.Kind == Bull && t.Wave != null) > 1 &&
             !hits.Any(t => t.Kind == Statue && t.Wave != null)) return;
         var active = SelectMiniTarget(hits, scale);
         if (active == null) return;
         bool continuous = _lastTracked != null &&
             new Point(active.X, active.Y).DistanceTo(new Point(_lastTracked.X, _lastTracked.Y)) <= 10 * scale;
-        if (competing && _starLocked && !continuous && active.Kind != Statue) return;
+        if (competing && _bullLocked && !continuous && active.Kind != Statue) return;
         active.Tracking = true;
-        _starLocked = active.Kind == Star || _starLocked && active.Kind == StandaloneRipple &&
+        _bullLocked = active.Kind == Bull || _bullLocked && active.Kind == StandaloneRipple &&
             continuous && time - _lastSeen <= 5000;
         _lastTracked = active;
         _lastSeen = time;
     }
 
-    // 只比较本帧已通过验证的波纹。原图标优先，补识别星不能抢占异心的独立波纹。
+    // 只比较本帧已通过验证的波纹。原图标优先，补识别牛头不能抢占异心的独立波纹。
     internal static MapTarget? SelectMiniTarget(IReadOnlyList<MapTarget> hits, double scale)
     {
         var original = hits.Where(t => !t.Supplemental && t.Kind != StandaloneRipple && t.Wave != null)
@@ -647,8 +626,8 @@ internal sealed class MapTargetDetector : IDisposable
         if (original != null) return original;
 
         var pulse = hits.FirstOrDefault(t => t.Kind == StandaloneRipple && t.Wave != null);
-        // 补识别必须有自己的同心波纹。多颗候选都满足时保留独立环，不能靠覆盖率猜测目标。
-        var candidates = hits.Where(t => t.Supplemental && t.Kind == Star && t.Wave != null &&
+        // 补识别必须有自己的同心波纹。多个候选都满足时保留独立环，不能靠覆盖率猜测目标。
+        var candidates = hits.Where(t => t.Supplemental && t.Kind == Bull && t.Wave != null &&
                                          SameCenter(t, t.Wave) && (pulse == null || SameCenter(t, pulse.Wave!)))
             .Take(2).ToArray();
         return candidates.Length == 1 ? candidates[0] : pulse;

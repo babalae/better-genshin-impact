@@ -10,7 +10,7 @@ namespace BetterGenshinImpact.GameTask.AutoPathing.MapMarker;
 // 区分可点击操作与需要重新定位的情况。
 internal enum MarkerStep { Reuse, Create, CheckOverlap, TooClose, Obstructed, Outside, Unconfirmed, CoveredByPlayer }
 
-// 在同一帧中判断是否复用，点击已有六角星时直接使用它的图标中心。
+// 在同一帧中判断是否复用，点击已有牛头时直接使用它的图标中心。
 internal readonly record struct MarkerPlacement(MarkerStep Step, Point Pixel, double? Error = null, Point? Blocker = null)
 {
     internal double FacingCorrection { get; init; }
@@ -44,52 +44,65 @@ internal readonly record struct MarkerPlacement(MarkerStep Step, Point Pixel, do
         return Math.Max(1, zoom * distance / desiredDistance);
     }
 
+    // 1080p 下搜索圆直径为三个牛头，边缘还要留出最大选中模板的半宽。
+    internal const int SearchRadius = 57;
+    private const int TemplatePadding = 35;
+
+    // 拖图触发和结束共用同一安全范围，避免把贴边的追踪提示当成地图上的牛头。
+    internal static bool CanSearch(Point point, int width, int height)
+    {
+        var scale = Math.Min(width / 1920d, 1);
+        // 越界提示中心距左右边 144、上下边至多 121，暗底半径约 38，另留 4 px 取整余量。
+        var pad = (SearchRadius + TemplatePadding) * scale;
+        var horizontal = 186 * scale + pad;
+        var vertical = 163 * scale + pad;
+        return point.X > horizontal && point.X < width - horizontal &&
+               point.Y > vertical && point.Y < height - vertical &&
+               (point.X > 400 * scale + pad || point.Y > 435 * scale + pad);
+    }
+
     // 判断能否复用、新建或需要放大，回读阶段禁止新建。
     public static MarkerPlacement Decide(Point2d destination, MarkerMovement movement, MarkerProjection grid,
-        IReadOnlyList<MapTarget> targets, int width, int height, IReadOnlyCollection<Point>? starsBeforeCreation = null,
-        bool sawLightStar = false)
+        IReadOnlyList<MapTarget> targets, int width, int height, IReadOnlyCollection<Point>? bullsBeforeCreation = null,
+        bool sawLightBull = false)
     {
-        bool verifying = starsBeforeCreation != null;
+        bool verifying = bullsBeforeCreation != null;
         double scale = Math.Min(width / 1920d, 1);
         var projected = grid.Project(destination);
-        if (!CanClick(projected, width, height)) return new(MarkerStep.Outside, projected);
-        if (!verifying && PlayerDistance(projected, movement, grid, width, height) < CenterClearance(width))
+        if (PlayerDistance(projected, movement, grid, width, height) < CenterClearance(width))
             return new(MarkerStep.TooClose, projected);
+        if (!CanSearch(projected, width, height)) return new(MarkerStep.Outside, projected);
 
-        // 补识别不能替换旧星，不能与遮挡物或另一颗近星混用。可区分的边角邻星仍走下方原有校验。
-        var light = targets.FirstOrDefault(t => t.Supplemental);
-        if (light != null && (!(light.Score >= .82) || light.Selected ||
-            targets.Any(t => t != light && (t.Supplemental ||
-                t.Kind != Star && Overlaps(t, new Point(light.X, light.Y), scale)))))
+        var nearby = targets.Where(t => t.Kind == Bull &&
+            projected.DistanceTo(new Point(t.X, t.Y)) <= SearchRadius * scale).ToArray();
+        var light = nearby.FirstOrDefault(t => t.Supplemental);
+        if (light != null && (nearby.Length != 1 || !(light.Score >= .82) || light.Selected ||
+            targets.Any(t => t.Kind != Bull && Overlaps(t, new Point(light.X, light.Y), scale))))
             return new(MarkerStep.Obstructed, projected);
 
-        // 以地图追踪的图像坐标衡量误差，不用固定屏幕像素半径匹配旧星。
-        double ErrorInMap(MapTarget star)
+        // 以地图追踪的图像坐标衡量误差，不用固定屏幕像素半径匹配旧牛头。
+        double ErrorInMap(MapTarget bull)
         {
-            var dx = (grid.OffsetX - star.X) / grid.PixelsPerUnit - destination.X;
-            var dy = (grid.OffsetY - star.Y) / grid.PixelsPerUnitY - destination.Y;
+            var dx = (grid.OffsetX - bull.X) / grid.PixelsPerUnit - destination.X;
+            var dy = (grid.OffsetY - bull.Y) / grid.PixelsPerUnitY - destination.Y;
             return Math.Sqrt(dx * dx + dy * dy) * movement.ImageScale;
         }
 
-        // 同视口下为模板中心漂移留出余量。旧星即使落在回读容差内也不能充当新星。
-        bool WasPresent(MapTarget star) => starsBeforeCreation != null &&
-            starsBeforeCreation.Any(p => p.DistanceTo(new Point(star.X, star.Y)) <= Math.Max(3 * scale, 1));
-
-        var nearest = targets.Where(t => t.Kind == Star && !WasPresent(t)).MinBy(ErrorInMap);
-        if (light != null && nearest != light)
-            return new(MarkerStep.Unconfirmed, projected);
+        var nearest = nearby.Length == 1 ? nearby[0] : null;
         if (nearest != null)
         {
             var distance = ErrorInMap(nearest);
-            // 回读时只对新出现的星允许少量图标识别和投影取整误差。
+            if (bullsBeforeCreation != null && bullsBeforeCreation.Any(old =>
+                    old.DistanceTo(new Point(nearest.X, nearest.Y)) <= 36 * scale)) return new(MarkerStep.Unconfirmed, projected);
+            // 回读时只对新出现的牛头允许少量图标识别和投影取整误差。
             var tolerance = verifying
                 ? Math.Max(movement.ArrivalDistance, 3 * scale / grid.PixelsPerUnit * movement.ImageScale)
                 : movement.ArrivalDistance;
-            // 方位点只需确认方向。普通旧星的测量偏差限于 2 世界单位和未取整投影的 3 px 内，
+            // 方位点只需确认方向。普通旧牛头的测量偏差限于 2 世界单位和未取整投影的 3 px 内，
             // 仍须通过下方的角色净距和 2° 校验。补识别、保存后回读和移动节点沿用原精度。
             var icon = new Point(nearest.X, nearest.Y);
             bool facingReuse = !verifying && movement.FacingOnly && distance > tolerance &&
-                !sawLightStar && !nearest.Supplemental && !nearest.Selected && nearest.Score >= .89 &&
+                !sawLightBull && !nearest.Supplemental && !nearest.Selected && nearest.Score >= .89 &&
                 distance <= 2 * movement.ImageScale &&
                 new Point2d(grid.OffsetX - destination.X * grid.PixelsPerUnit,
                     grid.OffsetY - destination.Y * grid.PixelsPerUnitY).DistanceTo(new Point2d(icon.X, icon.Y)) <= 3 * scale;
@@ -98,42 +111,25 @@ internal readonly record struct MarkerPlacement(MarkerStep Step, Point Pixel, do
                 if (!CanClick(icon, width, height)) return new(MarkerStep.Outside, icon);
                 if (PlayerDistance(icon, movement, grid, width, height) < CenterClearance(width))
                     return new(MarkerStep.TooClose, icon);
-                // 额外容差不能用于混选。沿用停止时的 48 px 邻星间距，其他地标也不能遮住投影或星心。
-                if (facingReuse && targets.Any(t => t != nearest && (t.Kind == Star
+                // 额外容差不能用于混选。沿用停止时的 48 px 安全间距，其他地标也不能遮住投影或图标中心。
+                if (facingReuse && targets.Any(t => t != nearest && (t.Kind == Bull
                         ? icon.DistanceTo(new Point(t.X, t.Y)) <= 48 * scale
                         : Overlaps(t, icon, scale) || Overlaps(t, projected, scale))))
                     return new(MarkerStep.Obstructed, icon);
-                // 原有近星丢失时不能仅靠位置变化认定新星，必须还能在另一处找到它。
-                if (starsBeforeCreation != null && starsBeforeCreation.Any(old =>
-                        Math.Abs(old.X - icon.X) < 18 * scale + nearest.Width / 2d &&
-                        Math.Abs(old.Y - icon.Y) < 20 * scale + nearest.Height / 2d &&
-                        !targets.Any(t => t.Kind == Star && t != nearest &&
-                            old.DistanceTo(new Point(t.X, t.Y)) <= Math.Max(3 * scale, 1))))
-                    return new(MarkerStep.Unconfirmed, icon);
-
-                // 点击已有星只需保证中心可区分。两个图标仅边角重叠时，允许后续节点再次复用。
-                foreach (var other in targets.Where(t => t.Kind == Star && t != nearest && Overlaps(t, icon, scale)))
-                {
-                    // 回读时邻星必须有创建前的证据，出现多个新候选则不能确认身份。
-                    if (verifying && !WasPresent(other)) return new(MarkerStep.Obstructed, icon);
-                    if (BlocksStarClick(other, icon, scale))
-                        return new(MarkerStep.Obstructed, icon);
-                }
                 var reuse = new MarkerPlacement(MarkerStep.Reuse, icon, distance);
                 if (!movement.FacingOnly) return reuse;
 
-                // 按两轴实际比例还原世界坐标，用未取整的节点方向校正关图后的星标方向。
+                // 按两轴实际比例还原世界坐标，用未取整的节点方向校正关图后的牛头标记方向。
                 var origin = movement.PlayerOrigin ?? grid.WorldCenter(width, height);
-                var starWorld = new Point2d((grid.OffsetX - icon.X) / grid.PixelsPerUnit,
-                    (grid.OffsetY - icon.Y) / grid.PixelsPerUnitY);
+                var bullWorld = grid.Unproject(icon);
                 double Bearing(Point2d p) => Math.Atan2(origin.Y - p.Y, origin.X - p.X);
-                double correction = Math.IEEERemainder((Bearing(destination) - Bearing(starWorld)) * 180 / Math.PI, 360);
-                if (origin == destination || origin == starWorld || !double.IsFinite(correction) ||
+                double correction = Math.IEEERemainder((Bearing(destination) - Bearing(bullWorld)) * 180 / Math.PI, 360);
+                if (origin == destination || origin == bullWorld || !double.IsFinite(correction) ||
                     Math.Abs(correction) > MarkerMovement.FacingTolerance)
                 {
-                    // 回读可等下一帧，旧星方向不符则直接拒绝，不能转为新建或清理。
+                    // 回读可等下一帧，旧牛头方向不符则直接拒绝，不能转为新建或清理。
                     if (verifying) return new(MarkerStep.Unconfirmed, icon);
-                    throw new InvalidOperationException("标记导航无法确认旧星与方位点的方向误差在 2° 内，停止追踪。");
+                    throw new InvalidOperationException("标记导航无法确认旧牛头与方位点的方向误差在 2° 内，停止追踪。");
                 }
                 return reuse with { FacingCorrection = correction };
             }
@@ -142,32 +138,32 @@ internal readonly record struct MarkerPlacement(MarkerStep Step, Point Pixel, do
         // 确认新建结果时只允许选中目标，不能因图标迟到再次点击空白处。
         if (verifying) return new(MarkerStep.Unconfirmed, projected, nearest == null ? null : ErrorInMap(nearest));
 
-        // 未达到复用精度的补识别只能等待放大或停止，不能进入旧星清理流程。
-        if (light != null || sawLightStar) return new(MarkerStep.Obstructed, projected);
+        // 未达到复用精度的补识别只能等待放大或停止，不能进入旧牛头清理流程。
+        if (light != null || sawLightBull) return new(MarkerStep.Obstructed, projected);
 
-        // 实测 1080p 下星标中心比点击位置左偏 2、下偏 1 像素，仅新建时反向补偿。
-        var click = new Point(projected.X + (int)Math.Round(2 * scale, MidpointRounding.AwayFromZero),
-            projected.Y - (int)Math.Round(scale, MidpointRounding.AwayFromZero));
-        if (!CanClick(click, width, height)) return new(MarkerStep.Outside, click);
-        if (PlayerDistance(click, movement, grid, width, height) < CenterClearance(width))
-            return new(MarkerStep.TooClose, click);
-
-        // 其他图标也挡住目标时，清星并不能解决问题。
+        // 其他图标也挡住目标时，清理牛头也无法解除遮挡。
         if (targets.Any(t => t.Kind is Statue or Waypoint && Overlaps(t, projected, scale)))
             return new(MarkerStep.Obstructed, projected);
-        // 外接框重叠只要求放大。始终点补偿后的新建位置，不能点旧星中心来证明遮挡。
-        var nearby = targets.Where(t => t.Kind == Star && Overlaps(t, projected, scale)).Take(2).ToArray();
-        if (nearby.Length == 0) return new(MarkerStep.Create, click);
-        if (nearby.Length != 1) return new(MarkerStep.Obstructed, click);
+        if (nearby.Length == 0)
+        {
+            // 沿用 1080p 新建标记的点击补偿，保存后以实际识别到的中心为准。
+            var click = new Point(projected.X + (int)Math.Round(2 * scale, MidpointRounding.AwayFromZero),
+                projected.Y - (int)Math.Round(scale, MidpointRounding.AwayFromZero));
+            return PlayerDistance(click, movement, grid, width, height) < CenterClearance(width)
+                ? new(MarkerStep.TooClose, click) : new(MarkerStep.Create, click);
+        }
 
-        var star = nearby[0];
-        var iconCenter = new Point(star.X, star.Y);
-        if (targets.Any(t => t != star && t.Kind == Star && Overlaps(t, iconCenter, scale)))
-            return new(MarkerStep.Obstructed, click);
-        return new(MarkerStep.CheckOverlap, click, ErrorInMap(star), iconCenter);
+        // 管理入口必须是实际牛头，优先选择远离角色、未选中的图标。
+        var blocker = nearby.Where(t => !t.Selected)
+            .MaxBy(t => PlayerDistance(new Point(t.X, t.Y), movement, grid, width, height));
+        if (blocker == null) return new(MarkerStep.Obstructed, projected);
+        var center = new Point(blocker.X, blocker.Y);
+        if (PlayerDistance(center, movement, grid, width, height) < CenterClearance(width))
+            return new(MarkerStep.TooClose, center);
+        return new(MarkerStep.CheckOverlap, center, ErrorInMap(blocker), center);
     }
 
-    // 最大放大后，独立配对必须与原判断一致。无法确认时至多允许新建，禁止进入管理。
+    // 独立配对必须与原判断一致，校准改变候选时禁止清理。
     internal static (MarkerPlacement Choice, MarkerProjection Grid) Recheck(Point2d destination,
         MarkerMovement movement, MarkerProjection original, MarkerPlacement initial, IReadOnlyList<MapTarget> targets,
         int width, int height, TpTask.MapProjectionTransform transform, double residual)
@@ -180,43 +176,23 @@ internal readonly record struct MarkerPlacement(MarkerStep Step, Point Pixel, do
             throw new InvalidOperationException("地标校准比例异常，停止标点。");
 
         var result = Decide(destination, movement, grid, targets, width, height);
-        if (result.Step != MarkerStep.CheckOverlap) return (result, grid);
-
-        // 只有原投影和修正投影都确定命中同一颗未选中的旧星，才允许进一步核实详情。
-        if (initial.Step == MarkerStep.CheckOverlap && initial.Blocker is Point center &&
-            center == result.Blocker && double.IsFinite(residual) && residual >= 0)
-        {
-            var star = targets.Single(t => t.Kind == Star && t.X == center.X && t.Y == center.Y);
-            // 一像素覆盖点击取整及模板中心量化，另计最差地标配对误差。
-            var margin = residual + 1;
-            if (!star.Selected && Safe(initial, original) && Safe(result, grid)) return (result, grid);
-
-            bool Safe(MarkerPlacement plan, MarkerProjection projection)
-            {
-                var projected = projection.Project(destination);
-                var minScale = Math.Min(projection.PixelsPerUnit, projection.PixelsPerUnitY);
-                return plan.Error > movement.ArrivalDistance + margin * movement.ImageScale / minScale &&
-                       Inside(projected) && Inside(plan.Pixel) &&
-                       PlayerDistance(plan.Pixel, movement, projection, width, height) >= CenterClearance(width) + margin &&
-                       PlayerDistance(projected, movement, projection, width, height) >= CenterClearance(width) + margin;
-            }
-
-            bool Inside(Point pixel) =>
-                Math.Abs(pixel.X - center.X) + margin < star.Width / 2d &&
-                Math.Abs(pixel.Y - center.Y) + margin < star.Height / 2d;
-        }
-
-        return (new MarkerPlacement(MarkerStep.Create, result.Pixel), grid);
+        if (result.Step == MarkerStep.Reuse) return (result, grid);
+        if (initial.Step == MarkerStep.CheckOverlap && result.Step == MarkerStep.CheckOverlap &&
+            initial.Pixel == result.Pixel && double.IsFinite(residual) && residual >= 0 &&
+            PlayerDistance(result.Pixel, movement, grid, width, height) >= CenterClearance(width) + residual + 1 &&
+            PlayerDistance(grid.Project(destination), movement, grid, width, height) >= CenterClearance(width) + residual + 1)
+            return (result, grid);
+        return (new MarkerPlacement(MarkerStep.Unconfirmed, result.Pixel), grid);
     }
 
-    // 复用和停止追踪都要避开邻星的点击半径，另留 3 像素的定位余量。
-    internal static bool BlocksStarClick(MapTarget other, Point pixel, double scale)
+    // 停止追踪要避开相邻牛头的点击范围，另留 3 像素的定位余量。
+    internal static bool BlocksBullClick(MapTarget other, Point pixel, double scale)
     {
         var radius = Math.Sqrt(other.Width * other.Width + other.Height * other.Height) / 2d;
         return pixel.DistanceTo(new Point(other.X, other.Y)) <= radius + 3 * scale;
     }
 
-    // 计入待创建星标尺寸判断点击区域是否冲突。
+    // 计入待创建牛头标记尺寸判断点击区域是否冲突。
     private static bool Overlaps(MapTarget target, Point pixel, double scale) =>
         Math.Abs(target.X - pixel.X) < 18 * scale + target.Width / 2d &&
         Math.Abs(target.Y - pixel.Y) < 20 * scale + target.Height / 2d;

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
@@ -27,7 +27,7 @@ public class Waypoint
     public class ExtParams
     {
         public Misidentification Misidentification { get; set; } = new();
-        // path、target 追踪六角星移动，orientation 只原地转向。默认关闭，传送点忽略此项。
+        // path、target 追踪牛头移动，orientation 只原地转向。默认关闭，传送点忽略此项。
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool UseMapMarker { get; set; }
 

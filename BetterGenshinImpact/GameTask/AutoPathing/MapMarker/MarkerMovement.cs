@@ -29,7 +29,7 @@ internal readonly record struct MarkerMovement(string MoveMode, bool Precise, do
         var map = MapTypesExtensions.ParseFromName(point.MapName);
         if (!Enum.IsDefined(map))
             throw new ArgumentException($"标记导航不支持地图 {point.MapName}。");
-        // 方位点严格复用原目标附近的星，忽略移动模式和虚构的段长。
+        // 方位点严格复用原目标附近的牛头，忽略移动模式和虚构的段长。
         if (point.MarkerFacingOnly)
             return new MarkerMovement(MoveModeEnum.Walk.Code, true, 0, map, FacingOnly: true);
         var mode = string.IsNullOrWhiteSpace(point.MoveMode) ? MoveModeEnum.Walk.Code : point.MoveMode;

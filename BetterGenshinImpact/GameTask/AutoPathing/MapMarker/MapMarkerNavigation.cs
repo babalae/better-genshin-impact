@@ -24,8 +24,8 @@ namespace BetterGenshinImpact.GameTask.AutoPathing.MapMarker;
 // 只执行当前节点的移动或原地转向。传送、动作、重试及下一节点仍由 PathExecutor 负责。
 internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
 {
-    // 仅同一实例刚完成的节点可停止。保存实际选中星的世界位置，不能跨视口复用像素。
-    private (MarkerMovement Leg, Point2d Destination, Point2d Star, double Zoom)? _completed;
+    // 仅同一实例刚完成的节点可停止。保存实际选中牛头的世界位置，不能跨视口复用像素。
+    private (MarkerMovement Leg, Point2d Destination, Point2d Bull, double Zoom)? _completed;
 
     // 解绑或输入后端已切换时，旧节点不得继续操作窗口。
     internal static void CheckBinding(GameRuntime runtime, CancellationToken ct)
@@ -95,15 +95,14 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
         if (movement.FacingOnly) Logger.LogInformation("标记导航 原地朝向 {Point}", destination);
         else Logger.LogInformation("标记导航 前往 {Point}，移动模式 {Mode}", destination, movement.MoveMode);
         _completed = null;
-        var tracked = await TrackStarAsync(movement, destination, ct);
+        var tracked = await TrackBullAsync(movement, destination, ct);
         var result = await new MarkerWalker(runtime).RunAsync(ct,
             movement with { FacingCorrection = tracked.Choice.FacingCorrection }, endJudgment);
         ct.ThrowIfCancellationRequested();
         if (!result.Arrived)
             throw new InvalidOperationException($"标记导航未{(movement.FacingOnly ? "朝向" : "到达")} {destination}，{result.State}。");
         var grid = tracked.Grid;
-        _completed = (movement, destination, new Point2d((grid.OffsetX - tracked.Choice.Pixel.X) / grid.PixelsPerUnit,
-            (grid.OffsetY - tracked.Choice.Pixel.Y) / grid.PixelsPerUnitY), tracked.Zoom);
+        _completed = (movement, destination, grid.Unproject(tracked.Choice.Pixel), tracked.Zoom);
         if (movement.FacingOnly) Logger.LogInformation("标记导航 已朝向 {Point}", destination);
         else Logger.LogInformation("标记导航 已到达 {Point}", destination);
     }
@@ -118,7 +117,7 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
         using var panel = new MapMarkerPanel();
         using var detector = new MapTargetDetector();
         var mapName = movement.Map.ToString();
-        Logger.LogInformation("标记导航 准备停止追踪 {Point}，原追踪星 {Star}，原缩放 {Zoom:F2}", destination, completed.Star, completed.Zoom);
+        Logger.LogInformation("标记导航 准备停止追踪 {Point}，原追踪牛头 {Bull}，原缩放 {Zoom:F2}", destination, completed.Bull, completed.Zoom);
         int width, height;
         using (var main = CaptureFrame(runtime, ct))
         {
@@ -167,24 +166,24 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
 
                 // 滚轮量化可能导致请求放大后实际仍停在冲突档位。
                 if (zoom >= zoomLimit) break;
-                var projected = grid.Project(completed.Star);
+                var projected = grid.Project(completed.Bull);
                 var choice = new MarkerPlacement(MarkerStep.Outside, projected);
-                if (MarkerPlacement.CanClick(projected, width, height))
+                if (MarkerPlacement.CanSearch(projected, width, height))
                 {
                     var targets = detector.DetectForPlacement(frame.CacheGreyMat, projected);
-                    if (!targets.Any(t => t.Kind == MapTargetDetector.Star &&
+                    if (!targets.Any(t => t.Kind == MapTargetDetector.Bull &&
                             projected.DistanceTo(new Point(t.X, t.Y)) <= 6 * Math.Min(width / 1920d, 1)) &&
-                        detector.FindExistingStar(frame.CacheGreyMat, projected, movement, grid) is { } star)
-                        targets.Add(star);
-                    choice = LocateTrackedStar(projected, targets, frame.SrcMat, !movement.FacingOnly && !moved);
+                        detector.FindExistingBull(frame.CacheGreyMat, projected, movement, grid) is { } bull)
+                        targets.Add(bull);
+                    choice = LocateTrackedBull(projected, targets, frame.SrcMat, !movement.FacingOnly && !moved);
                     if (choice.Step is (MarkerStep.Reuse or MarkerStep.CoveredByPlayer) &&
                         detector.HasBrightStopNeighbor(frame.CacheGreyMat, choice.Pixel, StopClearance))
                         choice = new MarkerPlacement(MarkerStep.Obstructed, choice.Pixel);
-                    // 一帧发现邻星即放弃本档，不能等它漏检后点击。放大后重新做双帧定位。
+                    // 一帧发现邻近的牛头即放弃本档，不能等它漏检后点击。放大后重新做双帧定位。
                     if (choice.Step == MarkerStep.Obstructed)
                     {
                         zoomLimit = Math.Min(level, zoom);
-                        Logger.LogDebug("标记导航 停止追踪有邻星遮挡，缩放 {Zoom:F2}，位置 {Pixel}，本档不点击", zoom, choice.Pixel);
+                        Logger.LogDebug("标记导航 停止追踪有邻近的牛头遮挡，缩放 {Zoom:F2}，位置 {Pixel}，本档不点击", zoom, choice.Pixel);
                         break;
                     }
                 }
@@ -201,7 +200,7 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
                 {
                     moved = true;
                     previous = null;
-                    await tp.MoveMapToMarker(completed.Star.X, completed.Star.Y, mapName, level);
+                    await tp.MoveMapToMarker(completed.Bull.X, completed.Bull.Y, mapName, level);
                     await runtime.Delay(500, ct);
                     // 拖图后视口已变，即使在最大放大档也要从头采样确认两帧。
                     attempt = -1;
@@ -214,7 +213,7 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
                 return;
             }
         }
-        throw new InvalidOperationException("无法稳定定位原追踪星，未点击停止追踪。");
+        throw new InvalidOperationException("无法稳定定位原追踪牛头，未点击停止追踪。");
     }
 
     // 设置按钮可能先于滑块出现。只在同一帧确认滑块和纯地图后读取缩放。
@@ -240,35 +239,35 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
         throw new TimeoutException("停止追踪时等待大地图缩放滑块超时。");
     }
 
-    // 停止时先复用实际选星档位，仍无法区分才逐档放大，避免缩小后将两星合并成同名列表。
+    // 停止时先复用选中牛头时的实际缩放档位，仍无法区分才逐档放大，避免缩小后将两个牛头合并成同名列表。
     internal static IEnumerable<double> StopZoomLevels(double zoom)
     {
         for (; zoom > 1; zoom -= .25) yield return zoom;
         yield return 1;
     }
 
-    // 雪地实测相隔 38 px 仍会触发同名列表。停止时留出两个星标的半对角线之和。
+    // 停止追踪时沿用同名列表的安全间距，避免选中相邻标记。
     private const int StopClearance = 48;
 
-    // 已到达时角色可能盖住整颗星。仅允许已确认星的重投影与实际角色箭头重合，详情仍须独立确认。
-    internal static MarkerPlacement LocateTrackedStar(Point projected, IReadOnlyList<MapTarget> targets,
+    // 已到达时角色可能盖住整个牛头。仅允许已确认牛头的重投影与实际角色箭头重合，详情仍须独立确认。
+    internal static MarkerPlacement LocateTrackedBull(Point projected, IReadOnlyList<MapTarget> targets,
         Mat image, bool arrived)
     {
         var scale = Math.Min(image.Width / 1920d, 1);
-        var stars = targets.Where(t => t.Kind == MapTargetDetector.Star &&
+        var bulls = targets.Where(t => t.Kind == MapTargetDetector.Bull &&
             projected.DistanceTo(new Point(t.X, t.Y)) <= 6 * scale).ToArray();
-        // 6 px 只用于认定目标。实际点击必须检查整个图标范围，箭头遮挡时不能排除任何可见星。
-        bool Blocked(Point pixel, MapTarget? selected) => targets.Any(t => t.Kind == MapTargetDetector.Star &&
-            t != selected && (MarkerPlacement.BlocksStarClick(t, pixel, scale) ||
+        // 6 px 只用于认定目标。实际点击必须检查整个图标范围，箭头遮挡时不能排除任何可见牛头。
+        bool Blocked(Point pixel, MapTarget? selected) => targets.Any(t => t.Kind == MapTargetDetector.Bull &&
+            t != selected && (MarkerPlacement.BlocksBullClick(t, pixel, scale) ||
                 pixel.DistanceTo(new Point(t.X, t.Y)) <= StopClearance * scale));
-        if (stars.Length > 1) return new(MarkerStep.Obstructed, projected);
-        if (stars.Length == 1 && stars[0].Score >= .82)
+        if (bulls.Length > 1) return new(MarkerStep.Obstructed, projected);
+        if (bulls.Length == 1 && bulls[0].Score >= .82)
         {
-            var pixel = new Point(stars[0].X, stars[0].Y);
-            if (Blocked(pixel, stars[0])) return new(MarkerStep.Obstructed, pixel);
+            var pixel = new Point(bulls[0].X, bulls[0].Y);
+            if (Blocked(pixel, bulls[0])) return new(MarkerStep.Obstructed, pixel);
             if (MarkerPlacement.CanClick(pixel, image.Width, image.Height)) return new(MarkerStep.Reuse, pixel);
         }
-        if (arrived && stars.Length == 0 && MarkerPlacement.CenterDistance(projected, image.Width, image.Height) <= 20 * scale &&
+        if (arrived && bulls.Length == 0 && MarkerPlacement.CenterDistance(projected, image.Width, image.Height) <= 20 * scale &&
             image.Channels() is 3 or 4)
         {
             if (Blocked(projected, null)) return new(MarkerStep.Obstructed, projected);
@@ -304,7 +303,7 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
     }
 
     // 每个节点独立开图、选点、确认。失败不进入普通移动或批量重试。
-    private async Task<MarkerView> TrackStarAsync(MarkerMovement movement, Point2d destination, CancellationToken ct)
+    private async Task<MarkerView> TrackBullAsync(MarkerMovement movement, Point2d destination, CancellationToken ct)
     {
         var mapName = movement.Map.ToString();
         using var detector = new MapTargetDetector();
@@ -320,17 +319,11 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
             height = frame.Height;
         }
 
-        // 保留提交前的低分辨率视口，防止同一缩放下地图发生平移后误选旧星。
-        using var creationView = new Mat();
-        using var firstBefore = new Mat();
-        using var secondBefore = new Mat();
-        bool allowChange = width == 1920 && height == 1080 && !movement.Precise && !movement.FacingOnly;
         bool cleared = false;
-        bool sawLightStar = false;
-        bool sawExistingStar = false;
+        bool sawLightBull = false;
         MarkerView? created = null;
         // 只在本节点提交后使用，不跨缩放、清理或下一个节点复用屏幕位置。
-        Point[]? starsBeforeCreation = null;
+        IReadOnlyCollection<(Point Pixel, Point2d World)>? beforeCreation = null;
         Point2d? zoomCenter = null;
         double zoomLimit = double.MaxValue;
         bool moved = false;
@@ -350,7 +343,7 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
             // 每次缩放、拖图、清理或创建标记后，都在同一张新截图中重新定位和识别图标。
             while (true)
             {
-                var view = await ReadAndClickAsync(level);
+                var view = await ReadAndClickAsync();
                 if (view == null)
                 {
                     failure = "无法获得稳定的大地图视口";
@@ -373,30 +366,21 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
                 }
                 if (selection == MarkerStep.CheckOverlap)
                 {
-                    // 先尝试放大分离。最大放大后仅在新建位置验证实际弹出的面板。
-                    if (level > 1)
-                    {
-                        blocked = true;
-                        zoomLimit = 1.75;
-                        zoomCenter = view.Value.Grid.WorldCenter(width, height);
-                        failure = "旧星遮挡目标，放大后未能确认位置";
-                        break;
-                    }
-                    if (await panel.ConfirmBlockerAsync(runtime, width, height, ct))
-                    {
-                        Logger.LogWarning("标记导航 新建位置被旧星阻挡，将批量删除当前场景全部六角星");
-                        await panel.ClearStarsAsync(runtime, width, height, ct);
-                        cleared = true;
-                        continue;
-                    }
-                    // 实际打开了新建详情，继续使用本次点击，不再点击地图。
-                    selection = MarkerStep.Create;
+                    if (!await panel.ConfirmBlockerAsync(runtime, width, height, ct))
+                        throw new InvalidOperationException("未打开牛头详情，禁止清理。");
+                    Logger.LogWarning("标记导航 搜索范围内牛头不唯一或精度不足，将批量删除当前场景全部牛头");
+                    movement = movement with { PlayerOrigin = movement.PlayerOrigin ?? view.Value.Grid.WorldCenter(width, height) };
+                    await panel.ClearBullsAsync(runtime, width, height, ct);
+                    cleared = true;
+                    zoomCenter = null;
+                    continue;
                 }
                 if (selection == MarkerStep.Create)
                 {
-                    created = view.Value with { Choice = view.Value.Choice with { Step = MarkerStep.Create } };
-                    await panel.CreateStarAsync(runtime, width, height, ct);
-                    await runtime.Delay(300, ct);
+                    created = view.Value;
+                    // 保存后可能平移，角色仍在原世界位置；拖图前已记录的位置优先。
+                    movement = movement with { PlayerOrigin = movement.PlayerOrigin ?? view.Value.Grid.WorldCenter(width, height) };
+                    await panel.CreateBullAsync(runtime, width, height, ct);
                     continue;
                 }
                 if (selection == MarkerStep.Outside)
@@ -405,7 +389,7 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
                     if (moved) break;
                     moved = true;
                     // 两帧视口已稳定。仅首次拖图前的视口中心代表角色，之后缩放不能覆盖它。
-                    movement = movement with { PlayerOrigin = view.Value.Grid.WorldCenter(width, height) };
+                    movement = movement with { PlayerOrigin = movement.PlayerOrigin ?? view.Value.Grid.WorldCenter(width, height) };
                     zoomCenter = null;
                     CheckBinding(runtime, ct);
                     await tp.MoveMapToMarker(destination.X, destination.Y, mapName, level);
@@ -415,171 +399,147 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
                 blocked = true;
                 zoomCenter = view.Value.Grid.WorldCenter(width, height);
                 zoomLimit = 1.75;
-                failure = "目标位置被其他图标遮挡，或无法区分相邻六角星";
+                failure = "目标位置被其他图标遮挡，或无法区分相邻的牛头";
                 break;
             }
         }
         throw new InvalidOperationException($"标记导航无法追踪 {destination}，{failure}。");
 
-        MarkerView? ReadPlan(ImageRegion frame, double level, HashSet<Point> observedStars)
+        MarkerView? ReadPlan(ImageRegion frame, HashSet<(Point Pixel, Point2d World)> observedBulls)
         {
-            Rect world = default;
-            double zoom;
-            MarkerProjection? reading;
-            if (created is { } saved)
-            {
-                // 提交后不再拖动地图。仅在同缩放下原地回读，禁止背景重匹配漂移到其他星。
-                zoom = tp.GetBigMapZoomLevel(frame);
-                reading = saved.ProjectionForConfirmation(zoom);
-                if (reading == null || !SameView(creationView, frame.CacheGreyMat)) return null;
-            }
-            else
-            {
-                if (!tp.TryGetBigMapView(frame, mapName, out world, out zoom)) return null;
-                reading = MarkerProjection.FromView(world, width, height, zoom);
-            }
+            // 保存时界面亮度和地图位置都可能变化，定位、投影、识别必须使用同一帧。
+            if (!tp.TryGetBigMapView(frame, mapName, out var world, out var zoom)) return null;
+            var reading = MarkerProjection.FromView(world, width, height, zoom);
             if (reading is not { } grid) return null;
-            if (zoomCenter is { } center &&
+            if (created is { } saved && (!saved.CanConfirm(zoom, grid) || beforeCreation == null)) return null;
+            if (created == null && zoomCenter is { } center &&
                 MarkerPlacement.CenterDistance(grid.Project(center), width, height) > 8 * Math.Min(width / 1920d, 1))
                 return null;
+            var bullsBeforeCreation = created == null ? null : beforeCreation?.Select(old => grid.Project(old.World)).ToArray();
 
-            var targets = detector.DetectForPlacement(frame.CacheGreyMat, grid.Project(destination));
-            sawLightStar |= targets.Any(t => t.Supplemental);
-            if (cleared && created == null && targets.Any(t => t.Kind == MapTargetDetector.Star))
-                throw new InvalidOperationException("清理后仍检测到六角星，停止标点，不重复清理。");
-            // 同一次读图中任一帧见过的旧星都不能因提交前最后一帧漏检而变成新星。
-            if (created == null)
-                foreach (var target in targets.Where(t => t.Kind == MapTargetDetector.Star))
-                    observedStars.Add(new Point(target.X, target.Y));
-            var choice = MarkerPlacement.Decide(destination, movement, grid, targets, width, height,
-                created == null ? null : starsBeforeCreation, sawLightStar);
-            // 保留普通判断，让第二帧也能独立复核。疑点跨帧和缩放保留，后续漏检不能恢复新建或清理权限。
-            if (created == null && !cleared && choice.Step == MarkerStep.Create &&
-                detector.FindExistingStar(frame.CacheGreyMat, grid.Project(destination), movement, grid) is { } star)
-            {
-                sawExistingStar = true;
-                observedStars.Add(new Point(star.X, star.Y));
-                targets.Add(star);
-                choice = MarkerPlacement.Decide(destination, movement, grid, targets, width, height, sawLightStar: true);
-            }
-            if (sawExistingStar && choice.Step is MarkerStep.Create or MarkerStep.CheckOverlap)
-                choice = new MarkerPlacement(MarkerStep.Obstructed, grid.Project(destination));
-            // 只给直接新建保留补查资格。重叠即使经校准变成新建，也不能恢复资格。
             var projected = grid.Project(destination);
-            if (allowChange && (frame is not GameCaptureRegion || cleared || moved || sawLightStar || sawExistingStar ||
-                targets.Any(t => Math.Abs(t.X - projected.X) <= 70 && Math.Abs(t.Y - projected.Y) <= 70) ||
-                created == null && choice.Step is not (MarkerStep.Create or MarkerStep.TooClose)))
-                allowChange = false;
+            bool search = MarkerPlacement.CanSearch(projected, width, height) &&
+                MarkerPlacement.PlayerDistance(projected, movement, grid, width, height) >= MarkerPlacement.CenterClearance(width);
+            var targets = search
+                ? detector.DetectForPlacement(frame.CacheGreyMat, projected) : new List<MapTarget>();
+            if (search &&
+                !targets.Any(t => t.Kind == MapTargetDetector.Bull && projected.DistanceTo(new Point(t.X, t.Y)) <= 6) &&
+                detector.FindExistingBull(frame.CacheGreyMat, projected, movement, grid) is { } bull)
+                targets.Add(bull);
 
+            sawLightBull |= targets.Any(t => t.Supplemental);
+            if (created == null)
+                foreach (var target in targets.Where(t => t.Kind == MapTargetDetector.Bull))
+                {
+                    var pixel = new Point(target.X, target.Y);
+                    observedBulls.Add((pixel, grid.Unproject(pixel)));
+                }
+            var choice = MarkerPlacement.Decide(destination, movement, grid, targets, width, height,
+                bullsBeforeCreation, sawLightBull);
             var view = new MarkerView(choice, projected, zoom, grid, world);
-            if (allowChange && created is { } original && starsBeforeCreation != null &&
-                choice.Step == MarkerStep.Unconfirmed && original.Zoom == zoom && original.Grid == grid &&
-                original.Projected == projected &&
-                detector.ReadNewStar(frame.CacheGreyMat, projected, original.Choice.Pixel, movement, grid,
-                    firstBefore, secondBefore) is { } appeared)
-            {
-                // 原候选和旧星集合保持不变。补查只能确认这个峰，不能授权新建、重试或清理。
-                var confirmed = MarkerPlacement.Decide(destination, movement, grid, [.. targets, appeared],
-                    width, height, starsBeforeCreation, sawLightStar: true);
-                if (confirmed.Step == MarkerStep.Reuse && confirmed.Pixel == new Point(appeared.X, appeared.Y))
-                    return view with { Choice = confirmed, FromChange = true };
-            }
-            if (choice.Step != MarkerStep.CheckOverlap || level > 1) return view;
-            if (!view.CanInspectOverlap(level, cleared))
-                throw new InvalidOperationException("未确认最大放大或已清理过旧星，停止操作。");
+            if (choice.Step != MarkerStep.CheckOverlap) return view;
+            if (cleared || created != null) return null;
 
-            // 两次读帧各自独立校准。没有可靠配对时只接受新建面板，绝不清理。
-            var calibration = tp.CalibrateMarkerLocation(frame, mapName, world, view.Projected);
-            if (calibration is not { } verified)
-                return view with { Choice = new MarkerPlacement(MarkerStep.Create, choice.Pixel) };
+            // 清理不可撤销，独立地标校准失败时不能改为点击空白处。
+            var calibration = tp.CalibrateMarkerLocation(frame, mapName, world, projected);
+            if (calibration is not { } verified) return null;
             var corrected = MarkerPlacement.Recheck(destination, movement, grid, choice, targets, width, height,
                 verified.Transform, verified.Residual);
             return new MarkerView(corrected.Choice, corrected.Grid.Project(destination), zoom, corrected.Grid, world);
         }
 
-        async Task<MarkerView?> ReadAndClickAsync(double level)
+        async Task<MarkerView?> ReadAndClickAsync()
         {
             MarkerView? previous = null;
-            var observedStars = new HashSet<Point>();
-            for (int attempt = 0; attempt < 4; attempt++)
+            var observedBulls = new HashSet<(Point Pixel, Point2d World)>();
+            var closing = created != null ? Stopwatch.StartNew() : null;
+            int wait = closing != null ? 400 : 0;
+            for (int attempt = 0; attempt < 4;)
             {
-                if (attempt != 0) await runtime.Delay(250, ct);
-                using var frame = CaptureMap(panel, width, height, ct);
-                if (ReadPlan(frame, level, observedStars) is not { } plan ||
-                    created != null && plan.Choice.Step != MarkerStep.Reuse)
+                if (wait > 0) await runtime.Delay(wait, ct);
+                using var frame = CaptureFrame(runtime, ct);
+                MapMarkerPanel.CheckFrame(runtime, frame, width, height, ct);
+                bool map = Bv.IsInBigMapUi(frame) && panel.Read(frame.CacheGreyMat).State == PinState.Map;
+                // 等待关闭不消耗定位次数，首张纯地图立即用于定位，之后不再重置等待。
+                if (closing != null && WaitForSavedMap(map, closing.ElapsedMilliseconds))
+                {
+                    wait = 130;
+                    continue;
+                }
+                closing = null;
+                attempt++;
+                wait = 250;
+                if (!map || ReadPlan(frame, observedBulls) is not { } plan)
                 {
                     previous = null;
                     continue;
                 }
 
-                // 所有点击均要求连续两帧投影、缩放、目标图标及决策一致。
+                // 新建和复用共用本帧判断，唯一且精度合格即点击。保存后未加载时只重读。
+                if (plan.TryClickBull(beforeCreation ?? [], width, Click)) return plan;
+                if (created != null) continue;
+
                 if (previous is not { } last || !plan.IsStableWith(last, width, height))
                 {
-                    if (allowChange && plan.Choice.Step == MarkerStep.Create)
-                        allowChange = detector.CaptureBefore(frame.CacheGreyMat, plan.Projected, firstBefore);
                     previous = plan;
                     continue;
                 }
 
-                var choice = plan.Choice;
-                if (choice.Step == MarkerStep.CheckOverlap && level > 1) return plan;
-                if (choice.Step is MarkerStep.CheckOverlap or MarkerStep.Reuse or MarkerStep.Create)
+                if (plan.Choice.Step == MarkerStep.Create) beforeCreation = observedBulls;
+                if (plan.Choice.Step is MarkerStep.Create or MarkerStep.CheckOverlap)
+                    Click(plan.Choice.Pixel);
+                return plan;
+
+                void Click(Point pixel)
                 {
                     Logger.LogDebug("标记导航 {Step}，缩放 {Zoom:F2}，投影 {Projected}，点击 {Pixel}",
-                        choice.Step, plan.Zoom, plan.Projected, choice.Pixel);
-                    if (choice.Step is MarkerStep.Create or MarkerStep.CheckOverlap)
-                    {
-                        if (allowChange)
-                            allowChange = choice.Step == MarkerStep.Create && last.Grid == plan.Grid &&
-                                last.Zoom == plan.Zoom && last.Projected == plan.Projected && last.Choice.Pixel == choice.Pixel &&
-                                detector.CaptureBefore(frame.CacheGreyMat, plan.Projected, secondBefore);
-                        starsBeforeCreation = observedStars.ToArray();
-                        Cv2.Resize(frame.CacheGreyMat, creationView, new Size(160, 90), 0, 0, InterpolationFlags.Area);
-                    }
+                        plan.Choice.Step, plan.Zoom, plan.Projected, pixel);
                     MapMarkerPanel.CheckFrame(runtime, frame, width, height, ct);
-                    frame.ClickTo(choice.Pixel.X, choice.Pixel.Y);
+                    frame.ClickTo(pixel.X, pixel.Y);
                 }
-                return plan;
             }
             if (created != null)
-                throw new InvalidOperationException($"未能确认新建的六角星 {destination}，停止追踪。");
+                throw new InvalidOperationException($"未能确认新建的牛头 {destination}，停止追踪。");
             Logger.LogWarning("标记导航 连续四帧未能确认稳定的投影和操作，不点击地图。");
             return null;
         }
     }
 
-    // 容许星标和界面局部变化，不接受整张地图移动。比较缩略图以抑制捕获噪声。
-    internal static bool SameView(Mat before, Mat current)
+    internal static bool WaitForSavedMap(bool map, long elapsed)
     {
-        if (before.Empty() || current.Empty()) return false;
-        using var after = new Mat();
-        Cv2.Resize(current, after, before.Size(), 0, 0, InterpolationFlags.Area);
-        return Cv2.Norm(before, after, NormTypes.L1) / (before.Width * before.Height) <= 3;
+        if (elapsed >= MapMarkerPanel.PanelTimeoutMs)
+            throw new InvalidOperationException("标记保存后等待面板关闭超时。");
+        return !map;
     }
 
     // 一次定位和图标判断来自同一张截图，不持有原帧。
     internal readonly record struct MarkerView(MarkerPlacement Choice, Point Projected, double Zoom,
         MarkerProjection Grid, Rect World)
     {
-        internal bool FromChange { get; init; }
+        // 允许视口平移，缩放读数和两轴实际比例仍须与提交前一致。
+        internal bool CanConfirm(double zoom, MarkerProjection current) =>
+            Choice.Step == MarkerStep.Create && Math.Abs(Zoom - zoom) <= .05 &&
+            Math.Abs(current.PixelsPerUnit / Grid.PixelsPerUnit - 1) <= .01 &&
+            Math.Abs(current.PixelsPerUnitY / Grid.PixelsPerUnitY - 1) <= .01;
 
-        // 尚未清理且实际缩放到位，才能进入后续的地标与筛选校验。
-        internal bool CanInspectOverlap(double requestedZoom, bool cleared) =>
-            !cleared && Choice.Step == MarkerStep.CheckOverlap && requestedZoom == 1 && Zoom is >= .95 and <= 1.05;
-
-        // 新建回读只接受原视口。
-        internal MarkerProjection? ProjectionForConfirmation(double zoom) =>
-            Choice.Step == MarkerStep.Create && Math.Abs(Zoom - zoom) <= .05 ? Grid : null;
+        // 定位偏移仍可能把旧标记误判为新标记，原像素也重合时拒绝点击。
+        internal bool TryClickBull(IReadOnlyCollection<(Point Pixel, Point2d World)> before, int width, Action<Point> click)
+        {
+            if (Choice.Step != MarkerStep.Reuse) return false;
+            var pixel = Choice.Pixel;
+            var tolerance = Math.Max(3 * Math.Min(width / 1920d, 1), 1);
+            if (before.Any(old => old.Pixel.DistanceTo(pixel) <= tolerance)) return false;
+            click(pixel);
+            return true;
+        }
 
         // 检查相邻两帧的世界中心、比例及点击对象。
         public bool IsStableWith(MarkerView previous, int width, int height)
         {
-            // 补查必须连续两帧命中同一峰，不与普通识别拼接。
-            if (FromChange != previous.FromChange || FromChange && Choice.Pixel != previous.Choice.Pixel) return false;
             var tolerance = 3 * Math.Min(width / 1920d, 1);
             if (Choice.Step == MarkerStep.CheckOverlap &&
-                (Choice.Blocker is not Point star || previous.Choice.Blocker is not Point lastStar ||
-                 star.DistanceTo(lastStar) > 1 || Choice.Pixel.DistanceTo(previous.Choice.Pixel) > 1)) return false;
+                (Choice.Blocker is not Point bull || previous.Choice.Blocker is not Point lastBull ||
+                 bull.DistanceTo(lastBull) > 1 || Choice.Pixel.DistanceTo(previous.Choice.Pixel) > 1)) return false;
             return Choice.Step == previous.Choice.Step && Math.Abs(Zoom - previous.Zoom) <= .05 &&
                    Math.Abs(Choice.FacingCorrection - previous.Choice.FacingCorrection) <= 1 &&
                    Math.Abs(Grid.PixelsPerUnit / previous.Grid.PixelsPerUnit - 1) <= .01 &&

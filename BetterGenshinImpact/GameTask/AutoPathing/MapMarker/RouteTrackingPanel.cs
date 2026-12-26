@@ -14,7 +14,7 @@ namespace BetterGenshinImpact.GameTask.AutoPathing.MapMarker;
 // 等待、选择列表项、切换追踪或确认完成。
 internal enum TrackStep { Wait, ClickChoice, ClickTrack, ClickStop, Confirmed }
 
-// 开始和停止均需连续两帧确认六角星详情和按钮。停止必须见到本次点击后的状态变化。
+// 开始和停止均需连续两帧确认牛头详情和按钮。停止必须见到本次点击后的状态变化。
 internal sealed class RouteTrackingPanel(bool stopping = false)
 {
     private PinScreen? _last; // 上一帧候选，用于连续确认
@@ -29,12 +29,12 @@ internal sealed class RouteTrackingPanel(bool stopping = false)
             _last = screen;
             return TrackStep.Wait;
         }
-        if (!_requested && !_choseTarget && screen.Button != default && screen.State == PinState.ChooseStar)
+        if (!_requested && !_choseTarget && screen.Button != default && screen.State == PinState.ChooseBull)
         {
             _choseTarget = true;
             return TrackStep.ClickChoice;
         }
-        if (screen.State != PinState.ExistingStar) return TrackStep.Wait;
+        if (screen.State != PinState.ExistingBull) return TrackStep.Wait;
         if (stopping)
         {
             if (screen.Button == default) return TrackStep.Wait;
@@ -52,7 +52,7 @@ internal sealed class RouteTrackingPanel(bool stopping = false)
         return TrackStep.Wait;
     }
 
-    // 确认六角星详情中的追踪状态后关闭地图。
+    // 确认牛头详情中的追踪状态后关闭地图。
     public async Task SelectAsync(GameRuntime runtime, MapMarkerPanel panel, int width, int height, CancellationToken ct)
     {
         // 已点击图标，等待详情进入。确认追踪后仍停留在详情中，需先关闭详情再关地图。
@@ -62,7 +62,7 @@ internal sealed class RouteTrackingPanel(bool stopping = false)
         {
             ct.ThrowIfCancellationRequested();
             using var frame = MapMarkerNavigation.CaptureFrame(runtime, ct);
-            var screen = panel.Read(frame.CacheGreyMat, PinState.ExistingStar, stopping);
+            var screen = panel.Read(frame.CacheGreyMat, PinState.ExistingBull, stopping);
             var step = Advance(screen);
             if (step != TrackStep.Wait || i == 0 || i == 24)
                 Logger.LogDebug("标记追踪面板 {Panel}，按钮 {Button}，操作 {Step}，目标 {At}",
@@ -71,8 +71,8 @@ internal sealed class RouteTrackingPanel(bool stopping = false)
             {
                 if (i >= 24)
                     throw new InvalidOperationException(stopping
-                        ? "未能确认指定六角星已停止追踪，不再点击。"
-                        : "未能确认六角星详情中的停止追踪按钮。");
+                        ? "未能确认指定牛头已停止追踪，不再点击。"
+                        : "未能确认牛头详情中的停止追踪按钮。");
                 await runtime.Delay(130, ct);
                 continue;
             }

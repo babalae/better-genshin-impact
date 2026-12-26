@@ -83,8 +83,8 @@ internal sealed class MarkerWalker(GameRuntime runtime)
                         (angle, confidence) = ObserveMiniMap(frame, camera);
                         targets = detector.Detect(frame.CacheGreyMat, false, MapAssets.Get(frame).MimiMapRect,
                             now, tap == null ? node.AligningWave(now) : null, requireExpansion: requireExpansion,
-                            stoppedStar: tap == null ? node.StoppedStar(now) : null,
-                            nearStar: tap == null && SingleNodeNavigator.CanCheckNear(angle, confidence) ? node.NearSearch(now) : null);
+                            stoppedBull: tap == null ? node.StoppedBull(now) : null,
+                            nearBull: tap == null && SingleNodeNavigator.CanCheckNear(angle, confidence) ? node.NearSearch(now) : null);
                         flying = leg.MoveMode == MoveModeEnum.Fly.Code && Bv.GetMotionStatus(frame) == MotionStatus.Fly;
                     }
                     else
@@ -101,7 +101,7 @@ internal sealed class MarkerWalker(GameRuntime runtime)
                 if (command.State != lastState || command.TapKey != null)
                 {
                     Logger.LogDebug("标记导航 {State}，{Kind}，距离 {Distance:F2}，微调 {Key} {Ms} ms",
-                        command.State, MapTargetDetector.Star, command.Distance is double d ? node.ToMapDistance(d) : (double?)null,
+                        command.State, MapTargetDetector.Bull, command.Distance is double d ? node.ToMapDistance(d) : (double?)null,
                         command.TapKey, command.TapMs);
                     lastState = command.State;
                 }
@@ -129,7 +129,7 @@ internal sealed class MarkerWalker(GameRuntime runtime)
                         if (command.Jump) runtime.Input.Foreground.SimulateAction(GIActions.Jump);
                     });
                     // SetForward 成功松键后，才允许下一帧接续边界波纹。
-                    if (command.BoundaryStar is { } star) detector.ParkedAtBoundary(star);
+                    if (command.BoundaryBull is { } bull) detector.ParkedAtBoundary(bull);
                 }
                 await Task.Delay(100, ct);
             }

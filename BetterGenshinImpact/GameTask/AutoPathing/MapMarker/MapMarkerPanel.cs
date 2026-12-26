@@ -18,33 +18,33 @@ namespace BetterGenshinImpact.GameTask.AutoPathing.MapMarker;
 // 区分标点、筛选和确认页，未知状态禁止点击。
 internal enum PinState
 {
-    Map, Create, CreateStar, ChooseStar, ExistingStar, OpenManager, Manage, Filter, StarsOnly,
+    Map, Create, CreateBull, ChooseBull, ExistingBull, OpenManager, Manage, Filter, BullsOnly,
     ConfirmDelete, DeleteSuccess, Other
 }
 
-// 只有停止追踪能证明当前星已在追踪中。
+// 只有停止追踪能证明当前牛头已在追踪中。
 internal enum TrackButton { Unknown, Start, Stop }
 
 // 一帧中识别到的面板、按钮和筛选列。
 internal readonly record struct PinScreen(PinState State, Point Button = default,
     TrackButton Tracking = TrackButton.Unknown, int FilterX = 0);
 
-// 标点和清理从不同入口出发，共用返回地图的检查。每一步需要连续两帧，旧帧不得重复触发点击。
+// 面板按钮需连续两帧确认。保存后首张地图交给导航定位，清理另行确认成功。
 internal sealed class PinFlow(bool cleanup = false)
 {
     public PinState Expected { get; private set; } = cleanup ? PinState.OpenManager : PinState.Create; // 下一步允许操作的面板
-    public bool Finished { get; private set; } // 已确认返回地图
+    public bool Finished { get; private set; } // 已提交创建或确认清理结束
     private PinScreen? _last; // 上一帧候选，用于连续确认
-    private int _filterX; // 空选时识别的六角星列
+    private int _filterX; // 空选时识别的牛头列
     private long? _mapSince; // 成功提示消失后连续停留在地图上的起始时间
 
-    // 筛选前必须是空选，选中后必须与此前点击的星形筛选列一致。
+    // 筛选前必须是空选，选中后必须与此前点击的牛头图标筛选列一致。
     public bool UnsafeSelection(PinScreen screen) => cleanup &&
-        (screen.State is PinState.Other or PinState.ChooseStar ||
+        (screen.State is PinState.Other or PinState.ChooseBull ||
          Expected == PinState.OpenManager && screen.State != PinState.OpenManager ||
          screen.State == PinState.OpenManager && screen.Tracking != TrackButton.Start ||
-         Expected == PinState.ConfirmDelete && screen.State is not (PinState.StarsOnly or PinState.ConfirmDelete) ||
-         screen.State == PinState.StarsOnly && (_filterX <= 0 || Math.Abs(screen.FilterX - _filterX) > 10) ||
+         Expected == PinState.ConfirmDelete && screen.State is not (PinState.BullsOnly or PinState.ConfirmDelete) ||
+         screen.State == PinState.BullsOnly && (_filterX <= 0 || Math.Abs(screen.FilterX - _filterX) > 10) ||
          screen.State == PinState.ConfirmDelete && Expected is not (PinState.ConfirmDelete or PinState.DeleteSuccess));
 
     // 只在允许的状态下推进一步，避免重复点击。
@@ -75,7 +75,7 @@ internal sealed class PinFlow(bool cleanup = false)
         }
 
         var allowed = state == Expected ||
-                      (Expected == PinState.Create && state == PinState.CreateStar) ||
+                      (Expected == PinState.Create && state == PinState.CreateBull) ||
                       (Expected == PinState.Manage && state == PinState.Filter);
         if (!allowed || (state != PinState.Map && screen.Button == default) ||
             (state == PinState.Filter && screen.FilterX <= 0))
@@ -91,30 +91,26 @@ internal sealed class PinFlow(bool cleanup = false)
 
         _last = null;
         if (state == PinState.Filter) _filterX = screen.FilterX;
-        if (state == PinState.Map)
-        {
-            Finished = true;
-            return false;
-        }
-
+        if (state == PinState.CreateBull) Finished = true;
         Expected = state switch
         {
-            PinState.Create => PinState.CreateStar,
+            PinState.Create => PinState.CreateBull,
             PinState.OpenManager => PinState.Manage,
             PinState.Manage => PinState.Filter,
-            PinState.Filter => PinState.StarsOnly,
-            PinState.StarsOnly => PinState.ConfirmDelete,
+            PinState.Filter => PinState.BullsOnly,
+            PinState.BullsOnly => PinState.ConfirmDelete,
             PinState.ConfirmDelete => PinState.DeleteSuccess,
-            PinState.CreateStar => PinState.Map,
+            PinState.CreateBull => PinState.Map,
             _ => throw new InvalidOperationException("标记操作状态异常")
         };
         return true;
     }
 }
 
-// 仅识别六角星相关的详情、筛选和批量操作。
+// 仅识别牛头相关的详情、筛选和批量操作。
 internal sealed class MapMarkerPanel : IDisposable
 {
+    internal const int PanelTimeoutMs = 3500;
     private readonly Dictionary<string, Mat> _templates = new(); // 当前节点持有的灰度模板
 
     // 按需加载原始 1080p 模板。
@@ -128,20 +124,20 @@ internal sealed class MapMarkerPanel : IDisposable
         return mat;
     }
 
-    // 从新建详情选择六角星并确认。
-    public Task CreateStarAsync(GameRuntime runtime, int width, int height, CancellationToken ct) =>
+    // 连续两帧确认默认牛头后直接保存；其他类型先选第一格，再复核。
+    public Task CreateBullAsync(GameRuntime runtime, int width, int height, CancellationToken ct) =>
         RunAsync(runtime, new PinFlow(), width, height, ct);
 
-    // 真实新建位置只能直接进入新建页或未追踪的六角星详情。列表不能证明阻挡者的身份。
+    // 列表本身不能授权删除，仍须连续确认未追踪的牛头详情。
     internal static bool IsConfirmedBlocker(PinScreen first, PinScreen second)
     {
         if (first != second || first.Button == default)
             throw new InvalidOperationException("标记详情不稳定，停止操作。");
         return first.State switch
         {
-            PinState.Create or PinState.CreateStar => false,
+            PinState.Create or PinState.CreateBull => false,
             PinState.OpenManager when first.Tracking == TrackButton.Start => true,
-            _ => throw new InvalidOperationException("无法确认唯一未追踪的旧六角星，禁止清理。")
+            _ => throw new InvalidOperationException("无法确认唯一未追踪的旧牛头，禁止清理。")
         };
     }
 
@@ -149,28 +145,36 @@ internal sealed class MapMarkerPanel : IDisposable
     internal async Task<bool> ConfirmBlockerAsync(GameRuntime runtime, int width, int height, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        await runtime.Delay(400, ct);
-        var first = Observe();
-        await runtime.Delay(150, ct);
-        return IsConfirmedBlocker(first, Observe());
-
-        PinScreen Observe()
+        for (int attempt = 0; ; attempt++)
         {
-            using var frame = MapMarkerNavigation.CaptureFrame(runtime, ct);
-            CheckFrame(runtime, frame, width, height, ct);
-            return Read(frame.CacheGreyMat, PinState.OpenManager);
+            await runtime.Delay(400, ct);
+            PinScreen first;
+            using (var frame = MapMarkerNavigation.CaptureFrame(runtime, ct))
+            {
+                CheckFrame(runtime, frame, width, height, ct);
+                first = Read(frame.CacheGreyMat, PinState.OpenManager);
+            }
+            await runtime.Delay(150, ct);
+            using var next = MapMarkerNavigation.CaptureFrame(runtime, ct);
+            CheckFrame(runtime, next, width, height, ct);
+            var second = Read(next.CacheGreyMat, PinState.OpenManager);
+            if (attempt != 0 || first != second || second.State != PinState.ChooseBull || second.Button == default)
+                return IsConfirmedBlocker(first, second);
+            // 列表仅允许选一次最上方牛头，下一轮只能接受详情。
+            CheckFrame(runtime, next, width, height, ct);
+            next.ClickTo(second.Button.X, second.Button.Y);
         }
     }
 
-    // 从已验证的旧星详情进入按类型清理。
-    public Task ClearStarsAsync(GameRuntime runtime, int width, int height, CancellationToken ct) =>
+    // 从已验证的旧牛头详情进入按类型清理。
+    public Task ClearBullsAsync(GameRuntime runtime, int width, int height, CancellationToken ct) =>
         RunAsync(runtime, new PinFlow(cleanup: true), width, height, ct);
 
     // 每次输入后等待游戏响应，再读取新帧。
     private async Task RunAsync(GameRuntime runtime, PinFlow flow, int width, int height, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        int timeout = 3500;
+        int timeout = PanelTimeoutMs;
         var clock = Stopwatch.StartNew();
         await runtime.Delay(400, ct);
         while (!flow.Finished)
@@ -182,13 +186,13 @@ internal sealed class MapMarkerPanel : IDisposable
             if (screen.State == PinState.Map && !Bv.IsInBigMapUi(frame) &&
                 flow.Expected is (PinState.Map or PinState.DeleteSuccess))
                 screen = new PinScreen(PinState.Other);
-            if (flow.Expected == PinState.Create && screen.State == PinState.ExistingStar)
-                throw new InvalidOperationException("新建位置进入已有星标详情，未通过独立校验，禁止清理。");
+            if (flow.Expected == PinState.Create && screen.State == PinState.ExistingBull)
+                throw new InvalidOperationException("新建位置进入已有牛头标记详情，未通过独立校验，禁止清理。");
             if (clock.ElapsedMilliseconds >= timeout)
                 throw new InvalidOperationException($"标记操作超时，等待 {flow.Expected}，最后识别到 {screen.State}。");
-            // 清理过程中遇到非六角星详情、混选或筛选位置改变，禁止继续操作。
+            // 清理过程中遇到非牛头详情、混选或筛选位置改变，禁止继续操作。
             if (flow.Expected is not (PinState.Map or PinState.DeleteSuccess) && flow.UnsafeSelection(screen))
-                throw new InvalidOperationException("无法确认仅选中六角星，停止清理。");
+                throw new InvalidOperationException("无法确认仅选中牛头，停止清理。");
             if (flow.Advance(screen, clock.ElapsedMilliseconds))
             {
                 Logger.LogDebug("标记导航，点击 {State} {Button}", screen.State, screen.Button);
@@ -196,7 +200,9 @@ internal sealed class MapMarkerPanel : IDisposable
                 frame.ClickTo(screen.Button.X, screen.Button.Y);
                 clock.Restart();
                 bool deleting = screen.State == PinState.ConfirmDelete;
-                timeout = deleting ? 8000 : 3500;
+                // 保存后的首帧由导航直接读取，关闭超时从提交时开始计算。
+                if (screen.State == PinState.CreateBull) return;
+                timeout = deleting ? 8000 : PanelTimeoutMs;
                 await runtime.Delay(deleting ? 130 : 400, ct);
             }
             else if (!flow.Finished)
@@ -252,11 +258,11 @@ internal sealed class MapMarkerPanel : IDisposable
         if (Find("PinBatch", w - 307, h - 60))
         {
             var empty = Find("PinNone", 209, h - 49, 4, 5);
-            // 按数量排序，不能假定六角星固定在第几列。
+            // 按数量排序，不能假定牛头固定在第几列。
             int half = (w - 390) / 2;
-            // PinFilterOn 包含高亮的六角星主体，其他类型不得同时高亮。
-            var selected = FindAt("PinFilterOn", 360 + half, h - 164, half, 6);
-            if (selected is { } chip && !empty && expected is (PinState.StarsOnly or PinState.ConfirmDelete))
+            // PinBullFilterOn 包含高亮的牛头主体，其他类型不得同时高亮。
+            var selected = FindAt("PinBullFilterOn", 360 + half, h - 164, half, 6);
+            if (selected is { } chip && !empty && expected is (PinState.BullsOnly or PinState.ConfirmDelete))
             {
                 // 核对高亮位置，其他类型的按钮背景都必须是深色。
                 int selectedCount = 0;
@@ -272,65 +278,61 @@ internal sealed class MapMarkerPanel : IDisposable
                     selectedCount++;
                 }
                 if (selectedCount != 1) return new(PinState.Other);
-                return new PinScreen(PinState.StarsOnly, Button(w - 190, h - 60), FilterX: chip.X);
+                return new PinScreen(PinState.BullsOnly, Button(w - 190, h - 60), FilterX: chip.X);
             }
             if (!empty || selected != null) return new(PinState.Other);
-            var star = FindAt("PinFilterStar", 360 + half, h - 163, half, 7);
-            return star is { } filter
+            var bull = FindAt("PinFilterBull", 360 + half, h - 163, half, 7);
+            return bull is { } filter
                 ? new PinScreen(PinState.Filter, Button(filter.X, filter.Y), FilterX: filter.X)
                 : new PinScreen(PinState.Manage, Button(w - 440, h - 60));
         }
 
-        // 不处理神像详情，避免把传送或神像追踪当成六角星追踪。
+        // 不处理神像详情，避免把传送或神像追踪当成牛头追踪。
         if (Find("PinStatueTitle", w - 371, 36, 28, 12)) return new(PinState.Other);
         if (Find("PinManage", w - 46, h - 149))
         {
-            bool star = Find("PinStarChosen", w - 246, 135);
+            bool bull = Find("PinBullChosen", w - 429, 135);
             if (Find("PinExisting", w - 448, h - 72))
             {
-                if (!star) return new(PinState.Other);
-                // 批量管理和追踪共用六角星详情，两个入口的点击位置不同。
+                if (!bull) return new(PinState.Other);
+                // 批量管理和追踪共用牛头详情，两个入口的点击位置不同。
                 // “停止追踪”也含有“追踪”二字，先识别完整按钮。
                 int x = w - 108, y = h - 72;
                 if (FindAt("StopTracking", x, y, 16, 12) is { } stop)
                     return expected == PinState.OpenManager ? new(PinState.Other) :
-                        new(PinState.ExistingStar, stopping ? Button(stop.X, stop.Y) : default, TrackButton.Stop);
+                        new(PinState.ExistingBull, stopping ? Button(stop.X, stop.Y) : default, TrackButton.Stop);
                 if (Find("PinTrack", x, y, 12, 10))
                     return expected == PinState.OpenManager
                         ? new(PinState.OpenManager, Button(w - 46, h - 149), TrackButton.Start)
-                        : new(PinState.ExistingStar, Button(x, y), TrackButton.Start);
+                        : new(PinState.ExistingBull, Button(x, y), TrackButton.Start);
                 if (expected == PinState.OpenManager) return new(PinState.Other);
-                return new(PinState.ExistingStar);
+                return new(PinState.ExistingBull);
             }
             if (!Find("PinCreate", w - 228, h - 72)) return new(PinState.Other);
-            return star ? new(PinState.CreateStar, Button(w - 228, h - 72)) : new(PinState.Create, Button(w - 246, 135));
+            return bull ? new(PinState.CreateBull, Button(w - 228, h - 72)) : new(PinState.Create, Button(w - 429, 135));
         }
 
-        if (expected is PinState.Map or PinState.ExistingStar or PinState.OpenManager)
+        if (expected is PinState.Map or PinState.ExistingBull or PinState.OpenManager)
         {
-            // 开始追踪可选最上方的六角星，停止时只允许唯一的六角星选项。
-            var template = Template("PinChoiceStar");
+            // 地图搜索已判定唯一才会开始追踪。追踪、停追和清理都只选择最上方牛头。
+            var template = Template("PinChoiceBull");
             var roi = new Rect(w - 623 - template.Width / 2 - 12, 100, template.Width + 24, h - 200);
             if (roi.Height < template.Height || roi.X < 0) return new(PinState.Other);
             using var strip = new Mat(image, roi);
             var rows = MatchTemplateHelper.MatchOnePicForOnePic(strip, template, threshold: .86);
-            Point? choice = null;
             foreach (var row in rows.OrderBy(r => r.Y))
             {
                 int y = roi.Y + row.Y + row.Height / 2;
                 int labelX = w - 564 + row.X - 12;
-                // 地图本身也可能有六角星落在这一列，右侧必须同时存在选项文字。
+                // 地图本身也可能有牛头落在这一列，右侧必须同时存在选项文字。
                 using var label = new Mat(image, new Rect(labelX - 30, y - 16, 60, 32));
                 using var white = new Mat();
                 Cv2.InRange(label, new Scalar(210), new Scalar(255), white);
                 if (Cv2.CountNonZero(white) < 40) continue;
-                // 定位前已有列表或管理路径都禁止点击。
-                if (expected != PinState.ExistingStar) return new(PinState.Other);
-                if (choice != null) return new(PinState.Other);
-                choice = Button(labelX, y);
-                if (!stopping) break;
+                // 定位前已有列表时不能点击地图。
+                if (expected == PinState.Map) return new(PinState.Other);
+                return new(PinState.ChooseBull, Button(labelX, y));
             }
-            if (choice is { } rowButton) return new(PinState.ChooseStar, rowButton);
         }
         return new(PinState.Map);
     }

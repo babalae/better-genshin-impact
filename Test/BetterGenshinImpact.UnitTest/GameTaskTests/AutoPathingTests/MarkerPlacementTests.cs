@@ -12,7 +12,7 @@ public class MarkerPlacementTests
     private static readonly MarkerMovement Target = new("dash", true);
     private static readonly Point2d Destination = new(-130, 120);
     private static MarkerProjection Grid(double k) => new(800 + k * Destination.X, 500 + k * Destination.Y, k, k);
-    private static MapTarget Icon(int x, int y, string kind = Star) => new(kind, x, y, 32, 36, .95);
+    private static MapTarget Icon(int x, int y, string kind = Bull) => new(kind, x, y, 32, 36, .95);
 
     [Theory]
     [InlineData(960)]
@@ -35,7 +35,7 @@ public class MarkerPlacementTests
     }
 
     [Fact]
-    public void WindriseOrientationReusesTheMeasuredStarWithoutRelaxingMovement()
+    public void WindriseOrientationReusesTheMeasuredBullWithoutRelaxingMovement()
     {
         var point = new Point2d(-1137.6543, 2321.8052);
         var first = MarkerProjection.FromView(new Rect(-2086, 1473, 1638, 921), 1920, 1080, 2.01)!.Value;
@@ -48,39 +48,42 @@ public class MarkerPlacementTests
         Assert.Equal(new Point(960, 540), moved.Project(point));
         Assert.Equal(MarkerStep.Reuse, MarkerPlacement.Decide(point, facing, moved, [Icon(962, 541)], 1920, 1080).Step);
 
-        // 风起地实帧：最近星距投影 1.816 px、1.994 世界单位，另一颗星在其下方约 57 px。
+        // 沿用风起地实测位置，最近的标记距投影 1.816 px、1.994 世界单位，另一个标记在其下方约 57 px。
         var grid = MarkerProjection.FromView(new Rect(-2321, 1341, 2108, 1186), 1920, 1080, 2.56)!.Value;
-        var star = Icon(844, 187) with { Score = .956 };
-        MapTarget[] hits = [star, Icon(840, 244)];
+        // 上边缘现在需要容纳完整搜索圆，拖图后再判断。
+        Assert.False(MarkerPlacement.CanSearch(grid.Project(point), 1920, 1080));
+        grid = grid with { OffsetY = grid.OffsetY + 150 };
+        var bull = Icon(844, 337) with { Score = .956 };
+        MapTarget[] hits = [bull, Icon(840, 394)];
         var choice = MarkerPlacement.Decide(point, facing, grid, hits, 1920, 1080);
         Assert.Equal(MarkerStep.Reuse, choice.Step);
-        Assert.Equal(new Point(844, 187), choice.Pixel);
+        Assert.Equal(new Point(844, 337), choice.Pixel);
         Assert.InRange(choice.Error!.Value, 3.98, 4.0);
         Assert.InRange(choice.FacingCorrection, -.258, -.257);
         Assert.Equal(MarkerStep.CheckOverlap, MarkerPlacement.Decide(point, Target, grid, hits, 1920, 1080).Step);
         Assert.Equal(MarkerStep.Reuse, MarkerPlacement.Decide(point, Path, grid, hits, 1920, 1080).Step);
         Assert.Equal(MarkerStep.Unconfirmed, MarkerPlacement.Decide(point, facing, grid, hits, 1920, 1080,
-            [new Point(844, 187), new Point(840, 244)]).Step);
+            [new Point(844, 337), new Point(840, 394)]).Step);
     }
 
     [Fact]
-    public void OrientationAllowanceRequiresAnUnambiguousNativeStarWithinBothLimits()
+    public void OrientationAllowanceRequiresAnUnambiguousNativeBullWithinBothLimits()
     {
         var facing = Target with { FacingOnly = true };
         var grid = new MarkerProjection(800, 540, 1.5, 1.5);
-        var star = Icon(803, 540);
+        var bull = Icon(803, 540);
         MarkerStep Decide(MarkerProjection projection, params MapTarget[] hits) =>
             MarkerPlacement.Decide(default, facing, projection, hits, 1920, 1080).Step;
 
-        Assert.Equal(MarkerStep.Reuse, Decide(grid, star));
+        Assert.Equal(MarkerStep.Reuse, Decide(grid, bull));
         // 像素偏差略超 3 时取整仍为 3，世界偏差略超 2 时像素偏差仍为 3。
-        Assert.Equal(MarkerStep.CheckOverlap, Decide(new MarkerProjection(799.99, 540, 2, 2), star));
-        Assert.Equal(MarkerStep.CheckOverlap, Decide(new MarkerProjection(800, 540, 1.49, 1.49), star));
-        Assert.Equal(MarkerStep.Obstructed, Decide(grid, star with { Supplemental = true }));
-        Assert.NotEqual(MarkerStep.Reuse, Decide(grid, star with { Selected = true }));
-        Assert.NotEqual(MarkerStep.Reuse, Decide(grid, star with { Score = .88 }));
-        Assert.Equal(MarkerStep.Obstructed, Decide(grid, star, Icon(841, 540)));
-        Assert.Equal(MarkerStep.Obstructed, Decide(grid, star, Icon(801, 541, Statue)));
+        Assert.Equal(MarkerStep.CheckOverlap, Decide(new MarkerProjection(799.99, 540, 2, 2), bull));
+        Assert.Equal(MarkerStep.CheckOverlap, Decide(new MarkerProjection(800, 540, 1.49, 1.49), bull));
+        Assert.Equal(MarkerStep.Obstructed, Decide(grid, bull with { Supplemental = true }));
+        Assert.NotEqual(MarkerStep.Reuse, Decide(grid, bull with { Selected = true }));
+        Assert.NotEqual(MarkerStep.Reuse, Decide(grid, bull with { Score = .88 }));
+        Assert.Equal(MarkerStep.CheckOverlap, Decide(grid, bull, Icon(841, 540)));
+        Assert.Equal(MarkerStep.Obstructed, Decide(grid, bull, Icon(801, 541, Statue)));
         // 位置命中新容差，但方向偏差约 2.77°，不得转为新建或清理。
         Assert.Throws<InvalidOperationException>(() =>
             Decide(new MarkerProjection(1022, 540, 1.5, 1.5), Icon(1022, 543)));
@@ -93,25 +96,25 @@ public class MarkerPlacementTests
         var facing = Target with { FacingOnly = true };
         var grid = new MarkerProjection(1022.5, 540, 2.5, 2.5);
         var destination = new Point2d(.2, .2);
-        MapTarget[] stars = [Icon(1022, 542)];
-        var normal = MarkerPlacement.Decide(destination, Target, grid, stars, 1920, 1080);
+        MapTarget[] bulls = [Icon(1022, 542)];
+        var normal = MarkerPlacement.Decide(destination, Target, grid, bulls, 1920, 1080);
         Assert.Equal(MarkerStep.Reuse, normal.Step);
         Assert.Equal(2d, normal.Error!.Value, 6);
         Assert.Throws<InvalidOperationException>(() =>
-            MarkerPlacement.Decide(destination, facing, grid, stars, 1920, 1080));
+            MarkerPlacement.Decide(destination, facing, grid, bulls, 1920, 1080));
         Assert.Equal(MarkerStep.Unconfirmed,
-            MarkerPlacement.Decide(destination, facing, grid, stars, 1920, 1080, []).Step);
+            MarkerPlacement.Decide(destination, facing, grid, bulls, 1920, 1080, []).Step);
     }
 
     [Fact]
-    public void StopUsesProjectedLastStarUnderPlayerInsteadOfVisiblePreviousStar()
+    public void StopUsesProjectedLastBullUnderPlayerInsteadOfVisiblePreviousBull()
     {
-        // 低语森林末点：前一颗星仍清晰可见，末星被角色箭头覆盖。
+        // 低语森林末点：前一个标记仍清晰可见，末点标记被角色箭头覆盖。
         using var image = new Mat(1080, 1920, MatType.CV_8UC3, Scalar.All(80));
         var projected = new Point(961, 536);
         var previous = Icon(956, 610);
         MarkerPlacement Locate(bool arrived) =>
-            MapMarkerNavigation.LocateTrackedStar(projected, [previous], image, arrived);
+            MapMarkerNavigation.LocateTrackedBull(projected, [previous], image, arrived);
         Assert.Equal(MarkerStep.Unconfirmed, Locate(true).Step);
         Cv2.FillConvexPoly(image, new[] { new Point(960, 520), new Point(941, 557), new Point(979, 557) },
             new Scalar(255, 207, 0));
@@ -120,7 +123,7 @@ public class MarkerPlacementTests
         Assert.Equal(projected, covered.Pixel);
         Assert.Equal(MarkerStep.Unconfirmed, Locate(false).Step);
         Assert.Equal(MarkerStep.Unconfirmed,
-            MapMarkerNavigation.LocateTrackedStar(new Point(960, 570), [previous], image, true).Step);
+            MapMarkerNavigation.LocateTrackedBull(new Point(960, 570), [previous], image, true).Step);
         image.SetTo(new Scalar(255, 207, 0));
         Assert.Equal(MarkerStep.Unconfirmed, Locate(true).Step);
     }
@@ -133,7 +136,7 @@ public class MarkerPlacementTests
             new Scalar(255, 207, 0));
         var projected = new Point(960, 540);
         MarkerStep Locate(params MapTarget[] hits) =>
-            MapMarkerNavigation.LocateTrackedStar(projected, hits, image, true).Step;
+            MapMarkerNavigation.LocateTrackedBull(projected, hits, image, true).Step;
 
         // 从 14 px 放大到 28 px 仍不够。雪地实测 38 px 也会出现两个同名选项。
         var target = Icon(960, 540);
@@ -146,7 +149,7 @@ public class MarkerPlacementTests
         Assert.Equal(MarkerStep.Obstructed, Locate(target, Icon(965, 502)));
         Assert.Equal(MarkerStep.CoveredByPlayer, Locate(separated));
         Assert.Equal(MarkerStep.Reuse, Locate(target, separated));
-        // 投影距邻星 50 px，但实际可见星中心距邻星只有 48 px。
+        // 投影距邻近的牛头 50 px，但实际可见牛头中心距邻近的牛头只有 48 px。
         Assert.Equal(MarkerStep.Obstructed, Locate(Icon(962, 540), separated));
     }
 
@@ -159,10 +162,10 @@ public class MarkerPlacementTests
     }
 
     [Fact]
-    public void StopChecksBrightSnowNeighborWithoutCountingTheTrackedStarItself()
+    public void StopChecksBrightSnowNeighborWithoutCountingTheTrackedBullItself()
     {
         var path = System.IO.Path.Combine(AppContext.BaseDirectory, "GameTask", "AutoPathing", "MapMarker",
-            "Assets", "1920x1080", "MapStar.png");
+            "Assets", "1920x1080", "MapBull.png");
         using var template = Cv2.ImRead(path, ImreadModes.Grayscale);
         Assert.False(template.Empty());
         using var image = new Mat(1080, 1920, MatType.CV_8UC1, Scalar.All(235));
@@ -183,11 +186,11 @@ public class MarkerPlacementTests
     }
 
     [Fact]
-    public void StopAtDistantOrientationRequiresOneStarAtTheReprojectedPosition()
+    public void StopAtDistantOrientationRequiresOneBullAtTheReprojectedPosition()
     {
         using var image = new Mat(1080, 1920, MatType.CV_8UC3, Scalar.All(80));
         MarkerPlacement Locate(params MapTarget[] targets) =>
-            MapMarkerNavigation.LocateTrackedStar(new Point(700, 500), targets, image, false);
+            MapMarkerNavigation.LocateTrackedBull(new Point(700, 500), targets, image, false);
         Assert.Equal(MarkerStep.Unconfirmed, Locate(Icon(712, 500)).Step);
         Assert.Equal(MarkerStep.Unconfirmed, Locate(Icon(700, 500, MapTargetDetector.Waypoint)).Step);
         Assert.Equal(MarkerStep.Obstructed, Locate(Icon(695, 500), Icon(705, 500)).Step);
@@ -201,7 +204,7 @@ public class MarkerPlacementTests
     {
         var facing = Target with { FacingOnly = true };
         var grid = new MarkerProjection(1022, 540.6, 2.48, 2.5);
-        // 取整后的投影到旧星仅差 2 px，实际横向偏差 2.4 px，已超过 2°。
+        // 取整后的投影到旧牛头仅差 2 px，实际横向偏差 2.4 px，已超过 2°。
         Assert.Throws<InvalidOperationException>(() =>
             MarkerPlacement.Decide(default, facing, grid, [Icon(1022, 543)], 1920, 1080));
         var choice = MarkerPlacement.Decide(default, facing, grid, [Icon(1022, 542)], 1920, 1080);
@@ -223,75 +226,84 @@ public class MarkerPlacementTests
     {
         var plan = MarkerPlacement.Decide(Destination, Path, Grid(k), [Icon(800 + dx, 500)], 1920, 1080);
         Assert.Equal(reuse ? MarkerStep.Reuse : MarkerStep.CheckOverlap, plan.Step);
-        Assert.Equal(reuse ? new Point(800 + dx, 500) : new Point(802, 499), plan.Pixel);
+        Assert.Equal(new Point(800 + dx, 500), plan.Pixel);
     }
 
     [Fact]
-    public void LightStarUsesLocalWhiteShapeAndSkipsKnownIcons()
+    public void LightBullUsesLocalWhiteShapeAndSkipsKnownIcons()
     {
         var path = System.IO.Path.Combine(AppContext.BaseDirectory, "GameTask", "AutoPathing", "MapMarker",
-            "Assets", "1920x1080", "MapStar.png");
+            "Assets", "1920x1080", "MapBull.png");
         using var template = Cv2.ImRead(path, ImreadModes.Grayscale);
         Assert.False(template.Empty());
         using var image = new Mat(1080, 1920, MatType.CV_8UC1, Scalar.All(195));
         var projected = new Point(800, 500);
         var hits = new List<MapTarget>();
-        AddLightStar(image, template, projected, 1, hits);
+        AddLightBull(image, template, projected, 1, hits);
         Assert.Empty(hits);
         Cv2.Circle(image, projected, 14, Scalar.All(255), -1);
-        AddLightStar(image, template, projected, 1, hits);
+        AddLightBull(image, template, projected, 1, hits);
         Assert.Empty(hits);
 
-        // 用原模板合成浅底白星，亮度变换保留 225 的轮廓分界。星心相对投影漂移 4 像素。
+        // 用原模板合成浅底白牛头，亮度变换保留 225 的轮廓分界。图标中心相对投影漂移 4 像素。
         image.SetTo(Scalar.All(195));
         using var area = new Mat(image, new Rect(804 - template.Width / 2, 500 - template.Height / 2,
             template.Width, template.Height));
         template.ConvertTo(area, MatType.CV_8UC1, .25, 168.75);
-        AddLightStar(image, template, projected, 1, hits);
-        var star = Assert.Single(hits);
-        Assert.True(star.Supplemental);
-        Assert.Equal((804, 500), (star.X, star.Y));
+        AddLightBull(image, template, projected, 1, hits);
+        var bull = Assert.Single(hits);
+        Assert.True(bull.Supplemental);
+        Assert.Equal((804, 500), (bull.X, bull.Y));
         Assert.Equal(MarkerStep.Reuse, MarkerPlacement.Decide(Destination, Path, Grid(2), hits, 1920, 1080).Step);
         hits.Clear();
         hits.Add(Icon(804, 500));
-        AddLightStar(image, template, projected, 1, hits);
+        AddLightBull(image, template, projected, 1, hits);
         Assert.False(Assert.Single(hits).Supplemental);
+        // 普通候选不能让圆周处的浅色邻标被跳过。
+        using var neighbor = new Mat(image, new Rect(743 - template.Width / 2, 500 - template.Height / 2,
+            template.Width, template.Height));
+        area.CopyTo(neighbor);
+        AddLightBull(image, template, projected, 1, hits);
+        Assert.Contains(hits, hit => hit.Supplemental && hit.X == 743 && hit.Y == 500);
+        Assert.Equal(MarkerStep.Obstructed, MarkerPlacement.Decide(Destination, Path, Grid(2), hits, 1920, 1080).Step);
     }
 
     [Fact]
-    public void ExistingStarRequiresBrightOutlineAndSamePositionCore()
+    public void ExistingBullRequiresBrightOutlineAndSamePositionCore()
     {
         var path = System.IO.Path.Combine(AppContext.BaseDirectory, "GameTask", "AutoPathing", "MapMarker",
-            "Assets", "1920x1080", "MapStar.png");
+            "Assets", "1920x1080", "MapBull.png");
         using var template = Cv2.ImRead(path, ImreadModes.Grayscale);
         Assert.False(template.Empty());
         using var image = new Mat(1080, 1920, MatType.CV_8UC1, Scalar.All(230));
         var projected = new Point(800, 500);
-        Assert.Null(FindExistingStar(image, template, projected, Path, Grid(1)));
+        Assert.Null(FindExistingBull(image, template, projected, Path, Grid(1)));
 
-        // 用原素材压缩灰度范围，保留同一星形，令普通白色轮廓被浅底淹没。
+        // 保留牛头暗心和高亮轮廓，普通白色轮廓被浅底淹没。
         using var patch = new Mat(image, new Rect(801 - template.Width / 2, 499 - template.Height / 2,
             template.Width, template.Height));
-        template.ConvertTo(patch, MatType.CV_8UC1, .08, 227);
+        using var inner = new Mat(template, new Rect(6, 6, 24, 28));
+        using var middle = new Mat(patch, new Rect(6, 6, 24, 28));
+        inner.CopyTo(middle);
         using var outline = new Mat();
         Cv2.Threshold(template, outline, 225, 255, ThresholdTypes.Binary);
         patch.SetTo(Scalar.All(247), outline);
         var hits = new List<MapTarget>();
-        AddLightStar(image, template, projected, 1, hits);
+        AddLightBull(image, template, projected, 1, hits);
         Assert.Empty(hits);
-        var star = Assert.IsType<MapTarget>(FindExistingStar(image, template, projected, Path, Grid(1)));
-        Assert.True(star.Supplemental);
-        Assert.Equal((801, 499), (star.X, star.Y));
-        Assert.Equal(MarkerStep.Reuse, MarkerPlacement.Decide(Destination, Path, Grid(1), [star], 1920, 1080).Step);
-        Assert.Equal(MarkerStep.Obstructed, MarkerPlacement.Decide(Destination, Target, Grid(1), [star], 1920, 1080).Step);
+        var bull = Assert.IsType<MapTarget>(FindExistingBull(image, template, projected, Path, Grid(1)));
+        Assert.True(bull.Supplemental);
+        Assert.Equal((801, 499), (bull.X, bull.Y));
+        Assert.Equal(MarkerStep.Reuse, MarkerPlacement.Decide(Destination, Path, Grid(1), [bull], 1920, 1080).Step);
+        Assert.Equal(MarkerStep.Obstructed, MarkerPlacement.Decide(Destination, Target, Grid(1), [bull], 1920, 1080).Step);
         Assert.Equal(MarkerStep.Obstructed, MarkerPlacement.Decide(Destination, Path, Grid(1),
-            [star, Icon(807, 500, MapTargetDetector.Waypoint)], 1920, 1080).Step);
+            [bull, Icon(807, 500, MapTargetDetector.Waypoint)], 1920, 1080).Step);
 
-        // 放大后同一旧星偏移 (+1, -5)，普通路径可复用，精确和方位点仍限 2 像素。
+        // 放大后同一旧牛头偏移 (+1, -5)，普通路径可复用，精确和方位点仍限 2 像素。
         var zoomed = Grid(2.33);
         zoomed = zoomed with { OffsetY = zoomed.OffsetY + 4 };
         MapTarget Find(MarkerMovement movement) => Assert.IsType<MapTarget>(
-            FindExistingStar(image, template, zoomed.Project(Destination), movement, zoomed));
+            FindExistingBull(image, template, zoomed.Project(Destination), movement, zoomed));
         var existing = Find(Path);
         Assert.Equal(MarkerStep.Reuse, MarkerPlacement.Decide(Destination, Path, zoomed, [existing], 1920, 1080).Step);
         Assert.Equal(0d, Find(Target).Score);
@@ -302,49 +314,44 @@ public class MarkerPlacementTests
             [existing], 1920, 1080, [new Point(801, 499)]).Step);
 
         // 偏离投影或中心被遮挡时保留疑点，即使仍在普通节点的误差容限内也不能点击。
-        var far = Assert.IsType<MapTarget>(FindExistingStar(image, template, new Point(798, 500), Path, Grid(1.17)));
+        var far = Assert.IsType<MapTarget>(FindExistingBull(image, template, new Point(798, 500), Path, Grid(1.17)));
         Assert.Equal(0d, far.Score);
         image.Set<byte>(499, 801, 230);
-        var obscured = Assert.IsType<MapTarget>(FindExistingStar(image, template, projected, Path, Grid(1)));
+        var obscured = Assert.IsType<MapTarget>(FindExistingBull(image, template, projected, Path, Grid(1)));
         Assert.Equal(MarkerStep.Obstructed, MarkerPlacement.Decide(Destination, Path, Grid(1),
             [obscured], 1920, 1080).Step);
     }
 
     [Fact]
-    public void AdjacentBrightPixelsCanConfirmReuseButNotCreation()
+    public void AdjacentBrightPixelsCanConfirmUniqueBull()
     {
         var path = System.IO.Path.Combine(AppContext.BaseDirectory, "GameTask", "AutoPathing", "MapMarker",
-            "Assets", "1920x1080", "MapStar.png");
+            "Assets", "1920x1080", "MapBull.png");
         using var template = Cv2.ImRead(path, ImreadModes.Grayscale);
         Assert.False(template.Empty());
         using var image = new Mat(1080, 1920, MatType.CV_8UC1, Scalar.All(235));
         var projected = Grid(1).Project(Destination);
-        using var before = new Mat();
-        Assert.True(CaptureBefore(image, template, projected, before));
-        using var second = before.Clone();
         using var patch = new Mat(image, new Rect(783, 479, 36, 40));
         template.CopyTo(patch);
         using var outline = new Mat();
         Cv2.Threshold(template, outline, 225, 255, ThresholdTypes.Binary);
-        // 向右扩展一像素，两个相邻位置均超过 .93，最高分低于 .95。
+        // 上半部向右扩展一像素，同一轮廓不应计作两个牛头。
         using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(2, 1));
-        Cv2.Dilate(outline, outline, kernel);
-        // 保留底部星尖的原始宽度，避免两处同分导致峰位随浮点舍入变化。
-        outline.Set<byte>(35, 19, 0);
+        using var top = new Mat(outline, new Rect(0, 0, outline.Width, 17));
+        Cv2.Dilate(top, top, kernel);
         patch.SetTo(Scalar.All(255), outline);
-        var star = Assert.IsType<MapTarget>(FindExistingStar(image, template, projected, Path, Grid(1), forReuse: true));
-        Assert.Equal((801, 499), (star.X, star.Y));
-        Assert.Equal(MarkerStep.Reuse, MarkerPlacement.Decide(Destination, Path, Grid(1), [star], 1920, 1080).Step);
+        var bull = Assert.IsType<MapTarget>(FindExistingBull(image, template, projected, Path, Grid(1)));
+        Assert.Equal((801, 499), (bull.X, bull.Y));
+        Assert.Equal(MarkerStep.Reuse, MarkerPlacement.Decide(Destination, Path, Grid(1), [bull], 1920, 1080).Step);
         Assert.Equal(MarkerStep.Obstructed, MarkerPlacement.Decide(Destination, Path, Grid(1),
-            [star, Icon(807, 500)], 1920, 1080).Step);
-        Assert.Null(ReadNewStar(image, template, projected, new Point(802, 499), Path, Grid(1), before, second));
+            [bull, Icon(807, 500)], 1920, 1080).Step);
     }
 
     [Fact]
-    public void PartiallyObscuredCoreCanConfirmOnlyExistingStarReuse()
+    public void PartiallyObscuredCoreRequiresSufficientContrast()
     {
         var path = System.IO.Path.Combine(AppContext.BaseDirectory, "GameTask", "AutoPathing", "MapMarker",
-            "Assets", "1920x1080", "MapStar.png");
+            "Assets", "1920x1080", "MapBull.png");
         using var template = Cv2.ImRead(path, ImreadModes.Grayscale);
         Assert.False(template.Empty());
         using var image = new Mat(1080, 1920, MatType.CV_8UC1, Scalar.All(235));
@@ -352,91 +359,45 @@ public class MarkerPlacementTests
         using var patch = new Mat(image, new Rect(783, 479, 36, 40));
         using var outline = new Mat();
         Cv2.Threshold(template, outline, 225, 255, ThresholdTypes.Binary);
-        // 保持高亮轮廓不变，浅色背景覆盖左侧 10 列时主体约 .867，11 列时约 .837。
-        MapTarget Detect(int width, bool forReuse)
+        // 保持高亮轮廓不变，浅色背景覆盖左侧 16 列时主体约 .872，17 列时约 .83。
+        MapTarget Detect(int width)
         {
             template.CopyTo(patch);
             using var edge = new Mat(patch, new Rect(0, 0, width, patch.Height));
             edge.SetTo(Scalar.All(225));
             patch.SetTo(Scalar.All(255), outline);
-            return Assert.IsType<MapTarget>(FindExistingStar(image, template, projected, Path, Grid(1), forReuse));
+            return Assert.IsType<MapTarget>(FindExistingBull(image, template, projected, Path, Grid(1)));
         }
 
-        var star = Detect(10, true);
-        Assert.InRange(star.Score, .86, .87);
-        Assert.Equal(MarkerStep.Reuse, MarkerPlacement.Decide(Destination, Path, Grid(1), [star], 1920, 1080).Step);
-        Assert.Equal(0d, Detect(10, false).Score);
-        Assert.Equal(0d, Detect(11, true).Score);
+        var bull = Detect(16);
+        Assert.InRange(bull.Score, .87, .88);
+        Assert.Equal(MarkerStep.Reuse, MarkerPlacement.Decide(Destination, Path, Grid(1), [bull], 1920, 1080).Step);
+        Assert.Equal(0d, Detect(17).Score);
     }
 
-    [Fact]
-    public void SavedStarRequiresTwoClearBaselinesAndSynchronousDarkEdge()
+    [Theory]
+    [InlineData((int)MarkerStep.Reuse, 1)]
+    [InlineData((int)MarkerStep.Unconfirmed, 2)]
+    [InlineData((int)MarkerStep.Create, 2)]
+    [InlineData((int)MarkerStep.CheckOverlap, 2)]
+    [InlineData((int)MarkerStep.Obstructed, 2)]
+    public void SavedBullClicksFirstVerifiedFrameOnly(int initial, int expectedReads)
     {
-        var path = System.IO.Path.Combine(AppContext.BaseDirectory, "GameTask", "AutoPathing", "MapMarker",
-            "Assets", "1920x1080", "MapStar.png");
-        using var template = Cv2.ImRead(path, ImreadModes.Grayscale);
-        Assert.False(template.Empty());
-        var projected = new Point(800, 500);
-        var click = new Point(802, 499);
-        using var image = new Mat(1080, 1920, MatType.CV_8UC1, Scalar.All(235));
-        using var first = new Mat();
-        using var second = new Mat();
-        Assert.True(CaptureBefore(image, template, projected, first));
-        Assert.True(CaptureBefore(image, template, projected, second));
-        MapTarget? Read(Point pixel) => ReadNewStar(image, template, projected, pixel, Path, Grid(1), first, second);
-        Assert.Null(Read(click));
-
-        // 仅星形提亮已有唯一强峰，但没有同步变暗的外沿。
-        using var patch = new Mat(image, new Rect(783, 479, 36, 40));
-        using var outline = new Mat();
-        Cv2.Threshold(template, outline, 225, 255, ThresholdTypes.Binary);
-        patch.SetTo(Scalar.All(255), outline);
-        Assert.True(FindExistingStar(image, template, projected, Path, Grid(1))?.Score >= .88);
-        Assert.Null(Read(click));
-
-        // 浅底覆盖模板外围，保留主体和暗边。原判仍缺星，补查只确认原点击附近的新峰。
-        var body = new Rect(4, 4, 28, 32);
-        using var source = new Mat(template, body);
-        using var target = new Mat(patch, body);
-        source.CopyTo(target);
-        patch.SetTo(Scalar.All(255), outline);
-        var hits = new List<MapTarget>();
-        AddLightStar(image, template, projected, 1, hits);
-        Assert.Empty(hits);
-        Assert.Equal(MarkerStep.Unconfirmed, MarkerPlacement.Decide(Destination, Path, Grid(1), hits, 1920, 1080, []).Step);
-        var star = Assert.IsType<MapTarget>(Read(click));
-        Assert.Equal((801, 499), (star.X, star.Y));
-        Assert.Equal(MarkerStep.Reuse, MarkerPlacement.Decide(Destination, Path, Grid(1), [star], 1920, 1080, []).Step);
-        Assert.Null(Read(new Point(802, 500)));
-        Assert.Null(ReadNewStar(image, template, new Point(799, 500), click, Path, Grid(1), first, second));
-        using var old = new Mat();
-        Assert.False(CaptureBefore(image, template, projected, old));
-        Assert.Null(ReadNewStar(image, template, projected, click, Path, Grid(1), first, old));
-        first.Set<byte>(47, 49, 255);
-        Assert.Null(Read(click));
-        first.Set<byte>(47, 49, 235);
-        second.SetTo(Scalar.All(210));
-        Assert.Null(Read(click));
-        second.SetTo(Scalar.All(235));
-        image.Set<byte>(499, 801, 230);
-        Assert.Null(Read(click));
+        var clicks = new List<Point>();
+        int reads = 0;
+        foreach (var step in new[] { (MarkerStep)initial, MarkerStep.Reuse, MarkerStep.Reuse })
+        {
+            reads++;
+            var choice = new MarkerPlacement(step, new Point(800 + reads, 500));
+            var view = new MapMarkerNavigation.MarkerView(choice, new Point(800, 500), 2, Grid(1), default);
+            if (view.TryClickBull([], 1920, clicks.Add)) break;
+        }
+        Assert.Equal(expectedReads, reads);
+        Assert.Equal(new Point(800 + expectedReads, 500), Assert.Single(clicks));
     }
 
     [Fact]
-    public void ChangeConfirmationCannotCombineDifferentPeaksOrNativeFrames()
-    {
-        var choice = new MarkerPlacement(MarkerStep.Reuse, new Point(801, 499));
-        var native = new MapMarkerNavigation.MarkerView(choice, new Point(800, 500), 1, Grid(1), default);
-        var changed = native with { FromChange = true };
-        Assert.True(changed.IsStableWith(changed, 1920, 1080));
-        Assert.False(changed.IsStableWith(native, 1920, 1080));
-        Assert.False(native.IsStableWith(changed, 1920, 1080));
-        var shifted = changed with { Choice = choice with { Pixel = new Point(802, 499) } };
-        Assert.False(changed.IsStableWith(shifted, 1920, 1080));
-    }
-
-    [Fact]
-    public void LightStarKeepsOriginalToleranceAndCannotAuthorizeDeletion()
+    public void LightBullKeepsOriginalToleranceAndCannotAuthorizeDeletion()
     {
         var light = Icon(801, 499) with { Supplemental = true, Score = .845 };
         var grid = Grid(1.84);
@@ -452,37 +413,37 @@ public class MarkerPlacementTests
         var offset = light with { X = 804, Y = 500 };
         Assert.Equal(MarkerStep.Obstructed, Decide([offset]).Step);
         Assert.Equal(MarkerStep.Unconfirmed, Decide([offset], []).Step);
-        var old = Icon(831, 533);
-        Point[] before = [new Point(831, 533)];
+        var old = Icon(831, 510);
+        Point[] before = [new Point(831, 510)];
         Assert.Equal(MarkerStep.Unconfirmed, Decide([light], before).Step);
-        Assert.Equal(MarkerStep.Reuse, Decide([light, old], before).Step);
+        Assert.Equal(MarkerStep.Obstructed, Decide([light, old], before).Step);
         Assert.Equal(MarkerStep.Obstructed, Decide([light, old], []).Step);
-        // 曾经见过补识别星时，即使后续只剩普通阻挡星或空白，也不能走删除或新建。
+        // 曾经见过补识别牛头时，即使后续只剩普通阻挡牛头或空白，也不能走删除或新建。
         Assert.Equal(MarkerStep.Obstructed, MarkerPlacement.Decide(Destination, Target, grid,
-            [Icon(810, 500)], 1920, 1080, sawLightStar: true).Step);
+            [Icon(810, 500)], 1920, 1080, sawLightBull: true).Step);
         Assert.Equal(MarkerStep.Obstructed, MarkerPlacement.Decide(Destination, Target, grid,
-            [], 1920, 1080, sawLightStar: true).Step);
+            [], 1920, 1080, sawLightBull: true).Step);
     }
 
     [Fact]
     public void PreciseNodesUseSmallerRadiusAndEuclideanDistance()
     {
-        var star = Icon(801, 501);
-        Assert.Equal(MarkerStep.Reuse, MarkerPlacement.Decide(Destination, Path, Grid(1), [star], 1920, 1080).Step);
-        Assert.Equal(MarkerStep.CheckOverlap, MarkerPlacement.Decide(Destination, Target, Grid(1), [star], 1920, 1080).Step);
-        Assert.Equal(MarkerStep.Reuse, MarkerPlacement.Decide(Destination, Target, Grid(2), [star], 1920, 1080).Step);
+        var bull = Icon(801, 501);
+        Assert.Equal(MarkerStep.Reuse, MarkerPlacement.Decide(Destination, Path, Grid(1), [bull], 1920, 1080).Step);
+        Assert.Equal(MarkerStep.CheckOverlap, MarkerPlacement.Decide(Destination, Target, Grid(1), [bull], 1920, 1080).Step);
+        Assert.Equal(MarkerStep.Reuse, MarkerPlacement.Decide(Destination, Target, Grid(2), [bull], 1920, 1080).Step);
     }
 
     [Fact]
-    public void LandmarkAndOtherStarsCannotReplaceTheDestination()
+    public void LandmarkAndOtherBullsCannotReplaceTheDestination()
     {
-        var star = Icon(800, 500);
+        var bull = Icon(800, 500);
         var statue = Icon(805, 502, Statue);
         var far = Icon(1000, 670);
         Assert.Equal(MarkerStep.Obstructed, Decide([statue]).Step);
         Assert.Equal(MarkerStep.Obstructed, Decide([Icon(800, 502, MapTargetDetector.Waypoint)]).Step);
-        Assert.Equal(MarkerStep.Obstructed, Decide([star, Icon(821, 507)]).Step);
-        Assert.Equal(MarkerStep.Reuse, Decide([statue, star, far]).Step);
+        Assert.Equal(MarkerStep.CheckOverlap, Decide([bull, Icon(821, 507)]).Step);
+        Assert.Equal(MarkerStep.Reuse, Decide([statue, bull, far]).Step);
         var plan = Decide([far]);
         Assert.Equal(MarkerStep.Create, plan.Step);
         Assert.Equal(new Point(802, 499), plan.Pixel);
@@ -490,54 +451,94 @@ public class MarkerPlacementTests
         MarkerPlacement Decide(MapTarget[] hits) => MarkerPlacement.Decide(Destination, Path, Grid(1), hits, 1920, 1080);
     }
 
-    [Fact]
-    public void BoundingBoxOverlapOnlyRequestsZoomAndNeverClicksTheOldStar()
+    [Theory]
+    [InlineData(1920, 1080, 57)]
+    [InlineData(1280, 720, 38)]
+    public void SearchCircleUsesScaledCenterDistanceAndRequiresOneAccurateBull(int width, int height, int radius)
     {
-        var old = Icon(831, 533);
-        var far = Icon(835, 500); // 坐标更近，但图标没有挡住目标。
-        Assert.Equal(MarkerStep.Obstructed, Decide([far, old]).Step);
-        var plan = Decide([old]);
-        Assert.Equal(MarkerStep.CheckOverlap, plan.Step);
-        Assert.Equal(new Point(802, 499), plan.Pixel);
-        Assert.Equal(new Point(831, 533), plan.Blocker!.Value);
-        Assert.True(plan.Error > Path.ArrivalDistance);
-        Assert.Equal(MarkerStep.Create, Decide([far]).Step);
-        Assert.Equal(MarkerStep.Obstructed, Decide([far, Icon(802, 500, Statue)]).Step);
-        Assert.Equal(MarkerStep.Reuse, Decide([Icon(796, 500), old]).Step);
-        Assert.Equal(MarkerStep.Reuse, Decide([Icon(800, 500), old]).Step);
-        Assert.Equal(MarkerStep.Unconfirmed, MarkerPlacement.Decide(Destination, Path, Grid(1), [old],
-            1920, 1080, starsBeforeCreation: []).Step);
-
-        MarkerPlacement Decide(MapTarget[] hits) => MarkerPlacement.Decide(Destination, Path, Grid(1), hits, 1920, 1080);
+        var grid = new MarkerProjection(500, 350, 1, 1);
+        MarkerPlacement Decide(params MapTarget[] hits) =>
+            MarkerPlacement.Decide(default, Path, grid, hits, width, height);
+        var center = Icon(500, 350);
+        var edge = Icon(500 + radius, 350);
+        var outside = Icon(500 + radius, 351);
+        Assert.Equal(MarkerStep.Create, Decide(outside).Step);
+        Assert.Equal(MarkerStep.Reuse, Decide(center, outside).Step);
+        Assert.Equal(MarkerStep.CheckOverlap, Decide(center, edge).Step);
+        var single = Decide(edge);
+        Assert.Equal(MarkerStep.CheckOverlap, single.Step);
+        Assert.Equal(new Point(edge.X, edge.Y), single.Pixel);
+        Assert.Equal(MarkerStep.Obstructed, Decide(edge with { Selected = true }).Step);
+        Assert.Equal(MarkerStep.Obstructed, Decide(edge, Icon(502, 350, Statue)).Step);
+        Assert.Equal(MarkerStep.Unconfirmed, MarkerPlacement.Decide(default, Path, grid, [center, edge],
+            width, height, []).Step);
     }
 
     [Fact]
-    public void CornerOverlapCanCreateConfirmAndReuseAtNextNode()
+    public void SearchRequiresRoomForTheWholeCircleAndTemplate()
     {
-        var grid = Grid(2.36);
-        var old = Icon(831, 533);
-        var added = Icon(800, 500);
-        var initial = MarkerPlacement.Decide(Destination, Target, grid, [old], 1920, 1080);
-        Assert.Equal(MarkerStep.CheckOverlap, initial.Step);
-        var result = MarkerPlacement.Recheck(Destination, Target, grid, initial, [old], 1920, 1080,
-            TpTask.MapProjectionTransform.Identity, 1);
-        Assert.Equal(MarkerStep.Create, result.Choice.Step);
-        Assert.Equal(new Point(802, 499), result.Choice.Pixel);
+        foreach (var pixel in new[] { new Point(120, 540), new Point(1800, 540),
+                     new Point(960, 120), new Point(960, 925), new Point(413, 401) })
+        {
+            Assert.True(MarkerPlacement.CanClick(pixel, 1920, 1080));
+            Assert.False(MarkerPlacement.CanSearch(pixel, 1920, 1080));
+            var grid = new MarkerProjection(pixel.X, pixel.Y, 1, 1);
+            Assert.Equal(MarkerStep.Outside, MarkerPlacement.Decide(default, Path, grid,
+                [Icon(pixel.X, pixel.Y)], 1920, 1080).Step);
+        }
+        Assert.True(MarkerPlacement.CanSearch(new Point(960, 540), 1920, 1080));
+    }
 
-        Point[] before = [new Point(old.X, old.Y)];
-        var confirmed = MarkerPlacement.Decide(Destination, Target, result.Grid,
-            [old, added], 1920, 1080, before);
-        Assert.Equal(MarkerStep.Reuse, confirmed.Step);
-        Assert.Equal(new Point(800, 500), confirmed.Pixel);
-        // 下一节点重新定位，没有前一次的屏幕坐标缓存。
-        var next = MarkerPlacement.Decide(Destination, Target, grid, [added, old], 1920, 1080);
-        Assert.Equal(confirmed, next);
-        Assert.Equal(MarkerStep.Obstructed, MarkerPlacement.Decide(Destination, Target, grid,
-            [old, added], 1920, 1080, starsBeforeCreation: []).Step);
+    [Theory]
+    [InlineData(1776, 552)]
+    [InlineData(144, 466)]
+    [InlineData(867, 119)]
+    [InlineData(970, 959)]
+    [InlineData(1776, 119)]
+    [InlineData(144, 119)]
+    [InlineData(144, 155)]
+    [InlineData(1776, 959)]
+    [InlineData(144, 952)]
+    public void TrackedEdgeHintRequiresPanningEvenWhenItMatches(int x, int y)
+    {
+        var grid = new MarkerProjection(x, y, 1, 1);
+        // 上方两角实拍中角色箭头或任务面板遮住牛头。即使完全漏检，也不能点击空白创建。
+        Assert.Equal(MarkerStep.Outside, MarkerPlacement.Decide(default, Path, grid, [], 1920, 1080).Step);
+        Assert.Equal(MarkerStep.Outside, MarkerPlacement.Decide(default, Path, grid,
+            [Icon(x, y)], 1920, 1080).Step);
+        var moved = Path with { PlayerOrigin = grid.WorldCenter(1920, 1080) };
+        var centered = grid with { OffsetX = 960, OffsetY = 540 };
+        Assert.Equal(MarkerStep.Create, MarkerPlacement.Decide(default, moved, centered,
+            [Icon(x, y)], 1920, 1080).Step);
+        Assert.Equal(MarkerStep.Reuse, MarkerPlacement.Decide(default, moved, centered,
+            [Icon(x, y), Icon(960, 540)], 1920, 1080).Step);
+        Assert.Equal(MarkerStep.TooClose, MarkerPlacement.Decide(moved.PlayerOrigin!.Value, moved, centered,
+            [], 1920, 1080).Step);
+    }
+
+    [Theory]
+    [InlineData(1920, 1080, 278, 255)]
+    [InlineData(1920, 820, 278, 255)]
+    [InlineData(1920, 1200, 278, 255)]
+    [InlineData(2560, 1080, 278, 255)]
+    [InlineData(1280, 720, 185, 170)]
+    [InlineData(960, 540, 139, 127)]
+    public void SafeSearchMarginsScaleWithWidthAndRespectActualHeight(int width, int height, int x, int y)
+    {
+        bool Safe(int px, int py) => MarkerPlacement.CanSearch(new Point(px, py), width, height);
+        int row = height - y - 1, column = width / 2;
+        Assert.False(Safe(x, row));
+        Assert.True(Safe(x + 1, row));
+        Assert.False(Safe(width - x, row));
+        Assert.True(Safe(width - x - 1, row));
+        Assert.False(Safe(column, y));
+        Assert.True(Safe(column, y + 1));
+        Assert.False(Safe(column, height - y));
+        Assert.True(Safe(column, height - y - 1));
     }
 
     [Fact]
-    public void ConfirmationRejectsOldStarInsideReadbackToleranceAndMissingNeighbor()
+    public void ConfirmationRejectsOldBullInsideReadbackToleranceAndMissingNeighbor()
     {
         var grid = Grid(1);
         var old = Icon(802, 500);
@@ -552,15 +553,15 @@ public class MarkerPlacementTests
     }
 
     [Fact]
-    public void VerifyNewStarNeverClicksEmptyMapOrAnotherTarget()
+    public void VerifyNewBullNeverClicksEmptyMapOrAnotherTarget()
     {
         Assert.Equal(MarkerStep.Unconfirmed, Verify([]).Step);
         Assert.Equal(MarkerStep.Unconfirmed, Verify([Icon(800, 500, Statue), Icon(860, 520)]).Step);
         Assert.Equal(MarkerStep.Reuse, Verify([Icon(802, 501)]).Step);
-        Assert.Equal(MarkerStep.Obstructed, Verify([Icon(800, 500), Icon(820, 510)]).Step);
+        Assert.Equal(MarkerStep.Unconfirmed, Verify([Icon(800, 500), Icon(820, 510)]).Step);
 
         MarkerPlacement Verify(MapTarget[] hits) =>
-            MarkerPlacement.Decide(Destination, Target, Grid(1), hits, 1920, 1080, starsBeforeCreation: []);
+            MarkerPlacement.Decide(Destination, Target, Grid(1), hits, 1920, 1080, bullsBeforeCreation: []);
     }
 
     [Fact]
@@ -589,7 +590,7 @@ public class MarkerPlacementTests
         Assert.Equal(40d, distance);
         Assert.Equal(1.25, MarkerPlacement.ZoomForClearance(2, 2, distance, 1920, default, true));
 
-        // 目标净距已达 60，但补偿点击和旧星中心都更靠近角色。回读也需检查星标中心。
+        // 目标净距已达 60，但补偿点击和旧牛头中心都更靠近角色。回读也需检查牛头标记中心。
         var edge = new MarkerProjection(544, 480, 1.5, 1.5);
         Assert.Equal(MarkerStep.TooClose, MarkerPlacement.Decide(default, moved, edge, [], 1920, 1080).Step);
         Assert.Equal(MarkerStep.TooClose, MarkerPlacement.Decide(default, moved, edge, [Icon(544, 479)], 1920, 1080, []).Step);
@@ -608,7 +609,7 @@ public class MarkerPlacementTests
         // 两次投影都须满足 60 px 加残差和取整余量。校准后仅余 60.76 px，不能授权管理。
         var result = MarkerPlacement.Recheck(default, moved, grid, initial, [old], 1920, 1080,
             new TpTask.MapProjectionTransform(.98, 1, 14, 0), 1);
-        Assert.Equal(MarkerStep.Create, result.Choice.Step);
+        Assert.Equal(MarkerStep.Unconfirmed, result.Choice.Step);
     }
 
     [Theory]
@@ -626,8 +627,8 @@ public class MarkerPlacementTests
 
         Assert.Equal(close ? MarkerStep.TooClose : MarkerStep.Create, Decide());
         Assert.Equal(close ? MarkerStep.TooClose : MarkerStep.Reuse, Decide(Icon(x, y)));
-        // 只会点击真实新建位置，不因旧星中心的位置改变点击目标。
-        Assert.Equal(close ? MarkerStep.TooClose : MarkerStep.CheckOverlap, Decide(Icon(x + 12, y)));
+        // 管理入口也必须满足与角色的净距。
+        Assert.Equal(close || MarkerPlacement.CenterDistance(new Point(x + 12, y), 1920, 1080) < 60 ? MarkerStep.TooClose : MarkerStep.CheckOverlap, Decide(Icon(x + 12, y)));
     }
 
     [Theory]
@@ -655,16 +656,17 @@ public class MarkerPlacementTests
     }
 
     [Fact]
-    public void ConfirmationRetainsOriginalProjectionOnlyAtSameZoom()
+    public void ConfirmationChecksZoomAndScaleWithoutReusingOldProjection()
     {
         var grid = Grid(1);
         var created = new MapMarkerNavigation.MarkerView(
             MarkerPlacement.Decide(Destination, Path, grid, [], 1920, 1080),
             grid.Project(Destination), 2.01, grid, default);
-        Assert.Equal(grid, created.ProjectionForConfirmation(2.03));
-        Assert.Null(created.ProjectionForConfirmation(1.5));
-        Assert.Null(created.ProjectionForConfirmation(double.NaN));
-        Assert.False(created.CanInspectOverlap(1, false));
+        Assert.True(created.CanConfirm(2.03, grid with { OffsetX = grid.OffsetX + 45 }));
+        Assert.False(created.CanConfirm(2.03, grid with { PixelsPerUnitY = 1.03 }));
+        Assert.False(created.CanConfirm(2.03, default));
+        Assert.False(created.CanConfirm(1.5, grid));
+        Assert.False(created.CanConfirm(double.NaN, grid));
     }
 
     [Fact]
@@ -683,16 +685,12 @@ public class MarkerPlacementTests
     }
 
     [Fact]
-    public void DeletionRequiresMaximumZoomAndNoCompetingObstacle()
+    public void DeletionRejectsCompetingObstacleAndUnstableScale()
     {
         var old = Icon(820, 500);
         var grid = Grid(2.36);
         var plan = MarkerPlacement.Decide(Destination, Path, grid, [old], 1920, 1080);
         var view = new MapMarkerNavigation.MarkerView(plan, grid.Project(Destination), 1.02, grid, default);
-        Assert.False(view.CanInspectOverlap(1.25, false));
-        Assert.False((view with { Zoom = 1.2 }).CanInspectOverlap(1, false));
-        Assert.False(view.CanInspectOverlap(1, true));
-        Assert.True(view.CanInspectOverlap(1, false));
         Assert.Equal(MarkerStep.Obstructed, MarkerPlacement.Decide(Destination, Path, grid,
             [old, Icon(800, 505, Statue)], 1920, 1080).Step);
         Assert.False(view.IsStableWith(view with { Grid = Grid(2.18) }, 1920, 1080));
@@ -717,26 +715,24 @@ public class MarkerPlacementTests
     }
 
     [Fact]
-    public void OnlyUniqueCertainBlockerCanLeadToInspectionAtTheRealClick()
+    public void CleanupRequiresVerifiedBullCenterAndNeverFallsBackToCreation()
     {
-        Assert.Equal(MarkerStep.Create, Calibrate(Icon(831, 533), 0, 1).Step);
-        Assert.Equal(MarkerStep.Create, Calibrate(Icon(804, 500), 0, 1).Step);
-        Assert.Equal(MarkerStep.Create, Calibrate(Icon(810, 500) with { Selected = true }, 0, 1).Step);
+        Assert.Equal(MarkerStep.CheckOverlap, Calibrate(Icon(831, 533), 0, 1).Step);
+        Assert.Equal(MarkerStep.Unconfirmed, Calibrate(Icon(857, 500), -2, 1).Step);
         var verified = Calibrate(Icon(810, 500), 1, 1);
         Assert.Equal(MarkerStep.CheckOverlap, verified.Step);
-        Assert.Equal(new Point(803, 499), verified.Pixel);
-        Assert.NotEqual(verified.Blocker!.Value, verified.Pixel);
-        Assert.Equal(MarkerStep.Obstructed, MarkerPlacement.Decide(Destination, Target, Grid(2.36),
+        Assert.Equal(new Point(810, 500), verified.Pixel);
+        Assert.Equal(MarkerStep.CheckOverlap, MarkerPlacement.Decide(Destination, Target, Grid(2.36),
             [Icon(810, 500), Icon(790, 500)], 1920, 1080).Step);
     }
 
     // 使用与生产相同的初次投影和校准后复核，覆盖跨越复用阈值的情况。
-    private static MarkerPlacement Calibrate(MapTarget star, double dx, double residual)
+    private static MarkerPlacement Calibrate(MapTarget bull, double dx, double residual)
     {
         var grid = Grid(2.36);
-        var plan = MarkerPlacement.Decide(Destination, Target, grid, [star], 1920, 1080);
+        var plan = MarkerPlacement.Decide(Destination, Target, grid, [bull], 1920, 1080);
         Assert.Equal(MarkerStep.CheckOverlap, plan.Step);
-        return MarkerPlacement.Recheck(Destination, Target, grid, plan, [star], 1920, 1080,
+        return MarkerPlacement.Recheck(Destination, Target, grid, plan, [bull], 1920, 1080,
             new TpTask.MapProjectionTransform(1, 1, dx, 0), residual).Choice;
     }
 
@@ -752,14 +748,36 @@ public class MarkerPlacementTests
     }
 
     [Fact]
-    public void ConfirmationAllowsNewIconButNotChangedMap()
+    public void ConfirmationReprojectsExistingBullsAfterPanning()
     {
-        using var before = new Mat(90, 160, MatType.CV_8UC1, Scalar.All(35));
-        using var current = new Mat(1080, 1920, MatType.CV_8UC1, Scalar.All(35));
-        Cv2.Circle(current, 800, 500, 20, Scalar.All(240), -1);
-        Assert.True(MapMarkerNavigation.SameView(before, current));
-        Cv2.Rectangle(current, new Rect(300, 250, 900, 500), Scalar.All(160), -1);
-        Assert.False(MapMarkerNavigation.SameView(before, current));
+        var before = Grid(1);
+        var after = before with { OffsetX = before.OffsetX + 80, OffsetY = before.OffsetY - 15 };
+        var projected = after.Project(Destination);
+        Assert.Equal(new Point(880, 485), projected);
+        var old = before.Unproject(new Point(800, 500));
+        var visible = new[] { Icon(projected.X, projected.Y) };
+        Assert.Equal(MarkerStep.Unconfirmed, MarkerPlacement.Decide(Destination, Path, after, visible,
+            1920, 1080, [after.Project(old)]).Step);
+        Assert.Equal(MarkerStep.Reuse, MarkerPlacement.Decide(Destination, Path, after, visible,
+            1920, 1080, [after.Project(before.Unproject(new Point(880, 485)))]).Step);
+    }
+
+    [Theory]
+    [InlineData(900, false)] // 定位误偏 100 像素，刚好命中旧牛头原位置
+    [InlineData(902, false)] // 旧图标中心取整误差
+    [InlineData(960, true)]  // 视口平移，原位置和重投影位置均无冲突
+    public void ConfirmationMustNotSelectAnOldPixel(int oldX, bool allowed)
+    {
+        var before = Grid(1);
+        var after = before with { OffsetX = before.OffsetX + 100 };
+        var pixel = new Point(oldX, 500);
+        var world = before.Unproject(pixel);
+        var choice = MarkerPlacement.Decide(Destination, Path, after, [Icon(900, 500)],
+            1920, 1080, [after.Project(world)]);
+        var view = new MapMarkerNavigation.MarkerView(choice, after.Project(Destination), 2, after, default);
+        var clicks = new List<Point>();
+        Assert.Equal(allowed, view.TryClickBull([(pixel, world)], 1920, clicks.Add));
+        Assert.Equal(allowed ? 1 : 0, clicks.Count);
     }
 
     [Fact]

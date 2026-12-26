@@ -6,7 +6,7 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.AutoPathingTests;
 
 public class MarkerRouteTrackingTests
 {
-    private static MapTarget Target(double distance, string kind = Star) =>
+    private static MapTarget Target(double distance, string kind = Bull) =>
         new(kind, 168 + (int)distance, 125, 20, 22, .97)
         {
             Tracking = true, Distance = distance, Angle = 0,
@@ -49,7 +49,7 @@ public class MarkerRouteTrackingTests
 
 
     [Fact]
-    public void StatueNeverCompletesAStarNode()
+    public void StatueNeverCompletesABullNode()
     {
         var stopped = RouteNode("walk").Step(300, "主界面", [Target(2, Statue)], 0, 1, 1);
         Assert.True(stopped.Finished);
@@ -58,7 +58,7 @@ public class MarkerRouteTrackingTests
     }
 
     [Fact]
-    public void UnconfirmedStarsPreserveLockedBearingWithoutExtendingInertia()
+    public void UnconfirmedBullsPreserveLockedBearingWithoutExtendingInertia()
     {
         var node = RouteNode("run");
         Assert.True(node.Step(300, "主界面", [Target(22)], 0, 1, 1).HoldSprint);
@@ -210,11 +210,11 @@ public class MarkerRouteTrackingTests
         var road = new Ripple(125, 37, 33, .625, 97.9, 244, .356);
         for (int i = 0; i < 8; i++) Assert.False(guard.Confirm(StandaloneRipple, road, 150 * i, 1));
         var real = new Ripple(232, 159, 23, .99, 72.5, 28, .92);
-        Assert.False(guard.Confirm(Star, real, 1200, 1));
-        Assert.True(guard.Confirm(Star, real with { Radius = 27 }, 1339, 1));
-        Assert.True(guard.Confirm(Star, real with { Radius = 30 }, 1482, 1));
+        Assert.False(guard.Confirm(Bull, real, 1200, 1));
+        Assert.True(guard.Confirm(Bull, real with { Radius = 27 }, 1339, 1));
+        Assert.True(guard.Confirm(Bull, real with { Radius = 30 }, 1482, 1));
         guard.Reset();
-        Assert.False(guard.Confirm(Star, real with { Radius = 31 }, 1622, 1));
+        Assert.False(guard.Confirm(Bull, real with { Radius = 31 }, 1622, 1));
     }
 
     [Fact]

@@ -7,7 +7,7 @@ using static BetterGenshinImpact.GameTask.AutoPathing.MapMarker.MapTargetDetecto
 
 namespace BetterGenshinImpact.GameTask.AutoPathing.MapMarker;
 
-// 波纹有效期按观测时刻计算，位移预算按本节点累计的实际前进按键时间计算。
+// 惯性期限按最近实测时刻计算，位移预算按本节点累计的实际前进按键时间计算。
 internal readonly record struct ForwardLimit(long Until, long HeldUntil)
 {
     internal long Remaining(long now, long held) => Math.Min(Until - now, HeldUntil - held);
@@ -24,7 +24,7 @@ internal sealed record NodeCommand(string State, string? Kind, double? Distance,
     public double? AlignError { get; init; } // 转向后剩余角误差
     public bool Arrived { get; init; } // 只有有效波纹居中才算到达
     internal ForwardLimit Limit { get; init; }
-    internal MapTarget? BoundaryStar { get; init; } // 松键成功后才可交给检测器续接下一帧
+    internal MapTarget? BoundaryBull { get; init; } // 松键成功后才可交给检测器续接下一帧
     public bool HoldSprint { get; init; } // 按住疾跑
     public bool Dash { get; init; } // 本帧触发冲刺
     public bool Jump { get; init; } // 本帧触发跳跃或开翼
@@ -35,7 +35,7 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
 {
     private const double AdjustDistance = 8; // 进入微调的小地图像素距离
     private const double OcclusionDistance = 25; // 允许箭头遮挡的最大距离
-    private const int InertiaMs = 2500; // 从最近有效波纹起算
+    private const int InertiaMs = 2500; // 从最近有效观测起算
     private const int RecoveryMs = 6000; // 从停车等待起算
     private const double WalkPixelsPerSecond = 3.5; // 地表普通前进的估计速度，按 1080P 小地图计
     private const int NodeTimeoutSeconds = 240; // 仅累计主界面的有效移动时间
@@ -53,8 +53,12 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
     private long _forwardMs; // 本节点累计前进按键时间
     private ForwardLimit _limit;
     private long _confirmedAt; // 最近一次波纹确认时间
-    private MapTarget? _last; // 上一次锁定的目标及方向
-    private MapTarget? _boundaryStar; // 停车后的配对候选，不能替代停车前的可信位置
+    private MapTarget? _last; // 最近实际观测的位置，惯性不会更新它
+    private MapTarget? _waveBull; // 最近一次由同心波纹确认的牛头，图标续跟不能替换它
+    private long _waveHeld; // 波纹确认时累计按住前进键的时间
+    private long _observedHeld; // 最近一次实测时累计按住前进键的时间
+    private double _progressDistance; // 最近一次波纹或有效接近时的距离，静止图标不能反复续期
+    private MapTarget? _boundaryBull; // 停车后的配对候选，不能替代停车前的可信位置
     private bool _walking; // 是否已经对准目标开始前进
     private long? _adjustSince; // 进入微调、最近有效波纹或短按结束的时间
     private bool _tapInProgress; // 下一帧确认短按结束后重新计时
@@ -88,31 +92,31 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
     // 微调已有有效观测时，独立环必须外扩。短按结束后重新等待新位置。
     internal bool RequireExpansion => _hiddenSince == null && _adjustSince != null && _lastWaveAt >= _adjustSince;
 
-    // 只续接已锁定近星的同一圈波纹，暂停或按键后必须重新观察。
+    // 只续接已锁定近处牛头的同一圈波纹，暂停或按键后必须重新观察。
     internal Ripple? AligningWave(long now) =>
         RequireExpansion && _alignKey != null && !_tapped && !_tapInProgress &&
         _lastWaveAt is long at && now - at is >= 80 and <= 320 &&
-        _last is { Kind: Star, Wave.Distance: <= AdjustDistance } ? _last.Wave : null;
+        _last is { Kind: Bull, Wave.Distance: <= AdjustDistance } ? _last.Wave : null;
 
-    // 延续期结束且已经停车，才允许复核最后一颗有波纹的近星。无波纹续跟图标不能作为依据。
-    internal MapTarget? StoppedStar(long now) =>
-        !leg.FacingOnly && _hiddenSince == null && _adjustSince == null && !_tapInProgress && _boundaryStar == null &&
+    // 延续期结束且已经停车，才允许复核最后一个有波纹的近处牛头。无波纹续跟图标不能作为依据。
+    internal MapTarget? StoppedBull(long now) =>
+        !leg.FacingOnly && _hiddenSince == null && _adjustSince == null && !_tapInProgress && _boundaryBull == null &&
         _lostSince is long lost && now - lost < RecoveryMs && now - _confirmedAt >= InertiaMs &&
-        _last is { Kind: Star, Tracking: true, RecoveryOnly: false, Wave: not null, Distance: > AdjustDistance and <= OcclusionDistance }
+        _last is { Kind: Bull, Tracking: true, RecoveryOnly: false, Wave: not null, Distance: > AdjustDistance and <= OcclusionDistance }
             ? _last : null;
 
     internal static bool CanCheckNear(float? camera, float? confidence) =>
         camera is float heading && float.IsFinite(heading) && confidence is >= .2f and <= 1;
 
-    // 只在实际停车或短按结束后重新找近环。停车恢复过的星也可观察，但不能据此恢复普通行走。
+    // 只在实际停车或短按结束后重新找近环。停车恢复过的牛头也可观察，但不能据此恢复普通行走。
     internal MapTarget? NearSearch(long now)
     {
-        var star = _boundaryStar ?? _last;
+        var bull = _boundaryBull ?? _last;
         if (leg.FacingOnly || _hiddenSince != null || _tapInProgress ||
-            star is not { Kind: Star, Tracking: true, Wave: not null, Distance: <= 12 }) return null;
+            bull is not { Kind: Bull, Tracking: true, Wave: not null, Distance: <= 12 }) return null;
         if (_adjustSince is long start)
             return _awaitingTapWave && now - start < 5000 ? _last : null;
-        return !_walking && _lostSince is long lost && now - lost < RecoveryMs ? star : null;
+        return !_walking && _lostSince is long lost && now - lost < RecoveryMs ? bull : null;
     }
 
     // 即使短按期间没有采样，也要在下一次识图前开始等待。保留同圈去重记录。
@@ -140,7 +144,7 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
             if (_mainSince is long since) _activeBeforePause += _hiddenSince.Value - since;
             _mainSince = _alignedAt = null;
             _hiddenSince = _lostSince = _adjustSince = _lastWaveAt = _badCameraSince = null;
-            _last = _boundaryStar = null;
+            _last = _boundaryBull = _waveBull = null;
             _alignKey = null;
             _tapped = false;
             _tapInProgress = false;
@@ -165,8 +169,8 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
             return Stop("追踪目标类型不符");
 
         var pulse = targets.FirstOrDefault(t => t.Tracking && t.Wave != null);
-        // 同一次边界停车始终以原星为准。异心环既不能接续，也不能绕回普通前进重置期限。
-        if (_boundaryStar != null && pulse?.Kind == StandaloneRipple && _last != null && Offset(pulse, _last) > 4)
+        // 同一次边界停车始终以原牛头为准。异心环既不能接续，也不能绕回普通前进重置期限。
+        if (_boundaryBull != null && pulse?.Kind == StandaloneRipple && _last != null && Offset(pulse, _last) > 4)
             pulse = null;
         bool validCamera = CanCheckNear(camera, confidence);
         // 停车期间仍要贴近最后实测位置。松键后只看新圆心，两帧对是否到达也必须一致。
@@ -177,15 +181,15 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
              (_adjustSince == null && Offset(pulse, observed) > 4) ||
              (ToMapDistance(before) < leg.ArrivalDistance) != (ToMapDistance(current) < leg.ArrivalDistance)))
             pulse = null;
-        if (pulse?.RecoveryOnly == true && (StoppedStar(now) == null || pulse.Wave?.Distance is not > AdjustDistance))
+        if (pulse?.RecoveryOnly == true && (StoppedBull(now) == null || pulse.Wave?.Distance is not > AdjustDistance))
             pulse = null;
         // 方位点在任何到达、微调和移动判断之前分流，绝不沿用旧方位发出移动指令。
-        if (leg.FacingOnly) return FaceStar(now, pulse, camera, confidence, dpi);
+        if (leg.FacingOnly) return FaceBull(now, pulse, camera, confidence, dpi);
 
-        // 独立强环只能延续已锁定且位置连续的六角星。首次进入和恢复后必须重新锁定。
+        // 独立强环只能延续已锁定且位置连续的牛头。首次进入和恢复后必须重新锁定。
         if (_adjustSince != null)
         {
-            if (pulse?.Kind == StandaloneRipple && (_last?.Kind != Star || Offset(pulse, _last) > 20))
+            if (pulse?.Kind == StandaloneRipple && (_last?.Kind != Bull || Offset(pulse, _last) > 20))
                 pulse = null;
             return Adjust(now, pulse, camera, confidence, dpi);
         }
@@ -194,17 +198,17 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
         if (expiredAt is long stopped && stopped > _confirmedAt && _last != null &&
             _limit.Remaining(stopped, heldMs ?? _forwardMs) <= 0) _lostSince ??= stopped;
         if (now - _lostSince >= RecoveryMs) return Stop("追踪目标丢失");
-        var active = pulse?.Kind == Star ? pulse : null;
+        var active = pulse?.Kind == Bull ? pulse : null;
         if (active != null && _last != null && !Nearby(active)) return Stop("追踪目标变化");
 
         // 箭头挡住图标时，只有确认过且位置连续的近处波纹能更新距离。远处独立波纹不能启动导航。
         if (active == null && pulse?.Wave is { Distance: <= OcclusionDistance } wave &&
-            _last is { Kind: Star } && Offset(pulse, _last) <= 20)
+            _last is { Kind: Bull } && Offset(pulse, _last) <= 20)
         {
             active = _last with
             {
                 X = wave.X, Y = wave.Y, Distance = wave.Distance, Angle = wave.Angle, Wave = wave,
-                RecoveryOnly = pulse.RecoveryOnly
+                RecoveryOnly = pulse.RecoveryOnly, Tracking = true
             };
         }
 
@@ -213,28 +217,42 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
         _previousFrameAt = now;
         // 半像素内的前进预算往往不足一帧。单帧强环只停车，不刷新移动预算或丢失期限。
         // 位移超过停车复核范围时沿用正常接近逻辑，不能一直保留远处的旧位置。
-        if (active != null && _last is { Kind: Star, Tracking: true } && Offset(active, _last) <= 4 &&
+        if (active != null && _last is { Kind: Bull, Tracking: true } && Offset(active, _last) <= 4 &&
             pulse is { Kind: StandaloneRipple, RecoveryOnly: false, PreviousRingDistance: null,
                 Wave: { Distance: > AdjustDistance and <= AdjustDistance + .5, Coverage: >= .83, Spread: >= .80 } })
         {
             _walking = false;
             _lostSince ??= now;
             bool canLink = validCamera && !_last.RecoveryOnly;
-            _boundaryStar = canLink ? active : _last;
-            return new NodeCommand("停车等待目标恢复", Star, active.Distance, active.Angle)
-                { BoundaryStar = canLink ? active : null };
+            _boundaryBull = canLink ? active : _last;
+            return new NodeCommand("停车等待目标恢复", Bull, active.Distance, active.Angle)
+                { BoundaryBull = canLink ? active : null };
         }
+        bool visible = false;
         if (active != null)
         {
-            _boundaryStar = null;
+            _boundaryBull = null;
             CheckStartScale(active);
             _confirmedAt = now;
-            // 贴边距离仅作下界。三倍图层在 2.5 秒内可走出 20 像素的防串星窗口，预留 2 像素余量。
-            double pixels = Math.Clamp((active.Distance ?? 0) - AdjustDistance, 0, 18);
+            _waveBull = pulse?.Kind == Bull ? pulse : null;
+            _waveHeld = _forwardMs;
+        }
+        else if (pulse == null && _lostSince == null && _limit.Remaining(now, _forwardMs) > 0)
+        {
+            active = FollowVisibleBull(targets);
+            visible = active != null;
+        }
+        if (active != null) _observedHeld = _forwardMs;
+        // 无波纹时仍按本帧图标转向和移动，但只有累计靠近至少一像素才刷新预算。贴边图标仅提供方向。
+        if (active != null && (!visible || !active.Edge && active.Distance <= _progressDistance - 1))
+        {
+            _progressDistance = active.Distance ?? 0;
+            // 贴边距离仅作下界。三倍图层在 2.5 秒内可走出 20 像素的防止误跟其他牛头的窗口，预留 2 像素余量。
+            double pixels = Math.Clamp(_progressDistance - AdjustDistance, 0, 18);
             _limit = new(now + InertiaMs, _forwardMs + (long)(pixels * 1000 / (WalkPixelsPerSecond * LayerScale)));
         }
         // 圆心取整可能使边界处的两帧跨过 8 像素，只允许进入微调，不重新按住前进键。
-        if (active != null && (active.Distance <= AdjustDistance || pulse?.PreviousRingDistance != null))
+        if (active?.Wave != null && (active.Distance <= AdjustDistance || pulse?.PreviousRingDistance != null))
         {
             _last = active;
             _adjustSince = now;
@@ -242,7 +260,7 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
             return Adjust(now, pulse, camera, confidence, dpi);
         }
 
-        // 即便只剩一颗无波纹图标，也可能是邻星。只沿已确认的方位前进，预估只用于提前松键。
+        // 图标丢失或无法消歧时沿最近实测方向短暂前进，不刷新实测位置或按键预算。
         bool continuing = active == null && pulse == null && _lostSince == null && _last != null &&
                           _limit.Remaining(now, _forwardMs) > 0;
         if (continuing) active = _last;
@@ -274,12 +292,15 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
         _walking = magnitude <= (_walking ? 30 : 12);
         double gain = magnitude > 90 ? 4 : magnitude > 30 ? 3 : 2;
         int dx = magnitude <= 5 ? 0 : (int)Math.Round(error * gain * dpi);
-        var command = new NodeCommand(!_walking ? "转向" : continuing ? "沿最近方向接近" : "前进",
-            active.Kind, active.Distance, bearing, error, _walking, dx) { Limit = _limit };
+        var state = continuing ? (_walking ? "沿最近方向接近" : "惯性转向")
+            : visible ? (_walking ? "图标续跟" : "图标转向")
+            : pulse?.Kind == StandaloneRipple ? (_walking ? "遮挡恢复" : "遮挡转向")
+            : _walking ? "波纹前进" : "波纹转向";
+        var command = new NodeCommand(state, active.Kind, active.Distance, bearing, error, _walking, dx) { Limit = _limit };
         if (!_walking || active.Distance is not double distance) return command;
 
-        // 独立波纹能更新实测位置，但只有当前帧看见带波纹的六角星才允许加速或起跳。
-        if (pulse?.Kind != Star || active.RecoveryOnly) return command;
+        // 只有实测牛头可以加速。惯性和独立波纹恢复仍只允许普通前进。
+        if ((!visible && pulse?.Kind != Bull) || active.RecoveryOnly) return command;
         var mode = leg.MoveMode;
         // swim 与 walk 均持续前进，入水后游戏自动切换为游泳。
         if (mode == MoveModeEnum.Swim.Code || mode == MoveModeEnum.Walk.Code) return command;
@@ -298,11 +319,41 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
         return command;
     }
 
-    // 只在当前帧六角星关联到波纹时转动。图标消失、独立环或旧方向均不能确认朝向。
-    private NodeCommand FaceStar(long now, MapTarget? pulse, float? camera, float? confidence, double dpi)
+    // 波纹间隙只接续唯一可达的图标。进入箭头遮挡区域后，仍由真实波纹判断位置。
+    private MapTarget? FollowVisibleBull(IReadOnlyList<MapTarget> targets)
+    {
+        if (_waveBull is not { Distance: > OcclusionDistance, Angle: double bearing } anchor ||
+            _last is not { Distance: > OcclusionDistance, RecoveryOnly: false } last ||
+            targets.Any(t => t.Wave != null)) return null;
+
+        // 遮挡和候选位移统一按每秒 10 像素估计。额外的 2 像素只用于图标中心取整误差。
+        double Travel(long held) => (_forwardMs - held) * .01 * LayerScale;
+        double travel = Travel(_observedHeld);
+        // 漏检后真目标可能已越过连续性窗口，不能先排除它再把窗口内的旧点当成唯一候选。
+        if (travel > 20 || last.Distance - travel <= OcclusionDistance) return null;
+
+        MapTarget? found = null;
+        foreach (var item in targets)
+        {
+            if (item is not { Kind: Bull, Tracking: false, Distance: > OcclusionDistance, Angle: double angle } ||
+                (!last.Edge && item.Distance > last.Distance + 1) || (!anchor.Edge && item.Distance > anchor.Distance + 1) ||
+                Offset(item, last) > Math.Min(20, 2 + travel) || Offset(item, anchor) > 2 + Travel(_waveHeld))
+                continue;
+
+            // 同时相对波纹原点检查横向偏移，防止逐帧小步漂移到另一枚牛头。贴边仅沿方向续跟。
+            double turn = Math.Abs(Math.IEEERemainder(angle - bearing, 360));
+            if (turn > 12 || item.Distance * Math.Sin(turn * Math.PI / 180) > 4) continue;
+            if (found != null) return null;
+            found = item;
+        }
+        return found;
+    }
+
+    // 只在当前帧牛头关联到波纹时转动。图标消失、独立环或旧方向均不能确认朝向。
+    private NodeCommand FaceBull(long now, MapTarget? pulse, float? camera, float? confidence, double dpi)
     {
         if (_last != null && now - _confirmedAt >= 2500) return Stop("追踪目标丢失");
-        if (pulse is not { Kind: Star, Angle: double bearing, Distance: > 0 } || !double.IsFinite(bearing))
+        if (pulse is not { Kind: Bull, Angle: double bearing, Distance: > 0 } || !double.IsFinite(bearing))
         {
             // 波纹间歇不计入确认次数。出现竞争波纹、视角失效或转离目标则重新确认。
             if (pulse != null || _last?.Angle is not double previous || camera is not float current ||
@@ -322,7 +373,7 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
             _badCameraSince ??= now;
             return now - _badCameraSince >= 2500
                 ? Stop("无法确认摄像机方向")
-                : new("等待方向恢复", Star, pulse.Distance, bearing);
+                : new("等待方向恢复", Bull, pulse.Distance, bearing);
         }
 
         _badCameraSince = null;
@@ -330,16 +381,16 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
         double error = Math.IEEERemainder(bearing - heading, 360);
         if (Math.Abs(error) <= MarkerMovement.FacingTolerance)
         {
-            // 两帧都需看见追踪星且视角可信，避免转动途中瞬间经过目标方向。
+            // 两帧都需看见追踪牛头且视角可信，避免转动途中瞬间经过目标方向。
             if (_alignedAt is long first && now - first >= 80)
                 return Stop("已对准方位点") with { Arrived = true };
             _alignedAt ??= now;
-            return new("确认方位点朝向", Star, pulse.Distance, bearing, error);
+            return new("确认方位点朝向", Bull, pulse.Distance, bearing, error);
         }
 
         _alignedAt = null;
         double gain = Math.Abs(error) > 90 ? 4 : Math.Abs(error) > 30 ? 3 : 2;
-        return new("原地转向", Star, pulse.Distance, bearing, error, MouseDx: (int)Math.Round(error * gain * dpi));
+        return new("原地转向", Bull, pulse.Distance, bearing, error, MouseDx: (int)Math.Round(error * gain * dpi));
     }
 
     // 末端根据波纹圆心对齐最近的单轴方向。
@@ -354,7 +405,7 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
         bool timedOut = now - _adjustSince >= 5000;
         // 先处理本帧近处且位置连续的波纹。缓存圆心只用于短时对齐，不能延长定位等待。
         if (pulse?.Wave is { Distance: double measured } wave && measured >= 0 && measured <= OcclusionDistance + 5 &&
-            _last is { Kind: Star } && (pulse.Kind is Star or StandaloneRipple) && Offset(pulse, _last) <= 20)
+            _last is { Kind: Bull } && (pulse.Kind is Bull or StandaloneRipple) && Offset(pulse, _last) <= 20)
         {
             // 已按键的同圈波纹只参与去重，不能延长等待下一次定位的时间。
             _lastWaveAt = now;
@@ -429,7 +480,7 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
     {
         // 图标宽度随分辨率变化，按图标宽度将相邻帧位移还原到 1080P。
         var icon = b.Width > 0 ? b : a;
-        var scale = icon.Width > 0 ? icon.Width / (icon.Kind == Star ? 20d : 22d) : 1d;
+        var scale = icon.Width > 0 ? icon.Width / (icon.Kind == Bull ? 20d : 22d) : 1d;
         double dx = a.X - b.X, dy = a.Y - b.Y;
         return Math.Max(Math.Abs(dx), Math.Abs(dy)) / scale;
     }

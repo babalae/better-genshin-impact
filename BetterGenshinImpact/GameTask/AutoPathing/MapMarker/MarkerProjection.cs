@@ -37,6 +37,10 @@ internal readonly record struct MarkerProjection(double OffsetX, double OffsetY,
     internal Point2d WorldCenter(int width, int height) =>
         new((OffsetX - width / 2d) / PixelsPerUnit, (OffsetY - height / 2d) / PixelsPerUnitY);
 
+    // 每个标记按发现它的那一帧反算，避免视口平移后沿用旧像素。
+    internal Point2d Unproject(Point pixel) =>
+        new((OffsetX - pixel.X) / PixelsPerUnit, (OffsetY - pixel.Y) / PixelsPerUnitY);
+
     // 世界坐标到当前截图像素。
     internal Point Project(Point2d point) => new((int)Math.Round(OffsetX - point.X * PixelsPerUnit),
         (int)Math.Round(OffsetY - point.Y * PixelsPerUnitY));

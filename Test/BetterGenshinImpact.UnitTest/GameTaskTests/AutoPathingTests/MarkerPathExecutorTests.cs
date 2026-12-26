@@ -99,12 +99,12 @@ public class MarkerPathExecutorTests
         node.Step(0, "主界面", [], 0, 1, 1);
         foreach (var distance in new[] { 72, 54, 36, 18, 1 })
         {
-            var star = new MapTarget(MapTargetDetector.Star, 168 + distance, 125, 20, 22, .95)
+            var bull = new MapTarget(MapTargetDetector.Bull, 168 + distance, 125, 20, 22, .95)
             {
                 Tracking = true, Distance = distance, Angle = 0,
                 Wave = new Ripple(168 + distance, 125, 22, .95, distance, 0)
             };
-            var command = node.Step(1000 - distance * 8, "主界面", [star], 0, 1, 1);
+            var command = node.Step(1000 - distance * 8, "主界面", [bull], 0, 1, 1);
             Assert.False(command.Finished);
             if (distance == 1) Assert.Equal('W', command.TapKey);
         }
