@@ -52,12 +52,6 @@ public class Avatar
     public int Index { get; set; }
 
     /// <summary>
-    /// 最近一次OCR识别出的CD到期时间
-    /// 是原始 E 技能（编号 "01"）的 CD 记录，
-    /// </summary>
-    private DateTime OcrSkillCd { get; set; }
-
-    /// <summary>
     /// 手动配置的技能CD，有它就不使用OCR,小于0为自动
     /// </summary>
     public double ManualSkillCd { get; set; }
@@ -72,7 +66,20 @@ public class Avatar
     /// <summary>
     /// 最近一次使用元素战技的时间
     /// </summary>
-    public DateTime LastSkillTime { get; set; }
+    public DateTime LastSkillTime
+    {
+        get => ESkillCdTracker.Current(Name).StartedAt;
+        set
+        {
+            if (value == default)
+                ESkillCdTracker.Reset(Name);
+            else
+                ESkillCdTracker.BeginAttempt(Name, value);
+        }
+    }
+
+    // 宏按下 E 后保留本次施放，松开时继续使用同一条记录。
+    internal ESkillCdTracker.Attempt? HeldSkillAttempt { get; set; }
 
     /// <summary>
     /// 元素爆发是否就绪
@@ -543,15 +550,23 @@ public class Avatar
     /// <summary>
     /// 使用元素战技 E
     /// </summary>
-    public void UseSkill(bool hold = false)
+    public void UseSkill(bool hold = false) => UseSkillWithAttempt(hold);
+
+    internal ESkillCdTracker.Attempt? UseSkillWithAttempt(bool hold = false)
     {
-        if (AvatarSpecialAction.ExecuteSpecializedAction(this, "UseSkill", Name, new ActionArgs(Hold: hold))) return;
+        var startedAt = DateTime.UtcNow;
+        if (AvatarSpecialAction.ExecuteSpecializedAction(this, "UseSkill", Name, new ActionArgs(Hold: hold)))
+        {
+            // 特化动作自行按下和松开 E，关联已有 HUD 观察，供指令的后置确认使用。
+            return ESkillCdTracker.BeginHudAttempt(Name, startedAt, DateTime.UtcNow);
+        }
 
         if (Ct is { IsCancellationRequested: true })
         {
-            return;
+            return null;
         }
 
+        var attempt = ESkillCdTracker.BeginAttempt(Name);
         if (hold)
         {
             InputHub.Foreground.SimulateAction(GIActions.ElementalSkill, KeyType.Hold);
@@ -568,26 +583,22 @@ public class Avatar
         {
             Sleep(35, Ct);
 
-            using (var region = CaptureToRectArea())
-            {
-                var cd = AfterUseSkill(region);
-                recordedCd = ESkillCdTracker.Record(Name, cd);
-            }
+            recordedCd = AfterUseSkill(attempt);
         }
 
         // 慢速设备兜底：轮询中的检测可能跨过截止时间（如开始于0.035s、结束时已0.25s），CD 数字恰好在其后才出现，超时后再补检一次
         if (recordedCd <= 0)
         {
-            using (var region = CaptureToRectArea())
-            {
-                var cd = AfterUseSkill(region);
-                recordedCd = ESkillCdTracker.Record(Name, cd);
-            }
+            recordedCd = AfterUseSkill(attempt);
         }
 
         if (recordedCd <= 0)
         {
-            recordedCd = ESkillCdTracker.ApplyFallback(Name);
+            recordedCd = ESkillCdTracker.ApplyFallback(attempt);
+        }
+        else if (ManualSkillCd > 0)
+        {
+            ESkillCdTracker.RecordEstimate(attempt, recordedCd);
         }
 
         if (recordedCd > 0)
@@ -595,6 +606,7 @@ public class Avatar
             Logger.LogInformation(hold ? "{Name} 长按元素战技，cd:{Cd} 秒" : "{Name} 点按元素战技，cd:{Cd} 秒", Name,
                 Math.Round(recordedCd, 2));
         }
+        return attempt;
     }
 
     /// <summary>
@@ -602,23 +614,25 @@ public class Avatar
     /// UseSkill 方法内会调用，如果没有使用UseSkill但是释放了技能之后记得调用一下这个方法
     /// </summary>
     /// <returns>当前技能CD</returns>
-    public double AfterUseSkill(ImageRegion? givenRegion = null)
+    public double AfterUseSkill(ImageRegion? givenRegion = null) =>
+        AfterUseSkill(ESkillCdTracker.BeginAttempt(Name), givenRegion);
+
+    internal double AfterUseSkill(ESkillCdTracker.Attempt attempt, ImageRegion? givenRegion = null, string? cdText = null,
+        DateTime? frameTime = null)
     {
-        LastSkillTime = DateTime.UtcNow;
+        var sampledAt = frameTime ?? DateTime.UtcNow;
         if (ManualSkillCd > 0)
         {
-            return GetSkillCdSeconds();
+            return Math.Max(0, ManualSkillCd - (sampledAt - attempt.StartedAt).TotalSeconds);
         }
 
-        // 调用方传入的截图由调用方负责释放，方法只释放自己创建的
-        // 公开契约：0 表示未记录到 CD（就绪或未读到数字），供调用方重试/兜底
-        if (givenRegion != null)
+        // 同一次施放已读到有效 CD 时，直接复用。未读到时仍允许调用方按原节奏补检。
+        return ESkillCdTracker.ObserveSeconds(attempt, sampledAt, () =>
         {
-            return ReadSkillCdFromScreenshot(givenRegion).Cd ?? 0;
-        }
-
-        using var region = CaptureToRectArea();
-        return ReadSkillCdFromScreenshot(region).Cd ?? 0;
+            using var capture = givenRegion == null ? CaptureToRectArea() : null;
+            var region = givenRegion ?? capture!;
+            return ReadSkillCdFromScreenshot(region, attempt, sampledAt, () => ReadSkillCdByOcr(region, cdText)).Cd;
+        }) ?? 0;
     }
 
     /// <summary>
@@ -629,27 +643,22 @@ public class Avatar
     /// 未知（置信度不足/角色不匹配）时不 OCR，避免在不确定截图归属时误读并污染记录。
     /// 注意 Cooldown 状态下 OCR 可能读不到数字（<see cref="Cd"/> 为 <c>null</c>），调用方须以 State 为准。
     /// </summary>
-    private (SkillCdState State, double? Cd) ReadSkillCdFromScreenshot(ImageRegion imageRegion, bool onlyCode01Ready = true)
+    private (SkillCdState State, double? Cd) ReadSkillCdFromScreenshot(ImageRegion imageRegion,
+        ESkillCdTracker.Attempt attempt, DateTime sampledAt, Func<double?> readCd, bool onlyCode01Ready = true)
     {
         // 未启用分类识别（默认）：不做状态分类，State 恒为 Unknown，仅 OCR 提取 CD 数
         if (!EnableESkillClassify)
         {
-            var ocrCd = ReadSkillCdByOcr(imageRegion);
-            if (ocrCd > 0)
-            {
-                ESkillCdTracker.Record(Name, ocrCd.Value);
-            }
-            return (SkillCdState.Unknown, ocrCd);
+            return (SkillCdState.Unknown, readCd());
         }
 
         var (State, Code) = IsESkillReadyByClassify(imageRegion, onlyCode01Ready);
         if (State == SkillCdState.Ready)
         {
-            // 只有原始 E（编号 "01"）的 Ready 才清零 OcrSkillCd
-            // 特殊状态技能（02/03...）的 Ready 不清零
+            // 只有原始 E（编号 "01"）的 Ready 才更新共享的就绪时间。
             if (string.Equals(Code, "01", StringComparison.OrdinalIgnoreCase))
             {
-                OcrSkillCd = DateTime.UtcNow;
+                ESkillCdTracker.RecordReady(attempt, sampledAt);
             }
             return (SkillCdState.Ready, 0);
         }
@@ -658,12 +667,11 @@ public class Avatar
         // Unknown（置信度不足/角色不匹配）时截图归属存疑，不 OCR 避免误读污染记录
         if (State == SkillCdState.Cooldown)
         {
-            var cd = ReadSkillCdByOcr(imageRegion);
-            if (cd > 0)
+            if (string.Equals(Code, "01", StringComparison.OrdinalIgnoreCase))
             {
-                ESkillCdTracker.Record(Name, cd.Value);
+                ESkillCdTracker.ConfirmCooldown(attempt, sampledAt);
             }
-            return (State, cd);
+            return (State, readCd());
         }
 
         // Unknown
@@ -675,20 +683,31 @@ public class Avatar
     /// 右下 267x132
     /// 77x77
     /// </summary>
-    /// <returns>识别到的剩余 CD 秒数；未读到数字时为 <c>null</c>（读到有效 CD 时会记入 <see cref="OcrSkillCd"/>）</returns>
-    private double? ReadSkillCdByOcr(ImageRegion imageRegion)
+    /// <returns>OCR 引擎读到的原始文本，可供同一帧的多个判断使用。</returns>
+    internal static string ReadSkillCdText(ImageRegion imageRegion)
     {
         using var eRa = imageRegion.DeriveCrop(AutoFightAssets.Get(imageRegion).ECooldownRect);
-        using var eRaWhite = OpenCvCommonHelper.InRangeHsv(eRa.SrcMat, new Scalar(0, 0, 235), new Scalar(0, 25, 255));
-        var text = OcrFactory.Paddle.OcrWithoutDetector(eRaWhite);
-        var cd = StringUtils.TryParseDouble(text);
-        if (cd is > 0 && cd <= CombatAvatar.SkillCd)
-        {
-            OcrSkillCd = DateTime.UtcNow.AddSeconds(cd);
-            return cd;
-        }
+        return ReadSkillCdText(eRa.SrcMat);
+    }
 
-        return null;
+    private static string ReadSkillCdText(Mat cooldownArea)
+    {
+        using var eRaWhite = OpenCvCommonHelper.InRangeHsv(cooldownArea, new Scalar(0, 0, 235), new Scalar(0, 25, 255));
+        return OcrFactory.Paddle.OcrWithoutDetector(eRaWhite);
+    }
+
+    private double? ReadSkillCdByOcr(ImageRegion imageRegion, string? cdText = null) =>
+        ParseSkillCd(cdText ?? ReadSkillCdText(imageRegion), CombatAvatar);
+
+    // JSON 切人或收尾补测只拿到画面，技能可能是长按释放的。
+    internal double? ReadSkillCdByOcr(Mat cooldownArea) =>
+        ParseSkillCd(ReadSkillCdText(cooldownArea), CombatAvatar, includeHold: true);
+
+    internal static double? ParseSkillCd(string text, CombatAvatar avatar, bool includeHold = false)
+    {
+        var cd = StringUtils.TryParseDouble(text);
+        var maxCd = includeHold ? Math.Max(avatar.SkillCd, avatar.SkillHoldCd) : avatar.SkillCd;
+        return cd is > 0 && cd <= maxCd ? cd : null;
     }
 
 
@@ -993,19 +1012,16 @@ public class Avatar
     }
 
     /// <summary>
-    /// 纯 OCR 视角的 E 技能三态：只依据 OCR 记录（<see cref="OcrSkillCd"/>）与最近一次使用时间
-    /// （<see cref="LastSkillTime"/>）的相对新旧判断记录可信度。
+    /// 从本次施放的实测记录推算 E 技能的三态。
     /// </summary>
     private SkillCdState GetSkillCdStateFromRecord()
     {
-        // OCR 记录晚于最近一次使用 → 记录可信
-        if (OcrSkillCd > LastSkillTime)
+        return GetSkillCdSecondsV2() switch
         {
-            return DateTime.UtcNow > OcrSkillCd ? SkillCdState.Ready : SkillCdState.Cooldown;
-        }
-
-        // 从未使用过（默认时间）→ 就绪；否则记录是过期的（用过但没读到 CD）
-        return LastSkillTime == default ? SkillCdState.Ready : SkillCdState.Unknown;
+            null => SkillCdState.Unknown,
+            > 0 => SkillCdState.Cooldown,
+            _ => SkillCdState.Ready
+        };
     }
 
     /// <summary>
@@ -1016,7 +1032,7 @@ public class Avatar
     /// <param name="onlyCode01Ready">
     /// 透传给 <see cref="IsESkillReadyByClassify"/>：
     /// <c>true</c>（默认）仅原始 E（编号 "01"）就绪才返回 Ready，特殊状态技能（02/03...）视为 Cooldown；
-    /// <c>false</c> 时特殊状态技能就绪也返回 Ready，但清零 <see cref="OcrSkillCd"/> 仍只对编号 "01" 生效（特殊状态技能 Ready 不污染原始 E 的 OCR 视角记录）。
+    /// <c>false</c> 时特殊状态技能就绪也返回 Ready，但仅编号 "01" 就绪时更新共享记录。
     /// </param>
     public SkillCdState GetSkillCdState(bool onlyCode01Ready = true)
     {
@@ -1027,13 +1043,16 @@ public class Avatar
             return ManualSkillCd > dif.TotalSeconds ? SkillCdState.Cooldown : SkillCdState.Ready;
         }
 
-        // 场上角色走视觉判定优先：用 ONNX 分类器判 E 技能状态，置信度足够时优先返回
+        // 场上分类仍使用当前画面，以便识别特殊 E 状态或提前就绪。
+        var attempt = ESkillCdTracker.Current(Name);
+        var sampledAt = DateTime.UtcNow;
         using (var region = CaptureToRectArea())
         {
             var context = new AvatarActiveCheckContext();
             if (CombatScenes.GetActiveAvatarIndex(region, context) == Index)
             {
-                var (state, _) = ReadSkillCdFromScreenshot(region, onlyCode01Ready);
+                var (state, _) = ReadSkillCdFromScreenshot(region, attempt, sampledAt,
+                    () => ESkillCdTracker.ObserveSeconds(attempt, sampledAt, () => ReadSkillCdByOcr(region)), onlyCode01Ready);
                 if (state != SkillCdState.Unknown)
                 {
                     return state;
@@ -1048,13 +1067,9 @@ public class Avatar
     }
 
     /// <summary>
-    /// 复位 E 技能的使用记录（<see cref="OcrSkillCd"/> 与 <see cref="LastSkillTime"/>）
+    /// 复位该角色的 E 技能使用记录。
     /// </summary>
-    public void ResetSkillCdRecord()
-    {
-        OcrSkillCd = default;
-        LastSkillTime = default;
-    }
+    public void ResetSkillCdRecord() => ESkillCdTracker.Reset(Name);
 
     /// <summary>
     /// 计算上一次使用技能到现在还剩下多长时间的cd
@@ -1067,12 +1082,11 @@ public class Avatar
             case < 0:
                 {
                     var now = DateTime.UtcNow;
-                    // 若未经过OCR的技能释放,上次时间加上最长的技能时间
+                    var attempt = ESkillCdTracker.Current(Name);
+                    // 若本次施放未得到实测值，仍按原有角色技能上限计算。
                     var maxCd = Math.Max(CombatAvatar.SkillHoldCd, CombatAvatar.SkillCd);
-                    var target =
-                        LastSkillTime >= OcrSkillCd
-                            ? LastSkillTime.AddSeconds(Math.Max(CombatAvatar.SkillHoldCd, CombatAvatar.SkillCd))
-                            : OcrSkillCd;
+                    var measuredUntil = attempt.MeasuredUntil;
+                    var target = measuredUntil == default ? attempt.StartedAt.AddSeconds(maxCd) : measuredUntil;
                     var result = now > target ? 0d : (target - now).TotalSeconds;
                     if (!(result > maxCd)) return result;
                     Logger.LogWarning("{Name}的当前技能CD大于其最大技能CD{MaxCd}。如果你没有调整系统时间的话，这是一个bug。", Name, maxCd);
@@ -1096,7 +1110,7 @@ public class Avatar
 
     /// <summary>
     /// 计算剩余技能 CD 的可信版本：与 <see cref="GetSkillCdState"/> 同源，只依据
-    /// <see cref="ManualSkillCd"/> 手动配置与 <see cref="OcrSkillCd"/> OCR 记录，
+    /// <see cref="ManualSkillCd"/> 手动配置与本次施放的实测记录，
     /// 不使用 <see cref="CombatAvatar.SkillCd"/> 做推算（对 CD 从持续时间结束后才起算的角色不准）。
     /// 返回值三态：&gt;0 冷却中剩余秒数；0 确定就绪；null 未知（用过但没读到 CD）。
     /// </summary>
@@ -1109,15 +1123,15 @@ public class Avatar
             return ManualSkillCd > dif.TotalSeconds ? ManualSkillCd - dif.TotalSeconds : 0;
         }
 
-        // OCR 记录可信判定与 GetOcrSkillCdState 一致：只认晚于最近一次使用时间的记录
-        if (OcrSkillCd > LastSkillTime)
+        var attempt = ESkillCdTracker.Current(Name);
+        var measuredUntil = attempt.MeasuredUntil;
+        if (measuredUntil != default)
         {
-            var remaining = (OcrSkillCd - DateTime.UtcNow).TotalSeconds;
-            return remaining > 0 ? remaining : 0;
+            return Math.Max(0, (measuredUntil - DateTime.UtcNow).TotalSeconds);
         }
 
         // 从未使用过 → 就绪；用过但记录过期/缺失 → 未知
-        return LastSkillTime == default ? 0 : null;
+        return attempt.StartedAt == default ? 0 : null;
     }
 
     /// <summary>
