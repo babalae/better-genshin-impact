@@ -30,6 +30,7 @@ using System.Dynamic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -40,6 +41,7 @@ using Wpf.Ui;
 using Wpf.Ui.Controls;
 using Wpf.Ui.Violeta.Controls;
 using Button = Wpf.Ui.Controls.Button;
+using ConfigService = BetterGenshinImpact.Service.ConfigService;
 using MessageBoxButton = System.Windows.MessageBoxButton;
 using MessageBoxResult = Wpf.Ui.Controls.MessageBoxResult;
 using StackPanel = Wpf.Ui.Controls.StackPanel;
@@ -620,7 +622,7 @@ public partial class ScriptControlViewModel : ViewModel
         }
     }
 
-    /// <summary>一条龙按名称识别内置任务，必须在移动配置组文件前排除这些名称。</summary>
+    /// <summary>一条龙按名称识别内置任务。新文件发布时内部组名必须已更新，失败时不迁移引用。</summary>
     internal static bool TryRenameScriptGroupFile(string folder, string oldName, string newName)
     {
         if (OneDragonTaskItem.BuiltInTaskNames.Contains(newName))
@@ -628,7 +630,26 @@ public partial class ScriptControlViewModel : ViewModel
             return false;
         }
 
-        File.Move(Path.Combine(folder, $"{oldName}.json"), Path.Combine(folder, $"{newName}.json"));
+        if (!OneDragonFlowConfigStore.IsConfigName(oldName) || !OneDragonFlowConfigStore.IsConfigName(newName))
+        {
+            throw new IOException("配置组名称无效");
+        }
+
+        var original = Path.Combine(folder, $"{oldName}.json");
+        var destination = Path.Combine(folder, $"{newName}.json");
+        OneDragonFlowConfigStore.RenameConfigFile(original, destination, source =>
+        {
+            // 从磁盘上的最新内容改名，保留项目名称、参数和未知字段，不用页面缓存覆盖其他实例的编辑。
+            var group = JsonSerializer.Deserialize<JsonObject>(source, ConfigService.JsonOptions)
+                        ?? throw new JsonException("配置组文件为空");
+            var keys = group.Select(p => p.Key).Where(k => k.Equals("name", StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (keys.Length > 1)
+            {
+                throw new JsonException("配置组存在重复的名称字段");
+            }
+            group[keys.FirstOrDefault() ?? "name"] = newName;
+            return group.ToJsonString(ConfigService.JsonOptions);
+        });
         return true;
     }
 
@@ -672,21 +693,17 @@ public partial class ScriptControlViewModel : ViewModel
             else
             {
                 var oldName = item.Name;
+                var unsynced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 try
                 {
-                    // 持有一条龙目录写锁后移动配置组，并同步按名称保存的任务。
+                    // 持有一条龙目录写锁后写入新组名，并同步按名称保存的任务。
                     if (!OneDragonFlowConfigStore.RenameScriptGroupReferences(OneDragonFlowConfigStore.Folder, oldName, str,
-                        (path, ex) => _logger.LogWarning(ex, "更新一条龙配置组引用失败：{Path}", path),
-                        () =>
+                        (path, ex) =>
                         {
-                            if (!TryRenameScriptGroupFile(ScriptGroupPath, oldName, str))
-                            {
-                                return false;
-                            }
-                            item.Name = str;
-                            WriteScriptGroup(item);
-                            return true;
-                        }))
+                            unsynced.Add(Path.GetFileName(path));
+                            _logger.LogWarning(ex, "更新一条龙配置组引用失败：{Path}", path);
+                        },
+                        () => TryRenameScriptGroupFile(ScriptGroupPath, oldName, str)))
                     {
                         _snackbarService.Show(
                             I18nService.Instance.Translate("配置组重命名失败"),
@@ -695,7 +712,7 @@ public partial class ScriptControlViewModel : ViewModel
                         return;
                     }
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
                 {
                     _logger.LogWarning(e, "配置组重命名失败：{Name}", oldName);
                     _snackbarService.Show(I18nService.Instance.Translate("配置组重命名失败"),
@@ -703,9 +720,17 @@ public partial class ScriptControlViewModel : ViewModel
                     return;
                 }
 
+                item.Name = str;
                 if (item.NextFlag)
                 {
                     _config.NextScriptGroupName = item.Name;
+                }
+                if (unsynced.Count > 0)
+                {
+                    // 旧组名可能被其他配置组复用。解除写锁后由用户核对，不能再按旧组名批量重试。
+                    var hint = I18nService.Instance.Translate("配置组已改名。请重新打开以下一条龙配置，核对并按需重新选择配置组。");
+                    ThemedMessageBox.Show($"{hint}\n{oldName} → {str}\n{string.Join("、", unsynced)}",
+                        I18nService.Instance.Translate("一条龙配置未完全同步"));
                 }
             }
         }

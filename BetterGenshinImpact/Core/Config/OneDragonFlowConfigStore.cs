@@ -113,44 +113,52 @@ public static class OneDragonFlowConfigStore
         var rename = originalName != pending.Name;
         var destination = Path.Combine(folder, $"{pending.Name}.json");
         var json = JsonConvert.SerializeObject(pending, Formatting.Indented);
+        if (rename && File.Exists(original))
+        {
+            RenameConfigFile(original, destination, _ => json);
+        }
+        else
+        {
+            WriteAtomically(destination, json, overwrite: !rename);
+        }
+        return true;
+    }
+
+    /// <summary>调用方持有目录写锁。配置组和一条龙都先准备完整的新内容，再发布新文件并删除旧文件。</summary>
+    internal static void RenameConfigFile(string original, string destination, Func<Stream, string> prepare)
+    {
         // 发布新文件之前取得旧文件的删除权限，直到删除完成才关闭。
         // 已有读者不允许删除时直接失败，后来的读者也必须共享删除权限。
-        using var source = rename && File.Exists(original)
-            ? new FileInfo(original).Create(FileMode.Open, FileSystemRights.Read | FileSystemRights.Delete,
-                FileShare.Read | FileShare.Delete, 4096, FileOptions.None, null)
-            : null;
-        if (source != null && File.GetAttributes(original).HasFlag(FileAttributes.ReadOnly))
+        using var source = new FileInfo(original).Create(FileMode.Open, FileSystemRights.Read | FileSystemRights.Delete,
+            FileShare.Read | FileShare.Delete, 4096, FileOptions.None, null);
+        if (File.GetAttributes(original).HasFlag(FileAttributes.ReadOnly))
         {
             throw new UnauthorizedAccessException("原配置文件只读，无法重命名：" + original);
         }
+        var json = prepare(source);
         // 目标已存在时在此直接失败，不能进入下方只针对本次新文件的回滚逻辑。
-        WriteAtomically(destination, json, overwrite: !rename);
-        if (source != null)
+        WriteAtomically(destination, json, overwrite: false);
+        try
         {
-            // 先写入新文件，成功后再删除旧文件。
+            File.Delete(original);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // 仍持有写锁。撤回本次创建的文件，外部程序已改写的内容则原样保留。
             try
             {
-                File.Delete(original);
+                if (File.ReadAllText(destination) == json)
+                {
+                    File.Delete(destination);
+                }
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception rollback) when (rollback is IOException or UnauthorizedAccessException)
             {
-                // 仍持有写锁。撤回本次创建的文件，外部程序已改写的内容则原样保留。
-                try
-                {
-                    if (File.ReadAllText(destination) == json)
-                    {
-                        File.Delete(destination);
-                    }
-                }
-                catch (Exception rollback) when (rollback is IOException or UnauthorizedAccessException)
-                {
-                    throw new IOException("配置重命名失败，无法撤回新文件：" + destination,
-                        new AggregateException(e, rollback));
-                }
-                throw;
+                throw new IOException("配置重命名失败，无法撤回新文件：" + destination,
+                    new AggregateException(e, rollback));
             }
+            throw;
         }
-        return true;
     }
 
     /// <summary>配置名只能是当前目录内的文件名，不能包含路径。</summary>
@@ -178,7 +186,10 @@ public static class OneDragonFlowConfigStore
             {
                 return true;
             }
-            foreach (var path in files)
+            // 短暂的共享冲突放回本批末尾，重读后再试。整批共用等待上限，不跨越目录写锁重放旧名称。
+            var pending = new Queue<string>(files);
+            var retryUntil = Environment.TickCount64 + 200;
+            while (pending.TryDequeue(out var path))
             {
                 try
                 {
@@ -191,6 +202,11 @@ public static class OneDragonFlowConfigStore
                     }
                     WriteAtomically(path, config.ToString(Formatting.Indented));
                     changed.Add(path);
+                }
+                catch (IOException e) when ((e.HResult & 0xffff) is 32 or 33 && Environment.TickCount64 < retryUntil)
+                {
+                    pending.Enqueue(path);
+                    Thread.Sleep(20);
                 }
                 catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
                 {

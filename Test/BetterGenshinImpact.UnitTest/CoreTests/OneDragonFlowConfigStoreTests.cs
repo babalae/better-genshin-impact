@@ -99,7 +99,94 @@ public class OneDragonFlowConfigStoreTests : IDisposable
 
         Assert.True(ScriptControlViewModel.TryRenameScriptGroupFile(_folder, "采集", "矿石"));
         Assert.False(File.Exists(path));
-        Assert.Equal("{}", File.ReadAllText(Path.Combine(_folder, "矿石.json")));
+        Assert.Equal("矿石", (string?)JObject.Parse(File.ReadAllText(Path.Combine(_folder, "矿石.json")))["name"]);
+    }
+
+    /// <summary>配置组文件名、内部名称及一条龙引用同时更新，其他字段保持原值。</summary>
+    [Theory]
+    [InlineData("name")]
+    [InlineData("Name")]
+    public void RenameScriptGroupReferences_PublishesMatchingGroupName(string key)
+    {
+        var groups = Directory.CreateDirectory(Path.Combine(_folder, "groups")).FullName;
+        var original = Path.Combine(groups, "采集.json");
+        var flow = Path.Combine(_folder, "日常.json");
+        File.WriteAllText(original, $$"""{"{{key}}":"采集","projects":[{"name":"采集"}],"extra":42}""");
+        File.WriteAllText(flow, """{"TaskDefinitions":{"a":"采集"}}""");
+
+        Assert.True(OneDragonFlowConfigStore.RenameScriptGroupReferences(_folder, "采集", "矿石",
+            (_, e) => throw e, () => ScriptControlViewModel.TryRenameScriptGroupFile(groups, "采集", "矿石")));
+
+        Assert.False(File.Exists(original));
+        var group = JObject.Parse(File.ReadAllText(Path.Combine(groups, "矿石.json")));
+        Assert.Equal("矿石", (string?)group[key]);
+        Assert.Equal("采集", (string?)group["projects"]![0]!["name"]);
+        Assert.Equal(42, (int)group["extra"]!);
+        Assert.Equal("矿石", (string?)JObject.Parse(File.ReadAllText(flow))["TaskDefinitions"]!["a"]);
+    }
+
+    /// <summary>损坏或有歧义的配置组不做猜测，保留原文件。</summary>
+    [Theory]
+    [InlineData("{")]
+    [InlineData("null")]
+    [InlineData("""{"Name":"旧名","name":"另一组"}""")]
+    public void TryRenameScriptGroupFile_RejectsInvalidGroup(string json)
+    {
+        var original = Path.Combine(_folder, "采集.json");
+        File.WriteAllText(original, json);
+        Assert.ThrowsAny<System.Text.Json.JsonException>(() =>
+            ScriptControlViewModel.TryRenameScriptGroupFile(_folder, "采集", "矿石"));
+        Assert.Equal(json, File.ReadAllText(original));
+        Assert.False(File.Exists(Path.Combine(_folder, "矿石.json")));
+    }
+
+    /// <summary>目标组已存在时不能替换它，也不删除原组。</summary>
+    [Fact]
+    public void TryRenameScriptGroupFile_LeavesExistingTargetAlone()
+    {
+        var original = Path.Combine(_folder, "采集.json");
+        var target = Path.Combine(_folder, "矿石.json");
+        File.WriteAllText(original, """{"name":"采集"}""");
+        File.WriteAllText(target, """{"name":"矿石","index":7}""");
+        Assert.ThrowsAny<IOException>(() => ScriptControlViewModel.TryRenameScriptGroupFile(_folder, "采集", "矿石"));
+        Assert.Equal("""{"name":"采集"}""", File.ReadAllText(original));
+        Assert.Equal("""{"name":"矿石","index":7}""", File.ReadAllText(target));
+    }
+
+    /// <summary>只读配置组不能发布新名称，旧文件和一条龙引用均保留，恢复写入后可重试。</summary>
+    [Fact]
+    public void RenameScriptGroupReferences_DoesNotMigrateWhenGroupCannotBeSaved()
+    {
+        var groups = Directory.CreateDirectory(Path.Combine(_folder, "groups")).FullName;
+        var original = Path.Combine(groups, "采集.json");
+        var target = Path.Combine(groups, "矿石.json");
+        var flow = Path.Combine(_folder, "日常.json");
+        const string groupJson = """{"name":"采集"}""";
+        const string flowJson = """{"TaskDefinitions":{"a":"采集"}}""";
+        File.WriteAllText(original, groupJson);
+        File.WriteAllText(flow, flowJson);
+        bool Rename() => OneDragonFlowConfigStore.RenameScriptGroupReferences(_folder, "采集", "矿石",
+            (_, e) => throw e, () => ScriptControlViewModel.TryRenameScriptGroupFile(groups, "采集", "矿石"));
+
+        File.SetAttributes(original, FileAttributes.ReadOnly);
+        try
+        {
+            Assert.Throws<UnauthorizedAccessException>(() => Rename());
+            Assert.Equal(groupJson, File.ReadAllText(original));
+            Assert.False(File.Exists(target));
+            Assert.Equal(flowJson, File.ReadAllText(flow));
+        }
+        finally
+        {
+            foreach (var path in Directory.GetFiles(groups))
+            {
+                File.SetAttributes(path, FileAttributes.Normal);
+            }
+        }
+
+        Assert.True(Rename());
+        Assert.Equal("矿石", (string?)JObject.Parse(File.ReadAllText(target))["name"]);
+        Assert.Equal("矿石", (string?)JObject.Parse(File.ReadAllText(flow))["TaskDefinitions"]!["a"]);
     }
 
     /// <summary>计数回写时，当前任务列表和其他配置均应保留新名称，冲突文件不应同步。</summary>
@@ -184,6 +271,52 @@ public class OneDragonFlowConfigStoreTests : IDisposable
         Assert.False(cached.TaskEnabledList["采集"]);
         Assert.True(cached.TaskEnabledList["矿石"]);
         Assert.Equal("采集", cached.NextTaskId);
+    }
+
+    /// <summary>临时被占用的配置在同一批内重试，重读后保留占用者的最新修改。</summary>
+    [Fact]
+    public void RenameScriptGroupReferences_RetriesBusyFileWithLatestValues()
+    {
+        var busy = Path.Combine(_folder, "a.json");
+        var broken = Path.Combine(_folder, "b.json");
+        File.WriteAllText(busy, """{"TaskDefinitions":{"a":"采集"}}""");
+        File.WriteAllText(broken, "{");
+        using var handle = File.Open(busy, FileMode.Open, FileAccess.Read, FileShare.None);
+        var errors = new List<string>();
+        OneDragonFlowConfigStore.RenameScriptGroupReferences(_folder, "采集", "矿石", (path, _) =>
+        {
+            errors.Add(path);
+            if (path == broken)
+            {
+                // 处理其他文件时解除占用，不依赖计时器或线程调度。
+                handle.Dispose();
+                File.WriteAllText(busy, """{"TaskDefinitions":{"a":"采集"},"AutoBossCompletedRunCount":7}""");
+            }
+        });
+        Assert.Equal(broken, Assert.Single(errors));
+        var saved = JObject.Parse(File.ReadAllText(busy));
+        Assert.Equal("矿石", (string?)saved["TaskDefinitions"]!["a"]);
+        Assert.Equal(7, (int)saved["AutoBossCompletedRunCount"]!);
+    }
+
+    /// <summary>持续被占用时只报告该文件一次，其他配置仍能完成更新。</summary>
+    [Fact]
+    public void RenameScriptGroupReferences_ReportsOnlyUnresolvedFiles()
+    {
+        var busy = Path.Combine(_folder, "日常.json");
+        var other = Path.Combine(_folder, "周常.json");
+        const string json = """{"TaskDefinitions":{"a":"采集"}}""";
+        File.WriteAllText(busy, json);
+        File.WriteAllText(other, json);
+        var errors = new List<string>();
+        using (File.Open(busy, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            OneDragonFlowConfigStore.RenameScriptGroupReferences(_folder, "采集", "矿石",
+                (path, _) => errors.Add(path));
+        }
+        Assert.Equal(busy, Assert.Single(errors));
+        Assert.Equal(json, File.ReadAllText(busy));
+        Assert.Equal("矿石", (string?)JObject.Parse(File.ReadAllText(other))["TaskDefinitions"]!["a"]);
     }
 
     /// <summary>一份缓存同步失败不能中断其余文件的更新。</summary>
