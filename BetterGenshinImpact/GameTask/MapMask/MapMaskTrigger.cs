@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Core.Recognition.OpenCv;
+using BetterGenshinImpact.GameTask.AutoTrackPath;
 using BetterGenshinImpact.GameTask.Common.BgiVision;
 using BetterGenshinImpact.GameTask.Common.Element.Assets;
 using BetterGenshinImpact.GameTask.Common.Map.Maps;
@@ -134,6 +135,10 @@ public class MapMaskTrigger : ITaskTrigger
     private sealed class ComputeWorkItem : IDisposable
     {
         public required string MapMatchingMethod { get; init; }
+        // 与入队的地图截图绑定的定位配置。
+        public BigMapPositioning Positioning { get; init; }
+        // 当前截图对应的滑块缩放等级。
+        public double? BigMapZoom { get; init; }
 
         /// <summary>截图时间。定位在后台执行，完成时已经过去了一段时间</summary>
         public TimeSpan CapturedAt { get; init; }
@@ -203,7 +208,19 @@ public class MapMaskTrigger : ITaskTrigger
         try
         {
             var region = content.CaptureRectArea;
-            var inBigMapUi = content.CurrentGameUiCategory == GameUiCategory.BigMap || Bv.IsInBigMapUi(region);
+            var positioning = new BigMapPositioning(_config.TpConfig, _logger);
+            var inBigMapUi = content.CurrentGameUiCategory == GameUiCategory.BigMap;
+            double? zoom = null;
+            if (!inBigMapUi && positioning.Enabled)
+            {
+                // 仅设置按钮命中时仍可使用背景，标记滑块已查找，避免后台重复识别。
+                inBigMapUi = positioning.CheckMap(region, out zoom, allowSettingsOnly: true);
+                zoom ??= double.NaN;
+            }
+            else if (!inBigMapUi)
+            {
+                inBigMapUi = Bv.IsInBigMapUi(region);
+            }
             var mapMatchingMethod = _config.PathingConditionConfig.MapMatchingMethod;
             MaskMapViewport? miniMapViewport = null;
 
@@ -232,11 +249,13 @@ public class MapMaskTrigger : ITaskTrigger
 
                     if (_stableCount == 0)
                     {
-                        var greyMat = region.CacheGreyMat.Clone();
                         EnqueueBigMapCompute(new ComputeWorkItem
                         {
                             MapMatchingMethod = mapMatchingMethod,
-                            Mat = greyMat
+                            Positioning = positioning,
+                            // 克隆灰度图后没有原始捕获区域，入队前排除不支持网络定位的帧。
+                            BigMapZoom = positioning.CanUseLandmarks(region) ? zoom : double.NaN,
+                            Mat = region.CacheGreyMat.Clone()
                         });
                     }
                 }
@@ -383,7 +402,13 @@ public class MapMaskTrigger : ITaskTrigger
             return;
         }
 
-        var viewport = _bigMapLocator.Locate(workItem.Mat, _lastMapType);
+        var positioning = workItem.Positioning;
+        var preferred = _lastMapType;
+        var viewport = positioning.Enabled
+            ? positioning.Resolve<MaskMapViewport>(
+                () => _bigMapLocator.Locate(workItem.Mat, preferred, positioning),
+                () => BigMapSceneLocator.LocateLandmarks(workItem.Mat, positioning, workItem.BigMapZoom))
+            : _bigMapLocator.Locate(workItem.Mat, preferred);
         if (viewport is { } located)
         {
             _lastMapType = located.MapType;

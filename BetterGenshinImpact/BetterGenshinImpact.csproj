@@ -206,6 +206,9 @@
 		<None Update="GameTask\AutoSkip\Assets\*.json">
 		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
 		</None>
+		<None Update="GameTask\AutoTrackPath\Assets\1920x1080\*.png">
+		  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
 		<None Update="GameTask\AutoTrackPath\Assets\tp.json">
 		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
 		</None>

@@ -39,28 +39,28 @@ public class TeyvatMap : SceneBaseMap
     // 大地图使用256  相对 2048 区块的缩放比例  2048/256=8
     public const int BigMap256ScaleTo2048 = 8;
 
-    public override Point2f GetBigMapPosition(Mat greyBigMapMat)
+    public override Point2f GetBigMapPosition(Mat greyBigMapMat, double? bigMapErrorLimit = null)
     {
         greyBigMapMat = ResizeHelper.Resize(greyBigMapMat, 1d / 4);
         var layer = BigMapTeyvat256Layer.GetInstance(this);
-        return SiftMatcher.Match(layer.TrainKeyPoints, layer.TrainDescriptors, greyBigMapMat);
+        return SiftMatcher.Match(layer.TrainKeyPoints, layer.TrainDescriptors, greyBigMapMat, bigMapErrorLimit: bigMapErrorLimit);
     }
 
-    public override Point2f GetBigMapPosition(Mat greyBigMapMat, Point2f expectedCenter)
+    public override Point2f GetBigMapPosition(Mat greyBigMapMat, Point2f expectedCenter, double? bigMapErrorLimit = null)
     {
         var expectedCenter256 = new Point2f(
             expectedCenter.X / BigMap256ScaleTo2048,
             expectedCenter.Y / BigMap256ScaleTo2048);
-        return BigMapTeyvat256Layer.GetInstance(this).GetBigMapPosition(greyBigMapMat, expectedCenter256);
+        return BigMapTeyvat256Layer.GetInstance(this).GetBigMapPosition(greyBigMapMat, expectedCenter256, bigMapErrorLimit);
     }
 
-    public override Rect GetBigMapRect(Mat greyBigMapMat)
+    public override Rect GetBigMapRect(Mat greyBigMapMat, double? bigMapErrorLimit = null)
     {
-        return BigMapTeyvat256Layer.GetInstance(this).GetBigMapRect(greyBigMapMat);
+        return BigMapTeyvat256Layer.GetInstance(this).GetBigMapRect(greyBigMapMat, bigMapErrorLimit);
     }
 
-    public Rect GetBigMapRect(Mat greyBigMapMat, Rect prevRect)
+    public Rect GetBigMapRect(Mat greyBigMapMat, Rect prevRect, double? bigMapErrorLimit = null)
     {
-        return BigMapTeyvat256Layer.GetInstance(this).GetBigMapRect(greyBigMapMat, prevRect);
+        return BigMapTeyvat256Layer.GetInstance(this).GetBigMapRect(greyBigMapMat, prevRect, bigMapErrorLimit);
     }
 }

@@ -4,6 +4,7 @@ using System.Linq;
 using BetterGenshinImpact.Core.Mask;
 using BetterGenshinImpact.Core.Recognition.OpenCv;
 using BetterGenshinImpact.Core.Recognition.OpenCv.FeatureMatch;
+using BetterGenshinImpact.GameTask.AutoTrackPath;
 using BetterGenshinImpact.GameTask.Common.Map.Maps;
 using BetterGenshinImpact.GameTask.Common.Map.Maps.Base;
 using BetterGenshinImpact.GameTask.Common.Map.Maps.Layer;
@@ -42,7 +43,8 @@ internal sealed class BigMapSceneLocator
     /// <summary>识别地图并定位视口，全部地图都匹配失败时返回 null。</summary>
     /// <param name="greyBigMap">大地图界面的灰度截图。</param>
     /// <param name="preferred">最先匹配的地图，通常是上一次的结果。</param>
-    public MaskMapViewport? Locate(Mat greyBigMap, MapTypes preferred)
+    /// <param name="positioning">优先模式附加背景几何校验，默认沿用原有匹配。</param>
+    public MaskMapViewport? Locate(Mat greyBigMap, MapTypes preferred, BigMapPositioning positioning = default)
     {
         using var resized = new Mat();
         Cv2.Resize(greyBigMap, resized, new Size(QueryWidth, QueryWidth * greyBigMap.Height / greyBigMap.Width),
@@ -51,7 +53,8 @@ internal sealed class BigMapSceneLocator
 
         foreach (var mapType in Enum.GetValues<MapTypes>().OrderByDescending(type => type == preferred))
         {
-            if (Match(query, mapType) is { } viewport)
+            double? limit = positioning.Enabled ? positioning.ErrorLimit(mapType.ToString()) : null;
+            if (Match(query, mapType, limit) is { } viewport)
             {
                 return new MaskMapViewport(mapType, viewport);
             }
@@ -61,10 +64,10 @@ internal sealed class BigMapSceneLocator
     }
 
     /// <summary>与一张地图匹配并校验，返回该地图底图坐标下的视口，失败返回 null。</summary>
-    private WpfRect? Match(QueryFeatures query, MapTypes mapType)
+    private WpfRect? Match(QueryFeatures query, MapTypes mapType, double? errorLimit)
     {
         var scene = GetScene(mapType);
-        if (Feature2DExtensions.KnnMatchTransform(query, scene.Features) is not { } transform ||
+        if (Feature2DExtensions.KnnMatchTransform(query, scene.Features, errorLimit) is not { } transform ||
             transform.InlierCount < MinInliers || !transform.IsUniformScale(ScaleTolerance))
         {
             return null;
@@ -77,10 +80,37 @@ internal sealed class BigMapSceneLocator
         var centerX = transform.Center.X * scene.FeatureScale;
         var centerY = transform.Center.Y * scene.FeatureScale;
 
-        var isValid = width / scene.Map.MapImageScale is >= MinViewportWidth and <= MaxViewportWidth &&
-                      centerX >= 0 && centerX < scene.Map.MapSize.Width &&
-                      centerY >= 0 && centerY < scene.Map.MapSize.Height;
-        return isValid ? new WpfRect(centerX - width / 2, centerY - height / 2, width, height) : null;
+        return CheckViewport(scene.Map, centerX, centerY, width, height, errorLimit.HasValue ? query.ImageSize : null);
+    }
+
+    /// <summary>地标直接从世界坐标转换到所属底图，不经过提瓦特 256 级特征坐标。</summary>
+    internal static MaskMapViewport? LocateLandmarks(Mat gray, BigMapPositioning positioning, double? zoom)
+    {
+        if (positioning.GetSceneGrid(gray, zoom ?? positioning.ReadZoom(gray)) is not { } match) return null;
+        var map = (SceneBaseMap)MapManager.GetMap(match.Map, "SIFT");
+        var image = map.ConvertGenshinMapCoordinatesToImageCoordinates(match.Grid.WorldRect(gray.Width, gray.Height));
+        var rect = CheckViewport(map, image.X + image.Width / 2d, image.Y + image.Height / 2d,
+            image.Width, image.Height, gray.Size());
+        return rect is { } valid ? new MaskMapViewport(match.Map, valid) : null;
+    }
+
+    /// <summary>校验底图中心及视口宽度。仅优先模式传入截图尺寸，附加高度和等比校验。</summary>
+    internal static WpfRect? CheckViewport(SceneBaseMap map, double centerX, double centerY, double width, double height, Size? querySize)
+    {
+        double worldWidth = width / map.MapImageScale;
+        var isValid = worldWidth is >= MinViewportWidth and <= MaxViewportWidth &&
+                      centerX >= 0 && centerX < map.MapSize.Width &&
+                      centerY >= 0 && centerY < map.MapSize.Height;
+        if (!isValid) return null;
+
+        if (querySize is { } size)
+        {
+            // 原 256 级每像素对应 4 个游戏单位。换算后各地图共用同一高度范围和等比容差。
+            double worldHeight = height / map.MapImageScale;
+            if (worldHeight is < 160 or > 7200 ||
+                Math.Abs(worldWidth * size.Height - worldHeight * size.Width) > 44d * (size.Width + size.Height)) return null;
+        }
+        return new WpfRect(centerX - width / 2, centerY - height / 2, width, height);
     }
 
     /// <summary>取得底图特征，首次使用时加载并建立索引。</summary>
