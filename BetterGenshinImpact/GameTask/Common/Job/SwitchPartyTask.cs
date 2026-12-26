@@ -195,8 +195,14 @@ public class SwitchPartyTask
         GameCaptureRegion.GameRegion1080PPosClick(700, 125);
         await Task.Delay(Ms(50), ct);
         InputHub.Foreground.Mouse.LeftButtonDown();
-        await Task.Delay(Ms(450), ct);
-        InputHub.Foreground.Mouse.LeftButtonUp();
+        try
+        {
+            await Task.Delay(Ms(450), ct);
+        }
+        finally
+        {
+            InputHub.Foreground.Mouse.LeftButtonUp();
+        }
         await Task.Delay(Ms(100), ct);
 
         // 逐页查找
@@ -288,8 +294,8 @@ public class SwitchPartyTask
             {
                 page.ClickTo(textRegion.Right + 100 * _assetScale, textRegion.Bottom);
                 await Delay(Ms(200), ct);
+                await ConfirmParty(ct, isInPartyViewUi);
                 Logger.LogInformation("切换队伍成功: {Text}", textRegion.Text);
-                await ConfirmParty(page, ct, isInPartyViewUi);
 
                 RunnerContext.Instance.ClearCombatScenes();
                 return true;
@@ -299,9 +305,23 @@ public class SwitchPartyTask
         return false;
     }
 
-    private async Task ConfirmParty(ImageRegion page, CancellationToken ct, bool isInPartyViewUi = false)
+    private static async Task ClickConfirm(bool right, CancellationToken ct)
     {
-        var r1 = Bv.ClickWhiteConfirmButton(page, new Rect(0, page.Height / 4, page.Width / 4, page.Height - page.Height / 4));
+        var clicked = await NewRetry.WaitForAction(() =>
+        {
+            using var page = CaptureToRectArea();
+            var x = right ? page.Width - page.Width / 4 : 0;
+            return Bv.ClickWhiteConfirmButton(page, new Rect(x, page.Height / 4, page.Width / 4, page.Height - page.Height / 4));
+        }, ct, 10, 100);
+        if (!clicked)
+        {
+            throw new PartySetupFailedException(right ? "未找到出战确认按钮！" : "未找到队伍选择确认按钮！");
+        }
+    }
+
+    private async Task ConfirmParty(CancellationToken ct, bool isInPartyViewUi = false)
+    {
+        await ClickConfirm(false, ct);
         var partyChooseUiClosed = await NewRetry.WaitForAction(() =>
         {
             using var ra2 = CaptureToRectArea();
@@ -312,8 +332,7 @@ public class SwitchPartyTask
             throw new PartySetupFailedException("选择队伍失败，等待队伍切换超时！");
         }
         await Delay(Ms(200), ct);
-        using var ra = CaptureToRectArea();
-        var r2 = Bv.ClickWhiteConfirmButton(ra, new Rect(page.Width - page.Width / 4, page.Height / 4, page.Width / 4, page.Height - page.Height / 4));
+        await ClickConfirm(true, ct);
         await Delay(Ms(500), ct);
         if (isInPartyViewUi) await _returnMainUiTask.Start(ct);
     }
