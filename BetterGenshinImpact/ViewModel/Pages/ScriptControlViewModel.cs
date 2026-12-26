@@ -672,25 +672,41 @@ public partial class ScriptControlViewModel : ViewModel
             else
             {
                 var oldName = item.Name;
-                if (!TryRenameScriptGroupFile(ScriptGroupPath, oldName, str))
+                try
                 {
-                    _snackbarService.Show(
-                        I18nService.Instance.Translate("配置组重命名失败"),
-                        I18nService.Instance.Translate("配置组名称不能与一条龙内置任务重名"),
-                        ControlAppearance.Caution, null, TimeSpan.FromSeconds(2));
+                    // 持有一条龙目录写锁后移动配置组，并同步按名称保存的任务。
+                    if (!OneDragonFlowConfigStore.RenameScriptGroupReferences(OneDragonFlowConfigStore.Folder, oldName, str,
+                        (path, ex) => _logger.LogWarning(ex, "更新一条龙配置组引用失败：{Path}", path),
+                        () =>
+                        {
+                            if (!TryRenameScriptGroupFile(ScriptGroupPath, oldName, str))
+                            {
+                                return false;
+                            }
+                            item.Name = str;
+                            WriteScriptGroup(item);
+                            return true;
+                        }))
+                    {
+                        _snackbarService.Show(
+                            I18nService.Instance.Translate("配置组重命名失败"),
+                            I18nService.Instance.Translate("配置组名称不能与一条龙内置任务重名"),
+                            ControlAppearance.Caution, null, TimeSpan.FromSeconds(2));
+                        return;
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    _logger.LogWarning(e, "配置组重命名失败：{Name}", oldName);
+                    _snackbarService.Show(I18nService.Instance.Translate("配置组重命名失败"),
+                        e.Message, ControlAppearance.Caution, null, TimeSpan.FromSeconds(3));
                     return;
                 }
 
-                item.Name = str;
                 if (item.NextFlag)
                 {
                     _config.NextScriptGroupName = item.Name;
                 }
-                WriteScriptGroup(item);
-
-                // 配置组文件改名后，同步一条龙里按名称保存的任务。
-                OneDragonFlowConfigStore.RenameScriptGroupReferences(OneDragonFlowConfigStore.Folder, oldName, str,
-                    (path, ex) => _logger.LogWarning(ex, "更新一条龙配置组引用失败：{Path}", path));
             }
         }
     }

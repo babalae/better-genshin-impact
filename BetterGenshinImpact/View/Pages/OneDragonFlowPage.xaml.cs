@@ -122,11 +122,10 @@ public partial class OneDragonFlowPage
         
         if (selectedGroups.Any())
         {
-            // 调用ViewModel的方法处理选中的配置组
+            // 调用 ViewModel 的方法处理并保存选中的配置组
             ViewModel.ProcessSelectedGroups(selectedGroups);
-            
-            // 保存配置并重置选中项
-            ViewModel.SaveConfig();
+
+            // 重置选中项
             ViewModel.SelectedTask = null;
         }
         

@@ -261,6 +261,140 @@ public class OneDragonFlowConfigStoreTests : IDisposable
         Assert.True(cached.TaskEnabledList["采集"]);
     }
 
+    /// <summary>改名一条龙时用旧文件的最新内容合并，只在提交后通知页面。</summary>
+    [Fact]
+    public void TrySaveConfig_RenamesUsingOriginalFileAndKeepsLocalSwitch()
+    {
+        var oldPath = Path.Combine(_folder, "日常.json");
+        var newPath = Path.Combine(_folder, "周常.json");
+        var cached = new OneDragonFlowConfig
+        {
+            Name = "日常", TaskDefinitions = new() { ["a"] = "采集" }, TaskEnabledList = new() { ["a"] = true }
+        };
+        File.WriteAllText(oldPath, JsonConvert.SerializeObject(cached));
+        var rows = OneDragonTaskItem.CreateListFromConfig(cached);
+        rows[0].IsEnabled = false;
+        OneDragonFlowConfigStore.RenameScriptGroupReferences(_folder, "采集", "矿石", (_, e) => throw e);
+        cached.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(cached.Name))
+            {
+                Assert.True(File.Exists(newPath));
+                Assert.False(File.Exists(oldPath));
+            }
+        };
+
+        Assert.True(OneDragonFlowViewModel.TrySaveConfig(_folder, _folder, cached, rows, "周常"));
+        var saved = JsonConvert.DeserializeObject<OneDragonFlowConfig>(File.ReadAllText(newPath))!;
+        Assert.Equal("周常", cached.Name);
+        Assert.Equal("周常", saved.Name);
+        Assert.Equal("矿石", saved.TaskDefinitions["a"]);
+        Assert.Equal("矿石", rows[0].Name);
+        Assert.False(saved.TaskEnabledList["a"]);
+    }
+
+    /// <summary>目标被其他实例占用时，保留旧文件、已有目标和页面名称。</summary>
+    [Fact]
+    public void TrySaveConfig_RejectsOccupiedDestination()
+    {
+        var cached = new OneDragonFlowConfig { Name = "日常" };
+        var original = Path.Combine(_folder, "日常.json");
+        var target = Path.Combine(_folder, "周常.json");
+        File.WriteAllText(original, "{}");
+        File.WriteAllText(target, """{"Name":"周常"}""");
+        Assert.ThrowsAny<IOException>(() => OneDragonFlowViewModel.TrySaveConfig(_folder, _folder, cached, null, "周常"));
+        Assert.Equal("日常", cached.Name);
+        Assert.Equal("{}", File.ReadAllText(original));
+        Assert.Equal("""{"Name":"周常"}""", File.ReadAllText(target));
+    }
+
+    /// <summary>旧版配置冲突时不能消费启动标记，也不能把已禁用的任务以旧开关启动。</summary>
+    [Fact]
+    public void TrySaveConfig_LeavesStartMarkerOnConflict()
+    {
+        var path = Path.Combine(_folder, "日常.json");
+        var cached = new OneDragonFlowConfig
+        {
+            Name = "日常", TaskEnabledList = new() { ["采集"] = true }, NextTaskId = "采集"
+        };
+        var rows = OneDragonTaskItem.CreateListFromConfig(cached);
+        rows[0].IsEnabled = false;
+        const string changed = """{"Name":"日常","TaskEnabledList":{"矿石":true},"NextTaskId":"矿石"}""";
+        File.WriteAllText(path, changed);
+        Assert.False(OneDragonFlowViewModel.TrySaveConfig(_folder, _folder, cached, rows, consumeNextTask: true));
+        Assert.Equal("采集", cached.NextTaskId);
+        Assert.True(rows[0].IsNextTask);
+        Assert.Equal(changed, File.ReadAllText(path));
+    }
+
+    /// <summary>旧配置改名时同步将起始名称转换为持久化的任务 ID。</summary>
+    [Fact]
+    public void TrySaveConfig_PreservesLegacyStartOnRename()
+    {
+        var cached = new OneDragonFlowConfig
+        {
+            Name = "日常", NextTaskId = "采集", TaskEnabledList = new() { ["领取邮件"] = true, ["采集"] = true }
+        };
+        File.WriteAllText(Path.Combine(_folder, "日常.json"), JsonConvert.SerializeObject(cached));
+        var rows = OneDragonTaskItem.CreateListFromConfig(cached);
+        Assert.True(OneDragonFlowViewModel.TrySaveConfig(_folder, _folder, cached, rows, "周常"));
+        var json = File.ReadAllText(Path.Combine(_folder, "周常.json"));
+        var saved = JsonConvert.DeserializeObject<OneDragonFlowConfig>(json)!;
+        Assert.Equal(rows[1].Id, saved.NextTaskId);
+        Assert.True(OneDragonTaskItem.CreateListFromConfig(saved)[1].IsNextTask);
+    }
+
+    /// <summary>确认前配置组已被改名时，拒绝整批新增；重新选择后一次提交并消费标记。</summary>
+    [Fact]
+    public void TrySaveConfig_RevalidatesNewGroupBeforeCommitting()
+    {
+        var groups = Directory.CreateDirectory(Path.Combine(_folder, "groups")).FullName;
+        var path = Path.Combine(_folder, "日常.json");
+        var cached = new OneDragonFlowConfig { Name = "日常", NextTaskId = "a" };
+        var rows = new[] { new OneDragonTaskItem("领取邮件", "a"), new OneDragonTaskItem("采集", "b") };
+        File.WriteAllText(Path.Combine(groups, "矿石.json"), "{}");
+        Assert.False(OneDragonFlowViewModel.TrySaveConfig(_folder, groups, cached, rows));
+        Assert.False(File.Exists(path));
+        Assert.Empty(cached.TaskDefinitions);
+        rows[1].Name = "矿石";
+        Assert.True(OneDragonFlowViewModel.TrySaveConfig(_folder, groups, cached, rows, consumeNextTask: true));
+        var saved = JsonConvert.DeserializeObject<OneDragonFlowConfig>(File.ReadAllText(path))!;
+        Assert.Equal("矿石", saved.TaskDefinitions["b"]);
+        Assert.Equal("领取邮件", saved.TaskDefinitions["a"]);
+        Assert.Empty(saved.NextTaskId);
+        Assert.Empty(cached.NextTaskId);
+    }
+
+    /// <summary>写入和移动必须持有同一个独占文件句柄，通知订阅者前必须释放。</summary>
+    [Fact]
+    public void TryUpdate_SharesExclusiveLockWithGroupRenameAndReleasesBeforeNotification()
+    {
+        var lockPath = Path.Combine(_folder, ".write.lock");
+        void AssertLocked() => Assert.ThrowsAny<IOException>(() => File.OpenWrite(lockPath).Dispose());
+        Assert.True(OneDragonFlowConfigStore.TryUpdate(_folder, "日常", _ =>
+        {
+            AssertLocked();
+            return new OneDragonFlowConfig { Name = "日常", TaskDefinitions = new() { ["a"] = "采集" } };
+        }));
+        var notified = false;
+        void Saved(string name, string oldName, string newName)
+        {
+            using var handle = File.OpenWrite(lockPath);
+            notified = true;
+        }
+        OneDragonFlowConfigStore.ScriptGroupReferencesRenamed += Saved;
+        try
+        {
+            Assert.True(OneDragonFlowConfigStore.RenameScriptGroupReferences(_folder, "采集", "矿石",
+                (_, e) => throw e, () => { AssertLocked(); return true; }));
+            Assert.True(notified);
+        }
+        finally
+        {
+            OneDragonFlowConfigStore.ScriptGroupReferencesRenamed -= Saved;
+        }
+    }
+
     /// <summary>清理临时配置。</summary>
     public void Dispose() => Directory.Delete(_folder, true);
 }

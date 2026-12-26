@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using BetterGenshinImpact.Model;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -26,9 +27,25 @@ public static class OneDragonFlowConfigStore
     private static readonly Encoding Utf8WithoutBom = new UTF8Encoding(false);
 
     /// <summary>
-    /// 串行化本进程内的写入，避免任务线程与界面线程同时替换同一个文件
+    /// 同一目录中的所有实例共用独占文件锁。等待仅限共享冲突，超时或无权限时保留原文件。
     /// </summary>
-    private static readonly object WriteLock = new();
+    internal static FileStream AcquireWriteLock(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, ".write.lock");
+        var deadline = Environment.TickCount64 + 2000;
+        while (true)
+        {
+            try
+            {
+                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException e) when ((e.HResult & 0xffff) is 32 or 33 && Environment.TickCount64 < deadline)
+            {
+                Thread.Sleep(20);
+            }
+        }
+    }
 
     /// <summary>
     /// 一条龙任务把首领讨伐累计领奖次数写入文件后触发，参数为配置名与新的次数。
@@ -52,9 +69,11 @@ public static class OneDragonFlowConfigStore
     /// <param name="configName">配置名</param>
     /// <returns>配置；文件不存在时返回 null</returns>
     /// <exception cref="JsonException">配置文件内容无效</exception>
-    public static OneDragonFlowConfig? Load(string configName)
+    public static OneDragonFlowConfig? Load(string configName) => ReadFile(GetFilePath(configName));
+
+    /// <summary>读取指定路径，供写入事务在改名前按旧路径读取。</summary>
+    private static OneDragonFlowConfig? ReadFile(string filePath)
     {
-        var filePath = GetFilePath(configName);
         if (!File.Exists(filePath))
         {
             return null;
@@ -70,41 +89,65 @@ public static class OneDragonFlowConfigStore
     public static void Write(OneDragonFlowConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
-        var json = JsonConvert.SerializeObject(config, Formatting.Indented);
-        lock (WriteLock)
-        {
-            WriteAtomically(GetFilePath(config.Name), json);
-        }
+        using var writeLock = AcquireWriteLock(Folder);
+        WriteAtomically(GetFilePath(config.Name), JsonConvert.SerializeObject(config, Formatting.Indented));
     }
+
+    /// <summary>同一把锁覆盖旧文件读取、合并和原子提交。返回 null 拒绝保存，重命名不覆盖已有目标。</summary>
+    internal static bool TryUpdate(string folder, string originalName,
+        Func<OneDragonFlowConfig?, OneDragonFlowConfig?> prepare)
+    {
+        using var writeLock = AcquireWriteLock(folder);
+        if (!IsConfigName(originalName))
+        {
+            return false;
+        }
+        var original = Path.Combine(folder, $"{originalName}.json");
+        var pending = prepare(ReadFile(original));
+        if (pending == null || !IsConfigName(pending.Name))
+        {
+            return false;
+        }
+
+        var rename = originalName != pending.Name;
+        var destination = Path.Combine(folder, $"{pending.Name}.json");
+        WriteAtomically(destination, JsonConvert.SerializeObject(pending, Formatting.Indented), overwrite: !rename);
+        if (rename)
+        {
+            // 先写入新文件，成功后再删除旧文件。
+            File.Delete(original);
+        }
+        return true;
+    }
+
+    /// <summary>配置名只能是当前目录内的文件名，不能包含路径。</summary>
+    internal static bool IsConfigName(string name) =>
+        !string.IsNullOrWhiteSpace(name) && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
 
     /// <summary>
     /// 同步配置组改名，单个配置损坏或不可写时继续处理其余文件。
     /// </summary>
-    internal static void RenameScriptGroupReferences(string folder, string oldName, string newName,
-        Action<string, Exception> onError)
+    internal static bool RenameScriptGroupReferences(string folder, string oldName, string newName,
+        Action<string, Exception> onError, Func<bool>? moveGroup = null)
     {
-        // 与一条龙执行时的判断一致，同名的内置任务并非配置组。
-        if (OneDragonTaskItem.BuiltInTaskNames.Contains(oldName) || !Directory.Exists(folder))
+        var changed = new List<string>();
+        using (AcquireWriteLock(folder))
         {
-            return;
-        }
-
-        string[] files;
-        try
-        {
-            files = Directory.GetFiles(folder, "*.json");
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            onError(folder, e);
-            return;
-        }
-
-        foreach (var path in files)
-        {
-            try
+            // 枚举失败时保留原配置组文件。
+            var files = Directory.GetFiles(folder, "*.json");
+            // 文件移动和引用更新之间，其他实例不能按弹窗缓存添加旧组。
+            if (moveGroup != null && !moveGroup())
             {
-                lock (WriteLock)
+                return false;
+            }
+            // 与一条龙执行时的判断一致，同名的内置任务并非配置组。
+            if (OneDragonTaskItem.BuiltInTaskNames.Contains(oldName))
+            {
+                return true;
+            }
+            foreach (var path in files)
+            {
+                try
                 {
                     // 仅修改引用，保留当前版本不认识的配置字段。
                     var config = JsonConvert.DeserializeObject<JObject>(File.ReadAllText(path),
@@ -114,14 +157,18 @@ public static class OneDragonFlowConfigStore
                         continue;
                     }
                     WriteAtomically(path, config.ToString(Formatting.Indented));
+                    changed.Add(path);
+                }
+                catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+                {
+                    onError(path, e);
                 }
             }
-            catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
-            {
-                onError(path, e);
-                continue;
-            }
+        }
 
+        // 释放独占锁再通知，允许订阅者再次保存。
+        foreach (var path in changed)
+        {
             // 文件已保存。某个页面的旧缓存失效时，其余页面和文件仍需继续同步。
             var handlers = ScriptGroupReferencesRenamed;
             if (handlers == null)
@@ -140,6 +187,7 @@ public static class OneDragonFlowConfigStore
                 }
             }
         }
+        return true;
     }
 
     /// <summary>
@@ -198,7 +246,7 @@ public static class OneDragonFlowConfigStore
     /// <param name="count">新的累计领奖次数</param>
     public static void SaveAutoBossCompletedRunCount(string configName, int count)
     {
-        lock (WriteLock)
+        using (AcquireWriteLock(Folder))
         {
             var config = Load(configName);
             if (config is null)
@@ -244,7 +292,8 @@ public static class OneDragonFlowConfigStore
     /// </summary>
     /// <param name="filePath">目标文件</param>
     /// <param name="json">文件内容</param>
-    private static void WriteAtomically(string filePath, string json)
+    /// <param name="overwrite">改名时禁止覆盖同名配置。</param>
+    private static void WriteAtomically(string filePath, string json, bool overwrite = true)
     {
         var directory = Path.GetDirectoryName(filePath)!;
         Directory.CreateDirectory(directory);
@@ -252,7 +301,7 @@ public static class OneDragonFlowConfigStore
         try
         {
             File.WriteAllText(tempPath, json, Utf8WithoutBom);
-            File.Move(tempPath, filePath, overwrite: true);
+            File.Move(tempPath, filePath, overwrite);
         }
         finally
         {
