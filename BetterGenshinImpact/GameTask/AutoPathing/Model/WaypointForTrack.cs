@@ -42,12 +42,21 @@ public class WaypointForTrack : Waypoint
     /// </summary>
     public string? LogInfo { get; set; }
 
+    // 仅当前节点生效。标记方位点只转向，不能用它的坐标更新角色位置。
+    internal bool UseMapMarker { get; }
+    internal bool MarkerFacingOnly => UseMapMarker && Type == WaypointType.Orientation.Code;
+
     public WaypointForTrack(Waypoint waypoint, string mapName, string? mapMatchMethod)
     {
         Type = waypoint.Type;
         MoveMode = waypoint.MoveMode;
         Action = waypoint.Action;
         ActionParams = waypoint.ActionParams;
+        UseMapMarker = waypoint.PointExtParams?.UseMapMarker == true &&
+                       (Type == WaypointType.Path.Code || Type == WaypointType.Target.Code || Type == WaypointType.Orientation.Code);
+        // 四叶印前置动作要求实时定位并自行移动，不能与标记导航共用。
+        if (UseMapMarker && Action == ActionEnum.UpDownGrabLeaf.Code)
+            throw new InvalidOperationException("标记导航节点不能同时使用上下四叶印动作。");
         GameX = waypoint.X;
         GameY = waypoint.Y;
         MapName = mapName;
