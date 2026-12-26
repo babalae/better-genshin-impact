@@ -6,6 +6,11 @@ namespace BetterGenshinImpact.Core.Mask;
 public interface IMaskWindowMapState
 {
     /// <summary>
+    /// 地图遮罩以外的功能（例如视频跟跑）是否需要玩家位置。为 true 时即使地图遮罩未开启，也会识别大、小地图
+    /// </summary>
+    bool IsPositionRequested { get; set; }
+
+    /// <summary>
     /// 字段为 null 表示不修改；多次调用合并为一个快照
     /// </summary>
     void Update(bool? isInBigMap = null, MaskMapViewport? bigMapViewport = null, MaskMapViewport? miniMapViewport = null);

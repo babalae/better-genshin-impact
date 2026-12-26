@@ -364,4 +364,11 @@ public partial class HotKeyConfig : ObservableObject
 
     [ObservableProperty]
     private string _guideSubtitleHotkeyType = HotKeyTypeEnum.GlobalRegister.ToString();
+
+    // 视频跟跑开关
+    [ObservableProperty]
+    private string _guideRouteHotkey = "";
+
+    [ObservableProperty]
+    private string _guideRouteHotkeyType = HotKeyTypeEnum.GlobalRegister.ToString();
 }

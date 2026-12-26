@@ -96,9 +96,11 @@ public abstract class SceneBaseMap : ISceneMap
                 {
                     if (_layers.Count == 0)
                     {
-                        Logger?.LogInformation("[SIFT]地图特征点加载中，预计耗时2秒，请等待...");
+                        // 只有提瓦特主世界的特征较大、加载耗时明显，其他地图很快，不输出加载提示
+                        var logger = Type == MapTypes.Teyvat ? Logger : null;
+                        logger?.LogInformation("[SIFT]地图特征点加载中，预计耗时2秒，请等待...");
                         _layers = BaseMapLayer.LoadLayers(this);
-                        Logger?.LogInformation("地图特征点加载完成！");
+                        logger?.LogInformation("地图特征点加载完成！");
                     }
                 }
             }

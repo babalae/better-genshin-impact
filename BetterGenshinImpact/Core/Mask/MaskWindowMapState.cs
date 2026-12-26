@@ -11,6 +11,18 @@ public sealed class MaskWindowMapState : IMaskWindowMapState, IMaskWindowSnapsho
     private readonly object _lock = new();
     private MaskWindowMapSnapshot _current = MaskWindowMapSnapshot.Empty;
 
+    /// <summary>
+    /// 是否有其他功能需要玩家位置，界面线程写入，调度器线程读取
+    /// </summary>
+    private volatile bool _isPositionRequested;
+
+    /// <inheritdoc />
+    public bool IsPositionRequested
+    {
+        get => _isPositionRequested;
+        set => _isPositionRequested = value;
+    }
+
     public MaskWindowMapSnapshot Current => Volatile.Read(ref _current);
 
     public event Action? Changed;

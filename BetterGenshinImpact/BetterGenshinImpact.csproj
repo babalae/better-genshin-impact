@@ -46,6 +46,9 @@
 		<EmbeddedResource Include="Resources\JavaScript\guide-site-bilibili.js" LogicalName="BetterGenshinImpact.Resources.JavaScript.guide-site-bilibili.js" />
 		<None Remove="Resources\JavaScript\guide-bridge.js" />
 		<EmbeddedResource Include="Resources\JavaScript\guide-bridge.js" LogicalName="BetterGenshinImpact.Resources.JavaScript.guide-bridge.js" />
+		<!-- 视频跟跑：读取 B 站播放器已缓冲的画面，由 GuidePlayerBridge 注入页面 -->
+		<None Remove="GuideRoute\Capture\guide-stream.js" />
+		<EmbeddedResource Include="GuideRoute\Capture\guide-stream.js" LogicalName="BetterGenshinImpact.GuideRoute.guide-stream.js" />
 		<None Remove="Resources\TargetItem\target-item-data.json" />
 		<EmbeddedResource Include="Resources\TargetItem\target-item-data.json" LogicalName="BetterGenshinImpact.Resources.TargetItem.target-item-data.json" />
 		<!-- 养成资料由 Build\Scripts\update-cultivation-data.ps1 生成；怪物掉落与路线目录的对照表由人工维护 -->

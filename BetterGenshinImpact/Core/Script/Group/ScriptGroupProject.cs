@@ -1,5 +1,6 @@
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Recorder;
+using BetterGenshinImpact.Core.Script.Dependence.Model.TimerConfig;
 using BetterGenshinImpact.Core.Script.Project;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.AutoPathing;
@@ -236,7 +237,8 @@ public partial class ScriptGroupProject : ObservableObject
             pathingTask.PartyConfig = GroupInfo?.Config.PathingConfig;
             if (!pathingTask.PartyConfig.Enabled || pathingTask.PartyConfig.AutoPickEnabled)
             {
-                TaskTriggerDispatcher.Instance().AddTrigger("AutoPick", null);
+                // 地图追踪使用滚轮拾取，白名单物品不在当前行时也能拾取
+                TaskTriggerDispatcher.Instance().AddTrigger("AutoPick", new AutoPickExternalConfig { ScrollPick = true });
             }
             // 使用本次路线结果判断是否成功，避免读取执行器遗留状态。
             var pathingResult = await pathingTask.Pathing(task);

@@ -10,7 +10,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 namespace BetterGenshinImpact.ViewModel.Windows.Pulonia;
 
 /// <summary>
-/// 添加 JS 脚本窗口中的一个脚本，只使用仓库索引中的信息，不读取脚本文件。
+/// 添加 JS 脚本窗口中的一个脚本，只使用仓库索引中的信息，不读取脚本文件；自定义封面由窗口读取后传入。
 /// </summary>
 public sealed partial class PuloniaJavaScriptCardViewModel : ObservableObject
 {
@@ -19,6 +19,9 @@ public sealed partial class PuloniaJavaScriptCardViewModel : ObservableObject
 
     /// <summary>封面图标。</summary>
     private readonly JsScriptIcon _icon;
+
+    /// <summary>作者提供的封面；没有提供或尚未加载时为空。</summary>
+    private Brush? _customCover;
 
     /// <summary>搜索使用的组合文本。</summary>
     private readonly string _searchText;
@@ -63,8 +66,8 @@ public sealed partial class PuloniaJavaScriptCardViewModel : ObservableObject
     /// <summary>用途分类。</summary>
     public JsScriptCategory Category { get; }
 
-    /// <summary>自动生成的封面；列表虚拟化，只为显示过的脚本生成。</summary>
-    public Brush Cover => JsScriptCover.Get(Category, _icon, Resource.DisplayName);
+    /// <summary>封面：优先使用作者提供的图片，否则自动生成；列表虚拟化，只为显示过的脚本生成。</summary>
+    public Brush Cover => _customCover ?? JsScriptCover.Get(Category, _icon, Resource.DisplayName);
 
     /// <summary>作者，人数较多时只显示前几位。</summary>
     public string AuthorText => Resource.Authors.Count <= MaxVisibleAuthorCount
@@ -82,6 +85,18 @@ public sealed partial class PuloniaJavaScriptCardViewModel : ObservableObject
     public string VersionText => Resource.Version.Length == 0
         ? string.Format(I18nService.Instance.Translate("{0:yyyy-MM-dd} 更新"), Resource.LastWriteTime)
         : string.Format(I18nService.Instance.Translate("版本 {0}，{1:yyyy-MM-dd} 更新"), Resource.Version, Resource.LastWriteTime);
+
+    /// <summary>
+    /// 换成作者提供的封面图片，按显示区域等比放大并居中裁切。
+    /// </summary>
+    /// <param name="image">已冻结的封面图片。</param>
+    public void SetCustomCover(ImageSource image)
+    {
+        var brush = new ImageBrush(image) { Stretch = Stretch.UniformToFill };
+        brush.Freeze();
+        _customCover = brush;
+        OnPropertyChanged(nameof(Cover));
+    }
 
     /// <summary>
     /// 名称、目录名、简介、作者或标签是否包含关键字。

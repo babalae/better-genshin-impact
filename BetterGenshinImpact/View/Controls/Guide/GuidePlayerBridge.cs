@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text;
 using System.Threading.Tasks;
+using BetterGenshinImpact.GuideRoute.Capture;
 using BetterGenshinImpact.Infrastructure.WebView;
 using BetterGenshinImpact.Service.Guide;
 using Microsoft.Extensions.Logging;
@@ -19,11 +20,12 @@ namespace BetterGenshinImpact.View.Controls.Guide;
 public sealed class GuidePlayerBridge : IGuidePlayer, IDisposable
 {
     /// <summary>
-    /// 页面脚本资源，按顺序注入：先登记站点适配，再运行播放桥
+    /// 页面脚本资源，按顺序注入：先登记站点适配，再挂接视频跟跑的取流，最后运行播放桥
     /// </summary>
     private static readonly string[] ScriptResources =
     [
         "BetterGenshinImpact.Resources.JavaScript.guide-site-bilibili.js",
+        GuideFrameBridge.ScriptResource,
         "BetterGenshinImpact.Resources.JavaScript.guide-bridge.js",
     ];
 
@@ -73,7 +75,13 @@ public sealed class GuidePlayerBridge : IGuidePlayer, IDisposable
         _webView = webView;
         _environmentProvider = environmentProvider;
         _logger = logger;
+        Frames = new GuideFrameBridge(logger);
     }
+
+    /// <summary>
+    /// 网页视频的画面来源，供视频跟跑使用
+    /// </summary>
+    public GuideFrameBridge Frames { get; }
 
     /// <inheritdoc />
     public GuidePlayerState? State { get; private set; }
@@ -142,6 +150,7 @@ public sealed class GuidePlayerBridge : IGuidePlayer, IDisposable
             core.LaunchingExternalUriScheme += OnLaunchingExternalUriScheme;
             core.NavigationStarting += OnNavigationStarting;
             core.WebMessageReceived += OnWebMessageReceived;
+            Frames.Attach(core);
             foreach (var script in Scripts.Value)
             {
                 await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
@@ -442,6 +451,7 @@ public sealed class GuidePlayerBridge : IGuidePlayer, IDisposable
         _disposed = true;
         try
         {
+            Frames.Dispose();
             _webView.Dispose();
         }
         catch (Exception e)

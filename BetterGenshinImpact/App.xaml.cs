@@ -28,9 +28,15 @@ using BetterGenshinImpact.GameTask.ResinPlan.Calendar;
 using BetterGenshinImpact.GameTask.QuestVoice;
 using BetterGenshinImpact.GameTask.QuestVoice.Features.Diagnostics;
 using BetterGenshinImpact.GameTask.QuestVoice.Features.Routing;
+using BetterGenshinImpact.GameTask.MapMask.Track;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.GameTask.Runtime.Win32;
 using BetterGenshinImpact.GameTask.Runtime.WebPage;
+using BetterGenshinImpact.GuideRoute;
+using BetterGenshinImpact.GuideRoute.Files;
+using BetterGenshinImpact.GuideRoute.Locating;
+using BetterGenshinImpact.GuideRoute.Mask;
+using BetterGenshinImpact.GuideRoute.Pointer;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.Extensions;
 using BetterGenshinImpact.Helpers.Win32;
@@ -258,6 +264,7 @@ public partial class App : Application
                 services.AddSingleton<IStorageAreaProvider, ScriptUpdateBackupStorageAreaProvider>();
                 services.AddSingleton<IStorageAreaProvider, InferenceCacheStorageAreaProvider>();
                 services.AddSingleton<IStorageAreaProvider, AppStorageAreaProvider>();
+                services.AddSingleton<IStorageAreaProvider, MapTrackStorageAreaProvider>();
                 // WebView2：环境入口是创建环境的唯一位置，同时登记软件内网页的 Profile；云原神实例的缓存由实例存储登记
                 services.AddSingleton(sp => new WebViewEnvironmentProvider(
                     instanceContext.InstanceName, sp.GetRequiredService<ILogger<WebViewEnvironmentProvider>>()));
@@ -395,12 +402,30 @@ public partial class App : Application
                 services.AddTransient<GuideSubtitleWindowViewModel>();
                 services.AddTransient<GuideSubtitleWindow>();
                 services.AddSingleton<Func<IGuideSubtitleView>>(sp => () => sp.GetRequiredService<GuideSubtitleWindow>());
+                // 视频跟跑：代码集中在 GuideRoute 目录，见 Docs/design/guide-route.md
+                services.AddSingleton<IVideoMiniMapDetector>(sp => new YoloMiniMapDetector(() =>
+                    sp.GetRequiredService<BgiOnnxFactory>().CreateYoloPredictor(BgiOnnxModel.MiniMapDetect)));
+                services.AddSingleton<VideoMiniMapLocator>();
+                services.AddSingleton<VideoRouteRecognizer>();
+                services.AddSingleton<MapRouteState>();
+                services.AddSingleton<IMaskWindowSnapshotSource<MapRouteScene>>(sp => sp.GetRequiredService<MapRouteState>());
+                services.AddSingleton<VideoMiniMapStore>();
+                services.AddSingleton<VideoPointerState>();
+                services.AddSingleton<IMaskWindowSnapshotSource<VideoPointerScene>>(sp => sp.GetRequiredService<VideoPointerState>());
+                services.AddSingleton<VideoPointerService>();
+                services.AddSingleton<VideoRouteFileStore>();
+                services.AddSingleton<VideoRouteGenerator>();
+                services.AddSingleton<GuideRouteService>();
                 services.AddSingleton<GuideWindowService>();
                 services.AddSingleton<IGuideWindowService>(sp => sp.GetRequiredService<GuideWindowService>());
                 services.AddHostedService(sp => sp.GetRequiredService<GuideWindowService>());
                 services.AddSingleton<DialogueOptionVoiceDiagnosticState>();
                 services.AddSingleton<DialogueOptionVoiceDiagnosticService>();
                 services.AddHostedService(sp => sp.GetRequiredService<DialogueOptionVoiceDiagnosticService>());
+                // 移动轨迹：由地图遮罩触发器提供定位结果，见 Docs/design/map-track.md
+                services.AddSingleton(sp => new MapTrackRecorder(sp.GetRequiredService<AllConfig>().MapMaskConfig,
+                    MapTrackRecorder.DefaultDirectory, sp.GetRequiredService<TimeProvider>(),
+                    sp.GetRequiredService<ILogger<MapTrackRecorder>>()));
                 services.AddSingleton<TaskTriggerDispatcher>();
                 services.AddSingleton<GameScreenshotService>();
                 services.AddSingleton<TaskStopService>();

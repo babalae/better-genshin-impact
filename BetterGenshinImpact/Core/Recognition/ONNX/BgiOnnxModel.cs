@@ -89,6 +89,12 @@ public class BgiOnnxModel
         Register("MiniMapClassify", @"Assets\Model\Map\minimap_classify.onnx");
 
     /// <summary>
+    /// 小地图位置检测模型，用于在攻略视频的画面中找到小地图（视频跟跑）
+    /// </summary>
+    public static readonly BgiOnnxModel MiniMapDetect =
+        Register("MiniMapDetect", @"Assets\Model\Common\minimap_detect_sim.onnx");
+
+    /// <summary>
     /// Silero 人声检测模型
     /// </summary>
     public static readonly BgiOnnxModel SileroVad =
