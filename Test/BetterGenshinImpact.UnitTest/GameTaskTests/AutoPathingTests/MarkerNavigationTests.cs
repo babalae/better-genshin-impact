@@ -1294,6 +1294,38 @@ public class MarkerNavigationTests
         Assert.Null(keys.LastTapHeldMs);
     }
 
+    // 暂停等待前必须先释放持续移动和短按，等待期间取消不得继续发送操作。
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PauseReleasesMovementBeforeWaiting(bool cancelDuringWait)
+    {
+        using var cancel = new CancellationTokenSource();
+        var keyboard = new RecordingKeyboard();
+        using var keys = new MarkerWalker.MovementKeys(keyboard, _ => User32.VK.VK_I, () => 0);
+        keys.SetForward(true, limit: new(2500, 2500));
+        bool tapEnded = false, waited = false;
+        var pause = MarkerWalker.WaitForResumeAsync(keys, () =>
+        {
+            Assert.Equal([User32.VK.VK_I], keyboard.Up);
+            tapEnded = true;
+            return Task.CompletedTask;
+        }, (ms, token) =>
+        {
+            Assert.True(tapEnded);
+            Assert.Equal(100, ms);
+            Assert.Equal(cancel.Token, token);
+            waited = true;
+            if (cancelDuringWait) cancel.Cancel();
+            return Task.CompletedTask;
+        }, cancel.Token);
+        if (cancelDuringWait) await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pause);
+        else await pause;
+        Assert.True(waited);
+        Assert.False(keys.Walking);
+        Assert.Single(keyboard.Down);
+    }
+
     [Fact]
     public void ContinuousMovementReleasesOriginalForwardAndSprintBindings()
     {

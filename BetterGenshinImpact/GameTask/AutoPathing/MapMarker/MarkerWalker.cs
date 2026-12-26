@@ -38,22 +38,23 @@ internal sealed class MarkerWalker(GameRuntime runtime)
         CancellationTokenSource? tapCancellation = null;
         string? lastState = null;
         string? previousScene = null;
+        // 记住输入前观测到的暂停，即使马上恢复也必须丢弃旧帧和旧指令。
+        bool pausePending = false;
 
         try
         {
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
-                if (RunnerContext.Instance.IsSuspend)
+                if (pausePending || RunnerContext.Instance.IsSuspend)
                 {
-                    keys.SetForward(false);
-                    await EndTapAsync();
+                    pausePending = false;
                     clock.Stop();
-                    await runtime.Delay(100, ct);
-                    ct.ThrowIfCancellationRequested();
+                    await WaitForResumeAsync(keys, EndTapAsync, runtime.Delay, ct);
                     clock.Start();
                     detector.Reset();
                     node.Step(clock.ElapsedMilliseconds, "暂停", [], null, null, 1);
+                    continue;
                 }
                 // 松键首帧仍要求独立环外扩，但可以作为新一圈的第一张观测。
                 bool requireExpansion = node.RequireExpansion;
@@ -93,7 +94,7 @@ internal sealed class MarkerWalker(GameRuntime runtime)
                         await EndTapAsync();
                     }
 
-                    CheckInput();
+                    if (!CheckInput()) continue;
                     command = node.Step(now, scene, targets, angle, confidence, runtime.SystemInfo.DpiScale,
                         tap != null, flying, heldMs, expiredAt, plainSince);
                 }
@@ -113,13 +114,13 @@ internal sealed class MarkerWalker(GameRuntime runtime)
                     bool wasWalking = keys.Walking;
                     keys.SetForward(false);
                     if (wasWalking) await Task.Delay(70, ct);
-                    CheckInput();
+                    if (!CheckInput()) continue;
                     tapCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     tap = keys.TapAsync(key, command.TapMs, tapCancellation.Token);
                 }
                 else
                 {
-                    CheckInput();
+                    if (!CheckInput()) continue;
                     keys.SetForward(command.HoldW, command.HoldSprint, ct, command.Limit, () =>
                     {
                         ct.ThrowIfCancellationRequested();
@@ -146,13 +147,17 @@ internal sealed class MarkerWalker(GameRuntime runtime)
             }
         }
 
-        void CheckInput()
+        // 暂停时回到循环开头统一松键和等待，不执行本帧剩余操作。
+        bool CheckInput()
         {
             MapMarkerNavigation.CheckBinding(runtime, ct);
             if (!runtime.Window.IsAlive || runtime.Window.RequiresForeground && !runtime.Window.IsForeground)
                 throw new InvalidOperationException("游戏已关闭或失去焦点。");
-            if (RunnerContext.Instance.IsSuspend || ChatUiHotkeyGuard.ShouldBlockHotkey(null))
-                throw new InvalidOperationException("游戏暂停或进入聊天界面。");
+            pausePending = RunnerContext.Instance.IsSuspend;
+            if (pausePending) return false;
+            if (ChatUiHotkeyGuard.ShouldBlockHotkey(null))
+                throw new InvalidOperationException("游戏进入聊天界面。");
+            return true;
         }
 
         async Task EndTapAsync()
@@ -174,6 +179,17 @@ internal sealed class MarkerWalker(GameRuntime runtime)
             // 短按及松键等待期间的画面不能与松键后的新帧组成一圈扩张波纹。
             detector.Reset();
         }
+    }
+
+    // 等所有移动键释放后再进入运行环境的暂停等待，取消时不再恢复导航。
+    internal static async Task WaitForResumeAsync(MovementKeys keys, Func<Task> endTap,
+        Func<int, CancellationToken, Task> delay, CancellationToken ct)
+    {
+        keys.SetForward(false);
+        await endTap();
+        ct.ThrowIfCancellationRequested();
+        await delay(100, ct);
+        ct.ThrowIfCancellationRequested();
     }
 
     // 每次按下时解析用户绑定，释放时复用同一输入通道和实际键码，包括鼠标疾跑。
