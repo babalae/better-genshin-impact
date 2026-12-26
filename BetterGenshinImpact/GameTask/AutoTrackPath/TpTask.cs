@@ -1921,16 +1921,21 @@ public class TpTask : ITpTask
     /// </remarks>
     /// <param name="zoomLevel">当前缩放等级：1.0-6.0，浮点数。</param>
     /// <param name="targetZoomLevel">目标缩放等级：1.0-6.0，浮点数。</param>
-    public async Task AdjustMapZoomLevel(double zoomLevel, double targetZoomLevel)
+    public Task AdjustMapZoomLevel(double zoomLevel, double targetZoomLevel) =>
+        AdjustMapZoomLevelWithResult(zoomLevel, targetZoomLevel);
+
+    // 保留公开接口。标记导航仅在确实操作了滚轮或滑块后等待地图稳定。
+    internal async Task<bool> AdjustMapZoomLevelWithResult(double zoomLevel, double targetZoomLevel)
     {
         targetZoomLevel = ClampBigMapZoomLevel(targetZoomLevel);
         zoomLevel = IsFinite(zoomLevel) ? ClampBigMapZoomLevel(zoomLevel) : GetCurrentBigMapZoomLevel();
         var currentZoomLevel = zoomLevel;
         if (IsZoomCloseEnough(currentZoomLevel, targetZoomLevel))
         {
-            return;
+            return false;
         }
 
+        bool scrolled = false;
         var noProgressTimes = 0;
         while (!IsZoomCloseEnough(currentZoomLevel, targetZoomLevel))
         {
@@ -1946,6 +1951,7 @@ public class TpTask : ITpTask
             var wheelNotches = MapZoomWheelSignForZoomLevelIncrease * desiredZoomDirection * notchCount;
             var beforeZoomLevel = currentZoomLevel;
             currentZoomLevel = await ScrollMapZoomAndMeasure(wheelNotches);
+            scrolled = true;
             var actualDelta = currentZoomLevel - beforeZoomLevel;
             UpdateMapZoomWheelCalibration(wheelNotches, actualDelta);
 
@@ -1963,6 +1969,7 @@ public class TpTask : ITpTask
                 noProgressTimes = 0;
             }
         }
+        return scrolled;
     }
 
     private async Task<double> ScrollMapZoomAndMeasure(int wheelNotches)

@@ -25,6 +25,9 @@ internal sealed record MapTarget(string Kind, int X, int Y, int Width, int Heigh
 internal sealed record Ripple(int X, int Y, int Radius, double Coverage,
     double? Distance = null, double? Angle = null, double Spread = 1);
 
+// 新建前保留全图牛头，保存后只回读目标，停止追踪只需牛头。通用识别和清理复核使用全图。
+internal enum MarkerScan { Full, Placement, Readback, Stop }
+
 // 大地图识别牛头标记和遮挡物，小地图依据波纹确认当前目标。
 internal sealed class MapTargetDetector : IDisposable
 {
@@ -79,11 +82,12 @@ internal sealed class MapTargetDetector : IDisposable
         Ripple? aligning = null, bool requireExpansion = false, MapTarget? stoppedBull = null, MapTarget? nearBull = null) =>
         DetectCore(gray, bigMap, miniRect, time, null, aligning, requireExpansion, stoppedBull, nearBull);
 
-    internal List<MapTarget> DetectForPlacement(Mat gray, Point projected) =>
-        DetectCore(gray, true, default, 0, projected);
+    internal List<MapTarget> DetectForPlacement(Mat gray, Point projected, MarkerScan scan = MarkerScan.Placement) =>
+        DetectCore(gray, true, default, 0, projected, scan: scan);
 
     private List<MapTarget> DetectCore(Mat gray, bool bigMap, Rect miniRect, long time, Point? projected,
-        Ripple? aligning = null, bool requireExpansion = false, MapTarget? stoppedBull = null, MapTarget? nearBull = null)
+        Ripple? aligning = null, bool requireExpansion = false, MapTarget? stoppedBull = null, MapTarget? nearBull = null,
+        MarkerScan scan = MarkerScan.Full)
     {
         var hits = new List<MapTarget>();
         var area = bigMap ? new Rect(0, 0, gray.Width, gray.Height) : miniRect;
@@ -94,6 +98,17 @@ internal sealed class MapTargetDetector : IDisposable
             Cv2.Resize(crop, resized, new Size((int)Math.Round(area.Width / scale), (int)Math.Round(area.Height / scale)));
         var image = scale == 1 ? crop : resized;
 
+        // 窗口仅用于相关匹配。面板按钮、主体校验和同类去重始终使用原图坐标。
+        var region = default(Rect);
+        if (scan != MarkerScan.Full && projected is Point pixel && scale == 1 &&
+            MarkerPlacement.CanSearch(pixel, gray.Width, gray.Height))
+        {
+            // 半径 57 + 最大模板半宽 35 + 同类去重 10。地标还须覆盖补识别牛头周围的遮挡范围。
+            int half = scan == MarkerScan.Stop ? 102 : 155;
+            region = new Rect(pixel.X - half, pixel.Y - half, 2 * half + 1, 2 * half + 1);
+        }
+        using var window = region.Width == 0 ? null : new Mat(image, region);
+
         if (bigMap)
         {
             // 选中外圈和普通图标在深浅地图上的背景反差不同，分别匹配实拍模板。
@@ -103,22 +118,25 @@ internal sealed class MapTargetDetector : IDisposable
             Search("MapBullDark", Bull, .90, 34, 36);
             if (projected is Point point)
                 AddLightBull(image, Template("MapBull"), point, scale, hits);
-            Search("MapStatueSelected", Statue, .84, 44, 62);
-            // 仅匹配主体上部，避开右下角的层级徽标，锚点仍取完整图标中心。
-            Search("MapStatue", Statue, .86, 36, 54, 10);
-            Search("MapStatueLockedLayer", Statue, .88, 36, 54, -3, -4);
-            Search("MapStatueLayer", Statue, .88, 36, 54, -3, -4);
-            Search("MapStatueLayerBlue", Statue, .88, 36, 54, -3, -4);
-            // 牛头紧贴未解锁神像时，窄模板避开两侧的相邻图标。
-            Search("MapStatueCore", Statue, .91, 36, 54, 10);
-            Search("StatueOfTheSeven", Statue, .84, 36, 54, 5, 3);
-            Search("MapWaypoint", Waypoint, .82, 28, 42, 9);
-            // 放大后可用地标较少，补充浅色背景上的完整锚点。
-            Search("MapWaypointCore", Waypoint, .91, 28, 42);
-            Search("MapWaypointLayer", Waypoint, .88, 28, 42, -3, -5);
-            Search("MapWaypointLockedLayer", Waypoint, .85, 28, 42, -3, -5);
-            Search("MapWaypointLayerBlue", Waypoint, .86, 28, 42, -3, -5);
-            Search("MapWaypointLockedLayerBlue", Waypoint, .86, 28, 42, -3, -5);
+            if (scan != MarkerScan.Stop)
+            {
+                Search("MapStatueSelected", Statue, .84, 44, 62);
+                // 仅匹配主体上部，避开右下角的层级徽标，锚点仍取完整图标中心。
+                Search("MapStatue", Statue, .86, 36, 54, 10);
+                Search("MapStatueLockedLayer", Statue, .88, 36, 54, -3, -4);
+                Search("MapStatueLayer", Statue, .88, 36, 54, -3, -4);
+                Search("MapStatueLayerBlue", Statue, .88, 36, 54, -3, -4);
+                // 牛头紧贴未解锁神像时，窄模板避开两侧的相邻图标。
+                Search("MapStatueCore", Statue, .91, 36, 54, 10);
+                Search("StatueOfTheSeven", Statue, .84, 36, 54, 5, 3);
+                Search("MapWaypoint", Waypoint, .82, 28, 42, 9);
+                // 放大后可用地标较少，补充浅色背景上的完整锚点。
+                Search("MapWaypointCore", Waypoint, .91, 28, 42);
+                Search("MapWaypointLayer", Waypoint, .88, 28, 42, -3, -5);
+                Search("MapWaypointLockedLayer", Waypoint, .85, 28, 42, -3, -5);
+                Search("MapWaypointLayerBlue", Waypoint, .86, 28, 42, -3, -5);
+                Search("MapWaypointLockedLayerBlue", Waypoint, .86, 28, 42, -3, -5);
+            }
         }
         else
         {
@@ -156,8 +174,15 @@ internal sealed class MapTargetDetector : IDisposable
             using var scores = new Mat();
             // 普通和跨层牛头共用主体。掩膜由实拍角标轮廓与牛头交集提取，原图尺寸和中心不变。
             var mask = name == "MapBull" ? Template(name + "Mask") : null;
-            // 全图保留旧牛头位置用于排除，创建与复用只对投影圆内的中心计数。
-            Cv2.MatchTemplate(image, template, scores, TemplateMatchModes.CCoeffNormed, mask);
+            // 新建前全图保留旧牛头位置用于排除，创建与复用只对投影圆内的中心计数。
+            var search = image;
+            if (window != null && (kind != Bull || scan != MarkerScan.Placement))
+            {
+                search = window;
+                offsetX += region.X;
+                offsetY += region.Y;
+            }
+            Cv2.MatchTemplate(search, template, scores, TemplateMatchModes.CCoeffNormed, mask);
             Collect(scores, template, name, kind, threshold, width, height, offsetY, offsetX);
         }
 

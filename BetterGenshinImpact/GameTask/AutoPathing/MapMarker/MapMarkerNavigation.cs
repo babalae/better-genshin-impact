@@ -148,8 +148,7 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
             if (level >= zoomLimit) continue;
             var currentZoom = await WaitForStopZoomAsync(ReadStopZoom, runtime.Delay, ct);
             CheckBinding(runtime, ct);
-            await tp.AdjustMapZoomLevel(currentZoom, level);
-            await runtime.Delay(500, ct);
+            await AdjustMarkerZoomAsync(currentZoom, level, tp.AdjustMapZoomLevelWithResult, runtime.Delay, ct);
             MarkerView? previous = null;
             for (int attempt = 0; attempt < 4; attempt++)
             {
@@ -170,7 +169,7 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
                 var choice = new MarkerPlacement(MarkerStep.Outside, projected);
                 if (MarkerPlacement.CanSearch(projected, width, height))
                 {
-                    var targets = detector.DetectForPlacement(frame.CacheGreyMat, projected);
+                    var targets = detector.DetectForPlacement(frame.CacheGreyMat, projected, MarkerScan.Stop);
                     if (!targets.Any(t => t.Kind == MapTargetDetector.Bull &&
                             projected.DistanceTo(new Point(t.X, t.Y)) <= 6 * Math.Min(width / 1920d, 1)) &&
                         detector.FindExistingBull(frame.CacheGreyMat, projected, movement, grid) is { } bull)
@@ -214,6 +213,16 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
             }
         }
         throw new InvalidOperationException("无法稳定定位原追踪牛头，未点击停止追踪。");
+    }
+
+    // 移动和停追使用同一缩放反馈。无操作时直接重新抓帧，滚轮或滑块操作仍须等待。
+    internal static async Task AdjustMarkerZoomAsync(double current, double target,
+        Func<double, double, Task<bool>> adjust, Func<int, CancellationToken, Task> delay, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        bool adjusted = await adjust(current, target);
+        if (!adjusted) return;
+        await delay(500, ct);
     }
 
     // 设置按钮可能先于滑块出现。只在同一帧确认滑块和纯地图后读取缩放。
@@ -337,8 +346,7 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
             double zoom;
             using (var before = CaptureMap(panel, width, height, ct)) zoom = tp.GetBigMapZoomLevel(before);
             CheckBinding(runtime, ct);
-            await tp.AdjustMapZoomLevel(zoom, level);
-            await runtime.Delay(500, ct);
+            await AdjustMarkerZoomAsync(zoom, level, tp.AdjustMapZoomLevelWithResult, runtime.Delay, ct);
 
             // 每次缩放、拖图、清理或创建标记后，都在同一张新截图中重新定位和识别图标。
             while (true)
@@ -420,8 +428,9 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
             var projected = grid.Project(destination);
             bool search = MarkerPlacement.CanSearch(projected, width, height) &&
                 MarkerPlacement.PlayerDistance(projected, movement, grid, width, height) >= MarkerPlacement.CenterClearance(width);
+            var scan = created == null ? MarkerScan.Placement : MarkerScan.Readback;
             var targets = search
-                ? detector.DetectForPlacement(frame.CacheGreyMat, projected) : new List<MapTarget>();
+                ? detector.DetectForPlacement(frame.CacheGreyMat, projected, scan) : new List<MapTarget>();
             if (search &&
                 !targets.Any(t => t.Kind == MapTargetDetector.Bull && projected.DistanceTo(new Point(t.X, t.Y)) <= 6) &&
                 detector.FindExistingBull(frame.CacheGreyMat, projected, movement, grid) is { } bull)
@@ -439,6 +448,12 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
             var view = new MarkerView(choice, projected, zoom, grid, world);
             if (choice.Step != MarkerStep.CheckOverlap) return view;
             if (cleared || created != null) return null;
+
+            // 局部判断不能授权清理。校准可能平移投影，先保留全图地标并要求初判完全一致。
+            targets = detector.DetectForPlacement(frame.CacheGreyMat, projected, MarkerScan.Full);
+            var full = MarkerPlacement.Decide(destination, movement, grid, targets, width, height,
+                bullsBeforeCreation, sawLightBull);
+            if (full != choice) return null;
 
             // 清理不可撤销，独立地标校准失败时不能改为点击空白处。
             var calibration = tp.CalibrateMarkerLocation(frame, mapName, world, projected);
