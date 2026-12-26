@@ -11,23 +11,28 @@ namespace BetterGenshinImpact.GameTask.AutoFight.Strategy;
 /// <summary>扫描策略文件名和时间，生成目录树；不读取内容或创建目录。</summary>
 public static class CombatStrategyCatalog
 {
-    /// <summary>在线程池扫描允许的策略类型，自动匹配的范围只统计文本策略。</summary>
+    /// <summary>在线程池扫描允许的策略类型，分别生成文本和 JSON 自动匹配范围。</summary>
     public static Task<CombatStrategyCatalogSnapshot> LoadAsync(CombatStrategyKind allowedKinds, CancellationToken ct)
         => Task.Run(() =>
         {
             var roots = new Dictionary<CombatStrategyKind, CombatStrategyNode>();
             var scopes = new List<CombatStrategyNode>();
+            var jsonScopes = new List<CombatStrategyNode>();
             foreach (var kind in new[] { CombatStrategyKind.Txt, CombatStrategyKind.Json, CombatStrategyKind.KeyMouse })
             {
                 ct.ThrowIfCancellationRequested();
-                if ((allowedKinds & kind) == 0 && !(kind == CombatStrategyKind.Txt && allowedKinds.HasFlag(CombatStrategyKind.AutoSelect))) continue;
+                if ((allowedKinds & kind) == 0
+                    && !(kind == CombatStrategyKind.Txt && allowedKinds.HasFlag(CombatStrategyKind.AutoSelect))
+                    && !(kind == CombatStrategyKind.Json && allowedKinds.HasFlag(CombatStrategyKind.AutoSelectJson))) continue;
                 var path = Global.Absolute(kind == CombatStrategyKind.KeyMouse ? @"User\KeyMouseScript" : @"User\AutoFight");
                 var root = ScanRoot(Path.GetFullPath(path), kind, ct);
                 if ((allowedKinds & kind) != 0) roots.Add(kind, root);
                 if (kind == CombatStrategyKind.Txt && allowedKinds.HasFlag(CombatStrategyKind.AutoSelect))
                     AddScopes(root, scopes);
+                if (kind == CombatStrategyKind.Json && allowedKinds.HasFlag(CombatStrategyKind.AutoSelectJson))
+                    AddScopes(root, jsonScopes);
             }
-            return new CombatStrategyCatalogSnapshot(roots, scopes.AsReadOnly());
+            return new CombatStrategyCatalogSnapshot(roots, scopes.AsReadOnly(), jsonScopes.AsReadOnly());
         }, ct);
 
     /// <summary>按深度优先顺序平铺策略文件。</summary>
@@ -89,7 +94,7 @@ public static class CombatStrategyCatalog
         };
     }
 
-    /// <summary>按树顺序保留根目录和所有含文本策略的子目录。</summary>
+    /// <summary>按树顺序保留根目录和所有含对应策略的子目录。</summary>
     private static void AddScopes(CombatStrategyNode node, List<CombatStrategyNode> scopes)
     {
         scopes.Add(node);
@@ -100,6 +105,8 @@ public static class CombatStrategyCatalog
 /// <summary>一次策略目录扫描的不可变快照。</summary>
 /// <param name="Roots">允许的手动策略类型及其根节点。</param>
 /// <param name="AutoMatchScopes">按队伍匹配的范围，根目录在第一项。</param>
+/// <param name="AutoJsonMatchScopes">按队伍匹配 JSON 的范围，根目录在第一项。</param>
 public sealed record CombatStrategyCatalogSnapshot(
     IReadOnlyDictionary<CombatStrategyKind, CombatStrategyNode> Roots,
-    IReadOnlyList<CombatStrategyNode> AutoMatchScopes);
+    IReadOnlyList<CombatStrategyNode> AutoMatchScopes,
+    IReadOnlyList<CombatStrategyNode> AutoJsonMatchScopes);

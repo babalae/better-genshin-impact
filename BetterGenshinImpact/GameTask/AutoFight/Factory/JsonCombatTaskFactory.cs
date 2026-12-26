@@ -23,5 +23,5 @@ public class JsonCombatTaskFactory : ICombatTaskFactory
     }
 
     /// <summary>本工厂支持的策略类型。</summary>
-    public CombatStrategyKind Kinds => CombatStrategyKind.Json;
+    public CombatStrategyKind Kinds => CombatStrategyKind.Json | CombatStrategyKind.AutoSelectJson;
 }

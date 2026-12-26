@@ -1,6 +1,7 @@
 using System;
 using System.Collections.ObjectModel;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -11,6 +12,7 @@ using BetterGenshinImpact.Core.Recorder;
 using BetterGenshinImpact.Core.Script;
 using BetterGenshinImpact.GameTask.AutoCombo.ComboRun;
 using BetterGenshinImpact.GameTask.AutoFight.Strategy;
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.View.Pages;
 using BetterGenshinImpact.ViewModel.Message;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -71,11 +73,11 @@ public partial class CombatStrategyPickerViewModel : ObservableObject
     /// <summary>触发区的模式或类型标签。</summary>
     public string Badge => HasWarning ? "!" : Current?.Kind switch
     {
-        null or CombatStrategyKind.AutoSelect or CombatStrategyKind.Combo => "自动",
+        null or CombatStrategyKind.AutoSelect or CombatStrategyKind.AutoSelectJson or CombatStrategyKind.Combo => "自动",
         CombatStrategyKind.Txt => "txt", CombatStrategyKind.Json => "JSON", _ => "键鼠",
     };
     /// <summary>是否为自动模式，用描边标签显示。</summary>
-    public bool IsAutomatic => Current?.Kind is null or CombatStrategyKind.AutoSelect or CombatStrategyKind.Combo;
+    public bool IsAutomatic => Current?.Kind is null or CombatStrategyKind.AutoSelect or CombatStrategyKind.AutoSelectJson or CombatStrategyKind.Combo;
     /// <summary>当前值失效、不被入口支持或连招未建树。</summary>
     public bool HasWarning => Current is { } current && (!current.Exists || (AllowedKinds & current.Kind) == 0
         || current.Kind == CombatStrategyKind.Combo && AutoComboRuntime.Session == null);
@@ -92,7 +94,9 @@ public partial class CombatStrategyPickerViewModel : ObservableObject
     public bool HasSearchText => SearchText.Length > 0;
     /// <summary>触发区显示文字。</summary>
     public string TriggerText => IsOwnRecording ? "录制中… 点击停止"
-        : Current is { Exists: false } ? $"{_value}（不存在）" : Current?.DisplayName ?? "按队伍匹配";
+        : Current is { Exists: false } ? $"{_value}（不存在）"
+        : Current is { Kind: CombatStrategyKind.AutoSelectJson } json ? AutoJsonDisplayName(json)
+        : Current?.DisplayName ?? "按队伍匹配";
     /// <summary>手动策略的目录部分，以次要文字色展示。</summary>
     public string TriggerDirectory => !IsAutomatic && Current is { Exists: true } && !IsOwnRecording
         && Current.DisplayName.LastIndexOf(" / ", StringComparison.Ordinal) is var index && index >= 0
@@ -100,14 +104,16 @@ public partial class CombatStrategyPickerViewModel : ObservableObject
     /// <summary>触发区的策略文件名或自动模式说明。</summary>
     public string TriggerName => TriggerDirectory.Length > 0 ? TriggerText[TriggerDirectory.Length..] : TriggerText;
     /// <summary>触发区完整提示。</summary>
-    public string ToolTipText => $"{Current?.Value}\n{Current?.Path}\n{CombatStrategyMetadataProvider.GetCachedSummary(Current?.Path)}"
+    public string ToolTipText => (Current is { Kind: CombatStrategyKind.AutoSelectJson, Exists: true } json
+        ? $"{AutoJsonDisplayName(json)}\n{Path.Combine(Global.Absolute(@"User\AutoFight"), json.Value[CombatStrategyResolver.AutoJsonScopePrefix.Length..])}"
+        : $"{Current?.Value}\n{Current?.Path}\n{CombatStrategyMetadataProvider.GetCachedSummary(Current?.Path)}")
         + (HasWarning ? "\n" + (CurrentWarning.Length > 0 ? CurrentWarning : "自动连招尚未建树") : "");
     /// <summary>无障碍触发区名称。</summary>
     public string AutomationName => $"战斗策略：{Badge} {TriggerText}";
     /// <summary>当前是否为键鼠录制类别。</summary>
     public bool IsKeyMouseCategory => SelectedCategory?.Kind == CombatStrategyKind.KeyMouse;
     /// <summary>是否显示脚本仓库按钮。</summary>
-    public bool ShowRepository => SelectedCategory?.Kind is CombatStrategyKind.Txt or CombatStrategyKind.Json or CombatStrategyKind.AutoSelect;
+    public bool ShowRepository => SelectedCategory?.Kind is CombatStrategyKind.Txt or CombatStrategyKind.Json or CombatStrategyKind.AutoSelect or CombatStrategyKind.AutoSelectJson;
     /// <summary>录制按钮是否可用。</summary>
     public bool CanStartRecord => !IsRecording;
     /// <summary>录制页跳转只在主窗口显示。</summary>
@@ -132,6 +138,24 @@ public partial class CombatStrategyPickerViewModel : ObservableObject
         _recordService = new Lazy<KeyMouseRecordService>(recordService);
         _navigation = new Lazy<INavigationService>(navigation);
         SetAllowedKinds(CombatStrategyKind.All);
+        PropertyChangedEventManager.AddHandler(I18nService.Instance, OnLanguageChanged, nameof(I18nService.Revision));
+    }
+
+    /// <summary>将自动 JSON 引用显示为翻译后的标题和原始目录。</summary>
+    private static string AutoJsonDisplayName(CombatStrategyRef strategy)
+    {
+        var title = I18nService.Instance.Translate("按队伍匹配 · JSON");
+        var relative = strategy.Value[CombatStrategyResolver.AutoJsonScopePrefix.Length..];
+        return relative.Length == 0 ? title : title + " · " + relative.Replace("\\", " / ");
+    }
+
+    /// <summary>刷新语言相关的显示，不改变保存的策略引用。</summary>
+    private void OnLanguageChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        foreach (var category in Categories) category.RefreshLanguage();
+        NotifyTrigger();
+        if (IsOpen && _loadCts != null && SelectedCategory is AutoMatchCategoryViewModel { Kind: CombatStrategyKind.AutoSelectJson } auto)
+            _ = LoadAutoMetadataAsync(auto, _loadCts.Token);
     }
 
     /// <summary>按入口允许的类型重建类别，关闭状态不扫描磁盘。</summary>
@@ -145,7 +169,8 @@ public partial class CombatStrategyPickerViewModel : ObservableObject
         AllowedKinds = kinds;
         _snapshot = null;
         Categories.Clear();
-        if (kinds.HasFlag(CombatStrategyKind.AutoSelect)) Categories.Add(new AutoMatchCategoryViewModel(Select, ShowErrors));
+        if (kinds.HasFlag(CombatStrategyKind.AutoSelect)) Categories.Add(new AutoMatchCategoryViewModel(CombatStrategyKind.AutoSelect, Select, ShowErrors));
+        if (kinds.HasFlag(CombatStrategyKind.AutoSelectJson)) Categories.Add(new AutoMatchCategoryViewModel(CombatStrategyKind.AutoSelectJson, Select, ShowErrors));
         if (kinds.HasFlag(CombatStrategyKind.Combo)) Categories.Add(new ComboCategoryViewModel(Select));
         foreach (var (kind, title) in new[] { (CombatStrategyKind.Txt, "文本策略"), (CombatStrategyKind.Json, "JSON 策略"), (CombatStrategyKind.KeyMouse, "键鼠录制") })
             if (kinds.HasFlag(kind)) Categories.Add(new StrategyBrowserViewModel(kind, title, Select));
@@ -160,7 +185,7 @@ public partial class CombatStrategyPickerViewModel : ObservableObject
         _value = value;
         Current = CombatStrategyResolver.Parse(value);
         foreach (var browser in Categories.OfType<StrategyBrowserViewModel>()) browser.SetCurrent(Current.Path);
-        if (Categories.OfType<AutoMatchCategoryViewModel>().FirstOrDefault() is { } auto)
+        foreach (var auto in Categories.OfType<AutoMatchCategoryViewModel>())
         {
             // 外部切换配置时同步范围勾选，不因仅浏览某行而写回配置。
             for (var i = 0; i < auto.Scopes.Count; i++)
@@ -264,13 +289,14 @@ public partial class CombatStrategyPickerViewModel : ObservableObject
             browser.SetCurrent(Current?.Path);
             browser.SetActive(IsOpen && ReferenceEquals(browser, SelectedCategory));
         }
-        if (Categories.OfType<AutoMatchCategoryViewModel>().FirstOrDefault() is { } auto)
+        foreach (var auto in Categories.OfType<AutoMatchCategoryViewModel>())
         {
             auto.Scopes.Clear();
-            foreach (var node in snapshot.AutoMatchScopes)
+            var isJson = auto.Kind == CombatStrategyKind.AutoSelectJson;
+            foreach (var node in isJson ? snapshot.AutoJsonMatchScopes : snapshot.AutoMatchScopes)
             {
-                var value = node.RelativePath.Length == 0 ? CombatStrategyResolver.AutoSelectName : CombatStrategyResolver.AutoScopePrefix + node.RelativePath;
-                auto.Scopes.Add(new(node, string.Equals(Current?.Value, value, StringComparison.OrdinalIgnoreCase)));
+                var scope = new AutoMatchScopeViewModel(node, false, isJson);
+                auto.Scopes.Add(scope with { IsCurrent = string.Equals(Current?.Value, scope.Value, StringComparison.OrdinalIgnoreCase) });
             }
             auto.SelectedScope = auto.Scopes.FirstOrDefault(s => s.IsCurrent) ?? auto.Scopes.FirstOrDefault();
         }
@@ -421,14 +447,15 @@ public partial class CombatStrategyPickerViewModel : ObservableObject
         catch (OperationCanceledException) { }
     }
 
-    /// <summary>自动匹配页预读所选范围中的文本策略，失败数只统计本批最多 200 个。</summary>
+    /// <summary>自动匹配页预读所选范围中的策略，失败数只统计本批最多 200 个。</summary>
     private async Task LoadAutoMetadataAsync(AutoMatchCategoryViewModel auto, CancellationToken ct)
     {
         _autoMetadataCts?.Cancel();
         _autoMetadataCts?.Dispose();
         _autoMetadataCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         ct = _autoMetadataCts.Token;
-        auto.MetadataStatus = "正在检查文本策略…";
+        var isJson = auto.Kind == CombatStrategyKind.AutoSelectJson;
+        auto.MetadataStatus = isJson ? I18nService.Instance.Translate("正在检查 JSON 策略…") : "正在检查文本策略…";
         auto.ErrorSummary = "";
         try
         {
@@ -438,10 +465,16 @@ public partial class CombatStrategyPickerViewModel : ObservableObject
             var metadata = await CombatStrategyMetadataProvider.GetAsync(files, ct);
             ct.ThrowIfCancellationRequested();
             var errors = metadata.Values.Count(m => m.Error != null);
-            auto.ErrorSummary = errors > 0 ? $"{errors} 个文本策略解析失败，匹配时会被跳过" : "";
-            auto.MetadataStatus = scope.Node.FileCount > 200 ? "仅检查当前范围的前 200 个文本策略。"
-                : scope.Node.FileCount == 0 ? "范围内暂无文本策略，可从脚本仓库订阅。" : "";
-            Categories.OfType<StrategyBrowserViewModel>().FirstOrDefault(b => b.Kind == CombatStrategyKind.Txt)?.ApplyMetadata(metadata);
+            auto.ErrorSummary = errors == 0 ? "" : isJson
+                ? string.Format(I18nService.Instance.Translate("{0} 个 JSON 策略解析失败，匹配时会被跳过"), errors)
+                : $"{errors} 个文本策略解析失败，匹配时会被跳过";
+            auto.MetadataStatus = scope.Node.FileCount > 200
+                ? (isJson ? I18nService.Instance.Translate("仅检查当前范围的前 200 个 JSON 策略。") : "仅检查当前范围的前 200 个文本策略。")
+                : scope.Node.FileCount == 0
+                    ? (isJson ? I18nService.Instance.Translate("范围内暂无 JSON 策略，可从脚本仓库订阅。") : "范围内暂无文本策略，可从脚本仓库订阅。")
+                    : "";
+            var kind = isJson ? CombatStrategyKind.Json : CombatStrategyKind.Txt;
+            Categories.OfType<StrategyBrowserViewModel>().FirstOrDefault(b => b.Kind == kind)?.ApplyMetadata(metadata);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { if (!ct.IsCancellationRequested) auto.MetadataStatus = "读取策略信息失败：" + ex.Message; }
@@ -456,10 +489,11 @@ public partial class CombatStrategyPickerViewModel : ObservableObject
         Close();
     }
 
-    /// <summary>从自动匹配页切到文本类别的错误过滤。</summary>
+    /// <summary>从自动匹配页切到对应格式的错误过滤。</summary>
     private void ShowErrors()
     {
-        var browser = Categories.OfType<StrategyBrowserViewModel>().FirstOrDefault(b => b.Kind == CombatStrategyKind.Txt);
+        var kind = SelectedCategory?.Kind == CombatStrategyKind.AutoSelectJson ? CombatStrategyKind.Json : CombatStrategyKind.Txt;
+        var browser = Categories.OfType<StrategyBrowserViewModel>().FirstOrDefault(b => b.Kind == kind);
         if (browser == null) return;
         ClearSearch();
         SelectedCategory = browser;
