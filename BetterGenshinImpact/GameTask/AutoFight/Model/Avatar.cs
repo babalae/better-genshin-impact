@@ -10,6 +10,7 @@ using BetterGenshinImpact.Helpers;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -1328,8 +1329,8 @@ public class Avatar
                 var valueEnd = input.IndexOf(';', valueStart);
                 if (valueEnd == -1) valueEnd = input.Length;
 
-                if (double.TryParse(input.AsSpan(valueStart + 1, valueEnd - valueStart - 1),
-                        out var result))
+                if (double.TryParse(input.AsSpan(valueStart + 1, valueEnd - valueStart - 1), NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out var result))
                 {
                     return result;
                 }
