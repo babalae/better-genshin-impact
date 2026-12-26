@@ -119,6 +119,7 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
         var mapName = movement.Map.ToString();
         Logger.LogInformation("标记导航 准备停止追踪 {Point}，原追踪牛头 {Bull}，原缩放 {Zoom:F2}", destination, completed.Bull, completed.Zoom);
         int width, height;
+        Stopwatch? opening;
         using (var main = CaptureFrame(runtime, ct))
         {
             width = main.Width;
@@ -127,6 +128,7 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
                 throw new InvalidOperationException("停止追踪前未确认主界面。");
             MapMarkerPanel.CheckFrame(runtime, main, width, height, ct);
             runtime.Input.Foreground.SimulateAction(GIActions.OpenMap);
+            opening = Stopwatch.StartNew();
         }
         await runtime.Delay(550, ct);
 
@@ -149,6 +151,13 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
             var currentZoom = await WaitForStopZoomAsync(ReadStopZoom, runtime.Delay, ct);
             CheckBinding(runtime, ct);
             await AdjustMarkerZoomAsync(currentZoom, level, tp.AdjustMapZoomLevelWithResult, runtime.Delay, ct);
+            // 滑块可读时地图仍可能在展开。仅首次定位前补足开图时间，已等待的缩放时间也计入。
+            if (opening != null)
+            {
+                CheckBinding(runtime, ct);
+                await WaitForStopOpeningAsync(opening.ElapsedMilliseconds, runtime.Delay, ct);
+                opening = null;
+            }
             MarkerView? previous = null;
             for (int attempt = 0; attempt < 4; attempt++)
             {
@@ -213,6 +222,17 @@ internal sealed class MapMarkerNavigation(GameRuntime runtime, TpTask tp)
             }
         }
         throw new InvalidOperationException("无法稳定定位原追踪牛头，未点击停止追踪。");
+    }
+
+    // 只补足首次开图尚未经过的动画时间，滑块重试和实际缩放耗时均已计入。
+    internal static async Task WaitForStopOpeningAsync(long elapsedMs, Func<int, CancellationToken, Task> delay,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        const int openingMs = 950;
+        if (elapsedMs < openingMs)
+            await delay(openingMs - (int)elapsedMs, ct);
+        ct.ThrowIfCancellationRequested();
     }
 
     // 移动和停追使用同一缩放反馈。无操作时直接重新抓帧，滚轮或滑块操作仍须等待。
