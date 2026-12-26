@@ -10,6 +10,7 @@ namespace BetterGenshinImpact.GameTask.AutoPathing.MapMarker;
 internal readonly record struct MarkerMovement(string MoveMode, bool Precise, double WorldLength = 0, MapTypes Map = MapTypes.Teyvat,
     bool FacingOnly = false)
 {
+    internal bool IsPath { get; init; } // 非精确的 target 仍不使用普通途径点的 W 估速
     // 仅拖图时记录角色世界坐标，供后续净距和方位校正共用。
     internal OpenCvSharp.Point2d? PlayerOrigin { get; init; }
     internal double FacingCorrection { get; init; }
@@ -36,6 +37,6 @@ internal readonly record struct MarkerMovement(string MoveMode, bool Precise, do
         if (mode != MoveModeEnum.Walk.Code && mode != MoveModeEnum.Run.Code && mode != MoveModeEnum.Dash.Code &&
             mode != MoveModeEnum.Jump.Code && mode != MoveModeEnum.Fly.Code && mode != MoveModeEnum.Swim.Code)
             throw new ArgumentException($"标记导航不支持移动模式 {mode}。");
-        return new MarkerMovement(mode, precise, worldLength, map);
+        return new MarkerMovement(mode, precise, worldLength, map) { IsPath = point.Type == WaypointType.Path.Code };
     }
 }

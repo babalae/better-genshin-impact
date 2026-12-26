@@ -1,5 +1,6 @@
 using BetterGenshinImpact.Core.Recognition.OpenCv.TemplateMatch;
 using BetterGenshinImpact.GameTask.AutoPathing.Model.Enum;
+using BetterGenshinImpact.GameTask.Common.Map.Maps.Base;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -19,7 +20,9 @@ internal sealed record NodeCommand(string State, string? Kind, double? Distance,
     char? TapKey = null, double? TapDistance = null)
 {
     // 上轮实测 150 毫秒平均靠近 0.84 像素。150 + 0.7 × x × 150 / 0.84 = 150 + 125 × x。
-    public int TapMs => TapDistance is double x ? (int)Math.Round(150 + 125 * x, MidpointRounding.AwayFromZero) : 0;
+    // 普通途径点沿前进轴微调的实测时长估计。
+    internal int? ForwardTapMs { get; init; }
+    public int TapMs => ForwardTapMs ?? (TapDistance is double x ? (int)Math.Round(150 + 125 * x, MidpointRounding.AwayFromZero) : 0);
     public char? AlignKey { get; init; } // 本圈选定的单轴方向键
     public double? AlignError { get; init; } // 转向后剩余角误差
     public bool Arrived { get; init; } // 只有有效波纹居中才算到达
@@ -66,6 +69,72 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
     private long? _lastWaveAt; // 最后一次近距离波纹时间
     private bool _tapped; // 当前波纹是否已经触发微调
     private char? _alignKey; // 同一波纹内保持选定方向
+
+    // 速度只在本节点内学习。连续 W 不包含起步，末端 W 包含按下后的起步过程。
+    private bool AdaptiveW => leg.IsPath && !leg.Precise && !leg.FacingOnly && leg.Map == MapTypes.Teyvat &&
+        LayerScale == 1 && leg.MoveMode is "walk" or "run" or "dash";
+    // 连续按住前进键时的估计速度，单位为小地图像素每秒。
+    internal double ForwardSpeed { get; private set; } = WalkPixelsPerSecond;
+    // 含起步过程的短按速度，独立于连续前进。
+    internal double TapSpeed { get; private set; } = 3.3;
+    // 同一次连续按键内的首个有效波纹。
+    private (Ripple Wave, float Heading, long Held, long Since)? _forwardSample;
+    // 执行短按前的波纹与朝向。
+    private (Ripple Wave, float Heading)? _tapSample;
+    // 短按实际持续毫秒数，取消时不采样。
+    private long? _tapHeld;
+
+    // 小地图使用归一化距离和角度，前后两圈都投影到按下 W 时的前进轴。
+    private static double? SampleSpeed(Ripple from, Ripple to, float heading, long ms, bool tap)
+    {
+        if (from.Distance is not double d0 || from.Angle is not double a0 ||
+            to.Distance is not double d1 || to.Angle is not double a1 || ms < (tap ? 300 : 700)) return null;
+        double start = (a0 - heading) * Math.PI / 180;
+        double end = (a1 - heading) * Math.PI / 180;
+        double remaining = d1 * Math.Cos(end);
+        double lateral = d0 * Math.Sin(start) - d1 * Math.Sin(end);
+        double speed = (d0 * Math.Cos(start) - remaining) * 1000 / ms;
+        // 过冲、横移、受阻及异常跳点不参与学习。
+        if (remaining < 0 || Math.Abs(lateral) > 1.5 || speed is not (>= 1.5 and <= 6)) return null;
+        return speed;
+    }
+
+    // 仅用同一次纯前进期间的可信波纹更新连续速度。
+    private void ObserveForward(long now, long? since, long? held, MapTarget? target, float? camera, float? confidence)
+    {
+        if (!AdaptiveW || since is not long down || held is not long current || now - down < 300 ||
+            now < _nextDash || !CanCheckNear(camera, confidence) || camera is not float heading ||
+            (_forwardSample is { } prior && Math.Abs(Math.IEEERemainder(heading - prior.Heading, 360)) > 12))
+        {
+            _forwardSample = null;
+            return;
+        }
+        if (target?.Wave is not { Distance: > AdjustDistance and <= OcclusionDistance, Angle: double angle } wave ||
+            target.AlignmentOnly || target.RecoveryOnly || target.Edge ||
+            Math.Abs(AngleError(angle, heading)) > 15) return;
+
+        if (_forwardSample is { } previous && previous.Since == down)
+        {
+            long duration = current - previous.Held;
+            if (duration < 700) return; // 同一圈的短帧保留起始样本
+            if (duration <= InertiaMs && SampleSpeed(previous.Wave, wave, previous.Heading, duration, false) is double speed)
+                ForwardSpeed = Math.Clamp(ForwardSpeed * .65 + speed * .35, 2.5, 5);
+        }
+        _forwardSample = (wave, heading, current, down);
+    }
+
+    // 仅用松键后首次可信波纹学习起步速度。
+    private void ObserveTap(MapTarget pulse, float? camera, float? confidence)
+    {
+        if (_tapSample is not { } start || _tapHeld is not long duration) return;
+        _tapSample = null;
+        _tapHeld = null;
+        if (!pulse.AlignmentOnly && !pulse.RecoveryOnly && pulse.Wave is { } wave &&
+            CanCheckNear(camera, confidence) && camera is float heading &&
+            Math.Abs(Math.IEEERemainder(heading - start.Heading, 360)) <= 12 &&
+            duration <= 2200 && SampleSpeed(start.Wave, wave, start.Heading, duration, true) is double speed)
+            TapSpeed = Math.Clamp(TapSpeed * .65 + speed * .35, 2.5, 4.5);
+    }
 
     // 小地图像素先转换为世界坐标差，再按当前场景的图块尺寸换算到地图追踪的图像坐标。
     private const double WorldPerPixel = (double)MiniMapMatchConfig.ExactSize * MiniMapMatchConfig.ExactZoom /
@@ -120,8 +189,9 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
     }
 
     // 即使短按期间没有采样，也要在下一次识图前开始等待。保留同圈去重记录。
-    internal void TapReleased(long now)
+    internal void TapReleased(long now, long? heldMs = null)
     {
+        _tapHeld = heldMs;
         _tapInProgress = false;
         _awaitingTapWave = true;
         _adjustSince = now;
@@ -129,7 +199,7 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
 
     // 根据当前场景、目标和镜头生成本帧操作。
     public NodeCommand Step(long now, string scene, IReadOnlyList<MapTarget> targets, float? camera, float? confidence, double dpi,
-        bool tapInProgress = false, bool flying = false, long? heldMs = null, long? expiredAt = null)
+        bool tapInProgress = false, bool flying = false, long? heldMs = null, long? expiredAt = null, long? plainSince = null)
     {
         if (scene != "主界面")
         {
@@ -145,6 +215,11 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
             _mainSince = _alignedAt = null;
             _hiddenSince = _lostSince = _adjustSince = _lastWaveAt = _badCameraSince = null;
             _last = _boundaryBull = _waveBull = null;
+            _forwardSample = null;
+            _tapSample = null;
+            _tapHeld = null;
+            ForwardSpeed = WalkPixelsPerSecond;
+            TapSpeed = 3.3;
             _alignKey = null;
             _tapped = false;
             _tapInProgress = false;
@@ -160,6 +235,9 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
         if (tapInProgress)
         {
             // 按键期间继续采样，等松键后再用新画面定位，避免跨波纹叠按。
+            if (_tapSample is { } tap && camera is float currentHeading &&
+                Math.Abs(Math.IEEERemainder(currentHeading - tap.Heading, 360)) > 12)
+                _tapSample = null;
             _tapInProgress = true;
             return new("微调按键中", _last?.Kind, _last?.Distance, _last?.Angle);
         }
@@ -242,6 +320,7 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
             active = FollowVisibleBull(targets);
             visible = active != null;
         }
+        ObserveForward(now, plainSince, heldMs, active, camera, confidence);
         if (active != null) _observedHeld = _forwardMs;
         // 无波纹时仍按本帧图标转向和移动，但只有累计靠近至少一像素才刷新预算。贴边图标仅提供方向。
         if (active != null && (!visible || !active.Edge && active.Distance <= _progressDistance - 1))
@@ -249,7 +328,11 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
             _progressDistance = active.Distance ?? 0;
             // 贴边距离仅作下界。三倍图层在 2.5 秒内可走出 20 像素的防止误跟其他牛头的窗口，预留 2 像素余量。
             double pixels = Math.Clamp(_progressDistance - AdjustDistance, 0, 18);
-            _limit = new(now + InertiaMs, _forwardMs + (long)(pixels * 1000 / (WalkPixelsPerSecond * LayerScale)));
+            // 只调整近身纯 W 的持键预算，8 像素入口、失联上限和实际到达判断仍由原流程控制。
+            bool pure = AdaptiveW && active.Distance <= OcclusionDistance && !active.RecoveryOnly &&
+                        (leg.MoveMode == "walk" || pulse?.Kind == StandaloneRipple) && now >= _nextDash;
+            double speed = pure ? ForwardSpeed : WalkPixelsPerSecond;
+            _limit = new(now + InertiaMs, _forwardMs + (long)(pixels * 1000 / (speed * LayerScale)));
         }
         // 圆心取整可能使边界处的两帧跨过 8 像素，只允许进入微调，不重新按住前进键。
         if (active?.Wave != null && (active.Distance <= AdjustDistance || pulse?.PreviousRingDistance != null))
@@ -309,6 +392,7 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
         if (mode == MoveModeEnum.Dash.Code && ToMapDistance(distance) > 20 && now >= _nextDash)
         {
             _nextDash = now + 1000;
+            _forwardSample = null;
             return command with { Dash = true };
         }
         if (now >= _nextJump && (mode == MoveModeEnum.Jump.Code || mode == MoveModeEnum.Fly.Code && !flying))
@@ -411,6 +495,7 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
             _lastWaveAt = now;
             if (_tapped)
                 return timedOut ? Stop("微调波纹定位超时") : new("微调等待下一圈", _last?.Kind, measured, wave.Angle);
+            if (_awaitingTapWave) ObserveTap(pulse, camera, confidence);
             _awaitingTapWave = false;
             _adjustSince = now;
 
@@ -464,8 +549,16 @@ internal sealed class SingleNodeNavigator(long started, MarkerMovement leg)
         _alignKey = null;
         _tapped = true;
         double axisDistance = Math.Round(distance * Math.Cos(residual * Math.PI / 180), 1);
+        int? forwardTap = null;
+        if (AdaptiveW && key == 'W' && distance <= AdjustDistance + .5 && _last.Wave is { } origin && !_last.RecoveryOnly && !_last.AlignmentOnly)
+        {
+            // 短按先验已含起步。保留 1.2 像素余量，单次最多按住 2 秒。
+            forwardTap = (int)Math.Clamp(Math.Round((axisDistance - 1.2) * 1000 / TapSpeed), 150, 2000);
+            _tapSample = (origin, heading);
+            _tapHeld = null;
+        }
         return new NodeCommand("波纹微调", _last.Kind, distance, bearing, error, TapKey: key, TapDistance: axisDistance)
-            { AlignKey = key, AlignError = residual };
+            { AlignKey = key, AlignError = residual, ForwardTapMs = forwardTap };
     }
 
     // 把角度差归一到正负半圈。

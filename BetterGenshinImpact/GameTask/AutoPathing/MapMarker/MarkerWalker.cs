@@ -61,7 +61,7 @@ internal sealed class MarkerWalker(GameRuntime runtime)
                 {
                     await EndTapAsync();
                     ct.ThrowIfCancellationRequested();
-                    if (completed.IsCompletedSuccessfully) node.TapReleased(clock.ElapsedMilliseconds);
+                    if (completed.IsCompletedSuccessfully) node.TapReleased(clock.ElapsedMilliseconds, keys.LastTapHeldMs);
                 }
                 NodeCommand command;
                 using (var frame = MapMarkerNavigation.CaptureFrame(runtime, ct))
@@ -74,7 +74,7 @@ internal sealed class MarkerWalker(GameRuntime runtime)
                         previousScene = scene;
                     }
 
-                    var (now, heldMs, expiredAt) = keys.Sample();
+                    var (now, heldMs, expiredAt) = keys.Sample(out var plainSince);
                     List<MapTarget> targets = [];
                     float? angle = null, confidence = null;
                     bool flying = false;
@@ -95,7 +95,7 @@ internal sealed class MarkerWalker(GameRuntime runtime)
 
                     CheckInput();
                     command = node.Step(now, scene, targets, angle, confidence, runtime.SystemInfo.DpiScale,
-                        tap != null, flying, heldMs, expiredAt);
+                        tap != null, flying, heldMs, expiredAt, plainSince);
                 }
 
                 if (command.State != lastState || command.TapKey != null)
@@ -186,6 +186,10 @@ internal sealed class MarkerWalker(GameRuntime runtime)
         private long? _expiredAt;
         private long _held;
         private long _downAt;
+        // 未持续冲刺的前进按键起点，松键后清空。
+        private long? _plainSince;
+        // 记录成功完成的前进短按，不计松键后的等待。
+        internal long? LastTapHeldMs { get; private set; }
         private Exception? _releaseError;
         private User32.VK? _forward; // 持续前进实际按键
         private User32.VK? _sprint; // 持续疾跑实际按键
@@ -195,7 +199,10 @@ internal sealed class MarkerWalker(GameRuntime runtime)
 
         private long Held(long now) => _held + (_forward.HasValue ? now - _downAt : 0);
 
-        internal (long Now, long Held, long? ExpiredAt) Sample()
+        internal (long Now, long Held, long? ExpiredAt) Sample() => Sample(out _);
+
+        // 在同一锁内读取本次按键起点和累计时长。
+        internal (long Now, long Held, long? ExpiredAt) Sample(out long? plainSince)
         {
             lock (_gate)
             {
@@ -203,6 +210,7 @@ internal sealed class MarkerWalker(GameRuntime runtime)
                 long now = clock();
                 var expired = _expiredAt;
                 _expiredAt = null;
+                plainSince = _plainSince;
                 return (now, Held(now), expired);
             }
         }
@@ -246,6 +254,8 @@ internal sealed class MarkerWalker(GameRuntime runtime)
         // 导航器给出相机相对方向，不能把方向字符当作用户的虚拟键码。
         internal async Task TapAsync(char direction, int duration, CancellationToken ct)
         {
+            LastTapHeldMs = null;
+            long pressed = 0, released = 0;
             ct.ThrowIfCancellationRequested();
             var vk = resolve(direction switch
             {
@@ -259,18 +269,23 @@ internal sealed class MarkerWalker(GameRuntime runtime)
             try
             {
                 lock (_gate) keyboard.KeyDown(vk);
+                pressed = Stopwatch.GetTimestamp();
                 await Task.Delay(duration, ct).ConfigureAwait(false);
             }
             finally
             {
                 lock (_gate) keyboard.KeyUp(vk);
+                released = Stopwatch.GetTimestamp();
             }
             await Task.Delay(70, ct).ConfigureAwait(false);
+            if (direction == 'W' && !ct.IsCancellationRequested)
+                LastTapHeldMs = (long)Stopwatch.GetElapsedTime(pressed, released).TotalMilliseconds;
         }
 
         // 主界面消失、暂停和异常退出共用此处松键，疾跑释放失败也要释放前进。
         private void StopForward()
         {
+            _plainSince = null;
             if (_deadline != null) _timer?.Change(Timeout.Infinite, Timeout.Infinite);
             _deadline = null;
             try { Release(ref _sprint); }
@@ -322,6 +337,8 @@ internal sealed class MarkerWalker(GameRuntime runtime)
                     _timer ??= new Timer(_ => CheckDeadline());
                     _timer.Change((int)remaining, Timeout.Infinite);
                 }
+                if (sprint) _plainSince = null;
+                else _plainSince ??= now;
                 if (sprint && _sprint == null)
                 {
                     ct.ThrowIfCancellationRequested();

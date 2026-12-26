@@ -1291,6 +1291,7 @@ public class MarkerNavigationTests
         cancel.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => tap);
         Assert.Equal([User32.VK.VK_I], keyboard.Up);
+        Assert.Null(keys.LastTapHeldMs);
     }
 
     [Fact]
@@ -1423,6 +1424,111 @@ public class MarkerNavigationTests
         cancel.Cancel();
         Assert.False(keys.Walking);
         Assert.Equal(3, keyboard.Up.Count);
+    }
+
+    [Fact]
+    public void PlainWalkUsesMeasuredRingsAndResetsAfterPause()
+    {
+        var node = new SingleNodeNavigator(0, new MarkerMovement("walk", false) { IsPath = true });
+        node.Step(0, "主界面", [], 0, 1, 1);
+        NodeCommand See(long time, int px) => node.Step(time, "主界面", [Target(px)], 0, 1, 1,
+            heldMs: time - 300, plainSince: 300);
+        See(800, 20);
+        See(950, 19);
+        Assert.Equal(3.5, node.ForwardSpeed);
+        var move = See(2800, 14);
+        Assert.Equal(3.325, node.ForwardSpeed, 3);
+        Assert.Equal(1804, move.Limit.Remaining(2800, 2500));
+        Assert.Equal(3.3, node.TapSpeed);
+        node.Step(3000, "暂停", [], null, null, 1);
+        node.Step(3100, "主界面", [], 0, 1, 1);
+        Assert.Equal(3.5, node.ForwardSpeed);
+    }
+
+    [Theory]
+    [InlineData(800, 18, 0, 300)] // 短帧
+    [InlineData(2000, 19, 0, 300)] // 受阻
+    [InlineData(2000, 10, 0, 300)] // 异常高速
+    [InlineData(2000, 16, 0, 1300)] // 中途松键
+    [InlineData(2000, 16, 0, null)] // 非纯 W
+    [InlineData(2000, 16, 50, 300)] // 镜头突变
+    public void PlainWalkRejectsBadIntervals(int end, int px, int heading, int? since)
+    {
+        var node = new SingleNodeNavigator(0, new MarkerMovement("walk", false) { IsPath = true });
+        node.Step(0, "主界面", [], 0, 1, 1);
+        node.Step(700, "主界面", [Target(20)], 0, 1, 1, heldMs: 400, plainSince: 300);
+        node.Step(end, "主界面", [Target(px)], heading, 1, 1, heldMs: end - 300, plainSince: since);
+        Assert.Equal(3.5, node.ForwardSpeed);
+    }
+
+    [Theory]
+    [InlineData("walk")]
+    [InlineData("run")]
+    [InlineData("dash")]
+    public void ForwardTapLearnsFromActualDurationBeforeNextPress(string mode)
+    {
+        var node = new SingleNodeNavigator(0, new MarkerMovement(mode, false) { IsPath = true });
+        node.Step(0, "主界面", [], 0, 1, 1);
+        var first = node.Step(300, "主界面", [Target(8)], 0, 1, 1);
+        Assert.Equal(2000, first.TapMs);
+        node.TapReleased(2430, 2050);
+        var next = node.Step(2600, "主界面", [Target(3)], 0, 1, 1);
+        Assert.Equal(3.3 * .65 + 5d / 2.05 * .35, node.TapSpeed, 6);
+        Assert.Equal(3.5, node.ForwardSpeed);
+        Assert.Equal((int)Math.Round(1800 / node.TapSpeed), next.TapMs);
+        Assert.False(next.Arrived);
+        Assert.Equal(3.3, new SingleNodeNavigator(0, new MarkerMovement(mode, false) { IsPath = true }).TapSpeed);
+    }
+
+    [Theory]
+    [InlineData(180, 2000)]
+    [InlineData(90, 2000)]
+    [InlineData(0, null)]
+    [InlineData(0, 100)]
+    public void ForwardTapIgnoresOvershootSidewaysOrMissingHold(int angle, int? duration)
+    {
+        var node = new SingleNodeNavigator(0, new MarkerMovement("dash", false) { IsPath = true });
+        node.Step(0, "主界面", [], 0, 1, 1);
+        node.Step(300, "主界面", [Target(8)], 0, 1, 1);
+        node.TapReleased(2400, duration);
+        node.Step(2550, "主界面", [Target(3, angle)], 0, 1, 1);
+        Assert.Equal(3.3, node.TapSpeed);
+    }
+
+    [Fact]
+    public void MultiLayerPathKeepsOriginalForwardTap()
+    {
+        var node = new SingleNodeNavigator(0, new MarkerMovement("walk", false, 25) { IsPath = true });
+        node.Step(0, "主界面", [], 0, 1, 1);
+        node.Step(300, "主界面", [Target(30)], 0, 1, 1);
+        Assert.Equal(2, node.LayerScale);
+        node.Step(1000, "主界面", [Target(18)], 0, 1, 1);
+        Assert.Equal(1150, node.Step(2000, "主界面", [Target(8)], 0, 1, 1).TapMs);
+    }
+
+    [Fact]
+    public void WTapRejectsCameraJumpEvenIfHeadingReturns()
+    {
+        var node = new SingleNodeNavigator(0, new MarkerMovement("walk", false) { IsPath = true });
+        node.Step(0, "主界面", [], 0, 1, 1);
+        node.Step(300, "主界面", [Target(8)], 0, 1, 1);
+        node.Step(800, "主界面", [], 80, 1, 1, tapInProgress: true);
+        node.TapReleased(2400, 2000);
+        node.Step(2600, "主界面", [Target(3)], 0, 1, 1);
+        Assert.Equal(3.3, node.TapSpeed);
+    }
+
+    [Theory]
+    [InlineData("walk", true, 0)]
+    [InlineData("fly", false, 0)]
+    [InlineData("swim", false, 0)]
+    [InlineData("jump", false, 0)]
+    [InlineData("walk", false, 90)]
+    public void OtherModesAndOtherKeysKeepOriginalDuration(string mode, bool precise, int angle)
+    {
+        var node = new SingleNodeNavigator(0, new MarkerMovement(mode, precise) { IsPath = true });
+        node.Step(0, "主界面", [], 0, 1, 1);
+        Assert.Equal(1150, node.Step(300, "主界面", [Target(8, angle)], 0, 1, 1).TapMs);
     }
 
     private sealed class RecordingKeyboard : IKeyboardInput
