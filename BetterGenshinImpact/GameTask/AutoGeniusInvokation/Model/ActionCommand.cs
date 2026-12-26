@@ -21,6 +21,11 @@ namespace BetterGenshinImpact.GameTask.AutoGeniusInvokation.Model
         /// </summary>
         public int DiceDelta { get; set; } = 0;
 
+        /// <summary>
+        /// 七圣召唤从右向左编号，只有需要普通充能的技能1参与检查。
+        /// </summary>
+        public bool RequiresEnergy => Action == ActionEnum.UseSkill && TargetIndex == 1 && Character.Energy > 0;
+
         public override string? ToString()
         {
             if (Action == ActionEnum.UseSkill)
@@ -97,7 +102,13 @@ namespace BetterGenshinImpact.GameTask.AutoGeniusInvokation.Model
         /// <param name="duel">对局对象</param>
         public bool UseSkill(GeniusInvokationControl control, Duel duel)
         {
-            return Character.UseSkill(control, TargetIndex, duel);
+            if (!Character.UseSkill(control, TargetIndex, duel))
+            {
+                return false;
+            }
+
+            // 自动调和期间可能修正了骰子总数，按修正后的数量核对消耗。
+            return !RequiresEnergy || control.ConfirmBurst(duel.CurrentDiceCount, GetAllDiceUseCount() + DiceDelta);
         }
     }
 }
