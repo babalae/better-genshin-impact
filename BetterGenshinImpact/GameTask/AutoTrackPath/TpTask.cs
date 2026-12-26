@@ -2506,9 +2506,30 @@ public class TpTask : ITpTask
                 var imageRect = map.GetBigMapRect(imageRegion.CacheGreyMat, positioning.ErrorLimit(mapName));
                 return TryConvertBigMapImageRect(mapName, map, imageRect, out var rect) ? rect : null;
             },
-            () => positioning.GetGrid(imageRegion.CacheGreyMat, mapName, zoom)?.WorldRect(imageRegion.Width, imageRegion.Height));
+            () =>
+            {
+                // 未传入滑块读数时，仅在尝试网络定位时从同一帧读取。
+                if (!positioning.CanUseLandmarks(imageRegion)) return null;
+                var gray = imageRegion.CacheGreyMat;
+                return positioning.GetGrid(gray, mapName, zoom ?? positioning.ReadZoom(gray))?.WorldRect(imageRegion.Width, imageRegion.Height);
+            });
         bigMapInAllMapRect = result.GetValueOrDefault();
         return result.HasValue;
+    }
+
+    // 供已确认地图界面的调用方直接使用现有截图，普通识别异常仍按失败处理。
+    private bool TryGetBigMapRect(ImageRegion imageRegion, string mapName, out Rect bigMapInAllMapRect)
+    {
+        try
+        {
+            var positioning = new BigMapPositioning(_tpConfig, Logger);
+            return TryGetBigMapRect(imageRegion, null, positioning, mapName, out bigMapInAllMapRect);
+        }
+        catch (Exception e) when (!IsTaskStopException(e))
+        {
+            bigMapInAllMapRect = default;
+            return false;
+        }
     }
 
     private static bool TryConvertBigMapImageRect(
