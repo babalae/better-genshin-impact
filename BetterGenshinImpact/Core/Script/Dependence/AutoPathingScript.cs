@@ -43,7 +43,8 @@ public class AutoPathingScript
 
         try
         {
-            var pathExecutor = new PathExecutor(CancellationContext.Instance.Cts.Token);
+            var ct = CancellationContext.Instance.Cts.Token;
+            var pathExecutor = new PathExecutor(ct);
             if (_config != null && _config is PathingPartyConfig patyConfig)
             {
                 pathExecutor.PartyConfig = patyConfig;
@@ -51,17 +52,17 @@ public class AutoPathingScript
 
             await pathExecutor.Pathing(task);
 
-            // 只有真正正常完整走完所有路径才算成功
-            if (pathExecutor.SuccessEnd && !pathExecutor.EndByHandledException)
-            {
-                return PathingRunResult.Ok();
-            }
-
             // 与 Pathing 使用同一个取消令牌，独立运行时 Pathing 内部会静默吞掉取消异常，这里补判定
-            if (CancellationContext.Instance.Cts.IsCancellationRequested)
+            if (ct.IsCancellationRequested)
             {
                 TaskControl.Logger.LogInformation("地图追踪被手动取消");
                 return PathingRunResult.Fail("地图追踪被手动取消");
+            }
+
+            // 只有真正正常完整走完所有路径才算成功
+            if (pathExecutor.AllSegmentsCompleted && !pathExecutor.EndByHandledException)
+            {
+                return PathingRunResult.Ok();
             }
 
             // 中途放弃路径（HandledException）

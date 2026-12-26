@@ -52,6 +52,8 @@ public partial class PathExecutor
     public bool SuccessEnd = false;
     //是否因 HandledException 中途结束（JS 调用不设置 EndAction 时，即表示中途放弃路径，不能视为成功）
     public bool EndByHandledException = false;
+    // JS 需要区分到达末段和全部分段正常完成，配置组仍沿用 SuccessEnd。
+    internal bool AllSegmentsCompleted { get; private set; }
     private PathingPartyConfig? _partyConfig;
     private CancellationToken ct;
     private PathExecutorSuspend pathExecutorSuspend;
@@ -137,6 +139,7 @@ public partial class PathExecutor
 
     public async Task Pathing(PathingTask task)
     {
+        AllSegmentsCompleted = false;
         // SuspendableDictionary;
         const string sdKey = "PathExecutor";
         var sd = RunnerContext.Instance.SuspendableDictionary;
@@ -170,6 +173,7 @@ public partial class PathExecutor
         await Delay(100, ct);
         Navigation.WarmUp(task.Info.MapMatchMethod); // 提前加载地图特征点
 
+        int completedSegments = 0;
         foreach (var waypoints in waypointsList) // 按传送点分割的路径
         {
             CurWaypoints = (waypointsList.FindIndex(wps => wps == waypoints), waypoints);
@@ -246,9 +250,11 @@ public partial class PathExecutor
                         }
                     }
 
+                    completedSegments++;
                     if (waypoints == waypointsList.Last())
                     {
                         SuccessEnd = true;
+                        AllSegmentsCompleted = completedSegments == waypointsList.Count;
                     }
                     break;
                 }
