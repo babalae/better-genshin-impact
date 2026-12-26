@@ -111,11 +111,33 @@ public static class OneDragonFlowConfigStore
 
         var rename = originalName != pending.Name;
         var destination = Path.Combine(folder, $"{pending.Name}.json");
-        WriteAtomically(destination, JsonConvert.SerializeObject(pending, Formatting.Indented), overwrite: !rename);
+        var json = JsonConvert.SerializeObject(pending, Formatting.Indented);
+        // 目标已存在时在此直接失败，不能进入下方只针对本次新文件的回滚逻辑。
+        WriteAtomically(destination, json, overwrite: !rename);
         if (rename)
         {
             // 先写入新文件，成功后再删除旧文件。
-            File.Delete(original);
+            try
+            {
+                File.Delete(original);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // 仍持有写锁。撤回本次创建的文件，外部程序已改写的内容则原样保留。
+                try
+                {
+                    if (File.ReadAllText(destination) == json)
+                    {
+                        File.Delete(destination);
+                    }
+                }
+                catch (Exception rollback) when (rollback is IOException or UnauthorizedAccessException)
+                {
+                    throw new IOException("配置重命名失败，无法撤回新文件：" + destination,
+                        new AggregateException(e, rollback));
+                }
+                throw;
+            }
         }
         return true;
     }

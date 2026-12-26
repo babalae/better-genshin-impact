@@ -308,6 +308,31 @@ public class OneDragonFlowConfigStoreTests : IDisposable
         Assert.Equal("""{"Name":"周常"}""", File.ReadAllText(target));
     }
 
+    /// <summary>Windows 允许读但拒绝删除时，撤回新文件；解除占用后可直接重试。</summary>
+    [Fact]
+    public void TrySaveConfig_RollsBackNewFileWhenOriginalIsInUse()
+    {
+        var cached = new OneDragonFlowConfig { Name = "日常" };
+        var original = Path.Combine(_folder, "日常.json");
+        var target = Path.Combine(_folder, "周常.json");
+        const string json = """{"Name":"日常"}""";
+        File.WriteAllText(original, json);
+
+        using (File.Open(original, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.ThrowsAny<IOException>(() =>
+                OneDragonFlowViewModel.TrySaveConfig(_folder, _folder, cached, null, "周常"));
+            Assert.Equal("日常", cached.Name);
+            Assert.Equal(json, File.ReadAllText(original));
+            Assert.False(File.Exists(target));
+        }
+
+        Assert.True(OneDragonFlowViewModel.TrySaveConfig(_folder, _folder, cached, null, "周常"));
+        Assert.Equal("周常", cached.Name);
+        Assert.False(File.Exists(original));
+        Assert.True(File.Exists(target));
+    }
+
     /// <summary>旧版配置冲突时不能消费启动标记，也不能把已禁用的任务以旧开关启动。</summary>
     [Fact]
     public void TrySaveConfig_LeavesStartMarkerOnConflict()
