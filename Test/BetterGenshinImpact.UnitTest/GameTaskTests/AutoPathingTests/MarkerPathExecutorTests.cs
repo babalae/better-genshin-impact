@@ -7,6 +7,29 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.AutoPathingTests;
 
 public class MarkerPathExecutorTests
 {
+    // 标记和普通目标点共享一次到达停顿，路径点和仅转向点不进入接近或停顿。
+    [Theory]
+    [InlineData("target", true, "1000")]
+    [InlineData("target", false, "接近,1000")]
+    [InlineData("path", true, "")]
+    [InlineData("orientation", true, "")]
+    public async Task ArrivalWaitsOnceOnlyForTargets(string type, bool marked, string expected)
+    {
+        using var cancel = new CancellationTokenSource();
+        List<string> calls = [];
+        await PathExecutor.FinishArrivalAsync(RoutePoint(type, marked), _ =>
+        {
+            calls.Add("接近");
+            return Task.CompletedTask;
+        }, (ms, token) =>
+        {
+            Assert.Equal(cancel.Token, token);
+            calls.Add(ms.ToString());
+            return Task.CompletedTask;
+        }, cancel.Token);
+        Assert.Equal(expected, string.Join(",", calls));
+    }
+
     [Fact]
     public void MixedRouteOnlyEnablesFlaggedMovementAndOrientation()
     {

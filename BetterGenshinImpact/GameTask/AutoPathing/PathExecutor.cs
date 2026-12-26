@@ -271,11 +271,7 @@ public partial class PathExecutor
 
                             if (!waypoint.MarkerFacingOnly) await BeforeMoveCloseToTarget(waypoint);
 
-                            // 标记段已通过波纹微调，保留前置处理和后续动作。
-                            if (!waypoint.UseMapMarker && IsTargetPoint(waypoint))
-                            {
-                                await MoveCloseTo(waypoint);
-                            }
+                            await FinishArrivalAsync(waypoint, MoveCloseTo, _runtime.Delay, ct);
 
                             //skipOtherOperations如果重试，则跳过相关操作，
                             if ((!string.IsNullOrEmpty(waypoint.Action) && !_skipOtherOperations) ||
@@ -360,7 +356,18 @@ public partial class PathExecutor
             : firstFailure ?? (ct.IsCancellationRequested ? "地图追踪被取消。" : "地图追踪路线未完整执行。"));
     }
 
-    private bool IsTargetPoint(WaypointForTrack waypoint)
+    // 标记段已通过波纹微调，只跳过精确接近，目标点仍在执行后续动作前停顿一次。
+    internal static async Task FinishArrivalAsync(WaypointForTrack waypoint, Func<WaypointForTrack, Task> approach,
+        Func<int, CancellationToken, Task> delay, CancellationToken ct)
+    {
+        if (!IsTargetPoint(waypoint)) return;
+        if (!waypoint.UseMapMarker) await approach(waypoint);
+
+        // 到达目的地后停顿一秒
+        await delay(1000, ct);
+    }
+
+    private static bool IsTargetPoint(WaypointForTrack waypoint)
     {
         // 方位点不需要接近
         if (waypoint.Type == WaypointType.Orientation.Code || waypoint.Action == ActionEnum.UpDownGrabLeaf.Code)
@@ -1264,9 +1271,6 @@ public partial class PathExecutor
         }
 
         InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyUp);
-
-        // 到达目的地后停顿一秒
-        await _runtime.Delay(1000, ct);
     }
 
     private async Task BeforeMoveCloseToTarget(WaypointForTrack waypoint)
