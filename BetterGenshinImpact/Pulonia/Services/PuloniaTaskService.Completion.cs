@@ -21,6 +21,9 @@ public sealed partial class PuloniaTaskService
     /// <summary>“完成后”用到的外部能力；为空时忽略计划的“完成后”设置（纯任务服务和单元测试）。</summary>
     private readonly IPuloniaRunCompletion? _completion;
 
+    /// <summary>运行归档后由命令行流程带退出码退出；此时不执行计划的完成后操作，避免抢先退出，由调用方负责后续关闭。</summary>
+    private readonly bool _exitOnComplete;
+
     /// <summary>
     /// 等待执行的完成后操作：队列中还有其他运行时先执行它们，最后只执行最近一次的操作。
     /// 只由消费循环读写，不落盘；程序重启后不再执行。
@@ -108,16 +111,25 @@ public sealed partial class PuloniaTaskService
         if (plan.Completion.Notify)
             await RunCompletionStepAsync("发送结束通知", () => _completion!.NotifyFinishedAsync(state.PlanName, plan.Purpose,
                 status == PuloniaTaskRunStatus.Succeeded, DescribeRunResult(state))).ConfigureAwait(false);
-        if (plan.Completion.Action == PuloniaCompletionAction.None)
+        var action = plan.Completion.Action;
+        if (action == PuloniaCompletionAction.None)
             return;
+        if (_exitOnComplete)
+        {
+            _logger.LogInformation("→ {Name} 由命令行运行并自动退出，不执行完成后操作“{Action}”", state.PlanName, Describe(action));
+            return;
+        }
+        // 操作在队列清空后才执行，已不在本次运行的电源限制范围内，因此登记时就去掉关机，只保留关闭游戏
+        if (state.Request.NoPowerAction && action == PuloniaCompletionAction.Shutdown)
+            action = PuloniaCompletionAction.CloseGame;
         if (status is PuloniaTaskRunStatus.Succeeded or PuloniaTaskRunStatus.Failed)
         {
-            _pendingAction = (state.PlanName, plan.Completion.Action);
+            _pendingAction = (state.PlanName, action);
             _hasReportedWaiting = false;
         }
         else
         {
-            _logger.LogWarning("→ {Name} 需要人工处理，不执行完成后操作“{Action}”", state.PlanName, Describe(plan.Completion.Action));
+            _logger.LogWarning("→ {Name} 需要人工处理，不执行完成后操作“{Action}”", state.PlanName, Describe(action));
         }
     }
 

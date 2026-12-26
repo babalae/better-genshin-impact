@@ -35,6 +35,40 @@ public sealed class PuloniaRunCompletionTests : IDisposable
         Assert.Equal([$"开始 甲 {purpose}", $"结束 甲 {purpose} {!fail}", "操作 CloseGame"], completion.Events);
     }
 
+    /// <summary>禁止电源操作的运行把完成后的关机改为只关闭游戏，普通运行照常关机。</summary>
+    [Theory]
+    [InlineData(true, PuloniaCompletionAction.CloseGame)]
+    [InlineData(false, PuloniaCompletionAction.Shutdown)]
+    public async Task NoPowerAction_ReplacesShutdownWithCloseGame(bool noPowerAction, PuloniaCompletionAction expected)
+    {
+        using var store = new PuloniaTaskStore(_directory);
+        var completion = new FakeCompletion();
+        await using var service = CreateService(store, completion);
+        var plan = await store.SavePlanAsync(CreatePlan("甲", PuloniaCompletionAction.Shutdown));
+
+        await service.EnqueueAsync(new PuloniaTaskRequest { PlanId = plan.Id, NoPowerAction = noPowerAction });
+        await completion.ActionRun.Task.WaitAsync(TimeSpan.FromSeconds(15));
+
+        Assert.Equal($"操作 {expected}", completion.Events[^1]);
+    }
+
+    /// <summary>命令行自动退出的进程照常通知，但不执行任何关闭操作，成功和失败都一样。</summary>
+    [Theory]
+    [InlineData(PuloniaCompletionAction.CloseGameAndApp, false)]
+    [InlineData(PuloniaCompletionAction.CloseGameAndApp, true)]
+    [InlineData(PuloniaCompletionAction.Shutdown, false)]
+    public async Task ExitOnComplete_NotifiesWithoutAction(PuloniaCompletionAction action, bool fail)
+    {
+        using var store = new PuloniaTaskStore(_directory);
+        var completion = new FakeCompletion();
+        await using (var service = CreateService(store, completion, exitOnComplete: true))
+        {
+            await RunAsync(service, await store.SavePlanAsync(CreatePlan("甲", action, fail)));
+            await Task.Delay(300);
+        }
+        Assert.Equal(["开始 甲 General", $"结束 甲 General {!fail}"], completion.Events);
+    }
+
     /// <summary>没有设置“完成后”的计划不通知也不执行操作。</summary>
     [Fact]
     public async Task DefaultPlan_DoesNothing()
@@ -193,7 +227,7 @@ public sealed class PuloniaRunCompletionTests : IDisposable
             .WaitAsync(TimeSpan.FromSeconds(15));
 
     /// <summary>建立任务服务；参数 <c>wait</c> 为 true 的任务等待放行，<c>fail</c> 为 true 的任务返回失败。</summary>
-    private static PuloniaTaskService CreateService(PuloniaTaskStore store, FakeCompletion completion)
+    private static PuloniaTaskService CreateService(PuloniaTaskStore store, FakeCompletion completion, bool exitOnComplete = false)
     {
         var registry = new PuloniaTestTaskRegistry();
         registry.Register("test.completion", async (_, parameters, ct) =>
@@ -204,7 +238,8 @@ public sealed class PuloniaRunCompletionTests : IDisposable
             return parameters.Value<bool>("fail") ? PuloniaTaskOutcome.Failure("测试失败") : PuloniaTaskOutcome.Success("已执行");
         });
         return new PuloniaTaskService(store, new PuloniaTaskBuilder(store), [new PuloniaTestTaskExecutor(registry)],
-            new PuloniaGameTaskCoordinator(null!), new TaskStopService(NullLogger<TaskStopService>.Instance), completion: completion);
+            new PuloniaGameTaskCoordinator(null!), new TaskStopService(NullLogger<TaskStopService>.Instance), completion: completion,
+            exitOnComplete: exitOnComplete);
     }
 
     /// <summary>建立只有一个任务、开启通知的计划。</summary>

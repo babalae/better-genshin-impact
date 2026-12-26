@@ -12,6 +12,7 @@ using BetterGenshinImpact.Core.Monitor;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.SoloTask.Execution;
 using BetterGenshinImpact.Helpers;
+using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Remote;
 using BetterGenshinImpact.Service.Instance.MessageHandlers;
 using BetterGenshinImpact.Service.Interface;
@@ -46,7 +47,7 @@ public sealed class InstanceService : IHostedService, IAsyncDisposable, IPulonia
     /// </summary>
     private readonly ConcurrentDictionary<int, SoloTaskStatusSnapshot> _remoteSoloTaskStatuses = new();
     private readonly CancellationTokenSource _lifetimeCancellationTokenSource = new();
-    private readonly ConcurrentQueue<string[]> _pendingActivations = new();
+    private readonly ConcurrentQueue<CommandLineOptions> _pendingActivations = new();
     private readonly object _activationLock = new();
     private readonly object _rootConnectionLock = new();
 
@@ -528,19 +529,19 @@ public sealed class InstanceService : IHostedService, IAsyncDisposable, IPulonia
 
     public void MarkApplicationReady()
     {
-        var pendingActivations = new List<string[]>();
+        var pendingActivations = new List<CommandLineOptions>();
         lock (_activationLock)
         {
             _applicationReady = true;
-            while (_pendingActivations.TryDequeue(out var args))
+            while (_pendingActivations.TryDequeue(out var options))
             {
-                pendingActivations.Add(args);
+                pendingActivations.Add(options);
             }
         }
 
-        foreach (var args in pendingActivations)
+        foreach (var options in pendingActivations)
         {
-            DispatchActivation(args);
+            DispatchActivation(options);
         }
     }
 
@@ -956,30 +957,44 @@ public sealed class InstanceService : IHostedService, IAsyncDisposable, IPulonia
         }
     }
 
+    /// <summary>接收端在确认激活前独立校验，不能以本实例的权限代写结果或监听外部事件。</summary>
+    internal static CommandLineOptions ParseForwardedActivation(string[] args, CommandLineOptions startup)
+    {
+        CommandLineOptions options;
+        try { options = CommandLineOptions.Parse(args); }
+        catch (PuloniaTaskValidationException ex) { throw new ArgumentException(ex.Message, ex); }
+        if (options.RequiresExclusiveInstance)
+            throw new ArgumentException("需要独占实例的命令不能通过 IPC 转发。");
+        if (startup.ExitOnComplete && options.HasTaskArgs)
+            throw new InvalidOperationException("当前实例将在运行结束后退出，不能接收新的任务。");
+        return options;
+    }
+
     private void EnqueueActivation(string[] args)
     {
+        var options = ParseForwardedActivation(args, CommandLineOptions.Instance);
         lock (_activationLock)
         {
             if (!_applicationReady)
             {
-                _pendingActivations.Enqueue(args);
+                _pendingActivations.Enqueue(options);
                 return;
             }
         }
 
-        DispatchActivation(args);
+        DispatchActivation(options);
     }
 
-    private void DispatchActivation(string[] args)
+    private void DispatchActivation(CommandLineOptions commandLineOptions)
     {
-        Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
+        Application.Current?.Dispatcher.BeginInvoke(new Action(async () =>
         {
-            var commandLineOptions = CommandLineOptions.Parse(args);
             if (commandLineOptions.IsPuloniaAction)
             {
                 // 二次启动转发来的 --pulonia-run 提交到接收转发的本实例（主实例或桌面分身），
                 // 不激活主窗口，不与用户正在操作的桌面争抢焦点。
-                _ = App.GetService<Pulonia.Services.PuloniaTaskTriggerHost>()?.HandleActivationAsync(commandLineOptions);
+                if (App.GetService<Pulonia.Services.PuloniaTaskTriggerHost>() is { } host)
+                    await host.HandleActivationAsync(commandLineOptions);
                 return;
             }
             var mainWindow = Application.Current.MainWindow;

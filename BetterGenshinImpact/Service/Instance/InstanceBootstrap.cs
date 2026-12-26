@@ -32,6 +32,13 @@ public sealed class InstanceBootstrap : IDisposable
 
     public InstanceContext Context { get; }
 
+    /// <summary>显式客户端启动需要连接根实例，不能用来申请独占运行。</summary>
+    internal static void ValidateInstanceOptions(CommandLineOptions options)
+    {
+        if (options.RequiresExclusiveInstance && options.HasExplicitInstanceType)
+            throw new ArgumentException("--no-forward、--exit-on-complete、--result 和 --cancel-event 均不能与客户端实例类型一起使用。");
+    }
+
     internal static void Initialize()
     {
         if (Current is not null)
@@ -40,6 +47,7 @@ public sealed class InstanceBootstrap : IDisposable
         }
 
         var options = CommandLineOptions.Instance;
+        ValidateInstanceOptions(options);
         var rootPipeName = InstancePipeNames.ForCurrentUser();
         var currentSessionId = Process.GetCurrentProcess().SessionId;
 
@@ -54,7 +62,7 @@ public sealed class InstanceBootstrap : IDisposable
                     options.InstanceType,
                     instanceName,
                     options.RestartFromProcessId,
-                    Environment.GetCommandLineArgs(),
+                    CommandLineOptions.GetActivationArguments(),
                     [TimeSpan.Zero],
                     TimeSpan.FromMilliseconds(200),
                     CancellationToken.None)
@@ -96,12 +104,17 @@ public sealed class InstanceBootstrap : IDisposable
         catch (Exception exception) when (exception is IOException
                                           or UnauthorizedAccessException)
         {
+            // 根管道首实例就是单实例锁。在连接现有实例之前拒绝，避免它收到本次运行请求。
+            if (options.RequiresExclusiveInstance)
+                throw new InvalidOperationException("无法独占 BetterGI 根管道，已有实例运行或访问被拒绝。"
+                    + "指定 --no-forward、--exit-on-complete、--result 或 --cancel-event 时不能转发命令。", exception);
+
             var initialConnection = TryOpenRootConnectionAsync(
                     rootPipeName,
                     BetterGiInstanceType.Primary,
                     instanceName: null,
                     options.RestartFromProcessId,
-                    Environment.GetCommandLineArgs(),
+                    CommandLineOptions.GetActivationArguments(),
                     [
                         TimeSpan.Zero,
                         TimeSpan.FromMilliseconds(200),

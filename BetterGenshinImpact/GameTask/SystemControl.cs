@@ -543,8 +543,18 @@ public class SystemControl
         }
     }
 
+    /// <summary>按当前异步调用链限制系统电源操作，关闭游戏和退出应用不受影响。</summary>
+    private static readonly AsyncLocal<bool> _powerActionsSuppressed = new();
+
+    /// <summary>当前任务是否禁止系统电源操作。</summary>
+    internal static bool PowerActionsSuppressed => _powerActionsSuppressed.Value;
+
+    /// <summary>在单次运行的异步入口调用，限制不会传播回调用方。</summary>
+    internal static void SuppressPowerActions() => _powerActionsSuppressed.Value = true;
+
     public static void Shutdown()
     {
+        if (PowerActionsSuppressed) return;
         try
         {
             // 使用Windows API安全关闭系统

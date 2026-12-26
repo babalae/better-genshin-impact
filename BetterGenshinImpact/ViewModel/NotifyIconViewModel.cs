@@ -235,6 +235,8 @@ public partial class NotifyIconViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public async Task ExitAsync()
     {
+        if (Application.Current is App { IsCliShutdown: true }) return;
+
         // 子实例只退出当前进程；主实例退出前需要保护由其提供的共享能力。
         if (!_instanceVisualIdentity.IsPrimary)
         {
@@ -268,6 +270,7 @@ public partial class NotifyIconViewModel : ObservableObject, IDisposable
     private async Task SaveAndShutdownAsync()
     {
         if (!await QuestVoiceSettingsExitGuard.PrepareAsync()) return;
+        if (Application.Current is App { IsCliShutdown: true }) return;
         // 有下载正在进行时确认退出，已下载的部分保留供下次续传。
         // 不让尚未保存的配音草稿消耗本次下载退出确认。
         if (!_downloadCenter.ConfirmExit())
@@ -275,6 +278,8 @@ public partial class NotifyIconViewModel : ObservableObject, IDisposable
             return;
         }
 
+        // 确认期间可能已开始命令行收尾，不能再发起无退出码的 Shutdown。
+        if (Application.Current is App app && app.TryCancelCliRunOnExit()) return;
         App.GetService<IConfigService>()?.Save();
         Application.Current.Shutdown();
     }

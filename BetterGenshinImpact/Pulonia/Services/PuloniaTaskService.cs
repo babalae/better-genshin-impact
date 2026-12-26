@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.AutoPathing.Model;
 using BetterGenshinImpact.Pulonia.Executors;
 using BetterGenshinImpact.Pulonia.Models;
@@ -131,15 +133,17 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
     /// <param name="logger">日志；为空时不记录</param>
     /// <param name="accountService">账户目录与账户进度，其实例键决定读写哪个实例的运行状态；为空时按主实例使用同一存储建立</param>
     /// <param name="completion">计划“完成后”设置用到的外部能力；为空时忽略这些设置</param>
+    /// <param name="exitOnComplete">本进程由 --exit-on-complete 启动，运行归档后由命令行流程带退出码退出</param>
     public PuloniaTaskService(PuloniaTaskStore store, PuloniaTaskBuilder builder,
         IEnumerable<IPuloniaTaskExecutor> executors, PuloniaGameTaskCoordinator gameTaskCoordinator,
         TaskStopService taskStopService, TimeProvider? timeProvider = null,
         IPuloniaGenshinAccountSwitcher? accountSwitcher = null,
         ILogger<PuloniaTaskService>? logger = null, IPuloniaAccountService? accountService = null,
-        IPuloniaRunCompletion? completion = null)
+        IPuloniaRunCompletion? completion = null, bool exitOnComplete = false)
     {
         _store = store;
         _completion = completion;
+        _exitOnComplete = exitOnComplete;
         _builder = builder;
         _accounts = accountService ?? new PuloniaAccountService(store, new PuloniaInstanceKeyProvider(PuloniaInstanceKey.Primary));
         // 每个实例只读写自己的 instances/<实例目录名>/state.json
@@ -218,7 +222,12 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
         try
         {
             // 请求只在耐久写入成功后才加入运行集合，失败时不会被其他写入带进 state.json。
-            await PersistStateAsync(ct, candidate => updateTrigger?.Invoke(candidate, state.RunId), state, () =>
+            await PersistStateAsync(ct, candidate =>
+            {
+                // 准备快照或等待状态门期间可能已经开始关闭。进入写入后则允许本次提交完整结束。
+                ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposeStarted) != 0, this);
+                updateTrigger?.Invoke(candidate, state.RunId);
+            }, state, () =>
             {
                 // 先停止当前运行，再让新请求对消费者可见：新请求不会在 StopAll 之前被挑中而被自己的停止信号取消。
                 // 此时仍持有状态门，被停止的运行要等本次提交结束才能收尾，消费者因此一定先看到新请求。
@@ -575,6 +584,9 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
     /// </summary>
     private async Task ExecuteRunAsync(RunState state)
     {
+        // 只影响本次运行的异步调用链，退出此方法后队列和其他入口不继承该开关。
+        if (state.Request.NoPowerAction)
+            SystemControl.SuppressPowerActions();
         lock (_runsGate)
         {
             if (IsTerminal(state.Status))
@@ -1056,6 +1068,7 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
             PlanId = request.PlanId,
             ServerUtcOffsetMinutes = serverUtcOffsetMinutes,
             Source = request.Source,
+            NoPowerAction = request.NoPowerAction,
             TargetTaskId = request.TargetTaskId,
             StartTaskAddress = request.StartTaskAddress,
             TriggerId = request.TriggerId,
@@ -1086,12 +1099,10 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
         if (Interlocked.Exchange(ref _disposeStarted, 1) != 0)
             return;
         _shutdown.Cancel();
-        RunState[] states;
         RunState[] running;
         lock (_runsGate)
         {
-            states = _runs.Values.ToArray();
-            running = states.Where(item => item.Status is PuloniaTaskRunStatus.Running or PuloniaTaskRunStatus.Cancelling)
+            running = _runs.Values.Where(item => item.Status is PuloniaTaskRunStatus.Running or PuloniaTaskRunStatus.Cancelling)
                 .ToArray();
         }
         // 在锁外取消，令牌回调可能同步续接执行器的收尾代码。
@@ -1111,10 +1122,13 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
         }
         // 当前运行在消费循环内执行，循环退出即表示它已完成收尾和归档。
 
+        // 收尾写入和等待在途提交共用 15 秒，避免写入超时后再次长时间等待。
+        var timeout = TimeSpan.FromSeconds(15);
+        var started = Stopwatch.GetTimestamp();
         // 初始化成功后才写回本实例的状态文件；初始化失败时保留原文件，不用空状态覆盖
         if (_initialization.IsCompletedSuccessfully)
         {
-            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            using var cleanup = new CancellationTokenSource(timeout);
             try
             {
                 await PersistStateAsync(cleanup.Token).ConfigureAwait(false);
@@ -1124,11 +1138,15 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
                 // 关闭阶段保留先前耐久版本；下次启动会按遗留活动运行进入核验。
             }
         }
-        // 已转为历史的运行不再有令牌回调，这里只释放仍在运行集合中的令牌源。
-        foreach (var state in states)
-            state.Cancellation.Dispose();
+        var remaining = timeout - Stopwatch.GetElapsedTime(started);
+        if (!await _runState.CloseAsync(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero).ConfigureAwait(false))
+            _logger.LogWarning("等待 Pulonia 状态写入完成超时，已停止接受新的状态修改。");
+        lock (_runsGate)
+        {
+            foreach (var state in _runs.Values.Union(running))
+                state.Cancellation.Dispose();
+        }
         _shutdown.Dispose();
-        _runState.Dispose();
     }
 
     /// <summary>

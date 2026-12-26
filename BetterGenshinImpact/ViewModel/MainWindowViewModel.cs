@@ -650,6 +650,13 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task OnClosingAsync(CancelEventArgs e)
     {
+        // 命令行收尾时拦截手动关窗，最终调用 Application.Shutdown 时 WPF 会忽略此取消。
+        if (Application.Current is App { IsCliShutdown: true })
+        {
+            e.Cancel = true;
+            return;
+        }
+
         // “关闭到托盘”只隐藏当前实例，不应因为其他实例仍在运行而阻止隐藏窗口。
         if (Config.CommonConfig.ExitToTray)
         {
@@ -685,9 +692,12 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
         try
         {
             if (!await QuestVoiceSettingsExitGuard.PrepareAsync()) return;
+            if (Application.Current is App { IsCliShutdown: true }) return;
             // 有下载正在进行时确认退出，已下载的部分保留供下次续传。
             // 配音草稿保存成功后再确认，避免保存失败却保留下载退出授权。
             if (!DownloadCenter.ConfirmExit()) return;
+            // 保持本次关窗取消，让命令行流程在 Dispatcher 仍可用时完成收尾。
+            if (Application.Current is App app && app.TryCancelCliRunOnExit()) return;
             _questVoiceCloseApproved = true;
             Application.Current.MainWindow.Close();
         }

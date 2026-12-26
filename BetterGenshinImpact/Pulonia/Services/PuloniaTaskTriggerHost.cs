@@ -20,7 +20,7 @@ namespace BetterGenshinImpact.Pulonia.Services;
 /// 每个实例检查执行实例包含本实例的定时触发器（游标存在本实例的 state.json），两种计划热键只在主实例注册。
 /// </summary>
 public sealed class PuloniaTaskTriggerHost(PuloniaTaskStore store, IPuloniaTaskService tasks,
-    InstanceService instances,
+    InstanceService instances, PuloniaCliRunner cliRunner,
     ILogger<PuloniaTaskTriggerHost> logger, TimeProvider clock, IConfigService? configService = null) : BackgroundService
 {
     /// <summary>检查计划文件修改标记、重试失败热键注册的周期。</summary>
@@ -72,7 +72,6 @@ public sealed class PuloniaTaskTriggerHost(PuloniaTaskStore store, IPuloniaTaskS
         }
         using var stopping = stoppingToken.Register(_lifetime.Cancel);
         var token = _lifetime.Token;
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), clock);
         IReadOnlyList<PuloniaTaskPlan> plans = [];
         // 本次读档中损坏、被跳过的计划：调度检查保留它们的游标，状态栏提示用户修复。
         IReadOnlyList<string> unreadablePlanIds = [];
@@ -82,6 +81,15 @@ public sealed class PuloniaTaskTriggerHost(PuloniaTaskStore store, IPuloniaTaskS
         var lastPoll = DateTimeOffset.MinValue;
         try
         {
+            // 自动退出的实例只保留命令行等待的生命周期，不启动定时检查或注册计划热键。
+            if (CommandLineOptions.Instance.ExitOnComplete)
+            {
+                Status = "本次命令行运行结束后自动退出，未启动计划调度。";
+                await Task.Delay(Timeout.Infinite, token).ConfigureAwait(false);
+                return;
+            }
+
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), clock);
             do
             {
                 try
@@ -241,13 +249,24 @@ public sealed class PuloniaTaskTriggerHost(PuloniaTaskStore store, IPuloniaTaskS
     /// 命令行和单实例 IPC 共用入口，不经旧任务页、不主动启动游戏截图器。
     /// 所有实例都处理：<c>--pulonia-run</c> 提交到本实例的队列，在本实例执行，不经过 IPC。
     /// </summary>
-    public async Task HandleActivationAsync(CommandLineOptions options)
+    public async Task<int> HandleActivationAsync(CommandLineOptions options)
     {
         try
         {
+            if (options.IsManagedPuloniaRun)
+                return await cliRunner.RunAsync(options, _lifetime.Token).ConfigureAwait(false);
+
             if (options.Action == CommandLineAction.PuloniaRun && options.PuloniaPlanId is { } planId)
                 await tasks.EnqueueAsync(new PuloniaTaskRequest { PlanId = planId, Source = "cli" }, _lifetime.Token).ConfigureAwait(false);
+            return 0;
         }
-        catch (Exception ex) { logger.LogError(ex, "Pulonia 启动入口失败"); Status = "启动请求失败：" + ex.Message; HasProblem = true; Changed?.Invoke(this, EventArgs.Empty); }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Pulonia 启动入口失败");
+            Status = "启动请求失败：" + ex.Message;
+            HasProblem = true;
+            Changed?.Invoke(this, EventArgs.Empty);
+            return 1;
+        }
     }
 }

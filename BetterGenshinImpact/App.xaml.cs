@@ -47,6 +47,7 @@ using BetterGenshinImpact.Infrastructure.Storage;
 using BetterGenshinImpact.Infrastructure.Temp;
 using BetterGenshinImpact.Infrastructure.WebView;
 using BetterGenshinImpact.Pulonia.Executors;
+using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.QuickRun;
 using BetterGenshinImpact.Pulonia.Remote;
 using BetterGenshinImpact.Pulonia.Services;
@@ -99,13 +100,71 @@ public partial class App : Application
     /// <summary>应用宿主已经构建时才供静态服务入口使用。</summary>
     private static volatile IServiceProvider? _applicationServices;
 
-    /// <summary>宿主由 WPF 应用实例创建，静态访问 App 不会执行启动流程。</summary>
-    private readonly IHost _host = CreateHost();
+    /// <summary>
+    /// 宿主由 WPF 应用实例创建，静态访问 App 不会执行启动流程。
+    /// 在基类构造前完成提权，避免消息循环在宿主就绪前触发 OnStartup。
+    /// </summary>
+    private readonly IHost _host = CreateStartupHost();
+
+    /// <summary>命令行正在收尾，主窗口等待应用统一关闭并释放资源。</summary>
+    internal bool IsCliShutdown { get; private set; }
+
+    /// <summary>保留启动请求的结果，Dispatcher 尚未恢复启动续体时也能取到已确定的退出码。</summary>
+    private Task<int>? _cliRun;
+
+    /// <summary>用户已确认关闭窗口或从托盘退出，启动流程将在交付结果后关闭应用。</summary>
+    private bool _cliCloseRequested;
+
+    /// <summary>通过退出检查后，由启动流程等待自动退出或仍需交付结果文件的运行归档并关闭。</summary>
+    internal bool TryCancelCliRunOnExit()
+    {
+        if (IsCliShutdown || _cliCloseRequested) return true;
+        var options = CommandLineOptions.Instance;
+        // 已交付结果的常驻实例按普通流程关闭。
+        if (!options.ExitOnComplete && (options.ResultPath is null || _cliRun is { IsCompleted: true }))
+            return false;
+        _cliCloseRequested = true;
+        _host.Services.GetRequiredService<PuloniaCliRunner>().RequestExit();
+        return true;
+    }
 
     /// <summary>在 WPF 初始化资源之前发布已构建的应用服务。</summary>
     public App()
     {
         _applicationServices = _host.Services;
+    }
+
+    /// <summary>处理命令行早退和 Pulonia 启动失败，普通启动保留宿主原有的异常处理。</summary>
+    private static IHost CreateStartupHost()
+    {
+        CommandLineOptions options;
+        try
+        {
+            options = CommandLineOptions.Instance;
+        }
+        catch (Exception ex) when (ex is ArgumentException or PuloniaTaskValidationException)
+        {
+            Environment.Exit(PuloniaCliRunner.ReportInvalidArguments(Environment.GetCommandLineArgs(), ex));
+            throw;
+        }
+
+        try
+        {
+            // 列举计划不构建宿主，不提权、不占用实例管道、不初始化窗口或游戏。
+            if (options.Action == CommandLineAction.PuloniaPlans)
+            {
+                using (var store = new PuloniaTaskStore())
+                    PuloniaCliRunner.WritePlansAsync(store, options.OutputPath).GetAwaiter().GetResult();
+                Environment.Exit(0);
+            }
+
+            return CreateHost();
+        }
+        catch (Exception ex) when (options.IsPuloniaAction)
+        {
+            Environment.Exit(PuloniaCliRunner.ReportFailure(options.ResultPath, options.PuloniaPlanId, ex));
+            throw;
+        }
     }
 
     // The.NET Generic Host provides dependency injection, configuration, logging, and other services.
@@ -491,7 +550,8 @@ public partial class App : Application
                     sp.GetService<IPuloniaGenshinAccountSwitcher>(),
                     sp.GetRequiredService<ILogger<PuloniaTaskService>>(),
                     sp.GetRequiredService<IPuloniaAccountService>(),
-                    sp.GetRequiredService<IPuloniaRunCompletion>()));
+                    sp.GetRequiredService<IPuloniaRunCompletion>(),
+                    CommandLineOptions.Instance.ExitOnComplete));
                 // Pulonia 一步下发（pulonia.run.*）：主实例用下发客户端提交、停止并跟踪下发到子实例的运行；
                 // 子实例用下发宿主接受下发并回报状态（随宿主启动订阅，主实例上不启用）。
                 // 两者都在首次使用时才取得多实例服务，避免与其构造互相依赖
@@ -511,6 +571,7 @@ public partial class App : Application
                     sp.GetRequiredService<PuloniaTaskStore>(),
                     sp.GetRequiredService<IPuloniaAccountService>().CurrentInstanceKey));
                 services.AddSingleton(TimeProvider.System);
+                services.AddSingleton<PuloniaCliRunner>();
                 services.AddSingleton<PuloniaTaskTriggerHost>();
                 services.AddHostedService(sp => sp.GetRequiredService<PuloniaTaskTriggerHost>());
                 // Pulonia 任务计划页、新一条龙页与账户窗口共用同一编辑会话；共享设置、路线 CD 与运行预览窗口由视图层提供。
@@ -651,9 +712,24 @@ public partial class App : Application
                 TryCleanupPuloniaLockFiles();
                 await UrlProtocolHelper.RegisterAsync();
             }
+
+            // 宿主已经启动完成。只有新进程自己的命令行可以决定自动退出。
+            var options = CommandLineOptions.Instance;
+            if (options.IsManagedPuloniaRun)
+            {
+                _cliRun = _host.Services.GetRequiredService<PuloniaTaskTriggerHost>().HandleActivationAsync(options);
+                var code = await _cliRun;
+                if (options.ExitOnComplete || _cliCloseRequested)
+                    await ShutdownCliAsync(code);
+            }
         }
         catch (Exception ex)
         {
+            if (CommandLineOptions.Instance is { IsManagedPuloniaRun: true } options)
+            {
+                await ShutdownCliAsync(PuloniaCliRunner.ReportFailure(options.ResultPath, options.PuloniaPlanId, ex));
+                return;
+            }
             Debug.WriteLine(ex);
             ConsoleHelper.WriteError($"应用程序启动失败: {ex.Message}");
 
@@ -733,13 +809,40 @@ public partial class App : Application
         }
     }
 
-    /// <summary>
-    /// Occurs when the application is closing.
-    /// </summary>
-    protected override async void OnExit(ExitEventArgs e)
+    /// <summary>在 Dispatcher 仍可处理续体时等待宿主停止。WPF 生成的 void Main 不使用 Run 的返回值。</summary>
+    private async Task ShutdownCliAsync(int exitCode)
     {
-        base.OnExit(e);
+        IsCliShutdown = true;
+        try
+        {
+            // 在 Dispatcher 仍可响应且本进程仍持有根管道时，等待 Pulonia 停止并写回 state.json。
+            if (_host.Services.GetService<IPuloniaTaskService>() is IAsyncDisposable pulonia)
+                await pulonia.DisposeAsync();
+        }
+        catch (Exception ex) { _exceptionLog.Error(ex, "停止 Pulonia 任务服务时发生异常。"); }
 
+        // 无人值守退出只短暂等待有效草稿落盘，保存失败后继续关闭宿主。
+        try
+        {
+            var settings = _host.Services.GetRequiredService<QuestVoiceSettingsViewModel>();
+            if (!await settings.FlushSettingsAsync().WaitAsync(TimeSpan.FromSeconds(2)))
+                _exceptionLog.Warning("命令行退出前未能保存自动配音路线草稿。");
+        }
+        catch (TimeoutException) { _exceptionLog.Warning("命令行退出前等待保存自动配音路线草稿超时。"); }
+        catch (Exception ex) { _exceptionLog.Error(ex, "命令行退出前保存自动配音路线草稿时发生异常。"); }
+
+        try { await StopHostAsync(); }
+        catch (Exception ex) { _exceptionLog.Error(ex, "停止命令行宿主时发生异常。"); }
+        finally
+        {
+            Environment.ExitCode = exitCode;
+            Shutdown(exitCode);
+        }
+    }
+
+    /// <summary>在界面线程可用时停止应用服务，保留容器供窗口关闭回调使用。</summary>
+    private async Task StopHostAsync()
+    {
         ConsoleHelper.WriteLine("BetterGI 应用程序正在关闭...");
 
         // 先通知当前运行退出，再停止宿主服务，避免任务在依赖项释放后继续执行。
@@ -796,6 +899,22 @@ public partial class App : Application
         catch (Exception ex)
         {
             _exceptionLog.Error(ex, "停止应用宿主时发生异常。");
+        }
+    }
+
+    /// <summary>
+    /// Occurs when the application is closing.
+    /// </summary>
+    protected override async void OnExit(ExitEventArgs e)
+    {
+        // 直接 Shutdown 或系统注销时，WPF 不等待异步收尾。未确认终态不能按成功或取消退出。
+        if (CommandLineOptions.Instance.ExitOnComplete)
+            e.ApplicationExitCode = _cliRun is { IsCompletedSuccessfully: true } ? _cliRun.Result : 1;
+        base.OnExit(e);
+        try
+        {
+            if (!IsCliShutdown)
+                await StopHostAsync();
         }
         finally
         {

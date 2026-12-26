@@ -59,18 +59,7 @@ internal static class RuntimeHelper
         }
     }
 
-    public static string ReArguments()
-    {
-        string[] args = Environment.GetCommandLineArgs().Skip(1).ToArray();
-
-        for (int i = default; i < args.Length; i++)
-        {
-            args[i] = $@"""{args[i]}""";
-        }
-        return string.Join(" ", args);
-    }
-
-    public static void RestartAsElevated(string fileName = null!, string dir = null!, string args = null!, int? exitCode = null, bool forced = false)
+    public static void RestartAsElevated(string fileName = null!, string dir = null!, string? args = null, int? exitCode = null, bool forced = false)
     {
         try
         {
@@ -79,14 +68,32 @@ internal static class RuntimeHelper
                 UseShellExecute = true,
                 WorkingDirectory = dir ?? Global.StartUpPath,
                 FileName = fileName ?? "BetterGI.exe",
-                Arguments = args ?? ReArguments(),
                 Verb = "runas"
             };
+            // 原样保留调用方提供的命令行；转交当前进程参数时由 .NET 处理引号和末尾反斜杠。
+            if (args is null)
+            {
+                foreach (var argument in CommandLineOptions.GetActivationArguments().Skip(1))
+                    startInfo.ArgumentList.Add(argument);
+            }
+            else
+            {
+                startInfo.Arguments = args;
+            }
+
             try
             {
-                _ = Process.Start(startInfo);
+                using var elevated = Process.Start(startInfo);
+                // 托管调用方等待的是原进程。提权重启时透传实际运行进程的退出码。
+                if (CommandLineOptions.Instance.ExitOnComplete)
+                {
+                    if (elevated is null)
+                        throw new InvalidOperationException("未能启动管理员权限的 BetterGI 进程。");
+                    elevated.WaitForExit();
+                    exitCode = elevated.ExitCode;
+                }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!CommandLineOptions.Instance.IsManagedPuloniaRun)
             {
                 Debug.WriteLine(ex);
                 // 延迟显示错误对话框，等待 Config 初始化完成
@@ -105,7 +112,7 @@ internal static class RuntimeHelper
                 return;
             }
         }
-        catch (Win32Exception)
+        catch (Win32Exception) when (!CommandLineOptions.Instance.IsManagedPuloniaRun)
         {
             return;
         }

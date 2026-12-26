@@ -180,6 +180,7 @@ public sealed partial class PuloniaTaskService
                 PlanId = request.PlanId,
                 ServerUtcOffsetMinutes = serverUtcOffsetMinutes,
                 Source = request.Source,
+                NoPowerAction = request.NoPowerAction,
                 TargetTaskId = request.TargetTaskId,
                 StartTaskAddress = request.StartTaskAddress,
                 TriggerId = request.TriggerId,
