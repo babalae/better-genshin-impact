@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.AccessControl;
 using System.Text;
 using System.Threading;
 using BetterGenshinImpact.Model;
@@ -112,9 +113,19 @@ public static class OneDragonFlowConfigStore
         var rename = originalName != pending.Name;
         var destination = Path.Combine(folder, $"{pending.Name}.json");
         var json = JsonConvert.SerializeObject(pending, Formatting.Indented);
+        // 发布新文件之前取得旧文件的删除权限，直到删除完成才关闭。
+        // 已有读者不允许删除时直接失败，后来的读者也必须共享删除权限。
+        using var source = rename && File.Exists(original)
+            ? new FileInfo(original).Create(FileMode.Open, FileSystemRights.Read | FileSystemRights.Delete,
+                FileShare.Read | FileShare.Delete, 4096, FileOptions.None, null)
+            : null;
+        if (source != null && File.GetAttributes(original).HasFlag(FileAttributes.ReadOnly))
+        {
+            throw new UnauthorizedAccessException("原配置文件只读，无法重命名：" + original);
+        }
         // 目标已存在时在此直接失败，不能进入下方只针对本次新文件的回滚逻辑。
         WriteAtomically(destination, json, overwrite: !rename);
-        if (rename)
+        if (source != null)
         {
             // 先写入新文件，成功后再删除旧文件。
             try

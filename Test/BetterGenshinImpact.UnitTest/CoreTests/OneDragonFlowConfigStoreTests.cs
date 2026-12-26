@@ -308,9 +308,9 @@ public class OneDragonFlowConfigStoreTests : IDisposable
         Assert.Equal("""{"Name":"周常"}""", File.ReadAllText(target));
     }
 
-    /// <summary>Windows 允许读但拒绝删除时，撤回新文件；解除占用后可直接重试。</summary>
+    /// <summary>Windows 允许读但拒绝删除时不留下新文件，解除占用后可直接重试。</summary>
     [Fact]
-    public void TrySaveConfig_RollsBackNewFileWhenOriginalIsInUse()
+    public void TrySaveConfig_LeavesNoTargetWhenOriginalIsInUse()
     {
         var cached = new OneDragonFlowConfig { Name = "日常" };
         var original = Path.Combine(_folder, "日常.json");
@@ -331,6 +331,65 @@ public class OneDragonFlowConfigStoreTests : IDisposable
         Assert.Equal("周常", cached.Name);
         Assert.False(File.Exists(original));
         Assert.True(File.Exists(target));
+    }
+
+    /// <summary>两个名称均被占用时先报告旧文件共享冲突，不碰目标；解除占用后可以重试。</summary>
+    [Fact]
+    public void TrySaveConfig_ReservesOriginalBeforePublishingAndRetriesAfterBothHandlesClose()
+    {
+        var cached = new OneDragonFlowConfig { Name = "日常" };
+        var original = Path.Combine(_folder, "日常.json");
+        var target = Path.Combine(_folder, "周常.json");
+        const string json = """{"Name":"日常"}""";
+        File.WriteAllText(original, json);
+
+        // 用独立进程也可持有的独占句柄模拟暂用目标。释放句柄时由持有者自己撤回。
+        using (var other = new FileStream(target, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
+                   4096, FileOptions.DeleteOnClose))
+        {
+            other.WriteByte(42);
+            using (File.Open(original, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                var error = Assert.ThrowsAny<IOException>(() =>
+                    OneDragonFlowViewModel.TrySaveConfig(_folder, _folder, cached, null, "周常"));
+                Assert.Equal(32, error.HResult & 0xffff); // ERROR_SHARING_VIOLATION
+                Assert.Equal("日常", cached.Name);
+            }
+
+            // 只解除源文件的占用仍不允许覆盖已有目标。
+            Assert.ThrowsAny<IOException>(() =>
+                OneDragonFlowViewModel.TrySaveConfig(_folder, _folder, cached, null, "周常"));
+            other.Position = 0;
+            Assert.Equal(42, other.ReadByte());
+            Assert.Equal(json, File.ReadAllText(original));
+        }
+
+        Assert.True(OneDragonFlowViewModel.TrySaveConfig(_folder, _folder, cached, null, "周常"));
+        Assert.False(File.Exists(original));
+        Assert.Equal("周常", cached.Name);
+        Assert.Equal("周常", JsonConvert.DeserializeObject<OneDragonFlowConfig>(File.ReadAllText(target))!.Name);
+    }
+
+    /// <summary>只读旧文件在发布目标前被拒绝，保留原始内容。</summary>
+    [Fact]
+    public void TrySaveConfig_DoesNotPublishWhenOriginalIsReadOnly()
+    {
+        var cached = new OneDragonFlowConfig { Name = "日常" };
+        var original = Path.Combine(_folder, "日常.json");
+        File.WriteAllText(original, "{}");
+        var file = new FileInfo(original) { IsReadOnly = true };
+        try
+        {
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                OneDragonFlowViewModel.TrySaveConfig(_folder, _folder, cached, null, "周常"));
+            Assert.False(File.Exists(Path.Combine(_folder, "周常.json")));
+            Assert.Equal("{}", File.ReadAllText(original));
+            Assert.Equal("日常", cached.Name);
+        }
+        finally
+        {
+            file.IsReadOnly = false;
+        }
     }
 
     /// <summary>旧版配置冲突时不能消费启动标记，也不能把已禁用的任务以旧开关启动。</summary>
