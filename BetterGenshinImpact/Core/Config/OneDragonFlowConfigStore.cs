@@ -36,6 +36,9 @@ public static class OneDragonFlowConfigStore
     /// </summary>
     public static event Action<string, int>? AutoBossCompletedRunCountSaved;
 
+    /// <summary>配置组引用写入成功后，在重命名的 UI 线程同步通知配置名、旧组名和新组名。</summary>
+    internal static event Action<string, string, string>? ScriptGroupReferencesRenamed;
+
     /// <summary>
     /// 返回配置文件路径
     /// </summary>
@@ -106,16 +109,20 @@ public static class OneDragonFlowConfigStore
                     // 仅修改引用，保留当前版本不认识的配置字段。
                     var config = JsonConvert.DeserializeObject<JObject>(File.ReadAllText(path),
                         new JsonSerializerSettings { DateParseHandling = DateParseHandling.None });
-                    if (config != null && RenameTasks(config, oldName, newName))
+                    if (config == null || !RenameTasks(config, oldName, newName))
                     {
-                        WriteAtomically(path, config.ToString(Formatting.Indented));
+                        continue;
                     }
+                    WriteAtomically(path, config.ToString(Formatting.Indented));
                 }
             }
             catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
             {
                 onError(path, e);
+                continue;
             }
+
+            ScriptGroupReferencesRenamed?.Invoke(Path.GetFileNameWithoutExtension(path), oldName, newName);
         }
     }
 

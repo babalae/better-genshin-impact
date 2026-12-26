@@ -58,6 +58,9 @@ public partial class OneDragonFlowViewModel : ViewModel
     /// </summary>
     private bool _wasOneDragonRunning;
 
+    /// <summary>同步已落盘的改名时，避免任务名和起始任务的变更再次触发保存。</summary>
+    private bool _syncingScriptGroupRename;
+
     [ObservableProperty] private ObservableCollection<OneDragonTaskItem> _taskList =
         new(OneDragonTaskItem.BuiltInTaskNames.Select(name => new OneDragonTaskItem(name)));
 
@@ -258,6 +261,7 @@ public partial class OneDragonFlowViewModel : ViewModel
             [OneDragonSoloTaskState]);
         _soloTaskButtonController.Refreshed += OnSoloTaskButtonRefreshed;
         OneDragonFlowConfigStore.AutoBossCompletedRunCountSaved += OnAutoBossCompletedRunCountSaved;
+        OneDragonFlowConfigStore.ScriptGroupReferencesRenamed += OnScriptGroupReferencesRenamed;
 
         ConfigList.CollectionChanged += (sender, e) =>
         {
@@ -471,13 +475,18 @@ public partial class OneDragonFlowViewModel : ViewModel
 
     private async void TaskPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (_syncingScriptGroupRename)
+        {
+            return;
+        }
+
         await Task.Delay(100); //等会加载完再保存
         SaveConfig();
     }
 
     private void ConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (sender is not OneDragonFlowConfig config)
+        if (_syncingScriptGroupRename || sender is not OneDragonFlowConfig config)
         {
             return;
         }
@@ -666,6 +675,61 @@ public partial class OneDragonFlowViewModel : ViewModel
                 && config.AutoBossCompletedRunCount != count)
             {
                 config.AutoBossCompletedRunCount = count;
+            }
+        }
+    }
+
+    /// <summary>在排队的首领计数回调保存配置之前，同步当前任务列表和其他已加载配置。</summary>
+    private void OnScriptGroupReferencesRenamed(string configName, string oldName, string newName)
+    {
+        _syncingScriptGroupRename = true;
+        try
+        {
+            SyncScriptGroupReferences(ConfigList, SelectedConfig, TaskList, configName, oldName, newName);
+        }
+        finally
+        {
+            _syncingScriptGroupRename = false;
+        }
+    }
+
+    /// <summary>只同步成功写入的配置，保留当前任务对象及其开关、顺序和执行状态。</summary>
+    internal static void SyncScriptGroupReferences(IEnumerable<OneDragonFlowConfig> configs,
+        OneDragonFlowConfig? selected, IEnumerable<OneDragonTaskItem> tasks, string configName, string oldName, string newName)
+    {
+        var config = configs.FirstOrDefault(c => c.Name == configName);
+        if (config == null)
+        {
+            return;
+        }
+
+        if (config == selected)
+        {
+            foreach (var task in tasks.Where(t => t.Name == oldName))
+            {
+                task.Name = newName;
+            }
+        }
+
+        // 新格式只更新名称，旧格式还需要同步作为键的任务名。
+        if (config.TaskDefinitions is { Count: > 0 } definitions)
+        {
+            foreach (var (id, name) in definitions)
+            {
+                if (name == oldName)
+                {
+                    definitions[id] = newName;
+                }
+            }
+        }
+        else if (config.TaskEnabledList?.ContainsKey(oldName) == true)
+        {
+            config.TaskEnabledList = config.TaskEnabledList.ToDictionary(
+                entry => entry.Key == oldName ? newName : entry.Key, entry => entry.Value);
+            config.TaskOrder = config.TaskOrder?.Select(id => id == oldName ? newName : id).ToList() ?? [];
+            if (config.NextTaskId == oldName)
+            {
+                config.NextTaskId = newName;
             }
         }
     }

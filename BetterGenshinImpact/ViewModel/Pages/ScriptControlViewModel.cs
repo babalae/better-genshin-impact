@@ -9,6 +9,7 @@ using BetterGenshinImpact.GameTask.LogParse;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Model;
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.View.Controls.Webview;
 using BetterGenshinImpact.View.Pages.View;
@@ -619,6 +620,18 @@ public partial class ScriptControlViewModel : ViewModel
         }
     }
 
+    /// <summary>一条龙按名称识别内置任务，必须在移动配置组文件前排除这些名称。</summary>
+    internal static bool TryRenameScriptGroupFile(string folder, string oldName, string newName)
+    {
+        if (OneDragonTaskItem.BuiltInTaskNames.Contains(newName))
+        {
+            return false;
+        }
+
+        File.Move(Path.Combine(folder, $"{oldName}.json"), Path.Combine(folder, $"{newName}.json"));
+        return true;
+    }
+
     [RelayCommand]
     public void OnRenameScriptGroup(ScriptGroup? item)
     {
@@ -659,7 +672,15 @@ public partial class ScriptControlViewModel : ViewModel
             else
             {
                 var oldName = item.Name;
-                File.Move(Path.Combine(ScriptGroupPath, $"{oldName}.json"), Path.Combine(ScriptGroupPath, $"{str}.json"));
+                if (!TryRenameScriptGroupFile(ScriptGroupPath, oldName, str))
+                {
+                    _snackbarService.Show(
+                        I18nService.Instance.Translate("配置组重命名失败"),
+                        I18nService.Instance.Translate("配置组名称不能与一条龙内置任务重名"),
+                        ControlAppearance.Caution, null, TimeSpan.FromSeconds(2));
+                    return;
+                }
+
                 item.Name = str;
                 if (item.NextFlag)
                 {
