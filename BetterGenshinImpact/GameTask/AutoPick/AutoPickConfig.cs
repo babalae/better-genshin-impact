@@ -66,6 +66,13 @@ namespace BetterGenshinImpact.GameTask.AutoPick
         private bool _whitelistModeDoNotPickEnabled = true;
 
         /// <summary>
+        /// 白名单模式下，当前行不该拾取时，用滚轮选中列表里的白名单物品再拾取。
+        /// 地图追踪不受此开关影响，始终使用滚轮拾取
+        /// </summary>
+        [ObservableProperty]
+        private bool _scrollPickEnabled = false;
+
+        /// <summary>
         /// 兼容旧版白名单开关，读取后迁移到黑名单模式的拾取规则。
         /// </summary>
         [JsonPropertyName("whiteListEnabled")]

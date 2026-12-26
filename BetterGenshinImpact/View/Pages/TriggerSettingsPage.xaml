@@ -262,7 +262,7 @@
                                     </StackPanel>
                                     <ui:TextBlock Margin="0,4,0,0"
                                                   Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
-                                                  Text="{i18n:T 只拾取列表中的文本，其他文本全部忽略；地图追踪时会用滚轮选中列表中的物品}"
+                                                  Text="{i18n:T 只拾取列表中的文本，其他文本全部忽略}"
                                                   TextWrapping="Wrap" />
                                 </StackPanel>
                             </Grid>
@@ -333,6 +333,31 @@
                                    Command="{Binding OpenWhitelistModeConfigCommand}"
                                    Content="{i18n:T 配置规则}"
                                    Icon="{ui:SymbolIcon Settings24}" />
+                    </Grid>
+                    <Grid Margin="16">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ui:TextBlock Grid.Row="0"
+                                      Grid.Column="0"
+                                      FontTypography="Body"
+                                      Text="{i18n:T 滚轮拾取}"
+                                      TextWrapping="Wrap" />
+                        <ui:TextBlock Grid.Row="1"
+                                      Grid.Column="0"
+                                      Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
+                                      Text="{i18n:T 当前选项不该拾取时，用滚轮选中列表中的白名单物品再拾取，固定使用 Paddle 识别；地图追踪始终启用}"
+                                      TextWrapping="Wrap" />
+                        <ui:ToggleSwitch Grid.Row="0"
+                                         Grid.RowSpan="2"
+                                         Grid.Column="1"
+                                         Margin="0,0,8,0"
+                                         IsChecked="{Binding Config.AutoPickConfig.ScrollPickEnabled, Mode=TwoWay}" />
                     </Grid>
                 </StackPanel>
                 <Grid Margin="16">

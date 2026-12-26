@@ -20,10 +20,11 @@ public partial class AutoPickTrigger
     private readonly ScrollPickState _scrollPickState = new();
 
     /// <summary>
-    /// 本次启用是否使用滚轮拾取：启用方要求，并且当前是白名单模式
+    /// 当前是否使用滚轮拾取：用户打开了开关或启用方要求，并且当前是白名单模式
     /// </summary>
     private bool IsScrollPickActive =>
-        _externalConfig is { ScrollPick: true } && _config.AutoPickConfig.Mode == AutoPickMode.Whitelist;
+        _config.AutoPickConfig.Mode == AutoPickMode.Whitelist
+        && (_config.AutoPickConfig.ScrollPickEnabled || _externalConfig is { ScrollPick: true });
 
     /// <summary>
     /// 已找到拾取键时的滚轮拾取流程，每帧只做一步
