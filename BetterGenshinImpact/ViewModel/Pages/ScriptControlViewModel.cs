@@ -658,13 +658,18 @@ public partial class ScriptControlViewModel : ViewModel
             }
             else
             {
-                File.Move(Path.Combine(ScriptGroupPath, $"{item.Name}.json"), Path.Combine(ScriptGroupPath, $"{str}.json"));
+                var oldName = item.Name;
+                File.Move(Path.Combine(ScriptGroupPath, $"{oldName}.json"), Path.Combine(ScriptGroupPath, $"{str}.json"));
                 item.Name = str;
                 if (item.NextFlag)
                 {
                     _config.NextScriptGroupName = item.Name;
                 }
                 WriteScriptGroup(item);
+
+                // 配置组文件改名后，同步一条龙里按名称保存的任务。
+                OneDragonFlowConfigStore.RenameScriptGroupReferences(OneDragonFlowConfigStore.Folder, oldName, str,
+                    (path, ex) => _logger.LogWarning(ex, "更新一条龙配置组引用失败：{Path}", path));
             }
         }
     }

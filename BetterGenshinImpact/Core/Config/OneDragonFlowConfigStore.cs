@@ -1,7 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
+using BetterGenshinImpact.Model;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace BetterGenshinImpact.Core.Config;
 
@@ -68,6 +72,99 @@ public static class OneDragonFlowConfigStore
         {
             WriteAtomically(GetFilePath(config.Name), json);
         }
+    }
+
+    /// <summary>
+    /// 同步配置组改名，单个配置损坏或不可写时继续处理其余文件。
+    /// </summary>
+    internal static void RenameScriptGroupReferences(string folder, string oldName, string newName,
+        Action<string, Exception> onError)
+    {
+        // 与一条龙执行时的判断一致，同名的内置任务并非配置组。
+        if (OneDragonTaskItem.BuiltInTaskNames.Contains(oldName) || !Directory.Exists(folder))
+        {
+            return;
+        }
+
+        string[] files;
+        try
+        {
+            files = Directory.GetFiles(folder, "*.json");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            onError(folder, e);
+            return;
+        }
+
+        foreach (var path in files)
+        {
+            try
+            {
+                lock (WriteLock)
+                {
+                    // 仅修改引用，保留当前版本不认识的配置字段。
+                    var config = JsonConvert.DeserializeObject<JObject>(File.ReadAllText(path),
+                        new JsonSerializerSettings { DateParseHandling = DateParseHandling.None });
+                    if (config != null && RenameTasks(config, oldName, newName))
+                    {
+                        WriteAtomically(path, config.ToString(Formatting.Indented));
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+            {
+                onError(path, e);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 按 OneDragonTaskItem.CreateListFromConfig 的格式判断规则更新任务引用。
+    /// </summary>
+    private static bool RenameTasks(JObject config, string oldName, string newName)
+    {
+        // 新格式以任务 ID 为键，同一配置组可以出现多次。
+        if (config["TaskDefinitions"] is JObject { Count: > 0 } definitions)
+        {
+            return RenameValues(definitions.PropertyValues(), oldName, newName);
+        }
+
+        // 旧格式以任务名为键，原位替换以保留没有 TaskOrder 时的执行顺序。
+        if (config["TaskEnabledList"] is not JObject enabled || enabled.Property(oldName) is not { } entry)
+        {
+            return false;
+        }
+        if (enabled.ContainsKey(newName))
+        {
+            throw new JsonException($"一条龙配置中已有同名任务：{newName}");
+        }
+
+        entry.Replace(new JProperty(newName, entry.Value));
+        if (config["TaskOrder"] is JArray order)
+        {
+            RenameValues(order, oldName, newName);
+        }
+        if (config["NextTaskId"] is JValue { Value: string next } && next == oldName)
+        {
+            config["NextTaskId"] = newName;
+        }
+        return true;
+    }
+
+    /// <summary>只替换完整匹配的任务名，保留原有键和位置。</summary>
+    private static bool RenameValues(IEnumerable<JToken> values, string oldName, string newName)
+    {
+        var changed = false;
+        foreach (var value in values.OfType<JValue>())
+        {
+            if (value.Value is string name && name == oldName)
+            {
+                value.Value = newName;
+                changed = true;
+            }
+        }
+        return changed;
     }
 
     /// <summary>
