@@ -21,10 +21,12 @@
 
 | 配置项 | 默认值 | 生效时机 |
 |---|---:|---|
-| `HttpApiEnabled` | `false` | 重启 BetterGI 后 |
-| `WebSocketEnabled` | `false` | 重启 BetterGI 后 |
-| `McpEnabled` | `false` | 重启 BetterGI 后 |
-| `Port` | `30648` | 重启 BetterGI 后 |
+| `HttpApiEnabled` | `false` | 立即 |
+| `WebSocketEnabled` | `false` | 立即 |
+| `McpEnabled` | `false` | 立即 |
+| `Port` | `30648` | 立即 |
+
+打开第一个开关时开始监听，关闭最后一个开关时停止监听并断开全部连接。三项功能共用一个端口，因此切换其中一项或修改端口时会重新监听，已有连接会短暂断开，由调用方重新连接。未完成的请求最多等待 2 秒。启动失败（例如端口被占用）时开关保持打开，再次修改开关或端口会重试。配置由各实例共享，但只有修改设置的实例立即切换，其他正在运行的实例重启后生效。
 
 访问令牌单独保存在 `User/ExternalAccess/token.json`，各实例共用。任一功能启用且没有令牌时，服务会生成 256-bit 随机值，转换为无填充的 Base64Url 字符串并立即保存。各实例按文件修改时间重新读取，因此重新生成后，所有实例的旧令牌立即失效。设置页只显示脱敏值，提供复制和重新生成操作。BetterGI 不向 WebView2 页面自动注入令牌，调用页面必须自行提供。
 

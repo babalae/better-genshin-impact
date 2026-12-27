@@ -113,7 +113,7 @@
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="仅监听 loopback；功能开关和端口将在重启 BetterGI 后生效"
+                                  Text="仅本机可以访问；开关和端口修改后立即生效，其他已打开的实例需要重启"
                                   TextWrapping="Wrap" />
                 </Grid>
             </ui:CardExpander.Header>

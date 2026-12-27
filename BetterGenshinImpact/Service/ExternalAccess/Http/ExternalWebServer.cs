@@ -19,7 +19,7 @@ using System.Threading.Tasks;
 
 namespace BetterGenshinImpact.Service.ExternalAccess.Http;
 
-/// <summary>本次启动提供的接入方式。</summary>
+/// <summary>一次监听提供的接入方式。</summary>
 /// <param name="Http">HTTP API。</param>
 /// <param name="LogSocket">实时日志 WebSocket，只在主实例提供。</param>
 /// <param name="Mcp">MCP。</param>
@@ -27,6 +27,10 @@ public sealed record ExternalAccessFeatures(bool Http, bool LogSocket, bool Mcp)
 {
     /// <summary>是否启用了任意一种接入方式。</summary>
     public bool IsAnyEnabled => Http || LogSocket || Mcp;
+
+    /// <summary>已启用的接入方式名称，用于显示。</summary>
+    public override string ToString() => string.Join("、",
+        new[] { Http ? "HTTP API" : null, LogSocket ? "WebSocket 实时日志" : null, Mcp ? "MCP" : null }.OfType<string>());
 }
 
 /// <summary>建立仅监听 loopback 的 Web 服务，把各接入方式映射到操作注册表。</summary>

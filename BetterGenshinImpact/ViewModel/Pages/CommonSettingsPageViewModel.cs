@@ -296,7 +296,7 @@ public partial class CommonSettingsPageViewModel : ViewModel
         var token = _externalAccessTokenService.Token;
         if (string.IsNullOrEmpty(token))
         {
-            ThemedMessageBox.Warning("访问令牌尚未生成。请先启用 HTTP API 或 MCP 后重启，或者点击“重新生成”。");
+            ThemedMessageBox.Warning("访问令牌尚未生成。请先启用任意一项功能，或者点击“重新生成”。");
             return;
         }
 

@@ -169,6 +169,27 @@ public sealed class ExternalWebServerTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() => server.StartAsync([occupied], default));
     }
 
+    /// <summary>切换开关时在同一端口重新监听：停止时主动结束事件流，关闭的接入方式不再提供。</summary>
+    [Fact]
+    public async Task SamePort_ShouldBeReusableAfterStop()
+    {
+        var port = GetFreePort();
+        var (first, _) = await CreateServer(ExternalInstanceIdentity.Primary).StartAsync([port], default);
+        using var client = new HttpClient { BaseAddress = new Uri(ExternalInstanceIdentity.Primary.GetBaseUrl(port) + "/") };
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _tokens.Token);
+        using var stream = await client.GetAsync("events", HttpCompletionOption.ResponseHeadersRead);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await first.StopAsync(timeout.Token);
+        await first.DisposeAsync();
+        Assert.False(timeout.IsCancellationRequested);
+
+        var (second, _) = await CreateServer(ExternalInstanceIdentity.Primary, new ExternalAccessFeatures(true, false, false))
+            .StartAsync([port], default);
+        await using var _ = second;
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("status")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync(new Uri(client.BaseAddress!, "/mcp"), null)).StatusCode);
+    }
+
     /// <summary>事件以 SSE 推送。</summary>
     [Fact]
     public async Task Events_ShouldBeStreamed()
@@ -243,8 +264,8 @@ public sealed class ExternalWebServerTests : IDisposable
         => (string?)(await response.Content.ReadFromJsonAsync<JsonObject>())!["code"];
 
     /// <summary>建立使用替身操作的服务。</summary>
-    private ExternalWebServer CreateServer(ExternalInstanceIdentity identity) => new(
-        new ExternalAccessFeatures(true, true, true), identity, _tokens,
+    private ExternalWebServer CreateServer(ExternalInstanceIdentity identity, ExternalAccessFeatures? features = null) => new(
+        features ?? new ExternalAccessFeatures(true, true, true), identity, _tokens,
         new ExternalOperationRegistry([new FakeOperations()], identity.PathPrefix.Length == 0, NullLogger<ExternalOperationRegistry>.Instance),
         _events, new ExternalLogWebSocketHandler(new ExternalLogHub()));
 
