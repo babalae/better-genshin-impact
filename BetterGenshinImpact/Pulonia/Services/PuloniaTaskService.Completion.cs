@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,12 +11,12 @@ using Newtonsoft.Json;
 namespace BetterGenshinImpact.Pulonia.Services;
 
 /// <summary>
-/// 计划的“完成后”设置：开始和结束通知、检查每日奖励，以及队列清空后关闭游戏、软件或电脑。
+/// 计划的“完成后”设置：开始和结束通知、检查每日奖励，以及队列清空后关闭游戏、桌面分身、软件或电脑。
 /// 这些步骤失败只写日志，不改变本次运行的结果，也不影响后续排队的运行。
 /// </summary>
 public sealed partial class PuloniaTaskService
 {
-    /// <summary>其他实例仍在运行时，间隔多久再次检查能否关机。</summary>
+    /// <summary>其他实例仍在运行时，间隔多久再次检查能否关机或关闭桌面分身。</summary>
     internal TimeSpan CompletionRetryInterval { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>“完成后”用到的外部能力；为空时忽略计划的“完成后”设置（纯任务服务和单元测试）。</summary>
@@ -122,7 +123,8 @@ public sealed partial class PuloniaTaskService
     }
 
     /// <summary>
-    /// 本实例队列清空后执行登记的完成后操作。关机影响整台电脑，其他在线实例还有运行时继续等待。
+    /// 本实例队列清空后执行登记的完成后操作。关机影响整台电脑，其他在线实例还有运行时继续等待；
+    /// 关闭桌面分身会结束其中的任务，只等待分身中的运行。
     /// </summary>
     /// <returns>操作是否仍在等待；为 true 时调用方稍后再次检查。</returns>
     private async Task<bool> TryRunPendingActionAsync()
@@ -132,17 +134,20 @@ public sealed partial class PuloniaTaskService
         // 刚提交的运行先执行，它已经发出唤醒信号
         if (PickNextQueuedRun() is not null)
             return true;
-        if (pending.Action == PuloniaCompletionAction.Shutdown && await HasOtherActiveRunsAsync().ConfigureAwait(false))
+        var isShutdown = pending.Action.HasFlag(PuloniaCompletionAction.Shutdown);
+        if ((isShutdown || pending.Action.HasFlag(PuloniaCompletionAction.CloseChildSession))
+            && await HasOtherActiveRunsAsync(isShutdown ? null : PuloniaInstanceKey.ChildSession).ConfigureAwait(false))
         {
             if (!_hasReportedWaiting)
-                _logger.LogInformation("→ {Name} 已结束，其他实例仍在运行任务，等它们结束后再关机", pending.PlanName);
+                _logger.LogInformation("→ {Name} 已结束，{Instance}仍在运行任务，等任务结束后再执行：{Action}", pending.PlanName,
+                    isShutdown ? "其他实例" : "桌面分身", Describe(pending.Action));
             _hasReportedWaiting = true;
             return true;
         }
 
         _pendingAction = null;
         _logger.LogInformation("→ {Name} 完成后操作：{Action}", pending.PlanName, Describe(pending.Action));
-        if (pending.Action == PuloniaCompletionAction.Shutdown)
+        if (isShutdown)
             _logger.LogWarning("电脑将在 60 秒后关机，需要取消时按 Win + R 运行 shutdown /a");
         await RunCompletionStepAsync("完成后操作", () => _completion!.RunActionAsync(pending.Action)).ConfigureAwait(false);
         return false;
@@ -151,11 +156,13 @@ public sealed partial class PuloniaTaskService
     /// <summary>
     /// 其他在线实例是否还有执行中或排队的运行；已经退出的实例可能留下未更新的状态，不计入。
     /// </summary>
-    private async Task<bool> HasOtherActiveRunsAsync()
+    /// <param name="onlyInstanceKey">只检查这个实例；为空时检查全部其他实例。</param>
+    private async Task<bool> HasOtherActiveRunsAsync(string? onlyInstanceKey)
     {
         foreach (var file in _store.ListOtherInstanceStateFiles(_accounts.CurrentInstanceKey))
         {
             if (PuloniaInstanceKey.TryFromDirectoryName(file.DirectoryName) is not { } instanceKey
+                || (onlyInstanceKey is not null && instanceKey != onlyInstanceKey)
                 || !_accounts.IsInstanceOnline(instanceKey))
                 continue;
             try
@@ -194,14 +201,15 @@ public sealed partial class PuloniaTaskService
         ct.ThrowIfCancellationRequested();
     }
 
-    /// <summary>完成后操作的显示名称，用于日志。</summary>
+    /// <summary>完成后操作的显示名称，多项以顿号分隔，用于日志。</summary>
     /// <param name="action">操作。</param>
-    private static string Describe(PuloniaCompletionAction action) => action switch
+    private static string Describe(PuloniaCompletionAction action)
     {
-        PuloniaCompletionAction.CloseGame => "关闭游戏",
-        PuloniaCompletionAction.CloseApp => "关闭 BetterGI",
-        PuloniaCompletionAction.CloseGameAndApp => "关闭游戏和 BetterGI",
-        PuloniaCompletionAction.Shutdown => "关机",
-        _ => "不操作"
-    };
+        var names = new List<string>();
+        if (action.HasFlag(PuloniaCompletionAction.CloseGame)) names.Add("关闭游戏");
+        if (action.HasFlag(PuloniaCompletionAction.CloseChildSession)) names.Add("关闭桌面分身");
+        if (action.HasFlag(PuloniaCompletionAction.Shutdown)) names.Add("关机");
+        if (action.HasFlag(PuloniaCompletionAction.CloseApp)) names.Add("关闭 BetterGI");
+        return string.Join("、", names);
+    }
 }

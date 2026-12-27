@@ -2,7 +2,7 @@
 
 	<PropertyGroup>
 		<AssemblyName>BetterGI</AssemblyName>
-		<Version>0.68.1-alpha.1</Version>
+		<Version>0.69.0</Version>
 		<IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
 		<OutputType>WinExe</OutputType>
 		<TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
@@ -56,6 +56,8 @@
 		<EmbeddedResource Include="Resources\Cultivation\cultivation-data.json" LogicalName="BetterGenshinImpact.Resources.Cultivation.cultivation-data.json" />
 		<None Remove="Resources\Cultivation\monster-routes.json" />
 		<EmbeddedResource Include="Resources\Cultivation\monster-routes.json" LogicalName="BetterGenshinImpact.Resources.Cultivation.monster-routes.json" />
+		<!-- 设置搜索：内嵌设置页的 XAML 源码，由 SettingSearchIndex 从中提取设置项。页面里引用的、含设置项的子视图也要列在这里 -->
+		<EmbeddedResource Include="View\Pages\HomePage.xaml;View\Pages\TriggerSettingsPage.xaml;View\Pages\TaskSettingsPage.xaml;View\Pages\MacroSettingsPage.xaml;View\Pages\GuideWindowSettingsPage.xaml;View\Pages\NotificationSettingsPage.xaml;View\Pages\CommonSettingsPage.xaml;View\Pages\QuestVoiceCard.xaml;View\Pages\View\NetworkSettingsView.xaml" LogicalName="SettingSearch.%(Filename)%(Extension)" />
 	</ItemGroup>
 
 	<ItemGroup>

@@ -532,7 +532,7 @@ public partial class GenshinStartArgsViewModel : ViewModel
             new(GenshinDisplayMode.Borderless,
                 I18nService.Instance.Translate("无边框窗口"),
                 I18nService.Instance.Translate("没有标题栏和边框的窗口。分辨率与屏幕一致时看起来和全屏一样，切换窗口更流畅"),
-                GenshinStartArguments.PopupWindow),
+                $"{GenshinStartArguments.PopupWindow} {GenshinStartArguments.ScreenFullscreen} 0"),
             new(GenshinDisplayMode.Windowed,
                 I18nService.Instance.Translate("窗口"),
                 I18nService.Instance.Translate("带标题栏的普通窗口，可以拖动位置，适合挂机时同时使用电脑"),

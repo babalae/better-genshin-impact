@@ -1,8 +1,6 @@
 using BetterGenshinImpact.Core.Input;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Recognition;
-using BetterGenshinImpact.Core.Recognition.OCR;
-using BetterGenshinImpact.Core.Recognition.ONNX.SVTR;
 using BetterGenshinImpact.Core.Script.Dependence.Model.TimerConfig;
 using BetterGenshinImpact.GameTask.AutoPick.Assets;
 using BetterGenshinImpact.Helpers;
@@ -407,7 +405,7 @@ public partial class AutoPickTrigger : ITaskTrigger
         //    return;
         //}
 
-        var text = RecognizeRowText(content.CaptureRectArea, pickRect, scale, config.OcrEngine != nameof(PickOcrEngineEnum.Yap));
+        var text = RecognizeRowText(content.CaptureRectArea, pickRect, scale, Pluggable.Get<IPickTextRecognizer>());
         speedTimer.Record("文字识别");
         if (!string.IsNullOrEmpty(text))
         {
@@ -513,33 +511,14 @@ public partial class AutoPickTrigger : ITaskTrigger
     }
 
     /// <summary>
-    /// 截取只包含文字的区域，由调用方释放
-    /// </summary>
-    /// <param name="textMat">一行选项的文字区域</param>
-    /// <returns>没有找到有效文字时返回 null</returns>
-    private static Mat? CropText(Mat textMat)
-    {
-        var boundingRect = TextRectExtractor.GetTextBoundingRect(textMat);
-        // var boundingRect = new Rect(); // 不使用自己写的文字区域提取
-        // 如果找到有效区域
-        if (boundingRect.X < 20 && boundingRect.Width > 5 && boundingRect.Height > 5)
-        {
-            return new Mat(textMat, new Rect(0, 0,
-                boundingRect.Right + 5 < textMat.Width ? boundingRect.Right + 5 : textMat.Width, textMat.Height));
-        }
-
-        return null;
-    }
-
-    /// <summary>
     /// 识别当前选中行的文字，并清理无效字符
     /// </summary>
     /// <param name="region">截图区域</param>
     /// <param name="pickRect">拾取键的位置</param>
     /// <param name="scale">画面相对 1080p 的缩放比例</param>
-    /// <param name="usePaddle">是否使用 Paddle，否则使用 Yap</param>
+    /// <param name="recognizer">使用的文字识别</param>
     /// <returns>文字区域超出画面，或者正在播放拾取动画时返回 null</returns>
-    private string? RecognizeRowText(ImageRegion region, Rect pickRect, double scale, bool usePaddle)
+    private string? RecognizeRowText(ImageRegion region, Rect pickRect, double scale, IPickTextRecognizer recognizer)
     {
         // 这类文字识别比较特殊，都是针对某个场景的文字识别，所以暂时未抽象到识别对象中
         // 计算出文字区域
@@ -560,43 +539,8 @@ public partial class AutoPickTrigger : ITaskTrigger
             return null;
         }
 
-        string text;
-        if (!usePaddle)
-        {
-            using var textMat = new Mat(region.CacheGreyMat, textRect);
-            text = TextInferenceFactory.Pick.Value.Inference(textMat);
-        }
-        else
-        {
-            using var textMat = new Mat(region.SrcMat, textRect);
-            // 截取只包含文字的区域
-            using var textOnlyMat = CropText(textMat);
-            if (textOnlyMat is not null)
-            {
-                text = OcrFactory.Paddle.OcrWithoutDetector(textOnlyMat);
-
-                // if (RuntimeHelper.IsDebug)
-                // {
-                //     // 如果不等于正确文字，则保存图片
-                //     if (text != "烹饪")
-                //     {
-                //         var path = Global.Absolute("log/pick");
-                //         Directory.CreateDirectory(path);
-                //         var str = $"{DateTime.Now:yyyyMMddHHmmssfff}";
-                //         // textMat.SaveImage(Path.Combine(path, $"pick_ocr_ori_{str}.png"));
-                //         // 画上 boundingRect
-                //         Cv2.Rectangle(textMat, boundingRect, new Scalar(0, 0, 255), 1);
-                //         textMat.SaveImage(Path.Combine(path, $"pick_ocr_rect_{str}.png"));
-                //         bin.SaveImage(Path.Combine(path, $"bin_{str}.png"));
-                //     }
-                // }
-            }
-            else
-            {
-                Debug.WriteLine("-- 无法识别到有效文字区域，尝试直接OCR DET");
-                text = OcrFactory.Paddle.Ocr(textMat);
-            }
-        }
+        using var textMat = new Mat(region.SrcMat, textRect);
+        var text = recognizer.Recognize(textMat);
 
         // 处理OCR识别结果，清理无效字符并确保引号配对
         return ProcessOcrText(text);

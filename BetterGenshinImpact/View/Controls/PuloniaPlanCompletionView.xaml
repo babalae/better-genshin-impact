@@ -6,7 +6,7 @@
              Foreground="{DynamicResource TextFillColorPrimaryBrush}">
     <!--
         计划的“完成后”设置，新一条龙页与任务计划页共用，DataContext 为 PuloniaPlanCompletionViewModel。
-        操作用单选按钮直接列出：选项少、影响大，不藏进下拉框；同时避免在弹出层里再弹出一层。
+        操作用复选框直接列出，可以同时勾选多项：选项少、影响大，不藏进下拉框；同时避免在弹出层里再弹出一层。
     -->
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="CompletionVisibility" />
@@ -71,10 +71,11 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <RadioButton MinWidth="0"
-                                         Margin="0,0,16,0"
-                                         Content="{Binding Name, Mode=OneWay}"
-                                         IsChecked="{Binding IsSelected, Mode=TwoWay}" />
+                            <CheckBox MinWidth="0"
+                                      Margin="0,0,16,0"
+                                      Padding="0,5,0,6"
+                                      Content="{Binding Name, Mode=OneWay}"
+                                      IsChecked="{Binding IsSelected, Mode=TwoWay}" />
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>

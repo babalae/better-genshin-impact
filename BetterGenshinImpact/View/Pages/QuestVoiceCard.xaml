@@ -1,6 +1,7 @@
 <UserControl x:Class="BetterGenshinImpact.View.Pages.QuestVoiceCard"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:qv="clr-namespace:BetterGenshinImpact.GameTask.QuestVoice"
@@ -124,7 +125,7 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <ui:TextBlock Grid.Row="0" Grid.Column="0" FontTypography="Body" Text="{i18n:T 自动配音（实验性）}" TextWrapping="Wrap" />
+                <ui:TextBlock Grid.Row="0" Grid.Column="0" FontTypography="Body" behavior:SettingSearch.Keywords="语音合成 念台词 TTS" Text="{i18n:T 自动配音（实验性）}" TextWrapping="Wrap" />
                 <ui:TextBlock Grid.Row="1" Grid.Column="0" Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
                               Text="{i18n:T 识别剧情对白的人物和台词，用语音朗读；截图器启动后自动开始，独立任务运行时暂停}" TextWrapping="Wrap" />
                 <ui:ToggleSwitch Grid.Row="0" Grid.RowSpan="2" Grid.Column="1" Margin="0,0,24,0"

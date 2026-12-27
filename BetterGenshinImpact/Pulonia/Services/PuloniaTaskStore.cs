@@ -655,7 +655,7 @@ public sealed partial class PuloniaTaskStore : IDisposable
     private static void CheckRevision(long expected, long? actual, string id)
     {
         if (expected != (actual ?? 0))
-            throw new PuloniaTaskValidationException(id, $"保存冲突：编辑修订为 {expected}，文件修订为 {actual?.ToString() ?? "不存在"}。请重新读取并保留当前编辑内容。");
+            throw new PuloniaRevisionConflictException(id, $"保存冲突：编辑修订为 {expected}，文件修订为 {actual?.ToString() ?? "不存在"}。请重新读取并保留当前编辑内容。");
     }
 
     /// <summary>

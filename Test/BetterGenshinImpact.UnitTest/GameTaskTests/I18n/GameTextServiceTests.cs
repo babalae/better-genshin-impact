@@ -25,6 +25,11 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.I18n
                 "SereniteaPot.TubbyTitle",
                 "SereniteaPot.Trust",
                 "SereniteaPot.RealmDepot",
+                "RedeemCode.Succeeded",
+                "RedeemCode.Used",
+                "RedeemCode.Expired",
+                "RedeemCode.Invalid",
+                "RedeemCode.NotOpen",
             ],
             ["en"] =
             [
@@ -37,6 +42,11 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.I18n
                 "SereniteaPot.TubbyTitle",
                 "SereniteaPot.Trust",
                 "SereniteaPot.RealmDepot",
+                "RedeemCode.Succeeded",
+                "RedeemCode.Used",
+                "RedeemCode.Expired",
+                "RedeemCode.Invalid",
+                "RedeemCode.NotOpen",
             ],
             ["fr"] =
             [
@@ -49,6 +59,11 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.I18n
                 "SereniteaPot.TubbyTitle",
                 "SereniteaPot.Trust",
                 "SereniteaPot.RealmDepot",
+                "RedeemCode.Succeeded",
+                "RedeemCode.Used",
+                "RedeemCode.Expired",
+                "RedeemCode.Invalid",
+                "RedeemCode.NotOpen",
             ],
         };
 

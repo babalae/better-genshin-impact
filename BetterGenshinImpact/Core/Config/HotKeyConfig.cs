@@ -70,6 +70,13 @@ public partial class HotKeyConfig : ObservableObject
     [ObservableProperty]
     private string _bgiEnabledHotkeyType = HotKeyTypeEnum.GlobalRegister.ToString();
 
+    // 打开“快速查找”窗口，默认不绑定
+    [ObservableProperty]
+    private string _commandPaletteHotkey = "";
+
+    [ObservableProperty]
+    private string _commandPaletteHotkeyType = HotKeyTypeEnum.GlobalRegister.ToString();
+
     [ObservableProperty]
     private string _enhanceArtifactHotkey = "";
 

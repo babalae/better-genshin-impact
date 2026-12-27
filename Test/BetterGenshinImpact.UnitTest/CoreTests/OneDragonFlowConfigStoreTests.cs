@@ -63,24 +63,37 @@ public class OneDragonFlowConfigStoreTests : IDisposable
         Assert.Equal("{", File.ReadAllText(invalid));
         var config = JsonConvert.DeserializeObject<OneDragonFlowConfig>(File.ReadAllText(path))!;
         var tasks = OneDragonTaskItem.CreateListFromConfig(config);
-        Assert.Equal(new[] { "矿石", "领取邮件" }, tasks.Select(t => t.Name));
+        Assert.Equal(new[] { "矿石", "领取邮件" }, config.TaskOrder);
+        Assert.True(config.TaskEnabledList["领取邮件"]);
+        Assert.Equal(new[] { "矿石", "领取兑换码与邮件" }, tasks.Select(t => t.Name));
         Assert.False(tasks[0].IsEnabled);
         Assert.True(tasks[0].IsNextTask);
     }
 
-    /// <summary>内置任务及未命中的配置不应重写。</summary>
+    /// <summary>与内置任务新旧名称重名的配置组可以更名，内置任务和无关配置保持原文。</summary>
     [Theory]
     [InlineData("领取邮件")]
+    [InlineData("领取兑换码与邮件")]
     [InlineData("采集")]
     public void RenameScriptGroupReferences_SkipsUnrelatedFiles(string oldName)
     {
+        var groups = Directory.CreateDirectory(Path.Combine(_folder, "groups")).FullName;
+        var original = Path.Combine(groups, $"{oldName}.json");
         var path = Path.Combine(_folder, "daily.json");
-        const string json = """{"TaskDefinitions":{"采集":"领取邮件"}}""";
+        var legacy = Path.Combine(_folder, "legacy.json");
+        const string json = """{"TaskDefinitions":{"采集":"领取邮件","b":"领取兑换码与邮件"}}""";
+        const string legacyJson = """{"TaskEnabledList":{"领取邮件":true},"NextTaskId":"领取邮件"}""";
+        File.WriteAllText(original, "{}");
         File.WriteAllText(path, json);
+        File.WriteAllText(legacy, legacyJson);
 
-        OneDragonFlowConfigStore.RenameScriptGroupReferences(_folder, oldName, "矿石", (_, e) => throw e);
+        Assert.True(OneDragonFlowConfigStore.RenameScriptGroupReferences(_folder, oldName, "矿石",
+            (_, e) => throw e, () => ScriptControlViewModel.TryRenameScriptGroupFile(groups, oldName, "矿石")));
 
+        Assert.False(File.Exists(original));
+        Assert.True(File.Exists(Path.Combine(groups, "矿石.json")));
         Assert.Equal(json, File.ReadAllText(path));
+        Assert.Equal(legacyJson, File.ReadAllText(legacy));
     }
 
     /// <summary>内置名称必须在移动前拒绝，普通名称仍能正常移动。</summary>
@@ -90,7 +103,7 @@ public class OneDragonFlowConfigStoreTests : IDisposable
         var path = Path.Combine(_folder, "采集.json");
         File.WriteAllText(path, "{}");
 
-        foreach (var name in OneDragonTaskItem.BuiltInTaskNames)
+        foreach (var name in OneDragonTaskItem.BuiltInTaskNames.Append("领取邮件"))
         {
             Assert.False(ScriptControlViewModel.TryRenameScriptGroupFile(_folder, "采集", name));
             Assert.True(File.Exists(path));
@@ -382,6 +395,26 @@ public class OneDragonFlowConfigStoreTests : IDisposable
         Assert.Equal(7, cached.AutoBossCompletedRunCount);
     }
 
+    /// <summary>其他实例修改涉及旧内置名的任务时，按 ID 合并规范名并保留本地开关。</summary>
+    [Fact]
+    public void PrepareTasksForSave_MergesLegacyBuiltInNamesById()
+    {
+        var cached = new OneDragonFlowConfig
+        {
+            TaskDefinitions = new() { ["a"] = "领取邮件", ["b"] = "普通" },
+            TaskEnabledList = new() { ["a"] = true, ["b"] = false }
+        };
+        var tasks = OneDragonTaskItem.CreateListFromConfig(cached);
+        tasks[0].IsEnabled = false;
+        tasks[1].IsEnabled = true;
+        var latest = new OneDragonFlowConfig { TaskDefinitions = new() { ["a"] = "新组", ["b"] = "领取邮件" } };
+
+        Assert.True(OneDragonFlowViewModel.PrepareTasksForSave(cached, tasks, latest));
+        Assert.Equal(new[] { "新组", "领取兑换码与邮件" }, tasks.Select(t => t.Name));
+        Assert.Equal(new[] { ("a", "新组", false), ("b", "领取兑换码与邮件", true) },
+            cached.TaskOrder.Select(id => (id, cached.TaskDefinitions[id], cached.TaskEnabledList[id])));
+    }
+
     /// <summary>旧版无法按 ID 匹配其他实例的改动，保存前应保留现场。</summary>
     [Fact]
     public void PrepareTasksForSave_DoesNotOverwriteChangedLegacyReferences()
@@ -544,21 +577,28 @@ public class OneDragonFlowConfigStoreTests : IDisposable
         Assert.Equal(changed, File.ReadAllText(path));
     }
 
-    /// <summary>旧配置改名时同步将起始名称转换为持久化的任务 ID。</summary>
-    [Fact]
-    public void TrySaveConfig_PreservesLegacyStartOnRename()
+    /// <summary>旧配置保存或改名时，即使新旧任务名显示相同，也应将实际标记行的 ID 存为起点。</summary>
+    [Theory]
+    [InlineData("领取邮件", "采集", "周常")]
+    [InlineData("采集", "领取邮件", null)]
+    [InlineData("领取兑换码与邮件", "领取邮件", null)]
+    [InlineData("领取兑换码与邮件", "领取邮件", "周常")]
+    [InlineData("领取邮件", "领取兑换码与邮件", "周常")]
+    public void TrySaveConfig_PreservesLegacyStartOnSaveOrRename(string first, string next, string? newName)
     {
         var cached = new OneDragonFlowConfig
         {
-            Name = "日常", NextTaskId = "采集", TaskEnabledList = new() { ["领取邮件"] = true, ["采集"] = true }
+            Name = "日常", NextTaskId = next, TaskEnabledList = new() { [first] = true, [next] = true }
         };
         File.WriteAllText(Path.Combine(_folder, "日常.json"), JsonConvert.SerializeObject(cached));
         var rows = OneDragonTaskItem.CreateListFromConfig(cached);
-        Assert.True(OneDragonFlowViewModel.TrySaveConfig(_folder, _folder, cached, rows, "周常"));
-        var json = File.ReadAllText(Path.Combine(_folder, "周常.json"));
+        Assert.True(rows[1].IsNextTask);
+
+        Assert.True(OneDragonFlowViewModel.TrySaveConfig(_folder, _folder, cached, rows, newName));
+        var json = File.ReadAllText(Path.Combine(_folder, $"{newName ?? "日常"}.json"));
         var saved = JsonConvert.DeserializeObject<OneDragonFlowConfig>(json)!;
         Assert.Equal(rows[1].Id, saved.NextTaskId);
-        Assert.True(OneDragonTaskItem.CreateListFromConfig(saved)[1].IsNextTask);
+        Assert.Equal(rows[1].Id, Assert.Single(OneDragonTaskItem.CreateListFromConfig(saved), t => t.IsNextTask).Id);
     }
 
     /// <summary>确认前配置组已被改名时，拒绝整批新增；重新选择后一次提交并消费标记。</summary>
@@ -577,7 +617,7 @@ public class OneDragonFlowConfigStoreTests : IDisposable
         Assert.True(OneDragonFlowViewModel.TrySaveConfig(_folder, groups, cached, rows, consumeNextTask: true));
         var saved = JsonConvert.DeserializeObject<OneDragonFlowConfig>(File.ReadAllText(path))!;
         Assert.Equal("矿石", saved.TaskDefinitions["b"]);
-        Assert.Equal("领取邮件", saved.TaskDefinitions["a"]);
+        Assert.Equal("领取兑换码与邮件", saved.TaskDefinitions["a"]);
         Assert.Empty(saved.NextTaskId);
         Assert.Empty(cached.NextTaskId);
     }

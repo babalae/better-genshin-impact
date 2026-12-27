@@ -41,6 +41,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -114,6 +115,11 @@ public partial class TaskSettingsPageViewModel : ViewModel
     /// 独立任务注册表，提供可单独运行的任务清单、显示名和参数序列化。
     /// </summary>
     private readonly SoloTaskRegistry _soloTaskRegistry;
+
+    /// <summary>
+    /// 按当前设置生成任务参数，与对外接口共用
+    /// </summary>
+    private readonly SoloTaskParamFactory _soloTaskParamFactory;
 
     /// <summary>
     /// 独立任务按钮的状态刷新与启动、停止、多实例管理流程。
@@ -266,7 +272,7 @@ public partial class TaskSettingsPageViewModel : ViewModel
     public TaskSettingsPageViewModel(IConfigService configService, INavigationService navigationService,
         TaskStopService taskStopService,
         OneDragonFlowViewModel oneDragonFlowViewModel, InstanceService instanceService,
-        SoloTaskRegistry soloTaskRegistry, IResinSettingsDialogs? dialogs = null)
+        SoloTaskRegistry soloTaskRegistry, SoloTaskParamFactory soloTaskParamFactory, IResinSettingsDialogs? dialogs = null)
     {
         Config = configService.Get();
         // 入口只整体替换配置；同配置上的其他页面入口会收到属性通知并刷新摘要。
@@ -286,6 +292,7 @@ public partial class TaskSettingsPageViewModel : ViewModel
         _navigationService = navigationService;
         _taskStopService = taskStopService;
         _soloTaskRegistry = soloTaskRegistry;
+        _soloTaskParamFactory = soloTaskParamFactory;
         // 页面按钮按任务标识绑定，清单来自注册表中可单独运行的任务
         SoloTaskStates = soloTaskRegistry.GetByScope(SoloTaskScopes.Standalone)
             .ToDictionary(descriptor => descriptor.TaskId, descriptor => new SoloTaskButtonState(descriptor.TaskId));
@@ -573,61 +580,37 @@ public partial class TaskSettingsPageViewModel : ViewModel
     {
         switch (taskId)
         {
-            case AutoGeniusInvokationTask.TaskId:
-                return GetTcgStrategy(out var strategyContent) ? null : new GeniusInvokationTaskParam(strategyContent);
-            case AutoWoodTask.TaskId:
-                return new WoodTaskParam(AutoWoodRoundNum, AutoWoodDailyMaxCount);
-            case AutoFightEntryTask.TaskId:
-                return GetFightStrategy(out var fightStrategyPath)
-                    ? null
-                    : new AutoFightParam(fightStrategyPath, Config.AutoFightConfig);
-            case AutoDomainTask.TaskId:
-                return GetFightStrategy(out var domainStrategyPath)
-                    ? null
-                    : new AutoDomainParam(AutoDomainRoundNum, domainStrategyPath);
-            case AutoBossTask.TaskId:
-                return GetFightStrategy(Config.AutoBossConfig.StrategyName, out var bossStrategyPath)
-                    ? null
-                    : new AutoBossParam(bossStrategyPath);
-            case AutoStygianOnslaughtTask.TaskId:
-                // 无参构造读取全局幽境危战配置，再用点击时选中的策略路径覆盖
-                return GetFightStrategy(Config.AutoStygianOnslaughtConfig.StrategyName, out var stygianStrategyPath)
-                    ? null
-                    : new AutoStygianOnslaughtParam(stygianStrategyPath);
-            case AutoFishingTask.TaskId:
-                return AutoFishingTaskParam.BuildFromConfig(Config.AutoFishingConfig, SaveScreenshotOnKeyTick);
-            case AutoArtifactSalvageTask.TaskId:
-                var salvageConfig = Config.AutoArtifactSalvageConfig;
-                return new AutoArtifactSalvageTaskParam(
-                    int.Parse(salvageConfig.MaxArtifactStar),
-                    salvageConfig.JavaScript,
-                    salvageConfig.ArtifactSetFilter,
-                    salvageConfig.MaxNumToCheck,
-                    salvageConfig.RecognitionFailurePolicy);
             case UseRedemptionCodeTask.TaskId:
                 var codes = PromptForRedeemCodes();
                 return codes is null ? null : new UseRedemptionCodeParam { Codes = codes };
-            case GetGridIconsTask.TaskId:
-                return new GetGridIconsParam
-                {
-                    GridName = Config.GetGridIconsConfig.GridName,
-                    StarAsSuffix = Config.GetGridIconsConfig.StarAsSuffix,
-                    MaxNumToGet = Config.GetGridIconsConfig.MaxNumToGet
-                };
-            case GridIconsAccuracyTestTask.TaskId:
-                return new GridIconsAccuracyTestParam
-                {
-                    GridName = Config.GetGridIconsConfig.GridName,
-                    MaxNumToTest = Config.GetGridIconsConfig.MaxNumToGet
-                };
-            case InventoryCountComparisonTask.TaskId:
-                return new InventoryCountComparisonParam { Target = InventoryCountComparisonTarget };
             case OneDragonTask.TaskId:
                 // 一条龙的配置、"从此执行"标记由一条龙页面维护（快捷键经此入口启动）
                 return OneDragonFlowViewModel?.CreateOneDragonParam();
-            default:
-                // 地脉花、音游、烹饪等任务的无参构造已按全局配置给出参数
-                return _soloTaskRegistry.Get(taskId).CreateDefaultParam();
+        }
+
+        // 其余任务的参数只取决于设置和页面上的临时输入，与对外接口共用同一套规则
+        var inputs = new SoloTaskPageInputs(AutoWoodRoundNum, AutoWoodDailyMaxCount, AutoDomainRoundNum,
+            SaveScreenshotOnKeyTick, InventoryCountComparisonTarget);
+        return TryGetInput(() => _soloTaskParamFactory.Create(taskId, inputs), out var param) ? param : null;
+    }
+
+    /// <summary>
+    /// 取得任务所需的内容；缺少用户的选择时提示原因并返回 false。
+    /// </summary>
+    /// <param name="getInput">取得内容的方法</param>
+    /// <param name="input">取得的内容</param>
+    private static bool TryGetInput<T>(Func<T> getInput, [NotNullWhen(true)] out T? input) where T : class
+    {
+        try
+        {
+            input = getInput();
+            return true;
+        }
+        catch (SoloTaskInputRequiredException exception)
+        {
+            UIDispatcherHelper.Invoke(() => { Toast.Warning(exception.Message); });
+            input = null;
+            return false;
         }
     }
 
@@ -668,25 +651,12 @@ public partial class TaskSettingsPageViewModel : ViewModel
         return codes;
     }
 
+    /// <summary>读取当前七圣召唤策略；返回 true 表示缺少策略，已经提示用户。</summary>
     public bool GetTcgStrategy(out string content)
     {
-        content = string.Empty;
-        if (string.IsNullOrEmpty(Config.AutoGeniusInvokationConfig.StrategyName))
-        {
-            Toast.Warning("请先选择策略");
-            return true;
-        }
-
-        var path = Global.Absolute(@"User\AutoGeniusInvokation\" + Config.AutoGeniusInvokationConfig.StrategyName + ".txt");
-
-        if (!File.Exists(path))
-        {
-            Toast.Error("策略文件不存在");
-            return true;
-        }
-
-        content = File.ReadAllText(path);
-        return false;
+        var isMissing = !TryGetInput(_soloTaskParamFactory.ReadTcgStrategy, out var value);
+        content = value ?? string.Empty;
+        return isMissing;
     }
 
     [RelayCommand]
@@ -712,25 +682,12 @@ public partial class TaskSettingsPageViewModel : ViewModel
         return GetFightStrategy(Config.AutoFightConfig.StrategyName, out path);
     }
 
+    /// <summary>取得战斗策略路径；返回 true 表示缺少策略，已经提示用户。</summary>
     public bool GetFightStrategy(string strategyName, out string path)
     {
-        if (string.IsNullOrEmpty(strategyName))
-        {
-            UIDispatcherHelper.Invoke(() => { Toast.Warning("请先在下拉列表配置中选择战斗策略！"); });
-            path = string.Empty;
-            return true;
-        }
-
-        // 固定策略不对应文件；所有名称、前缀和路径统一由解析器检查。
-        var strategy = CombatStrategyResolver.Parse(strategyName);
-        path = strategy.Path;
-        if (!strategy.Exists)
-        {
-            UIDispatcherHelper.Invoke(() => { Toast.Error("当前选择的自动战斗策略文件不存在"); });
-            return true;
-        }
-
-        return false;
+        var isMissing = !TryGetInput(() => SoloTaskParamFactory.GetFightStrategyPath(strategyName), out var value);
+        path = value ?? string.Empty;
+        return isMissing;
     }
 
     [RelayCommand]

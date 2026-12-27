@@ -33,18 +33,29 @@ internal static class MaskWindowTextPanelRenderer
     private const double VisibleAreaMargin = 8;
 
     /// <summary>
+    /// 自动缩小字号的下限（DIP），再小就难以辨认。缩到下限仍放不下时，面板向下超出展示区域，正文依旧完整
+    /// </summary>
+    private const double MinAutoFontSize = 10;
+
+    /// <summary>
+    /// 自动缩小字号的查找精度（DIP）
+    /// </summary>
+    private const double AutoFontSizePrecision = 0.25;
+
+    /// <summary>
     /// 文字阴影颜色，在亮色游戏画面或透明底板上保持文字轮廓清晰
     /// </summary>
     private static readonly Color TextShadowColor = Color.FromArgb(0xB0, 0, 0, 0);
 
     /// <summary>
-    /// 绘制文字面板：底板与描边 → 标题行（菱形装饰、标题、渐隐分隔线）→ 正文。文字均先绘制阴影再绘制本体
+    /// 绘制文字面板：底板与描边 → 标题行（菱形装饰、标题、渐隐分隔线）→ 正文。文字均先绘制阴影再绘制本体。
+    /// 正文始终完整显示：按指定字号放不下时整体缩小字号
     /// </summary>
     /// <param name="dc">绘制上下文</param>
     /// <param name="panel">面板内容与样式（其中的 Bounds 与 FontSize 由调用方换算后另行传入）</param>
-    /// <param name="bounds">展示区域：面板贴住左上角并按内容收缩，不超过该区域</param>
-    /// <param name="fontSize">正文字号</param>
-    /// <param name="hairline">细线（描边、分隔线）的最小线宽，一般为 1 DIP</param>
+    /// <param name="bounds">展示区域：面板贴住左上角并按内容收缩，仅在字号缩到下限仍放不下时向下超出</param>
+    /// <param name="fontSize">正文字号，内容放不下时会自动缩小</param>
+    /// <param name="hairline">1 DIP 对应的长度，用作细线（描边、分隔线）的最小线宽和自动缩小字号的下限换算</param>
     /// <param name="pixelsPerDip">文字渲染使用的 DPI 比例</param>
     /// <param name="visibleArea">可见范围，面板超出时平移回来并限制大小；为空时不处理</param>
     public static void Draw(DrawingContext dc, MaskWindowDrawingTextPanel panel, Rect bounds, double fontSize,
@@ -55,18 +66,7 @@ internal static class MaskWindowTextPanelRenderer
             return;
         }
 
-        // 1. 按正文字号换算各部分尺寸
-        var style = panel.Style;
-        fontSize = Math.Max(1, fontSize);
-        var paddingX = fontSize * PaddingXRatio;
-        var paddingY = fontSize * PaddingYRatio;
-        var radius = fontSize * RadiusRatio;
-        var titleGap = fontSize * TitleGapRatio;
-        var lineHeight = fontSize * LineHeightRatio;
-        var shadowOffset = Math.Max(hairline, fontSize * ShadowOffsetRatio);
-        var borderThickness = Math.Max(hairline, fontSize * BorderRatio);
-
-        // 可用区域 = 展示区域与可见范围的交集（仅用于限制大小，位置在第 4 步平移）
+        // 1. 可用区域 = 展示区域与可见范围的交集（仅用于限制大小，位置在第 5 步平移）
         var maxWidth = bounds.Width;
         var maxHeight = bounds.Height;
         if (visibleArea is { IsEmpty: false } area)
@@ -75,7 +75,17 @@ internal static class MaskWindowTextPanelRenderer
             maxHeight = Math.Min(maxHeight, area.Height - VisibleAreaMargin * 2);
         }
 
-        // 2. 标题行：标题文字 + 上下间距 + 分隔线
+        // 2. 确定能完整放下内容的字号，再按字号换算各部分尺寸
+        var style = panel.Style;
+        fontSize = FitFontSize(panel, Math.Max(1, fontSize), hairline, maxWidth, maxHeight, pixelsPerDip);
+        var paddingX = fontSize * PaddingXRatio;
+        var paddingY = fontSize * PaddingYRatio;
+        var radius = fontSize * RadiusRatio;
+        var titleGap = fontSize * TitleGapRatio;
+        var shadowOffset = Math.Max(hairline, fontSize * ShadowOffsetRatio);
+        var borderThickness = Math.Max(hairline, fontSize * BorderRatio);
+
+        // 3. 标题行：标题文字 + 上下间距 + 分隔线
         FormattedText? title = null;
         FormattedText? titleShadow = null;
         var diamondSize = fontSize * DiamondRatio;
@@ -90,13 +100,11 @@ internal static class MaskWindowTextPanelRenderer
             headerHeight = title.Height + titleGap * 2;
         }
 
-        // 3. 正文：宽度和高度受可用区域限制，超出部分以省略号截断
-        var maxTextWidth = Math.Max(fontSize, maxWidth - paddingX * 2);
-        var maxTextHeight = Math.Max(lineHeight, maxHeight - paddingY * 2 - headerHeight);
-        var body = CreateBody(panel, style.Foreground, style.Accent, fontSize, lineHeight, maxTextWidth, maxTextHeight, pixelsPerDip);
-        var bodyShadow = CreateBody(panel, TextShadowColor, TextShadowColor, fontSize, lineHeight, maxTextWidth, maxTextHeight, pixelsPerDip);
+        // 4. 正文：只限制宽度，不截断
+        var body = CreateBody(panel, style.Foreground, style.Accent, fontSize, maxWidth, pixelsPerDip);
+        var bodyShadow = CreateBody(panel, TextShadowColor, TextShadowColor, fontSize, maxWidth, pixelsPerDip);
 
-        // 4. 计算面板外框，超出可见范围时平移回来
+        // 5. 计算面板外框，超出可见范围时平移回来
         var contentWidth = Math.Max(body.Width, title == null ? 0 : titleIndent + title.Width);
         var width = contentWidth + paddingX * 2;
         var height = paddingY * 2 + headerHeight + body.Height;
@@ -108,7 +116,7 @@ internal static class MaskWindowTextPanelRenderer
             y = Math.Max(visible.Top, Math.Min(y, visible.Bottom - VisibleAreaMargin - height));
         }
 
-        // 5. 底板与描边（描边内缩半个线宽，避免被圆角裁切）
+        // 6. 底板与描边（描边内缩半个线宽，避免被圆角裁切）
         var panelRect = new Rect(x, y, width, height);
         dc.DrawRoundedRectangle(CreateBrush(style.Background), null, panelRect, radius, radius);
         var borderRect = panelRect;
@@ -117,7 +125,7 @@ internal static class MaskWindowTextPanelRenderer
         borderPen.Freeze();
         dc.DrawRoundedRectangle(null, borderPen, borderRect, radius, radius);
 
-        // 6. 标题行
+        // 7. 标题行
         var contentLeft = x + paddingX;
         var bodyTop = y + paddingY;
         if (title != null && titleShadow != null)
@@ -138,9 +146,57 @@ internal static class MaskWindowTextPanelRenderer
             bodyTop = separatorY + titleGap;
         }
 
-        // 7. 正文
+        // 8. 正文
         dc.DrawText(bodyShadow, new Point(contentLeft + shadowOffset, bodyTop + shadowOffset));
         dc.DrawText(body, new Point(contentLeft, bodyTop));
+    }
+
+    /// <summary>
+    /// 查找能在可用区域内完整放下内容的最大字号：原字号放得下时直接使用，否则在下限与原字号之间二分查找
+    /// </summary>
+    /// <param name="panel">面板内容</param>
+    /// <param name="fontSize">原字号</param>
+    /// <param name="dip">1 DIP 对应的长度，用于换算字号下限与查找精度</param>
+    /// <param name="maxWidth">面板最大宽度</param>
+    /// <param name="maxHeight">面板最大高度</param>
+    /// <param name="pixelsPerDip">文字渲染使用的 DPI 比例</param>
+    internal static double FitFontSize(MaskWindowDrawingTextPanel panel, double fontSize, double dip,
+        double maxWidth, double maxHeight, double pixelsPerDip)
+    {
+        if (MeasureHeight(panel, fontSize, maxWidth, pixelsPerDip) <= maxHeight)
+        {
+            return fontSize;
+        }
+
+        // fits 始终为可用的字号（或下限），overflows 始终为放不下的字号
+        var fits = Math.Min(fontSize, MinAutoFontSize * dip);
+        var overflows = fontSize;
+        while (overflows - fits > AutoFontSizePrecision * dip)
+        {
+            var middle = (fits + overflows) / 2;
+            if (MeasureHeight(panel, middle, maxWidth, pixelsPerDip) <= maxHeight)
+            {
+                fits = middle;
+            }
+            else
+            {
+                overflows = middle;
+            }
+        }
+
+        return fits;
+    }
+
+    /// <summary>
+    /// 计算指定字号下完整显示标题和正文所需的面板高度，算法与绘制时一致
+    /// </summary>
+    internal static double MeasureHeight(MaskWindowDrawingTextPanel panel, double fontSize, double maxWidth, double pixelsPerDip)
+    {
+        var headerHeight = string.IsNullOrWhiteSpace(panel.Title)
+            ? 0
+            : CreateTitle(panel.Title, panel.Style.Accent, fontSize * TitleSizeRatio, pixelsPerDip).Height + fontSize * TitleGapRatio * 2;
+        var body = CreateBody(panel, panel.Style.Foreground, panel.Style.Accent, fontSize, maxWidth, pixelsPerDip);
+        return fontSize * PaddingYRatio * 2 + headerHeight + body.Height;
     }
 
     /// <summary>
@@ -159,11 +215,11 @@ internal static class MaskWindowTextPanelRenderer
     }
 
     /// <summary>
-    /// 创建面板正文文本：按宽度自动折行、设置行距，强调区间使用强调色并加粗。
+    /// 创建面板正文文本：按面板最大宽度自动折行、设置行距，不限制高度也不截断，强调区间使用强调色并加粗。
     /// 阴影与正文须用同一方法创建，保证加粗后的折行位置一致
     /// </summary>
     private static FormattedText CreateBody(MaskWindowDrawingTextPanel panel, Color foreground, Color highlight,
-        double fontSize, double lineHeight, double maxTextWidth, double maxTextHeight, double pixelsPerDip)
+        double fontSize, double maxWidth, double pixelsPerDip)
     {
         var text = new FormattedText(
             panel.Body,
@@ -174,10 +230,9 @@ internal static class MaskWindowTextPanelRenderer
             CreateBrush(foreground),
             pixelsPerDip)
         {
-            MaxTextWidth = maxTextWidth,
-            MaxTextHeight = maxTextHeight,
-            LineHeight = lineHeight,
-            Trimming = TextTrimming.CharacterEllipsis,
+            MaxTextWidth = Math.Max(fontSize, maxWidth - fontSize * PaddingXRatio * 2),
+            LineHeight = fontSize * LineHeightRatio,
+            Trimming = TextTrimming.None,
         };
 
         if (panel.Highlights == null)

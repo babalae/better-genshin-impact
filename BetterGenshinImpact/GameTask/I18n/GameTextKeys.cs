@@ -252,4 +252,22 @@ public static class GameTextKeys
         /// <summary>洞天百宝</summary>
         public const string RealmDepot = "SereniteaPot.RealmDepot";
     }
+
+    public static class RedeemCode
+    {
+        /// <summary>兑换成功</summary>
+        public const string Succeeded = "RedeemCode.Succeeded";
+
+        /// <summary>已被使用</summary>
+        public const string Used = "RedeemCode.Used";
+
+        /// <summary>已过期</summary>
+        public const string Expired = "RedeemCode.Expired";
+
+        /// <summary>无效的兑换码</summary>
+        public const string Invalid = "RedeemCode.Invalid";
+
+        /// <summary>尚未开启</summary>
+        public const string NotOpen = "RedeemCode.NotOpen";
+    }
 }

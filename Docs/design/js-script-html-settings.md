@@ -289,7 +289,7 @@ sequenceDiagram
 | 本机其他程序或浏览器调用保存接口 | 不监听端口。接口只在这个窗口的 WebView 内部由拦截器处理，窗口关闭即不存在 |
 | 读取设置页目录以外的文件 | URL 解码并规范化后必须位于设置页目录内；拒绝 `..`、绝对路径、重解析点；只提供扩展名白名单内的文件；不列目录 |
 | 把设置值发到外网 | 响应头 CSP `connect-src 'self'`；拦截器对本页主机以外的所有请求返回 403 |
-| 访问外部访问服务（包括不鉴权的日志 WebSocket） | 同上，`127.0.0.1`、`localhost` 也属于“其他主机”；CSP 同时限制 WebSocket |
+| 访问外部访问服务（包括日志 WebSocket） | 同上，`127.0.0.1`、`localhost` 也属于“其他主机”；CSP 同时限制 WebSocket |
 | 读取其他脚本或其他网页的存储 | 新 Profile `ScriptSettings`；每个脚本使用独立主机名，`localStorage` 等按主机隔离 |
 | 跳转到外部网站冒充 BetterGI | `NavigationStarting` 只放行本页主机；`target=_blank` 的 http(s) 链接按 `WebViewSetup` 默认交给系统浏览器 |
 | 下载文件 | `WebViewOptions.DownloadFolder` 为空，下载被取消 |

@@ -156,13 +156,8 @@ public partial class CommonSettingsPageViewModel : ViewModel
         _gameTextService = gameTextService;
         ExternalAccessState = externalAccessState;
         _externalAccessTokenService = externalAccessTokenService;
-        Config.ExternalAccessConfig.PropertyChanged += (_, args) =>
-        {
-            if (args.PropertyName == nameof(ExternalAccessConfig.AccessToken))
-            {
-                OnPropertyChanged(nameof(MaskedExternalAccessToken));
-            }
-        };
+        // 令牌在服务启动时才生成，状态变化后刷新显示
+        externalAccessState.PropertyChanged += (_, _) => OnPropertyChanged(nameof(MaskedExternalAccessToken));
         // 设置页需要可绑定对象，避免把 Dictionary<string, bool> 直接暴露给 XAML 并丢失固定枚举顺序。
         OverlayMetricItems = new ObservableCollection<OverlayMetricSettingItem>(
             OverlayMetricItemDefaults.AllItems.Select(item => new OverlayMetricSettingItem(Config.MaskWindowConfig, item, OnRefreshMaskSettings)));
@@ -206,7 +201,7 @@ public partial class CommonSettingsPageViewModel : ViewModel
     {
         get
         {
-            var token = Config.ExternalAccessConfig.AccessToken;
+            var token = _externalAccessTokenService.Token;
             if (string.IsNullOrEmpty(token))
             {
                 return "尚未生成";
@@ -298,7 +293,7 @@ public partial class CommonSettingsPageViewModel : ViewModel
     [RelayCommand]
     private void CopyExternalAccessToken()
     {
-        var token = Config.ExternalAccessConfig.AccessToken;
+        var token = _externalAccessTokenService.Token;
         if (string.IsNullOrEmpty(token))
         {
             ThemedMessageBox.Warning("访问令牌尚未生成。请先启用 HTTP API 或 MCP 后重启，或者点击“重新生成”。");
@@ -310,7 +305,7 @@ public partial class CommonSettingsPageViewModel : ViewModel
     }
 
     /// <summary>
-    /// 重新生成访问令牌并立即使 HTTP API 与 MCP 使用新令牌。
+    /// 重新生成访问令牌；所有实例的 HTTP API、MCP 和实时日志立即使用新令牌。
     /// </summary>
     [RelayCommand]
     private void RegenerateExternalAccessToken()

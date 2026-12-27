@@ -6,7 +6,7 @@ using BetterGenshinImpact.Pulonia.Models;
 namespace BetterGenshinImpact.Pulonia.Services;
 
 /// <summary>
-/// 计划“完成后”设置用到的外部能力：发送通知、检查每日奖励、关闭游戏或电脑。
+/// 计划“完成后”设置用到的外部能力：发送通知、检查每日奖励、关闭游戏、桌面分身、软件或电脑。
 /// 何时执行由 <see cref="PuloniaTaskService"/> 决定，单元测试替换本接口以避免触碰游戏和电脑。
 /// </summary>
 public interface IPuloniaRunCompletion
@@ -29,6 +29,6 @@ public interface IPuloniaRunCompletion
     Task CheckRewardsAsync(GameRuntime runtime, CancellationToken ct);
 
     /// <summary>执行完成后操作。</summary>
-    /// <param name="action">操作。</param>
+    /// <param name="action">操作，可以包含多项。</param>
     Task RunActionAsync(PuloniaCompletionAction action);
 }

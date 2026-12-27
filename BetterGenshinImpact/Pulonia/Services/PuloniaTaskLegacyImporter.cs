@@ -164,7 +164,11 @@ public sealed class PuloniaTaskLegacyImporter
             JObject? values = null;
             switch (name)
             {
-                case "领取邮件": node.TaskType = PuloniaSoloTaskExecutor.ToTaskType(ClaimMailRewardsTask.TaskId); break;
+                case "领取邮件": // 旧任务名，已被“领取兑换码与邮件”替换
+                case "领取兑换码与邮件":
+                    node.Name = "领取兑换码与邮件";
+                    node.TaskType = PuloniaSoloTaskExecutor.ToTaskType(ClaimRedeemCodeAndMailTask.TaskId);
+                    break;
                 case "合成树脂":
                     node.TaskType = PuloniaSoloTaskExecutor.ToTaskType(GoToCraftingBenchTask.TaskId);
                     node.Parameters = ToParameters(new CraftCondensedResinParam { Country = dragon.CraftingBenchCountry, MinResinToKeep = ResinUsageLegacyMapper.NormalizeMinResinToKeep(dragon.MinResinToKeep) });

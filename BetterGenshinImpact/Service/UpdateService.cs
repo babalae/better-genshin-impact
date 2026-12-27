@@ -169,6 +169,9 @@ public class UpdateService : IUpdateService
         win.ShowDialog();
     }
 
+    /// <inheritdoc />
+    public Task<string> GetLatestStableVersionAsync() => UpdateFromOss();
+
     private async Task<string> GetLatestVersionAsync(UpdateOption option)
     {
         if (option.Channel == UpdateChannel.Stable)

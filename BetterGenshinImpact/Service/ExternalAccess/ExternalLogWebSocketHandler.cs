@@ -1,5 +1,7 @@
 using BetterGenshinImpact.Service.ExternalAccess.Logging;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Serilog.Events;
 using System;
 using System.Net.WebSockets;
@@ -41,7 +43,10 @@ public sealed class ExternalLogWebSocketHandler(ExternalLogHub logHub)
 
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
         var subscription = logHub.Subscribe(minimumLevel);
-        using var connectionCancellation = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+        // 服务停止时主动结束连接，否则退出软件要等到连接超时
+        var lifetime = context.RequestServices.GetRequiredService<IHostApplicationLifetime>();
+        using var connectionCancellation = CancellationTokenSource.CreateLinkedTokenSource(
+            context.RequestAborted, lifetime.ApplicationStopping);
 
         try
         {
@@ -79,7 +84,7 @@ public sealed class ExternalLogWebSocketHandler(ExternalLogHub logHub)
     /// <param name="value">查询参数值。</param>
     /// <param name="minimumLevel">解析后的最低日志级别。</param>
     /// <returns>参数是否合法。</returns>
-    private static bool TryParseMinimumLevel(string? value, out LogEventLevel minimumLevel)
+    internal static bool TryParseMinimumLevel(string? value, out LogEventLevel minimumLevel)
     {
         if (string.IsNullOrWhiteSpace(value))
         {

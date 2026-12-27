@@ -79,6 +79,11 @@ public partial class MainWindow : FluentWindow, INavigationWindow
             }
             _targetOffset = scrollViewer.VerticalOffset;
         }
+        else if (!_isRenderingSubscribed)
+        {
+            // 上次滚动已经结束：期间程序可能滚动过页面（例如跳转到设置项），从当前位置继续，避免弹回旧位置
+            _targetOffset = scrollViewer.VerticalOffset;
+        }
 
         double now = Environment.TickCount;
 

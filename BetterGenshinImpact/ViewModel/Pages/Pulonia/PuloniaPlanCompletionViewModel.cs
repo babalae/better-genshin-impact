@@ -21,7 +21,7 @@ public sealed partial class PuloniaPlanCompletionViewModel : ObservableObject
     /// <summary>当前计划的设置；没有选择计划时为默认值。</summary>
     private PuloniaPlanCompletion Current => _document?.Completion ?? new PuloniaPlanCompletion();
 
-    /// <summary>完成后操作的选项。</summary>
+    /// <summary>完成后操作的选项，可以同时勾选多项。</summary>
     public IReadOnlyList<PuloniaCompletionActionOptionViewModel> Actions { get; }
 
     /// <summary>弹出层是否展开，只在任务计划页使用。</summary>
@@ -49,21 +49,26 @@ public sealed partial class PuloniaPlanCompletionViewModel : ObservableObject
             var parts = new List<string>();
             if (Current.CheckRewards) parts.Add(Text("检查每日奖励"));
             if (Current.Notify) parts.Add(Text("发送通知"));
-            if (Current.Action != PuloniaCompletionAction.None)
-                parts.Add(Actions.First(option => option.Action == Current.Action).Name);
+            parts.AddRange(Actions.Where(option => Current.Action.HasFlag(option.Action)).Select(option => option.Name));
             return parts.Count == 0 ? Text("不做其他操作") : string.Join("、", parts);
         }
     }
 
-    /// <summary>所选操作的影响说明；不需要说明时为空。</summary>
-    public string ActionHint => Current.Action switch
+    /// <summary>所选操作的影响说明，每项一行；不需要说明时为空。</summary>
+    public string ActionHint
     {
-        PuloniaCompletionAction.CloseApp or PuloniaCompletionAction.CloseGameAndApp
-            => Text("BetterGI 关闭后，之后的定时任务不会运行。"),
-        PuloniaCompletionAction.Shutdown
-            => Text("先关闭游戏，60 秒后关机。需要取消时按 Win + R，运行 shutdown /a。其他实例还在运行时，会等它们结束。"),
-        _ => string.Empty
-    };
+        get
+        {
+            var hints = new List<string>();
+            if (Current.Action.HasFlag(PuloniaCompletionAction.CloseChildSession))
+                hints.Add(Text("桌面分身中的程序会一起关闭；还在运行任务时，会等它结束。"));
+            if (Current.Action.HasFlag(PuloniaCompletionAction.Shutdown))
+                hints.Add(Text("60 秒后关机，需要取消时按 Win + R，运行 shutdown /a。其他实例还在运行时，会等它们结束。"));
+            if (Current.Action.HasFlag(PuloniaCompletionAction.CloseApp))
+                hints.Add(Text("BetterGI 关闭后，之后的定时任务不会运行。"));
+            return string.Join(Environment.NewLine, hints);
+        }
+    }
 
     /// <summary>是否显示影响说明。</summary>
     public bool HasActionHint => ActionHint.Length > 0;
@@ -71,11 +76,10 @@ public sealed partial class PuloniaPlanCompletionViewModel : ObservableObject
     /// <summary>建立“完成后”设置。</summary>
     public PuloniaPlanCompletionViewModel() => Actions =
     [
-        CreateOption(PuloniaCompletionAction.None, "不操作"),
         CreateOption(PuloniaCompletionAction.CloseGame, "关闭游戏"),
-        CreateOption(PuloniaCompletionAction.CloseApp, "关闭 BetterGI"),
-        CreateOption(PuloniaCompletionAction.CloseGameAndApp, "关闭游戏和 BetterGI"),
-        CreateOption(PuloniaCompletionAction.Shutdown, "关机")
+        CreateOption(PuloniaCompletionAction.CloseChildSession, "关闭桌面分身"),
+        CreateOption(PuloniaCompletionAction.Shutdown, "关机"),
+        CreateOption(PuloniaCompletionAction.CloseApp, "关闭 BetterGI")
     ];
 
     /// <summary>切换到另一份计划，并随它的内容刷新。</summary>
@@ -111,9 +115,12 @@ public sealed partial class PuloniaPlanCompletionViewModel : ObservableObject
             Refresh();
     }
 
-    /// <summary>建立一个操作选项，选中后写入计划。</summary>
+    /// <summary>建立一个操作选项，勾选变化后写入计划，不影响其他选项。</summary>
     private PuloniaCompletionActionOptionViewModel CreateOption(PuloniaCompletionAction action, string name)
-        => new(action, Text(name), value => Update(Current with { Action = value }));
+        => new(action, Text(name), (value, isSelected) => Update(Current with
+        {
+            Action = isSelected ? Current.Action | value : Current.Action & ~value
+        }));
 
     /// <summary>写入计划；值没有变化时文档不产生撤销记录。</summary>
     private void Update(PuloniaPlanCompletion completion)
@@ -122,11 +129,11 @@ public sealed partial class PuloniaPlanCompletionViewModel : ObservableObject
             document.Completion = completion;
     }
 
-    /// <summary>按计划当前的设置刷新选中项和文字；选中当前值不会再次写入计划。</summary>
+    /// <summary>按计划当前的设置刷新勾选项和文字；与计划一致的勾选不会再次写入计划。</summary>
     private void Refresh()
     {
         foreach (var option in Actions)
-            option.IsSelected = option.Action == Current.Action;
+            option.IsSelected = Current.Action.HasFlag(option.Action);
         OnPropertyChanged(nameof(CheckRewards));
         OnPropertyChanged(nameof(Notify));
         OnPropertyChanged(nameof(Summary));

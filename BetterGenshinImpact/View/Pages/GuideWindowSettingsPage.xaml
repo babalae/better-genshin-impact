@@ -1,6 +1,7 @@
 <Page x:Class="BetterGenshinImpact.View.Pages.GuideWindowSettingsPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:hotKey="clr-namespace:BetterGenshinImpact.View.Controls.HotKey"
       xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
@@ -72,7 +73,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center">
-                            <ui:TextBlock Style="{StaticResource GuideItemTitle}" Text="{i18n:T 小窗}" />
+                            <ui:TextBlock Style="{StaticResource GuideItemTitle}" behavior:SettingSearch.Keywords="看视频 看攻略" Text="{i18n:T 小窗}" />
                             <ui:TextBlock Style="{StaticResource GuideItemDescription}" Text="{Binding StatusText, Mode=OneWay}" />
                         </StackPanel>
                         <StackPanel Grid.Column="1"
@@ -633,7 +634,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel>
-                            <ui:TextBlock Style="{StaticResource GuideItemTitle}" Text="{i18n:T 视频跟跑}" />
+                            <ui:TextBlock Style="{StaticResource GuideItemTitle}" behavior:SettingSearch.Keywords="跟着视频跑图" Text="{i18n:T 视频跟跑}" />
                             <ui:TextBlock Style="{StaticResource GuideItemDescription}" Text="{i18n:T 识别 B 站攻略视频里的小地图，把作者的路线提前画到你的大、小地图上}" />
                         </StackPanel>
                         <ui:ToggleSwitch Grid.Column="1"

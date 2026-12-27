@@ -17,6 +17,7 @@ using BetterGenshinImpact.GameTask.Common;
 using BetterGenshinImpact.GameTask.Common.Job;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.GameTask.SoloTask;
+using BetterGenshinImpact.GameTask.UseRedeemCode;
 using BetterGenshinImpact.ViewModel.Pages;
 using Microsoft.Extensions.Logging;
 
@@ -25,11 +26,21 @@ namespace BetterGenshinImpact.Model;
 public partial class OneDragonTaskItem : ObservableObject
 {
     /// <summary>
-    /// 一条龙内置任务名，顺序即新建配置时的默认顺序。不在其中的任务名视为配置组
+    /// 领取兑换码与邮件的任务名
+    /// </summary>
+    private const string ClaimRedeemCodeAndMailName = "领取兑换码与邮件";
+
+    /// <summary>
+    /// 已被“领取兑换码与邮件”替换的旧任务名，读取旧配置时转换
+    /// </summary>
+    private const string LegacyClaimMailName = "领取邮件";
+
+    /// <summary>
+    /// 一条龙内置任务名，顺序即新建配置时的默认顺序。旧名转换后不在其中的任务名视为配置组
     /// </summary>
     public static readonly IReadOnlyList<string> BuiltInTaskNames =
     [
-        "领取邮件",
+        ClaimRedeemCodeAndMailName,
         "合成树脂",
         "自动秘境",
         "自动首领讨伐",
@@ -57,9 +68,17 @@ public partial class OneDragonTaskItem : ObservableObject
     /// </summary>
     public Func<GameRuntime, CancellationToken, Task>? Action { get; private set; }
 
+    /// <summary>将旧配置里的任务别名换成当前名称，配置组名称保持原样。</summary>
+    internal static string NormalizeTaskName(string name) =>
+        name == LegacyClaimMailName ? ClaimRedeemCodeAndMailName : name;
+
+    /// <summary>内置任务及其旧名都不能作为一条龙中的配置组引用。</summary>
+    internal static bool IsBuiltInTaskName(string name) => BuiltInTaskNames.Contains(NormalizeTaskName(name));
+
     public OneDragonTaskItem(string name)
     {
-        Name = name;
+        // 旧配置中的“领取邮件”直接换成新任务
+        Name = NormalizeTaskName(name);
     }
 
     public OneDragonTaskItem(string name, string id) : this(name)
@@ -70,7 +89,7 @@ public partial class OneDragonTaskItem : ObservableObject
     /// <summary>
     /// 是否为一条龙内置任务；否则为配置组
     /// </summary>
-    public bool IsBuiltIn => BuiltInTaskNames.Contains(Name);
+    public bool IsBuiltIn => IsBuiltInTaskName(Name);
 
     /// <summary>
     /// 按配置中的任务顺序、开关与定义还原任务列表，并标记"从此执行"的任务。
@@ -152,16 +171,17 @@ public partial class OneDragonTaskItem : ObservableObject
 
         switch (Name)
         {
-            case "领取邮件":
+            case ClaimRedeemCodeAndMailName:
                 Action = async (runtime, ct) =>
                 {
                     try
                     {
-                        LogIfFailed(Name, await new ClaimMailRewardsTask(runtime).RunAsync(NoParam.Instance, ct));
+                        LogIfFailed(Name, await new ClaimRedeemCodeAndMailTask(runtime, allConfig,
+                            App.GetService<RedeemCodeFeedService>()!).RunAsync(NoParam.Instance, ct));
                     }
                     catch (Exception e) when (!ct.IsCancellationRequested)
                     {
-                        TaskControl.Logger.LogError("领取邮件执行异常：" + e.Message);
+                        TaskControl.Logger.LogError("领取兑换码与邮件执行异常：" + e.Message);
                     }
                 };
                 break;

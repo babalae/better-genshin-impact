@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -142,6 +143,7 @@ public sealed class ChildSessionService : IDisposable
         _config = configService.Get().ChildSessionConfig;
         SendSystemShortcutsToRemote = _config.SendSystemShortcutsToRemote;
         _logger = logger;
+        _instanceService.ChildSessionCloseRequested += OnCloseRequested;
         HasSavedCredential = TryReadSavedCredential() is not null;
         _statusTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
@@ -371,6 +373,69 @@ public sealed class ChildSessionService : IDisposable
     }
 
     /// <summary>
+    /// 关闭桌面分身，供任务计划的“完成后”使用，须在 UI 线程调用。主实例直接关闭；
+    /// 其他实例（包括分身自己）没有 RDP 窗口，请求主实例关闭后立即返回。
+    /// </summary>
+    public async Task CloseAsync()
+    {
+        ThrowIfDisposed();
+        if (!_instanceService.Context.IsRoot)
+        {
+            await _instanceService.RequestCloseChildSessionAsync();
+            return;
+        }
+
+        if (!HasActiveOwnedChildSession())
+        {
+            _logger.LogInformation("桌面分身没有在运行，不需要关闭");
+            return;
+        }
+
+        // 分身中的 BetterGI 可能没有启动，此时只注销会话
+        var endpoint = _instanceService.GetConnectedChildInstances().FirstOrDefault(item =>
+            item.InstanceType == BetterGiInstanceType.ChildSession && item.WindowsSessionId == ChildSessionId);
+        await CloseAsync(endpoint);
+    }
+
+    /// <summary>
+    /// 先请求桌面分身中的 BetterGI 正常退出，再断开 RDP、注销 Child Session 并隐藏分身窗口。
+    /// 即使 BetterGI 已经离线，也继续注销会话，保证关闭后不会遗留远程桌面会话。
+    /// </summary>
+    /// <param name="endpoint">桌面分身中的 BetterGI；没有启动时为 null。</param>
+    public async Task CloseAsync(InstanceEndpoint? endpoint)
+    {
+        if (endpoint is not null)
+        {
+            try
+            {
+                await _instanceService.CloseChildInstanceAsync(endpoint);
+            }
+            catch (Exception exception)
+            {
+                // 子进程可能恰好先退出；注销 Session 仍能完成用户要求的最终关闭动作。
+                _logger.LogWarning(exception, "请求桌面分身 BetterGI 正常退出失败，将继续注销会话");
+            }
+        }
+
+        await LogoffAndHideAsync(endpoint is null ? null : checked((uint)endpoint.WindowsSessionId));
+    }
+
+    /// <summary>
+    /// 子实例请求关闭桌面分身：切换到 UI 线程执行，失败只写日志。
+    /// </summary>
+    private void OnCloseRequested() => _statusTimer.Dispatcher.BeginInvoke(async () =>
+    {
+        try
+        {
+            await CloseAsync();
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "按子实例的请求关闭桌面分身失败");
+        }
+    });
+
+    /// <summary>
     /// 断开 RDP、注销桌面分身会话并隐藏桌面分身窗口。
     /// </summary>
     /// <param name="expectedSessionId">需要注销的预期会话标识；为空时注销本实例创建的桌面分身会话。</param>
@@ -468,6 +533,7 @@ public sealed class ChildSessionService : IDisposable
         }
 
         _disposed = true;
+        _instanceService.ChildSessionCloseRequested -= OnCloseRequested;
         _statusTimer.Stop();
         _statusTimer.Tick -= OnStatusTimerTick;
         _disposeCancellationTokenSource.Cancel();

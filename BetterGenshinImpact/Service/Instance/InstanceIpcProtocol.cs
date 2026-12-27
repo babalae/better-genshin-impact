@@ -21,6 +21,10 @@ public static class InstanceOperations
     /// 根实例请求在线子实例正常退出。
     /// </summary>
     public const string ApplicationShutdown = "application.shutdown";
+    /// <summary>
+    /// 子实例请求根实例关闭桌面分身；根先响应，再关闭分身中的 BetterGI 并注销会话。
+    /// </summary>
+    public const string ChildSessionClose = "childSession.close";
     public const string RelativeMouseSubscribe = "input.relativeMouse.subscribe";
     public const string RelativeMouseUnsubscribe = "input.relativeMouse.unsubscribe";
     public const string RelativeMouseState = "input.relativeMouse.state";
@@ -46,6 +50,11 @@ public static class InstanceOperations
     /// 子实例回报主实例下发的 Pulonia 运行的状态，只用于主实例显示；重新连上主实例后补发尚未结束的运行
     /// </summary>
     public const string PuloniaRunChanged = "pulonia.run.changed";
+
+    /// <summary>
+    /// 子实例上报自己的对外接口端口，或接口不可用的原因；只用于主实例的实例发现，不带控制权
+    /// </summary>
+    public const string ExternalAccessChanged = "externalAccess.changed";
 }
 
 public sealed class InstanceIpcEnvelope

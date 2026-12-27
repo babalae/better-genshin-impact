@@ -1316,7 +1316,9 @@ public partial class MusicPageViewModel : ViewModel
             IsPlaying = snapshot.State == MusicPlaybackState.Playing;
             IsPaused = snapshot.State == MusicPlaybackState.Paused;
 
-            if (snapshot.QueueIndex >= 0
+            // 对外接口发起的演奏使用自己的队列，序号与页面列表无关
+            if (_sessionTask is { IsCompleted: false }
+                && snapshot.QueueIndex >= 0
                 && snapshot.QueueIndex < playbackQueue.Count)
             {
                 var currentItem = playbackQueue[snapshot.QueueIndex];

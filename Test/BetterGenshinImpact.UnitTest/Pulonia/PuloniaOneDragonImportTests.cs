@@ -27,7 +27,7 @@ public sealed class PuloniaOneDragonImportTests : IDisposable
         dragon.TaskOrder = ["first", "second", "third", "fourth", "fifth"];
         dragon.TaskDefinitions = new()
         {
-            ["first"] = "领取邮件", ["second"] = "合成树脂", ["third"] = "领取邮件",
+            ["first"] = "领取邮件", ["second"] = "合成树脂", ["third"] = "领取兑换码与邮件",
             ["fourth"] = "领取每日奖励", ["fifth"] = "领取尘歌壶奖励"
         };
         dragon.TaskEnabledList = new() { ["first"] = true, ["second"] = false, ["third"] = true, ["fourth"] = true, ["fifth"] = true };
@@ -39,11 +39,11 @@ public sealed class PuloniaOneDragonImportTests : IDisposable
         var result = await Importer().PrepareAsync([file], new AllConfig());
         var plan = Assert.Single(result.Plans);
         var nodes = plan.RootTask.Children;
-        Assert.Equal(new[] { "领取邮件", "合成树脂", "领取邮件", "领取每日奖励", "领取尘歌壶奖励" }, nodes.Select(n => n.Name));
+        Assert.Equal(new[] { "领取兑换码与邮件", "合成树脂", "领取兑换码与邮件", "领取每日奖励", "领取尘歌壶奖励" }, nodes.Select(n => n.Name));
         Assert.Equal(new[]
         {
-            PuloniaSoloTaskExecutor.ToTaskType(ClaimMailRewardsTask.TaskId), PuloniaSoloTaskExecutor.ToTaskType(GoToCraftingBenchTask.TaskId),
-            PuloniaSoloTaskExecutor.ToTaskType(ClaimMailRewardsTask.TaskId), PuloniaSoloTaskExecutor.ToTaskType(ClaimDailyRewardsTask.TaskId),
+            PuloniaSoloTaskExecutor.ToTaskType(ClaimRedeemCodeAndMailTask.TaskId), PuloniaSoloTaskExecutor.ToTaskType(GoToCraftingBenchTask.TaskId),
+            PuloniaSoloTaskExecutor.ToTaskType(ClaimRedeemCodeAndMailTask.TaskId), PuloniaSoloTaskExecutor.ToTaskType(ClaimDailyRewardsTask.TaskId),
             PuloniaSoloTaskExecutor.ToTaskType(GoToSereniteaPotTask.TaskId)
         }, nodes.Select(n => n.TaskType));
         Assert.False(nodes[1].IsEnabled);

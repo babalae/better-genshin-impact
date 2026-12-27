@@ -108,7 +108,7 @@ internal static class PuloniaSoloTestDefinitions
     [
         Create(GoToSereniteaPotTask.TaskId, "领取尘歌壶奖励", typeof(SereniteaPotParam), Defaults(new SereniteaPotParam()), "日常奖励", 140, 8),
         Create(ReturnMainUiTask.TaskId, "返回主界面", typeof(NoParam), new JObject(), "工具", 430),
-        Create(ClaimMailRewardsTask.TaskId, "领取邮件", typeof(NoParam), new JObject(), "日常奖励", 110, 1),
+        Create(ClaimRedeemCodeAndMailTask.TaskId, "领取兑换码与邮件", typeof(NoParam), new JObject(), "日常奖励", 110, 1),
         Create(AutoDomainTask.TaskId, "自动秘境", typeof(AutoDomainParam),
             new JObject { ["resin_usage"] = Defaults(ResinCapabilities.Domain.Defaults), ["domain_name"] = "" }, "树脂与战斗", 210),
         Create(GoToCraftingBenchTask.TaskId, "合成浓缩树脂", typeof(CraftCondensedResinParam), Defaults(new CraftCondensedResinParam()), "日常奖励", 120),

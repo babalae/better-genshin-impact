@@ -182,7 +182,7 @@ public static class OneDragonFlowConfigStore
                 return false;
             }
             // 与一条龙执行时的判断一致，同名的内置任务并非配置组。
-            if (OneDragonTaskItem.BuiltInTaskNames.Contains(oldName))
+            if (OneDragonTaskItem.IsBuiltInTaskName(oldName))
             {
                 return true;
             }

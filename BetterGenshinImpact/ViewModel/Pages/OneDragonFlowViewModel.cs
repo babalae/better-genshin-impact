@@ -111,6 +111,11 @@ public partial class OneDragonFlowViewModel : ViewModel
                 {
                     var json = File.ReadAllText(file);
                     var group = ScriptGroup.FromJson(json);
+                    // 弹窗只传名称，同名配置组会被当成内置任务执行。保留上方已添加的内置项。
+                    if (OneDragonTaskItem.IsBuiltInTaskName(group.Name))
+                    {
+                        continue;
+                    }
 
                     var nst = Config.NextScheduledTask.Find(item => item.Item1 == group.Name);
                     foreach (var item in group.Projects)
@@ -562,7 +567,11 @@ public partial class OneDragonFlowViewModel : ViewModel
         else if (config.TaskDefinitions is not { Count: > 0 } && !string.IsNullOrEmpty(config.NextTaskId))
         {
             // 旧版按名称标记起点，升级到按 ID 存储时一并转换。
-            pending.NextTaskId = rows?.FirstOrDefault(t => t.Name == config.NextTaskId)?.Id ?? config.NextTaskId;
+            // 旧名和新名可能显示为同一任务，优先保留按原始键标记的那一行。
+            var startName = OneDragonTaskItem.NormalizeTaskName(config.NextTaskId);
+            pending.NextTaskId = displayed?.FirstOrDefault(t => t.IsNextTask)?.Id
+                                 ?? rows?.FirstOrDefault(t => t.Name == startName)?.Id
+                                 ?? config.NextTaskId;
         }
 
         // 配置改名时始终从旧名称读取。校验新增的任务和写入共用配置组改名的锁。
@@ -790,10 +799,12 @@ public partial class OneDragonFlowViewModel : ViewModel
         var order = new List<string>();
         foreach (var task in tasks)
         {
-            if (latest?.TaskDefinitions != null && definitions.TryGetValue(task.Id, out var previous) && task.Name == previous &&
+            // 页面已转换旧任务名，按同一规则比对，避免把别名转换误判为本地编辑。
+            if (latest?.TaskDefinitions != null && definitions.TryGetValue(task.Id, out var previous) &&
+                task.Name == OneDragonTaskItem.NormalizeTaskName(previous) &&
                 latest.TaskDefinitions.TryGetValue(task.Id, out var current) && current != previous)
             {
-                task.Name = current;
+                task.Name = OneDragonTaskItem.NormalizeTaskName(current);
             }
             names[task.Id] = task.Name;
             enabled[task.Id] = task.IsEnabled;

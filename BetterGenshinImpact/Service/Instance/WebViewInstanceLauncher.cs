@@ -21,7 +21,8 @@ public sealed class WebViewInstanceLauncher(
     /// <summary>
     /// 启动指定实例。实例不存在或已在运行时抛出 <see cref="InvalidOperationException"/>
     /// </summary>
-    public void Launch(string name)
+    /// <returns>新进程的标识，用于得知进程启动后是否立即退出</returns>
+    public int Launch(string name)
     {
         if (!WebViewInstanceStore.TryNormalizeName(name, out var normalized, out var error))
         {
@@ -45,6 +46,7 @@ public sealed class WebViewInstanceLauncher(
         using var process = Process.Start(startInfo)
                             ?? throw new InvalidOperationException("启动网页版实例进程失败");
         logger.LogInformation("已启动云原神网页版实例「{Name}」，进程 {ProcessId}", normalized, process.Id);
+        return process.Id;
     }
 
     private static ProcessStartInfo CreateStartInfo(string name)
