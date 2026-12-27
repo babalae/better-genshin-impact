@@ -9,6 +9,8 @@ using BetterGenshinImpact.GameTask.LogParse;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Model;
+using BetterGenshinImpact.Service;
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.View.Controls.Webview;
 using BetterGenshinImpact.View.Pages.View;
@@ -56,6 +58,82 @@ public partial class ScriptControlViewModel : ViewModel
     private readonly IScriptService _scriptService;
 
     /// <summary>
+    /// 停止服务，停止按钮通过它向本轮调度器运行发送用户停止请求
+    /// </summary>
+    private readonly TaskStopService _taskStopService;
+
+    /// <summary>
+    /// 调度器是否正在运行（仅包含由本页调度器启动的运行）
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanOperateSchedulerRun))]
+    [NotifyPropertyChangedFor(nameof(CanOperateSchedulerPause))]
+    private bool _isSchedulerRunning;
+
+    /// <summary>
+    /// 调度器是否处于正在停止状态（已请求停止、等待运行结束收尾）
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanOperateSchedulerRun))]
+    [NotifyPropertyChangedFor(nameof(CanOperateSchedulerPause))]
+    private bool _isSchedulerStopping;
+
+    /// <summary>
+    /// 本轮调度器运行是否已进入任务委托并完成运行上下文初始化（此后暂停状态不会再被 Clear/Reset 清除）
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanOperateSchedulerPause))]
+    private bool _isSchedulerRunReady;
+
+    /// <summary>
+    /// 调度器运行是否处于暂停状态，与 RunnerContext.IsSuspend 保持同步
+    /// </summary>
+    [ObservableProperty]
+    private bool _isSchedulerPaused;
+
+    /// <summary>
+    /// 运行控制栏显示的状态文本
+    /// </summary>
+    [ObservableProperty]
+    private string _schedulerRunStatusText = string.Empty;
+
+    /// <summary>
+    /// 暂停/继续按钮显示的文本
+    /// </summary>
+    [ObservableProperty]
+    private string _schedulerPauseButtonText = string.Empty;
+
+    /// <summary>
+    /// 调度器启动的本次运行是否为连续执行的循环模式
+    /// </summary>
+    private bool _schedulerRunIsLoop;
+
+    /// <summary>
+    /// 本次调度器运行显示的组名文本
+    /// </summary>
+    private string _schedulerRunningGroupNames = string.Empty;
+
+    /// <summary>
+    /// 本轮调度器运行的取消源，用于让停止按钮在 TaskRunner 注册停止回调之前也能保留停止请求
+    /// </summary>
+    private CancellationTokenSource? _schedulerRunCancellation;
+
+    /// <summary>
+    /// 定时把 RunnerContext.IsSuspend 的变化同步到界面（RunnerContext.IsSuspend 是普通属性，没有变更通知）
+    /// </summary>
+    private DispatcherTimer? _schedulerSuspendMonitor;
+
+    /// <summary>
+    /// 调度器运行期间是否允许操作暂停/继续与停止按钮
+    /// </summary>
+    public bool CanOperateSchedulerRun => IsSchedulerRunning && !IsSchedulerStopping;
+
+    /// <summary>
+    /// 是否允许操作暂停/继续按钮：初始化完成前禁止暂停，避免暂停状态被启动阶段的 Clear 清除；停止按钮不受此限制
+    /// </summary>
+    public bool CanOperateSchedulerPause => IsSchedulerRunReady && CanOperateSchedulerRun;
+
+    /// <summary>
     /// 配置组配置
     /// </summary>
     [ObservableProperty]
@@ -86,12 +164,194 @@ public partial class ScriptControlViewModel : ViewModel
     /// </summary>
     private static AllConfig RootConfig => BetterGenshinImpact.Service.ConfigService.Config!;
 
-    public ScriptControlViewModel(ISnackbarService snackbarService, IScriptService scriptService, AllConfig config)
+    public ScriptControlViewModel(ISnackbarService snackbarService, IScriptService scriptService, AllConfig config,
+        TaskStopService taskStopService)
     {
         _snackbarService = snackbarService;
         _scriptService = scriptService;
         _config = config;
+        _taskStopService = taskStopService;
         ScriptGroups.CollectionChanged += ScriptGroupsCollectionChanged;
+        // 初始为“空闲”状态，暂停按钮显示“暂停”
+        RefreshSchedulerRunStatus();
+    }
+
+    /// <summary>
+    /// 切换暂停/继续：直接翻转 RunnerContext.IsSuspend，与快捷键暂停使用同一状态
+    /// </summary>
+    [RelayCommand]
+    private void OnToggleSchedulerPause()
+    {
+        // 初始化完成前不允许暂停：启动阶段的 Clear/Reset 会清除 IsSuspend
+        if (!CanOperateSchedulerPause)
+        {
+            return;
+        }
+
+        RunnerContext.Instance.IsSuspend = !RunnerContext.Instance.IsSuspend;
+        SyncSchedulerPausedFromContext();
+    }
+
+    /// <summary>
+    /// 请求停止当前调度器运行：通过 TaskStopService 发送用户停止请求，等运行结束收尾后复位
+    /// </summary>
+    [RelayCommand]
+    private void OnStopSchedulerRun()
+    {
+        if (!CanOperateSchedulerRun)
+        {
+            return;
+        }
+
+        // 先进入“正在停止…”禁用态，运行真正结束后在 finally 中复位
+        IsSchedulerStopping = true;
+        RefreshSchedulerRunStatus();
+        // 先解除暂停等待，否则使用 CancellationToken.None 的暂停路径（TrySuspend）不会响应停止
+        RunnerContext.Instance.IsSuspend = false;
+        // 任务线程池可能尚未注册停止回调，取消本轮令牌以确保启动阶段收到的停止请求也被保留
+        _schedulerRunCancellation?.Cancel();
+        _taskStopService.StopAll(TaskStopReason.UserRequested);
+    }
+
+    /// <summary>
+    /// 进入调度器运行状态，只有调度器启动的运行才会调用
+    /// </summary>
+    /// <param name="groupNames">本次运行显示的配置组名称</param>
+    /// <param name="loop">是否为连续执行的循环模式</param>
+    /// <param name="runCancellation">本轮运行的取消源，必须在调用前创建</param>
+    private void BeginSchedulerRun(string groupNames, bool loop, CancellationTokenSource runCancellation)
+    {
+        _schedulerRunCancellation = runCancellation;
+        _schedulerRunningGroupNames = groupNames;
+        _schedulerRunIsLoop = loop;
+        IsSchedulerStopping = false;
+        IsSchedulerPaused = false;
+        IsSchedulerRunReady = false;
+        IsSchedulerRunning = true;
+        RefreshSchedulerRunStatus();
+        StartSchedulerSuspendMonitor();
+    }
+
+    /// <summary>
+    /// 结束调度器运行状态，在运行完成的 finally 中复位
+    /// </summary>
+    private void EndSchedulerRun()
+    {
+        StopSchedulerSuspendMonitor();
+        IsSchedulerRunning = false;
+        IsSchedulerStopping = false;
+        IsSchedulerPaused = false;
+        IsSchedulerRunReady = false;
+        _schedulerRunningGroupNames = string.Empty;
+        _schedulerRunIsLoop = false;
+        var runCancellation = _schedulerRunCancellation;
+        _schedulerRunCancellation = null;
+        runCancellation?.Dispose();
+        RefreshSchedulerRunStatus();
+    }
+
+    /// <summary>
+    /// 在传入 RunThreadAsync 的 action 入口调用：此时任务锁已取得、运行上下文已初始化，暂停状态不会再被清除
+    /// </summary>
+    private void MarkSchedulerRunReady()
+    {
+        Application.Current.Dispatcher.Invoke(() =>
+        {
+            if (IsSchedulerRunning)
+            {
+                IsSchedulerRunReady = true;
+            }
+        });
+    }
+
+    /// <summary>
+    /// 把 RunnerContext.IsSuspend 的当前值同步到暂停状态与界面
+    /// </summary>
+    private void SyncSchedulerPausedFromContext()
+    {
+        var isSuspend = RunnerContext.Instance.IsSuspend;
+        if (IsSchedulerPaused != isSuspend)
+        {
+            IsSchedulerPaused = isSuspend;
+            RefreshSchedulerRunStatus();
+        }
+    }
+
+    /// <summary>
+    /// 按当前状态刷新状态文本和暂停按钮文本
+    /// </summary>
+    private void RefreshSchedulerRunStatus()
+    {
+        if (!IsSchedulerRunning)
+        {
+            SchedulerRunStatusText = I18nService.Instance.Translate("空闲");
+        }
+        else if (IsSchedulerStopping)
+        {
+            // 停止请求优先于暂停状态显示
+            SchedulerRunStatusText = I18nService.Instance.Translate("正在停止…");
+        }
+        else if (IsSchedulerPaused)
+        {
+            SchedulerRunStatusText = I18nService.Instance.Translate("已暂停");
+        }
+        else if (_schedulerRunIsLoop)
+        {
+            SchedulerRunStatusText = string.Format(I18nService.Instance.Translate("连续执行中：{0}（循环）"),
+                _schedulerRunningGroupNames);
+        }
+        else
+        {
+            SchedulerRunStatusText = string.Format(I18nService.Instance.Translate("运行中：{0}"),
+                _schedulerRunningGroupNames);
+        }
+
+        SchedulerPauseButtonText = I18nService.Instance.Translate(IsSchedulerPaused ? "继续" : "暂停");
+    }
+
+    /// <summary>
+    /// 启动暂停状态轮询：RunnerContext.IsSuspend 是普通属性，快捷键修改它时没有变更通知
+    /// </summary>
+    private void StartSchedulerSuspendMonitor()
+    {
+        if (_schedulerSuspendMonitor == null)
+        {
+            _schedulerSuspendMonitor = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(200)
+            };
+            _schedulerSuspendMonitor.Tick += OnSchedulerSuspendMonitorTick;
+        }
+
+        _schedulerSuspendMonitor.Start();
+    }
+
+    /// <summary>
+    /// 停止暂停状态轮询
+    /// </summary>
+    private void StopSchedulerSuspendMonitor()
+    {
+        _schedulerSuspendMonitor?.Stop();
+    }
+
+    /// <summary>
+    /// 轮询检查 RunnerContext.IsSuspend 是否被快捷键改变（只单向读取，不写回运行上下文，避免覆盖热键请求）
+    /// </summary>
+    private void OnSchedulerSuspendMonitorTick(object? sender, EventArgs e)
+    {
+        if (!IsSchedulerRunning)
+        {
+            StopSchedulerSuspendMonitor();
+            return;
+        }
+
+        // 初始化完成前暂停状态仍可能被 Clear 重置，不做同步
+        if (!IsSchedulerRunReady)
+        {
+            return;
+        }
+
+        SyncSchedulerPausedFromContext();
     }
 
     [RelayCommand]
@@ -1998,6 +2258,13 @@ public partial class ScriptControlViewModel : ViewModel
     [RelayCommand]
     public async Task OnStartScriptGroupAsync()
     {
+        // 调度器已有运行中的运行时不重复启动，避免覆盖运行控制栏状态
+        if (IsSchedulerRunning)
+        {
+            _logger.LogWarning("调度器已有运行中的运行，忽略本次单组运行请求");
+            return;
+        }
+
         if (SelectedScriptGroup == null)
         {
             _snackbarService.Show(
@@ -2010,9 +2277,25 @@ public partial class ScriptControlViewModel : ViewModel
             return;
         }
 
-        RunnerContext.Instance.Reset();
-        await new TaskRunner().RunThreadAsync((runtime, ct) =>
-            _scriptService.RunMulti(runtime, GetNextProjects(SelectedScriptGroup), SelectedScriptGroup.Name, ct));
+        var scriptGroup = SelectedScriptGroup;
+        // 本轮取消源需在 BeginSchedulerRun 前创建：停止按钮在任务注册停止回调前也能取消本轮运行
+        var runCancellation = new CancellationTokenSource();
+        BeginSchedulerRun(scriptGroup.Name, false, runCancellation);
+        try
+        {
+            await new TaskRunner().RunThreadAsync((runtime, ct) =>
+            {
+                // 取得任务锁后再复位共享上下文，避免被拒绝的启动清除正在运行任务的暂停等状态
+                RunnerContext.Instance.Reset();
+                MarkSchedulerRunReady();
+                return _scriptService.RunMulti(runtime, GetNextProjects(scriptGroup), scriptGroup.Name, ct);
+            }, requestToken: runCancellation.Token);
+        }
+        finally
+        {
+            // 无论正常结束、异常还是取消，都在这里复位运行控制栏状态
+            EndSchedulerRun();
+        }
     }
 
     [RelayCommand]
@@ -2311,19 +2594,39 @@ public partial class ScriptControlViewModel : ViewModel
     /// </summary>
     public async Task StartGroups(List<ScriptGroup> scriptGroups, bool loop = false)
     {
-        _logger.LogInformation("开始连续执行选中配置组:{Names}", string.Join(",", scriptGroups.Select(x => x.Name)));
-        await new TaskRunner().RunThreadAsync(async (runtime, ct) =>
+        // 调度器已有运行中的运行时不重复启动，避免覆盖运行控制栏状态
+        if (IsSchedulerRunning)
         {
-            RunnerContext.Instance.IsContinuousRunGroup = true;
-            try
+            _logger.LogWarning("调度器已有运行中的运行，忽略本次连续执行请求");
+            return;
+        }
+
+        _logger.LogInformation("开始连续执行选中配置组:{Names}", string.Join(",", scriptGroups.Select(x => x.Name)));
+        var groupNames = string.Join("、", scriptGroups.Select(x => x.Name));
+        // 本轮取消源需在 BeginSchedulerRun 前创建：停止按钮在任务注册停止回调前也能取消本轮运行
+        var runCancellation = new CancellationTokenSource();
+        BeginSchedulerRun(groupNames, loop, runCancellation);
+        try
+        {
+            await new TaskRunner().RunThreadAsync(async (runtime, ct) =>
             {
-                await StartGroupsCore(runtime, scriptGroups, loop, ct);
-            }
-            finally
-            {
-                RunnerContext.Instance.Reset();
-            }
-        });
+                RunnerContext.Instance.IsContinuousRunGroup = true;
+                MarkSchedulerRunReady();
+                try
+                {
+                    await StartGroupsCore(runtime, scriptGroups, loop, ct);
+                }
+                finally
+                {
+                    RunnerContext.Instance.Reset();
+                }
+            }, requestToken: runCancellation.Token);
+        }
+        finally
+        {
+            // 无论正常结束、异常还是取消，都在这里复位运行控制栏状态
+            EndSchedulerRun();
+        }
     }
 
     /// <summary>
