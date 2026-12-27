@@ -474,6 +474,202 @@ public partial class MusicPageViewModel : ViewModel
     }
 
     [RelayCommand]
+    private async Task DeleteMusicItemAsync(PerformanceScore? musicItem)
+    {
+        if (musicItem == null || string.IsNullOrWhiteSpace(musicItem.FullPath))
+        {
+            return;
+        }
+
+        var fullPath = musicItem.FullPath;
+        if (!IsPathWithinMusicFolder(fullPath, Config.MusicConfig.MusicFolder)
+            || IsInternalMusicDataFile(fullPath))
+        {
+            _snackbarService.Show(
+                "无法删除",
+                "仅支持删除当前曲谱目录内的曲谱文件。",
+                ControlAppearance.Danger,
+                null,
+                TimeSpan.FromSeconds(4));
+            return;
+        }
+
+        var displayFile = string.IsNullOrWhiteSpace(musicItem.RelativePath)
+            ? Path.GetFileName(fullPath)
+            : musicItem.RelativePath;
+        var confirm = await ThemedMessageBox.QuestionAsync(
+            $"确定将曲谱「{musicItem.DisplayTitle}」移入回收站吗？\n\n文件：{displayFile}",
+            "删除曲谱",
+            System.Windows.MessageBoxButton.OKCancel,
+            System.Windows.MessageBoxResult.Cancel);
+        if (confirm != System.Windows.MessageBoxResult.OK)
+        {
+            return;
+        }
+
+        var isCurrentTrack = string.Equals(
+            CurrentMusicItem?.FullPath,
+            fullPath,
+            StringComparison.OrdinalIgnoreCase);
+        var isSelectedTrack = ReferenceEquals(SelectedMusicItem, musicItem)
+            || string.Equals(SelectedMusicItem?.FullPath, fullPath, StringComparison.OrdinalIgnoreCase);
+
+        if (IsGuidedPlaying && isCurrentTrack)
+        {
+            StopGuidedSession("当前曲谱已被删除");
+        }
+
+        if (_playbackService.Snapshot.State != MusicPlaybackState.Stopped && isCurrentTrack)
+        {
+            var currentSession = _sessionTask;
+            _playbackService.Stop();
+            if (currentSession != null)
+            {
+                await ObserveSessionAsync(currentSession);
+            }
+
+            // 等待停止播放时 PublishSnapshot 排入的 UI 回调执行完，避免后续覆盖复位后的底部显示。
+            if (Application.Current?.Dispatcher is { } dispatcher)
+            {
+                await dispatcher.InvokeAsync(static () => { }, DispatcherPriority.Normal);
+            }
+        }
+
+        try
+        {
+            if (File.Exists(fullPath))
+            {
+                Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(
+                    fullPath,
+                    Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+                    Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin,
+                    Microsoft.VisualBasic.FileIO.UICancelOption.ThrowException);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (FileNotFoundException)
+        {
+            // 文件已不存在，继续清理列表与状态
+        }
+        catch (Exception e)
+        {
+            _logger.LogWarning(e, "将曲谱移入回收站失败：{Path}", fullPath);
+            _snackbarService.Show(
+                "删除失败",
+                $"无法删除「{musicItem.DisplayTitle}」：{e.Message}",
+                ControlAppearance.Danger,
+                null,
+                TimeSpan.FromSeconds(4));
+            return;
+        }
+
+        _stateStore.State.Items.Remove(musicItem.RelativePath);
+        if (string.Equals(_stateStore.State.CurrentTrackFullPath, fullPath, StringComparison.OrdinalIgnoreCase))
+        {
+            _stateStore.State.CurrentTrackFullPath = string.Empty;
+            _stateStore.State.CurrentPositionMilliseconds = 0;
+            _lastSavedPlaybackPath = string.Empty;
+            _lastSavedPlaybackSecond = -1;
+        }
+
+        _stateStore.Save();
+
+        var visibleItems = MusicItemsView.Cast<PerformanceScore>().ToList();
+        var visibleIndex = visibleItems.FindIndex(x =>
+            ReferenceEquals(x, musicItem)
+            || string.Equals(x.FullPath, fullPath, StringComparison.OrdinalIgnoreCase));
+
+        _isLoading = true;
+        try
+        {
+            var itemToRemove = MusicItems.FirstOrDefault(x =>
+                ReferenceEquals(x, musicItem)
+                || string.Equals(x.FullPath, fullPath, StringComparison.OrdinalIgnoreCase));
+            if (itemToRemove != null)
+            {
+                MusicItems.Remove(itemToRemove);
+            }
+
+            RebuildFilters();
+
+            if (isSelectedTrack)
+            {
+                var remainingVisible = MusicItemsView.Cast<PerformanceScore>().ToList();
+                if (remainingVisible.Count > 0 && visibleIndex >= 0)
+                {
+                    SelectedMusicItem = remainingVisible[Math.Min(visibleIndex, remainingVisible.Count - 1)];
+                }
+                else
+                {
+                    SelectedMusicItem = remainingVisible.FirstOrDefault() ?? MusicItems.FirstOrDefault();
+                }
+            }
+
+            if (_playbackService.Snapshot.State == MusicPlaybackState.Stopped && !IsGuidedPlaying)
+            {
+                RestorePlaybackState();
+            }
+
+            var playableCount = MusicItems.Count(x => x.IsValid);
+            LibraryStatusText = Directory.Exists(Config.MusicConfig.MusicFolder)
+                ? $"已载入 {MusicItems.Count} 首曲目，其中 {playableCount} 首可播放"
+                : "尚未选择有效的曲谱目录";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+
+        _snackbarService.Show(
+            "已移入回收站",
+            $"已将「{musicItem.DisplayTitle}」移入回收站",
+            ControlAppearance.Success,
+            null,
+            TimeSpan.FromSeconds(2));
+    }
+
+    internal static bool IsPathWithinMusicFolder(string filePath, string? rootFolder)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || string.IsNullOrWhiteSpace(rootFolder))
+        {
+            return false;
+        }
+
+        try
+        {
+            var normalizedFile = Path.GetFullPath(filePath);
+            var normalizedRoot = Path.GetFullPath(rootFolder);
+            if (!Path.EndsInDirectorySeparator(normalizedRoot))
+            {
+                normalizedRoot += Path.DirectorySeparatorChar;
+            }
+
+            return normalizedFile.StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
+    internal static bool IsInternalMusicDataFile(string filePath)
+    {
+        try
+        {
+            var fullPath = Path.GetFullPath(filePath);
+            return string.Equals(fullPath, Path.GetFullPath(Global.Absolute(@"User\Music\music-state.json")), StringComparison.OrdinalIgnoreCase)
+                || string.Equals(fullPath, Path.GetFullPath(Global.Absolute(@"User\Music\instrument-profiles.json")), StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
+    [RelayCommand]
     private void OpenFolder()
     {
         if (!Directory.Exists(Config.MusicConfig.MusicFolder))
