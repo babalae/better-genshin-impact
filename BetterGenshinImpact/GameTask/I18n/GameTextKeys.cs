@@ -83,6 +83,18 @@ public static class GameTextKeys
 
         /// <summary>石化古树</summary>
         public const string PetrifiedTree = "Domain.PetrifiedTree";
+
+        /// <summary>秘境（冒险之证左侧页签）</summary>
+        public const string HandbookTab = "Domain.HandbookTab";
+
+        /// <summary>圣遗物（冒险之证「秘境」页的圣遗物秘境分类）</summary>
+        public const string HandbookBlessing = "Domain.HandbookBlessing";
+
+        /// <summary>武器突破素材（冒险之证「秘境」页的武器突破素材秘境分类）</summary>
+        public const string HandbookForgery = "Domain.HandbookForgery";
+
+        /// <summary>天赋突破素材（冒险之证「秘境」页的天赋突破素材秘境分类）</summary>
+        public const string HandbookMastery = "Domain.HandbookMastery";
     }
 
     public static class Artifact

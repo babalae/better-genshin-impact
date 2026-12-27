@@ -339,7 +339,8 @@ public partial class AutoDomainTask
             Logger.LogInformation("培养计划：没有更多目标，未配置备选秘境，结束");
             return;
         }
-        if (name == TrainingGuideOption || !MapLazyAssets.Get().DomainPositionMap.ContainsKey(name))
+        if (name == TrainingGuideOption
+            || (!MapLazyAssets.Get().DomainPositionMap.ContainsKey(name) && FindCustomDomain(name) == null))
             throw new InvalidOperationException("培养计划备选秘境无效，必须选择手动秘境");
         var originalName = _taskParam.DomainName;
         var originalSelection = _taskParam.SundaySelectedValue;

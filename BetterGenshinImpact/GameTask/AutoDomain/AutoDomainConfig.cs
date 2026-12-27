@@ -53,6 +53,12 @@ public partial class AutoDomainConfig : ObservableObject
     [ObservableProperty]
     private string _domainName = string.Empty;
 
+    /// <summary>
+    /// 用户自定义的秘境（BetterGI 尚未收录的新秘境），会出现在秘境选择框的「自定义秘境」分组中，只能通过冒险之证传送。
+    /// </summary>
+    [ObservableProperty]
+    private ObservableCollection<CustomDomainEntry> _customDomains = [];
+
     // 结束后是否自动分解圣遗物
     [ObservableProperty]
     private bool _autoArtifactSalvage = false;

@@ -1435,6 +1435,46 @@ public class TpTask : ITpTask
         }
     }
 
+    /// <inheritdoc />
+    public async Task<bool> ConfirmTeleportInOpenedBigMap(GiTpPosition? targetTp)
+    {
+        // 与 Tp 共用单次传送超时
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(TeleportTimeoutMs);
+        try
+        {
+            return await new TpTask(_runtime, _config, timeoutCts.Token).ConfirmTeleportInOpenedBigMapCore(targetTp);
+        }
+        // Delay 在令牌已取消时抛出 NormalEndException，内部超时须一并转换为超时错误，调用方才能改用其他传送方式；
+        // 用户取消和运行环境停止仍按原异常传播
+        catch (Exception e) when (e is OperationCanceledException or NormalEndException
+                                  && !ct.IsCancellationRequested
+                                  && !_runtime.IsStopping
+                                  && timeoutCts.IsCancellationRequested)
+        {
+            TrySaveTeleportFailureScreenshot("确认已打开的传送面板超时");
+            throw new TimeoutException($"确认传送面板超过 {TeleportTimeoutMs / 1000} 秒", e);
+        }
+    }
+
+    /// <summary>
+    /// 在已打开并选中目标的大地图上确认传送面板，并等待传送完成。
+    /// </summary>
+    /// <param name="targetTp">目标传送点；目标不在传送点数据中时为 null。</param>
+    /// <returns>已确认传送时返回 true；传送面板未出现时返回 false。</returns>
+    private async Task<bool> ConfirmTeleportInOpenedBigMapCore(GiTpPosition? targetTp)
+    {
+        if (!await WaitForTeleportPanelAndConfirm(targetTp))
+        {
+            return false;
+        }
+
+        await WaitForTeleportCompletion();
+        // 秘境都在提瓦特主世界，记录下来，下次传送时据此判断是否需要从独立地图切回
+        s_lastSuccessfulTeleportMapName = MapTypes.Teyvat.ToString();
+        return true;
+    }
+
     private async Task<(double, double)> TpWithRetries(double tpX, double tpY, string mapName, bool force)
     {
         const int maxAttempts = 3;
