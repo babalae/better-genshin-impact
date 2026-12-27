@@ -444,6 +444,16 @@
                             <controls:DownloadCenterView />
                         </ui:Flyout>
                     </Grid>
+                    <!-- 快速查找：搜索设置、页面和快捷键，见 Docs/design/command-palette.md -->
+                    <ui:Button Width="40"
+                               Height="32"
+                               AutomationProperties.Name="{i18n:T 快速查找}"
+                               Background="Transparent"
+                               BorderBrush="Transparent"
+                               Command="{Binding OpenCommandPaletteCommand, Mode=OneWay}"
+                               CornerRadius="0"
+                               Icon="{ui:SymbolIcon Search24}"
+                               ToolTip="{i18n:T 快速查找设置、页面和快捷键}" />
                     <ui:Button Width="40"
                                Height="32"
                                Background="Transparent"

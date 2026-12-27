@@ -1,6 +1,7 @@
 <Page x:Class="BetterGenshinImpact.View.Pages.HomePage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior"
       xmlns:b="http://schemas.microsoft.com/xaml/behaviors"
       xmlns:controls="clr-namespace:BetterGenshinImpact.View.Controls"
       xmlns:converters="clr-namespace:BetterGenshinImpact.View.Converters"
@@ -205,6 +206,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="黑屏 截图失败 找不到游戏 识别不到 显卡 HDR"
                                   Text="{i18n:T 截图模式}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -240,6 +242,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="卡顿 占用高 反应慢"
                                   Text="{i18n:T 触发器间隔（毫秒）}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -294,6 +297,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="显卡 GPU CPU 加速 卡顿"
                                   Text="{i18n:T AI推理设备设置}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -324,6 +328,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="黑屏 截图失败"
                                   Text="{i18n:T 测试图像捕获}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -351,6 +356,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="找不到游戏 找不到窗口"
                                   Text="{i18n:T 手动选择窗口（无法找到原神窗口时使用）}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -446,6 +452,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="游戏路径 游戏目录"
                                   Text="{i18n:T 原神安装位置（不支持云原神的联动启动）}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -530,6 +537,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="月卡 自动登录 开门"
                                   Text="{i18n:T 自动进入游戏}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"

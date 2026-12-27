@@ -94,8 +94,15 @@ public sealed class InstanceService : IHostedService, IAsyncDisposable, IPulonia
             ReceiveSoloTaskStatus,
             NotifyConnectedInstancesChanged,
             puloniaRunMessageHandler,
+            () => ChildSessionCloseRequested?.Invoke(),
             logger);
     }
+
+    /// <summary>
+    /// 主实例收到子实例关闭桌面分身的请求时触发。
+    /// 从命名管道后台线程触发，订阅方需要自行切换到 UI 线程，且不能在回调中等待关闭完成。
+    /// </summary>
+    public event Action? ChildSessionCloseRequested;
 
     /// <inheritdoc />
     public event Action<InstanceEndpoint>? ChildInstanceDisconnected;
@@ -421,6 +428,20 @@ public sealed class InstanceService : IHostedService, IAsyncDisposable, IPulonia
             null,
             RequestTimeout,
             cancellationToken).ConfigureAwait(false);
+        EnsureSuccessfulResponse(response);
+    }
+
+    /// <summary>
+    /// 子实例请求主实例关闭桌面分身；主实例接受请求后返回，不等待关闭完成。
+    /// </summary>
+    /// <exception cref="InvalidOperationException">没有连接主实例，或主实例拒绝。</exception>
+    public async Task RequestCloseChildSessionAsync()
+    {
+        var response = await GetRequiredRootConnection().SendRequestAsync(
+            InstanceOperations.ChildSessionClose,
+            null,
+            RequestTimeout,
+            _lifetimeCancellationTokenSource.Token).ConfigureAwait(false);
         EnsureSuccessfulResponse(response);
     }
 

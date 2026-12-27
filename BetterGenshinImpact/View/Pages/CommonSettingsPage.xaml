@@ -43,6 +43,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="英文 English 中文"
                                   Text="{i18n:T 软件UI语言}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -76,6 +77,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="英文 English"
                                   Text="{i18n:T 原神游戏语言}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -268,6 +270,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="梯子 加速器 联网 下载慢"
                                   Text="{i18n:T 网络与代理}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -302,6 +305,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="清理 缓存 占用空间 C盘"
                                   Text="{i18n:T 存储空间}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -337,6 +341,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="换背景 皮肤 壁纸 美化"
                                   Text="{i18n:T 主窗口自定义背景}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -366,6 +371,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="换背景 皮肤 壁纸"
                                   Text="{i18n:T 背景图片}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -494,6 +500,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="日志窗口 悬浮窗 左下角"
                                   Text="{i18n:T 启用遮罩窗口}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -1142,6 +1149,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="隐藏UID 打码"
                                   Text="{i18n:T 启用UID遮盖}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -1413,6 +1421,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="关闭 后台运行 右下角"
                                   Text="{i18n:T 退出时最小化到系统托盘}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -1446,6 +1455,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="改键 键位"
                                   Text="{i18n:T 按键绑定设置}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -1542,6 +1552,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="传送慢 传送失败"
                                   Text="{i18n:T 大地图地图传送设置}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -1614,6 +1625,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="传送慢 传送失败 卡顿"
                                   Text="{i18n:T 传送操作间隔倍率}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -1874,6 +1886,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="切出去 抢窗口 自动切回"
                                   Text="{i18n:T 游戏失去焦点时候，强制恢复激活游戏窗口}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -1899,6 +1912,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="免打扰 弹窗"
                                   Text="{i18n:T 独立任务期间开启 Windows 勿扰}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -1924,6 +1938,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="快捷键失效"
                                   Text="{i18n:T 禁用键鼠监听}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -1981,6 +1996,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="国际服 刷新时间"
                                   Text="{i18n:T 服务器时区设置}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -2077,6 +2093,7 @@
                                           Grid.Column="0"
                                           VerticalAlignment="Center"
                                           FontTypography="Body"
+                                          behavior:SettingSearch.Keywords="登录 账号"
                                           Text="cookie"
                                           TextWrapping="Wrap" />
 
@@ -2361,6 +2378,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="升级 测试版 新版本"
                                   Text="{i18n:T 版本更新}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"

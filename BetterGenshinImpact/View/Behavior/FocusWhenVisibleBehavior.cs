@@ -9,6 +9,9 @@ namespace BetterGenshinImpact.View.Behavior;
 /// <summary>控件显示出来时取得键盘焦点；用于进入页面就能直接输入的搜索框。</summary>
 public sealed class FocusWhenVisibleBehavior : Behavior<Control>
 {
+    /// <summary>取得焦点时是否全选已有文字，方便直接输入新的内容；只对输入框有效。</summary>
+    public bool SelectAll { get; set; }
+
     /// <summary>开始监听是否可见。</summary>
     protected override void OnAttached()
     {
@@ -27,6 +30,10 @@ public sealed class FocusWhenVisibleBehavior : Behavior<Control>
     private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (AssociatedObject is { IsVisible: true } control)
-            control.Dispatcher.BeginInvoke(new Action(() => control.Focus()), DispatcherPriority.Input);
+            control.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                control.Focus();
+                if (SelectAll && control is TextBox input) input.SelectAll();
+            }), DispatcherPriority.Input);
     }
 }

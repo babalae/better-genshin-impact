@@ -92,6 +92,37 @@ public sealed class PuloniaRunCompletionTests : IDisposable
             completion.Events);
     }
 
+    /// <summary>
+    /// 桌面分身中还有运行时，包含“关闭桌面分身”的操作等它结束；只关闭游戏时不等待。
+    /// </summary>
+    [Theory]
+    [InlineData(PuloniaCompletionAction.CloseChildSession, true)]
+    [InlineData(PuloniaCompletionAction.CloseGame | PuloniaCompletionAction.CloseChildSession, true)]
+    [InlineData(PuloniaCompletionAction.CloseGame, false)]
+    public async Task CloseChildSession_WaitsForItsRuns(PuloniaCompletionAction action, bool isWaiting)
+    {
+        using var store = new PuloniaTaskStore(_directory);
+        var completion = new FakeCompletion();
+        await using var service = CreateService(store, completion);
+        // 另一个任务服务扮演桌面分身：持有在线标记，并停在一个未放行的任务上
+        using var childStore = new PuloniaTaskStore(_directory);
+        var childCompletion = new FakeCompletion();
+        await using var childService = CreateService(childStore, childCompletion, PuloniaInstanceKey.ChildSession);
+        using var presence = childStore.TryAcquireInstancePresence(new PuloniaLockOwner { InstanceKey = PuloniaInstanceKey.ChildSession });
+        var childPlan = await store.SavePlanAsync(CreatePlan("分身", PuloniaCompletionAction.None, wait: true));
+        var childRunId = await childService.EnqueueAsync(new PuloniaTaskRequest { PlanId = childPlan.Id });
+        await childCompletion.Entered("分身").Task.WaitAsync(TimeSpan.FromSeconds(15));
+
+        await RunAsync(service, await store.SavePlanAsync(CreatePlan("甲", action)));
+        await Task.Delay(500);
+        Assert.Equal(!isWaiting, completion.ActionRun.Task.IsCompleted);
+
+        childCompletion.Gate("分身").SetResult();
+        await childService.WaitForCompletionAsync(childRunId).WaitAsync(TimeSpan.FromSeconds(15));
+        await completion.ActionRun.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal($"操作 {action}", completion.Events[^1]);
+    }
+
     /// <summary>只运行计划中的某个任务时不通知也不执行；从中间任务开始的运行照常执行。</summary>
     [Theory]
     [InlineData(true)]
@@ -151,6 +182,11 @@ public sealed class PuloniaRunCompletionTests : IDisposable
         Assert.Equal("close_game_and_app", json["completion"]!.Value<string>("action"));
         Assert.Equal(plan.Completion, PuloniaTaskJson.Read<PuloniaTaskPlan>(json.ToString()).Completion);
 
+        // 多选的操作以逗号分隔保存
+        plan.Completion = plan.Completion with { Action = PuloniaCompletionAction.CloseChildSession | PuloniaCompletionAction.Shutdown };
+        Assert.Equal("shutdown, close_child_session", JObject.Parse(PuloniaTaskJson.Write(plan))["completion"]!.Value<string>("action"));
+        Assert.Equal(plan.Completion, PuloniaTaskJson.Read<PuloniaTaskPlan>(PuloniaTaskJson.Write(plan)).Completion);
+
         json.Remove("completion");
         var old = PuloniaTaskJson.Read<PuloniaTaskPlan>(json.ToString());
         Assert.Equal(new PuloniaPlanCompletion(), old.Completion);
@@ -170,6 +206,10 @@ public sealed class PuloniaRunCompletionTests : IDisposable
         Assert.Equal("发送通知", viewModel.Summary);
         Assert.False(document.UndoCommand.CanExecute(null));
         viewModel.Actions.Single(option => option.Action == PuloniaCompletionAction.CloseGame).IsSelected = true;
+        viewModel.Actions.Single(option => option.Action == PuloniaCompletionAction.CloseChildSession).IsSelected = true;
+        Assert.Equal(PuloniaCompletionAction.CloseGame | PuloniaCompletionAction.CloseChildSession, document.Plan.Completion.Action);
+        Assert.Equal("发送通知、关闭游戏、关闭桌面分身", viewModel.Summary);
+        viewModel.Actions.Single(option => option.Action == PuloniaCompletionAction.CloseChildSession).IsSelected = false;
         viewModel.CheckRewards = true;
         Assert.Equal(new PuloniaPlanCompletion { Action = PuloniaCompletionAction.CloseGame, CheckRewards = true, Notify = true }, document.Plan.Completion);
         Assert.Equal("检查每日奖励、发送通知、关闭游戏", viewModel.Summary);
@@ -177,7 +217,11 @@ public sealed class PuloniaRunCompletionTests : IDisposable
         document.UndoCommand.Execute(null);
         Assert.False(viewModel.CheckRewards);
         document.UndoCommand.Execute(null);
-        Assert.Equal(PuloniaCompletionAction.None, viewModel.Actions.Single(option => option.IsSelected).Action);
+        Assert.Equal([PuloniaCompletionAction.CloseGame, PuloniaCompletionAction.CloseChildSession],
+            viewModel.Actions.Where(option => option.IsSelected).Select(option => option.Action));
+        document.UndoCommand.Execute(null);
+        document.UndoCommand.Execute(null);
+        Assert.DoesNotContain(viewModel.Actions, option => option.IsSelected);
         Assert.False(document.UndoCommand.CanExecute(null));
 
         viewModel.SetDocument(other);
@@ -193,7 +237,8 @@ public sealed class PuloniaRunCompletionTests : IDisposable
             .WaitAsync(TimeSpan.FromSeconds(15));
 
     /// <summary>建立任务服务；参数 <c>wait</c> 为 true 的任务等待放行，<c>fail</c> 为 true 的任务返回失败。</summary>
-    private static PuloniaTaskService CreateService(PuloniaTaskStore store, FakeCompletion completion)
+    private static PuloniaTaskService CreateService(PuloniaTaskStore store, FakeCompletion completion,
+        string instanceKey = PuloniaInstanceKey.Primary)
     {
         var registry = new PuloniaTestTaskRegistry();
         registry.Register("test.completion", async (_, parameters, ct) =>
@@ -204,7 +249,11 @@ public sealed class PuloniaRunCompletionTests : IDisposable
             return parameters.Value<bool>("fail") ? PuloniaTaskOutcome.Failure("测试失败") : PuloniaTaskOutcome.Success("已执行");
         });
         return new PuloniaTaskService(store, new PuloniaTaskBuilder(store), [new PuloniaTestTaskExecutor(registry)],
-            new PuloniaGameTaskCoordinator(null!), new TaskStopService(NullLogger<TaskStopService>.Instance), completion: completion);
+            new PuloniaGameTaskCoordinator(null!), new TaskStopService(NullLogger<TaskStopService>.Instance),
+            accountService: new PuloniaAccountService(store, new PuloniaInstanceKeyProvider(instanceKey)), completion: completion)
+        {
+            CompletionRetryInterval = TimeSpan.FromMilliseconds(200)
+        };
     }
 
     /// <summary>建立只有一个任务、开启通知的计划。</summary>

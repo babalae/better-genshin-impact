@@ -1,6 +1,7 @@
 ﻿<Page x:Class="BetterGenshinImpact.View.Pages.MacroSettingsPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:local="clr-namespace:BetterGenshinImpact.View.Pages"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -412,6 +413,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="升级圣遗物"
                                   Text="{i18n:T 快速强化圣遗物}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -547,6 +549,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="解冻 连跳"
                                   Text="{i18n:T 长按空格等于连续按下空格}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"

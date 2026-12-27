@@ -79,6 +79,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="打牌 卡牌"
                                   Text="{i18n:T 自动七圣召唤}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -190,6 +191,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="砍树 木头 木材"
                                   Text="{i18n:T 自动伐木}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -420,6 +422,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="连招 打法"
                                   Text="{i18n:T 选择战斗策略}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -479,6 +482,7 @@
                                 <ui:TextBlock Grid.Row="0"
                                               Grid.Column="0"
                                               FontTypography="Body"
+                                              behavior:SettingSearch.Keywords="打完不停"
                                               Text="{i18n:T 自动检测战斗结束}"
                                               TextWrapping="Wrap" />
                                 <ui:TextBlock Grid.Row="1"
@@ -1357,6 +1361,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="连招 打法"
                                   Text="{i18n:T 选择战斗策略}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -1744,7 +1749,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
-                        <ui:TextBlock FontTypography="Body" Text="树脂使用" TextWrapping="Wrap" />
+                        <ui:TextBlock FontTypography="Body" behavior:SettingSearch.Keywords="体力" Text="树脂使用" TextWrapping="Wrap" />
                         <ContentControl Content="{Binding DomainResin, Mode=OneWay}" ContentTemplate="{StaticResource ResinUsageSummaryTemplate}"
                                         Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                         HorizontalContentAlignment="Stretch" Focusable="False" />
@@ -1767,6 +1772,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="狗粮"
                                   Text="{i18n:T 结束后自动分解圣遗物}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -1904,6 +1910,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="回血 加血 营养袋"
                                   Text="{i18n:T 自动吃药}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -2018,6 +2025,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="连招 打法"
                                   Text="{i18n:T 选择战斗策略}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -2092,7 +2100,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
-                        <ui:TextBlock FontTypography="Body" Text="树脂使用" TextWrapping="Wrap" />
+                        <ui:TextBlock FontTypography="Body" behavior:SettingSearch.Keywords="体力" Text="树脂使用" TextWrapping="Wrap" />
                         <ContentControl Content="{Binding BossResin, Mode=OneWay}" ContentTemplate="{StaticResource ResinUsageSummaryTemplate}"
                                         Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                         HorizontalContentAlignment="Stretch" Focusable="False" />
@@ -2316,6 +2324,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="连招 打法"
                                   Text="{i18n:T 选择战斗策略}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -2391,7 +2400,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
-                        <ui:TextBlock FontTypography="Body" Text="树脂使用" TextWrapping="Wrap" />
+                        <ui:TextBlock FontTypography="Body" behavior:SettingSearch.Keywords="体力" Text="树脂使用" TextWrapping="Wrap" />
                         <ContentControl Content="{Binding StygianResin, Mode=OneWay}" ContentTemplate="{StaticResource ResinUsageSummaryTemplate}"
                                         Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                         HorizontalContentAlignment="Stretch" Focusable="False" />
@@ -2414,6 +2423,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="狗粮"
                                   Text="{i18n:T 结束后自动分解圣遗物}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -2715,6 +2725,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="经验书 摩拉"
                                   Text="{i18n:T 自动地脉花}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -2802,6 +2813,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="连招 打法"
                                   Text="{i18n:T 选择战斗策略}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -3042,7 +3054,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
-                        <ui:TextBlock FontTypography="Body" Text="树脂使用" TextWrapping="Wrap" />
+                        <ui:TextBlock FontTypography="Body" behavior:SettingSearch.Keywords="体力" Text="树脂使用" TextWrapping="Wrap" />
                         <ContentControl Content="{Binding LeyLineResin, Mode=OneWay}" ContentTemplate="{StaticResource ResinUsageSummaryTemplate}"
                                         Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                         HorizontalContentAlignment="Stretch" Focusable="False" />
@@ -3194,6 +3206,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="音乐 音游 弹琴"
                                   Text="{i18n:T 自动千音雅集}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
@@ -3802,6 +3815,7 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="狗粮"
                                   Text="{i18n:T 自动分解圣遗物}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"

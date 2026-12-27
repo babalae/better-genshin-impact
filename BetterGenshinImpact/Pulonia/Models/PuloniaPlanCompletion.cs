@@ -1,3 +1,4 @@
+using System;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using Newtonsoft.Json.Serialization;
@@ -5,8 +6,9 @@ using Newtonsoft.Json.Serialization;
 namespace BetterGenshinImpact.Pulonia.Models;
 
 /// <summary>
-/// 计划全部任务结束后对游戏、软件和电脑的操作。
+/// 计划全部任务结束后对游戏、桌面分身、电脑和软件的操作，可以同时选择多项。
 /// </summary>
+[Flags]
 public enum PuloniaCompletionAction
 {
     /// <summary>不做任何操作，默认值。</summary>
@@ -18,11 +20,14 @@ public enum PuloniaCompletionAction
     /// <summary>关闭执行本次运行的 BetterGI。</summary>
     CloseApp = 2,
 
-    /// <summary>关闭游戏和 BetterGI。</summary>
-    CloseGameAndApp = 3,
+    /// <summary>关闭游戏和 BetterGI。单选时期保存过的组合名称，保留以便读取已有计划。</summary>
+    CloseGameAndApp = CloseGame | CloseApp,
 
-    /// <summary>关闭游戏并关机。</summary>
-    Shutdown = 4
+    /// <summary>关机。</summary>
+    Shutdown = 4,
+
+    /// <summary>关闭桌面分身：注销它的 Windows 会话，其中的程序都会关闭。在任何实例上运行都关闭同一个分身。</summary>
+    CloseChildSession = 8
 }
 
 /// <summary>
@@ -31,7 +36,7 @@ public enum PuloniaCompletionAction
 /// </summary>
 public sealed record PuloniaPlanCompletion
 {
-    /// <summary>全部任务结束后的操作；手动停止或账户准备失败时不执行。</summary>
+    /// <summary>全部任务结束后的操作，多项以逗号分隔保存；手动停止或账户准备失败时不执行。</summary>
     [JsonProperty("action")]
     [JsonConverter(typeof(StringEnumConverter), typeof(SnakeCaseNamingStrategy))]
     public PuloniaCompletionAction Action { get; init; }

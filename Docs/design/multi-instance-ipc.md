@@ -166,6 +166,7 @@ JSON 信封的主要字段：
 | `webview.send` | 根按目标进程 ID 向 WebView 单播 |
 | `webview.message` | 根向目标 WebView 下发消息 |
 | `application.shutdown` | 根请求子实例在响应写回后正常退出 |
+| `childSession.close` | 子实例请求根关闭桌面分身，用于计划的“完成后”。根先响应，再让分身中的 BetterGI 退出并注销会话 |
 | `task.start` / `task.stop` | 根在子实例上启动或停止独立任务，按运行 ID 幂等 |
 | `task.status.get` / `task.status.changed` | 根查询子实例独立任务状态 / 子实例主动上报状态 |
 | `pulonia.run.submit` | 根请求子实例运行一个 Pulonia 计划。负载为计划 ID、计划修订号、执行范围（`target_task_id`）；子实例校验修订号后放入本实例队列，立即回复运行 ID |

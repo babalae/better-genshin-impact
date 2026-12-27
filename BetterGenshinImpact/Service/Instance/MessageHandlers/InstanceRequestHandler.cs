@@ -40,6 +40,10 @@ internal sealed class InstanceRequestHandler
     /// pulonia.run.* 一步下发请求的处理器。
     /// </summary>
     private readonly PuloniaRunMessageHandler _puloniaRunMessageHandler;
+    /// <summary>
+    /// 根实例收到关闭桌面分身的请求时通知上层服务，只发出通知、不等待关闭完成。
+    /// </summary>
+    private readonly Action _childSessionCloseRequested;
     private readonly ILogger _logger;
     private readonly ConcurrentDictionary<Guid, InstanceIpcEnvelope> _activationResponses = new();
 
@@ -53,8 +57,10 @@ internal sealed class InstanceRequestHandler
         Action<InstanceConnection, SoloTaskStatusSnapshot> receiveSoloTaskStatus,
         Action connectedInstancesChanged,
         PuloniaRunMessageHandler puloniaRunMessageHandler,
+        Action childSessionCloseRequested,
         ILogger logger)
     {
+        _childSessionCloseRequested = childSessionCloseRequested;
         _puloniaRunMessageHandler = puloniaRunMessageHandler;
         _context = context;
         _state = state;
@@ -93,6 +99,7 @@ internal sealed class InstanceRequestHandler
                 InstanceOperations.ApplicationShutdown => HandleApplicationShutdown(
                     connection,
                     request),
+                InstanceOperations.ChildSessionClose => HandleChildSessionClose(connection, request),
                 InstanceOperations.RelativeMouseSubscribe =>
                     _relativeMouseMessageHandler.HandleSubscribe(connection, request),
                 InstanceOperations.RelativeMouseUnsubscribe =>
@@ -189,6 +196,24 @@ internal sealed class InstanceRequestHandler
             throw new InvalidOperationException("只有根实例可以请求关闭 BetterGI 子实例。");
         }
 
+        return InstanceIpcEnvelope.Response(request);
+    }
+
+    /// <summary>
+    /// 根实例接受已登记子实例的关闭桌面分身请求。请求方可能就在分身里，
+    /// 要先响应再关闭，否则它等待响应期间无法正常退出。
+    /// </summary>
+    private InstanceIpcEnvelope HandleChildSessionClose(
+        InstanceConnection connection,
+        InstanceIpcEnvelope request)
+    {
+        if (_context.InstanceType != BetterGiInstanceType.Primary)
+        {
+            throw new InvalidOperationException("只有根实例可以关闭桌面分身。");
+        }
+
+        _ = RequireRegisteredEndpoint(connection);
+        _childSessionCloseRequested();
         return InstanceIpcEnvelope.Response(request);
     }
 

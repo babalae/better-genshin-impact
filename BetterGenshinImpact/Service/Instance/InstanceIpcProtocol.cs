@@ -21,6 +21,10 @@ public static class InstanceOperations
     /// 根实例请求在线子实例正常退出。
     /// </summary>
     public const string ApplicationShutdown = "application.shutdown";
+    /// <summary>
+    /// 子实例请求根实例关闭桌面分身；根先响应，再关闭分身中的 BetterGI 并注销会话。
+    /// </summary>
+    public const string ChildSessionClose = "childSession.close";
     public const string RelativeMouseSubscribe = "input.relativeMouse.subscribe";
     public const string RelativeMouseUnsubscribe = "input.relativeMouse.unsubscribe";
     public const string RelativeMouseState = "input.relativeMouse.state";

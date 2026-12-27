@@ -936,7 +936,7 @@
                                                BorderThickness="0"
                                                Command="{Binding OpenCommand, Mode=OneWay}"
                                                IsHitTestVisible="{Binding IsOpen, Mode=OneWay, Converter={StaticResource InverseBooleanConverter}}"
-                                               ToolTip="计划中的任务全部执行后做什么：检查每日奖励、发送通知、关闭游戏或关机"
+                                               ToolTip="计划中的任务全部执行后做什么：检查每日奖励、发送通知、关闭游戏、桌面分身或关机"
                                                AutomationProperties.Name="完成后">
                                         <StackPanel Orientation="Horizontal">
                                             <ui:SymbolIcon Margin="0,0,5,0"
@@ -944,10 +944,12 @@
                                                            FontSize="14"
                                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                                            Symbol="Flag24" />
-                                            <TextBlock VerticalAlignment="Center"
+                                            <TextBlock MaxWidth="320"
+                                                       VerticalAlignment="Center"
                                                        FontSize="12"
                                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                       Text="{Binding Summary, Mode=OneWay, StringFormat=完成后：{0}}" />
+                                                       Text="{Binding Summary, Mode=OneWay, StringFormat=完成后：{0}}"
+                                                       TextTrimming="CharacterEllipsis" />
                                         </StackPanel>
                                     </ui:Button>
                                     <ui:Flyout MinWidth="0"
@@ -956,7 +958,7 @@
                                                VerticalAlignment="Bottom"
                                                IsOpen="{Binding IsOpen, Mode=TwoWay}"
                                                Placement="Bottom">
-                                        <controls:PuloniaPlanCompletionView Width="440" />
+                                        <controls:PuloniaPlanCompletionView Width="480" />
                                     </ui:Flyout>
                                 </Grid>
                                 <!--
