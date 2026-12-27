@@ -7,6 +7,7 @@ public class GenshinStartArgumentsTests
     [Theory]
     [InlineData("", GenshinDisplayMode.Default)]
     [InlineData("-popupwindow", GenshinDisplayMode.Borderless)]
+    [InlineData("-popupwindow -screen-fullscreen 0", GenshinDisplayMode.Borderless)]
     [InlineData("-screen-fullscreen 0", GenshinDisplayMode.Windowed)]
     [InlineData("-screen-fullscreen 1", GenshinDisplayMode.Fullscreen)]
     [InlineData("-window-mode exclusive -screen-fullscreen 1", GenshinDisplayMode.ExclusiveFullscreen)]
@@ -51,12 +52,41 @@ public class GenshinStartArgumentsTests
     }
 
     [Theory]
-    [InlineData("-popupwindow -screen-width 1920 -screen-height 1080")]
+    [InlineData("-popupwindow -screen-fullscreen 0 -screen-width 1920 -screen-height 1080")]
     [InlineData("-screen-fullscreen 0 -screen-width 1920 -screen-height 1080 -monitor 1")]
     [InlineData("-window-mode exclusive -screen-fullscreen 1 \"-custom arg\"")]
     public void Build_RoundTrips(string arguments)
     {
         Assert.Equal(arguments, GenshinStartArguments.Build(GenshinStartArguments.Parse(arguments)));
+    }
+
+    /// <summary>
+    /// 实际启动时，无边框窗口必须带非全屏参数；用户明确写的其他组合不改动
+    /// </summary>
+    [Theory]
+    [InlineData("-popupwindow", "-popupwindow -screen-fullscreen 0")]
+    [InlineData("-popupwindow -screen-width 1920 -custom", "-popupwindow -screen-fullscreen 0 -screen-width 1920 -custom")]
+    [InlineData("-popupwindow -screen-fullscreen 0", "-popupwindow -screen-fullscreen 0")]
+    [InlineData("-popupwindow -screen-fullscreen 1", "-popupwindow -screen-fullscreen 1")]
+    [InlineData("-screen-fullscreen 1", "-screen-fullscreen 1")]
+    [InlineData("", "")]
+    public void BuildGenshinStartArguments_BorderlessIsNotFullscreen(string configured, string expected)
+    {
+        Assert.Equal(expected, SystemControl.BuildGenshinStartArguments(configured, false));
+    }
+
+    /// <summary>
+    /// 子会话强制使用 1080P 无边框窗口，配置里冲突的显示参数会被去掉
+    /// </summary>
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("-window-mode exclusive -screen-fullscreen 1", "")]
+    [InlineData("-popupwindow -screen-fullscreen=0 -screen-width 2560 -screen-height 1440", "")]
+    [InlineData("-screen-fullscreen 1 -custom", "-custom ")]
+    public void BuildGenshinStartArguments_ChildSessionForcesBorderless(string configured, string expectedPrefix)
+    {
+        Assert.Equal(expectedPrefix + "-popupwindow -screen-fullscreen 0 -screen-width 1920 -screen-height 1080",
+            SystemControl.BuildGenshinStartArguments(configured, true));
     }
 
     [Theory]

@@ -423,7 +423,7 @@
                         </b:EventTrigger>
                     </b:Interaction.Triggers>
                     <mask:MaskWindowTextPanelPreview Title="{i18n:T 剧情简介}"
-                                                     MarkupText="{i18n:T 剧情简介展示区域示例。拖动可调整位置，拖动边缘可调整&lt;b&gt;最大宽度和高度&lt;/b&gt;；实际展示时面板会按简介内容自动收缩，超出区域的内容以省略号截断。}"
+                                                     MarkupText="{i18n:T 剧情简介展示区域示例。拖动可调整位置，拖动边缘可调整&lt;b&gt;最大宽度和高度&lt;/b&gt;；实际展示时面板会按简介内容自动收缩，内容较多时会自动缩小字号以完整显示。}"
                                                      PanelForeground="{Binding Config.MaskWindowConfig.SynopsisTextColor, Converter={StaticResource ColorStringToColorConverter}, ConverterParameter=#FFE6F0FF}"
                                                      PanelBackground="{Binding Config.MaskWindowConfig.SynopsisBackgroundColor, Converter={StaticResource ColorStringToColorConverter}, ConverterParameter=#D9161B26}"
                                                      PanelAccent="{Binding Config.MaskWindowConfig.SynopsisAccentColor, Converter={StaticResource ColorStringToColorConverter}, ConverterParameter=#FFE0C38C}">

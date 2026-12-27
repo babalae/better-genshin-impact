@@ -407,7 +407,7 @@ public partial class MaskWindowConfig : ObservableObject
     public const double MinSynopsisFontSize = 10;
     public const double MaxSynopsisFontSize = 72;
 
-    // 剧情简介展示区域按 1920x1080 折算比例保存，面板在区域内按内容收缩，超出区域高度的正文以省略号截断
+    // 剧情简介展示区域按 1920x1080 折算比例保存，面板在区域内按内容收缩，正文超出区域高度时自动缩小字号以完整显示
     public const double DefaultSynopsisLeftRatio = 420.0 / 1920;
     public const double DefaultSynopsisTopRatio = 40.0 / 1080;
     public const double DefaultSynopsisWidthRatio = 1080.0 / 1920;

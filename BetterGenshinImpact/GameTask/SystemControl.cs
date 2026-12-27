@@ -23,10 +23,10 @@ namespace BetterGenshinImpact.GameTask;
 public class SystemControl
 {
     private const string ChildSessionGenshinStartArgs =
-        "-popupwindow -screen-width 1920 -screen-height 1080";
+        "-popupwindow -screen-fullscreen 0 -screen-width 1920 -screen-height 1080";
 
     private static readonly Regex ChildSessionOverriddenArgumentRegex = new(
-        @"(?<!\S)(?:-popupwindow|-screen-(?:width|height)(?:\s*=\s*(?:""[^""]*""|\S+)|\s+(?:""[^""]*""|(?!-)\S+))?)(?=\s|$)",
+        @"(?<!\S)(?:-popupwindow|(?:-screen-(?:width|height|fullscreen)|-window-mode)(?:\s*=\s*(?:""[^""]*""|\S+)|\s+(?:""[^""]*""|(?!-)\S+))?)(?=\s|$)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     /// <summary>
@@ -124,7 +124,7 @@ public class SystemControl
     }
 
     /// <summary>
-    /// 本次启动游戏实际使用的启动参数（子会话会强制覆盖分辨率相关参数）
+    /// 本次启动游戏实际使用的启动参数（子会话会强制覆盖显示模式和分辨率相关参数）
     /// </summary>
     public static string GetGenshinStartArguments()
     {
@@ -138,7 +138,7 @@ public class SystemControl
         var arguments = configuredArguments?.Trim() ?? string.Empty;
         if (!isChildSession)
         {
-            return arguments;
+            return GenshinStartArguments.EnsureBorderlessNotFullscreen(arguments);
         }
 
         arguments = ChildSessionOverriddenArgumentRegex.Replace(arguments, string.Empty).Trim();
