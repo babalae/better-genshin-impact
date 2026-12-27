@@ -35,10 +35,4 @@ public partial class ExternalAccessConfig : ObservableValidator
     [NotifyDataErrorInfo]
     [Range(1024, 65535, ErrorMessage = "端口必须在 1024 到 65535 之间。")]
     private int _port = 30648;
-
-    /// <summary>
-    /// HTTP API 与 MCP 共用的 Bearer 访问令牌。
-    /// </summary>
-    [ObservableProperty]
-    private string _accessToken = string.Empty;
 }

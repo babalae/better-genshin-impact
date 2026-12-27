@@ -142,7 +142,7 @@ public sealed class PuloniaTaskPlanManagementTests : IDisposable
         plan.Name = "其他实例的新修订";
         plan = await otherStore.SavePlanAsync(plan);
 
-        await Assert.ThrowsAsync<PuloniaTaskValidationException>(() => store.DeletePlanAsync(plan.Id, oldRevision));
+        await Assert.ThrowsAsync<PuloniaRevisionConflictException>(() => store.DeletePlanAsync(plan.Id, oldRevision));
         Assert.Equal(plan.Name, (await store.LoadPlanAsync(plan.Id))!.Name);
         Assert.True(File.Exists(Path.Combine(_directory, "plans", plan.Id + ".json.bak")));
     }

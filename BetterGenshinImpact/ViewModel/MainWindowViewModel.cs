@@ -1037,15 +1037,11 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
     {
         try
         {
-            var request = new HttpRequestMessage(HttpMethod.Get, FeedWindowViewModel.CodesJsonUrl);
-            var response = await App.GetService<IHttpClientFactory>()!.CreateClient(HttpClientNames.Default).SendAsync(request);
-            response.EnsureSuccessStatusCode();
-            var json = await response.Content.ReadAsStringAsync();
-            var items = JsonConvert.DeserializeObject<List<FeedItem>>(json) ?? [];
-            var (cnFeeds, globalFeeds) = FeedWindowViewModel.SplitByServer(items);
+            var items = await App.GetService<RedeemCodeFeedService>()!.GetFeedsAsync();
+            var (cnFeeds, globalFeeds) = RedeemCodeFeedService.SplitByServer(items);
 
             var hasUpdate = false;
-            var cnVersion = FeedWindowViewModel.GetFeedVersion(cnFeeds);
+            var cnVersion = RedeemCodeFeedService.GetFeedVersion(cnFeeds);
             if (Config.CommonConfig.RedeemCodeCnFeedsNotificationEnabled
                 && !string.IsNullOrEmpty(cnVersion)
                 && cnVersion != Config.CommonConfig.RedeemCodeFeedsUpdateVersion)
@@ -1054,7 +1050,7 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
                 hasUpdate = true;
             }
 
-            var globalVersion = FeedWindowViewModel.GetFeedVersion(globalFeeds);
+            var globalVersion = RedeemCodeFeedService.GetFeedVersion(globalFeeds);
             if (Config.CommonConfig.RedeemCodeGlobalFeedsNotificationEnabled
                 && !string.IsNullOrEmpty(globalVersion)
                 && globalVersion != Config.CommonConfig.RedeemCodeGlobalFeedsUpdateVersion)

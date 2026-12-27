@@ -135,11 +135,13 @@ internal sealed class KeyMacroRunner
     /// <param name="hotKey">已注册的快捷键</param>
     /// <param name="isGameForeground">判断游戏是否在前台</param>
     /// <param name="getGameArea">取游戏画面在屏幕上的区域，取不到时返回 null</param>
-    public KeyMacroRunner(KeyMacroDefinition definition, HotKey hotKey, Func<bool> isGameForeground, Func<RECT?> getGameArea)
+    /// <param name="mode">触发方式；为 null 时使用宏自己的设置</param>
+    public KeyMacroRunner(KeyMacroDefinition definition, HotKey hotKey, Func<bool> isGameForeground, Func<RECT?> getGameArea,
+        KeyMacroTriggerMode? mode = null)
     {
         _definition = definition;
         _name = definition.Name;
-        _mode = definition.TriggerMode;
+        _mode = mode ?? definition.TriggerMode;
         _isGameForeground = isGameForeground;
         _getGameArea = getGameArea;
         _parseOptions = CreateParseOptions(_mode, hotKey);

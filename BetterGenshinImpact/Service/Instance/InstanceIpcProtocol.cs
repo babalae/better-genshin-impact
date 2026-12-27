@@ -50,6 +50,11 @@ public static class InstanceOperations
     /// 子实例回报主实例下发的 Pulonia 运行的状态，只用于主实例显示；重新连上主实例后补发尚未结束的运行
     /// </summary>
     public const string PuloniaRunChanged = "pulonia.run.changed";
+
+    /// <summary>
+    /// 子实例上报自己的对外接口端口，或接口不可用的原因；只用于主实例的实例发现，不带控制权
+    /// </summary>
+    public const string ExternalAccessChanged = "externalAccess.changed";
 }
 
 public sealed class InstanceIpcEnvelope

@@ -44,6 +44,10 @@ internal sealed class InstanceRequestHandler
     /// 根实例收到关闭桌面分身的请求时通知上层服务，只发出通知、不等待关闭完成。
     /// </summary>
     private readonly Action _childSessionCloseRequested;
+    /// <summary>
+    /// 根实例接收子实例对外接口状态后的缓存更新入口。
+    /// </summary>
+    private readonly Action<InstanceEndpoint, ExternalAccessReport> _receiveExternalAccessReport;
     private readonly ILogger _logger;
     private readonly ConcurrentDictionary<Guid, InstanceIpcEnvelope> _activationResponses = new();
 
@@ -58,8 +62,10 @@ internal sealed class InstanceRequestHandler
         Action connectedInstancesChanged,
         PuloniaRunMessageHandler puloniaRunMessageHandler,
         Action childSessionCloseRequested,
+        Action<InstanceEndpoint, ExternalAccessReport> receiveExternalAccessReport,
         ILogger logger)
     {
+        _receiveExternalAccessReport = receiveExternalAccessReport;
         _childSessionCloseRequested = childSessionCloseRequested;
         _puloniaRunMessageHandler = puloniaRunMessageHandler;
         _context = context;
@@ -133,6 +139,7 @@ internal sealed class InstanceRequestHandler
                         cancellationToken).ConfigureAwait(false),
                 InstanceOperations.PuloniaRunChanged =>
                     _puloniaRunMessageHandler.HandleChanged(connection.RemoteEndpoint, request),
+                InstanceOperations.ExternalAccessChanged => HandleExternalAccessChanged(connection, request),
                 _ => InstanceIpcEnvelope.Failure(
                     request,
                     "unsupported_operation",
@@ -539,6 +546,25 @@ internal sealed class InstanceRequestHandler
         var status = request.Data?.ToObject<SoloTaskStatusSnapshot>(InstanceIpcProtocol.Serializer)
                      ?? throw new ArgumentException("独立任务状态消息缺少数据。");
         _receiveSoloTaskStatus(connection, status);
+        return InstanceIpcEnvelope.Response(request);
+    }
+
+    /// <summary>
+    /// 根实例登记子实例的对外接口状态，供实例发现使用。
+    /// </summary>
+    private InstanceIpcEnvelope HandleExternalAccessChanged(
+        InstanceConnection connection,
+        InstanceIpcEnvelope request)
+    {
+        if (_context.InstanceType != BetterGiInstanceType.Primary)
+        {
+            throw new InvalidOperationException("只有根实例可以接收子实例的对外接口状态。");
+        }
+
+        var endpoint = RequireRegisteredEndpoint(connection);
+        var report = request.Data?.ToObject<ExternalAccessReport>(InstanceIpcProtocol.Serializer)
+                     ?? throw new ArgumentException("对外接口状态消息缺少数据。");
+        _receiveExternalAccessReport(endpoint, report);
         return InstanceIpcEnvelope.Response(request);
     }
 

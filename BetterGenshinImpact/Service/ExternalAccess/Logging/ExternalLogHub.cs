@@ -101,6 +101,18 @@ public sealed class ExternalLogHub
     }
 
     /// <summary>
+    /// 取得最近的日志，按时间从旧到新。
+    /// </summary>
+    /// <param name="minimumLevel">最低日志级别。</param>
+    public IReadOnlyList<ExternalLogEvent> GetRecent(LogEventLevel minimumLevel)
+    {
+        lock (_locker)
+        {
+            return _replayBuffer.Where(item => item.LevelValue >= minimumLevel).ToArray();
+        }
+    }
+
+    /// <summary>
     /// 移除并完成指定客户端订阅。
     /// </summary>
     /// <param name="subscriptionId">订阅唯一标识。</param>

@@ -21,6 +21,7 @@
 - [TaskTriggerDispatcher 依赖注入改造设计](task-trigger-dispatcher-di.md)
 - [移除 TaskContext：按生命周期显式传递 GameRuntime](task-context-removal.md)
 - [BetterGI 外部访问服务设计](external-access.md)
+- [外部接口（HTTP / MCP）对接范围](external-api.md)（第 3 版，三批接口均已实现，未在真实环境验收；对接用的[接口文档](../api/external-api.md)含示例 JSON；每个实例各有一套接口，子实例端口自动分配，经主实例发现；主实例可以新建、启动、删除子实例，接口就绪后直接调用子实例；操作与传输方式无关，HTTP、MCP 共用；分三批实现）
 - [独立任务合同重构：ISoloTask 泛型化](task-contract.md)（核心迁移已完成，统一会话租约待实施；2026-10-24 核对）
 - [自动战斗策略统一：策略模型、键鼠录制实现与策略选择控件](auto-fight-strategy.md)（第 3 版，已确认）
 - [树脂使用设置统一：弹窗界面、参数合同与任务适配](resin-usage-settings.md)（第 3 版，已实施，待界面与游戏内验收）

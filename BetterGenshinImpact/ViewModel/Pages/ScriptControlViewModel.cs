@@ -9,6 +9,7 @@ using BetterGenshinImpact.GameTask.LogParse;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Model;
+using BetterGenshinImpact.Service;
 using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.View.Controls.Webview;
 using BetterGenshinImpact.View.Pages.View;
@@ -56,6 +57,11 @@ public partial class ScriptControlViewModel : ViewModel
     private readonly IScriptService _scriptService;
 
     /// <summary>
+    /// 配置组的读取与连续执行，与命令行和对外接口共用
+    /// </summary>
+    private readonly ScriptGroupRunner _scriptGroupRunner;
+
+    /// <summary>
     /// 配置组配置
     /// </summary>
     [ObservableProperty]
@@ -67,7 +73,7 @@ public partial class ScriptControlViewModel : ViewModel
     [ObservableProperty]
     private ScriptGroup? _selectedScriptGroup = null;
 
-    public readonly string ScriptGroupPath = Global.Absolute(@"User\ScriptGroup");
+    public readonly string ScriptGroupPath = ScriptGroupRunner.DirectoryPath;
     public readonly string LogPath = Global.Absolute(@"log");
 
 
@@ -86,10 +92,11 @@ public partial class ScriptControlViewModel : ViewModel
     /// </summary>
     private static AllConfig RootConfig => BetterGenshinImpact.Service.ConfigService.Config!;
 
-    public ScriptControlViewModel(ISnackbarService snackbarService, IScriptService scriptService, AllConfig config)
+    public ScriptControlViewModel(ISnackbarService snackbarService, IScriptService scriptService, ScriptGroupRunner scriptGroupRunner, AllConfig config)
     {
         _snackbarService = snackbarService;
         _scriptService = scriptService;
+        _scriptGroupRunner = scriptGroupRunner;
         _config = config;
         ScriptGroups.CollectionChanged += ScriptGroupsCollectionChanged;
     }
@@ -1890,62 +1897,18 @@ public partial class ScriptControlViewModel : ViewModel
         }
     }
 
-    private static void SetProjectNextFlagFromSchedule(ScriptGroup group)
-    {
-        var nst = RootConfig.NextScheduledTask.Find(item => item.Item1 == group.Name);
-        foreach (var item in group.Projects)
-        {
-            item.NextFlag = false;
-            if (nst != default)
-            {
-                if (nst.Item2 == item.Index && nst.Item3 == item.FolderName && nst.Item4 == item.Name)
-                {
-                    item.NextFlag = true;
-                }
-            }
-        }
-    }
-
     private void ReadScriptGroup()
     {
         try
         {
-            if (!Directory.Exists(ScriptGroupPath))
-            {
-                Directory.CreateDirectory(ScriptGroupPath);
-            }
-
             ScriptGroups.Clear();
-            var files = Directory.GetFiles(ScriptGroupPath, "*.json");
-            List<ScriptGroup> groups = [];
-            foreach (var file in files)
-            {
-                try
-                {
-                    var json = File.ReadAllText(file);
-                    var group = ScriptGroup.FromJson(json);
-                    SetProjectNextFlagFromSchedule(group);
-                    if (group.Name == _config.NextScriptGroupName)
-                    {
-                        group.NextFlag = true;
-                    }
-                    groups.Add(group);
-                }
-                catch (Exception e)
-                {
-                    _logger.LogDebug(e, "读取单个配置组配置时失败");
-                    _snackbarService.Show(
-                        "读取配置组配置失败",
-                        "读取配置组配置失败:" + e.Message,
-                        ControlAppearance.Danger,
-                        null,
-                        TimeSpan.FromSeconds(3)
-                    );
-                }
-            }
-
-            // 按index排序
-            groups.Sort((a, b) => a.Index.CompareTo(b.Index));
+            var groups = _scriptGroupRunner.ReadAll(e => _snackbarService.Show(
+                "读取配置组配置失败",
+                "读取配置组配置失败:" + e.Message,
+                ControlAppearance.Danger,
+                null,
+                TimeSpan.FromSeconds(3)
+            ));
             foreach (var group in groups)
             {
                 ScriptGroups.Add(group);
@@ -2012,7 +1975,7 @@ public partial class ScriptControlViewModel : ViewModel
 
         RunnerContext.Instance.Reset();
         await new TaskRunner().RunThreadAsync((runtime, ct) =>
-            _scriptService.RunMulti(runtime, GetNextProjects(SelectedScriptGroup), SelectedScriptGroup.Name, ct));
+            _scriptService.RunMulti(runtime, ScriptGroupRunner.GetNextProjects(SelectedScriptGroup), SelectedScriptGroup.Name, ct));
     }
 
     [RelayCommand]
@@ -2060,84 +2023,6 @@ public partial class ScriptControlViewModel : ViewModel
         // }
 
         WriteScriptGroup(SelectedScriptGroup);
-    }
-
-    public static List<ScriptGroup> GetNextScriptGroups(List<ScriptGroup> groups)
-    {
-        if (groups.Where(g => g.NextFlag).Count() > 0)
-        {
-            List<ScriptGroup> ng = new();
-            bool start = false;
-            foreach (var group in groups)
-            {
-                if (group.NextFlag)
-                {
-                    start = true;
-                    group.NextFlag = false;
-                    RootConfig.NextScriptGroupName = String.Empty;
-                }
-
-                if (start)
-                {
-                    ng.Add(group);
-                }
-            }
-
-            return ng;
-        }
-
-        return groups;
-    }
-
-    public static List<ScriptGroupProject> GetNextProjects(ScriptGroup group)
-    {
-        SetProjectNextFlagFromSchedule(group);
-        List<ScriptGroupProject> ls = new List<ScriptGroupProject>();
-        if (group.Projects.Where(g => g.NextFlag ?? false).Count() > 0)
-        {
-            bool start = false;
-            foreach (var item in group.Projects)
-            {
-                if (item.NextFlag ?? false)
-                {
-                    start = true;
-                }
-
-                if (!start)
-                {
-                    item.SkipFlag = true;
-                }
-                ls.Add(item);
-            }
-
-            if (!start)
-            {
-                ls.AddRange(group.Projects);
-            }
-
-            //拿出来后清空，和置状态
-            if (start)
-            {
-                List<ValueTuple<string, int, string, string>> nextScheduledTask = RootConfig.NextScheduledTask;
-                foreach (var item in nextScheduledTask)
-                {
-                    if (item.Item1 == group.Name)
-                    {
-                        nextScheduledTask.Remove(item);
-                        break;
-                    }
-                }
-
-                foreach (var item in group.Projects)
-                {
-                    item.NextFlag = false;
-                }
-            }
-
-            return ls;
-        }
-
-        return group.Projects.Select(g => g).ToList();
     }
 
     [RelayCommand]
@@ -2309,47 +2194,6 @@ public partial class ScriptControlViewModel : ViewModel
     /// <summary>
     /// 在一个独立任务作用域内连续执行选中的配置组。
     /// </summary>
-    public async Task StartGroups(List<ScriptGroup> scriptGroups, bool loop = false)
-    {
-        _logger.LogInformation("开始连续执行选中配置组:{Names}", string.Join(",", scriptGroups.Select(x => x.Name)));
-        await new TaskRunner().RunThreadAsync(async (runtime, ct) =>
-        {
-            RunnerContext.Instance.IsContinuousRunGroup = true;
-            try
-            {
-                await StartGroupsCore(runtime, scriptGroups, loop, ct);
-            }
-            finally
-            {
-                RunnerContext.Instance.Reset();
-            }
-        });
-    }
-
-    /// <summary>
-    /// 复用同一个顶层运行环境与取消令牌执行一次或多次配置组循环。
-    /// </summary>
-    /// <param name="runtime">所属顶层任务的运行环境</param>
-    /// <param name="scriptGroups">要执行的配置组</param>
-    /// <param name="loop">是否循环执行</param>
-    /// <param name="ct">所属顶层任务的取消令牌</param>
-    private async Task StartGroupsCore(GameRuntime runtime, List<ScriptGroup> scriptGroups, bool loop, CancellationToken ct)
-    {
-        while (true)
-        {
-            ct.ThrowIfCancellationRequested();
-            var sg = GetNextScriptGroups(scriptGroups);
-            foreach (var scriptGroup in sg)
-            {
-                ct.ThrowIfCancellationRequested();
-                await _scriptService.RunMulti(runtime, GetNextProjects(scriptGroup), scriptGroup.Name, ct);
-                await Task.Delay(2000, ct);
-            }
-
-            if (!loop)
-            {
-                return;
-            }
-        }
-    }
+    public Task StartGroups(List<ScriptGroup> scriptGroups, bool loop = false)
+        => _scriptGroupRunner.RunAsync(scriptGroups, loop);
 }

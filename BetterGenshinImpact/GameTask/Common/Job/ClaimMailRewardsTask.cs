@@ -17,16 +17,10 @@ using static BetterGenshinImpact.GameTask.Common.TaskControl;
 namespace BetterGenshinImpact.GameTask.Common.Job;
 
 /// <summary>
-/// 领取邮件奖励
+/// 领取邮件奖励。不单独出现在任务列表中，由 <see cref="ClaimRedeemCodeAndMailTask"/> 和 JS 脚本使用。
 /// </summary>
-[SoloTaskInfo(TaskId, "领取邮件", Group = "日常奖励", Order = 110, OneDragonOrder = 1)]
 public class ClaimMailRewardsTask : ISoloTask<NoParam, ClaimMailRewardsData>
 {
-    /// <summary>
-    /// 任务标识。
-    /// </summary>
-    public const string TaskId = "claim_mail";
-
     /// <summary>
     /// 点击“全部领取”后检查“获得”弹窗的最多次数。
     /// </summary>

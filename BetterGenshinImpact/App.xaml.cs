@@ -20,6 +20,7 @@ using BetterGenshinImpact.Core.Script;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.SoloTask;
 using BetterGenshinImpact.GameTask.SoloTask.Execution;
+using BetterGenshinImpact.GameTask.UseRedeemCode;
 using BetterGenshinImpact.GameTask.AutoSkip.Audio;
 using BetterGenshinImpact.GameTask.Cultivation;
 using BetterGenshinImpact.GameTask.Music.Service;
@@ -284,6 +285,7 @@ public partial class App : Application
                     $"BetterGI · 更好的原神 · {Global.Version}{(RuntimeHelper.IsDebug ? " · Dev" : string.Empty)}"));
                 // 独立任务：启动时扫描主程序集中带 [SoloTaskInfo] 的任务类
                 services.AddSingleton(_ => new SoloTaskRegistry([typeof(App).Assembly]));
+                services.AddSingleton<SoloTaskParamFactory>();
                 // 可插拔机制：扫描主程序集中的可插拔能力和内置实现，把每个可插拔能力接口注册为代理；
                 // 插件宿主在启动时发现、启用插件，见 Docs/design/plugin-system.md
                 all.PluginConfig ??= new();
@@ -297,14 +299,11 @@ public partial class App : Application
                 services.AddSingleton<IPluginStoreSourcesDialog, PluginStoreSourcesDialog>();
                 services.AddSingleton<SoloTaskExecutionService>();
                 services.AddSingleton<InstanceService>();
+                // 兑换码动态：兑换码窗口、更新提醒和“领取兑换码与邮件”任务共用
+                services.AddSingleton<RedeemCodeFeedService>();
                 services.AddHostedService(sp => sp.GetRequiredService<InstanceService>());
-                // 外部访问服务：协议适配层统一复用同一能力服务，仅 Primary 实例实际监听端口。
-                services.AddSingleton<ExternalAccessState>();
-                services.AddSingleton<ExternalAccessTokenService>();
-                services.AddSingleton<IBgiExternalCapabilityService, BgiExternalCapabilityService>();
-                services.AddSingleton<ExternalLogWebSocketHandler>();
-                services.AddSingleton<ExternalAccessHost>();
-                services.AddHostedService(sp => sp.GetRequiredService<ExternalAccessHost>());
+                // 对外接口：各接入方式共用同一组操作，每个实例监听自己的端口，见 Docs/design/external-api.md
+                services.AddExternalAccess(instanceContext);
                 // App Host
                 services.AddHostedService<ApplicationHostService>();
                 // Page resolver service
@@ -467,6 +466,7 @@ public partial class App : Application
                 services.AddHostedService(sp => sp.GetRequiredService<NotificationService>());
                 services.AddSingleton<NotifierManager>();
                 services.AddSingleton<IScriptService, ScriptService>();
+                services.AddSingleton<ScriptGroupRunner>();
                 // Pulonia：纯任务保持无游戏依赖；游戏能力通过统一协调器按需准备会话和输入所有权。
                 services.AddSingleton<PuloniaTaskStore>();
                 // Pulonia 账户：实例键由实例上下文映射，账户服务负责账户目录、账户占用与账户进度。
@@ -487,6 +487,7 @@ public partial class App : Application
                 services.AddSingleton<IPuloniaTaskExecutor, PuloniaKeyMouseTaskExecutor>();
                 services.AddSingleton<IPuloniaTaskExecutor, PuloniaSoloTaskExecutor>();
                 services.AddSingleton<PuloniaTaskResourceCatalog>();
+                services.AddSingleton<PuloniaTaskCreationService>();
                 services.AddSingleton(_ => BetterGenshinImpact.Core.Script.Repositories.ScriptRepositoryStore.Shared);
                 services.AddSingleton<PuloniaRepositoryManagementService>();
                 // 计划的“完成后”设置：通知、检查每日奖励和关闭游戏、桌面分身、软件或电脑

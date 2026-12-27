@@ -1,163 +1,79 @@
-using BetterGenshinImpact.Core.Config;
-using BetterGenshinImpact.Service.ExternalAccess.Logging;
-using BetterGenshinImpact.Service.ExternalAccess.Mcp;
+using BetterGenshinImpact.Service.ExternalAccess.Core;
+using BetterGenshinImpact.Service.ExternalAccess.Events;
+using BetterGenshinImpact.Service.ExternalAccess.Http;
+using BetterGenshinImpact.Service.ExternalAccess.Instances;
 using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.Service.Interface;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using ModelContextProtocol.AspNetCore;
-using ModelContextProtocol.Server;
-using Serilog;
 using System;
-using System.Net;
-using System.Text.Json;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace BetterGenshinImpact.Service.ExternalAccess;
 
 /// <summary>
-/// 在 BetterGI 主实例内托管仅监听 loopback 的 HTTP、WebSocket 与 MCP 服务。
+/// 在每个 BetterGI 实例内托管仅监听 loopback 的 HTTP 与 MCP 服务，主实例另外提供实时日志 WebSocket。
 /// </summary>
-public sealed class ExternalAccessHost : IHostedService
+public sealed class ExternalAccessHost(
+    IConfigService configService,
+    InstanceService instanceService,
+    ExternalInstanceIdentity identity,
+    ExternalAccessState state,
+    ExternalAccessTokenService tokenService,
+    IServiceProvider serviceProvider,
+    ILogger<ExternalAccessHost> logger) : IHostedLifecycleService
 {
-    /// <summary>
-    /// 全局配置读写服务。
-    /// </summary>
-    private readonly IConfigService _configService;
-
-    /// <summary>
-    /// BetterGI 多实例上下文服务。
-    /// </summary>
-    private readonly InstanceService _instanceService;
-
-    /// <summary>
-    /// 设置页面可观察的运行状态。
-    /// </summary>
-    private readonly ExternalAccessState _state;
-
-    /// <summary>
-    /// 访问令牌生成与校验服务。
-    /// </summary>
-    private readonly ExternalAccessTokenService _tokenService;
-
-    /// <summary>
-    /// 与传输协议无关的 BetterGI 能力服务。
-    /// </summary>
-    private readonly IBgiExternalCapabilityService _capabilityService;
-
-    /// <summary>
-    /// 实时日志分发器。
-    /// </summary>
-    private readonly ExternalLogHub _logHub;
-
-    /// <summary>
-    /// WebSocket 日志连接处理器。
-    /// </summary>
-    private readonly ExternalLogWebSocketHandler _logWebSocketHandler;
-
-    /// <summary>
-    /// 外部访问服务自身的日志记录器。
-    /// </summary>
-    private readonly ILogger<ExternalAccessHost> _logger;
+    /// <summary>子实例自动分配端口时最多尝试的个数。</summary>
+    private const int ChildPortAttempts = 20;
 
     /// <summary>
     /// 实际承载外部协议端点的子 WebApplication。
     /// </summary>
     private WebApplication? _webApplication;
 
-    /// <summary>
-    /// 创建 BetterGI 外部访问宿主。
-    /// </summary>
-    public ExternalAccessHost(
-        IConfigService configService,
-        InstanceService instanceService,
-        ExternalAccessState state,
-        ExternalAccessTokenService tokenService,
-        IBgiExternalCapabilityService capabilityService,
-        ExternalLogHub logHub,
-        ExternalLogWebSocketHandler logWebSocketHandler,
-        ILogger<ExternalAccessHost> logger)
-    {
-        _configService = configService;
-        _instanceService = instanceService;
-        _state = state;
-        _tokenService = tokenService;
-        _capabilityService = capabilityService;
-        _logHub = logHub;
-        _logWebSocketHandler = logWebSocketHandler;
-        _logger = logger;
-    }
+    /// <summary>停止实例状态检查。</summary>
+    private readonly CancellationTokenSource _lifetime = new();
+
+    /// <summary>子实例需要上报给主实例的接口状态，重新连接主实例后再次上报。</summary>
+    private ExternalAccessReport? _report;
 
     /// <summary>
-    /// 按启动时配置创建并启动 loopback 子 WebApplication。
+    /// 按启动时配置创建并启动 loopback 子 WebApplication。在其他服务全部启动后执行，接口可用时软件已经能响应操作。
     /// </summary>
     /// <param name="cancellationToken">应用启动取消令牌。</param>
-    public async Task StartAsync(CancellationToken cancellationToken)
+    public async Task StartedAsync(CancellationToken cancellationToken)
     {
-        if (!_instanceService.Context.IsRoot)
+        var config = configService.Get().ExternalAccessConfig;
+        var features = new ExternalAccessFeatures(config.HttpApiEnabled, config.WebSocketEnabled && identity.PathPrefix.Length == 0, config.McpEnabled);
+        if (!features.IsAnyEnabled)
         {
-            _state.Update(ExternalAccessServiceStatus.Disabled, "仅 Primary 实例可以启动外部访问服务", "未启动");
+            state.Update(ExternalAccessServiceStatus.Disabled, "外部访问服务未启用", "未启动");
+            ReportToPrimary(null, "没有启用外部访问服务。");
             return;
         }
 
-        var config = _configService.Get().ExternalAccessConfig;
-        var httpApiEnabled = config.HttpApiEnabled;
-        var webSocketEnabled = config.WebSocketEnabled;
-        var mcpEnabled = config.McpEnabled;
-        var port = config.Port;
-
-        if (!httpApiEnabled && !webSocketEnabled && !mcpEnabled)
-        {
-            _state.Update(ExternalAccessServiceStatus.Disabled, "外部访问服务未启用", "未启动");
-            return;
-        }
-
-        if (port is < 1024 or > 65535)
-        {
-            _state.Update(ExternalAccessServiceStatus.Failed, "端口必须在 1024 到 65535 之间", "未启动");
-            _logger.LogError("外部访问服务端口 {Port} 不合法", port);
-            return;
-        }
-
-        var address = $"http://127.0.0.1:{port}";
-        _state.Update(ExternalAccessServiceStatus.Starting, "正在启动本机外部访问服务", address);
-
+        state.Update(ExternalAccessServiceStatus.Starting, "正在启动本机外部访问服务", "未启动");
         try
         {
             // 令牌生成和持久化也属于服务启动流程，失败时只更新状态而不终止 WPF 主程序。
-            if (httpApiEnabled || mcpEnabled)
-            {
-                _tokenService.EnsureToken();
-            }
-
-            _webApplication = BuildApplication(port, httpApiEnabled, webSocketEnabled, mcpEnabled);
-            await _webApplication.StartAsync(cancellationToken).ConfigureAwait(false);
-            _state.Update(ExternalAccessServiceStatus.Running, "配置开关和端口将在下次重启时重新加载", address);
-            _logger.LogInformation(
-                "外部访问服务已启动：{Address}，HTTP={HttpEnabled}，WebSocket={WebSocketEnabled}，MCP={McpEnabled}",
-                address,
-                httpApiEnabled,
-                webSocketEnabled,
-                mcpEnabled);
+            tokenService.EnsureToken();
+            var port = await ListenAsync(config.Port, features, cancellationToken).ConfigureAwait(false);
+            var address = $"http://127.0.0.1:{port}{identity.PathPrefix}";
+            state.BaseUrl = features.Http ? identity.GetBaseUrl(port) : null;
+            state.Update(ExternalAccessServiceStatus.Running, "配置开关和端口将在下次重启时重新加载", address);
+            logger.LogInformation("外部访问服务已启动：{Address}，HTTP={HttpEnabled}，WebSocket={WebSocketEnabled}，MCP={McpEnabled}",
+                address, features.Http, features.LogSocket, features.Mcp);
+            ReportToPrimary(features.Http ? port : null, features.Http ? null : "没有启用 HTTP API。");
         }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            _state.Update(ExternalAccessServiceStatus.Failed, exception.Message, address);
-            _logger.LogError(exception, "外部访问服务启动失败：{Address}", address);
-            try
-            {
-                await DisposeWebApplicationAsync().ConfigureAwait(false);
-            }
-            catch (Exception disposeException)
-            {
-                // 失败宿主的清理异常也不能中断 WPF 主程序启动。
-                _logger.LogWarning(disposeException, "释放启动失败的外部访问服务时发生异常");
-            }
+            state.Update(ExternalAccessServiceStatus.Failed, exception.Message, "未启动");
+            logger.LogError(exception, "外部访问服务启动失败");
+            ReportToPrimary(null, $"外部访问服务启动失败：{exception.Message}");
         }
     }
 
@@ -165,184 +81,95 @@ public sealed class ExternalAccessHost : IHostedService
     /// 停止并释放外部访问子 WebApplication。
     /// </summary>
     /// <param name="cancellationToken">应用停止取消令牌。</param>
-    public async Task StopAsync(CancellationToken cancellationToken)
+    public async Task StoppingAsync(CancellationToken cancellationToken)
     {
-        if (_webApplication is not null)
+        await _lifetime.CancelAsync().ConfigureAwait(false);
+        if (_webApplication is not { } app)
         {
-            try
-            {
-                await _webApplication.StopAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                // 主程序正在强制结束，继续释放子宿主。
-            }
-            finally
-            {
-                await DisposeWebApplicationAsync().ConfigureAwait(false);
-            }
+            return;
         }
 
-        if (_state.Status != ExternalAccessServiceStatus.Disabled)
-        {
-            _state.Update(ExternalAccessServiceStatus.Stopped, "外部访问服务已停止", "未启动");
-        }
-    }
-
-    /// <summary>
-    /// 创建并配置承载外部协议的子 WebApplication。
-    /// </summary>
-    /// <param name="port">loopback 监听端口。</param>
-    /// <param name="httpApiEnabled">是否映射 HTTP API。</param>
-    /// <param name="webSocketEnabled">是否映射 WebSocket 日志。</param>
-    /// <param name="mcpEnabled">是否映射 MCP。</param>
-    /// <returns>尚未启动的 WebApplication。</returns>
-    private WebApplication BuildApplication(
-        int port,
-        bool httpApiEnabled,
-        bool webSocketEnabled,
-        bool mcpEnabled)
-    {
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
-        {
-            Args = [],
-            ApplicationName = typeof(ExternalAccessHost).Assembly.GetName().Name,
-            ContentRootPath = AppContext.BaseDirectory,
-            EnvironmentName = Environments.Production
-        });
-
-        builder.Logging.ClearProviders();
-        builder.Logging.AddSerilog(Log.Logger, dispose: false);
-        builder.WebHost.ConfigureKestrel(options => options.ListenLocalhost(port));
-
-        builder.Services.ConfigureHttpJsonOptions(options =>
-        {
-            options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
-        });
-        builder.Services.AddCors(options => options.AddPolicy(
-            "ExternalAccess",
-            policy => policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
-        builder.Services.AddSingleton(_capabilityService);
-        builder.Services.AddSingleton(_tokenService);
-        builder.Services.AddSingleton(_logHub);
-        builder.Services.AddSingleton(_logWebSocketHandler);
-
-        if (mcpEnabled)
-        {
-            builder.Services.AddMcpServer()
-                .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
-                .WithTools<BgiMcpTools>();
-        }
-
-        var app = builder.Build();
-        ConfigurePipeline(app, httpApiEnabled, webSocketEnabled, mcpEnabled);
-        return app;
-    }
-
-    /// <summary>
-    /// 配置 Host 校验、CORS、Bearer 鉴权及已启用的协议端点。
-    /// </summary>
-    /// <param name="app">外部访问子 WebApplication。</param>
-    /// <param name="httpApiEnabled">是否映射 HTTP API。</param>
-    /// <param name="webSocketEnabled">是否映射 WebSocket 日志。</param>
-    /// <param name="mcpEnabled">是否映射 MCP。</param>
-    private void ConfigurePipeline(
-        WebApplication app,
-        bool httpApiEnabled,
-        bool webSocketEnabled,
-        bool mcpEnabled)
-    {
-        app.Use(async (context, next) =>
-        {
-            if (!IsLoopbackHost(context.Request.Host.Host))
-            {
-                context.Response.StatusCode = StatusCodes.Status400BadRequest;
-                await context.Response.WriteAsync("Host 必须是 loopback 地址。", context.RequestAborted);
-                return;
-            }
-
-            await next(context);
-        });
-
-        app.UseRouting();
-        // CORS 策略通过端点元数据按需应用，未启用的协议路径仍由框架返回 404。
-        app.UseCors();
-        app.Use(async (context, next) =>
-        {
-            if (HttpMethods.IsOptions(context.Request.Method)
-                || !RequiresBearerToken(context.Request.Path, httpApiEnabled, mcpEnabled))
-            {
-                await next(context);
-                return;
-            }
-
-            if (!_tokenService.IsAuthorized(context.Request.Headers.Authorization))
-            {
-                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                context.Response.Headers["WWW-Authenticate"] = "Bearer";
-                return;
-            }
-
-            await next(context);
-        });
-
-        if (httpApiEnabled)
-        {
-            app.MapGet("/api/v1/health", async (CancellationToken cancellationToken) =>
-                    Results.Ok(await _capabilityService.GetHealthAsync(cancellationToken).ConfigureAwait(false)))
-                .RequireCors("ExternalAccess");
-            app.MapGet("/api/v1/version", async (CancellationToken cancellationToken) =>
-                    Results.Ok(await _capabilityService.GetVersionAsync(cancellationToken).ConfigureAwait(false)))
-                .RequireCors("ExternalAccess");
-        }
-
-        if (webSocketEnabled)
-        {
-            // AllowedOrigins 为空表示按产品约定允许所有 Origin；该端点也明确不使用 Bearer 鉴权。
-            app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
-            app.Map("/ws/v1/logs", _logWebSocketHandler.HandleAsync);
-        }
-
-        if (mcpEnabled)
-        {
-            app.MapMcp("/mcp").RequireCors("ExternalAccess");
-        }
-    }
-
-    /// <summary>
-    /// 判断请求 Host 是否为 localhost 或 loopback IP，阻止 DNS rebinding Host。
-    /// </summary>
-    /// <param name="host">HTTP Host 中不含端口的主机部分。</param>
-    /// <returns>是否为本机回环地址。</returns>
-    private static bool IsLoopbackHost(string host)
-    {
-        return host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
-               || IPAddress.TryParse(host, out var address) && IPAddress.IsLoopback(address);
-    }
-
-    /// <summary>
-    /// 判断当前路径是否属于已启用且需要 Bearer 令牌的 HTTP API 或 MCP。
-    /// </summary>
-    /// <param name="path">请求路径。</param>
-    /// <param name="httpApiEnabled">HTTP API 是否已映射。</param>
-    /// <param name="mcpEnabled">MCP 是否已映射。</param>
-    /// <returns>是否需要鉴权。</returns>
-    private static bool RequiresBearerToken(PathString path, bool httpApiEnabled, bool mcpEnabled)
-    {
-        return httpApiEnabled && path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase)
-               || mcpEnabled && path.StartsWithSegments("/mcp", StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>
-    /// 释放当前子 WebApplication 并清空引用。
-    /// </summary>
-    private async ValueTask DisposeWebApplicationAsync()
-    {
-        var app = _webApplication;
         _webApplication = null;
-        if (app is not null)
+        try
+        {
+            await app.StopAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // 主程序正在强制结束，继续释放子宿主。
+        }
+        finally
         {
             await app.DisposeAsync().ConfigureAwait(false);
         }
+
+        state.Update(ExternalAccessServiceStatus.Stopped, "外部访问服务已停止", "未启动");
     }
+
+    /// <inheritdoc />
+    public Task StartingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <inheritdoc />
+    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <inheritdoc />
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <inheritdoc />
+    public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>主实例使用设置中的端口；子实例从下一个端口开始，使用第一个可用的端口。</summary>
+    /// <returns>实际监听的端口。</returns>
+    private async Task<int> ListenAsync(int configuredPort, ExternalAccessFeatures features, CancellationToken ct)
+    {
+        if (configuredPort is < 1024 or > 65535)
+        {
+            throw new InvalidOperationException("端口必须在 1024 到 65535 之间。");
+        }
+
+        // 部分服务的构造函数依赖界面线程，统一在界面线程取得
+        var operations = await ExternalDispatch.OnUiAsync(serviceProvider.GetRequiredService<ExternalOperationRegistry>).ConfigureAwait(false);
+        var server = new ExternalWebServer(features, identity, tokenService, operations,
+            serviceProvider.GetRequiredService<ExternalEventHub>(), serviceProvider.GetRequiredService<ExternalLogWebSocketHandler>());
+        var isPrimary = identity.PathPrefix.Length == 0;
+        var ports = isPrimary ? [configuredPort] : Enumerable.Range(configuredPort + 1, ChildPortAttempts).Where(port => port <= 65535).ToArray();
+        (_webApplication, var usedPort) = await server.StartAsync(ports, ct).ConfigureAwait(false);
+
+        // 开始监听后再发布事件和检查子实例，启动失败时不留下后台工作
+        serviceProvider.GetRequiredService<ExternalEventPublisher>().Start(_lifetime.Token);
+        if (isPrimary)
+        {
+            _ = serviceProvider.GetRequiredService<ExternalInstanceManager>().WatchAsync(_lifetime.Token);
+        }
+
+        return usedPort;
+    }
+
+    /// <summary>子实例向主实例上报接口状态，此后每次重新连接主实例时再报一次。</summary>
+    /// <param name="port">HTTP API 端口；不可用时为 null。</param>
+    /// <param name="message">不可用的原因。</param>
+    private void ReportToPrimary(int? port, string? message)
+    {
+        if (identity.PathPrefix.Length == 0)
+        {
+            return;
+        }
+
+        _report = new ExternalAccessReport { Port = port, Message = message };
+        instanceService.RootConnected += SendReport;
+        SendReport();
+    }
+
+    /// <summary>发送接口状态；没有连接主实例时忽略，连接后会再次发送。</summary>
+    private void SendReport() => _ = Task.Run(async () =>
+    {
+        try
+        {
+            await instanceService.ReportExternalAccessAsync(_report!).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            logger.LogDebug(exception, "向主实例上报对外接口状态失败，重新连接后再次上报");
+        }
+    });
 }

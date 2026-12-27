@@ -67,6 +67,11 @@ public sealed class KeyMacroHotkeyHost : IHostedService
     private readonly Dictionary<KeyMacroDefinition, Entry> _entries = [];
 
     /// <summary>
+    /// 不经过快捷键运行的宏，运行结束后移除；同样由 <see cref="_entriesLock"/> 保护
+    /// </summary>
+    private readonly Dictionary<KeyMacroRunner, KeyMacroDefinition> _manualRunners = [];
+
+    /// <summary>
     /// 重建注册的防抖计时器
     /// </summary>
     private DispatcherTimer? _refreshTimer;
@@ -130,7 +135,54 @@ public sealed class KeyMacroHotkeyHost : IHostedService
     {
         lock (_entriesLock)
         {
-            return _entries.TryGetValue(definition, out var entry) && entry.Runner?.IsRunning == true;
+            return _entries.TryGetValue(definition, out var entry) && entry.Runner?.IsRunning == true
+                   || _manualRunners.ContainsValue(definition);
+        }
+    }
+
+    /// <summary>
+    /// 不经过快捷键，把宏执行一遍；循环类的宏也只执行一遍
+    /// </summary>
+    /// <param name="definition">要运行的宏</param>
+    /// <exception cref="InvalidOperationException">宏正在运行、游戏不在前台，或没有可执行的指令</exception>
+    public void RunOnce(KeyMacroDefinition definition)
+    {
+        if (IsRunning(definition))
+        {
+            throw new InvalidOperationException($"按键宏「{definition.Name}」正在运行");
+        }
+
+        if (!IsGameForeground())
+        {
+            throw new InvalidOperationException("游戏窗口不在前台，不能运行按键宏");
+        }
+
+        var runner = new KeyMacroRunner(definition, HotKey.None, IsGameForeground, GetGameArea, KeyMacroTriggerMode.Once);
+        runner.RunningChanged += (_, _) =>
+        {
+            if (!runner.IsRunning)
+            {
+                lock (_entriesLock)
+                {
+                    _manualRunners.Remove(runner);
+                }
+            }
+
+            OnRunnerRunningChanged(runner, EventArgs.Empty);
+        };
+        lock (_entriesLock)
+        {
+            _manualRunners.Add(runner, definition);
+        }
+
+        runner.OnPressed();
+        // 很短的宏可能已经执行完并移除；仍在登记但没有运行，说明没有开始
+        lock (_entriesLock)
+        {
+            if (!runner.IsRunning && _manualRunners.Remove(runner))
+            {
+                throw new InvalidOperationException($"按键宏「{definition.Name}」没有可执行的指令");
+            }
         }
     }
 
@@ -165,7 +217,7 @@ public sealed class KeyMacroHotkeyHost : IHostedService
         List<KeyMacroRunner> runners;
         lock (_entriesLock)
         {
-            runners = _entries.Values.Select(e => e.Runner).OfType<KeyMacroRunner>().ToList();
+            runners = _entries.Values.Select(e => e.Runner).OfType<KeyMacroRunner>().Concat(_manualRunners.Keys).ToList();
         }
 
         foreach (var runner in runners)

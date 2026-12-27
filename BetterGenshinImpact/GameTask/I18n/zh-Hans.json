@@ -67,5 +67,10 @@
   "SereniteaPot.Tubby": "壶灵",
   "SereniteaPot.TubbyTitle": "<壶灵>",
   "SereniteaPot.Trust": "信任",
-  "SereniteaPot.RealmDepot": "洞天百宝"
+  "SereniteaPot.RealmDepot": "洞天百宝",
+  "RedeemCode.Succeeded": "兑换成功",
+  "RedeemCode.Used": "已被使用",
+  "RedeemCode.Expired": "已过期",
+  "RedeemCode.Invalid": "无效的兑换码",
+  "RedeemCode.NotOpen": "尚未开启"
 }

@@ -45,6 +45,10 @@ public sealed class InstanceService : IHostedService, IAsyncDisposable, IPulonia
     /// 根实例缓存的在线子实例独立任务状态，键为子实例进程标识。
     /// </summary>
     private readonly ConcurrentDictionary<int, SoloTaskStatusSnapshot> _remoteSoloTaskStatuses = new();
+    /// <summary>
+    /// 根实例缓存的在线子实例对外接口状态，键为子实例进程标识；断开连接时立即清除。
+    /// </summary>
+    private readonly ConcurrentDictionary<int, ExternalAccessReport> _externalAccessReports = new();
     private readonly CancellationTokenSource _lifetimeCancellationTokenSource = new();
     private readonly ConcurrentQueue<string[]> _pendingActivations = new();
     private readonly object _activationLock = new();
@@ -95,6 +99,7 @@ public sealed class InstanceService : IHostedService, IAsyncDisposable, IPulonia
             NotifyConnectedInstancesChanged,
             puloniaRunMessageHandler,
             () => ChildSessionCloseRequested?.Invoke(),
+            ReceiveExternalAccessReport,
             logger);
     }
 
@@ -736,6 +741,7 @@ public sealed class InstanceService : IHostedService, IAsyncDisposable, IPulonia
             if (connectedInstancesChanged)
             {
                 _remoteSoloTaskStatuses.TryRemove(endpoint.ProcessId, out _);
+                _externalAccessReports.TryRemove(endpoint.ProcessId, out _);
                 // 下发到该子实例的 Pulonia 运行照常执行，主实例只把它们显示为“连接断开，状态未知”
                 RaiseChildInstanceDisconnected(endpoint);
                 NotifyConnectedInstancesChanged();
@@ -1064,6 +1070,37 @@ public sealed class InstanceService : IHostedService, IAsyncDisposable, IPulonia
                 _logger.LogDebug(exception, "向根实例上报独立任务状态失败，重连后将重新同步");
             }
         }
+    }
+
+    /// <summary>
+    /// 根实例登记子实例上报的对外接口状态，并通知界面和实例发现刷新。
+    /// </summary>
+    private void ReceiveExternalAccessReport(InstanceEndpoint endpoint, ExternalAccessReport report)
+    {
+        _externalAccessReports[endpoint.ProcessId] = report;
+        NotifyConnectedInstancesChanged();
+    }
+
+    /// <summary>
+    /// 返回在线子实例最近一次上报的对外接口状态；尚未上报时为 null。
+    /// </summary>
+    /// <param name="endpoint">在线子实例。</param>
+    public ExternalAccessReport? GetExternalAccessReport(InstanceEndpoint endpoint)
+        => _externalAccessReports.GetValueOrDefault(endpoint.ProcessId);
+
+    /// <summary>
+    /// 子实例向根实例上报自己的对外接口状态。
+    /// </summary>
+    /// <param name="report">接口状态。</param>
+    /// <exception cref="InvalidOperationException">没有连接根实例，或根实例拒绝。</exception>
+    public async Task ReportExternalAccessAsync(ExternalAccessReport report)
+    {
+        var response = await GetRequiredRootConnection().SendRequestAsync(
+            InstanceOperations.ExternalAccessChanged,
+            report,
+            RequestTimeout,
+            _lifetimeCancellationTokenSource.Token).ConfigureAwait(false);
+        EnsureSuccessfulResponse(response);
     }
 
     /// <summary>

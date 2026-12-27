@@ -1,13 +1,15 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using BetterGenshinImpact.Core.BgiVision;
+using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask.Common.BgiVision;
 using BetterGenshinImpact.GameTask.Common.Element.Assets;
 using BetterGenshinImpact.GameTask.Common.Job;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.GameTask.SoloTask;
 using BetterGenshinImpact.GameTask.UseRedeemCode.Model;
@@ -23,7 +25,7 @@ namespace BetterGenshinImpact.GameTask.UseRedeemCode;
 /// 自动使用兑换码：打开设置中的兑换界面，逐个粘贴兑换码并识别兑换结果。
 /// </summary>
 [SoloTaskInfo(TaskId, "自动使用兑换码", Group = "工具", Order = 420)]
-public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, NoData>
+public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, UseRedemptionCodeData>
 {
     /// <summary>
     /// 任务标识。
@@ -34,6 +36,16 @@ public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, NoData>
     /// 原因码：有兑换码被游戏拒绝（过期、错误或已被使用）。
     /// </summary>
     public const string CodeRejectedReason = "redeem_code_rejected";
+
+    /// <summary>
+    /// 点击“兑换”后等待游戏给出结果的最长时间（毫秒）。结果要等服务器返回，网络较慢时会超过 1 秒。
+    /// </summary>
+    private const int ResultTimeout = 6000;
+
+    /// <summary>
+    /// 两次兑换之间的间隔（毫秒），游戏限制了兑换频率；同时保证上一个兑换码的提示已经消失。
+    /// </summary>
+    private const int RedeemInterval = 5100;
 
     private static readonly ILogger _logger = App.GetLogger<UseRedemptionCodeTask>();
 
@@ -48,12 +60,19 @@ public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, NoData>
     private List<RedeemCode> _list = [];
 
     /// <summary>
+    /// 游戏提示文字与兑换结果的对应关系，按游戏语言取得
+    /// </summary>
+    private readonly IReadOnlyDictionary<string, RedeemCodeStatus> _resultTexts;
+
+    /// <summary>
     /// 创建自动使用兑换码任务
     /// </summary>
     /// <param name="runtime">本次运行使用的运行环境</param>
-    public UseRedemptionCodeTask(GameRuntime runtime)
+    /// <param name="config">配置根，用于取得游戏语言</param>
+    public UseRedemptionCodeTask(GameRuntime runtime, AllConfig config)
     {
         _runtime = runtime;
+        _resultTexts = GetResultTexts(config.OtherConfig.GameCultureInfoName);
     }
 
     /// <summary>
@@ -62,12 +81,12 @@ public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, NoData>
     /// <param name="param">兑换码参数</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>全部兑换成功返回 Success；部分成功返回 Partial；全部失败或未进入兑换界面返回 Failed。</returns>
-    public async Task<SoloTaskResult<NoData>> RunAsync(UseRedemptionCodeParam param, CancellationToken ct)
+    public async Task<SoloTaskResult<UseRedemptionCodeData>> RunAsync(UseRedemptionCodeParam param, CancellationToken ct)
     {
         // 文本兑换码转换为内部模型，忽略空白项
         _list = (param.Codes ?? [])
             .Where(code => !string.IsNullOrWhiteSpace(code))
-            .Select(code => new RedeemCode(code, null))
+            .Select(code => new RedeemCode(code.Trim(), null))
             .ToList();
         if (_list.Count == 0)
         {
@@ -77,8 +96,7 @@ public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, NoData>
         InitLog(_list);
 
         // 记录每个兑换码的兑换结果，用于最终汇总
-        int successCount = 0;
-        List<string> rejectedCodes = [];
+        var data = new UseRedemptionCodeData();
         try
         {
             Rect captureRect = _runtime.SystemInfo.ScaleMax1080PCaptureRect;
@@ -108,16 +126,14 @@ public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, NoData>
             await page.GetByText("兑换奖励").WaitFor();
 
             // 逐个使用兑换码
-            foreach (var redeemCode in _list)
+            for (var i = 0; i < _list.Count; i++)
             {
-                if (await UseRedeemCode(redeemCode, page))
+                if (i > 0)
                 {
-                    successCount++;
+                    await page.Wait(RedeemInterval);
                 }
-                else
-                {
-                    rejectedCodes.Add(redeemCode.Code);
-                }
+
+                data.Results.Add(await UseRedeemCode(_list[i], page));
             }
         }
         catch (TimeoutException ex)
@@ -125,8 +141,10 @@ public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, NoData>
             // 识别元素超时说明没有进入预期界面；取消和运行环境停止不在此处捕获，继续向上抛出
             _logger.LogError("使用兑换码时发生错误: {Message}", ex.Message);
             _logger.LogDebug(ex, "使用兑换码时发生错误");
-            return SoloTaskResult.Failed(SoloTaskReasons.PageNotReached,
-                $"使用兑换码时未识别到目标界面（已兑换成功 {successCount} 个）：{ex.Message}");
+            var succeeded = data.Results.Count(result => result.Status == RedeemCodeStatus.Succeeded);
+            return new SoloTaskResult<UseRedemptionCodeData>(SoloTaskResultKind.Failed,
+                $"使用兑换码时未识别到目标界面（已兑换成功 {succeeded} 个）：{ex.Message}",
+                SoloTaskReasons.PageNotReached, data);
         }
         finally
         {
@@ -136,21 +154,28 @@ public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, NoData>
             await new ReturnMainUiTask(_runtime).Start(ct);
         }
 
-        // 按兑换结果汇总
-        if (rejectedCodes.Count == 0)
+        return Summarize(data);
+    }
+
+    /// <summary>
+    /// 按每个兑换码的结果汇总任务结果。
+    /// </summary>
+    /// <param name="data">全部兑换码的结果</param>
+    /// <returns>全部成功返回 Success，部分成功返回 Partial，全部未成功返回 Failed</returns>
+    internal static SoloTaskResult<UseRedemptionCodeData> Summarize(UseRedemptionCodeData data)
+    {
+        var rejected = data.Results.Where(result => result.Status != RedeemCodeStatus.Succeeded).ToList();
+        var successCount = data.Results.Count - rejected.Count;
+        if (rejected.Count == 0)
         {
-            return SoloTaskResult.Success($"{successCount} 个兑换码全部兑换成功");
+            return SoloTaskResult.Success(data, $"{successCount} 个兑换码全部兑换成功");
         }
 
-        string rejectedText = string.Join("、", rejectedCodes);
-        if (successCount == 0)
-        {
-            return SoloTaskResult.Failed(CodeRejectedReason,
-                $"{rejectedCodes.Count} 个兑换码均兑换失败，可能是过期、错误或已被使用：{rejectedText}");
-        }
-
-        return SoloTaskResult.Partial(CodeRejectedReason,
-            $"兑换成功 {successCount} 个，失败 {rejectedCodes.Count} 个，失败的兑换码可能是过期、错误或已被使用：{rejectedText}");
+        var rejectedText = string.Join("、", rejected.Select(result => $"{result.Code}（{result.GetStatusText()}）"));
+        return new SoloTaskResult<UseRedemptionCodeData>(
+            successCount == 0 ? SoloTaskResultKind.Failed : SoloTaskResultKind.Partial,
+            $"兑换成功 {successCount} 个，未成功 {rejected.Count} 个：{rejectedText}",
+            CodeRejectedReason, data);
     }
 
     /// <summary>
@@ -158,8 +183,8 @@ public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, NoData>
     /// </summary>
     /// <param name="redeemCode">要使用的兑换码</param>
     /// <param name="page">当前运行环境的页面操作对象</param>
-    /// <returns>识别到“兑换成功”时返回 true，否则返回 false</returns>
-    private async Task<bool> UseRedeemCode(RedeemCode redeemCode, BvPage page)
+    /// <returns>兑换结果；只有出现“兑换成功”弹窗才算成功</returns>
+    private async Task<RedeemCodeResult> UseRedeemCode(RedeemCode redeemCode, BvPage page)
     {
         Rect captureRect = _runtime.SystemInfo.ScaleMax1080PCaptureRect;
         
@@ -171,23 +196,74 @@ public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, NoData>
         // 点击兑换
         await page.Locator(ElementRecognition.Get("BtnWhiteConfirm", _runtime.SystemInfo)).Click();
 
-        // 兑换成功
-        var list = await page.GetByText("兑换成功").TryWaitFor(1000);
-        if (list.Count > 0)
+        // 等待“兑换成功”弹窗或失败提示
+        var result = new RedeemCodeResult(redeemCode.Code, await WaitForStatusAsync(page));
+        if (result.Status == RedeemCodeStatus.Succeeded)
         {
             _logger.LogInformation("兑换码 {Code} 兑换成功", redeemCode.Code);
             // 点击确认
             await page.Locator(ElementRecognition.Get("BtnBlackConfirm", _runtime.SystemInfo)).Click();
-            await page.Wait(5100);
-            return true;
+            await page.Wait(500);
+            return result;
         }
 
-        _logger.LogWarning("兑换码 {Code} 兑换失败，可能是过期、错误或已被使用", redeemCode.Code);
+        _logger.LogWarning("兑换码 {Code} 未兑换成功：{Status}", redeemCode.Code, result.GetStatusText());
         // 点击清除
         await page.GetByText("清除").WithRoi(captureRect.CutRight(0.5)).Click();
-        return false;
+        return result;
     }
 
+    /// <summary>
+    /// 等待游戏给出兑换结果
+    /// </summary>
+    /// <param name="page">当前运行环境的页面操作对象</param>
+    /// <returns>识别到的结果；超时没有出现已知提示时返回 Unknown</returns>
+    private async Task<RedeemCodeStatus> WaitForStatusAsync(BvPage page)
+    {
+        try
+        {
+            // 只捕获超时；取消需要继续向上抛出，因此不使用 TryWaitFor
+            var regions = await page.GetByAnyText(_resultTexts.Keys.ToList()).WaitFor(ResultTimeout);
+            return ParseStatus(regions.Select(region => region.Text), _resultTexts);
+        }
+        catch (TimeoutException)
+        {
+            return RedeemCodeStatus.Unknown;
+        }
+    }
+
+    /// <summary>
+    /// 由识别到的文字判断兑换结果
+    /// </summary>
+    /// <param name="texts">界面上识别到的文字</param>
+    /// <param name="resultTexts">提示文字与结果的对应关系</param>
+    /// <returns>兑换结果；没有已知提示时返回 Unknown</returns>
+    internal static RedeemCodeStatus ParseStatus(IEnumerable<string> texts,
+        IReadOnlyDictionary<string, RedeemCodeStatus> resultTexts)
+    {
+        // Unknown 是枚举默认值，没有匹配项时 FirstOrDefault 即返回它
+        return texts
+            .SelectMany(text => resultTexts.Where(pair => text.Contains(pair.Key, StringComparison.Ordinal)))
+            .Select(pair => pair.Value)
+            .FirstOrDefault();
+    }
+
+    /// <summary>
+    /// 取得指定游戏语言下的提示文字与兑换结果的对应关系
+    /// </summary>
+    /// <param name="gameLanguage">游戏语言</param>
+    /// <returns>提示文字到兑换结果的映射</returns>
+    internal static IReadOnlyDictionary<string, RedeemCodeStatus> GetResultTexts(string gameLanguage)
+    {
+        return new Dictionary<string, RedeemCodeStatus>
+        {
+            [GameTextService.Instance.Get(GameTextKeys.RedeemCode.Succeeded, gameLanguage)] = RedeemCodeStatus.Succeeded,
+            [GameTextService.Instance.Get(GameTextKeys.RedeemCode.Used, gameLanguage)] = RedeemCodeStatus.Used,
+            [GameTextService.Instance.Get(GameTextKeys.RedeemCode.Expired, gameLanguage)] = RedeemCodeStatus.Expired,
+            [GameTextService.Instance.Get(GameTextKeys.RedeemCode.Invalid, gameLanguage)] = RedeemCodeStatus.Invalid,
+            [GameTextService.Instance.Get(GameTextKeys.RedeemCode.NotOpen, gameLanguage)] = RedeemCodeStatus.NotOpen
+        };
+    }
 
     private static void InitLog(List<RedeemCode> list)
     {

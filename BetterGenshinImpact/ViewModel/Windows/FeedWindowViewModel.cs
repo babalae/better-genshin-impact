@@ -5,25 +5,20 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
-using System.Net.Http;
 using System.Threading.Tasks;
 using System.Windows;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.UseRedeemCode;
+using BetterGenshinImpact.GameTask.UseRedeemCode.Model;
 using BetterGenshinImpact.Helpers;
-using BetterGenshinImpact.Infrastructure.Network;
 using BetterGenshinImpact.Service.Interface;
-using Newtonsoft.Json;
 using Wpf.Ui.Violeta.Controls;
 
 namespace BetterGenshinImpact.ViewModel.Windows;
 
 public partial class FeedWindowViewModel : ViewModel
 {
-    public const string CodesJsonUrl = "https://cnb.cool/bettergi/genshin-redeem-code/-/git/raw/main/codes.json";
-    private const string GlobalServerTitlePrefix = "[国际服]";
-
     [ObservableProperty] private ObservableCollection<FeedItem> _cnFeedItems = new();
     [ObservableProperty] private ObservableCollection<FeedItem> _globalFeedItems = new();
     [ObservableProperty] private bool _isLoading;
@@ -31,7 +26,11 @@ public partial class FeedWindowViewModel : ViewModel
     [ObservableProperty] private bool _isCnServerSelected = true;
     [ObservableProperty] private bool _isGlobalServerSelected;
 
-    private readonly HttpClient _httpClient = App.GetService<IHttpClientFactory>()!.CreateClient(HttpClientNames.Default);
+    /// <summary>
+    /// 兑换码动态的下载服务
+    /// </summary>
+    private readonly RedeemCodeFeedService _feedService = App.GetService<RedeemCodeFeedService>()!;
+
     public CommonConfig CommonConfig { get; }
 
     public FeedWindowViewModel()
@@ -140,7 +139,7 @@ public partial class FeedWindowViewModel : ViewModel
         if (item?.Codes != null && item.Codes.Count != 0)
         {
             var codes = item.Codes;
-            await new TaskRunner().RunSoloTaskAsync(rt => new UseRedemptionCodeTask(rt), new UseRedemptionCodeParam { Codes = codes });
+            await new TaskRunner().RunSoloTaskAsync(rt => new UseRedemptionCodeTask(rt, App.GetService<AllConfig>()!), new UseRedemptionCodeParam { Codes = codes });
         }
     }
 
@@ -149,13 +148,8 @@ public partial class FeedWindowViewModel : ViewModel
         IsLoading = true;
         try
         {
-            var request = new HttpRequestMessage(HttpMethod.Get, CodesJsonUrl);
-            var response = await _httpClient.SendAsync(request);
-            response.EnsureSuccessStatusCode();
-            var json = await response.Content.ReadAsStringAsync();
-
-            var items = JsonConvert.DeserializeObject<List<FeedItem>>(json) ?? [];
-            var (cnFeeds, globalFeeds) = SplitByServer(items);
+            var items = await _feedService.GetFeedsAsync();
+            var (cnFeeds, globalFeeds) = RedeemCodeFeedService.SplitByServer(items);
 
             CnFeedItems.Clear();
             foreach (var feed in cnFeeds)
@@ -178,71 +172,4 @@ public partial class FeedWindowViewModel : ViewModel
             IsLoading = false;
         }
     }
-
-    public static (List<FeedItem> CnFeeds, List<FeedItem> GlobalFeeds) SplitByServer(IEnumerable<FeedItem?> items)
-    {
-        var cnFeeds = new List<FeedItem>();
-        var globalFeeds = new List<FeedItem>();
-
-        foreach (var feed in items)
-        {
-            if (feed is null)
-            {
-                continue;
-            }
-
-            feed.HasTag = !string.IsNullOrWhiteSpace(feed.Tag);
-
-            if (GetServerType(feed) == RedeemCodeServerType.Global)
-            {
-                globalFeeds.Add(feed);
-            }
-            else
-            {
-                cnFeeds.Add(feed);
-            }
-        }
-
-        return (cnFeeds, globalFeeds);
-    }
-
-    public static RedeemCodeServerType GetServerType(FeedItem feed)
-    {
-        return feed.Title?.StartsWith(GlobalServerTitlePrefix, StringComparison.OrdinalIgnoreCase) == true
-            ? RedeemCodeServerType.Global
-            : RedeemCodeServerType.Cn;
-    }
-
-    public static string GetFeedVersion(IEnumerable<FeedItem> items)
-    {
-        return items
-            .Select(item => item.Time?.Trim())
-            .OfType<string>()
-            .Where(time => !string.IsNullOrEmpty(time))
-            .OrderByDescending(time => time, StringComparer.Ordinal)
-            .FirstOrDefault() ?? string.Empty;
-    }
-}
-
-public enum RedeemCodeServerType
-{
-    Cn,
-    Global
-}
-
-public partial class FeedItem : ObservableObject
-{
-    [ObservableProperty] private string _title = string.Empty;
-
-    [ObservableProperty] private string _content = string.Empty;
-
-    [ObservableProperty] private string _time = string.Empty;
-
-    [ObservableProperty] private string _tag = string.Empty;
-
-    [ObservableProperty] private bool _hasTag = false;
-
-    [ObservableProperty] private List<string> _codes = new();
-
-    [ObservableProperty] private string _valid = string.Empty;
 }

@@ -130,7 +130,7 @@
                     <ui:TextBlock Grid.Row="0" FontTypography="Body" Text="HTTP API" />
                     <ui:TextBlock Grid.Row="1"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="提供 /api/v1/health 与 /api/v1/version"
+                                  Text="供网页、机器人等程序查看状态和执行任务，每个实例提供各自的接口"
                                   TextWrapping="Wrap" />
                     <ui:ToggleSwitch Grid.Row="0"
                                      Grid.RowSpan="2"
@@ -151,7 +151,7 @@
                     <ui:TextBlock Grid.Row="0" FontTypography="Body" Text="WebSocket 实时日志" />
                     <ui:TextBlock Grid.Row="1"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="不鉴权并允许任意 Origin，启用后本机网页可读取日志，请注意敏感信息风险"
+                                  Text="只在主实例提供，连接时需要访问令牌"
                                   TextWrapping="Wrap" />
                     <ui:ToggleSwitch Grid.Row="0"
                                      Grid.RowSpan="2"
@@ -189,7 +189,7 @@
                     <StackPanel Grid.Column="0">
                         <ui:TextBlock FontTypography="Body" Text="监听端口" />
                         <ui:TextBlock Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                      Text="有效范围 1024～65535，HTTP、WebSocket 和 MCP 共用"
+                                      Text="主实例使用的端口，有效范围 1024～65535；子实例从下一个端口开始自动分配"
                                       TextWrapping="Wrap" />
                     </StackPanel>
                     <ui:TextBox Grid.Column="1"
@@ -207,7 +207,7 @@
                     <StackPanel Grid.Column="0">
                         <ui:TextBlock FontTypography="Body" Text="访问令牌" />
                         <ui:TextBlock Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                      Text="HTTP API 与 MCP 共用；令牌变更立即生效"
+                                      Text="所有实例的 HTTP API、MCP 和实时日志共用；令牌等于本机 BetterGI 的控制权，请勿泄露"
                                       TextWrapping="Wrap" />
                         <ui:TextBlock Margin="0,4,0,0"
                                       FontFamily="Consolas"
