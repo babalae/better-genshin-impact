@@ -87,11 +87,12 @@ public partial class ScriptGroupConfigViewModel : ObservableObject, IViewModel
     public bool IsDisableSprintVisible => IsHurryOnMwkOrAuto;
 
     // 切人步行：仅当角色为 自动 或实际应用了该选项的角色（玛薇卡/希诺宁）时显示
+    // 安娜丝塔夏接近节点也不会解除形态、不会切人步行，所以这里不再展示该选项
     public bool IsSwitchToWalkVisible => PathingConfig.HurryOnAvatar is "自动" or "玛薇卡" or "希诺宁";
 
     // 接近停车距离：仅当角色为 自动 或存在接近停车逻辑的角色（闲云/法尔伽无此逻辑）时显示
     public bool IsApproachStopDistanceVisible => PathingConfig.HurryOnAvatar is "自动"
-        or "玛薇卡" or "希诺宁" or "桑多涅" or "恰斯卡" or "伊法" or "流浪者" or "夜兰";
+        or "玛薇卡" or "希诺宁" or "桑多涅" or "恰斯卡" or "伊法" or "流浪者" or "夜兰" or "安娜丝塔夏";
 
     private void OnPathingConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {

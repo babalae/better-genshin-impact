@@ -59,6 +59,47 @@ public partial class PathExecutor
         /// 本次接近段尝试切步行位的次数，连续失败达到上限后放弃切换，避免卡住路线。
         /// </summary>
         public int VaresaWalkSwitchAttempts;
+
+        /// <summary>
+        /// 安娜丝塔夏荣耀形态的起始时间，<see cref="DateTime.MinValue"/> 表示当前未处于形态内。
+        /// 形态时长（15s）与 E 的 CD（15s）完全重合，OCR 读到的 CD 无法区分"形态中"与"已结束"，
+        /// 因此形态状态只能靠本地时间戳跟踪，不能用 CD 判断。
+        /// </summary>
+        public DateTime AnastasyaFormStartTime = DateTime.MinValue;
+
+        /// <summary>
+        /// 安娜丝塔夏形态内上次点按冲刺键的时间，<see cref="DateTime.MinValue"/> 表示尚未点按过。
+        /// <para>
+        /// 原神的冲刺是<b>点按触发一段冲刺</b>（不是按住持续冲刺），所以没有"按住/松开"状态，
+        /// 只需要记录上次点按时刻来控制节奏。形态内本分支会 return true 跳过主循环，
+        /// 必须自己按这个时间戳定期点按。
+        /// </para>
+        /// </summary>
+        public DateTime AnastasyaSprintLastTapTime = DateTime.MinValue;
+
+        /// <summary>
+        /// 本分支点按过冲刺，使主循环的乐观状态（<c>fastMode</c>）失效。
+        /// <c>fastMode</c> 是 PathExecutor 的局部变量，感知不到分支的操作；若不回同步，
+        /// 主循环可能误判"已按住冲刺"，从而不再补按。
+        /// </summary>
+        public bool SprintKeyStateDirty;
+
+        /// <summary>
+        /// 进入形态时是否已把主循环（Run 路段）按住的冲刺键释放掉。
+        /// <para>
+        /// 🔴 Run 路段用的是「按住」模型（KeyDown 后一直不松），而形态内要用「点按」模型，
+        /// 两套不能混。分支接管的第一帧必须先发一次 KeyUp 清掉按住状态，
+        /// 否则键一直按着，点按会被判成重复按下而非新的闪避输入。
+        /// 用该标记保证只释放一次，避免每帧松键导致完全不加速。
+        /// </para>
+        /// </summary>
+        public bool AnastasyaSprintReleasedForForm;
+
+        /// <summary>
+        /// 安娜丝塔夏在水面连续尝试起形态的失败次数。形态内可凝冰行走，
+        /// 但若某处水面始终无法起形态，达到上限后放弃尝试，交还通用游泳逻辑避免卡死。
+        /// </summary>
+        public int AnastasyaWaterAttempts;
     }
     // 赶路切换角色黑名单，防止切人后触发夜魂传递
     private static readonly HashSet<string> HurryOnBlacklist = ["玛薇卡", "希诺宁", "瓦雷莎", "茜特菈莉", "伊法", "恰斯卡", "玛拉妮", "基尼奇"];
@@ -74,6 +115,38 @@ public partial class PathExecutor
     /// 放稀到 25 帧（约 10 秒），只保留"还在赶路、剩余多少"的最低限度信息。
     /// </summary>
     private const int HurryOnLogFrameInterval = 25;
+
+    /// <summary>
+    /// 安娜丝塔夏荣耀形态（长按 E）的持续时间（秒）。形态时长与 E 的 CD 同为 15s，
+    /// 因此形态状态必须用本地时间戳跟踪：形态期间 CD 一直在走，OCR 读到的 CD 无法区分"形态中"与"已结束"。
+    /// </summary>
+    private const double AnastasyaFormDurationSeconds = 15;
+
+    /// <summary>
+    /// 安娜丝塔夏长按 E 的按住时长（ms）。点按会进入「慈爱」后台形态，与赶路意图完全相反，
+    /// 因此必须留足余量确保被判定为长按。
+    /// </summary>
+    private const int AnastasyaHoldMs = 700;
+
+    /// <summary>
+    /// 安娜丝塔夏解除形态后，再次触碰 E 键的最小间隔（ms）。
+    /// 点按 E 解除形态后若同一帧立即再判"是否可起形态"，可能连按导致形态错乱。
+    /// </summary>
+    private const int AnastasyaReenterGuardMs = 1500;
+
+    /// <summary>
+    /// 安娜丝塔夏形态内点按冲刺的间隔（ms）。
+    /// <para>
+    /// 原神的冲刺是<b>点按</b>触发一段冲刺（不是按住），重复点按可衔接下一段。
+    /// 但 <b>1 秒内连续两次闪避会触发约 1.5 秒强制冷却</b>，所以点按间隔必须大于 1 秒，
+    /// 否则会把自己送进冷却、越点越慢。取 1300ms：既在冷却阈值之上，又能在冲刺结束前接上。
+    /// </para>
+    /// <para>
+    /// 参考同文件外的通用逻辑：<c>PathExecutor</c> 的 Dash 路段用 1000ms，
+    /// 自动短疾跑用 2500ms（那是为了回体力，这里不需要）。
+    /// </para>
+    /// </summary>
+    private const int AnastasyaSprintTapIntervalMs = 1300;
 
     /// <summary>
     /// 瓦雷莎 E 施放的最小间隔（ms），仅作防抖兜底。
@@ -99,6 +172,14 @@ public partial class PathExecutor
         { "夜兰", 120 },
     };
 
+    /// <summary>
+    /// 完全不因「转向夹角过大」而下车的角色。
+    /// 安娜丝塔夏：荣耀形态时长 15s 与 E 的 CD 15s 完全重合，提前退形态要等近 10s 才能再起，
+    /// 代价远高于「拐弯略冲过头」（主循环本来就有松 W 站定转向兜底），
+    /// 因此任何方向的转变都保留形态，只由攀爬 / 接近终点 / 战斗节点等非转向条件决定是否退形态。
+    /// </summary>
+    private static readonly HashSet<string> TurnAngleExemptAvatars = ["安娜丝塔夏"];
+
     private string _hurryOnAvatar = "";
     private DateTime _lastJumpFlyTime = DateTime.MinValue;
     private bool _jumpFlySafetyPending;
@@ -109,6 +190,12 @@ public partial class PathExecutor
     private int _mavikaSprintJumpCount;
     private DateTime _lastSkillCheckTime = DateTime.MinValue;
     private DateTime _lastVaresaSkillTime = DateTime.MinValue;
+    private DateTime _lastAnastasyaFormEndTime = DateTime.MinValue;
+    /// <summary>
+    /// 安娜丝塔夏上次所处航点序号，用于换航点时重置水上起形态的失败计数。
+    /// 单独一个字段，避免与玛薇卡共用的 _lastWaypointIndex 互相覆盖。
+    /// </summary>
+    private int _lastAnastasyaWaypointIndex = -1;
     private DateTime _lastLandingTime = DateTime.MinValue;
 
     /// <summary>
@@ -194,6 +281,106 @@ public partial class PathExecutor
         return ((currentIdx % 4) + 1).ToString();
     }
 
+    /// <summary>
+    /// 安娜丝塔夏形态内点按冲刺来加速。
+    /// <para>
+    /// 🔴 原神的冲刺是<b>点按</b>触发一段冲刺，<b>不是按住</b>。之前按 KeyDown 按住的做法
+    /// 完全不会触发冲刺，这是本功能不生效的根本原因。正确写法与 <c>PathExecutor</c> 的
+    /// Dash 路段一致：<c>SimulateAction(GIActions.SprintMouse)</c>，即 <c>KeyPress</c>。
+    /// </para>
+    /// <para>
+    /// 节奏约束：<b>1 秒内连续两次闪避会触发约 1.5 秒强制冷却</b>，
+    /// 所以点按间隔必须大于 1 秒（见 <see cref="AnastasyaSprintTapIntervalMs"/>），
+    /// 否则越点越慢。间隔未到时直接返回，下一次循环自然会补上。
+    /// </para>
+    /// </summary>
+    private void TapAnastasyaSprint(HurryOnState state, DateTime now)
+    {
+        // Run 路段的主循环用「按住」模型，进入形态的第一帧要先把按住状态清掉，
+        // 否则键一直按着，点按无法生效。只做一次。
+        if (!state.AnastasyaSprintReleasedForForm)
+        {
+            state.AnastasyaSprintReleasedForForm = true;
+            InputHub.Foreground.SimulateAction(GIActions.SprintMouse, KeyType.KeyUp);
+            state.SprintKeyStateDirty = true;
+        }
+
+        if (!CanTapSprintNow(state, now))
+        {
+            return;
+        }
+
+        InputHub.Foreground.SimulateAction(GIActions.SprintMouse);
+        state.AnastasyaSprintLastTapTime = now;
+        state.SprintKeyStateDirty = true;
+    }
+
+    /// <summary>
+    /// 此刻是否可以再点按一次冲刺。
+    /// <para>
+    /// 主循环与角色分支共用同一个时间戳，避免两边各点一次正好凑成"1 秒内两次闪避"。
+    /// 不允许时返回 false 且不改状态，调用方下一帧重试即可，不会丢加速。
+    /// </para>
+    /// </summary>
+    private static bool CanTapSprintNow(HurryOnState state, DateTime now)
+    {
+        return state.AnastasyaSprintLastTapTime == DateTime.MinValue
+               || (now - state.AnastasyaSprintLastTapTime).TotalMilliseconds >= AnastasyaSprintTapIntervalMs;
+    }
+
+    /// <summary>
+    /// 形态结束/交还通用逻辑时调用：作废主循环的冲刺认知，并复位接管标记。
+    /// <para>
+    /// 冲刺是点按，没有"按住"状态需要松开，所以这里不发按键事件，
+    /// 只让主循环下一帧按真实距离重新决定是否按住冲刺。
+    /// </para>
+    /// </summary>
+    private static void ReleaseAnastasyaSprint(HurryOnState state)
+    {
+        state.SprintKeyStateDirty = true;
+        state.AnastasyaSprintReleasedForForm = false;
+    }
+
+    /// <summary>
+    /// 解析主循环是否需要在下一帧重新计算冲刺状态。
+    /// <para>
+    /// <c>fastMode</c> 是 <see cref="PathExecutor"/> 的局部变量，角色分支点按冲刺时它不会跟着变。
+    /// 若分支点按后主循环仍认为 <c>fastMode == true</c>，主循环就再也不会点按，
+    /// 表现为形态结束、切人步行后一直慢走。所以分支动过就要求主循环重算。
+    /// </para>
+    /// </summary>
+    private static bool ConsumeSprintStateDirty(HurryOnState state)
+    {
+        if (!state.SprintKeyStateDirty)
+        {
+            return false;
+        }
+
+        state.SprintKeyStateDirty = false;
+        return true;
+    }
+
+    /// <summary>
+    /// 解除安娜丝塔夏的荣耀形态：点按 E 提前结束，并作废本地形态状态。
+    /// 形态内无法靠 CD 判断（形态 15s 与 E 的 CD 15s 重合），所以只能主动点按 + 本地清状态。
+    /// 未处于形态内时为空操作，可安全重复调用。
+    /// </summary>
+    private async Task ExitAnastasyaFormAsync(HurryOnState state, string reason, CancellationToken ct)
+    {
+        if (state.AnastasyaFormStartTime == DateTime.MinValue)
+        {
+            return;
+        }
+
+        state.AnastasyaFormStartTime = DateTime.MinValue;
+        _lastAnastasyaFormEndTime = DateTime.UtcNow;
+        ReleaseAnastasyaSprint(state);
+
+        Logger.LogInformation("自动赶路：安娜丝塔夏{reason}，点按E解除荣耀形态", reason);
+        InputHub.Foreground.SimulateAction(GIActions.ElementalSkill);
+        await Delay(150, ct);
+    }
+
     private async Task SwitchToHurryAvatarAsync(ImageRegion screen2, Avatar avatar, double distance, int num, CancellationToken ct)
     {
         if (Bv.GetMotionStatus(screen2) != MotionStatus.Fly)
@@ -229,17 +416,43 @@ public partial class PathExecutor
         if (disabledAvatars is { Count: > 0 } && disabledAvatars.Contains(avatar.Name))
             return false;
 
-        if (SwimmingConfirm(screen2))
+        // 游泳状态下绝大多数角色无法起赶路，直接交还通用游泳逻辑。
+        // 安娜丝塔夏是例外：长按 E 的荣耀形态可以凝冰行走，属于她的核心赶路优势。
+        var swimming = SwimmingConfirm(screen2);
+        if (swimming && avatar.Name != "安娜丝塔夏")
         {
             return false;
         }
 
         // 赶路逻辑只在 Run/Dash 路段触发，Fly 路段不处理
         // 终点（nextWaypoint == null）不受此限制，需要进入角色分支执行接近下车
+        // 安娜丝塔夏额外放行游泳路段：荣耀形态可凝冰行走，过水域是她的核心优势
+        var swimSegmentAllowed = avatar.Name == "安娜丝塔夏" && swimming;
         if (nextWaypoint != null
             && waypoint?.MoveMode != MoveModeEnum.Run.Code
-            && waypoint?.MoveMode != MoveModeEnum.Dash.Code)
+            && waypoint?.MoveMode != MoveModeEnum.Dash.Code
+            && !swimSegmentAllowed)
+        {
+            // 冲刺是点按，没有"按住"状态，交还通用逻辑时不必松键；
+            // 只需让主循环知道节奏已被分支占用，避免它误判不点按。
+            if (avatar.Name == "安娜丝塔夏")
+            {
+                ReleaseAnastasyaSprint(state);
+            }
+
+            // 攀爬必须解除形态：这里会被下面的 return false 拦住，进不到角色分支，
+            // 所以当前航点就是 Climb 时必须在入口处就地解除（nextWaypoint 为 Climb 的
+            // 情况角色分支里还会再兜一次）。Jump/Fly 保留形态，形态内允许重击与下落攻击。
+            if (avatar.Name == "安娜丝塔夏"
+                && (waypoint?.MoveMode == MoveModeEnum.Climb.Code
+                    || nextWaypoint?.MoveMode == MoveModeEnum.Climb.Code))
+            {
+                InputHub.ReleaseAll();
+                await ExitAnastasyaFormAsync(state, "前方为攀爬路段", ct);
+            }
+
             return false;
+        }
 
         // Logger.LogInformation("[赶路调试] ExecuteHurryOnAsync: avatar={a}, dist={d}, nextDist={nd}, moveMode={m}, type={t}, num={n}, pending={pa}",
         //     avatar.Name, Math.Round(distance, 1), nextDistance, waypoint?.MoveMode, waypoint?.Type, num, state.PendingApproach);
@@ -1011,6 +1224,152 @@ public partial class PathExecutor
                 break;
             }
 
+            case "安娜丝塔夏":
+            {
+                try
+                {
+                    var now = DateTime.UtcNow;
+                    var inForm = state.AnastasyaFormStartTime != DateTime.MinValue;
+
+                    // 换航点重置水上起形态的失败计数，避免上一段水面的失败影响后续路段
+                    if (CurWaypoint.Item1 != _lastAnastasyaWaypointIndex)
+                    {
+                        _lastAnastasyaWaypointIndex = CurWaypoint.Item1;
+                        state.AnastasyaWaterAttempts = 0;
+                    }
+
+                    // 形态到期即解除。形态 15s 与 CD 15s 重合，到期时技能已自然恢复。
+                    if (inForm
+                        && (now - state.AnastasyaFormStartTime).TotalSeconds >= AnastasyaFormDurationSeconds)
+                    {
+                        state.AnastasyaFormStartTime = DateTime.MinValue;
+                        _lastAnastasyaFormEndTime = now;
+                        ReleaseAnastasyaSprint(state);
+                        Logger.LogInformation("自动赶路：安娜丝塔夏荣耀形态到期");
+                        inForm = false;
+                        return false;
+                    }
+
+                    if (inForm)
+                    {
+                        // 攀爬必须解除形态：持枪形态不适合崖壁攀爬。放在形态内所有逻辑之前，
+                        // 确保终点场景（nextWaypoint == null，绕过入口过滤）也能覆盖到。
+                        // 跳跃与飞行不需要解除（形态内允许重击与下落攻击）。
+                        if (waypoint?.MoveMode == MoveModeEnum.Climb.Code
+                            || nextWaypoint?.MoveMode == MoveModeEnum.Climb.Code)
+                        {
+                            InputHub.ReleaseAll();
+                            await ExitAnastasyaFormAsync(state, "前方为攀爬路段", ct);
+                            return false;
+                        }
+
+                        // 水上起形态后的校验：刚施放时可能仍浮在水里，先给一段宽限期；
+                        // 宽限期过后仍然在游泳，说明这处水面没能转成冰面行走，累计失败次数，
+                        // 达到上限就放弃并交还通用游泳逻辑，避免原地反复长按 E 卡死在水里。
+                        if (swimming)
+                        {
+                            if ((now - state.AnastasyaFormStartTime).TotalSeconds < 1.5)
+                            {
+                                // 宽限期内在水里点按冲刺没有意义，直接等凝冰成形，不点按也不改状态
+                                return true;
+                            }
+
+                            state.AnastasyaWaterAttempts++;
+                            state.AnastasyaFormStartTime = DateTime.MinValue;
+                            _lastAnastasyaFormEndTime = now;
+                            ReleaseAnastasyaSprint(state);
+                            Logger.LogWarning("自动赶路：安娜丝塔夏水上未能转为冰面行走（第 {n} 次），交还游泳逻辑",
+                                state.AnastasyaWaterAttempts);
+                            return false;
+                        }
+                        state.AnastasyaWaterAttempts = 0;
+
+                        // 接近节点：安娜丝塔夏**不解除形态**，也不切人步行（用户明确要求）。
+                        // 荣耀形态不影响交互、拾取与战斗，而提前退形态后要等 E 的 CD（与形态时长同为 15s），
+                        // 这段时间只能慢走，代价远大于收益。
+                        // 因此这里只把「已接近」当作减速信号：不点按冲刺，让她以形态自带移速走完最后一段，
+                        // 形态到期会自然结束。注意本分支不再把 PendingApproach 置 false
+                        // （她没有「下车」这个动作），每帧直接按距离算即可，避免状态机多一个无用状态。
+                        var approaching = ShouldApproach(distance, nextDistance, waypoint, nextWaypoint, avatar.Name);
+
+                        // 冲刺加速：形态内本分支 return true 会跳过主循环，必须自己点按。
+                        // 🔴 冲刺是点按，不是按住；1 秒内两次闪避会触发约 1.5s 强制冷却，
+                        // 所以按固定间隔（>1s）重复点按，既能衔接冲刺又不会把自己打进冷却。
+                        // 点按条件与 Run 段主循环一致（distance > 20），另加 RotationStableCount >= 1：
+                        // 该值在本帧 |diff| > 60° 时会被清零，等价于「本帧方向已大致对准」。
+                        // 转向期间与接近节点时都不点按，只靠形态自带移速，避免冲过头。
+                        if (!approaching && distance > 20 && state.RotationStableCount >= 1)
+                        {
+                            TapAnastasyaSprint(state, now);
+                        }
+
+                        return true;
+                    }
+
+                    // 未处于形态内。刚解除过形态的角色要留一段冷却，避免点按解除后立刻又长按起形态。
+                    if ((now - _lastAnastasyaFormEndTime).TotalMilliseconds < AnastasyaReenterGuardMs)
+                    {
+                        return false;
+                    }
+
+                    // 只能长按 E 起形态；点按会进入「慈爱」后台形态，与赶路意图相反。
+                    // 游泳路段也放行：荣耀形态可以凝冰行走，这是她的核心赶路优势。
+                    // 但同一处水面连续失败达到上限后不再尝试，交还通用游泳逻辑。
+                    var runOrDash = waypoint?.MoveMode == MoveModeEnum.Run.Code
+                        || waypoint?.MoveMode == MoveModeEnum.Dash.Code;
+                    var waterAllowed = swimming && state.AnastasyaWaterAttempts < 3;
+                    if (distance > Math.Max(PartyConfig.Distance, HurryOnMinEntryDistance)
+                        && (runOrDash || waterAllowed))
+                    {
+                        // 水上同样要确保安娜丝塔夏在场，否则长按 E 会作用在当前出战的角色身上
+                        await SwitchToHurryAvatarAsync(screen2, avatar, distance, num, ct);
+
+                        if (!avatar.IsActive(screen2))
+                        {
+                            return false;
+                        }
+
+                        // 0.5 秒节流，避免频繁 OCR
+                        if ((DateTime.UtcNow - _lastSkillCheckTime).TotalSeconds < 0.5)
+                            return false;
+                        _lastSkillCheckTime = DateTime.UtcNow;
+
+                        var cd = await ReadEskillCdAsync("安娜丝塔夏");
+                        if (cd > 0 || state.RotationStableCount < 1)
+                        {
+                            return false;
+                        }
+
+                        state.AnastasyaFormStartTime = now;
+                        avatar.LastSkillTime = now;
+                        await TaskControl.SimulateHoldActionAsync(GIActions.ElementalSkill, AnastasyaHoldMs, ct);
+
+                        // 形态切换期间不适合插入冲刺输入（会被动画吞掉，还可能被判成闪避），
+                        // 因此起形态这一帧不点按，交给后续帧的 TapAnastasyaSprint 正常起步。
+                        // 把上次点按时间归零，让下一帧可以立即点第一下；
+                        // 同时重置接管标记，让下一帧先清掉主循环可能按住的冲刺键。
+                        state.AnastasyaSprintLastTapTime = DateTime.MinValue;
+                        state.AnastasyaSprintReleasedForForm = false;
+
+                        Logger.LogInformation("自动赶路：安娜丝塔夏长按E进入荣耀形态，剩余 {d}", Math.Round(distance));
+                        return true;
+                    }
+
+                    return false;
+                }
+                catch (Exception e) when (e is not RetryException
+                    and not RetryNoCountException
+                    and not NormalEndException
+                    and not HandledException
+                    and not OperationCanceledException)
+                {
+                    Logger.LogError(e, $"[{avatar.Name}] 赶路逻辑异常");
+                    state.AnastasyaFormStartTime = DateTime.MinValue;
+                    ReleaseAnastasyaSprint(state);
+                    return false;
+                }
+            }
+
             case "夜兰":
             {
                 try
@@ -1342,9 +1701,11 @@ public partial class PathExecutor
 
     /// <summary>
     /// 检查当前路径转向角是否超过角色的阈值，是则应提前下车。
+    /// 登记在 <see cref="TurnAngleExemptAvatars"/> 中的角色（安娜丝塔夏）永不因转向下车。
     /// </summary>
     private bool IsTurnTooSharp(WaypointForTrack waypoint, WaypointForTrack? nextWaypoint, string avatarName)
     {
+        if (TurnAngleExemptAvatars.Contains(avatarName)) return false;
         if (CurWaypoint.Item1 <= 0) return false;
         var prev = CurWaypoints.Item2[CurWaypoint.Item1 - 1];
         var angle = CalculateTurnAngle(prev, waypoint, nextWaypoint);

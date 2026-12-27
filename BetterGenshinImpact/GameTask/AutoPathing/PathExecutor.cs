@@ -964,6 +964,14 @@ public partial class PathExecutor
             // 只有设置为run才会一直疾跑
             if (waypoint.MoveMode == MoveModeEnum.Run.Code)
             {
+                // 赶路分支会自己点按冲刺，而 fastMode 是本地变量感知不到分支的操作。
+                // 分支接管时会把键松开，这里必须同步"未按住"的认知，
+                // 否则分支松开后 fastMode 仍为 true，主循环就再也不会补按（一直慢走）。
+                if (ConsumeSprintStateDirty(hurryOnState))
+                {
+                    fastMode = false;
+                }
+
                 if (distance > 20 != fastMode) // 距离大于20时可以使用疾跑/自由泳
                 {
                     if (fastMode)
