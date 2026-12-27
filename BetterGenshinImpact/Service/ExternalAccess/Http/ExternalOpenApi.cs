@@ -59,7 +59,7 @@ internal static partial class ExternalOpenApi
         var properties = request["properties"]!.AsObject();
         var required = request["required"]?.AsArray().Select(name => (string)name!).ToHashSet() ?? [];
         var routeParameters = RouteParameterRegex().Matches(route.Pattern).Select(match => match.Groups[1].Value).ToHashSet();
-        // GET 和 DELETE 的参数写在地址中，其余写在请求体中
+        // GET 和 DELETE 的参数写在地址中，其余写在请求体中；地址不能表示数组，数组始终写在请求体中
         var usesBody = route.Method is not ("GET" or "DELETE");
 
         // 1. 地址中的参数
@@ -67,7 +67,7 @@ internal static partial class ExternalOpenApi
         foreach (var (name, schema) in properties.ToArray())
         {
             var isRouteParameter = routeParameters.Contains(name);
-            if (!isRouteParameter && usesBody)
+            if (!isRouteParameter && (usesBody || IsArray(schema)))
             {
                 continue;
             }
@@ -109,6 +109,14 @@ internal static partial class ExternalOpenApi
         };
         return result;
     }
+
+    /// <summary>参数是否为数组；可以为空的数组，类型写成 <c>["array", "null"]</c>。</summary>
+    private static bool IsArray(JsonNode? schema) => schema?["type"] switch
+    {
+        JsonArray types => types.Any(type => (string?)type == "array"),
+        JsonValue type => (string?)type == "array",
+        _ => false
+    };
 
     /// <summary>生成成功响应的描述。</summary>
     private static JsonObject CreateResponse(ExternalOperation operation, JsonObject components)

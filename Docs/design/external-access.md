@@ -34,20 +34,11 @@
 
 MCP 使用 `ModelContextProtocol.AspNetCore` 的无状态 Streamable HTTP 传输，主实例挂载在 `/mcp`，子实例为 `/i/<实例 ID>/mcp`，不提供旧式 SSE 端点。工具由操作注册表生成。未启用 MCP 时不映射该路由。
 
-## 网页版
-
-启用 HTTP API 时，主实例在根地址提供程序目录下 `webui` 文件夹中的网页；子实例不提供，网页通过主实例的实例列表取得各子实例的地址。
-
-- 网页文件不含数据，因此不要求令牌，Host 校验照常进行。`/api`、`/mcp`、`/ws` 不受影响。
-- 找不到对应文件、也没有扩展名的地址返回 `index.html`，由网页自己处理；缺少的脚本、图片返回 `404`。没有网页文件时显示说明。
-- 响应带 `Cache-Control: no-cache`，更新软件后不会继续使用旧网页。
-- 设置页的“打开网页版”用默认浏览器打开 `http://127.0.0.1:<端口>/#token=<令牌>`。`#` 之后的内容不会发送给服务，网页应在读取后立即从地址栏清除。
-
 ## 鉴权、CORS 与本机边界
 
 - HTTP API（包括接口描述 `/api/v1/openapi.json`）与 MCP 要求 `Authorization: Bearer <token>`，缺失或错误时返回 `401`。
 - 令牌通过固定时间比较校验，服务日志不得记录令牌。
-- CORS 允许任意 Origin、Header 和 Method，不允许 Cookie 或 credentials；预检 `OPTIONS` 不要求鉴权。
+- CORS 允许任意 Origin、Header 和 Method，不允许 Cookie 或 credentials；预检 `OPTIONS` 不要求鉴权。在线的网页版因此可以直接访问本机接口，BetterGI 自身不提供网页。
 - WebSocket 日志同样需要令牌。浏览器不能为 WebSocket 设置请求头，因此只有这个地址另外接受 `?access_token=<token>`。日志可能包含路径、脚本名、异常堆栈等信息。
 - Kestrel 只监听 loopback；额外的 Host 校验只接受 `localhost` 或 loopback IP，降低 DNS rebinding 风险。
 

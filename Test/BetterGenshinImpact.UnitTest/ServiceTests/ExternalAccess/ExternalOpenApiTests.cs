@@ -51,6 +51,16 @@ public class ExternalOpenApiTests
         Assert.True((bool)GetOperation("/instances", "get")["x-primary-only"]!);
     }
 
+    /// <summary>地址不能表示数组，DELETE 的数组参数也写在请求体中。</summary>
+    [Fact]
+    public void ArrayParameters_ShouldBeInBody()
+    {
+        var clear = GetOperation("/accounts/{accountId}/route-completions", "delete");
+        Assert.Equal("accountId", (string?)Assert.Single(clear["parameters"]!.AsArray())!["name"]);
+        var body = clear["requestBody"]!["content"]!["application/json"]!["schema"]!;
+        Assert.Equal(["routes"], body["properties"]!.AsObject().Select(property => property.Key));
+    }
+
     /// <summary>所有引用都指向公共部分中存在的内容；公共部分不含可以为 null 的写法。</summary>
     [Fact]
     public void References_ShouldBeResolvable()

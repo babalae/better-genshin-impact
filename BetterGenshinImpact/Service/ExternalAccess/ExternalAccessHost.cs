@@ -10,7 +10,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -52,9 +51,7 @@ public sealed class ExternalAccessHost(
     {
         var config = configService.Get().ExternalAccessConfig;
         var isPrimary = identity.PathPrefix.Length == 0;
-        // 网页依赖 HTTP API
-        var features = new ExternalAccessFeatures(config.HttpApiEnabled, config.WebSocketEnabled && isPrimary, config.McpEnabled,
-            config.HttpApiEnabled && isPrimary ? Path.Combine(AppContext.BaseDirectory, ExternalWebUi.DirectoryName) : null);
+        var features = new ExternalAccessFeatures(config.HttpApiEnabled, config.WebSocketEnabled && isPrimary, config.McpEnabled);
         if (!features.IsAnyEnabled)
         {
             state.Update(ExternalAccessServiceStatus.Disabled, "外部访问服务未启用", "未启动");
@@ -70,7 +67,6 @@ public sealed class ExternalAccessHost(
             var port = await ListenAsync(config.Port, features, cancellationToken).ConfigureAwait(false);
             var address = $"http://127.0.0.1:{port}{identity.PathPrefix}";
             state.BaseUrl = features.Http ? identity.GetBaseUrl(port) : null;
-            state.WebUiAddress = features.WebUiDirectory is null ? null : $"{address}/";
             state.Update(ExternalAccessServiceStatus.Running, "配置开关和端口将在下次重启时重新加载", address);
             logger.LogInformation("外部访问服务已启动：{Address}，HTTP={HttpEnabled}，WebSocket={WebSocketEnabled}，MCP={McpEnabled}",
                 address, features.Http, features.LogSocket, features.Mcp);

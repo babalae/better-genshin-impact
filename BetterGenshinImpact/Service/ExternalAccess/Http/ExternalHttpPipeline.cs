@@ -17,9 +17,7 @@ internal static class ExternalHttpPipeline
     /// <param name="app">服务。</param>
     /// <param name="identity">当前实例身份。</param>
     /// <param name="tokens">访问令牌。</param>
-    /// <param name="webUiDirectory">网页文件目录；不提供网页时为 null。</param>
-    public static void UseExternalAccessChecks(this WebApplication app, ExternalInstanceIdentity identity, ExternalAccessTokenService tokens,
-        string? webUiDirectory)
+    public static void UseExternalAccessChecks(this WebApplication app, ExternalInstanceIdentity identity, ExternalAccessTokenService tokens)
     {
         // 1. Host 必须是本机回环地址，阻止 DNS rebinding
         app.Use(async (context, next) =>
@@ -50,13 +48,7 @@ internal static class ExternalHttpPipeline
                 "这个地址不属于当前实例，请通过主实例重新获取实例地址。", new { instanceId = identity.Id }));
         });
 
-        // 4. 网页文件不需要令牌
-        if (webUiDirectory is not null)
-        {
-            app.UseExternalWebUi(webUiDirectory);
-        }
-
-        // 5. 令牌
+        // 4. 令牌
         app.Use(async (context, next) =>
         {
             if (IsAuthorized(context.Request, tokens))

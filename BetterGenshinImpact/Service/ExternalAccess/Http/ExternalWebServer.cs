@@ -23,8 +23,7 @@ namespace BetterGenshinImpact.Service.ExternalAccess.Http;
 /// <param name="Http">HTTP API。</param>
 /// <param name="LogSocket">实时日志 WebSocket，只在主实例提供。</param>
 /// <param name="Mcp">MCP。</param>
-/// <param name="WebUiDirectory">网页文件目录；不提供网页时为 null。只在主实例提供。</param>
-public sealed record ExternalAccessFeatures(bool Http, bool LogSocket, bool Mcp, string? WebUiDirectory = null)
+public sealed record ExternalAccessFeatures(bool Http, bool LogSocket, bool Mcp)
 {
     /// <summary>是否启用了任意一种接入方式。</summary>
     public bool IsAnyEnabled => Http || LogSocket || Mcp;
@@ -103,7 +102,7 @@ internal sealed class ExternalWebServer(
         }
 
         var app = builder.Build();
-        app.UseExternalAccessChecks(identity, tokens, features.WebUiDirectory);
+        app.UseExternalAccessChecks(identity, tokens);
         app.UseRouting();
         if (features.Http)
         {

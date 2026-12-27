@@ -226,24 +226,6 @@
                 </Grid>
                 <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
                 <Grid Margin="16">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0">
-                        <ui:TextBlock FontTypography="Body" Text="网页版" />
-                        <ui:TextBlock Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                      Text="用浏览器查看状态和操作 BetterGI，打开时自动带上访问令牌"
-                                      TextWrapping="Wrap" />
-                    </StackPanel>
-                    <ui:Button Grid.Column="1"
-                               Margin="16,0,24,0"
-                               VerticalAlignment="Center"
-                               Command="{Binding OpenWebUiCommand}"
-                               Content="打开网页版" />
-                </Grid>
-                <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
-                <Grid Margin="16">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
