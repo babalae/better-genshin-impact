@@ -100,8 +100,14 @@ public sealed class InstanceService : IHostedService, IAsyncDisposable, IPulonia
             puloniaRunMessageHandler,
             () => ChildSessionCloseRequested?.Invoke(),
             ReceiveExternalAccessReport,
+            (endpoint, batch) => LogsReceived?.Invoke(endpoint, batch.Entries),
             logger);
     }
+
+    /// <summary>
+    /// 主实例收到子实例转发的日志时触发，在命名管道后台线程上调用。
+    /// </summary>
+    public event Action<InstanceEndpoint, IReadOnlyList<InstanceLogEntry>>? LogsReceived;
 
     /// <summary>
     /// 主实例收到子实例关闭桌面分身的请求时触发。
@@ -974,6 +980,20 @@ public sealed class InstanceService : IHostedService, IAsyncDisposable, IPulonia
         }
     }
 
+    /// <summary>
+    /// 子实例当前是否已连接根实例。
+    /// </summary>
+    public bool IsConnectedToRoot
+    {
+        get
+        {
+            lock (_rootConnectionLock)
+            {
+                return _rootConnection is not null;
+            }
+        }
+    }
+
     private InstanceConnection GetRequiredRootConnection()
     {
         lock (_rootConnectionLock)
@@ -1100,6 +1120,19 @@ public sealed class InstanceService : IHostedService, IAsyncDisposable, IPulonia
             report,
             RequestTimeout,
             _lifetimeCancellationTokenSource.Token).ConfigureAwait(false);
+        EnsureSuccessfulResponse(response);
+    }
+
+    /// <summary>
+    /// 子实例向根实例转发一批日志。
+    /// </summary>
+    /// <param name="batch">日志。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <exception cref="InvalidOperationException">没有连接根实例，或根实例拒绝。</exception>
+    public async Task ForwardLogsAsync(InstanceLogBatch batch, CancellationToken ct)
+    {
+        var response = await GetRequiredRootConnection().SendRequestAsync(InstanceOperations.LogsForward, batch, RequestTimeout, ct)
+            .ConfigureAwait(false);
         EnsureSuccessfulResponse(response);
     }
 

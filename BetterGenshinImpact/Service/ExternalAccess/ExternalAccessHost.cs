@@ -2,6 +2,7 @@ using BetterGenshinImpact.Service.ExternalAccess.Core;
 using BetterGenshinImpact.Service.ExternalAccess.Events;
 using BetterGenshinImpact.Service.ExternalAccess.Http;
 using BetterGenshinImpact.Service.ExternalAccess.Instances;
+using BetterGenshinImpact.Service.ExternalAccess.Logging;
 using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.Service.Interface;
 using Microsoft.AspNetCore.Builder;
@@ -9,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -24,6 +26,7 @@ public sealed class ExternalAccessHost(
     ExternalInstanceIdentity identity,
     ExternalAccessState state,
     ExternalAccessTokenService tokenService,
+    ExternalLogForwarder logForwarder,
     IServiceProvider serviceProvider,
     ILogger<ExternalAccessHost> logger) : IHostedLifecycleService
 {
@@ -48,7 +51,10 @@ public sealed class ExternalAccessHost(
     public async Task StartedAsync(CancellationToken cancellationToken)
     {
         var config = configService.Get().ExternalAccessConfig;
-        var features = new ExternalAccessFeatures(config.HttpApiEnabled, config.WebSocketEnabled && identity.PathPrefix.Length == 0, config.McpEnabled);
+        var isPrimary = identity.PathPrefix.Length == 0;
+        // 网页依赖 HTTP API
+        var features = new ExternalAccessFeatures(config.HttpApiEnabled, config.WebSocketEnabled && isPrimary, config.McpEnabled,
+            config.HttpApiEnabled && isPrimary ? Path.Combine(AppContext.BaseDirectory, ExternalWebUi.DirectoryName) : null);
         if (!features.IsAnyEnabled)
         {
             state.Update(ExternalAccessServiceStatus.Disabled, "外部访问服务未启用", "未启动");
@@ -64,6 +70,7 @@ public sealed class ExternalAccessHost(
             var port = await ListenAsync(config.Port, features, cancellationToken).ConfigureAwait(false);
             var address = $"http://127.0.0.1:{port}{identity.PathPrefix}";
             state.BaseUrl = features.Http ? identity.GetBaseUrl(port) : null;
+            state.WebUiAddress = features.WebUiDirectory is null ? null : $"{address}/";
             state.Update(ExternalAccessServiceStatus.Running, "配置开关和端口将在下次重启时重新加载", address);
             logger.LogInformation("外部访问服务已启动：{Address}，HTTP={HttpEnabled}，WebSocket={WebSocketEnabled}，MCP={McpEnabled}",
                 address, features.Http, features.LogSocket, features.Mcp);
@@ -137,9 +144,15 @@ public sealed class ExternalAccessHost(
 
         // 开始监听后再发布事件和检查子实例，启动失败时不留下后台工作
         serviceProvider.GetRequiredService<ExternalEventPublisher>().Start(_lifetime.Token);
+        serviceProvider.GetRequiredService<ExternalDataChangeWatcher>().Start(_lifetime.Token);
         if (isPrimary)
         {
             _ = serviceProvider.GetRequiredService<ExternalInstanceManager>().WatchAsync(_lifetime.Token);
+            logForwarder.Receive();
+        }
+        else
+        {
+            _ = logForwarder.ForwardAsync(_lifetime.Token);
         }
 
         return usedPort;

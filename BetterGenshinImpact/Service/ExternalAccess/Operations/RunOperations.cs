@@ -33,6 +33,13 @@ public sealed record ListRunsRequest([property: Description("true 只返回没�
     [property: Description("最多返回多少条，默认 20，上限 100")] int Limit = 20,
     [property: Description("只返回比这个运行 ID 更早的运行，用于翻页")] string? Before = null);
 
+/// <summary>正在执行的任务在本次运行中的位置。</summary>
+/// <param name="TaskName">任务名称；还没有开始第一个任务时为 null。</param>
+/// <param name="TaskType">任务类型。</param>
+/// <param name="Index">第几个任务，从 1 开始；还没有开始第一个任务时为 0。</param>
+/// <param name="Total">本次运行要依次处理的任务数，不含停用的任务。</param>
+public sealed record RunProgressDto(string? TaskName, string? TaskType, int Index, int Total);
+
 /// <summary>一次计划运行。</summary>
 /// <param name="RunId">运行 ID。</param>
 /// <param name="PlanId">计划 ID。</param>
@@ -41,21 +48,25 @@ public sealed record ListRunsRequest([property: Description("true 只返回没�
 /// <param name="Status">状态。</param>
 /// <param name="Message">状态摘要或结束原因。</param>
 /// <param name="CurrentTaskAddress">正在执行或最近结束的任务地址。</param>
+/// <param name="Progress">执行进度，只有正在执行的运行才有。</param>
+/// <param name="AccountId">使用的账户 ID；还没有确定，或不需要账户时为 null。</param>
 /// <param name="SubmittedAt">提交时间。</param>
 /// <param name="StartedAt">开始执行的时间。</param>
 /// <param name="FinishedAt">结束时间。</param>
 /// <param name="Results">已结束任务的结果，只在查询单次运行时返回。</param>
 public sealed record RunDto(string RunId, string PlanId, string PlanName, string Source, PuloniaTaskRunStatus Status, string Message,
-    string? CurrentTaskAddress, DateTimeOffset SubmittedAt, DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt,
-    IReadOnlyList<RunTaskResultDto>? Results)
-{
-    /// <summary>由运行视图转换。</summary>
-    /// <param name="run">运行视图。</param>
-    /// <param name="includesResults">是否包含各任务的结果。</param>
-    public static RunDto From(PuloniaTaskRunView run, bool includesResults = false) => new(run.RunId, run.PlanId, run.PlanName,
-        run.Source, run.Status, run.Message, run.CurrentTaskAddress, run.SubmittedAt, run.StartedAt, run.FinishedAt,
-        includesResults ? run.NodeResults.Select(RunTaskResultDto.From).ToArray() : null);
-}
+    string? CurrentTaskAddress, RunProgressDto? Progress, string? AccountId, DateTimeOffset SubmittedAt, DateTimeOffset? StartedAt,
+    DateTimeOffset? FinishedAt, IReadOnlyList<RunTaskResultDto>? Results);
+
+/// <summary>运行识别到的一种获得物。</summary>
+/// <param name="Name">名称。</param>
+/// <param name="Count">数量，没有识别到时为 null。</param>
+public sealed record RunGainDto(string Name, int? Count);
+
+/// <summary>一项可以直接展示的关键结果。</summary>
+/// <param name="Label">中文名称。</param>
+/// <param name="Value">内容。</param>
+public sealed record RunHighlightDto(string Label, JsonNode? Value);
 
 /// <summary>运行中一个任务的结果。</summary>
 /// <param name="TaskAddress">任务地址。</param>
@@ -66,17 +77,23 @@ public sealed record RunDto(string RunId, string PlanId, string PlanName, string
 /// <param name="Message">说明。</param>
 /// <param name="StartedAt">开始时间。</param>
 /// <param name="FinishedAt">结束时间。</param>
+/// <param name="Gains">识别到的获得物。</param>
+/// <param name="Highlights">整理后的关键结果，与软件的执行记录一致。</param>
 /// <param name="Data">任务自己的结果数据。</param>
 public sealed record RunTaskResultDto(string TaskAddress, string TaskName, string TaskType, int Attempt, PuloniaTaskNodeStatus Status,
-    string Message, DateTimeOffset StartedAt, DateTimeOffset FinishedAt, JsonNode? Data)
+    string Message, DateTimeOffset StartedAt, DateTimeOffset FinishedAt, IReadOnlyList<RunGainDto> Gains,
+    IReadOnlyList<RunHighlightDto> Highlights, JsonNode? Data)
 {
     /// <summary>由节点结果转换。</summary>
     public static RunTaskResultDto From(PuloniaTaskNodeResult result) => new(result.TaskAddress, result.TaskName, result.TaskType,
-        result.Attempt, result.Status, result.Message, result.StartedAt, result.FinishedAt, ExternalAccessJson.ToNode(result.Data));
+        result.Attempt, result.Status, result.Message, result.StartedAt, result.FinishedAt,
+        PuloniaTaskResultInterpreter.ReadGains(result).Select(gain => new RunGainDto(gain.Name, gain.Count)).ToArray(),
+        PuloniaTaskResultInterpreter.ReadEntries(result).Select(entry => new RunHighlightDto(entry.Label, ExternalAccessJson.ToNode(entry.Value))).ToArray(),
+        ExternalAccessJson.ToNode(result.Data));
 }
 
 /// <summary>任务计划的运行，只涉及当前实例。同一实例的运行依次排队。</summary>
-public sealed class RunOperations(IPuloniaTaskService tasks) : IExternalOperations
+public sealed class RunOperations(IPuloniaTaskService tasks, RunReader reader) : IExternalOperations
 {
     /// <summary>经接口启动的运行在执行记录中的来源。</summary>
     private const string Source = "external";
@@ -113,13 +130,13 @@ public sealed class RunOperations(IPuloniaTaskService tasks) : IExternalOperatio
         }
 
         return runs.Where(run => request.Active is not { } active || PuloniaTaskRunClassifier.IsActive(run.Status) == active)
-            .Take(Math.Clamp(request.Limit, 1, MaxLimit)).Select(run => RunDto.From(run)).ToArray();
+            .Take(Math.Clamp(request.Limit, 1, MaxLimit)).Select(run => reader.Read(run)).ToArray();
     }
 
     /// <summary>取得一次运行及各任务的结果。</summary>
     [ExternalOperation("runs.get", ExternalAccessLevel.Read, "取得一次计划运行的状态和各任务的结果")]
     public async Task<RunDto> GetAsync(RunRequest request, CancellationToken ct)
-        => RunDto.From(await FindAsync(request.RunId, ct).ConfigureAwait(false), includesResults: true);
+        => reader.Read(await FindAsync(request.RunId, ct).ConfigureAwait(false), includesResults: true);
 
     /// <summary>取消一次运行，不等待它退出。</summary>
     [ExternalOperation("runs.cancel", ExternalAccessLevel.Control, "取消一次计划运行，不等待它退出", StartsBackgroundWork = true)]

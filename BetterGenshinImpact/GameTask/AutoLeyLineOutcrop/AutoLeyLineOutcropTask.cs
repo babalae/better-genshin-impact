@@ -65,6 +65,9 @@ public class AutoLeyLineOutcropTask : ISoloTask<AutoLeyLineOutcropParam, ResinCl
     /// <summary>自动地脉花支持的战斗策略与打法。</summary>
     public static CombatSetupCapability CombatCapability => CombatCapabilities.LeyLineOutcrop;
 
+    /// <summary>自动地脉花支持的国家。</summary>
+    public static IReadOnlyList<string> SupportedCountries { get; } = ["蒙德", "璃月", "稻妻", "须弥", "枫丹", "纳塔", "挪德卡莱", "至冬"];
+
     /// <summary>
     /// 独立任务稳定标识。
     /// </summary>

@@ -132,11 +132,20 @@ data: {"type":"run.changed","time":"2026-12-27T20:30:01+08:00","instance":"prima
 | `run.changed` | 计划运行的状态或当前任务变化 | [Run](#run)，不含各任务的结果 |
 | `soloRun.changed` | 独立任务状态变化，结束时带结果 | [SoloRun](#solorun) |
 | `activity.changed` | 任务开始、结束、暂停、继续，最多延迟约 1 秒 | `{ "activity": ... }`，内容为 [Activity](#activity)，空闲时为 `null` |
-| `runtime.changed` | 截图器启动、停止 | [Runtime](#runtime) |
+| `runtime.changed` | 截图器启动、停止或启动失败 | [Runtime](#runtime) |
+| `data.changed` | 数据变化，约 0.5 秒内的多次变化合并成一条 | [DataChanged](#datachanged)，只说明哪一类数据变了，需要重新查询 |
 | `instance.changed` | 只在主实例：实例新建，或状态、地址变化 | [ExternalInstance](#externalinstance) |
 | `instance.deleted` | 只在主实例：实例被删除 | `{ "id": "webview-7f3a9c21" }` |
 
 断线期间的事件不会补发。重新连接后，先查询 `GET /status` 和正在等待的运行。
+
+## 接口描述
+
+`GET /openapi.json` 返回 OpenAPI 3.1 描述，由程序中的接口声明直接生成，始终与当前版本一致，可以导入接口调试工具或用来生成代码。需要令牌，没有对应的 MCP 工具。只包含当前实例提供的接口，`x-level` 是级别，`x-primary-only` 表示只有主实例提供。
+
+## 网页版
+
+启用 HTTP API 后，主实例在 `http://127.0.0.1:30648/` 提供程序目录下 `webui` 文件夹中的网页，不需要令牌；网页调用接口时仍然需要。在软件的“设置 → 本机外部访问服务”中点击“打开网页版”时，令牌放在网址的 `#token=` 之后，这部分不会发送给服务。
 
 ## 实时日志
 
@@ -146,9 +155,12 @@ data: {"type":"run.changed","time":"2026-12-27T20:30:01+08:00","instance":"prima
 ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 ```
 
+包括主实例和正在运行的子实例的日志，用 `instanceId` 区分。
+
 - 令牌放在 `Authorization` 请求头中；浏览器不能设置请求头，可以改用 `&access_token=<令牌>`。只有这个地址接受这种写法。
 - `minimumLevel` 可以是 `Verbose`、`Debug`、`Information`、`Warning`、`Error`、`Fatal`，默认 `Information`。
-- 连接后先发送最近最多 200 条日志，再持续推送新日志，每条是一个 [ExternalLogEvent](#externallogevent)。
+- `instanceId` 为实例 ID 时，只接收这个实例的日志。
+- 连接后先发送最近的日志（每个实例最多 200 条），再持续推送新日志，每条是一个 [ExternalLogEvent](#externallogevent)。
 - 接收过慢时会丢弃最旧的日志，并发送 `{ "type": "dropped", "count": 12 }`。
 
 ## MCP
@@ -181,7 +193,7 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 | [`POST /instances/{id}/start`](#post-instancesidstart) | 启动云原神实例或桌面分身 | 控制 |
 | [`POST /instances/{id}/stop`](#post-instancesidstop) | 清理启动失败或失去联系的实例 | 控制 |
 | [`DELETE /instances/{id}`](#delete-instancesid) | 删除已停止的云原神实例 | 管理 |
-| [`GET /logs`](#get-logs) | 查询主实例最近的日志 | 只读 |
+| [`GET /logs`](#get-logs) | 查询主实例和正在运行的子实例最近的日志 | 只读 |
 
 **状态与运行环境**
 
@@ -222,9 +234,13 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 | [`GET /plans/{planId}`](#get-plansplanid) | 取得一个任务计划的完整内容 | 只读 |
 | [`GET /plans/{planId}/preview`](#get-plansplanidpreview) | 预测运行一次计划时哪些任务会执行、哪些会跳过 | 只读 |
 | [`PATCH /plans/{planId}/triggers/{triggerId}`](#patch-plansplanidtriggerstriggerid) | 启用或停用计划的一个定时或快捷键触发器 | 控制 |
+| [`GET /plan-triggers`](#get-plan-triggers) | 列出全部计划的定时和快捷键触发器：下次什么时候运行，上次是否按时运行 | 只读 |
 | [`POST /plans`](#post-plans) | 新建任务计划 | 管理 |
 | [`PUT /plans/{planId}`](#put-plansplanid) | 用完整内容替换一个任务计划 | 管理 |
 | [`DELETE /plans/{planId}`](#delete-plansplanid) | 删除一个任务计划 | 管理 |
+| [`GET /task-types`](#get-task-types) | 列出可以放进计划的任务类型，包括各独立任务、路线、JS 脚本和键鼠脚本 | 只读 |
+| [`GET /task-types/{taskType}`](#get-task-typestasktype) | 取得一种任务的参数和共享设置说明，包括中文名、默认值和可选内容 | 只读 |
+| [`POST /plan-tasks`](#post-plan-tasks) | 按任务类型或脚本生成一个计划任务并返回，不会保存；放进计划内容的 children 后用 plans.create 或 plans.update 保存 | 控制 |
 | [`POST /runs`](#post-runs) | 运行一个已保存的任务计划 | 控制 |
 | [`GET /runs`](#get-runs) | 列出当前实例的计划运行 | 只读 |
 | [`GET /runs/{runId}`](#get-runsrunid) | 取得一次计划运行的状态和各任务的结果 | 只读 |
@@ -237,6 +253,7 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 | [`GET /solo-tasks`](#get-solo-tasks) | 列出自动秘境、自动伐木等可以单独运行的任务 | 只读 |
 | [`GET /solo-tasks/{taskId}`](#get-solo-taskstaskid) | 取得一个独立任务的参数说明 | 只读 |
 | [`POST /solo-runs`](#post-solo-runs) | 启动一个独立任务 | 控制 |
+| [`GET /solo-runs`](#get-solo-runs) | 列出正在运行和最近结束的独立任务，包括从软件界面启动的，最近开始的在前；软件重启后不再保留 | 只读 |
 | [`GET /solo-runs/{runId}`](#get-solo-runsrunid) | 查询一次独立任务运行的状态和结果 | 只读 |
 | [`POST /solo-runs/{runId}/stop`](#post-solo-runsrunidstop) | 停止一次独立任务运行 | 控制 |
 
@@ -256,6 +273,7 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 | [`GET /repositories`](#get-repositories) | 列出脚本仓库 | 只读 |
 | [`POST /repositories/{id}/sync`](#post-repositoriesidsync) | 从网络同步一个脚本仓库 | 控制 |
 | [`GET /scripts`](#get-scripts) | 浏览或搜索路线、JS 脚本和键鼠脚本 | 只读 |
+| [`GET /scripts/detail`](#get-scriptsdetail) | 取得一个脚本的说明；JS 脚本还包括 README 和可以填写的设置项 | 只读 |
 | [`POST /script-runs`](#post-script-runs) | 直接运行一个脚本或一个路线目录 | 控制 |
 | [`GET /script-groups`](#get-script-groups) | 列出旧调度器的配置组 | 只读 |
 | [`POST /script-groups/{name}/run`](#post-script-groupsnamerun) | 运行旧调度器的一个配置组 | 控制 |
@@ -266,6 +284,7 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 | --- | --- | --- |
 | [`GET /settings`](#get-settings) | 列出可以读取和修改的设置分类 | 只读 |
 | [`GET /settings/{section}`](#get-settingssection) | 读取一个分类的全部设置 | 只读 |
+| [`GET /settings/{section}/schema`](#get-settingssectionschema) | 取得一个分类的全部设置说明：类型、默认值、可选内容、名称和说明 | 只读 |
 | [`PATCH /settings/{section}`](#patch-settingssection) | 修改一个分类中的若干设置 | 管理 |
 | [`GET /combat-teams`](#get-combat-teams) | 取得全部战斗队伍和默认队伍 | 只读 |
 | [`PUT /combat-teams`](#put-combat-teams) | 用完整内容替换全部战斗队伍 | 管理 |
@@ -509,14 +528,15 @@ DELETE /instances/webview-7f3a9c21?confirmed=true
 
 ### GET /logs
 
-查询主实例最近的日志，按时间从旧到新。
+查询主实例和正在运行的子实例最近的日志，按时间从旧到新。
 
 操作 ID `logs.list` · MCP 工具 `logs_list` · 级别：只读
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
 | `minimumLevel` | 查询 | 字符串 | 否 | 最低级别：Debug、Information、Warning、Error，默认 Information |
-| `limit` | 查询 | 整数 | 否 | 最多返回最近多少条，上限 200；默认 `200` |
+| `limit` | 查询 | 整数 | 否 | 最多返回最近多少条，默认 200；每个实例最多保留 200 条 |
+| `instanceId` | 查询 | 字符串 | 否 | 只返回这个实例的日志，取自 instances.list；不填则包括全部实例 |
 
 请求：
 
@@ -536,12 +556,14 @@ GET /logs?minimumLevel=Warning&limit=50
     "source": "BetterGenshinImpact.GameTask.TaskRunner",
     "message": "示例日志",
     "exception": null,
+    "instanceId": "primary",
     "instance": "Primary:S1:P12345:T1766838600000"
   }
 ]
 ```
 
-实时日志见[实时日志](#实时日志)。
+- 子实例的日志由它自己转发到主实例，会晚约 0.2 秒；正文和异常超过 3000 字的部分被截断。
+- 实时日志见[实时日志](#实时日志)。
 
 ## 状态与运行环境
 
@@ -604,7 +626,7 @@ GET /status
 ```json
 {
   "instance": {"id": "webview-7f3a9c21", "key": "webview:小号", "name": "小号", "type": "webView"},
-  "runtime": {"state": "running"},
+  "runtime": {"state": "running", "lastError": null},
   "activity": {"kind": "run", "id": "run_20261227-203000-ab12", "name": "每日采集", "paused": false},
   "queuedRuns": 1
 }
@@ -660,7 +682,7 @@ POST /system/shutdown
 
 ### POST /runtime/start
 
-启动截图器，并按软件设置决定是否同时启动游戏；立即返回，用 system.status 查看是否已启动。
+启动截图器，并按软件设置决定是否同时启动游戏；立即返回，用 system.status 查看是否已启动，失败原因在 lastError 中。
 
 操作 ID `runtime.start` · MCP 工具 `runtime_start` · 级别：控制
 
@@ -673,10 +695,10 @@ POST /runtime/start
 响应：`202 Accepted`，[Runtime](#runtime)
 
 ```json
-{"state": "starting"}
+{"state": "starting", "lastError": null}
 ```
 
-重复调用时返回当前状态。启动失败的原因写在日志中。
+重复调用时返回当前状态。启动失败时 `state` 回到 `stopped`，原因见 `GET /status` 中的 `runtime.lastError`。
 
 ### POST /runtime/stop
 
@@ -1168,6 +1190,42 @@ PATCH /plans/pln_q8x7nenty5j5ze13/triggers/trg_fbbef67w1tj5hy67
 
 启用“停止当前任务”类触发器时返回 `needs_confirm`，带 `confirmed: true` 重试。
 
+### GET /plan-triggers
+
+列出全部计划的定时和快捷键触发器：下次什么时候运行，上次是否按时运行。
+
+操作 ID `plans.listTriggers` · MCP 工具 `plans_list_triggers` · 级别：只读
+
+请求：
+
+```http
+GET /plan-triggers
+```
+
+响应：`200 OK`，[PlanTriggerStatus](#plantriggerstatus) 数组
+
+```json
+[
+  {
+    "planId": "pln_q8x7nenty5j5ze13",
+    "planName": "每日采集",
+    "triggerId": "trg_3h8d1mz0q5c7w2xa",
+    "text": "每天 08:00",
+    "kind": "schedule",
+    "enabled": true,
+    "instances": ["primary"],
+    "isHandledHere": true,
+    "nextAt": "2026-12-28T08:00:00+08:00",
+    "lastOutcome": "submitted",
+    "lastRunId": "run_20261227-080001-c3d4",
+    "lastRunStatus": "succeeded",
+    "lastMessage": "执行完成。"
+  }
+]
+```
+
+每个实例只负责自己的触发器。`isHandledHere` 为 `false` 时，到 `instances` 中的实例查询下次触发时间。
+
 ### POST /plans
 
 新建任务计划；最简单的做法是读取一个相近的计划，修改后提交。
@@ -1437,6 +1495,166 @@ DELETE /plans/pln_q8x7nenty5j5ze13?revision=2
 
 修订号不符时返回 `revision_conflict`；仍被其他计划引用时返回 `invalid_argument`。
 
+### GET /task-types
+
+列出可以放进计划的任务类型，包括各独立任务、路线、JS 脚本和键鼠脚本。
+
+操作 ID `taskTypes.list` · MCP 工具 `task_types_list` · 级别：只读
+
+请求：
+
+```http
+GET /task-types
+```
+
+响应：`200 OK`，[TaskType](#tasktype) 数组
+
+```json
+[
+  {
+    "taskType": "pathing",
+    "name": "地图追踪",
+    "description": "运行一条地图追踪路线。",
+    "group": "",
+    "requiresPath": true
+  },
+  {
+    "taskType": "solo.auto_ley_line_outcrop",
+    "name": "自动地脉花",
+    "description": "自动刷取地脉花。",
+    "group": "树脂与战斗",
+    "requiresPath": false
+  }
+]
+```
+
+`requiresPath` 为 `true` 的类型需要选择脚本。Shell 任务可以执行任意命令，不会列出。
+
+### GET /task-types/{taskType}
+
+取得一种任务的参数和共享设置说明，包括中文名、默认值和可选内容。
+
+操作 ID `taskTypes.get` · MCP 工具 `task_types_get` · 级别：只读
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `taskType` | 路径 | 字符串 | 是 | 任务类型，取自 taskTypes.list |
+
+请求：
+
+```http
+GET /task-types/solo.auto_ley_line_outcrop
+```
+
+响应：`200 OK`，[TaskTypeDetail](#tasktypedetail)
+
+```json
+{
+  "type": {
+    "taskType": "solo.auto_ley_line_outcrop",
+    "name": "自动地脉花",
+    "description": "自动刷取地脉花。",
+    "group": "树脂与战斗",
+    "requiresPath": false
+  },
+  "parameterSchema": {
+    "properties": {
+      "country": {
+        "type": ["string", "null"],
+        "title": "国家",
+        "description": "选择任务前往的国家。",
+        "x-choices": ["蒙德", "璃月", "稻妻", "须弥", "枫丹", "纳塔", "挪德卡莱", "至冬"]
+      },
+      "timeout": {
+        "type": "integer",
+        "title": "战斗超时（秒）",
+        "description": "单次战斗超过这个时间后结束本次战斗。"
+      }
+    },
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "defaultParameters": {"country": "蒙德", "timeout": 120},
+  "settings": [
+    {
+      "key": "party.party_name",
+      "category": "队伍",
+      "name": "队伍名称",
+      "description": "",
+      "schema": {"type": "string"},
+      "default": "",
+      "choices": [],
+      "unit": null,
+      "advanced": false,
+      "visibleWhen": []
+    }
+  ]
+}
+```
+
+示例省略了部分参数和设置。
+
+- `parameterSchema` 是 JSON Schema，`x-choices` 为可选内容，`x-advanced` 为 `true` 的参数通常不需要修改。
+- `settings` 是可以在分组、计划中统一填写的设置，写在任务的 `settings` 中。
+
+### POST /plan-tasks
+
+按任务类型或脚本生成一个计划任务并返回，不会保存；放进计划内容的 children 后用 plans.create 或 plans.update 保存。
+
+操作 ID `plans.createTask` · MCP 工具 `plans_create_task` · 级别：控制
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `taskType` | 请求体 | 字符串 | 是 | 任务类型，取自 taskTypes.list；group 表示空的分组 |
+| `name` | 请求体 | 字符串 | 否 | 任务名称；不填则使用脚本或任务类型的名称 |
+| `path` | 请求体 | 字符串 | 否 | 脚本或目录的路径，取自 scripts.list；不需要脚本的任务不填 |
+| `parameters` | 请求体 | JSON 对象 | 否 | 与默认值不同的任务参数，见 taskTypes.get |
+| `settings` | 请求体 | JSON 对象 | 否 | 要单独设置的共享设置，键为设置项 ID，见 taskTypes.get |
+| `directoryMode` | 请求体 | JSON | 否 | 选择目录时的添加方式：reference 每次运行前重新读取目录，structured 按子目录展开成分组，flat 全部展开到同一个分组；默认 `"reference"` |
+
+请求：
+
+```http
+POST /plan-tasks
+```
+
+请求体：
+
+```json
+{
+  "taskType": "solo.auto_ley_line_outcrop",
+  "name": "璃月地脉花",
+  "parameters": {"country": "璃月"}
+}
+```
+
+响应：`200 OK`
+
+```json
+{
+  "id": "tsk_9g6v0gsdrd7k1rvw",
+  "name": "璃月地脉花",
+  "task_type": "solo.auto_ley_line_outcrop",
+  "path": null,
+  "is_enabled": true,
+  "parameters": {"country": "璃月"},
+  "settings": {},
+  "children": [],
+  "policy": {
+    "timeout_seconds": null,
+    "failure_behavior": null,
+    "max_retries": null,
+    "retry_delay_seconds": null
+  },
+  "source": null
+}
+```
+
+只生成任务，不会保存。把它放进计划的 `root_task.children`，再用 `POST /plans` 或 `PUT /plans/{planId}` 保存。
+
+- `taskType` 填 `group` 时得到空分组。
+- 没有写的参数在运行时使用默认值。
+
 ### POST /runs
 
 运行一个已保存的任务计划，返回运行 ID；已有任务时排队等待。
@@ -1501,6 +1719,8 @@ GET /runs?active=true&limit=20
     "status": "running",
     "message": "正在执行“自动伐木”（第 1/1 次）。",
     "currentTaskAddress": "pln_q8x7nenty5j5ze13/tsk_ajc5wx8j8ca9cafp/tsk_jd3yg7dd2wf9r869",
+    "progress": {"taskName": "自动伐木", "taskType": "solo.auto_wood", "index": 1, "total": 1},
+    "accountId": "acc_main",
     "submittedAt": "2026-12-27T20:30:00+08:00",
     "startedAt": "2026-12-27T20:30:01+08:00",
     "finishedAt": null,
@@ -1538,6 +1758,8 @@ GET /runs/run_20261227-203000-ab12
   "status": "succeeded",
   "message": "执行完成。",
   "currentTaskAddress": "pln_q8x7nenty5j5ze13/tsk_ajc5wx8j8ca9cafp/tsk_jd3yg7dd2wf9r869",
+  "progress": null,
+  "accountId": "acc_main",
   "submittedAt": "2026-12-27T20:30:00+08:00",
   "startedAt": "2026-12-27T20:30:01+08:00",
   "finishedAt": "2026-12-27T20:52:10+08:00",
@@ -1551,13 +1773,17 @@ GET /runs/run_20261227-203000-ab12
       "message": "执行完成。",
       "startedAt": "2026-12-27T20:30:01+08:00",
       "finishedAt": "2026-12-27T20:52:10+08:00",
+      "gains": [{"name": "竹节", "count": 60}],
+      "highlights": [{"label": "伐木轮数", "value": 10}],
       "data": null
     }
   ]
 }
 ```
 
-`status` 为 `queued`、`running`、`cancelling` 时表示还没结束。
+- `status` 为 `queued`、`running`、`cancelling` 时表示还没结束。
+- `progress` 只有正在执行的运行才有。
+- `gains` 和 `highlights` 与软件的执行记录显示的一致，没有时为空数组。
 
 ### POST /runs/{runId}/cancel
 
@@ -1624,7 +1850,10 @@ GET /solo-tasks/auto_wood
   "description": "自动循环伐木",
   "group": "日常",
   "parameterSchema": {
-    "properties": {"wood_round_num": {"type": "integer"}, "wood_daily_max_count": {"type": "integer"}},
+    "properties": {
+      "wood_round_num": {"type": "integer", "title": "伐木循环次数"},
+      "wood_daily_max_count": {"type": "integer", "title": "每日伐木上限"}
+    },
     "additionalProperties": false,
     "type": "object"
   },
@@ -1633,7 +1862,8 @@ GET /solo-tasks/auto_wood
 }
 ```
 
-`requiredInput` 有值时，说明启动前还缺内容，例如没有选择战斗策略。
+- `parameterSchema` 带有中文名、说明和可选内容，写法见 [`GET /task-types/{taskType}`](#get-task-typestasktype)。
+- `requiredInput` 有值时，说明启动前还缺内容，例如没有选择战斗策略。
 
 ### POST /solo-runs
 
@@ -1665,7 +1895,10 @@ POST /solo-runs
 {
   "runId": "3f0c9a52-6f0e-4b43-9d0e-7a7e3c1c2b10",
   "taskId": "auto_wood",
+  "taskName": "自动伐木",
   "status": "starting",
+  "startedAt": "2026-12-27T20:30:00+08:00",
+  "finishedAt": null,
   "message": null,
   "result": null
 }
@@ -1674,6 +1907,37 @@ POST /solo-runs
 - 没有写的参数使用软件中的当前设置。
 - 独立任务不排队，已有任务时返回 `busy`；缺少内容时返回 `needs_input`。
 - 自己生成 `runId` 时，任务运行期间重复提交不会重复启动。
+
+### GET /solo-runs
+
+列出正在运行和最近结束的独立任务，包括从软件界面启动的，最近开始的在前；软件重启后不再保留。
+
+操作 ID `soloRuns.list` · MCP 工具 `solo_runs_list` · 级别：只读
+
+请求：
+
+```http
+GET /solo-runs
+```
+
+响应：`200 OK`，[SoloRun](#solorun) 数组
+
+```json
+[
+  {
+    "runId": "3f0c9a52-6f0e-4b43-9d0e-7a7e3c1c2b10",
+    "taskId": "auto_wood",
+    "taskName": "自动伐木",
+    "status": "running",
+    "startedAt": "2026-12-27T20:30:00+08:00",
+    "finishedAt": null,
+    "message": null,
+    "result": null
+  }
+]
+```
+
+包括从软件界面和其他实例启动的独立任务。只保留最近 20 次，软件重启后清空。
 
 ### GET /solo-runs/{runId}
 
@@ -1697,7 +1961,10 @@ GET /solo-runs/3f0c9a52-6f0e-4b43-9d0e-7a7e3c1c2b10
 {
   "runId": "3f0c9a52-6f0e-4b43-9d0e-7a7e3c1c2b10",
   "taskId": "auto_wood",
+  "taskName": "自动伐木",
   "status": "completed",
+  "startedAt": "2026-12-27T20:30:00+08:00",
+  "finishedAt": "2026-12-27T20:52:10+08:00",
   "message": null,
   "result": {"kind": "succeeded", "message": "伐木完成", "reasonCode": null, "data": null}
 }
@@ -1921,6 +2188,54 @@ GET /scripts?type=pathing&path=official/地方特产
 - 不填 `q` 时只返回 `path` 的下一级；填写后在 `path` 之下全部搜索。
 - 路径的第一段是仓库 ID，不要自己拼接，使用上一次结果中的 `path`。
 
+### GET /scripts/detail
+
+取得一个脚本的说明；JS 脚本还包括 README 和可以填写的设置项。
+
+操作 ID `scripts.get` · MCP 工具 `scripts_get` · 级别：只读
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `type` | 查询 | [ScriptType](#scripttype) | 是 | 脚本种类 |
+| `path` | 查询 | 字符串 | 是 | 脚本或目录的路径，取自 scripts.list |
+
+请求：
+
+```http
+GET /scripts/detail?type=javascript&path=official/AutoHoeingOneDragon
+```
+
+响应：`200 OK`，[ScriptDetail](#scriptdetail)
+
+```json
+{
+  "script": {
+    "path": "official/AutoHoeingOneDragon",
+    "name": "锄地一条龙",
+    "isDirectory": false,
+    "description": "按顺序运行锄地路线",
+    "version": "1.2.0",
+    "authors": ["示例作者"],
+    "tags": []
+  },
+  "readme": "# 锄地一条龙\n\n使用说明……",
+  "settings": [
+    {
+      "name": "partyName",
+      "type": "input-text",
+      "label": "队伍名称",
+      "options": null,
+      "cascadeOptions": null,
+      "default": ""
+    }
+  ],
+  "settingsError": null,
+  "hasSettingsPage": false
+}
+```
+
+运行 JS 脚本时，把填写的内容放进 `parameters.settings`，键为设置项的 `name`。
+
 ### POST /script-runs
 
 直接运行一个脚本或一个路线目录，返回运行 ID；之后用 runs.get 查看进度。
@@ -2054,7 +2369,68 @@ GET /settings/quick_teleport
 {"enabled": false, "teleportListClickDelay": 200, "waitTeleportPanelDelay": 50, "hotkeyTpEnabled": false}
 ```
 
-字段与 `config.json` 中该分类的内容一致。
+字段与 `config.json` 中该分类的内容一致，各字段的含义见 [`GET /settings/{section}/schema`](#get-settingssectionschema)。
+
+### GET /settings/{section}/schema
+
+取得一个分类的全部设置说明，格式为 JSON Schema，包括类型、默认值、可选内容，以及软件设置页上的名称和说明。
+
+操作 ID `settings.describe` · MCP 工具 `settings_describe` · 级别：只读
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `section` | 路径 | 字符串 | 是 | 分类 ID，取自 settings.list |
+
+请求：
+
+```http
+GET /settings/quick_teleport/schema
+```
+
+响应：`200 OK`
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "enabled": {
+      "type": "boolean",
+      "default": false,
+      "title": "快速传送",
+      "description": "在大地图上点击传送点（或列表中有传送点）时，自动点击传送"
+    },
+    "teleportListClickDelay": {
+      "type": "integer",
+      "default": 200,
+      "title": "点击候选列表传送点的间隔时间（毫秒）",
+      "description": "普通用户请不要修改此配置，需要根据文字识别耗时配置，太低会导致点击失败",
+      "x-group": "快速传送"
+    },
+    "waitTeleportPanelDelay": {
+      "type": "integer",
+      "default": 50,
+      "title": "等待右侧传送弹出界面的时间（毫秒）",
+      "description": "普通用户请不要修改此配置，不建议低于80ms，太低会导致传送按钮识别不到",
+      "x-group": "快速传送"
+    },
+    "hotkeyTpEnabled": {
+      "type": "boolean",
+      "default": false,
+      "title": "启用快捷键传送",
+      "x-group": "快速传送"
+    }
+  }
+}
+```
+
+除标准的 JSON Schema 内容外，还有：
+
+| 名称 | 说明 |
+| --- | --- |
+| `title`、`description` | 软件设置页上的名称和说明。没有出现在设置页上的设置没有 `title` |
+| `x-group` | 所在的卡片 |
+| `x-choices`、`x-choice-labels` | 文字类设置的可选内容和逐项对应的展示文字 |
+| `x-enum-labels` | 与 `enum` 逐项对应的展示文字 |
 
 ### PATCH /settings/{section}
 
@@ -2837,7 +3213,8 @@ POST /storage/cache:inference/cleanup
 | `source` | 字符串 | 是 | 日志来源上下文。 |
 | `message` | 字符串 |  | 已渲染的日志正文。 |
 | `exception` | 字符串 | 是 | 异常详情；没有异常时为空。 |
-| `instance` | 字符串 |  | 产生该日志的 BetterGI 实例标识。 |
+| `instanceId` | 字符串 |  | 产生该日志的实例 ID，与实例接口中的 ID 一致。 |
+| `instance` | 字符串 |  | 产生该日志的 BetterGI 进程标识，与日志文件中的一致。 |
 
 ### Health
 
@@ -2890,6 +3267,7 @@ POST /storage/cache:inference/cleanup
 | 字段 | 类型 | 可为 null | 说明 |
 | --- | --- | --- | --- |
 | `state` | [RuntimeState](#runtimestate) |  | 状态。 |
+| `lastError` | 字符串 | 是 | 最近一次启动失败的原因；重新启动后清除。 |
 
 ### RuntimeState
 
@@ -2921,6 +3299,27 @@ POST /storage/cache:inference/cleanup
 | `run` | 任务计划运行，包括快速运行和脚本。 |
 | `soloRun` | 独立任务。 |
 | `other` | 从界面启动、没有运行 ID 的任务，例如旧调度器。 |
+
+### DataChanged
+
+事件 `data.changed` 的内容。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `kind` | [DataKind](#datakind) |  | 哪一类数据变了。 |
+
+### DataKind
+
+会通知变化的数据种类。
+
+| 值 | 说明 |
+| --- | --- |
+| `plans` | 任务计划，包括其他实例保存的。 |
+| `settings` | 软件设置，包括实时触发功能的开关。 |
+| `repositories` | 脚本仓库和其中的脚本。 |
+| `downloads` | 下载任务的增减和状态，不含进度。 |
+| `plugins` | 插件。 |
+| `music` | 演奏状态和曲目，不含进度。 |
 
 ### Update
 
@@ -3092,6 +3491,97 @@ POST /storage/cache:inference/cleanup
 | `completed` | 一次性路线已成功执行，跳过。 |
 | `repeatedInRun` | 与本次前面的节点是同一文件，前一项成功后跳过。 |
 
+### PlanTriggerStatus
+
+一个触发器的安排和最近一次处理结果。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `planId` | 字符串 |  | 计划 ID。 |
+| `planName` | 字符串 |  | 计划名称。 |
+| `triggerId` | 字符串 |  | 触发器 ID。 |
+| `text` | 字符串 |  | 触发时间或快捷键的说明。 |
+| `kind` | [TaskTriggerKind](#tasktriggerkind) |  | 触发器种类。 |
+| `enabled` | 布尔 |  | 是否启用。 |
+| `instances` | 字符串 数组 |  | 负责执行的实例键；快捷键只在主实例执行。 |
+| `isHandledHere` | 布尔 |  | 是否由当前实例执行；不由当前实例执行时，后面的内容都为 null。 |
+| `nextAt` | 时间 | 是 | 下次触发的时间。 |
+| `lastOutcome` | [TaskTriggerOutcome](#tasktriggeroutcome) | 是 | 最近一次的处理结果；`waiting` 表示启用后还没有到过时间。 |
+| `lastMessage` | 字符串 | 是 | 处理结果的说明，例如错过的原因。 |
+| `lastRunId` | 字符串 | 是 | 最近一次提交的运行 ID。 |
+| `lastRunStatus` | [TaskRunStatus](#taskrunstatus) | 是 | 最近一次提交的运行的状态。 |
+
+### TaskTriggerOutcome
+
+定时触发的处理结果。
+
+| 值 | 说明 |
+| --- | --- |
+| `waiting` | 配置已生效，等待下一个日程时刻。 |
+| `submitted` | 已提交运行请求，具体进度见关联运行状态。 |
+| `missed` | 发生时刻已遗漏（超出允许延迟启动时间或未启用补触发），未启动任务。 |
+| `merged` | 同一计划/账号已有请求，按忙碌策略合并本次触发。 |
+| `prepareFailed` | 快照准备或请求提交失败，本次发生时刻不再重试。 |
+
+### TaskType
+
+可以放进计划的一种任务。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `taskType` | 字符串 |  | 任务类型。 |
+| `name` | 字符串 |  | 名称。 |
+| `description` | 字符串 |  | 说明。 |
+| `group` | 字符串 |  | 分组；脚本类任务没有分组。 |
+| `requiresPath` | 布尔 |  | 是否需要选择脚本；需要时路径取自 scripts.list。 |
+
+### TaskTypeDetail
+
+一种任务的参数和设置说明。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `type` | [TaskType](#tasktype) |  | 任务类型。 |
+| `parameterSchema` | JSON |  | 任务参数的 JSON Schema，带中文名、说明和可选内容。 |
+| `defaultParameters` | JSON |  | 任务参数的默认值。 |
+| `settings` | [TaskSetting](#tasksetting) 数组 |  | 可以使用的共享设置。 |
+
+### TaskSetting
+
+任务可以使用的一项共享设置。没有填写时依次沿用上级分组、计划和设置方案中的值。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `key` | 字符串 |  | 设置项 ID，作为任务 settings 的键。 |
+| `category` | 字符串 |  | 分类名称。 |
+| `name` | 字符串 |  | 名称。 |
+| `description` | 字符串 |  | 说明。 |
+| `schema` | JSON |  | 值的 JSON Schema。 |
+| `default` | JSON |  | 默认值。 |
+| `choices` | [TaskSettingChoice](#tasksettingchoice) 数组 |  | 可选内容；为空表示自由填写。 |
+| `unit` | 字符串 | 是 | 单位。 |
+| `advanced` | 布尔 |  | 是否属于通常不需要修改的设置。 |
+| `visibleWhen` | [TaskSettingCondition](#tasksettingcondition) 数组 |  | 全部条件成立时才需要显示。 |
+
+### TaskSettingChoice
+
+共享设置的一个可选项。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `value` | JSON |  | 保存的值。 |
+| `label` | 字符串 |  | 展示的文字。 |
+
+### TaskSettingCondition
+
+共享设置的显示条件：指定设置的值在列表中时显示。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `key` | 字符串 |  | 设置项 ID。 |
+| `values` | JSON 数组 |  | 值列表。 |
+| `negate` | 布尔 |  | 为 true 时相反，值不在列表中才显示。 |
+
 ### Run
 
 一次计划运行。
@@ -3105,10 +3595,23 @@ POST /storage/cache:inference/cleanup
 | `status` | [TaskRunStatus](#taskrunstatus) |  | 状态。 |
 | `message` | 字符串 |  | 状态摘要或结束原因。 |
 | `currentTaskAddress` | 字符串 | 是 | 正在执行或最近结束的任务地址。 |
+| `progress` | [RunProgress](#runprogress) | 是 | 执行进度，只有正在执行的运行才有。 |
+| `accountId` | 字符串 | 是 | 使用的账户 ID；还没有确定，或不需要账户时为 null。 |
 | `submittedAt` | 时间 |  | 提交时间。 |
 | `startedAt` | 时间 | 是 | 开始执行的时间。 |
 | `finishedAt` | 时间 | 是 | 结束时间。 |
 | `results` | [RunTaskResult](#runtaskresult) 数组 | 是 | 已结束任务的结果，只在查询单次运行时返回。 |
+
+### RunProgress
+
+正在执行的任务在本次运行中的位置。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `taskName` | 字符串 | 是 | 任务名称；还没有开始第一个任务时为 null。 |
+| `taskType` | 字符串 | 是 | 任务类型。 |
+| `index` | 整数 |  | 第几个任务，从 1 开始；还没有开始第一个任务时为 0。 |
+| `total` | 整数 |  | 本次运行要依次处理的任务数，不含停用的任务。 |
 
 ### TaskRunStatus
 
@@ -3140,7 +3643,27 @@ Pulonia 请求从排队到完成的运行状态。
 | `message` | 字符串 |  | 说明。 |
 | `startedAt` | 时间 |  | 开始时间。 |
 | `finishedAt` | 时间 |  | 结束时间。 |
-| `data` | JSON | 是 | 任务自己的结果数据。 |
+| `gains` | [RunGain](#rungain) 数组 |  | 识别到的获得物。 |
+| `highlights` | [RunHighlight](#runhighlight) 数组 |  | 整理后的关键结果，与软件的执行记录一致。 |
+| `data` | JSON |  | 任务自己的结果数据。 |
+
+### RunGain
+
+运行识别到的一种获得物。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `name` | 字符串 |  | 名称。 |
+| `count` | 整数 | 是 | 数量，没有识别到时为 null。 |
+
+### RunHighlight
+
+一项可以直接展示的关键结果。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `label` | 字符串 |  | 中文名称。 |
+| `value` | JSON |  | 内容。 |
 
 ### TaskNodeStatus
 
@@ -3186,9 +3709,12 @@ Pulonia 请求从排队到完成的运行状态。
 
 | 字段 | 类型 | 可为 null | 说明 |
 | --- | --- | --- | --- |
-| `runId` | GUID |  | 运行 ID。 |
+| `runId` | 字符串 |  | 运行 ID。 |
 | `taskId` | 字符串 |  | 任务标识。 |
+| `taskName` | 字符串 |  | 任务名称。 |
 | `status` | [SoloRunStatus](#solorunstatus) |  | 状态。 |
+| `startedAt` | 时间 | 是 | 开始时间；对外接口启动之前就在运行的任务为 null。 |
+| `finishedAt` | 时间 | 是 | 结束时间，结束后才有。 |
 | `message` | 字符串 | 是 | 错误说明。 |
 | `result` | [SoloTaskResult](#solotaskresult) | 是 | 任务结果，结束后才有。 |
 
@@ -3325,6 +3851,31 @@ Pulonia 请求从排队到完成的运行状态。
 | `version` | 字符串 |  | 版本，只有 JS 脚本有值。 |
 | `authors` | 字符串 数组 |  | 作者，只有 JS 脚本有值。 |
 | `tags` | 字符串 数组 |  | 标签。 |
+
+### ScriptDetail
+
+一个脚本的说明和设置项。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `script` | [Script](#script) |  | 脚本。 |
+| `readme` | 字符串 | 是 | README 的 Markdown 原文；没有时为 null。 |
+| `settings` | [ScriptSetting](#scriptsetting) 数组 |  | 可以填写的设置项，只有 JS 脚本才有。 |
+| `settingsError` | 字符串 | 是 | 设置项无法读取的原因。 |
+| `hasSettingsPage` | 布尔 |  | 是否另有网页形式的设置页；这种设置页只能在软件中打开。 |
+
+### ScriptSetting
+
+JS 脚本的一个设置项。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `name` | 字符串 |  | 设置名，运行时作为 parameters.settings 的键；分隔线没有名称。 |
+| `type` | 字符串 |  | 控件种类：input-text、select、checkbox、multi-checkbox、cascade-select 或 separator。 |
+| `label` | 字符串 |  | 展示的文字。 |
+| `options` | 字符串 数组 | 是 | 可选内容。 |
+| `cascadeOptions` | JSON 对象 | 是 | 两级可选内容，键为第一级。 |
+| `default` | JSON |  | 默认值。 |
 
 ### ScriptGroup
 

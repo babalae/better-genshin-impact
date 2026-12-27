@@ -1,8 +1,8 @@
-using Serilog.Events;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace BetterGenshinImpact.Service.ExternalAccess.Logging;
 
@@ -45,12 +45,12 @@ public sealed class ExternalLogSubscription
     /// 创建一个日志客户端订阅。
     /// </summary>
     /// <param name="id">订阅唯一标识。</param>
-    /// <param name="minimumLevel">客户端要求的最低日志级别。</param>
+    /// <param name="filter">客户端要求的范围。</param>
     /// <param name="snapshot">订阅建立时的历史日志快照。</param>
-    internal ExternalLogSubscription(Guid id, LogEventLevel minimumLevel, IReadOnlyList<ExternalLogEvent> snapshot)
+    internal ExternalLogSubscription(Guid id, ExternalLogFilter filter, IReadOnlyList<ExternalLogEvent> snapshot)
     {
         Id = id;
-        MinimumLevel = minimumLevel;
+        Filter = filter;
         Snapshot = snapshot;
     }
 
@@ -60,9 +60,9 @@ public sealed class ExternalLogSubscription
     public Guid Id { get; }
 
     /// <summary>
-    /// 客户端要求的最低日志级别。
+    /// 客户端要求的范围。
     /// </summary>
-    public LogEventLevel MinimumLevel { get; }
+    public ExternalLogFilter Filter { get; }
 
     /// <summary>
     /// 建立订阅时需要首先发送的历史日志快照。
@@ -128,6 +128,29 @@ public sealed class ExternalLogSubscription
 
             yield return logEvent;
         }
+    }
+
+    /// <summary>
+    /// 等待并取出一批实时日志，至少一条；订阅完成后返回空列表。
+    /// </summary>
+    /// <param name="maxCount">最多取出的条数。</param>
+    /// <param name="cancellationToken">取消读取的令牌。</param>
+    public async Task<IReadOnlyList<ExternalLogEvent>> ReadBatchAsync(int maxCount, CancellationToken cancellationToken)
+    {
+        await _available.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var batch = new List<ExternalLogEvent>();
+        do
+        {
+            lock (_locker)
+            {
+                if (_queue.TryDequeue(out var logEvent))
+                {
+                    batch.Add(logEvent);
+                }
+            }
+        } while (batch.Count < maxCount && _available.Wait(0, cancellationToken));
+
+        return batch;
     }
 
     /// <summary>

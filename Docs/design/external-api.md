@@ -1,13 +1,14 @@
 # 外部接口（HTTP / MCP）对接范围
 
-状态：第 3 版，三批接口均已实现，编译和单元测试通过，未在真实环境验收。
+状态：第 4 版，三批接口和为网页版补充的内容均已实现，编译和单元测试通过，未在真实环境验收。
 
 对接时请看[外部接口文档](../api/external-api.md)，其中有全部接口的参数和示例 JSON；本文说明范围和设计原因。
 
 版本记录：
 
 - 第 1 版：对接范围、分层和三批划分。
-- 第 3 版（本版）：实施后与设计的差异，见第 10 节。
+- 第 4 版（本版）：为网页版补充 7 个接口、接口描述、网页托管、子实例日志汇总和数据变化事件，见第 12 节。
+- 第 3 版：实施后与设计的差异，见第 10 节。
 - 第 2 版按评审意见修改：
   - 主实例可以新建、启动、删除云原神实例，以及启动桌面分身；子实例的接口就绪后，只能直接调用子实例。
   - 新增实例发现机制（3.2 节）。
@@ -201,7 +202,7 @@ stateDiagram-v2
 | `instances.start` | `POST /instances/{id}/start` | control | 启动云原神实例或桌面分身，立即返回 `starting` |
 | `instances.stop` | `POST /instances/{id}/stop` | control | **只用于没有就绪接口的实例**，清理启动失败或失去联系的实例 |
 | `instances.delete` | `DELETE /instances/{id}` | manage | 删除云原神实例 |
-| `logs.list` | `GET /logs?minimumLevel=&limit=` | read | 主实例最近的日志，最多 200 条 |
+| `logs.list` | `GET /logs?minimumLevel=&limit=&instanceId=` | read | 主实例和正在运行的子实例最近的日志，每个实例最多保留 200 条 |
 | （已有） | `WS /ws/v1/logs` | read | 实时日志，改为需要令牌 |
 
 两类子实例的对应关系：
@@ -250,13 +251,13 @@ stateDiagram-v2
 ```json
 {
   "instance": { "id": "webview-7f3a9c21", "key": "webview:小号", "name": "小号", "type": "webView" },
-  "runtime": { "state": "running" },
+  "runtime": { "state": "running", "lastError": null },
   "activity": { "kind": "run", "id": "run_20261226-203000-ab12", "name": "每日采集", "paused": false },
   "queuedRuns": 1
 }
 ```
 
-`runtime.state` 为 `stopped`、`starting` 或 `running`；`starting` 包括启动游戏、等待登录和排队。
+`runtime.state` 为 `stopped`、`starting` 或 `running`；`starting` 包括启动游戏、等待登录和排队。启动失败时回到 `stopped`，原因写在 `runtime.lastError` 中，直到下次启动。
 
 `activity.kind` 为 `run`、`soloRun` 或 `other`；`other` 表示从界面启动、没有运行 ID 的任务，例如旧调度器。空闲时 `activity` 为 `null`。
 
@@ -294,9 +295,10 @@ stateDiagram-v2
 | --- | --- | --- | --- |
 | `plans.list` | `GET /plans` | read | `PuloniaTaskStore.ListPlansWithFailuresAsync` |
 | `plans.get` | `GET /plans/{planId}` | read | 含任务树和触发器 |
+| `plans.listTriggers` | `GET /plan-triggers` | read | 全部触发器、下次时间和最近一次的结果 |
 | `runs.start` | `POST /runs` | control | `IPuloniaTaskService.EnqueueAsync` |
 | `runs.list` | `GET /runs?active=&limit=&before=` | read | `ListRunsAsync`，只含本实例的运行 |
-| `runs.get` | `GET /runs/{runId}` | read | 状态、当前节点、各节点结果 |
+| `runs.get` | `GET /runs/{runId}` | read | 状态、进度、账户、各节点结果（含获得物和关键结果） |
 | `runs.cancel` | `POST /runs/{runId}/cancel` | control | `RequestCancelAsync`，不等待退出 |
 
 ```json
@@ -314,7 +316,8 @@ stateDiagram-v2
 | `soloTasks.list` | `GET /solo-tasks` | read | `SoloTaskRegistry.GetByScope(Standalone)` |
 | `soloTasks.get` | `GET /solo-tasks/{taskId}` | read | 参数的 JSON Schema 和当前设置下的参数 |
 | `soloRuns.start` | `POST /solo-runs` | control | `SoloTaskExecutionService.StartAsync` |
-| `soloRuns.get` | `GET /solo-runs/{runId}` | read | 状态和结果 |
+| `soloRuns.list` | `GET /solo-runs` | read | 最近 20 次，包括从界面和主实例启动的 |
+| `soloRuns.get` | `GET /solo-runs/{runId}` | read | 状态、起止时间和结果 |
 | `soloRuns.stop` | `POST /solo-runs/{runId}/stop` | control | `SoloTaskExecutionService.StopAsync` |
 
 ```json
@@ -334,10 +337,11 @@ stateDiagram-v2
 | --- | --- |
 | `instance.changed` | 只在主实例：实例新建，或 `state`、`baseUrl` 变化 |
 | `instance.deleted` | 只在主实例：实例被删除 |
-| `runtime.changed` | 截图器启动、停止 |
+| `runtime.changed` | 截图器启动、停止或启动失败 |
 | `activity.changed` | 开始、结束、暂停、继续 |
 | `run.changed` | 计划运行的状态或当前节点变化 |
 | `soloRun.changed` | 独立任务状态变化，结束时带结果 |
+| `data.changed` | 计划、设置、仓库、下载、插件或演奏有变化；只说明哪一类，由调用方重新读取 |
 
 ```json
 { "type": "run.changed", "time": "2026-12-26T20:31:00+08:00", "instance": "webview-7f3a9c21",
@@ -464,3 +468,19 @@ stateDiagram-v2
 | Q3 | 是否禁止通过接口编辑 Shell 节点、安装插件？ | 禁止，见第 6 节 |
 | Q4 | 第一批的范围 | 按第 4 节；因新增启动实例，补充了实例管理和子实例的退出 |
 | Q5 | 主实例能否操作子实例？ | 可以新建、启动、删除；子实例接口就绪后不能再经主实例操作 |
+
+## 12. 为网页版补充的内容
+
+| 内容 | 做法 |
+| --- | --- |
+| 接口描述 `GET /openapi.json` | 由操作注册表和路由表生成，新增接口时不需要维护。它描述接口本身，因此与事件流一样不是操作，也没有 MCP 工具 |
+| 任务类型与建立任务 | `taskTypes.list`、`taskTypes.get`、`plans.createTask`。生成任务与界面添加任务使用同一个服务，只返回内容、不保存。参数的可选内容和说明从界面层移到 `PuloniaTaskParameterGuide`，两边共用 |
+| 设置说明 `settings.describe` | 类型和默认值取自配置类；名称、说明和所在的卡片取自软件设置页的 XAML（与快速查找使用同一份读取代码），新增设置时不需要另外登记。只在界面代码中写明的可选内容移到 `SettingChoices` |
+| 脚本详情 `scripts.get` | README 和 JS 脚本的设置项；网页形式的设置页只标明存在 |
+| 运行进度 | 取自启动时固定的任务快照，编辑计划不影响正在进行的运行 |
+| 启动失败原因 | 由各运行环境返回原因，而不是只弹窗。弹窗不再阻塞启动流程，接口调用后可以马上再次启动 |
+| 子实例日志 | 子实例经实例通信分批转发到主实例，约 0.2 秒一批。日志属于哪个实例由连接决定，不采用消息中的内容。转发失败时不写日志，避免循环 |
+| 变化事件 `data.changed` | 0.5 秒内的变化合并成一条。计划和仓库可能由其他实例修改，因此每秒检查文件时间；其余使用现有的变化通知 |
+| 网页版 | 主实例提供程序目录下 `webui` 中的文件，不需要令牌，见[外部访问服务设计](external-access.md#网页版) |
+
+设置说明的已知限制：18 个分类共 290 项设置，178 项有中文名。其余的没有出现在设置页上，多数是识别区域、坐标等开发用的参数；树脂使用方式（`resinUsage`）在界面上是一个专用控件，因此其中的各项也没有名称，网页需要专门处理。

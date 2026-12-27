@@ -39,7 +39,7 @@ public sealed class WebPageRuntimeProvider(
     /// </summary>
     public Func<Task>? StopCaptureBeforeCloseAsync { private get; set; }
 
-    public async Task<GameRuntime?> AcquireAsync(CancellationToken ct)
+    public async Task<GameRuntimeAcquisition> AcquireAsync(CancellationToken ct)
     {
         var host = EnsureHost();
         if (!host.IsGameReady)
@@ -49,8 +49,7 @@ public sealed class WebPageRuntimeProvider(
 
         if (!await host.WaitGameReadyAsync(ct))
         {
-            logger.LogInformation("云原神窗口已关闭，取消启动截图器");
-            return null;
+            return GameRuntimeAcquisition.Failure("云原神窗口已关闭，取消启动截图器");
         }
 
         var window = new WebPageGameWindow(host);
@@ -70,7 +69,8 @@ public sealed class WebPageRuntimeProvider(
 
             // 输入坐标与截图使用同一块画面区域
             var input = new WebSdkInputBackend(host.Bridge!, () => window.Viewport.ScreenRect);
-            return new GameRuntime(Kind, window, capture, input, systemInfo, maskWindowDrawingBoard, maskWindowMapState);
+            return GameRuntimeAcquisition.Success(
+                new GameRuntime(Kind, window, capture, input, systemInfo, maskWindowDrawingBoard, maskWindowMapState));
         }
         catch
         {

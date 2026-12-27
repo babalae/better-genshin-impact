@@ -26,13 +26,14 @@ public enum RuntimeState
 
 /// <summary>截图器状态。</summary>
 /// <param name="State">状态。</param>
-public sealed record RuntimeDto(RuntimeState State)
+/// <param name="LastError">最近一次启动失败的原因；重新启动后清除。</param>
+public sealed record RuntimeDto(RuntimeState State, string? LastError = null)
 {
     /// <summary>读取当前状态。</summary>
     public static RuntimeDto From(GameRuntimeService service) => new(
         service.IsRunning ? RuntimeState.Running
         : service.IsStarting ? RuntimeState.Starting
-        : RuntimeState.Stopped);
+        : RuntimeState.Stopped, service.LastStartError);
 }
 
 /// <summary>截图参数。</summary>
@@ -50,7 +51,7 @@ public sealed class RuntimeOperations(
     private const int JpegQuality = 85;
 
     /// <summary>启动截图器。</summary>
-    [ExternalOperation("runtime.start", ExternalAccessLevel.Control, "启动截图器，并按软件设置决定是否同时启动游戏；立即返回，用 system.status 查看是否已启动",
+    [ExternalOperation("runtime.start", ExternalAccessLevel.Control, "启动截图器，并按软件设置决定是否同时启动游戏；立即返回，用 system.status 查看是否已启动，失败原因在 lastError 中",
         StartsBackgroundWork = true)]
     public RuntimeDto Start()
     {

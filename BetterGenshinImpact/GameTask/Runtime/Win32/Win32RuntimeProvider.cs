@@ -7,6 +7,7 @@ using BetterGenshinImpact.View.Windows;
 using Fischless.GameCapture;
 using Microsoft.Extensions.Logging;
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -26,9 +27,9 @@ public sealed class Win32RuntimeProvider(
     public GameRuntimeKind Kind => GameRuntimeKind.Win32Window;
 
     /// <summary>
-    /// 找到游戏窗口就附着；找不到时，开启了关联启动则启动游戏后附着，否则提示并返回 null
+    /// 找到游戏窗口就附着；找不到时，开启了关联启动则启动游戏后附着，否则提示并返回原因
     /// </summary>
-    public async Task<GameRuntime?> AcquireAsync(CancellationToken ct)
+    public async Task<GameRuntimeAcquisition> AcquireAsync(CancellationToken ct)
     {
         var config = configService.Get();
         DisableGenshinHdrIfNeeded(config);
@@ -41,8 +42,12 @@ public sealed class Win32RuntimeProvider(
             {
                 if (string.IsNullOrEmpty(startConfig.InstallPath))
                 {
-                    await ThemedMessageBox.ErrorAsync("没有找到原神的安装路径");
-                    return null;
+                    return Fail("没有找到原神的安装路径");
+                }
+
+                if (!File.Exists(startConfig.InstallPath))
+                {
+                    return Fail($"原神启动路径 {startConfig.InstallPath} 不存在，请前往 启动——同时启动原神——原神安装路径 重新进行配置！");
                 }
 
                 // 两个设置都只在游戏启动时读取，必须在启动前改
@@ -62,20 +67,27 @@ public sealed class Win32RuntimeProvider(
 
                 if (hWnd == IntPtr.Zero)
                 {
-                    // 启动失败的提示已由 StartFromLocalAsync 给出
-                    return null;
+                    return GameRuntimeAcquisition.Failure("已启动原神，但一直没有找到游戏窗口");
                 }
             }
 
             if (hWnd == IntPtr.Zero)
             {
-                await ThemedMessageBox.ErrorAsync("未找到原神窗口，请先启动原神！");
-                return null;
+                return Fail("未找到原神窗口，请先启动原神！");
             }
         }
 
         ct.ThrowIfCancellationRequested();
-        return AttachTo(hWnd);
+        return GameRuntimeAcquisition.Success(AttachTo(hWnd));
+    }
+
+    /// <summary>
+    /// 提示用户并返回原因。不等待用户关闭提示，否则没有人在电脑前时，后面的启动请求会一直等待
+    /// </summary>
+    private static GameRuntimeAcquisition Fail(string reason)
+    {
+        _ = ThemedMessageBox.ErrorAsync(reason);
+        return GameRuntimeAcquisition.Failure(reason);
     }
 
     /// <summary>

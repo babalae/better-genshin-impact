@@ -35,11 +35,18 @@ public sealed record ExternalInstanceIdentity(string Id, string Key, string Name
 
     /// <summary>当前进程的身份。</summary>
     /// <param name="context">当前实例上下文。</param>
-    public static ExternalInstanceIdentity From(InstanceContext context) => context.InstanceType switch
+    public static ExternalInstanceIdentity From(InstanceContext context) => From(context.InstanceType, context.InstanceName);
+
+    /// <summary>已连接实例的身份。</summary>
+    /// <param name="endpoint">已连接的实例。</param>
+    public static ExternalInstanceIdentity From(InstanceEndpoint endpoint) => From(endpoint.InstanceType, endpoint.InstanceName);
+
+    /// <summary>按实例类型和名称取得身份。</summary>
+    private static ExternalInstanceIdentity From(BetterGiInstanceType type, string? name) => type switch
     {
         BetterGiInstanceType.Primary => Primary,
         BetterGiInstanceType.ChildSession => ChildSession,
-        _ => ForWebView(context.InstanceName ?? throw new InvalidOperationException("云原神实例没有实例名。"))
+        _ => ForWebView(name ?? throw new InvalidOperationException("云原神实例没有实例名。"))
     };
 
     /// <summary>接口的完整地址。</summary>

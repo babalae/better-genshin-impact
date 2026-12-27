@@ -1,4 +1,4 @@
-using Serilog.Events;
+using BetterGenshinImpact.Service.Instance;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -12,7 +12,7 @@ namespace BetterGenshinImpact.Service.ExternalAccess.Logging;
 public sealed class ExternalLogHub
 {
     /// <summary>
-    /// 新连接最多回放的历史日志数量。
+    /// 每个实例保留的历史日志数量，新连接时全部回放。
     /// </summary>
     private const int ReplayCapacity = 200;
 
@@ -22,9 +22,9 @@ public sealed class ExternalLogHub
     private readonly object _locker = new();
 
     /// <summary>
-    /// 最近产生的日志环形缓冲。
+    /// 各实例最近产生的日志，键为实例 ID。分开保留，避免一个实例的大量日志挤掉其他实例的。
     /// </summary>
-    private readonly Queue<ExternalLogEvent> _replayBuffer = new();
+    private readonly Dictionary<string, Queue<ExternalLogEvent>> _replayBuffers = new();
 
     /// <summary>
     /// 当前活动的客户端订阅。
@@ -39,43 +39,39 @@ public sealed class ExternalLogHub
     /// <summary>
     /// 将日志写入回放缓冲并非阻塞地投递给所有客户端。
     /// </summary>
-    /// <param name="timestampUtc">日志 UTC 时间。</param>
-    /// <param name="level">日志级别。</param>
-    /// <param name="source">日志来源。</param>
-    /// <param name="message">已渲染的日志正文。</param>
-    /// <param name="exception">异常详情。</param>
-    /// <param name="instance">BetterGI 实例标识。</param>
-    public void Publish(
-        DateTimeOffset timestampUtc,
-        LogEventLevel level,
-        string? source,
-        string message,
-        string? exception,
-        string instance)
+    /// <param name="entry">日志内容。</param>
+    /// <param name="instanceId">产生日志的实例 ID。</param>
+    public void Publish(InstanceLogEntry entry, string instanceId)
     {
         var logEvent = new ExternalLogEvent
         {
             Sequence = Interlocked.Increment(ref _sequence),
-            TimestampUtc = timestampUtc,
-            Level = level.ToString(),
-            LevelValue = level,
-            Source = source,
-            Message = message,
-            Exception = exception,
-            Instance = instance
+            TimestampUtc = entry.TimestampUtc,
+            Level = entry.Level.ToString(),
+            LevelValue = entry.Level,
+            Source = entry.Source,
+            Message = entry.Message,
+            Exception = entry.Exception,
+            InstanceId = instanceId,
+            Instance = entry.Process
         };
 
         lock (_locker)
         {
-            _replayBuffer.Enqueue(logEvent);
-            while (_replayBuffer.Count > ReplayCapacity)
+            if (!_replayBuffers.TryGetValue(instanceId, out var buffer))
             {
-                _replayBuffer.Dequeue();
+                _replayBuffers.Add(instanceId, buffer = new Queue<ExternalLogEvent>());
+            }
+
+            buffer.Enqueue(logEvent);
+            while (buffer.Count > ReplayCapacity)
+            {
+                buffer.Dequeue();
             }
 
             foreach (var subscription in _subscriptions.Values)
             {
-                if (level >= subscription.MinimumLevel)
+                if (subscription.Filter.Matches(logEvent))
                 {
                     subscription.TryPublish(logEvent);
                 }
@@ -86,15 +82,14 @@ public sealed class ExternalLogHub
     /// <summary>
     /// 建立客户端订阅，并在同一临界区内取得历史快照，避免遗漏边界日志。
     /// </summary>
-    /// <param name="minimumLevel">客户端要求的最低日志级别。</param>
+    /// <param name="filter">客户端要求的范围。</param>
     /// <returns>包含历史快照的实时日志订阅。</returns>
-    public ExternalLogSubscription Subscribe(LogEventLevel minimumLevel)
+    public ExternalLogSubscription Subscribe(ExternalLogFilter filter)
     {
         lock (_locker)
         {
             var id = Guid.NewGuid();
-            var snapshot = _replayBuffer.Where(item => item.LevelValue >= minimumLevel).ToArray();
-            var subscription = new ExternalLogSubscription(id, minimumLevel, snapshot);
+            var subscription = new ExternalLogSubscription(id, filter, ReadReplay(filter));
             _subscriptions.Add(id, subscription);
             return subscription;
         }
@@ -103,14 +98,22 @@ public sealed class ExternalLogHub
     /// <summary>
     /// 取得最近的日志，按时间从旧到新。
     /// </summary>
-    /// <param name="minimumLevel">最低日志级别。</param>
-    public IReadOnlyList<ExternalLogEvent> GetRecent(LogEventLevel minimumLevel)
+    /// <param name="filter">要求的范围。</param>
+    public IReadOnlyList<ExternalLogEvent> GetRecent(ExternalLogFilter filter)
     {
         lock (_locker)
         {
-            return _replayBuffer.Where(item => item.LevelValue >= minimumLevel).ToArray();
+            return ReadReplay(filter);
         }
     }
+
+    /// <summary>
+    /// 合并各实例的历史日志，按时间从旧到新。子实例的日志稍后才到，不能按序号排列。调用方必须持有锁。
+    /// </summary>
+    /// <param name="filter">要求的范围。</param>
+    private ExternalLogEvent[] ReadReplay(ExternalLogFilter filter)
+        => _replayBuffers.Values.SelectMany(buffer => buffer).Where(filter.Matches)
+            .OrderBy(item => item.TimestampUtc).ThenBy(item => item.Sequence).ToArray();
 
     /// <summary>
     /// 移除并完成指定客户端订阅。

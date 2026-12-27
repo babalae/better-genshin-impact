@@ -168,6 +168,9 @@ public sealed partial class ScriptRepositoryStore
               ?? throw new IOException("仓库注册文件为空。") : [];
     }
 
+    /// <summary>注册列表最近一次保存的时间，用于发现包括其他实例在内的修改；尚未保存过时为固定的最早时间。</summary>
+    public DateTime GetRegistryWriteTimeUtc() => File.GetLastWriteTimeUtc(Path.Combine(RootDirectory, "repositories.json"));
+
     /// <summary>生成未被已有注册占用的仓库 ID（<c>rep_</c> + 16 位）；调用方须持有 registry 锁。</summary>
     private static string NewRepositoryId(IReadOnlyCollection<ScriptRepositoryRegistration> registrations)
     {

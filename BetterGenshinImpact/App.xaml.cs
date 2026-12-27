@@ -56,6 +56,7 @@ using BetterGenshinImpact.Service;
 using BetterGenshinImpact.Service.AccountRecords;
 using BetterGenshinImpact.Service.ChildSession;
 using BetterGenshinImpact.Service.ExternalAccess;
+using BetterGenshinImpact.Service.ExternalAccess.Instances;
 using BetterGenshinImpact.Service.ExternalAccess.Logging;
 using BetterGenshinImpact.Service.Guide;
 using BetterGenshinImpact.Service.Instance;
@@ -183,7 +184,7 @@ public partial class App : Application
                     .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
                     .MinimumLevel.Override("Microsoft.Hosting.Lifetime", LogEventLevel.Warning);
                 loggerConfiguration.WriteTo.Sink(
-                    new ExternalLogSink(externalLogHub, instanceIdentity),
+                    new ExternalLogSink(externalLogHub, ExternalInstanceIdentity.From(instanceContext).Id, instanceIdentity),
                     LogEventLevel.Debug);
                 // 日志遮罩输出：仅当“遮罩启用且日志框可见”时才真正写入，隐藏时避免不必要的 UI 开销（#3161）。
                 // 条件改为运行时每次写入时动态判断，因此启动后通过快捷键切换 ShowLogBox 也能即时恢复日志（#3357）。

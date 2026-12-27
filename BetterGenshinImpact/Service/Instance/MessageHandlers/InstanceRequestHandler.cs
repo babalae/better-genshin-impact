@@ -48,6 +48,10 @@ internal sealed class InstanceRequestHandler
     /// 根实例接收子实例对外接口状态后的缓存更新入口。
     /// </summary>
     private readonly Action<InstanceEndpoint, ExternalAccessReport> _receiveExternalAccessReport;
+    /// <summary>
+    /// 根实例接收子实例转发的日志。
+    /// </summary>
+    private readonly Action<InstanceEndpoint, InstanceLogBatch> _receiveLogs;
     private readonly ILogger _logger;
     private readonly ConcurrentDictionary<Guid, InstanceIpcEnvelope> _activationResponses = new();
 
@@ -63,8 +67,10 @@ internal sealed class InstanceRequestHandler
         PuloniaRunMessageHandler puloniaRunMessageHandler,
         Action childSessionCloseRequested,
         Action<InstanceEndpoint, ExternalAccessReport> receiveExternalAccessReport,
+        Action<InstanceEndpoint, InstanceLogBatch> receiveLogs,
         ILogger logger)
     {
+        _receiveLogs = receiveLogs;
         _receiveExternalAccessReport = receiveExternalAccessReport;
         _childSessionCloseRequested = childSessionCloseRequested;
         _puloniaRunMessageHandler = puloniaRunMessageHandler;
@@ -140,6 +146,7 @@ internal sealed class InstanceRequestHandler
                 InstanceOperations.PuloniaRunChanged =>
                     _puloniaRunMessageHandler.HandleChanged(connection.RemoteEndpoint, request),
                 InstanceOperations.ExternalAccessChanged => HandleExternalAccessChanged(connection, request),
+                InstanceOperations.LogsForward => HandleLogsForward(connection, request),
                 _ => InstanceIpcEnvelope.Failure(
                     request,
                     "unsupported_operation",
@@ -565,6 +572,23 @@ internal sealed class InstanceRequestHandler
         var report = request.Data?.ToObject<ExternalAccessReport>(InstanceIpcProtocol.Serializer)
                      ?? throw new ArgumentException("对外接口状态消息缺少数据。");
         _receiveExternalAccessReport(endpoint, report);
+        return InstanceIpcEnvelope.Response(request);
+    }
+
+    /// <summary>
+    /// 根实例接收子实例转发的日志；日志属于哪个实例由连接确定，不使用消息中的内容。
+    /// </summary>
+    private InstanceIpcEnvelope HandleLogsForward(InstanceConnection connection, InstanceIpcEnvelope request)
+    {
+        if (_context.InstanceType != BetterGiInstanceType.Primary)
+        {
+            throw new InvalidOperationException("只有根实例可以接收子实例的日志。");
+        }
+
+        var endpoint = RequireRegisteredEndpoint(connection);
+        var batch = request.Data?.ToObject<InstanceLogBatch>(InstanceIpcProtocol.Serializer)
+                    ?? throw new ArgumentException("日志消息缺少数据。");
+        _receiveLogs(endpoint, batch);
         return InstanceIpcEnvelope.Response(request);
     }
 

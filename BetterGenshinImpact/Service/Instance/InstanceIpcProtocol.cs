@@ -55,6 +55,11 @@ public static class InstanceOperations
     /// 子实例上报自己的对外接口端口，或接口不可用的原因；只用于主实例的实例发现，不带控制权
     /// </summary>
     public const string ExternalAccessChanged = "externalAccess.changed";
+
+    /// <summary>
+    /// 子实例转发自己的日志，由主实例的日志接口统一提供
+    /// </summary>
+    public const string LogsForward = "logs.forward";
 }
 
 public sealed class InstanceIpcEnvelope

@@ -28,6 +28,10 @@ internal static class ExternalHttpEndpoints
             api.MapMethods(route.Pattern, [route.Method], (HttpContext context) => InvokeAsync(context, registry, route.OperationId));
         }
 
+        // 只在有人查看时生成，之后不再变化
+        var openApi = new Lazy<JsonObject>(() => ExternalOpenApi.Create(registry));
+        api.MapGet("/openapi.json", (HttpContext context)
+            => context.Response.WriteAsJsonAsync(openApi.Value, ExternalAccessJson.WriteOptions, context.RequestAborted));
         api.MapGet("/events", (HttpContext context) => StreamEventsAsync(context, events));
         app.MapFallback("/api/{**path}", (HttpContext context) => WriteErrorAsync(context,
             new ExternalAccessException(ExternalErrorCodes.NotFound, "没有这个接口，请检查地址和请求方法。")));

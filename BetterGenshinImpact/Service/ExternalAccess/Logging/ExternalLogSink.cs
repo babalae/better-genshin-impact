@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.Instance;
 using Serilog.Core;
 using Serilog.Events;
 
@@ -6,7 +7,10 @@ namespace BetterGenshinImpact.Service.ExternalAccess.Logging;
 /// <summary>
 /// 将现有 Serilog 事件转交给非阻塞外部日志分发器。
 /// </summary>
-public sealed class ExternalLogSink(ExternalLogHub logHub, string instanceIdentity) : ILogEventSink
+/// <param name="logHub">日志分发器。</param>
+/// <param name="instanceId">当前实例 ID。</param>
+/// <param name="processIdentity">当前进程标识，与日志文件中的一致。</param>
+public sealed class ExternalLogSink(ExternalLogHub logHub, string instanceId, string processIdentity) : ILogEventSink
 {
     /// <inheritdoc />
     public void Emit(LogEvent logEvent)
@@ -16,12 +20,12 @@ public sealed class ExternalLogSink(ExternalLogHub logHub, string instanceIdenti
             ? sourceContext
             : null;
 
-        logHub.Publish(
+        logHub.Publish(new InstanceLogEntry(
             logEvent.Timestamp.ToUniversalTime(),
             logEvent.Level,
             source,
             logEvent.RenderMessage(),
             logEvent.Exception?.ToString(),
-            instanceIdentity);
+            processIdentity), instanceId);
     }
 }

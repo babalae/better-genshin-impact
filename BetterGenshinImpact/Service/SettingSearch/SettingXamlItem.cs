@@ -7,4 +7,11 @@ namespace BetterGenshinImpact.Service.SettingSearch;
 /// <param name="Path">从外到内的各级名称，最后一项是本设置项</param>
 /// <param name="Description">说明文字，没有时为空</param>
 /// <param name="Keywords">常用说法</param>
-public sealed record SettingXamlItem(bool IsCard, IReadOnlyList<string> Path, string Description, IReadOnlyList<string> Keywords);
+/// <param name="Bindings">其中的控件绑定的设置</param>
+public sealed record SettingXamlItem(bool IsCard, IReadOnlyList<string> Path, string Description, IReadOnlyList<string> Keywords,
+    IReadOnlyList<SettingXamlBinding> Bindings);
+
+/// <summary>一个控件绑定的设置。</summary>
+/// <param name="Path">属性路径，例如 <c>Config.AutoPickConfig.PickKey</c></param>
+/// <param name="Label">同一行有多个控件时，紧挨在这个控件前面的文字；没有时为 null</param>
+public sealed record SettingXamlBinding(string Path, string? Label);

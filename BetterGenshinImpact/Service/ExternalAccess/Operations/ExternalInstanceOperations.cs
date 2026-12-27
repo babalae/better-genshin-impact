@@ -27,11 +27,13 @@ public sealed record DeleteInstanceRequest([property: Description("实例 ID")] 
 /// <summary>查询日志的参数。</summary>
 /// <param name="MinimumLevel">最低级别。</param>
 /// <param name="Limit">最多返回的条数。</param>
+/// <param name="InstanceId">实例 ID。</param>
 public sealed record ListLogsRequest(
     [property: Description("最低级别：Debug、Information、Warning、Error，默认 Information")] string? MinimumLevel = null,
-    [property: Description("最多返回最近多少条，上限 200")] int Limit = 200);
+    [property: Description("最多返回最近多少条，默认 200；每个实例最多保留 200 条")] int Limit = 200,
+    [property: Description("只返回这个实例的日志，取自 instances.list；不填则包括全部实例")] string? InstanceId = null);
 
-/// <summary>实例发现与管理、主实例日志，只在主实例提供。</summary>
+/// <summary>实例发现与管理、全部实例的日志，只在主实例提供。</summary>
 public sealed class ExternalInstanceOperations(ExternalInstanceManager instances, ExternalLogHub logs) : IExternalOperations
 {
     /// <summary>列出全部已知实例。</summary>
@@ -61,8 +63,8 @@ public sealed class ExternalInstanceOperations(ExternalInstanceManager instances
     [ExternalOperation("instances.delete", ExternalAccessLevel.Manage, "删除已停止的云原神实例，登录状态会一并删除且不能恢复", Scope = ExternalInstanceScope.PrimaryOnly)]
     public Task DeleteAsync(DeleteInstanceRequest request, CancellationToken ct) => instances.DeleteAsync(request.Id, request.Confirmed, ct);
 
-    /// <summary>查询主实例最近的日志。</summary>
-    [ExternalOperation("logs.list", ExternalAccessLevel.Read, "查询主实例最近的日志，按时间从旧到新", Scope = ExternalInstanceScope.PrimaryOnly)]
+    /// <summary>查询最近的日志。</summary>
+    [ExternalOperation("logs.list", ExternalAccessLevel.Read, "查询主实例和正在运行的子实例最近的日志，按时间从旧到新", Scope = ExternalInstanceScope.PrimaryOnly)]
     public IReadOnlyList<ExternalLogEvent> ListLogs(ListLogsRequest request)
     {
         if (!ExternalLogWebSocketHandler.TryParseMinimumLevel(request.MinimumLevel, out var minimumLevel))
@@ -70,6 +72,6 @@ public sealed class ExternalInstanceOperations(ExternalInstanceManager instances
             throw new ArgumentException("minimumLevel 不是有效的日志级别。");
         }
 
-        return logs.GetRecent(minimumLevel).TakeLast(request.Limit).ToArray();
+        return logs.GetRecent(new ExternalLogFilter(minimumLevel, request.InstanceId)).TakeLast(request.Limit).ToArray();
     }
 }

@@ -3,6 +3,7 @@ using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
+using BetterGenshinImpact.Service.ExternalAccess.Instances;
 using BetterGenshinImpact.Service.ExternalAccess.Operations;
 using BetterGenshinImpact.Service.Interface;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -29,7 +30,7 @@ public sealed class ExternalEditOperationTests : IDisposable
         _store = new PuloniaTaskStore(_directory);
         // 预览之外的计划操作不使用任务服务
         _registry = new ExternalOperationRegistry(
-            [new PlanOperations(_store, null!), new TeamProfileOperations(_store), new SettingsOperations(_configService.Get(), _configService)],
+            [new PlanOperations(_store, null!, ExternalInstanceIdentity.Primary), new TeamProfileOperations(_store), new SettingsOperations(_configService.Get(), _configService)],
             true, NullLogger<ExternalOperationRegistry>.Instance);
     }
 

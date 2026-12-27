@@ -95,6 +95,11 @@ public sealed class ExternalAccessState : ObservableObject
     public string? BaseUrl { get; set; }
 
     /// <summary>
+    /// 网页版的地址；不提供网页（子实例或没有启用 HTTP API）或尚未启动时为 null。
+    /// </summary>
+    public string? WebUiAddress { get; set; }
+
+    /// <summary>
     /// 原子更新设置页面展示的服务状态。
     /// </summary>
     /// <param name="status">新的生命周期状态。</param>

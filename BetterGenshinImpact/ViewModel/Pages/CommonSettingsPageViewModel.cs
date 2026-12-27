@@ -288,6 +288,22 @@ public partial class CommonSettingsPageViewModel : ViewModel
     }
 
     /// <summary>
+    /// 用默认浏览器打开网页版，并带上访问令牌。
+    /// </summary>
+    [RelayCommand]
+    private void OpenWebUi()
+    {
+        if (ExternalAccessState.Status != ExternalAccessServiceStatus.Running || ExternalAccessState.WebUiAddress is not { } address)
+        {
+            ThemedMessageBox.Warning("网页版只由主实例提供，请在主实例中启用 HTTP API 并重启后再打开。");
+            return;
+        }
+
+        // # 之后的内容只留在浏览器中，不会发送给服务；网页读取令牌后立即清除
+        Process.Start(new ProcessStartInfo($"{address}#token={_externalAccessTokenService.Token}") { UseShellExecute = true });
+    }
+
+    /// <summary>
     /// 将完整外部访问令牌复制到系统剪贴板。
     /// </summary>
     [RelayCommand]

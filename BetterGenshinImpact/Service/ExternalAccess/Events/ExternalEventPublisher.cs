@@ -1,5 +1,4 @@
 using BetterGenshinImpact.GameTask.Runtime;
-using BetterGenshinImpact.GameTask.SoloTask.Execution;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.ExternalAccess.Operations;
 using Microsoft.Extensions.Logging;
@@ -15,7 +14,8 @@ public sealed class ExternalEventPublisher(
     ExternalEventHub events,
     GameRuntimeService runtimeService,
     IPuloniaTaskService tasks,
-    SoloTaskExecutionService soloTasks,
+    RunReader runReader,
+    SoloRunHistory soloRuns,
     ActivityReader activityReader,
     ILogger<ExternalEventPublisher> logger)
 {
@@ -29,17 +29,11 @@ public sealed class ExternalEventPublisher(
     public void Start(CancellationToken ct)
     {
         runtimeService.StartingChanged += (_, _) => PublishRuntime();
+        runtimeService.StartFailed += (_, _) => PublishRuntime();
         runtimeService.Started += (_, _) => PublishRuntime();
         runtimeService.Stopped += (_, _) => PublishRuntime();
         tasks.RunChanged += (_, args) => _changedRuns.Writer.TryWrite(args.RunId);
-        soloTasks.StatusChanged += (_, args) =>
-        {
-            if (args.Status.IsActive)
-            {
-                events.Publish("soloRun.changed", SoloRunDto.From(args.Status));
-            }
-        };
-        soloTasks.RunCompleted += (_, args) => events.Publish("soloRun.changed", SoloRunDto.From(args));
+        soloRuns.Changed += run => events.Publish("soloRun.changed", run);
         _ = PublishRunsAsync(ct);
         _ = PublishActivityAsync(ct);
     }
@@ -51,7 +45,7 @@ public sealed class ExternalEventPublisher(
     private Task PublishRunsAsync(CancellationToken ct) => RunAsync("计划运行", async () =>
     {
         var runId = await _changedRuns.Reader.ReadAsync(ct).ConfigureAwait(false);
-        events.Publish("run.changed", RunDto.From(await tasks.GetRunAsync(runId, ct).ConfigureAwait(false)));
+        events.Publish("run.changed", runReader.Read(await tasks.GetRunAsync(runId, ct).ConfigureAwait(false)));
     }, ct);
 
     /// <summary>定时检查正在运行的任务，变化时发布。</summary>

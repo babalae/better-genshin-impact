@@ -94,6 +94,16 @@ public sealed class GameRuntimeService
     public bool IsStarting { get; private set; }
 
     /// <summary>
+    /// 最近一次启动失败的原因；启动成功或重新开始启动后为 null，用户主动取消不算失败
+    /// </summary>
+    public string? LastStartError { get; private set; }
+
+    /// <summary>
+    /// 启动失败、<see cref="LastStartError"/> 已更新后在 UI 线程上触发
+    /// </summary>
+    public event EventHandler? StartFailed;
+
+    /// <summary>
     /// <see cref="IsStarting"/> 变化后在 UI 线程上触发
     /// </summary>
     public event EventHandler? StartingChanged;
@@ -222,16 +232,17 @@ public sealed class GameRuntimeService
                 return current;
             }
 
+            LastStartError = null;
             if (!CheckTriggerInterval())
             {
                 return null;
             }
 
-            GameRuntime? runtime;
+            GameRuntimeAcquisition acquisition;
             SetStarting(true);
             try
             {
-                runtime = await _provider.AcquireAsync(ct);
+                acquisition = await _provider.AcquireAsync(ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -243,8 +254,9 @@ public sealed class GameRuntimeService
                 SetStarting(false);
             }
 
-            if (runtime is null)
+            if (acquisition.Runtime is not { } runtime)
             {
+                ReportStartFailure(acquisition.FailureReason);
                 return null;
             }
 
@@ -258,6 +270,12 @@ public sealed class GameRuntimeService
 
             Bind(runtime);
             return runtime;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // 例如分辨率不合规、游戏窗口最小化；记录后继续向上抛出，由调用方提示
+            ReportStartFailure(ex.Message);
+            throw;
         }
         finally
         {
@@ -292,8 +310,21 @@ public sealed class GameRuntimeService
         }
 
         Current = runtime;
+        // 手动选窗不经过 StartCoreAsync，在这里统一清除上次的失败原因
+        LastStartError = null;
         _logger.LogDebug("游戏运行环境已绑定：{Kind}，窗口句柄 {Handle}", runtime.Kind, runtime.Window.Handle);
         Started?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// 记录启动失败的原因并通知
+    /// </summary>
+    /// <param name="reason">原因</param>
+    private void ReportStartFailure(string? reason)
+    {
+        LastStartError = reason;
+        _logger.LogWarning("启动截图器失败：{Reason}", reason);
+        StartFailed?.Invoke(this, EventArgs.Empty);
     }
 
     private void SetStarting(bool value)
@@ -326,7 +357,9 @@ public sealed class GameRuntimeService
             return true;
         }
 
-        ThemedMessageBox.Error("触发器触发频率必须大于0");
+        const string reason = "触发器触发频率必须大于0";
+        ReportStartFailure(reason);
+        _ = ThemedMessageBox.ErrorAsync(reason);
         return false;
     }
 

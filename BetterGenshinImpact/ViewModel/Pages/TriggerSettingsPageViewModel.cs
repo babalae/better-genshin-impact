@@ -29,7 +29,7 @@ namespace BetterGenshinImpact.ViewModel.Pages;
 
 public partial class TriggerSettingsPageViewModel : ViewModel
 {
-    [ObservableProperty] private string[] _clickChatOptionNames = ["优先选择第一个选项", "随机选择选项", "优先选择最后一个选项", "不选择选项"];
+    [ObservableProperty] private string[] _clickChatOptionNames = [.. SettingChoices.ClickChatOptions];
 
     [ObservableProperty] private string[] _selectChatOptionTypeNames = [SelectChatOptionTypes.UseMouse, SelectChatOptionTypes.UseInteractionKey];
 
@@ -40,20 +40,12 @@ public partial class TriggerSettingsPageViewModel : ViewModel
     [ObservableProperty] private List<string> _pickButtonNames;
 
     [ObservableProperty] private Dictionary<string, string> _pictureInPictureSourceTypeDict =
-        new()
-        {
-            { nameof(PictureSourceType.CaptureLoop), "60帧模式" },
-            { nameof(PictureSourceType.TriggerDispatcher), "截图器供图" }
-        };
+        new(SettingChoices.PictureInPictureSourceTypes);
     
-    [ObservableProperty] private string[] _synopsisPerformanceModels = ["低", "中", "高"];
+    [ObservableProperty] private string[] _synopsisPerformanceModels = [.. SettingChoices.SynopsisPerformances];
     
     [ObservableProperty] private Dictionary<string, string> _synopsisStyleDict =
-        new()
-        {
-            { nameof(SynopsisStyleType.Serious), "正经风格" },
-            { nameof(SynopsisStyleType.Funny), "搞笑风格" }
-        };
+        new(SettingChoices.SynopsisStyles);
 
     public AllConfig Config { get; set; }
 
@@ -85,7 +77,7 @@ public partial class TriggerSettingsPageViewModel : ViewModel
         UpdateHangoutEndings();
         UpdateAutoPickModeVisibility();
 
-        _pickButtonNames = new List<string> { "F", "E", "G" };
+        _pickButtonNames = [.. SettingChoices.PickKeys];
         if (!string.IsNullOrEmpty(Config.AutoPickConfig.PickKey)
             && Config.AutoPickConfig.PickKey.Length == 1
             && char.IsUpper(Config.AutoPickConfig.PickKey[0])

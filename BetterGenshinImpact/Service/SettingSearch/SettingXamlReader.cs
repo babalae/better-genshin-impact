@@ -24,6 +24,10 @@ public static class SettingXamlReader
         "Button", "HyperlinkButton", "DropDownButton", "SplitButton", "AutoSuggestBox", "HotKeyTextBox", "CombatStrategyPicker"
     ];
 
+    /// <summary>控件上保存设置值的属性；其他属性的绑定只影响显示。</summary>
+    private static readonly HashSet<string> ValueAttributes =
+        ["IsChecked", "Text", "Value", "SelectedItem", "SelectedValue", "SelectedIndex", "SelectedCascadingItem", "Strategy"];
+
     /// <summary>
     /// 提取一个页面的全部设置项，按界面上的先后排列。
     /// </summary>
@@ -63,7 +67,8 @@ public static class SettingXamlReader
             if (headerTexts.Length > 0)
             {
                 contentPath = [.. path, headerTexts[0].Text];
-                items.Add(CreateItem(true, contentPath, headerTexts));
+                // CardControl 的控件就在卡片里；CardExpander 里的控件属于各行，只有标题栏上的才属于卡片
+                items.Add(CreateItem(true, contentPath, headerTexts, element.Name.LocalName == "CardControl" ? element : header!));
             }
             foreach (var child in element.Elements().Where(child => child != header)) ReadElement(child, contentPath, items, resolveView);
             return;
@@ -75,7 +80,7 @@ public static class SettingXamlReader
             var texts = FindRowTexts(element).ToArray();
             if (texts.Length > 0)
             {
-                items.Add(CreateItem(false, [.. path, texts[0].Text], texts));
+                items.Add(CreateItem(false, [.. path, texts[0].Text], texts, element));
                 return;
             }
         }
@@ -83,12 +88,43 @@ public static class SettingXamlReader
         ReadChildren(element, path, items, resolveView);
     }
 
-    /// <summary>由标题和其后的文字生成设置项；第二段文字作为说明。</summary>
-    private static SettingXamlItem CreateItem(bool isCard, IReadOnlyList<string> path, IReadOnlyList<(string Text, XElement Element)> texts)
+    /// <summary>由标题和其后的文字生成设置项；第二段文字作为说明，<paramref name="scope"/> 内的控件属于这个设置项。</summary>
+    private static SettingXamlItem CreateItem(bool isCard, IReadOnlyList<string> path, IReadOnlyList<(string Text, XElement Element)> texts, XElement scope)
     {
         var keywords = texts[0].Element.Attributes().FirstOrDefault(attribute => attribute.Name.LocalName == KeywordsAttribute)?.Value;
         return new SettingXamlItem(isCard, path, texts.Count > 1 ? texts[1].Text : string.Empty,
-            keywords?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? []);
+            keywords?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [], FindBindings(scope).DistinctBy(binding => binding.Path).ToArray());
+    }
+
+    /// <summary>元素内各控件的值绑定到的设置，按出现顺序；同一设置只取第一个。</summary>
+    private static IEnumerable<SettingXamlBinding> FindBindings(XElement scope)
+    {
+        string? label = null;
+        foreach (var element in scope.Descendants())
+        {
+            // 每个控件的文字从上一个控件之后开始，第一段是名称，其后是说明
+            if (element.Name.LocalName == "TextBlock")
+            {
+                label ??= ReadText(element);
+                continue;
+            }
+
+            var path = element.Attributes().Where(attribute => ValueAttributes.Contains(attribute.Name.LocalName))
+                .Select(attribute => ReadBindingPath(attribute.Value)).FirstOrDefault(path => path is not null);
+            if (path is null) continue;
+            yield return new SettingXamlBinding(path, label);
+            label = null;
+        }
+    }
+
+    /// <summary>读取 <c>{Binding 路径, …}</c> 或 <c>{Binding Path=路径, …}</c> 中的路径；其他内容返回 null。</summary>
+    private static string? ReadBindingPath(string value)
+    {
+        const string prefix = "{Binding ";
+        if (!value.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        var path = value[prefix.Length..].TrimEnd('}').Split(',')[0].Trim();
+        if (path.StartsWith("Path=", StringComparison.Ordinal)) path = path["Path=".Length..];
+        return path.Contains('=') ? null : path;
     }
 
     /// <summary>元素内的全部固定文字。</summary>

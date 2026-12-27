@@ -41,8 +41,9 @@ public sealed class ExternalLogWebSocketHandler(ExternalLogHub logHub)
             return;
         }
 
+        string? instanceId = context.Request.Query["instanceId"];
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
-        var subscription = logHub.Subscribe(minimumLevel);
+        var subscription = logHub.Subscribe(new ExternalLogFilter(minimumLevel, string.IsNullOrEmpty(instanceId) ? null : instanceId));
         // 服务停止时主动结束连接，否则退出软件要等到连接超时
         var lifetime = context.RequestServices.GetRequiredService<IHostApplicationLifetime>();
         using var connectionCancellation = CancellationTokenSource.CreateLinkedTokenSource(

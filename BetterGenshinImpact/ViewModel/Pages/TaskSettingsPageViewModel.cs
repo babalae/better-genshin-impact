@@ -187,15 +187,15 @@ public partial class TaskSettingsPageViewModel : ViewModel
 
     public static List<string> AutoBossNameList = [.. AutoBossData.SupportedBossNames];
 
-    public static List<string> AvatarIndexList = ["", "1", "2", "3", "4"];
+    public static List<string> AvatarIndexList = [.. SettingChoices.AvatarIndexes];
     public static List<string> CombatAvatarNameList = [.. AvatarProfiles.GetProfileNames()];
     public static List<string> LeyLineOutcropTypeList = ["启示之花", "藏金之花"];
-    public static List<string> LeyLineOutcropCountryList = ["蒙德", "璃月", "稻妻", "须弥", "枫丹", "纳塔", "挪德卡莱", "至冬"];
+    public static List<string> LeyLineOutcropCountryList = [.. AutoLeyLineOutcropTask.SupportedCountries];
     public static List<string> LeyLineOutcropTypeListWithEmpty = ["", .. LeyLineOutcropTypeList];
     public static List<string> LeyLineOutcropCountryListWithEmpty = ["", .. LeyLineOutcropCountryList];
 
     [ObservableProperty]
-    private List<string> _autoMusicLevelList = ["传说", "大师", "困难", "普通", "所有"];
+    private List<string> _autoMusicLevelList = [.. SettingChoices.MusicLevels];
 
     [ObservableProperty]
     private AutoFightViewModel? _autoFightViewModel;

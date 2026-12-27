@@ -1,6 +1,7 @@
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
+using BetterGenshinImpact.Service.ExternalAccess.Instances;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
@@ -35,6 +36,24 @@ public sealed record PlanListDto(IReadOnlyList<PlanDto> Plans, IReadOnlyList<str
 /// <param name="Kind">触发器种类。</param>
 /// <param name="Enabled">是否启用。</param>
 public sealed record PlanTriggerDto(string Id, string Text, PuloniaTaskTriggerKind Kind, bool Enabled);
+
+/// <summary>一个触发器的安排和最近一次处理结果。</summary>
+/// <param name="PlanId">计划 ID。</param>
+/// <param name="PlanName">计划名称。</param>
+/// <param name="TriggerId">触发器 ID。</param>
+/// <param name="Text">触发时间或快捷键的说明。</param>
+/// <param name="Kind">触发器种类。</param>
+/// <param name="Enabled">是否启用。</param>
+/// <param name="Instances">负责执行的实例键；快捷键只在主实例执行。</param>
+/// <param name="IsHandledHere">是否由当前实例执行；不由当前实例执行时，后面的内容都为 null。</param>
+/// <param name="NextAt">下次触发的时间。</param>
+/// <param name="LastOutcome">最近一次的处理结果；<c>waiting</c> 表示启用后还没有到过时间。</param>
+/// <param name="LastMessage">处理结果的说明，例如错过的原因。</param>
+/// <param name="LastRunId">最近一次提交的运行 ID。</param>
+/// <param name="LastRunStatus">最近一次提交的运行的状态。</param>
+public sealed record PlanTriggerStatusDto(string PlanId, string PlanName, string TriggerId, string Text, PuloniaTaskTriggerKind Kind,
+    bool Enabled, IReadOnlyList<string> Instances, bool IsHandledHere, DateTimeOffset? NextAt, PuloniaTaskTriggerOutcome? LastOutcome,
+    string? LastMessage, string? LastRunId, PuloniaTaskRunStatus? LastRunStatus);
 
 /// <summary>计划的完整内容。</summary>
 /// <param name="Id">计划 ID。</param>
@@ -96,7 +115,7 @@ public sealed record DeletePlanRequest([property: Description("计划 ID")] stri
     [property: Description("读取时的修订号")] long Revision);
 
 /// <summary>任务计划的查询与编辑。</summary>
-public sealed class PlanOperations(PuloniaTaskStore store, IPuloniaTaskService tasks) : IExternalOperations
+public sealed class PlanOperations(PuloniaTaskStore store, IPuloniaTaskService tasks, ExternalInstanceIdentity identity) : IExternalOperations
 {
     /// <summary>执行任意命令的任务类型，不能通过接口新增或修改。</summary>
     private const string ShellTaskType = "shell";
@@ -125,6 +144,17 @@ public sealed class PlanOperations(PuloniaTaskStore store, IPuloniaTaskService t
         return new PlanPreviewDto(preview.AccountName, preview.AccountNotice, preview.ExecuteCount, preview.CooldownSkipCount,
             preview.Items.Select(item => new PlanPreviewTaskDto(item.TaskAddress, item.Name, item.TaskType, item.Outcome,
                 item.Cooldown?.NextEligibleAt)).ToArray());
+    }
+
+    /// <summary>列出全部计划的触发器。</summary>
+    [ExternalOperation("plans.listTriggers", ExternalAccessLevel.Read, "列出全部计划的定时和快捷键触发器：下次什么时候运行，上次是否按时运行")]
+    public async Task<IReadOnlyList<PlanTriggerStatusDto>> ListTriggersAsync(CancellationToken ct)
+    {
+        var plans = await store.ListPlansAsync(ct).ConfigureAwait(false);
+        var statuses = tasks.GetTriggerStatuses();
+        return (from plan in plans
+            from trigger in plan.Triggers
+            select CreateTriggerStatus(plan, trigger, statuses)).ToArray();
     }
 
     /// <summary>启用或停用触发器。</summary>
@@ -171,6 +201,20 @@ public sealed class PlanOperations(PuloniaTaskStore store, IPuloniaTaskService t
     {
         await LoadAsync(request.PlanId, ct).ConfigureAwait(false);
         await store.DeletePlanAsync(request.PlanId, request.Revision, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>合并触发器的配置和当前实例记录的处理结果。</summary>
+    private PlanTriggerStatusDto CreateTriggerStatus(PuloniaTaskPlan plan, PuloniaTaskTrigger trigger, IReadOnlyList<PuloniaTaskTriggerStatus> statuses)
+    {
+        // 修改触发器后，之前的处理结果不再适用
+        var status = trigger.Enabled
+            ? statuses.FirstOrDefault(item => item.PlanId == plan.Id && item.TriggerId == trigger.Id
+                && item.TriggerActivatedAtUtc == trigger.ActivatedAtUtc)
+            : null;
+        string[] instances = trigger.Instances.Count == 0 ? [PuloniaInstanceKey.Primary] : [.. trigger.Instances];
+        return new PlanTriggerStatusDto(plan.Id, plan.Name, trigger.Id, trigger.DisplayText, trigger.Kind, trigger.Enabled, instances,
+            instances.Contains(identity.Key), status?.NextOccurrenceUtc, status?.Outcome,
+            string.IsNullOrEmpty(status?.Message) ? null : status.Message, status?.RunId, status?.RunStatus);
     }
 
     /// <summary>读取计划。</summary>

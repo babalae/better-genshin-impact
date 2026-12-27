@@ -45,13 +45,18 @@ public sealed class ExternalLogEvent
     public string? Exception { get; init; }
 
     /// <summary>
-    /// 产生该日志的 BetterGI 实例标识。
+    /// 产生该日志的实例 ID，与实例接口中的 ID 一致。
+    /// </summary>
+    public required string InstanceId { get; init; }
+
+    /// <summary>
+    /// 产生该日志的 BetterGI 进程标识，与日志文件中的一致。
     /// </summary>
     public required string Instance { get; init; }
 
     /// <summary>
-    /// 用于服务端过滤的 Serilog 日志级别，不写入外部 JSON。
+    /// 用于服务端过滤的 Serilog 日志级别，不写入外部 JSON；不能标记为 required，否则序列化时会抛出异常。
     /// </summary>
     [JsonIgnore]
-    public required LogEventLevel LevelValue { get; init; }
+    public LogEventLevel LevelValue { get; init; }
 }

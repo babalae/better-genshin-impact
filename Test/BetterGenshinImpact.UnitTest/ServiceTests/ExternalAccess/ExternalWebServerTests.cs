@@ -188,6 +188,49 @@ public sealed class ExternalWebServerTests : IDisposable
         Assert.Equal("running", (string?)data["data"]!["state"]);
     }
 
+    /// <summary>接口描述需要令牌。</summary>
+    [Fact]
+    public async Task OpenApi_ShouldBeServed()
+    {
+        await using var server = await StartAsync();
+        var document = await server.Client.GetFromJsonAsync<JsonObject>("openapi.json");
+        Assert.NotNull(document!["paths"]!["/triggers/{id}"]!["patch"]);
+        using var anonymous = new HttpClient { BaseAddress = server.Client.BaseAddress };
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("openapi.json")).StatusCode);
+    }
+
+    /// <summary>网页文件不需要令牌，网页内部的地址由 index.html 处理；接口仍然需要令牌，也不能读取目录之外的文件。</summary>
+    [Fact]
+    public async Task WebUi_ShouldBeServedWithoutToken()
+    {
+        var directory = Path.Combine(_directory, "webui");
+        Directory.CreateDirectory(Path.Combine(directory, "assets"));
+        await File.WriteAllTextAsync(Path.Combine(directory, "index.html"), "<p>首页</p>");
+        await File.WriteAllTextAsync(Path.Combine(directory, "assets", "app.js"), "app");
+        await using var server = await StartAsync(webUiDirectory: directory);
+        using var browser = new HttpClient { BaseAddress = new Uri(server.Client.BaseAddress!, "/") };
+
+        Assert.Equal("<p>首页</p>", await browser.GetStringAsync(""));
+        Assert.Equal("<p>首页</p>", await browser.GetStringAsync("plans/pln_1"));
+        var script = await browser.GetAsync("assets/app.js");
+        Assert.Equal("text/javascript", script.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("assets/none.js")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("%2e%2e%2ftoken.json")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.GetAsync("api/v1/status")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.GetAsync("mcp")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.PostAsync("", null)).StatusCode);
+    }
+
+    /// <summary>没有网页文件时给出说明。</summary>
+    [Fact]
+    public async Task WebUi_ShouldExplainMissingFiles()
+    {
+        await using var server = await StartAsync(webUiDirectory: Path.Combine(_directory, "none"));
+        var response = await server.Client.GetAsync(new Uri(server.Client.BaseAddress!, "/"));
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Contains("没有找到网页版", await response.Content.ReadAsStringAsync());
+    }
+
     /// <summary>MCP 工具与 HTTP 使用同一批操作和同样的错误内容。</summary>
     [Fact]
     public async Task Mcp_ShouldExposeOperations()
@@ -232,15 +275,16 @@ public sealed class ExternalWebServerTests : IDisposable
         => (string?)(await response.Content.ReadFromJsonAsync<JsonObject>())!["code"];
 
     /// <summary>建立使用替身操作的服务。</summary>
-    private ExternalWebServer CreateServer(ExternalInstanceIdentity identity) => new(new ExternalAccessFeatures(true, true, true), identity, _tokens,
+    private ExternalWebServer CreateServer(ExternalInstanceIdentity identity, string? webUiDirectory = null) => new(
+        new ExternalAccessFeatures(true, true, true, webUiDirectory), identity, _tokens,
         new ExternalOperationRegistry([new FakeOperations()], identity.PathPrefix.Length == 0, NullLogger<ExternalOperationRegistry>.Instance),
         _events, new ExternalLogWebSocketHandler(new ExternalLogHub()));
 
     /// <summary>启动服务并建立带令牌的客户端。</summary>
-    private async Task<TestServer> StartAsync(ExternalInstanceIdentity? identity = null)
+    private async Task<TestServer> StartAsync(ExternalInstanceIdentity? identity = null, string? webUiDirectory = null)
     {
         identity ??= ExternalInstanceIdentity.Primary;
-        var (application, port) = await CreateServer(identity).StartAsync([GetFreePort(), GetFreePort()], default);
+        var (application, port) = await CreateServer(identity, webUiDirectory).StartAsync([GetFreePort(), GetFreePort()], default);
         var client = new HttpClient { BaseAddress = new Uri(identity.GetBaseUrl(port) + "/") };
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _tokens.Token);
         return new TestServer(application, client);

@@ -29,6 +29,10 @@ public sealed class ExternalOperation
     /// <summary>请求类型；没有参数时为 null。</summary>
     public Type? RequestType { get; }
 
+    /// <summary>返回的数据类型；没有返回数据时为 null。</summary>
+    public Type? ResultType => _taskResult?.PropertyType
+        ?? (_method.ReturnType == typeof(void) || _method.ReturnType == typeof(Task) ? null : _method.ReturnType);
+
     /// <summary>按带声明的方法建立操作。</summary>
     internal ExternalOperation(ExternalOperationAttribute info, object target, MethodInfo method)
     {

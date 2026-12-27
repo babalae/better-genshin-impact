@@ -1,6 +1,7 @@
 using BetterGenshinImpact.Service.ExternalAccess.Core;
 using BetterGenshinImpact.Service.ExternalAccess.Events;
 using BetterGenshinImpact.Service.ExternalAccess.Instances;
+using BetterGenshinImpact.Service.ExternalAccess.Logging;
 using BetterGenshinImpact.Service.ExternalAccess.Operations;
 using BetterGenshinImpact.Service.Instance;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,7 +24,14 @@ public static class ExternalAccessServiceCollectionExtensions
         services.AddSingleton(_ => new ExternalAccessTokenService());
         services.AddSingleton(_ => new ExternalEventHub(identity.Id));
         services.AddSingleton<ExternalEventPublisher>();
+        services.AddSingleton<ExternalDataChanges>();
+        services.AddSingleton<ExternalDataChangeWatcher>();
+        services.AddSingleton<ExternalLogForwarder>();
         services.AddSingleton<ActivityReader>();
+        services.AddSingleton<RunReader>();
+        services.AddSingleton<SoloRunHistory>();
+        services.AddSingleton<ScriptFinder>();
+        services.AddSingleton<TaskParameterDescriber>();
         services.AddSingleton<ExternalInstanceManager>();
         services.AddSingleton<ExternalLogWebSocketHandler>();
 
