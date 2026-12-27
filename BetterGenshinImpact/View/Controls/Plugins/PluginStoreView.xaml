@@ -190,12 +190,19 @@
                                                         ContentTemplate="{StaticResource PluginCoverTemplate}"
                                                         Focusable="False"
                                                         IsTabStop="False" />
-                                        <Border Margin="10"
-                                                HorizontalAlignment="Left"
-                                                VerticalAlignment="Top"
-                                                Style="{StaticResource PluginBadge}">
-                                            <TextBlock Text="{Binding TrustText, Mode=OneWay}" />
-                                        </Border>
+                                        <StackPanel Margin="10"
+                                                    HorizontalAlignment="Left"
+                                                    VerticalAlignment="Top"
+                                                    Orientation="Horizontal">
+                                            <Border Style="{StaticResource PluginBadge}">
+                                                <TextBlock Text="{Binding TrustText, Mode=OneWay}" />
+                                            </Border>
+                                            <Border Margin="6,0,0,0"
+                                                    Style="{StaticResource PluginBadge}"
+                                                    Visibility="{Binding IsPatch, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                <TextBlock Text="{i18n:T 补丁}" />
+                                            </Border>
+                                        </StackPanel>
                                         <Border Margin="10"
                                                 HorizontalAlignment="Right"
                                                 VerticalAlignment="Top"

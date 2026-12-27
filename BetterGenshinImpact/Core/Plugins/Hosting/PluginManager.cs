@@ -5,10 +5,10 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Security.Cryptography;
-using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Core.Plugins.Patching;
 using BetterGenshinImpact.Core.Plugins.Pluggables;
 using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.Infrastructure.Storage;
@@ -23,6 +23,7 @@ namespace BetterGenshinImpact.Core.Plugins.Hosting;
 /// <summary>
 /// 插件宿主：发现 Plugins 目录下的插件，加载程序集，启用、停用（不需要重启），安装、卸载。
 /// 启用时把插件程序集中的实现交给 <see cref="PluggableRegistry"/>、界面语言交给 <see cref="I18nService"/>、游戏语言交给 <see cref="GameTextService"/>，停用时移除；不直接调用其他业务代码。
+/// 补丁插件由 <see cref="PatchPluginLoader"/> 在启动最早期加载，这里接着登记它的实现、设置界面和语言；启用、停用在重启后生效。
 /// </summary>
 /// <remarks>
 /// 宿主内部类型，不承诺兼容，插件不要使用。除标明的方法外只在界面线程调用。
@@ -30,11 +31,6 @@ namespace BetterGenshinImpact.Core.Plugins.Hosting;
 /// </remarks>
 public sealed class PluginManager
 {
-    /// <summary>
-    /// 清单文件名。
-    /// </summary>
-    private const string ManifestFileName = "plugin.json";
-
     /// <summary>
     /// 可插拔能力注册表。
     /// </summary>
@@ -61,6 +57,11 @@ public sealed class PluginManager
     private readonly GameTextService _gameText;
 
     /// <summary>
+    /// 补丁插件在启动最早期的加载结果。
+    /// </summary>
+    private readonly PatchSession _patches;
+
+    /// <summary>
     /// 日志。
     /// </summary>
     private readonly ILogger<PluginManager> _logger;
@@ -79,15 +80,16 @@ public sealed class PluginManager
     /// 创建插件宿主。
     /// </summary>
     public PluginManager(PluggableRegistry registry, AllConfig config, PendingCleanupStore cleanup,
-        I18nService i18n, GameTextService gameText, ILogger<PluginManager> logger)
+        I18nService i18n, GameTextService gameText, PatchSession patches, ILogger<PluginManager> logger)
     {
         _registry = registry;
         _config = config.PluginConfig;
         _cleanup = cleanup;
         _i18n = i18n;
         _gameText = gameText;
+        _patches = patches;
         _logger = logger;
-        PluginsDirectory = Global.Absolute("Plugins");
+        PluginsDirectory = PluginDirectory.Root;
         _registry.Incompatible += OnIncompatible;
     }
 
@@ -120,7 +122,9 @@ public sealed class PluginManager
         _initialized = true;
         if (CanManagePackages)
         {
-            ApplyPendingChanges();
+            // 已启用插件的升级文件在加载补丁插件前已经替换，这里处理其余的，并清理残留的解压目录
+            PluginDirectory.ApplyPending(PluginsDirectory, _logger);
+            StorageFileOperations.DeletePath(Path.Combine(PluginsDirectory, ".staging"));
         }
 
         Refresh();
@@ -128,7 +132,14 @@ public sealed class PluginManager
         {
             if (Find(id) is { } entry)
             {
-                Enable(entry);
+                if (entry.Manifest.Patch)
+                {
+                    ActivatePatchPlugin(entry);
+                }
+                else
+                {
+                    Enable(entry);
+                }
             }
             else
             {
@@ -163,9 +174,9 @@ public sealed class PluginManager
         // 已加载的插件先占用标识：它们的程序集已在进程中，后发现的同标识插件视为重复
         var claimed = new HashSet<string>(Plugins.Where(p => p.IsLoaded).Select(p => p.Manifest.Id), StringComparer.Ordinal);
 
-        foreach (var directory in EnumeratePluginDirectories())
+        foreach (var directory in PluginDirectory.Enumerate(PluginsDirectory))
         {
-            var (manifest, error) = ReadManifest(directory);
+            var (manifest, error) = PluginDirectory.ReadManifest(directory);
             if (existing.TryGetValue(directory, out var entry))
             {
                 if (!entry.IsLoaded)
@@ -176,10 +187,12 @@ public sealed class PluginManager
             }
             else
             {
-                entry = new PluginEntry(directory, manifest);
+                entry = new PluginEntry(directory, manifest) { PatchLoad = _patches.Find(directory) };
                 UpdateStaticState(entry, error, claimed);
             }
 
+            entry.IsEnabledInConfig = entry.State is not (PluginState.Duplicate or PluginState.Uninstalled)
+                                      && _config.EnabledPlugins.Contains(entry.Manifest.Id);
             result.Add(entry);
         }
 
@@ -195,21 +208,68 @@ public sealed class PluginManager
 
     /// <summary>
     /// 启用插件：首次启用时加载程序集，然后把其中的实现交给注册表、界面语言交给多语言服务，并写入启用列表。
-    /// 保存的选择指向该插件时，下一次调用即切换过去。
+    /// 保存的选择指向该插件时，下一次调用即切换过去。补丁插件只写入启用列表，重启后生效。
     /// </summary>
     /// <returns>是否启用成功；失败时 <see cref="PluginEntry.Error"/> 记录原因。</returns>
     public bool Enable(PluginEntry entry)
     {
+        if (entry.Manifest.Patch)
+        {
+            if (entry.State is PluginState.Incompatible or PluginState.Duplicate or PluginState.Uninstalled)
+            {
+                return false;
+            }
+
+            SetEnabledInConfig(entry, true);
+            _logger.LogInformation("补丁插件 {Id} 将在重启后启用", entry.Manifest.Id);
+            return true;
+        }
+
         if (entry.State == PluginState.Enabled)
         {
             return true;
         }
 
-        if (entry.State is not (PluginState.Disabled or PluginState.LoadFailed))
+        return (entry.State is PluginState.Disabled or PluginState.LoadFailed) && Activate(entry);
+    }
+
+    /// <summary>
+    /// 启动时处理已启用的补丁插件：加载成功的继续登记实现、设置界面和语言，其余标明原因。
+    /// </summary>
+    private void ActivatePatchPlugin(PluginEntry entry)
+    {
+        if (entry.State != PluginState.Disabled)
         {
-            return false;
+            return;
         }
 
+        if (_patches.SafeMode != PatchSafeModeReason.None)
+        {
+            entry.State = PluginState.Suspended;
+        }
+        else if (entry.PatchLoad is not { } load)
+        {
+            // 加载补丁之后才出现在插件目录中（例如刚刚替换了升级文件），重启后生效
+            _logger.LogWarning("补丁插件 {Id} 没有在启动早期加载，重启后启用", entry.Manifest.Id);
+        }
+        else if (load.Error is { } error)
+        {
+            entry.State = PluginState.LoadFailed;
+            entry.Error = error;
+        }
+        else if (!Activate(entry))
+        {
+            // 补丁已生效，但登记实现、设置界面或语言失败：一并撤销，避免显示为失败却仍在修改主程序
+            PatchApplier.Rollback(load, _logger);
+        }
+    }
+
+    /// <summary>
+    /// 启用未启用的插件：首次启用时加载程序集，登记实现、界面语言和游戏语言。
+    /// </summary>
+    /// <returns>是否成功；失败时状态改为加载失败并记录原因。</returns>
+    private bool Activate(PluginEntry entry)
+    {
         var id = entry.Manifest.Id;
         try
         {
@@ -227,10 +287,7 @@ public sealed class PluginManager
             entry.GameLanguages = runtime.GameLanguages;
             entry.State = PluginState.Enabled;
             entry.Error = null;
-            if (!_config.EnabledPlugins.Contains(id))
-            {
-                _config.EnabledPlugins.Add(id);
-            }
+            SetEnabledInConfig(entry, true);
 
             _logger.LogInformation("已启用插件 {Id} {Version}，提供 {Count} 个实现、{UiLanguageCount} 种界面语言、{GameLanguageCount} 种游戏语言",
                 id, entry.Manifest.Version, entry.Implementations.Count, entry.UiLanguages.Count, entry.GameLanguages.Count);
@@ -247,9 +304,28 @@ public sealed class PluginManager
 
     /// <summary>
     /// 停用插件：移除它的界面语言和游戏语言；注册表移除它的实现，受影响的可插拔能力回退；等待它的实例上的调用结束并释放，然后从启用列表移除。
-    /// 程序集仍保留在进程中，再次启用时复用。
+    /// 程序集仍保留在进程中，再次启用时复用。补丁插件只从启用列表移除，补丁和它提供的实现都保留到重启。
     /// </summary>
     public async Task DisableAsync(PluginEntry entry)
+    {
+        if (!entry.Manifest.Patch)
+        {
+            await DeactivateAsync(entry);
+        }
+        else if (entry.State is PluginState.LoadFailed or PluginState.Suspended)
+        {
+            // 本次启动没有生效，停用后不再显示原因
+            entry.State = PluginState.Disabled;
+            entry.Error = null;
+        }
+
+        SetEnabledInConfig(entry, false);
+    }
+
+    /// <summary>
+    /// 移除已启用插件的语言和实现，等待进行中的调用结束。不修改启用列表。
+    /// </summary>
+    private async Task DeactivateAsync(PluginEntry entry)
     {
         var id = entry.Manifest.Id;
         if (entry.State == PluginState.Enabled)
@@ -273,8 +349,24 @@ public sealed class PluginManager
             entry.State = PluginState.Disabled;
             _logger.LogInformation("已停用插件 {Id}", id);
         }
+    }
 
-        _config.EnabledPlugins.Remove(id);
+    /// <summary>
+    /// 写入或移出启用列表。
+    /// </summary>
+    private void SetEnabledInConfig(PluginEntry entry, bool enabled)
+    {
+        var id = entry.Manifest.Id;
+        if (!enabled)
+        {
+            _config.EnabledPlugins.Remove(id);
+        }
+        else if (!_config.EnabledPlugins.Contains(id))
+        {
+            _config.EnabledPlugins.Add(id);
+        }
+
+        entry.IsEnabledInConfig = enabled;
     }
 
     /// <summary>
@@ -303,7 +395,7 @@ public sealed class PluginManager
             await Task.Run(() => PluginPackageReader.Extract(package, staging));
             if (Plugins.FirstOrDefault(p => p.Manifest.Id == id && p.IsLoaded) is { } loaded)
             {
-                var pending = Path.Combine(PluginsDirectory, ".pending", id);
+                var pending = Path.Combine(PluginsDirectory, PluginDirectory.PendingDirectoryName, id);
                 DeleteDirectory(pending);
                 Directory.CreateDirectory(Path.GetDirectoryName(pending)!);
                 Directory.Move(staging, pending);
@@ -346,7 +438,7 @@ public sealed class PluginManager
         EnsureCanManagePackages();
         await DisableAsync(entry);
         var id = entry.Manifest.Id;
-        DeleteDirectory(Path.Combine(PluginsDirectory, ".pending", id));
+        DeleteDirectory(Path.Combine(PluginsDirectory, PluginDirectory.PendingDirectoryName, id));
         entry.PendingVersion = null;
 
         if (!entry.IsLoaded)
@@ -370,16 +462,16 @@ public sealed class PluginManager
         => Plugins.FirstOrDefault(p => p.Manifest.Id == pluginId && p.State != PluginState.Duplicate);
 
     /// <summary>
-    /// 加载插件程序集，创建插件上下文和服务容器。
+    /// 加载插件程序集，创建插件上下文和服务容器。补丁插件使用提前加载好的程序集和上下文。
     /// </summary>
     private PluginRuntime Load(PluginEntry entry)
     {
         var manifest = entry.Manifest;
         var entryPath = Path.GetFullPath(Path.Combine(entry.Directory, manifest.Entry));
-        var loadContext = new PluginLoadContext(manifest.Id, entryPath, _hostAssemblies);
-        var assembly = loadContext.LoadFromAssemblyPath(entryPath);
-        var logger = App.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger($"Plugin.{manifest.Id}");
-        var context = new PluginContext(manifest, entry.Directory, logger);
+        var loadContext = entry.PatchLoad?.LoadContext ?? new PluginLoadContext(manifest.Id, entryPath, _hostAssemblies);
+        var assembly = entry.PatchLoad?.Assembly ?? loadContext.LoadFromAssemblyPath(entryPath);
+        var context = entry.PatchLoad?.Context ?? new PluginContext(manifest, entry.Directory,
+            App.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(PluginContext.GetLogCategory(manifest.Id)));
         var services = new PluginServiceProvider(context, App.ServiceProvider);
         // 先读取语言再注册设置界面：语言声明不合法时插件加载失败，不留下已注册的模板
         var uiLanguages = PluginLanguageReader.ReadUiLanguages(assembly, entry.Directory);
@@ -471,74 +563,6 @@ public sealed class PluginManager
     }
 
     /// <summary>
-    /// 列出插件目录：跳过以 . 开头的目录和没有清单的目录（如 OnnxRuntime）。
-    /// </summary>
-    private IEnumerable<string> EnumeratePluginDirectories()
-    {
-        if (!Directory.Exists(PluginsDirectory))
-        {
-            return [];
-        }
-
-        return Directory.GetDirectories(PluginsDirectory)
-            .Where(d => !Path.GetFileName(d).StartsWith('.'))
-            .Where(d => File.Exists(Path.Combine(d, ManifestFileName)))
-            .OrderBy(d => d, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-    }
-
-    /// <summary>
-    /// 读取并检查清单；读取失败时返回以目录名为标识的占位清单和失败原因。
-    /// </summary>
-    private static (PluginManifest Manifest, string? Error) ReadManifest(string directory)
-    {
-        try
-        {
-            var json = File.ReadAllText(Path.Combine(directory, ManifestFileName));
-            var manifest = JsonSerializer.Deserialize<PluginManifest>(json, Global.ManifestJsonOptions)
-                           ?? throw new InvalidDataException("清单为空");
-            return (manifest, PluginCompatibility.Check(manifest, relative => File.Exists(Path.Combine(directory, relative))));
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
-        {
-            var name = Path.GetFileName(directory);
-            return (new PluginManifest { Id = name, Name = name }, $"无法读取清单：{e.Message}");
-        }
-    }
-
-    /// <summary>
-    /// 主实例启动时应用 Plugins/.pending 中的升级文件；目标目录被占用时保留到下次。并清理残留的解压目录。
-    /// </summary>
-    private void ApplyPendingChanges()
-    {
-        var pendingRoot = Path.Combine(PluginsDirectory, ".pending");
-        if (Directory.Exists(pendingRoot))
-        {
-            foreach (var pending in Directory.GetDirectories(pendingRoot))
-            {
-                var target = Path.Combine(PluginsDirectory, Path.GetFileName(pending));
-                try
-                {
-                    if (StorageFileOperations.DeletePath(target).SkippedFiles > 0)
-                    {
-                        _logger.LogWarning("插件目录 {Path} 被占用，升级推迟到下次启动", target);
-                        continue;
-                    }
-
-                    Directory.Move(pending, target);
-                    _logger.LogInformation("已应用插件升级 {Path}", target);
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-                {
-                    _logger.LogWarning(e, "应用插件升级 {Path} 失败，推迟到下次启动", target);
-                }
-            }
-        }
-
-        StorageFileOperations.DeletePath(Path.Combine(PluginsDirectory, ".staging"));
-    }
-
-    /// <summary>
     /// 插件实现出现二进制不兼容：停用该插件并提示。事件可能来自任意线程，切回界面线程处理。
     /// </summary>
     private void OnIncompatible(object? sender, PluggableIncompatibleEventArgs e)
@@ -556,7 +580,8 @@ public sealed class PluginManager
                 return;
             }
 
-            await DisableAsync(entry);
+            await DeactivateAsync(entry);
+            SetEnabledInConfig(entry, false);
             entry.State = PluginState.LoadFailed;
             entry.Error = $"与当前版本的 BetterGI 不兼容：{e.Exception.GetBaseException().Message}";
             await ThemedMessageBox.WarningAsync(

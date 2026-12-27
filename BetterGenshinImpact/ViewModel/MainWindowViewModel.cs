@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Core.Plugins.Patching;
 using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.Core.Recognition.OCR;
 using BetterGenshinImpact.Core.Recognition.ONNX;
@@ -16,6 +17,7 @@ using BetterGenshinImpact.View;
 using BetterGenshinImpact.View.Pages;
 using BetterGenshinImpact.View.Windows;
 using BetterGenshinImpact.ViewModel.Pages;
+using BetterGenshinImpact.ViewModel.Pages.Plugins;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DeviceId;
@@ -69,6 +71,14 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
     /// 悬浮小窗服务，主窗口激活时询问是否在小窗打开剪贴板中的视频链接。
     /// </summary>
     private readonly IGuideWindowService _guideWindowService;
+    /// <summary>
+    /// 本次启动的补丁插件加载结果，主窗口加载完成后确认启动成功。
+    /// </summary>
+    private readonly PatchSession _patchSession;
+    /// <summary>
+    /// 补丁插件的安全模式提示。
+    /// </summary>
+    private readonly PatchPluginsViewModel _patchPlugins;
     /// <summary>
     /// 上一次询问过的剪贴板视频链接，同一链接只询问一次。
     /// </summary>
@@ -235,8 +245,12 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
         IPuloniaTaskService puloniaTaskService,
         PuloniaRunOverview puloniaRunOverview,
         PuloniaRunDispatcher puloniaRunDispatcher,
-        IPuloniaWindowService puloniaWindows)
+        IPuloniaWindowService puloniaWindows,
+        PatchSession patchSession,
+        PatchPluginsViewModel patchPlugins)
     {
+        _patchSession = patchSession;
+        _patchPlugins = patchPlugins;
         DownloadCenter = downloadCenter;
         _commandPalette = commandPalette;
         _guideWindowService = guideWindowService;
@@ -758,6 +772,10 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
         {
             return;
         }
+
+        // 主窗口已经显示：稍后确认补丁插件没有影响启动；处于安全模式时提示用户。都不阻塞后续启动流程
+        _ = _patchSession.ConfirmStartupAsync();
+        _ = _patchPlugins.PromptSafeModeAsync();
 
         // 版本是否运行过
         if (Config.CommonConfig.RunForVersion != Global.Version)

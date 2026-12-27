@@ -1,5 +1,8 @@
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Core.Plugins.Hosting;
+using BetterGenshinImpact.Core.Plugins.Patching;
 using BetterGenshinImpact.GameTask;
+using BetterGenshinImpact.Infrastructure.Storage;
 using BetterGenshinImpact.Service;
 using BetterGenshinImpact.View.Windows;
 using Microsoft.Extensions.Hosting;
@@ -173,6 +176,21 @@ internal static class RuntimeExtension
     public static IHostBuilder UseInstanceIpc(this IHostBuilder self)
     {
         BetterGenshinImpact.Service.Instance.InstanceBootstrap.Initialize();
+        return self;
+    }
+
+    /// <summary>
+    /// 加载已启用的补丁插件。放在提权和实例协调之后：前两步可能让当前进程直接退出，并且要先知道是不是主实例；
+    /// 放在读取配置和注册服务之前：补丁要在业务代码运行前生效。
+    /// </summary>
+    public static IHostBuilder UsePatchPlugins(this IHostBuilder self)
+    {
+        var loggers = new DeferredLoggerFactory();
+        var guard = new PatchStartupGuard(AppPaths.PatchStartupFile, loggers.CreateLogger(typeof(PatchStartupGuard).FullName!));
+        var loader = new PatchPluginLoader(PluginDirectory.Root, Global.Absolute(ConfigService.ConfigRelativePath), guard, loggers);
+        PatchSession.Current = loader.Run(
+            BetterGenshinImpact.Service.Instance.InstanceBootstrap.Current.Context.IsRoot,
+            CommandLineOptions.Instance.SafeMode);
         return self;
     }
 

@@ -13,6 +13,8 @@ public class CommandLineOptions
     public const string InstanceArgument = "--instance";
     public const string InstanceNameArgument = "--instance-name";
     public const string RestartFromProcessIdArgument = "--restart-from-pid";
+    /// <summary>安全模式参数：本次启动不加载补丁插件。</summary>
+    public const string SafeModeArgument = "--safe-mode";
 
     private static CommandLineOptions? _instance;
 
@@ -45,6 +47,11 @@ public class CommandLineOptions
     public int? RestartFromProcessId { get; }
 
     /// <summary>
+    /// 是否要求安全模式（--safe-mode）：本次启动不加载补丁插件。
+    /// </summary>
+    public bool SafeMode { get; }
+
+    /// <summary>
     /// startOneDragon 时可选的配置名称（第 3 个参数）
     /// </summary>
     public string? OneDragonConfigName { get; }
@@ -73,7 +80,8 @@ public class CommandLineOptions
         BetterGiInstanceType instanceType = BetterGiInstanceType.Primary,
         bool hasExplicitInstanceType = false,
         int? restartFromProcessId = null,
-        string? instanceName = null, string? puloniaPlanId = null)
+        string? instanceName = null, string? puloniaPlanId = null,
+        bool safeMode = false)
     {
         Action = action;
         OneDragonConfigName = oneDragonConfigName;
@@ -83,6 +91,7 @@ public class CommandLineOptions
         RestartFromProcessId = restartFromProcessId;
         InstanceName = instanceName;
         PuloniaPlanId = puloniaPlanId;
+        SafeMode = safeMode;
     }
 
     internal static CommandLineOptions Parse(string[] args)
@@ -92,6 +101,7 @@ public class CommandLineOptions
         var hasExplicitInstanceType = false;
         int? restartFromProcessId = null;
         string? instanceName = null;
+        var safeMode = false;
         var commandArgs = new List<string>();
 
         for (var index = 0; index < launchArgs.Length; index++)
@@ -133,6 +143,12 @@ public class CommandLineOptions
                 {
                     restartFromProcessId = parsedProcessId;
                 }
+                continue;
+            }
+
+            if (argument.Equals(SafeModeArgument, StringComparison.OrdinalIgnoreCase))
+            {
+                safeMode = true;
                 continue;
             }
 
@@ -187,7 +203,8 @@ public class CommandLineOptions
                 instanceType,
                 hasExplicitInstanceType,
                 restartFromProcessId,
-                instanceName, puloniaPlanId);
+                instanceName, puloniaPlanId,
+                safeMode);
         }
     }
 

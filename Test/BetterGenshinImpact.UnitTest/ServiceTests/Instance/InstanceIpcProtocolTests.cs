@@ -28,6 +28,20 @@ public class InstanceIpcProtocolTests
         Assert.Equal(CommandLineAction.Start, options.Action);
     }
 
+    /// <summary>
+    /// --safe-mode 可以与任务参数一起使用，不影响任务参数的解析。
+    /// </summary>
+    [Fact]
+    public void CommandLine_SafeModeDoesNotAffectTaskArgs()
+    {
+        var options = CommandLineOptions.Parse(["BetterGI.exe", "--safe-mode", "startOneDragon", "默认配置"]);
+
+        Assert.True(options.SafeMode);
+        Assert.Equal(CommandLineAction.StartOneDragon, options.Action);
+        Assert.Equal("默认配置", options.OneDragonConfigName);
+        Assert.False(CommandLineOptions.Parse(["BetterGI.exe", "start"]).SafeMode);
+    }
+
     [Fact]
     public void CommandLineParser_ShouldRecognizeWebViewWithoutTaskArguments()
     {

@@ -85,6 +85,8 @@
 		<PackageReference Include="DeviceId.Windows.Wmi" Version="6.9.0" />
 		<PackageReference Include="Emoji.Wpf" Version="0.3.4" />
 		<PackageReference Include="HungarianAlgorithm" Version="2.3.5" />
+		<!-- 补丁插件在运行时修改主程序的方法。预览版，升级前按 Docs/design/patch-plugin.md 第 3.2 节重新扫描全部方法 -->
+		<PackageReference Include="Lib.Harmony" Version="3.0.0-rc.11" />
 		<PackageReference Include="LibGit2Sharp" Version="0.31.0" />
 		<PackageReference Include="LazyCache" Version="2.4.0" />
 		<PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />

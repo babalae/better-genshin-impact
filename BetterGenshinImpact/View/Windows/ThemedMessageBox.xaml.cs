@@ -129,6 +129,17 @@ public partial class ThemedMessageBox : FluentWindow
         MessageBoxResult defaultResult = MessageBoxResult.None,
         Window? owner = null)
     {
+        var messageBox = Create(content, title, button, icon, defaultResult, owner);
+        var result = messageBox.ShowDialogWithResult();
+        return result == MessageBoxResult.None ? defaultResult : result;
+    }
+
+    /// <summary>
+    /// 创建对话框并设置内容、图标和按钮
+    /// </summary>
+    private static ThemedMessageBox Create(string content, string title, MessageBoxButton button, MessageBoxIcon icon,
+        MessageBoxResult defaultResult, Window? owner)
+    {
         var messageBox = new ThemedMessageBox
         {
             Title = title
@@ -154,9 +165,29 @@ public partial class ThemedMessageBox : FluentWindow
         messageBox._buttonType = button;
         SetButtons(messageBox, button);
         SetDefaultButton(messageBox, defaultResult);
+        return messageBox;
+    }
 
-        var result = messageBox.ShowDialogWithResult();
-        return result == MessageBoxResult.None ? defaultResult : result;
+    /// <summary>
+    /// 异步显示三个按钮文字都由调用方指定的对话框，用于“是、否、取消”说不清楚的选择。可以从任何线程调用
+    /// </summary>
+    /// <param name="content">消息内容</param>
+    /// <param name="title">标题</param>
+    /// <param name="yesText">主按钮文字，选择后返回 Yes</param>
+    /// <param name="noText">次按钮文字，选择后返回 No</param>
+    /// <param name="cancelText">第三个按钮文字，选择后或直接关闭窗口返回 Cancel</param>
+    /// <param name="icon">图标类型</param>
+    public static Task<MessageBoxResult> ChooseAsync(string content, string title, string yesText, string noText,
+        string cancelText, MessageBoxIcon icon = MessageBoxIcon.Question)
+    {
+        return Application.Current.Dispatcher.InvokeAsync(() =>
+        {
+            var messageBox = Create(content, title, MessageBoxButton.YesNoCancel, icon, MessageBoxResult.None, owner: null);
+            messageBox.PrimaryButton.Content = yesText;
+            messageBox.SecondaryButton.Content = noText;
+            messageBox.CloseButton.Content = cancelText;
+            return messageBox.ShowDialogWithResult();
+        }).Task;
     }
 
     /// <summary>显式默认结果同时决定 Enter 和初始焦点；未指定时保留原有行为。</summary>

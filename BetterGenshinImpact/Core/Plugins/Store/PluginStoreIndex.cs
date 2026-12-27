@@ -140,6 +140,11 @@ public sealed class StorePluginVersion
     public string MaxHostVersion { get; set; } = string.Empty;
 
     /// <summary>
+    /// 这个版本是否为补丁插件，与插件清单的 patch 相同；安装时核对，不一致则取消安装。
+    /// </summary>
+    public bool Patch { get; set; }
+
+    /// <summary>
     /// 发布日期，可为空。
     /// </summary>
     public string ReleasedAt { get; set; } = string.Empty;

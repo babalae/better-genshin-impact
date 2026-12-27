@@ -76,6 +76,12 @@ public sealed class WebViewInstanceLauncher(
         startInfo.ArgumentList.Add("webview");
         startInfo.ArgumentList.Add(CommandLineOptions.InstanceNameArgument);
         startInfo.ArgumentList.Add(name);
+        // 主实例以安全模式运行时，它启动的实例同样不加载补丁插件
+        if (CommandLineOptions.Instance.SafeMode)
+        {
+            startInfo.ArgumentList.Add(CommandLineOptions.SafeModeArgument);
+        }
+
         startInfo.ArgumentList.Add("start");
         return startInfo;
     }

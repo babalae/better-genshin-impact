@@ -302,7 +302,7 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 | 接口 | 说明 | 级别 |
 | --- | --- | --- |
 | [`GET /plugins`](#get-plugins) | 列出已安装的插件和状态 | 只读 |
-| [`PATCH /plugins/{id}`](#patch-pluginsid) | 启用或停用一个已安装的插件 | 管理 |
+| [`PATCH /plugins/{id}`](#patch-pluginsid) | 启用或停用一个已安装的插件；补丁插件在重启后生效 | 管理 |
 | [`GET /notifications/channels`](#get-notificationschannels) | 列出通知渠道和是否启用 | 只读 |
 | [`POST /notifications/channels/{id}/test`](#post-notificationschannelsidtest) | 通过一个已启用的渠道发送测试通知 | 控制 |
 | [`GET /downloads`](#get-downloads) | 列出本次启动后的下载任务和进度 | 只读 |
@@ -2601,7 +2601,9 @@ GET /plugins
     "description": "示例",
     "state": "enabled",
     "error": null,
-    "pendingVersion": null
+    "pendingVersion": null,
+    "patch": false,
+    "restartRequired": false
   }
 ]
 ```
@@ -2610,7 +2612,7 @@ GET /plugins
 
 ### PATCH /plugins/{id}
 
-启用或停用一个已安装的插件。
+启用或停用一个已安装的插件。补丁插件（`patch` 为 `true`）在重启后生效：响应中的 `state` 仍是重启前的状态，`restartRequired` 为 `true`。
 
 操作 ID `plugins.update` · MCP 工具 `plugins_update` · 级别：管理
 
@@ -2641,7 +2643,9 @@ PATCH /plugins/bettergi.example
   "description": "示例",
   "state": "disabled",
   "error": null,
-  "pendingVersion": null
+  "pendingVersion": null,
+  "patch": false,
+  "restartRequired": false
 }
 ```
 
@@ -3430,6 +3434,8 @@ Pulonia 请求从排队到完成的运行状态。
 | `state` | [PluginState](#pluginstate) |  | 状态。 |
 | `error` | 字符串 | 是 | 不可用的原因。 |
 | `pendingVersion` | 字符串 | 是 | 重启后替换的新版本。 |
+| `patch` | 布尔 |  | 是否为补丁插件，启用和停用在重启后生效。 |
+| `restartRequired` | 布尔 |  | 补丁插件的启用或停用是否要重启后才生效；此时状态仍是重启前的。 |
 
 ### PluginState
 
@@ -3443,6 +3449,7 @@ Pulonia 请求从排队到完成的运行状态。
 | `incompatible` | 清单或版本检查未通过，不加载。 |
 | `loadFailed` | 加载、校验失败，或运行时出现二进制不兼容。可以再次尝试启用。 |
 | `duplicate` | 与先扫描到的插件标识相同，不加载。 |
+| `suspended` | 已启用的补丁插件，本次启动因安全模式没有加载。 |
 | `uninstalled` | 已卸载，文件在下次启动时删除。 |
 
 ### NotificationChannel
