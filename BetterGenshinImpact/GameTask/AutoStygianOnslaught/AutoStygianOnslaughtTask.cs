@@ -2,6 +2,7 @@ using BetterGenshinImpact.Core.Input;
 using BetterGenshinImpact.Core.BgiVision;
 using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.Core.Recognition.OCR;
+using BetterGenshinImpact.Core.Recognition.OpenCv;
 using BetterGenshinImpact.Core.Simulator.Extensions;
 using BetterGenshinImpact.GameTask.AutoArtifactSalvage;
 using BetterGenshinImpact.GameTask.AutoDomain;
@@ -636,22 +637,33 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         Logger.LogInformation("========== 战斗循环结束 ==========");
     }
 
+    /// <summary>
+    /// 进入战斗场地后等 Boss 血条出现，再识别队伍并执行本轮战斗策略。
+    /// </summary>
+    /// <param name="page">当前幽境危战页面。</param>
+    /// <returns>本轮战斗的异步任务。</returns>
     private async Task ExecuteBattleRound(BvPage page)
     {
         // 等待进入战斗场地（从 BossSelect 转换到 BattleArena）
         CurrentState = StygianState.BossSelect;
-        await EnsureNextStateTransition(60000);
+        if (await EnsureNextStateTransition(60000) != StygianState.BattleArena)
+        {
+            throw new TimeoutException($"{Name}：等待进入战斗场地超时");
+        }
+
+        await WaitForBattleStart();
 
         if (_jsonCombatStrategyPath != null)
         {
-            Logger.LogInformation($"{Name}：执行战斗策略(JSON)");
+            Logger.LogInformation($"{Name}：初始化 JSON 战斗策略");
             await StartJsonFight();
         }
         else
         {
             // 初始化战斗
             var combatScenes = await InitializeCombatScenesLoop();
-            var combatCommands = await PrepareForBattleLoop(combatScenes);
+            var combatCommands = FindCombatScriptAndSwitchAvatar(combatScenes);
+            await SimulateHoldActionAsync(GIActions.MoveForward, 1200, _ct);
 
             Logger.LogInformation($"{Name}：执行战斗策略");
             await StartFight(combatScenes, combatCommands);
@@ -836,16 +848,31 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         return result;
     }
 
-    private async Task<List<CombatCommand>> PrepareForBattleLoop(CombatScenes combatScenes)
+    /// <summary>
+    /// 等待画面顶部的 Boss 血条出现，确认开场倒计时已结束。
+    /// </summary>
+    /// <returns>检测到 Boss 血条时完成的任务。</returns>
+    /// <exception cref="TimeoutException">20 秒内未检测到 Boss 血条。</exception>
+    private async Task WaitForBattleStart()
     {
-        var combatCommands = FindCombatScriptAndSwitchAvatar(combatScenes);
-        await Delay(1500, _ct);
+        Logger.LogInformation($"{Name}：等待开场倒计时结束");
+        var stopwatch = Stopwatch.StartNew();
+        while (stopwatch.Elapsed < TimeSpan.FromSeconds(20))
+        {
+            await Delay(100, _ct);
+            using var ra = CaptureToRectArea();
+            // 按 1080P 的满血条位置缩放，忽略淡入时仅有局部变红的画面。
+            var scale = ra.Height / 1080d;
+            using var crop = ra.DeriveCrop(760 * scale, 82 * scale, 400 * scale, 8 * scale);
+            using var mask = OpenCvCommonHelper.Threshold(crop.SrcMat, new Scalar(210, 50, 50), new Scalar(255, 130, 130));
+            if (Cv2.CountNonZero(mask) > mask.Total() * 0.6)
+            {
+                Logger.LogInformation($"{Name}：检测到 Boss 血条，开始识别队伍");
+                return;
+            }
+        }
 
-        InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
-        await Delay(1200, _ct);
-        InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyUp);
-
-        return combatCommands;
+        throw new TimeoutException($"{Name}：等待 Boss 血条出现超时");
     }
 
     private List<CombatCommand> FindCombatScriptAndSwitchAvatar(CombatScenes combatScenes)
