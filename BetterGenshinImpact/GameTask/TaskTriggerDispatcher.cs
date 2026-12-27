@@ -693,6 +693,7 @@ namespace BetterGenshinImpact.GameTask
             if (_gameRect == RECT.Empty)
             {
                 _gameRect = new RECT(currentRect);
+                TaskContext.Instance().SystemInfo.CaptureAreaRect = currentRect;
             }
             else if (_gameRect != currentRect)
             {
