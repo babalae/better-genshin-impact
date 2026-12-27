@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using BetterGenshinImpact.Core.Plugins.Patching;
 using BetterGenshinImpact.Core.Plugins.Pluggables;
 using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.Service.I18n;
@@ -71,14 +72,32 @@ public sealed partial class PluginEntry : ObservableObject
     private string? _pendingVersion;
 
     /// <summary>
+    /// 是否在配置的启用列表中，即下次启动时是否启用。
+    /// 补丁插件启用、停用后要重启才生效，期间它与 <see cref="State"/> 不一致；普通插件始终一致，不需要使用它。
+    /// </summary>
+    [ObservableProperty]
+    private bool _isEnabledInConfig;
+
+    /// <summary>
+    /// 补丁插件在启动最早期的加载结果；普通插件，以及本次启动没有加载的补丁插件为 null。
+    /// </summary>
+    internal PatchPluginLoad? PatchLoad { get; init; }
+
+    /// <summary>
+    /// 补丁插件已修改的方法，没有时为空。
+    /// </summary>
+    public IReadOnlyList<PatchedMethod> PatchedMethods => PatchLoad?.PatchedMethods ?? [];
+
+    /// <summary>
     /// 加载后的运行时信息。程序集一旦加载就保留到进程退出。
     /// </summary>
     internal PluginRuntime? Runtime { get; private set; }
 
     /// <summary>
     /// 插件程序集是否已载入当前进程。已加载的插件升级、卸载需要重启。
+    /// 补丁插件提前加载失败时程序集文件也可能被占用，同样算作已加载。
     /// </summary>
-    public bool IsLoaded => Runtime is not null;
+    public bool IsLoaded => Runtime is not null || PatchLoad is not null;
 
     /// <summary>
     /// 记录加载后的运行时信息。

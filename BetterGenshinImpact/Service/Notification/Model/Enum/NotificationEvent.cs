@@ -45,6 +45,7 @@ public class NotificationEvent(string code, string msg)
     public static readonly NotificationEvent AutoEatStart = new("autoeat.start", "自动吃药启动");
     public static readonly NotificationEvent AutoEatEnd = new("autoeat.end", "自动吃药结束");
     public static readonly NotificationEvent AutoEatInfo = new("autoeat.info", "自动吃药信息");
+    public static readonly NotificationEvent PluginSafeMode = new("plugin.safemode", "补丁插件安全模式");
 
     public static IReadOnlyList<NotificationEvent> GetAll()
     {

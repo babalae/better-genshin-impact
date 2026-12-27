@@ -62,6 +62,9 @@ internal static class ChildSessionProcessLauncher
         var currentProcessPath = Environment.ProcessPath
             ?? throw new InvalidOperationException("无法取得 BetterGI 程序路径。");
         var fullProcessPath = Path.GetFullPath(currentProcessPath);
+        // 主实例以安全模式运行时，它启动的实例同样不加载补丁插件
+        var instanceArguments = $"{CommandLineOptions.InstanceArgument} childSession"
+                                + (CommandLineOptions.Instance.SafeMode ? $" {CommandLineOptions.SafeModeArgument}" : string.Empty);
 
         // 通过 dotnet BetterGI.dll 启动时，计划任务也需要使用 dotnet 作为入口。
         if (string.Equals(
@@ -77,14 +80,13 @@ internal static class ChildSessionProcessLauncher
 
             return new ProcessLaunchInfo(
                 fullProcessPath,
-                $"{QuoteArgument(Path.GetFullPath(entryAssemblyPath))} "
-                + $"{CommandLineOptions.InstanceArgument} childSession",
+                $"{QuoteArgument(Path.GetFullPath(entryAssemblyPath))} {instanceArguments}",
                 AppContext.BaseDirectory);
         }
 
         return new ProcessLaunchInfo(
             ValidateExecutablePath(fullProcessPath),
-            $"{CommandLineOptions.InstanceArgument} childSession",
+            instanceArguments,
             AppContext.BaseDirectory);
     }
 

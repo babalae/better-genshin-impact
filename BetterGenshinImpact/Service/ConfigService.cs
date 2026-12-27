@@ -26,7 +26,10 @@ namespace BetterGenshinImpact.Service;
 /// </summary>
 public class ConfigService : IConfigService
 {
-    private const string ConfigRelativePath = @"User/config.json";
+    /// <summary>
+    /// 配置文件相对程序目录的路径。启动最早期的补丁插件加载也从这里读取启用列表
+    /// </summary>
+    internal const string ConfigRelativePath = @"User/config.json";
     private const string ConfigFileName = "config.json";
     private const string BackupFolderName = "backup";
 

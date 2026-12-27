@@ -14,6 +14,7 @@ using BetterGenshinImpact.Core.Recognition.OCR;
 using BetterGenshinImpact.Core.Recognition.ONNX;
 using BetterGenshinImpact.Core.Monitor;
 using BetterGenshinImpact.Core.Plugins.Hosting;
+using BetterGenshinImpact.Core.Plugins.Patching;
 using BetterGenshinImpact.Core.Plugins.Pluggables;
 using BetterGenshinImpact.Core.Plugins.Store;
 using BetterGenshinImpact.Core.Script;
@@ -82,6 +83,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Serilog;
 using Serilog.Events;
+using Serilog.Extensions.Logging;
 using Serilog.Sinks.RichTextBox.Abstraction;
 using Wpf.Ui;
 using Wpf.Ui.DependencyInjection;
@@ -118,6 +120,7 @@ public partial class App : Application
         .CheckIntegration()
         .UseElevated()
         .UseInstanceIpc()
+        .UsePatchPlugins()
         .UseDefaultServiceProvider((context, options) =>
         {
 #if DEBUG
@@ -190,6 +193,8 @@ public partial class App : Application
                     LogEventLevel.Information);
 
                 Log.Logger = loggerConfiguration.CreateLogger();
+                // 补写补丁插件加载时的日志，那时日志还没有创建
+                PatchSession.Current.Loggers.Attach(new SerilogLoggerFactory(Log.Logger));
                 services.AddLogging(c => c.AddSerilog());
 
                 // 配置和日志已经就绪，在任何推理服务或会话初始化前选定原生运行库。
@@ -287,7 +292,9 @@ public partial class App : Application
                 var pluggables = new PluggableRegistry([typeof(App).Assembly], all.PluginConfig);
                 services.AddSingleton(pluggables);
                 pluggables.RegisterProxies(services);
+                services.AddSingleton(PatchSession.Current);
                 services.AddSingleton<PluginManager>();
+                services.AddSingleton<PatchPluginsViewModel>();
                 services.AddSingleton<IPluginSettingsDialogs, PluginSettingsDialogs>();
                 // 插件商店：拉取商店源索引、下载安装包，见 Docs/design/plugin-store.md
                 services.AddSingleton<PluginStoreService>();
@@ -742,6 +749,9 @@ public partial class App : Application
 
         ConsoleHelper.WriteLine("BetterGI 应用程序正在关闭...");
 
+        // 主窗口加载后正常退出，说明补丁插件没有影响启动
+        PatchSession.Current.OnExit();
+
         // 先通知当前运行退出，再停止宿主服务，避免任务在依赖项释放后继续执行。
         _host.Services.GetService<TaskStopService>()?.StopAll(TaskStopReason.ApplicationShutdown);
 
@@ -979,7 +989,17 @@ public partial class App : Application
         // 致命异常（IsTerminating）在日志末尾加 [FATAL] 标记，便于区分。
         var logMessage = isTerminating ? "UnHandle Exception [FATAL]" : "UnHandle Exception";
         // 保留外层堆栈和全部 InnerException，不让异常处理自己的生命周期错误覆盖原始错误。
+        // 补丁插件修改了主程序代码，排查时需要知道当时加载了哪些
+        if (PatchSession.Current.ActivePluginsText is { Length: > 0 } patchPlugins)
+        {
+            logMessage += $"（已加载补丁插件：{patchPlugins}）";
+        }
+
         _exceptionLog.Error(e, logMessage);
+        if (isTerminating)
+        {
+            PatchSession.Current.OnFatalError();
+        }
 
         // 可恢复异常（默认）：仅日志，不弹模态窗，避免阻塞 UI 线程。
         // 通过日志遮罩提示用户：非致命异常已记录。
