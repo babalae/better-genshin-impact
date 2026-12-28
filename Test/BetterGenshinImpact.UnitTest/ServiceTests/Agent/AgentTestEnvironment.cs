@@ -1,0 +1,248 @@
+using System.ComponentModel;
+using System.Reflection;
+using System.Text.Json.Nodes;
+using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Pulonia.Models;
+using BetterGenshinImpact.Pulonia.Services;
+using BetterGenshinImpact.Service.Agent;
+using BetterGenshinImpact.Service.Agent.Model;
+using BetterGenshinImpact.Service.Agent.Tools;
+using BetterGenshinImpact.Service.ExternalAccess.Core;
+using BetterGenshinImpact.Service.ExternalAccess.Operations;
+using BetterGenshinImpact.Service.Interface;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace BetterGenshinImpact.UnitTest.ServiceTests.Agent;
+
+/// <summary>助手测试的运行环境：真实的设置操作、几个模拟的操作和一个按脚本回复的模型。</summary>
+internal sealed class AgentTestEnvironment : IDisposable
+{
+    /// <summary>测试账户的 UID。</summary>
+    public const string Uid = "123456789";
+
+    /// <summary>测试账户的名称。</summary>
+    public const string AccountName = "小号甲";
+
+    /// <summary>对话保存目录。</summary>
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "bgi-agent-" + Guid.NewGuid().ToString("N"));
+
+    /// <summary>对外操作。</summary>
+    private readonly ExternalOperationRegistry _registry;
+
+    /// <summary>配置。</summary>
+    public AllConfig Config { get; } = new();
+
+    /// <summary>模拟的操作。</summary>
+    public FakeOperations Operations { get; } = new();
+
+    /// <summary>模拟的模型。</summary>
+    public ScriptedChatClient Client { get; } = new();
+
+    /// <summary>对话文件。</summary>
+    public AgentConversationStore Store { get; }
+
+    /// <summary>被测试的服务。</summary>
+    public AgentService Service { get; }
+
+    public AgentTestEnvironment()
+    {
+        _registry = new ExternalOperationRegistry([Operations, new SettingsOperations(Config, new MemoryConfigService(Config))], true,
+            NullLogger<ExternalOperationRegistry>.Instance);
+        Store = new AgentConversationStore(_directory, NullLogger<AgentConversationStore>.Instance);
+        Config.AgentConfig.Endpoint = "http://127.0.0.1:1/v1";
+        Config.AgentConfig.Model = "test";
+        Service = CreateService();
+    }
+
+    /// <summary>建立服务，再次调用相当于重启软件。</summary>
+    public AgentService CreateService()
+    {
+        var connections = new AgentConnectionService(Config);
+        var privacy = new AgentPrivacyFilter(AccountServiceProxy.Create(), Config, connections);
+        var toolbox = new AgentToolbox(() => _registry, privacy, _directory, NullLogger<ExternalOperationRegistry>.Instance);
+        return new AgentService(Config, connections, toolbox, new AgentApprovalDescriber(() => _registry), privacy, Store, _ => Client,
+            NullLogger<AgentService>.Instance);
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (Directory.Exists(_directory))
+        {
+            Directory.Delete(_directory, true);
+        }
+
+        // 服务会把模型的异常写成提示，这里确认不是对话记录本身有问题
+        Assert.Null(Client.HistoryError);
+    }
+
+    /// <summary>模拟的操作，记录执行过什么。</summary>
+    public sealed class FakeOperations : IExternalOperations
+    {
+        /// <summary>执行过的操作。</summary>
+        public List<string> Calls { get; } = [];
+
+        /// <summary>执行查询时额外做的事，用来在执行中途停止。</summary>
+        public Func<CancellationToken, Task>? OnStatus { get; set; }
+
+        /// <summary>查询状态。</summary>
+        [ExternalOperation("system.status", ExternalAccessLevel.Read, "取得状态")]
+        public async Task<string> GetStatusAsync(CancellationToken ct)
+        {
+            Calls.Add("status");
+            await (OnStatus?.Invoke(ct) ?? Task.CompletedTask);
+            return $"账户 {AccountName}，UID {Uid}，没有任务在运行";
+        }
+
+        /// <summary>列出计划。</summary>
+        [ExternalOperation("plans.list", ExternalAccessLevel.Read, "列出计划")]
+        public PlanListDto ListPlans() => new([new PlanDto("pln_1", "每日任务", null, default, 1)], []);
+
+        /// <summary>运行计划。</summary>
+        [ExternalOperation("runs.start", ExternalAccessLevel.Control, "运行一个计划")]
+        public string Start(FakeStartRequest request)
+        {
+            Calls.Add("start " + request.PlanId);
+            return "已开始";
+        }
+
+        /// <summary>删除计划。</summary>
+        [ExternalOperation("plans.delete", ExternalAccessLevel.Manage, "删除一个计划")]
+        public void Delete(FakeStartRequest request) => Calls.Add("delete " + request.PlanId);
+    }
+
+    /// <summary>模拟操作的参数。</summary>
+    /// <param name="PlanId">计划 ID。</param>
+    public sealed record FakeStartRequest([property: Description("计划 ID，取自 plans.list")] string PlanId);
+
+    /// <summary>只返回一个固定账户的账户服务。</summary>
+    public class AccountServiceProxy : DispatchProxy
+    {
+        /// <summary>建立服务。</summary>
+        public static IPuloniaAccountService Create() => Create<IPuloniaAccountService, AccountServiceProxy>();
+
+        /// <inheritdoc />
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+            => targetMethod?.Name == nameof(IPuloniaAccountService.LoadAccountsAsync)
+                ? Task.FromResult(new PuloniaGenshinAccountSettings { Accounts = [new PuloniaGenshinAccountProfile { Name = AccountName, Uid = Uid }] })
+                : throw new NotSupportedException(targetMethod?.Name);
+    }
+
+    /// <summary>只在内存中保存的配置服务。</summary>
+    private sealed class MemoryConfigService(AllConfig config) : IConfigService
+    {
+        /// <inheritdoc />
+        public AllConfig Get() => config;
+
+        /// <inheritdoc />
+        public void Save()
+        {
+        }
+
+        /// <inheritdoc />
+        public void Flush()
+        {
+        }
+
+        /// <inheritdoc />
+        public AllConfig Read() => config;
+
+        /// <inheritdoc />
+        public void Write(AllConfig value)
+        {
+        }
+    }
+}
+
+/// <summary>按预先写好的内容逐次回复的模型，并像真实服务一样检查对话记录是否完整。</summary>
+internal sealed class ScriptedChatClient : IChatClient
+{
+    /// <summary>还没有使用的回复。</summary>
+    private readonly Queue<Func<CancellationToken, IAsyncEnumerable<AIContent>>> _replies = new();
+
+    /// <summary>每次请求收到的对话记录。</summary>
+    public List<IReadOnlyList<ChatMessage>> Requests { get; } = [];
+
+    /// <summary>最近一次请求的选项。</summary>
+    public ChatOptions? Options { get; private set; }
+
+    /// <summary>对话记录中发现的问题。</summary>
+    public string? HistoryError { get; private set; }
+
+    /// <summary>添加一次回复。</summary>
+    public ScriptedChatClient Reply(params AIContent[] contents)
+    {
+        _replies.Enqueue(_ => contents.ToAsyncEnumerable());
+        return this;
+    }
+
+    /// <summary>添加一次由代码生成的回复。</summary>
+    public ScriptedChatClient Reply(Func<CancellationToken, IAsyncEnumerable<AIContent>> reply)
+    {
+        _replies.Enqueue(reply);
+        return this;
+    }
+
+    /// <summary>建立一次工具调用。</summary>
+    public static FunctionCallContent Call(string id, string name, params (string Name, object? Value)[] arguments)
+        => new(id, name, arguments.ToDictionary(item => item.Name, item => item.Value));
+
+    /// <inheritdoc />
+    public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var received = messages.ToArray();
+        Requests.Add(received);
+        Options = options;
+        HistoryError ??= FindHistoryError(received) ?? (_replies.Count == 0 ? "模型被多请求了一次" : null);
+        var id = Guid.NewGuid().ToString("N");
+        await foreach (var content in _replies.Dequeue()(cancellationToken))
+        {
+            yield return new ChatResponseUpdate(ChatRole.Assistant, [content]) { MessageId = id, ResponseId = id };
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+        => GetStreamingResponseAsync(messages, options, cancellationToken).ToChatResponseAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+    }
+
+    /// <summary>每个调用都要有且只有一个结果，并且紧跟在调用之后；不能出现只供框架使用的确认内容。</summary>
+    private static string? FindHistoryError(ChatMessage[] messages)
+    {
+        var waiting = new HashSet<string>();
+        var seen = new HashSet<string>();
+        foreach (var message in messages)
+        {
+            if (waiting.Count > 0 && message.Role != ChatRole.Tool)
+            {
+                return "调用之后没有紧跟结果";
+            }
+
+            foreach (var content in message.Contents)
+            {
+                var error = content switch
+                {
+                    FunctionCallContent call => seen.Add(call.CallId) && waiting.Add(call.CallId) ? null : $"重复的调用 {call.CallId}",
+                    FunctionResultContent result => waiting.Remove(result.CallId) ? null : $"多余的结果 {result.CallId}",
+                    ToolApprovalRequestContent or ToolApprovalResponseContent => "确认内容不应发给模型",
+                    _ => null
+                };
+                if (error is not null)
+                {
+                    return error;
+                }
+            }
+        }
+
+        return waiting.Count == 0 ? null : "有调用没有结果";
+    }
+}

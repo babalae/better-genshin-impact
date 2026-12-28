@@ -37,6 +37,7 @@ public static class SettingSearchIndex
     /// <summary>只能按名称打开的页面。</summary>
     private static readonly (Type PageType, string Title)[] OtherPages =
     [
+        (typeof(AgentPage), "AI 助手"),
         (typeof(QuickRunPage), "快速运行"),
         (typeof(PuloniaTaskPlanPage), "任务计划"),
         (typeof(PuloniaOneDragonPage), "新一条龙"),

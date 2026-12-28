@@ -2437,7 +2437,7 @@ GET /settings/quick_teleport/schema
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
 | `section` | 路径 | 字符串 | 是 | 分类 ID，取自 settings.list |
-| `values` | 请求体 | JSON 对象 | 是 | 只写要修改的设置，名称与 settings.get 返回的一致 |
+| `values` | 请求体 | JSON 对象 | 是 | 只写要修改的设置，名称与 settings.get 返回的一致；含有下级设置的项目也只写要修改的下级设置 |
 
 请求：
 
@@ -2457,7 +2457,7 @@ PATCH /settings/quick_teleport
 {"enabled": false, "teleportListClickDelay": 300, "waitTeleportPanelDelay": 50, "hotkeyTpEnabled": false}
 ```
 
-只写要修改的设置。有一项名称或类型不正确时全部不修改，返回 `invalid_argument`。
+只写要修改的设置，含有下级设置的项目也是如此，没有写的保持不变。有一项名称或类型不正确时全部不修改，返回 `invalid_argument`。
 
 ### GET /combat-teams
 

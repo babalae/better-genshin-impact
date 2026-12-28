@@ -30,10 +30,10 @@ public sealed class ExternalOperationRegistry
     public IReadOnlyList<ExternalOperation> Available { get; }
 
     /// <summary>收集各操作类中带声明的方法。</summary>
-    /// <param name="groups">操作类。</param>
+    /// <param name="groups">操作类；AI 助手用它登记只供自己使用的操作。</param>
     /// <param name="isPrimary">当前是否为主实例。</param>
     /// <param name="logger">日志。</param>
-    public ExternalOperationRegistry(IEnumerable<IExternalOperations> groups, bool isPrimary,
+    public ExternalOperationRegistry(IEnumerable<object> groups, bool isPrimary,
         ILogger<ExternalOperationRegistry> logger)
     {
         _isPrimary = isPrimary;

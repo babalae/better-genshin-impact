@@ -54,6 +54,7 @@ using BetterGenshinImpact.Pulonia.Remote;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service;
 using BetterGenshinImpact.Service.AccountRecords;
+using BetterGenshinImpact.Service.Agent;
 using BetterGenshinImpact.Service.ChildSession;
 using BetterGenshinImpact.Service.ExternalAccess;
 using BetterGenshinImpact.Service.ExternalAccess.Instances;
@@ -75,6 +76,7 @@ using BetterGenshinImpact.View.Windows;
 using BetterGenshinImpact.ViewModel;
 using BetterGenshinImpact.ViewModel.Controls;
 using BetterGenshinImpact.ViewModel.Pages;
+using BetterGenshinImpact.ViewModel.Pages.Agent;
 using BetterGenshinImpact.ViewModel.Pages.Plugins;
 using BetterGenshinImpact.ViewModel.Pages.View;
 using BetterGenshinImpact.ViewModel.SoloTaskSettings;
@@ -312,6 +314,8 @@ public partial class App : Application
                 services.AddHostedService(sp => sp.GetRequiredService<InstanceService>());
                 // 对外接口：各接入方式共用同一组操作，每个实例监听自己的端口，见 Docs/design/external-api.md
                 services.AddExternalAccess(instanceContext);
+                // AI 助手：用对话运行任务、修改设置和排查问题，只在主实例显示入口，见 Docs/design/ai-agent.md
+                services.AddAgent();
                 // App Host
                 services.AddHostedService<ApplicationHostService>();
                 // Page resolver service
@@ -383,6 +387,9 @@ public partial class App : Application
                 services.AddView<KeyBindingsSettingsPage, KeyBindingsSettingsPageViewModel>();
                 services.AddView<GuideWindowSettingsPage, GuideWindowSettingsPageViewModel>();
                 services.AddView<PluginsPage, PluginsPageViewModel>();
+                services.AddSingleton<AgentChatViewModel>();
+                services.AddSingleton<AgentConnectionViewModel>();
+                services.AddView<AgentPage, AgentPageViewModel>();
 
                 // 一条龙 ViewModels
                 // services.AddSingleton<CraftViewModel>();

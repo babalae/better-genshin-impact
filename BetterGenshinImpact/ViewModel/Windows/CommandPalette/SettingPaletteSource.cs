@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Service.I18n;
+using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.Service.SettingSearch;
 using BetterGenshinImpact.View.Pages;
 using BetterGenshinImpact.ViewModel.Pages;
@@ -26,6 +27,7 @@ public sealed class SettingPaletteSource(ISettingNavigator navigator, ISnackbarS
     private static readonly Dictionary<Type, SymbolRegular> PageIcons = new()
     {
         [typeof(HomePage)] = SymbolRegular.Play24,
+        [typeof(AgentPage)] = SymbolRegular.ChatSparkle24,
         [typeof(TriggerSettingsPage)] = SymbolRegular.Timer24,
         [typeof(QuickRunPage)] = SymbolRegular.Flash24,
         [typeof(TaskSettingsPage)] = SymbolRegular.TaskListSquareLtr24,
@@ -63,7 +65,7 @@ public sealed class SettingPaletteSource(ISettingNavigator navigator, ISnackbarS
     public async Task<IReadOnlyList<CommandPaletteItem>> SearchAsync(string query, int maxCount)
     {
         // 1. 在后台读取设置项
-        var entries = await (_loadTask ??= Task.Run(SettingSearchIndex.Load));
+        var entries = await (_loadTask ??= Task.Run<IReadOnlyList<SettingSearchEntry>>(LoadEntries));
 
         // 2. 按当前语言整理；快捷键由代码添加，不在 XAML 中，在界面线程读取
         var revision = I18nService.Instance.Revision;
@@ -82,6 +84,10 @@ public sealed class SettingPaletteSource(ISettingNavigator navigator, ISnackbarS
             : _suggestions.Select(entry => new SettingSearchMatch(entry, null, false));
         return matches.Select(match => CreateItem(match, query)).ToArray();
     }
+
+    /// <summary>读取页面和设置项；AI 助手只在主实例提供，与导航栏一致。</summary>
+    private static IReadOnlyList<SettingSearchEntry> LoadEntries()
+        => SettingSearchIndex.Load().Where(entry => entry.PageType != typeof(AgentPage) || InstanceBootstrap.Current is not { Context.IsRoot: false }).ToArray();
 
     /// <summary>生成显示的条目。</summary>
     private CommandPaletteItem CreateItem(SettingSearchMatch match, string query)

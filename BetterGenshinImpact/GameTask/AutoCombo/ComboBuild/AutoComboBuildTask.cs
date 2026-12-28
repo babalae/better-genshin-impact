@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Core.Llm;
 using BetterGenshinImpact.GameTask.AutoCombo.ComboBuild.FishRelief;
 using BetterGenshinImpact.GameTask.AutoCombo.ComboRun;
 using BetterGenshinImpact.GameTask.AutoFight.Model;
@@ -9,15 +10,12 @@ using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.GameTask.SoloTask;
 using BetterGenshinImpact.Service;
 using BetterGenshinImpact.ViewModel.Windows;
-using Anthropic;
 using CsTrees.Blackboard;
 using CsTrees.Composites;
 using CsTrees.MEAI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
-using OpenAI;
 using System;
-using System.ClientModel;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -44,13 +42,6 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
 
     /// <summary>FunctionInvokingChatClient 单次 GetResponseAsync 允许的最大工具调用循环轮数</summary>
     private const int MaxToolCallIterations = 128;
-
-    /// <summary>
-    /// Anthropic 请求的默认最大输出 token 数。
-    /// Anthropic SDK 自身的默认值是 1024，对逐节点建树的多轮工具调用偏小；
-    /// 且开启思考（thinking）时思考内容同样计入 max_tokens，过小会直接把这一轮截断。
-    /// </summary>
-    private const int AnthropicDefaultMaxOutputTokens = 8192;
 
     /// <summary>
     /// 识别队伍所用的运行环境
@@ -346,9 +337,8 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
             throw new Exception("请先在任务设置页的“自动连招”卡片中配置 LLM 密钥（本机回环地址与发鱼站除外）");
         }
 
-        IChatClient client = provider == AutoComboLlmProvider.Anthropic
-            ? CreateAnthropicChatClient(config, endpoint, modelName)
-            : CreateOpenAiCompatibleChatClient(config, endpoint!, modelName);
+        // 发鱼站也是 OpenAI 兼容接口
+        var client = LlmClientFactory.Create(LlmProvider.Normalize(provider), endpoint, config.ApiKey, modelName);
 
         // CsTrees.MEAI 自带 tree 字段裁剪装饰：每次请求前移除历史中旧的树预览（只保留最后一个），降低多轮 token 消耗
         client = new CompactResultChatClient(client);
@@ -388,42 +378,5 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
         }
 
         return modelName;
-    }
-
-    /// <summary>
-    /// 创建 OpenAI 兼容端点的 IChatClient。
-    /// </summary>
-    private static IChatClient CreateOpenAiCompatibleChatClient(AutoComboBuildConfig config, Uri endpoint, string modelName)
-    {
-        // 在 HTTP 传输层前注入原生 JSON 请求/响应日志，用于查验最终发送给 API 及 API 返回的原始内容
-        var openAiOptions = new OpenAIClientOptions
-        {
-            Endpoint = endpoint,
-            NetworkTimeout = TimeSpan.FromMinutes(10),
-        };
-
-        // 密钥为空时传占位符：OpenAI 客户端拒绝空密钥，而本地服务不校验该头的值
-        var apiKey = string.IsNullOrWhiteSpace(config.ApiKey) ? "missing-api-key" : config.ApiKey;
-        var openAiClient = new OpenAIClient(new ApiKeyCredential(apiKey), openAiOptions);
-        return openAiClient.GetChatClient(modelName).AsIChatClient();
-    }
-
-    /// <summary>
-    /// 创建 Anthropic 官方 Messages API 的 IChatClient。
-    /// 返回的客户端会把 stop_reason 映射到 ChatFinishReason（max_tokens → Length），
-    /// 因此外层的截断检查装饰对两个服务商同样生效。
-    /// </summary>
-    private static IChatClient CreateAnthropicChatClient(AutoComboBuildConfig config, Uri? endpoint, string modelName)
-    {
-        var anthropicClient = new AnthropicClient
-        {
-            ApiKey = config.ApiKey,
-
-            // 地址留空时回落到官方地址；填写时去掉结尾斜杠，避免与 SDK 自行拼接的 /v1/messages 组成双斜杠
-            // （此处应填服务根地址，不含 /v1）
-            BaseUrl = AutoComboLlmEndpoint.ResolveAnthropicBaseUrl(endpoint),
-        };
-
-        return anthropicClient.AsIChatClient(modelName, AnthropicDefaultMaxOutputTokens);
     }
 }

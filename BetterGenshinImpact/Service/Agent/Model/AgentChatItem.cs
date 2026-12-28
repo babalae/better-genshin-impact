@@ -1,0 +1,188 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+
+namespace BetterGenshinImpact.Service.Agent.Model;
+
+/// <summary>对话中显示的一项内容。类型名写入对话文件，不能修改。</summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
+[JsonDerivedType(typeof(AgentUserMessage), "user")]
+[JsonDerivedType(typeof(AgentReply), "reply")]
+[JsonDerivedType(typeof(AgentStepGroup), "steps")]
+[JsonDerivedType(typeof(AgentApproval), "approval")]
+[JsonDerivedType(typeof(AgentNotice), "notice")]
+public abstract class AgentChatItem : ObservableObject;
+
+/// <summary>用户发送的内容。</summary>
+public sealed class AgentUserMessage : AgentChatItem
+{
+    /// <summary>文字。</summary>
+    public required string Text { get; init; }
+}
+
+/// <summary>助手的一段回复。</summary>
+public sealed partial class AgentReply : AgentChatItem
+{
+    /// <summary>Markdown 文字。</summary>
+    [ObservableProperty]
+    private string _text = string.Empty;
+
+    /// <summary>是否正在生成。</summary>
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private bool _isStreaming;
+}
+
+/// <summary>软件给出的提示，例如已停止或连接失败。</summary>
+public sealed partial class AgentNotice : AgentChatItem
+{
+    /// <summary>文字。</summary>
+    public required string Text { get; init; }
+
+    /// <summary>是否为错误。</summary>
+    public bool IsError { get; init; }
+
+    /// <summary>能否从这里继续；只有对话最后一项可以。</summary>
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private bool _canRetry;
+}
+
+/// <summary>一个步骤的状态。</summary>
+public enum AgentStepStatus
+{
+    /// <summary>正在执行。</summary>
+    Running,
+
+    /// <summary>已完成。</summary>
+    Completed,
+
+    /// <summary>失败。</summary>
+    Failed
+}
+
+/// <summary>助手直接执行的一个步骤。</summary>
+public sealed partial class AgentStep : ObservableObject
+{
+    /// <summary>调用标识，用来对应结果。</summary>
+    public required string CallId { get; init; }
+
+    /// <summary>名称。</summary>
+    public required string Title { get; init; }
+
+    /// <summary>参数，已换回原文。</summary>
+    public required string Arguments { get; init; }
+
+    /// <summary>结果的开头部分；还没有完成时为空。</summary>
+    [ObservableProperty]
+    private string _result = string.Empty;
+
+    /// <summary>状态。</summary>
+    [ObservableProperty]
+    private AgentStepStatus _status;
+}
+
+/// <summary>连续执行的若干步骤，默认折叠成一行。</summary>
+public sealed partial class AgentStepGroup : AgentChatItem
+{
+    /// <summary>步骤。</summary>
+    public ObservableCollection<AgentStep> Steps { get; init; } = [];
+
+    /// <summary>概括，例如“读取日志、搜索源码”。</summary>
+    [ObservableProperty]
+    private string _summary = string.Empty;
+
+    /// <summary>是否还有步骤没有完成。</summary>
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private bool _isRunning;
+
+    /// <summary>是否展开。</summary>
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private bool _isExpanded;
+}
+
+/// <summary>确认卡片中的一行。</summary>
+/// <param name="Name">名称。</param>
+/// <param name="Location">所在位置，例如设置页上的卡片；没有时为 null。</param>
+/// <param name="OldValue">改前的值；不是修改时为 null。</param>
+/// <param name="NewValue">改后的值，或参数的内容。</param>
+public sealed record AgentApprovalRow(string Name, string? Location, string? OldValue, string NewValue);
+
+/// <summary>确认卡片的状态。</summary>
+public enum AgentApprovalStatus
+{
+    /// <summary>等待用户决定。</summary>
+    Pending,
+
+    /// <summary>已允许，正在执行。</summary>
+    Approved,
+
+    /// <summary>用户没有允许。</summary>
+    Rejected,
+
+    /// <summary>已完成。</summary>
+    Completed,
+
+    /// <summary>执行失败。</summary>
+    Failed,
+
+    /// <summary>已完成，随后被用户撤销。</summary>
+    Undone
+}
+
+/// <summary>撤销一次设置修改所需的内容。</summary>
+/// <param name="Section">设置分类。</param>
+/// <param name="Before">修改前的值。</param>
+/// <param name="After">修改后的值，用来判断之后有没有被再次修改。</param>
+public sealed record AgentSettingsUndo(string Section, JsonObject Before, JsonObject? After);
+
+/// <summary>一次需要用户确认的操作。内容由程序按实际参数生成，不使用模型写的说明。</summary>
+public sealed partial class AgentApproval : AgentChatItem
+{
+    /// <summary>调用标识，用来对应结果。</summary>
+    public required string CallId { get; init; }
+
+    /// <summary>操作 ID。</summary>
+    public required string OperationId { get; init; }
+
+    /// <summary>操作类别。</summary>
+    public required AgentOperationCategory Category { get; init; }
+
+    /// <summary>要做的事情，例如“修改设置”。</summary>
+    public required string Title { get; init; }
+
+    /// <summary>具体内容。</summary>
+    public IReadOnlyList<AgentApprovalRow> Rows { get; init; } = [];
+
+    /// <summary>对话框架的确认请求，允许后交还给它继续执行。</summary>
+    public JsonElement Request { get; init; }
+
+    /// <summary>允许后，本次对话中的同类操作是否不再询问。</summary>
+    public bool GrantsConversation { get; init; }
+
+    /// <summary>用户的决定是否已经交给对话框架。</summary>
+    public bool IsAnswered { get; set; }
+
+    /// <summary>状态。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanUndo))]
+    private AgentApprovalStatus _status;
+
+    /// <summary>执行失败或不能撤销的原因。</summary>
+    [ObservableProperty]
+    private string? _message;
+
+    /// <summary>撤销所需的内容；不能撤销时为 null。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanUndo))]
+    private AgentSettingsUndo? _undo;
+
+    /// <summary>现在能否撤销。</summary>
+    [JsonIgnore]
+    public bool CanUndo => Status == AgentApprovalStatus.Completed && Undo?.After is not null;
+}

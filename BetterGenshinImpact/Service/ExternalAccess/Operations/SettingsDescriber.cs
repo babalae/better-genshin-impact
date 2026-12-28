@@ -53,14 +53,17 @@ internal sealed class SettingsDescriber(string taskType, IReadOnlyList<string> s
         return new JsonObject { ["type"] = "object", ["properties"] = properties };
     }
 
+    /// <summary>是否为含有下级设置的配置类，而不是一个值。</summary>
+    public static bool IsSection(Type type) => JsonOptions.GetTypeInfo(type).Kind == JsonTypeInfoKind.Object
+                                               && type.GetConstructor(Type.EmptyTypes) is not null;
+
     /// <summary>描述一项设置。</summary>
     private JsonObject DescribeProperty(JsonPropertyInfo property, string path, string name, object? defaultValue)
     {
         // 1. 类型；下级配置逐项展开
         var type = property.PropertyType;
         var valueType = Nullable.GetUnderlyingType(type) ?? type;
-        var isSection = JsonOptions.GetTypeInfo(valueType).Kind == JsonTypeInfoKind.Object
-                        && valueType.GetConstructor(Type.EmptyTypes) is not null;
+        var isSection = IsSection(valueType);
         var schema = isSection ? Describe(valueType, path) : valueType.IsEnum ? DescribeEnum(valueType) : DescribeValue(property);
         if (!isSection)
         {

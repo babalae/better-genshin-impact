@@ -145,6 +145,31 @@ public sealed class ExternalEditOperationTests : IDisposable
         await AssertErrorAsync(ExternalErrorCodes.NotFound, "settings.get", new JsonObject { ["section"] = "notification" });
     }
 
+    /// <summary>修改下级设置时没有写的保持不变，也不替换原来的对象；下级名称不正确时全部不修改。</summary>
+    [Fact]
+    public async Task NestedSettings_ShouldKeepOtherValues()
+    {
+        var config = _configService.Get();
+        var section = config.AutoFightConfig;
+        var finish = section.FinishDetectConfig;
+        var (delay, isFast) = (finish.CheckEndDelay, finish.FastCheckEnabled);
+        finish.CheckEndDelay = "3.5";
+
+        await InvokeAsync("settings.update", new JsonObject
+        {
+            ["section"] = "auto_fight", ["values"] = new JsonObject { ["finishDetectConfig"] = new JsonObject { ["fastCheckEnabled"] = !isFast } }
+        });
+        Assert.Same(finish, section.FinishDetectConfig);
+        Assert.Equal(("3.5", !isFast), (finish.CheckEndDelay, finish.FastCheckEnabled));
+
+        await AssertErrorAsync(ExternalErrorCodes.InvalidArgument, "settings.update", new JsonObject
+        {
+            ["section"] = "auto_fight",
+            ["values"] = new JsonObject { ["finishDetectConfig"] = new JsonObject { ["checkEndDelay"] = delay, ["unknown"] = 1 } }
+        });
+        Assert.Equal("3.5", finish.CheckEndDelay);
+    }
+
     /// <summary>执行操作并转换为对外 JSON。</summary>
     private async Task<JsonNode> InvokeAsync(string id, JsonObject arguments)
     {

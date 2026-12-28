@@ -24,7 +24,7 @@ public sealed record SettingsRequest([property: Description("分类 ID，取自 
 /// <param name="Section">分类 ID。</param>
 /// <param name="Values">要修改的设置。</param>
 public sealed record UpdateSettingsRequest([property: Description("分类 ID，取自 settings.list")] string Section,
-    [property: Description("只写要修改的设置，名称与 settings.get 返回的一致")] JsonObject Values);
+    [property: Description("只写要修改的设置，名称与 settings.get 返回的一致；含有下级设置的项目也只写要修改的下级设置")] JsonObject Values);
 
 /// <summary>一个设置分类。</summary>
 /// <param name="Id">分类 ID。</param>
@@ -90,7 +90,7 @@ public sealed class SettingsOperations(AllConfig config, IConfigService configSe
         {
             var target = GetValue(section);
             // 先校验全部内容再修改，避免只改了一部分
-            foreach (var apply in request.Values.Select(item => PrepareChange(target, item.Key, item.Value)).ToArray())
+            foreach (var apply in PrepareChanges(target, request.Values).ToArray())
             {
                 apply();
             }
@@ -107,12 +107,21 @@ public sealed class SettingsOperations(AllConfig config, IConfigService configSe
     /// <summary>按配置文件的格式输出。</summary>
     private static JsonNode? Read(object value) => JsonSerializer.SerializeToNode(value, value.GetType(), ConfigService.JsonOptions);
 
-    /// <summary>校验一项修改，返回执行修改的方法。</summary>
-    private static Action PrepareChange(object target, string name, JsonNode? value)
+    /// <summary>校验一个配置对象的若干修改，返回执行修改的方法。</summary>
+    private static IEnumerable<Action> PrepareChanges(object target, JsonObject values)
+        => values.SelectMany(item => PrepareChange(target, item.Key, item.Value));
+
+    /// <summary>校验一项修改；下级设置逐项修改，没有写的保持不变，也不替换原来的对象。</summary>
+    private static IEnumerable<Action> PrepareChange(object target, string name, JsonNode? value)
     {
         var property = ConfigService.JsonOptions.GetTypeInfo(target.GetType()).Properties
                            .FirstOrDefault(item => item.Name == name && item.Set is not null)
                        ?? throw new ArgumentException($"没有可以修改的设置 {name}。");
+        if (value is JsonObject nested && property.Get?.Invoke(target) is { } section && SettingsDescriber.IsSection(section.GetType()))
+        {
+            return PrepareChanges(section, nested).ToArray();
+        }
+
         try
         {
             var converted = value.Deserialize(property.PropertyType, ConfigService.JsonOptions);
@@ -121,7 +130,7 @@ public sealed class SettingsOperations(AllConfig config, IConfigService configSe
                 throw new ArgumentException($"设置 {name} 不能为 null。");
             }
 
-            return () => property.Set!(target, converted);
+            return [() => property.Set!(target, converted)];
         }
         catch (JsonException exception)
         {

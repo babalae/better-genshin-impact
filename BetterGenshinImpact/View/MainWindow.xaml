@@ -133,6 +133,16 @@
                     </ui:NavigationViewItem.Icon>
                 </ui:NavigationViewItem>
 
+                <!--  AI 助手：只在主实例提供，见 Docs/design/ai-agent.md  -->
+                <ui:NavigationViewItem Content="{i18n:T AI 助手}"
+                                       NavigationCacheMode="Enabled"
+                                       TargetPageType="{x:Type pages:AgentPage}"
+                                       Visibility="{Binding IsAgentVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <ui:NavigationViewItem.Icon>
+                        <ui:SymbolIcon Symbol="ChatSparkle24" />
+                    </ui:NavigationViewItem.Icon>
+                </ui:NavigationViewItem>
+
                 <ui:NavigationViewItem Content="{i18n:T 实时触发}"
                                        NavigationCacheMode="Enabled"
                                        TargetPageType="{x:Type pages:TriggerSettingsPage}">

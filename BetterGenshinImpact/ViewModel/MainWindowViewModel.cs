@@ -111,6 +111,11 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
         !_instanceVisualIdentity.IsPrimary || HasConnectedChildInstances;
 
     /// <summary>
+    /// 是否显示 AI 助手，只在主实例提供。
+    /// </summary>
+    public bool IsAgentVisible => _instanceVisualIdentity.IsPrimary;
+
+    /// <summary>
     /// 当前实例在标题栏标签中展示的名称。
     /// </summary>
     public string InstanceTagText => _instanceVisualIdentity.DisplayName;

@@ -8,6 +8,7 @@ using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Threading;
@@ -67,6 +68,8 @@ public class ConfigService : IConfigService
         WriteIndented = true,
         AllowTrailingCommas = true,
         ReadCommentHandling = JsonCommentHandling.Skip,
+        // 明确指定，否则在第一次读写配置之前不能查询类型信息（对外接口修改设置时使用）
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
     };
 
     private readonly object _initLocker = new();

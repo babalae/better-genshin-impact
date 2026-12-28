@@ -10,6 +10,7 @@ using BetterGenshinImpact.GameTask.AutoSkip;
 using BetterGenshinImpact.GameTask.AutoWood;
 using BetterGenshinImpact.GameTask.AutoMusicGame;
 using BetterGenshinImpact.GameTask.QuickTeleport;
+using BetterGenshinImpact.Service.Agent;
 using BetterGenshinImpact.Service.Notification;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Fischless.GameCapture;
@@ -150,6 +151,11 @@ public partial class AllConfig : ObservableObject
     ///     自动连招配置
     /// </summary>
     public AutoComboBuildConfig AutoComboBuildConfig { get; set; } = new();
+
+    /// <summary>
+    /// AI 助手的设置
+    /// </summary>
+    public AgentConfig AgentConfig { get; set; } = new();
 
     /// <summary>
     ///     快速传送配置

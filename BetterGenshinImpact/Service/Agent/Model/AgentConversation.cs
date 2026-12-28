@@ -1,0 +1,36 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Text.Json;
+
+namespace BetterGenshinImpact.Service.Agent.Model;
+
+/// <summary>一个对话，保存为一个文件。</summary>
+public sealed partial class AgentConversation : ObservableObject
+{
+    /// <summary>标识，也是文件名。</summary>
+    public string Id { get; init; } = Guid.NewGuid().ToString("N");
+
+    /// <summary>标题，取自用户的第一句话；还没有发送过内容时为空。</summary>
+    [ObservableProperty]
+    private string _title = string.Empty;
+
+    /// <summary>最近一次更新的时间。</summary>
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.Now;
+
+    /// <summary>界面上显示的内容。</summary>
+    public ObservableCollection<AgentChatItem> Items { get; init; } = [];
+
+    /// <summary>用户允许后不再询问的操作类别。</summary>
+    public HashSet<AgentOperationCategory> GrantedCategories { get; init; } = [];
+
+    /// <summary>对话框架保存的内容，包括发给模型的完整记录；还没有发送过内容时为 null。</summary>
+    public JsonElement? Session { get; set; }
+}
+
+/// <summary>历史对话列表中的一项。</summary>
+/// <param name="Id">标识。</param>
+/// <param name="Title">标题。</param>
+/// <param name="UpdatedAt">最近一次更新的时间。</param>
+public sealed record AgentConversationSummary(string Id, string Title, DateTimeOffset UpdatedAt);
