@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Infrastructure.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Web.WebView2.Core;
@@ -33,6 +34,13 @@ public sealed partial class WebViewEnvironmentProvider : IWebViewEnvironmentProv
         "--disable-backgrounding-occluded-windows " +
         "--disable-renderer-backgrounding " +
         "--disable-background-timer-throttling";
+
+    /// <summary>
+    /// 仅 Debug 版追加：开放云原神页面的远程调试端口，用于从外部连接页面排查问题。
+    /// 端口由系统分配，写在实例数据目录的 EBWebView/DevToolsActivePort 文件第一行，只监听本机。
+    /// 端口开放期间，本机其他程序也能访问已登录的页面，因此不能用于正式版
+    /// </summary>
+    private const string CloudGameDebugArguments = " --remote-debugging-port=0";
 
     /// <summary>
     /// 当前进程的云原神实例名；不是网页版实例进程时为 null
@@ -88,8 +96,12 @@ public sealed partial class WebViewEnvironmentProvider : IWebViewEnvironmentProv
             throw new InvalidOperationException($"只有云原神实例「{instanceName}」的进程可以创建它的网页环境");
         }
 
+        // 与开发者工具一致，远程调试只在 Debug 版可用
+        var browserArguments = RuntimeHelper.IsDebug
+            ? CloudGameBrowserArguments + CloudGameDebugArguments
+            : CloudGameBrowserArguments;
         return CreateAsync($"{CloudGameFolderName}/{instanceName.Trim()}",
-            WebViewDataFolders.GetCloudGameFolder(instanceName), CloudGameBrowserArguments);
+            WebViewDataFolders.GetCloudGameFolder(instanceName), browserArguments);
     }
 
     /// <inheritdoc />
