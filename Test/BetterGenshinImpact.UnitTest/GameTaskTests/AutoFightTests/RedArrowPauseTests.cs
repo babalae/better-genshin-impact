@@ -111,8 +111,41 @@ public class RedArrowPauseTests
     [InlineData(false, false, false)]
     public void ResetOnlyOnceOutsidePause(bool lowered, bool paused, bool expected)
     {
+        bool deferred = lowered && paused;
         Assert.Equal(expected, AutoFightJsonTask.ConsumeRedArrowReset(ref lowered, paused));
+        Assert.Equal(deferred, lowered);
+        Assert.Equal(deferred, AutoFightJsonTask.ConsumeRedArrowReset(ref lowered, false));
         Assert.False(lowered);
         Assert.False(AutoFightJsonTask.ConsumeRedArrowReset(ref lowered, false));
+    }
+
+    /// <summary>并发的相同状态写入只发布一次，暂停和恢复各占一个版本。</summary>
+    [Fact]
+    public void ConcurrentPauseChangesPublishStateAndVersionTogether()
+    {
+        var runner = new RunnerContext();
+        Parallel.For(0, 32, _ => runner.IsSuspend = true);
+        Assert.True(runner.IsSuspend);
+        Assert.Equal(1, runner.PauseVersion);
+        Parallel.For(0, 32, _ => runner.IsSuspend = false);
+        Assert.False(runner.IsSuspend);
+        Assert.Equal(2, runner.PauseVersion);
+    }
+
+    /// <summary>下限和上限都只截断本次调整，不锁死后续反馈。</summary>
+    [Fact]
+    public void RotationStepCanRecoverFromBothBounds()
+    {
+        double ema = 0;
+        double step = 30;
+        for (int i = 0; i < 8; i++)
+            step = AutoFightJsonTask.AdjustRedArrowStep(step, 30, 1, ref ema);
+        Assert.Equal(5, step);
+        Assert.Equal(step, AutoFightJsonTask.AdjustRedArrowStep(step, 0.5, 170, ref ema));
+        Assert.True(AutoFightJsonTask.AdjustRedArrowStep(step, 1, 170, ref ema) > step);
+        for (int i = 0; i < 32; i++)
+            step = AutoFightJsonTask.AdjustRedArrowStep(step, 1, 170, ref ema);
+        Assert.Equal(600, step);
+        Assert.True(AutoFightJsonTask.AdjustRedArrowStep(step, 40, 1, ref ema) < step);
     }
 }

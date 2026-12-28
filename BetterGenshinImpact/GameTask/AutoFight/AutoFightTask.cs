@@ -790,11 +790,8 @@ public class AutoFightTask : ISoloTask<AutoFightParam, NoData>
 
             if (finishDetectConfig.RotateFindEnemyEnabled)
             {
-                Task.Run(() =>
-                {
-                    Scalar bloodLower = new Scalar(255, 90, 90);
-                    MoveForwardTask.MoveForwardAsync(runtime, bloodLower, bloodLower, Logger, ct);
-                } ,ct);
+                Scalar bloodLower = new Scalar(255, 90, 90);
+                MoveForwardTask.Queue(runtime, bloodLower, bloodLower, Logger, ct);
             }
             
             _lastFightFlagTime = DateTime.Now;

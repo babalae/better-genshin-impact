@@ -187,6 +187,8 @@ public class Avatar
     {
         if (Bv.IsInRevivePrompt(region))
         {
+            // 退出复苏弹窗前就停止本次动作，避免索敌输入干扰后续传送。
+            RedArrowControl.StopForRecovery();
             Logger.LogWarning("检测到复苏界面，存在角色被击败，前往七天神像复活");
             // 先打开地图
             InputHub.Foreground.Keyboard.KeyPress(User32.VK.VK_ESCAPE); // NOTE: 此处按下Esc是为了关闭复苏界面，无需改键
@@ -297,6 +299,8 @@ public class Avatar
     /// <exception cref="RetryException"></exception>
     public static void TpForRecover(GameRuntime runtime, AllConfig config, CancellationToken ct, RetryException retryException)
     {
+        // 游泳脱困失败也可能直接进入传送。
+        RedArrowControl.StopForRecovery();
         try
         {
             // tp 到七天神像复活。保留等待取消能力，同时避免 Wait 将原异常包装为 AggregateException。

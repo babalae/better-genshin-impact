@@ -476,11 +476,6 @@ public class AutoFightJsonTask : ISoloTask<AutoFightParam, NoData>
                 {
                     AutoFightTask.FightStatusFlag = false;
                     if (!_runtime.IsStopping) _runtime.Input.ReleaseAll();
-                    // 持续索敌本身会在退出时回正，避免连点两次中键。
-                    if (_taskParam.EnableCombatTargeting)
-                        _lastRedArrowAim = false;
-                    else if (RestoreRedArrowView())
-                        await Task.Delay(RedArrowPauseMs, CancellationToken.None);
                 }
             }, cts2.Token);
     
@@ -510,6 +505,13 @@ public class AutoFightJsonTask : ISoloTask<AutoFightParam, NoData>
             try
             {
                 await fightTask;
+                // 持续索敌本身会在退出时回正，避免连点两次中键。仅在正常战后等待恢复。
+                if (_lastRedArrowAim && !_taskParam.EnableCombatTargeting)
+                {
+                    using var viewCts = CancellationTokenSource.CreateLinkedTokenSource(_ct, _runtime.Stopping);
+                    using var view = RedArrowControl.Create("off", _runtime, viewCts.Token);
+                    await RestoreRedArrowViewAsync(view, viewCts.Token);
+                }
             }
             finally
             {
@@ -567,6 +569,8 @@ public class AutoFightJsonTask : ISoloTask<AutoFightParam, NoData>
         }
         finally
         {
+            // 取消或异常收尾不等待恢复，不把低头状态留到下一场。
+            _lastRedArrowAim = false;
             // 战斗可能在创建 fightTask 前因复活/恢复异常退出，统一清理战斗状态。
             AutoFightTask.FightStatusFlag = false;
             AvatarRecognition.ClearCurrentAutoFightParam();
@@ -621,19 +625,16 @@ public class AutoFightJsonTask : ISoloTask<AutoFightParam, NoData>
                 control = RedArrowControl.Create(action.RedArrowAim, _runtime, token);
 
                 // 连续启用只在首次低头。切回普通动作也要等恢复后再回正。
-                if (aim != _lastRedArrowAim)
+                if (aim && !_lastRedArrowAim)
                 {
                     await control.WaitForInputAsync(_runtime.Delay);
-                    if (aim)
-                    {
-                        _runtime.Input.Foreground.Mouse.MoveMouseBy(0, (int)(RedArrowLookDownPixels * _dpi));
-                        _lastRedArrowAim = true;
-                    }
-                    else
-                    {
-                        RestoreRedArrowView();
-                    }
+                    _runtime.Input.Foreground.Mouse.MoveMouseBy(0, (int)(RedArrowLookDownPixels * _dpi));
+                    _lastRedArrowAim = true;
                     await Task.Delay(RedArrowPauseMs, token);
+                }
+                else if (!aim)
+                {
+                    await RestoreRedArrowViewAsync(control, token);
                 }
 
                 // 低头或回正的等待期间可能切走窗口。首条宏会直接发键，不能只保护后台索敌。
@@ -644,13 +645,13 @@ public class AutoFightJsonTask : ISoloTask<AutoFightParam, NoData>
             // 执行前输出日志
             LogActionOnce(action.Name);
 
-            using var commandScope = control?.TrackCommands();
+            using var commandScope = aim ? control?.TrackCommands(redArrowCts) : null;
             CombatCommand? lastSubCmd = null;
             foreach (var cmd in commands)
             {
                 if (_ct.IsCancellationRequested) break;
 
-                // check 内部可能自行前后移动，直到检查返回前都交给原有逻辑。
+                // check 同步移动先让键，排入后台的移动另持有作用域直到实际松键。
                 using var checking = cmd.Method == Method.Check ? RedArrowControl.YieldToMovement() : null;
                 cmd.Execute(combatScenes, lastSubCmd);
                 lastSubCmd = cmd;
@@ -702,41 +703,55 @@ public class AutoFightJsonTask : ISoloTask<AutoFightParam, NoData>
                 {
                     try { await redArrowTask; }
                     catch (OperationCanceledException) { }
-                    catch (Exception e) when (!actionCompleted)
+                    catch (Exception e)
                     {
-                        // 后台也失败时保留前台原有的异常和重试语义。
+                        // 后台识别故障只停止本次索敌，不中断后续动作或覆盖前台重试信号。
                         Logger.LogError(e, "自动战斗：{Name} 红箭头索敌失败", action.Name);
                     }
                 }
+                if (control != null) await control.PendingMovement;
             }
             finally
             {
                 redArrowCts?.Dispose();
                 redArrowScope?.Dispose();
                 if (!_runtime.IsStopping) _runtime.Input.ReleaseAll();
-                if (control != null && (!actionCompleted || redArrowTask?.IsFaulted == true))
+                if (control?.Recovering == true)
+                    _lastRedArrowAim = false;
+                else if (control != null && (!actionCompleted || redArrowTask?.IsFaulted == true))
                     RestoreRedArrowView();
             }
+        }
+    }
+
+    /// <summary>正常切换到普通动作或战后拾取前才等待恢复，暂停期间不丢失回正请求。</summary>
+    private async Task RestoreRedArrowViewAsync(RedArrowControl control, CancellationToken token)
+    {
+        while (_lastRedArrowAim)
+        {
+            await control.WaitForInputAsync(_runtime.Delay);
+            if (RestoreRedArrowView())
+                await Task.Delay(RedArrowPauseMs, token);
         }
     }
 
     /// <summary>只回正本场实际拉低的视角。失焦、停止、暂停时不向其他界面发中键。</summary>
     private bool RestoreRedArrowView()
     {
-        if (!_lastRedArrowAim) return false;
-        if (!ConsumeRedArrowReset(ref _lastRedArrowAim, RunnerContext.Instance.IsSuspend) ||
-            _ct.IsCancellationRequested || _runtime.IsStopping || !RedArrowControl.WindowReady(_runtime.Window))
+        if (!_lastRedArrowAim || _ct.IsCancellationRequested || _runtime.IsStopping ||
+            !RedArrowControl.WindowReady(_runtime.Window) ||
+            !ConsumeRedArrowReset(ref _lastRedArrowAim, RunnerContext.Instance.IsSuspend))
             return false;
         _runtime.Input.Foreground.Mouse.MiddleButtonClick();
         return true;
     }
 
-    // 暂停时只清除低头标志，不向暂停界面发送中键，也不把本次回正留到下一场战斗。
+    // 暂停只推迟回正，恢复后同一次低头只需回正一次。
     internal static bool ConsumeRedArrowReset(ref bool lowered, bool paused)
     {
-        bool reset = lowered && !paused;
+        if (paused || !lowered) return false;
         lowered = false;
-        return reset;
+        return true;
     }
 
     /// <summary>
@@ -758,7 +773,6 @@ public class AutoFightJsonTask : ISoloTask<AutoFightParam, NoData>
         // 截图返回前也允许取消回调先释放前进键。
         using var movement = control;
         using var cancellation = control.CanMove ? control.ReleaseOnCancellation() : default;
-        var mouse = _runtime.Input.Foreground.Mouse;
         // 直接取一帧，失败由本次动作的取消令牌控制重试。
         Func<Mat?> captureFrame = () => CaptureGameImageNoRetry(_runtime.Capture);
 
@@ -802,39 +816,26 @@ public class AutoFightJsonTask : ISoloTask<AutoFightParam, NoData>
                     double absDev = Math.Abs(deviation);
 
                     // EMA 自适应调节（参考恰斯卡平滑转动）：逐步、平滑地调节每度力度，不依赖最近一次、不跳变
+                    double nextStep = stepX;
                     if (lastAngle.HasValue && absDev > 0.5)
                     {
                         // 本次实际旋转角（相邻帧目标箭头角差，≈相机旋转给箭头带来的角度变化）
                         double actual = Math.Abs(AngleDiffDeg(bestAngle, lastAngle.Value));
-                        if (actual > 0.5 && stepX > RedArrowMinStepX)
-                        {
-                            // a) 对实际旋转角做指数移动平均平滑（新值权重 RedArrowEmaNewWeight）
-                            emaActual = emaActual > 0 ? emaActual * (1 - RedArrowEmaNewWeight) + actual * RedArrowEmaNewWeight : actual;
-                            // b) 目标角 = 当前夹角的 33%
-                            double targetDeg = absDev * RedArrowTargetRatio;
-                            //    因子 = 目标角 / 平滑后实际角：实际角大于目标 → factor<1 → 逐步调小力度；反之逐步调大
-                            double factor = Math.Clamp(targetDeg / Math.Max(emaActual, 0.01), 0.2, 5.0);
-                            if (Math.Abs(factor - 1) > 0.1)
-                            {
-                                //    力度按 current×factor^步长 逐步趋近（单步受限，防跳变/震荡）
-                                stepX = Math.Clamp(stepX * Math.Pow(factor, RedArrowStepGain), RedArrowMinStepX, RedArrowMaxStepX);
-                            }
-                        }
+                        nextStep = AdjustRedArrowStep(stepX, actual, absDev, ref emaActual);
                     }
 
                     // 单次旋转力度（px）= 目标角度（夹角的 33%）× 每度像素系数
-                    double appliedStep = absDev * RedArrowTargetRatio * stepX;
+                    double appliedStep = absDev * RedArrowTargetRatio * nextStep;
                     int dir = deviation >= 0 ? 1 : -1; // 顶部右侧（deviation>0）→ 右移视角使其回归顶部
-                    if (!control.CanUseFrame)
+                    if (!control.TryRotate((int)(appliedStep * dir * _dpi),
+                        (int)(RedArrowKeepDownRatio * appliedStep * _dpi)))
                     {
-                        control.Release();
                         lastAngle = null;
                         emaActual = 0;
                         continue;
                     }
-                    mouse.MoveMouseBy(
-                        (int)(appliedStep * dir * _dpi),
-                        (int)(RedArrowKeepDownRatio * appliedStep * _dpi));
+                    // 暂停或失焦导致本帧未转动时，不能让它改变下一帧的力度。
+                    stepX = nextStep;
                     lastAngle = bestAngle;
                 }
                 else
@@ -844,18 +845,30 @@ public class AutoFightJsonTask : ISoloTask<AutoFightParam, NoData>
                     // 期间仅向下下压保持视角最低
                     lastAngle = null;
                     emaActual = 0;
-                    if (!control.CanUseFrame)
-                    {
-                        control.Release();
-                        lastAngle = null;
-                        emaActual = 0;
+                    if (!control.TryRotate(0, (int)(RedArrowInitialStepX * RedArrowTargetRatio * RedArrowKeepDownRatio * _dpi)))
                         continue;
-                    }
-                    mouse.MoveMouseBy(0, (int)(RedArrowInitialStepX * RedArrowTargetRatio * RedArrowKeepDownRatio * _dpi));
                 }
             }
             await Task.Delay(RedArrowStepIntervalMs, ct);
         }
+    }
+
+    /// <summary>只在有效角度变化时更新反馈，力度触底后也允许按后续反馈回升。</summary>
+    internal static double AdjustRedArrowStep(double stepX, double actual, double absDev, ref double emaActual)
+    {
+        if (actual <= 0.5) return stepX;
+        // a) 对实际旋转角做指数移动平均平滑（新值权重 RedArrowEmaNewWeight）
+        emaActual = emaActual > 0 ? emaActual * (1 - RedArrowEmaNewWeight) + actual * RedArrowEmaNewWeight : actual;
+        // b) 目标角 = 当前夹角的 33%
+        double targetDeg = absDev * RedArrowTargetRatio;
+        //    因子 = 目标角 / 平滑后实际角：实际角大于目标 → factor<1 → 逐步调小力度；反之逐步调大
+        double factor = Math.Clamp(targetDeg / Math.Max(emaActual, 0.01), 0.2, 5.0);
+        if (Math.Abs(factor - 1) > 0.1)
+        {
+            //    力度按 current×factor^步长 逐步趋近（单步受限，防跳变/震荡）
+            stepX = Math.Clamp(stepX * Math.Pow(factor, RedArrowStepGain), RedArrowMinStepX, RedArrowMaxStepX);
+        }
+        return stepX;
     }
 
     /// <summary>

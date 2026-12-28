@@ -26,6 +26,21 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
     private int _scriptDepth;
     private int _version;
 
+    // 同一动作的后台检查串行执行。独立保存取图时的暂停版本和前台移动代次。
+    private int _checkPauseVersion;
+    private int _commandVersion;
+    private CancellationTokenSource? _checkStop;
+    private Action? _releaseCheck;
+
+    // 当前动作的令牌源只用于中止索敌和附属移动，不能取消前台的恢复流程。
+    private CancellationTokenSource? _action;
+
+    /// <summary>已进入复苏或传送，退出动作时不能在地图上补点中键。</summary>
+    internal bool Recovering { get; private set; }
+
+    /// <summary>本动作 check 发起的后台移动，在全部松键后完成。</summary>
+    internal Task PendingMovement { get; private set; } = Task.CompletedTask;
+
     // 记录取帧时的暂停状态，恢复后丢弃旧截图。
     private int _framePauseVersion = runner.PauseVersion;
 
@@ -70,7 +85,7 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
 
     /// <summary>仅当前暂停周期的截图可以用来移动或转向。</summary>
     internal bool CanUseFrame => !token.IsCancellationRequested && !runner.IsSuspend &&
-        _framePauseVersion == runner.PauseVersion && WindowReady(window);
+        WindowReady(window) && _framePauseVersion == runner.PauseVersion;
 
     /// <summary>截图失败或跨暂停时先释放本动作的前进键。重试只等待本次索敌令牌。</summary>
     internal async Task<Mat> CaptureAsync(Func<Mat?> capture)
@@ -86,6 +101,7 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
             }
 
             int current = runner.PauseVersion;
+            if ((current & 1) != 0) continue;
             if (_framePauseVersion != current)
             {
                 Release();
@@ -135,7 +151,7 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
         if (!CanMove) return;
         lock (_gate)
         {
-            if (!visible || token.IsCancellationRequested || _scriptDepth != 0 || version != _version ||
+            if (!visible || Recovering || token.IsCancellationRequested || _scriptDepth != 0 || version != _version ||
                 (backward != User32.VK.VK_NONAME && input.IsKeyDown(backward)))
             {
                 ReleaseHeld();
@@ -155,34 +171,183 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
         }
     }
 
-    /// <summary>脚本命令临时取得移动权，退出时恢复上层动作。</summary>
-    internal IDisposable? TrackCommands()
+    /// <summary>两种对准模式都跟随前台恢复流程，仅前进模式需要让键。</summary>
+    internal IDisposable TrackCommands(CancellationTokenSource? action = null)
     {
-        if (!CanMove) return null;
         var previous = Current.Value;
+        _action = action;
         Current.Value = this;
-        return new Scope(() => Current.Value = previous);
+        return new Scope(() =>
+        {
+            Current.Value = previous;
+            _action = null;
+        });
     }
 
-    /// <summary>仅对实际前后移动或需要独占移动的指令让键，其他技能照常对准并前进。</summary>
+    /// <summary>复苏、恢复传送一旦接管界面，停止本次索敌，并等已发出的转向离开临界区。</summary>
+    internal static void StopForRecovery()
+    {
+        var owner = Current.Value;
+        if (owner == null || owner.Recovering) return;
+        lock (owner._gate)
+        {
+            owner.Recovering = true;
+            owner.ReleaseSafely();
+        }
+        // 后台检查可能正在持键，恢复界面接管前一并归还。
+        if (!owner.PendingMovement.IsCompleted) owner.InterruptCheck();
+        owner._action?.Cancel();
+    }
+
+    /// <summary>恢复流程和转向互斥，无目标时的下压也不能越过恢复边界。</summary>
+    internal bool TryRotate(int dx, int dy)
+    {
+        lock (_gate)
+        {
+            if (Recovering || !CanUseFrame)
+            {
+                ReleaseHeld();
+                return false;
+            }
+            input.Mouse.MoveMouseBy(dx, dy);
+            return true;
+        }
+    }
+
+    /// <summary>发每个方向键前复核本次 check 的取图版本。普通战斗不依赖对准环。</summary>
+    internal static bool TryCheckInput(CancellationToken ct, Action send, Action? release = null)
+    {
+        var owner = Current.Value;
+        if (owner == null)
+        {
+            if (ct.IsCancellationRequested) return false;
+            send();
+            return true;
+        }
+
+        lock (owner._gate)
+        {
+            if (ct.IsCancellationRequested || !owner.CheckFrameReady) return false;
+            // 先登记再按下，输入通道抛出异常时也能清理。
+            if (release != null) owner._releaseCheck = release;
+            send();
+            return true;
+        }
+    }
+
+    // 后台移动与转向环各自取帧，不能用转向环的新截图替代旧的移动依据。
+    private bool CheckFrameReady => !Recovering && CanControl && _checkPauseVersion == runner.PauseVersion;
+
+    /// <summary>先接管者负责归还按键，延迟结束的后台任务不能再抬脚本的键。</summary>
+    internal static void FinishCheckInput(Action release)
+    {
+        var owner = Current.Value;
+        if (owner == null)
+        {
+            release();
+            return;
+        }
+        lock (owner._gate)
+        {
+            if (owner._releaseCheck != release) return;
+            owner._releaseCheck = null;
+            release();
+        }
+    }
+
+    /// <summary>排队前让键，实际移动退出才归还。普通战斗仍异步执行，不阻塞前台。</summary>
+    internal static void QueueMovement(Func<CancellationToken, Task> move, CancellationToken ct)
+    {
+        var owner = Current.Value;
+        if (owner == null)
+        {
+            _ = Task.Run(() => move(ct), ct);
+            return;
+        }
+        owner.PendingMovement = owner.RunMovementAsync(owner.PendingMovement, move);
+    }
+
+    // 同一动作连续 check 时串行持键，避免前一次的松键截断后一次移动。
+    private async Task RunMovementAsync(Task previous, Func<CancellationToken, Task> move)
+    {
+        using var scope = YieldForward();
+        int command = _commandVersion;
+        int pause = runner.PauseVersion;
+        await previous;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        lock (_gate)
+        {
+            if (command != _commandVersion || stop.IsCancellationRequested) return;
+            _checkPauseVersion = pause;
+            _checkStop = stop;
+        }
+        try
+        {
+            await Task.Run(() => move(stop.Token), stop.Token);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Common.TaskControl.Logger.LogWarning(ex, "战斗结束检查后移动失败");
+        }
+        finally
+        {
+            lock (_gate) _checkStop = null;
+        }
+    }
+
+    /// <summary>只在脚本接管移动时截断附属移动，普通技能不等待取图或持键结束。</summary>
     internal static IDisposable? YieldToMovement(User32.VK? key = null)
     {
         var owner = Current.Value;
-        if (owner == null || (key.HasValue && !owner.IsMovementKey(key.Value))) return null;
-        lock (owner._gate)
+        if (owner == null) return null;
+        bool forwardKey = !key.HasValue || owner.IsMovementKey(key.Value);
+        if (!owner.PendingMovement.IsCompleted && (forwardKey || owner.IsDirectionKey(key.GetValueOrDefault())))
+            owner.InterruptCheck();
+        return forwardKey ? owner.YieldForward() : null;
+    }
+
+    // 只撤销本动作附属的移动。无需等截图返回，也不等待剩余的移动时间。
+    private void InterruptCheck()
+    {
+        lock (_gate)
         {
-            owner.ReleaseHeld();
-            owner._scriptDepth++;
+            _commandVersion++;
+            var release = _releaseCheck;
+            _releaseCheck = null;
+            _checkStop?.Cancel();
+            try { release?.Invoke(); }
+            catch (Exception ex) { Common.TaskControl.Logger.LogWarning(ex, "战斗结束检查后释放移动键失败"); }
+        }
+    }
+
+    // 只有自动前进需要让出前后方向。侧向指令不打断正常的红箭头朝向。
+    private IDisposable? YieldForward()
+    {
+        if (!CanMove) return null;
+        lock (_gate)
+        {
+            ReleaseHeld();
+            _scriptDepth++;
         }
         return new Scope(() =>
         {
-            lock (owner._gate)
+            lock (_gate)
             {
-                owner._scriptDepth--;
+                _scriptDepth--;
                 // 移动开始前或期间的截图不能用来恢复前进，等下一次有效识别。
-                owner._version++;
+                _version++;
             }
         });
+    }
+
+    // 仅限有 check 仍在后台时解析方向改键，aim 模式本身并不绑定前进键。
+    private bool IsDirectionKey(User32.VK key)
+    {
+        var id = (KeyId)key;
+        return id is not (KeyId.None or KeyId.Unknown) &&
+            (id == GIActions.MoveLeft.ToActionKey() || id == GIActions.MoveRight.ToActionKey() ||
+             (!CanMove && (id == GIActions.MoveForward.ToActionKey() || id == GIActions.MoveBackward.ToActionKey())));
     }
 
     // 以运行时改键后的值判断是否需要交接。
