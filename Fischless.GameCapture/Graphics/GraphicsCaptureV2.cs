@@ -993,7 +993,7 @@ public class GraphicsCaptureV2(bool captureHdr = false) : IGameCapture
                         var ts3 = Stopwatch.GetTimestamp();
                         using var bgra = Mat.FromPixelData(stagingDesc.Height, stagingDesc.Width, MatType.CV_8UC4, dataBox.DataPointer, dataBox.RowPitch);
                         EnsureCache(stagingDesc.Width, stagingDesc.Height);
-                        Cv2.CvtColor(bgra, _cachedBgr!, ColorConversionCodes.BGRA2BGR);
+                        BgraToBgrConverter.Convert(bgra, _cachedBgr!);
                         _cachedFrameTs = frameTs;
                         _sumCvtMs += (Stopwatch.GetTimestamp() - ts3) * 1000.0 / Stopwatch.Frequency;
 
