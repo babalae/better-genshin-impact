@@ -176,6 +176,82 @@ public sealed class QuickRunService(PuloniaTaskStore store, IPuloniaTaskService 
     public async Task UpdateAsync(Action<QuickRunSettings> update, CancellationToken ct = default)
         => Settings = await store.UpdateQuickRunAsync(update, ct).ConfigureAwait(false);
 
+    /// <summary>
+    /// 检查游戏内队伍名并取对应的战斗队伍，必要时登记新队伍并保存目录；供外部访问填写队伍名时使用。
+    /// </summary>
+    /// <param name="partyName">游戏内队伍名。</param>
+    /// <param name="isCombat">是否为“打秘境和首领”，新增队伍时沿用默认队伍的策略和打法。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>使用该战斗队伍的选择。</returns>
+    /// <exception cref="InvalidOperationException">队伍名不合法或目录保存失败。</exception>
+    public async Task<QuickRunTeamChoice> GetOrAddPartyChoiceAsync(string partyName, bool isCombat, CancellationToken ct = default)
+    {
+        if (QuickRunTeamEditor.Validate(partyName) is { } error) throw new InvalidOperationException(error);
+        // 以磁盘上的最新目录为底，避免覆盖其他窗口的修改
+        var teams = await store.LoadCombatTeamsAsync(ct).ConfigureAwait(false);
+        var count = teams.Teams.Count;
+        var team = QuickRunTeamEditor.GetOrAddParty(teams, partyName, isCombat ? teams.DefaultTeam.Setup : null);
+        if (teams.Teams.Count != count) await store.SaveCombatTeamsAsync(teams, ct).ConfigureAwait(false);
+        return new QuickRunTeamChoice(QuickRunTeamMode.Team, team.Id);
+    }
+
+    /// <summary>
+    /// 保存某一用途的队伍选择：Combat 同时把选中的队伍设为全局默认战斗队伍；其他用途传入 null 表示清除选择。
+    /// </summary>
+    /// <param name="slot">用途。</param>
+    /// <param name="character">特定角色要求，只在 <see cref="QuickRunTeamSlot.Characters"/> 时使用。</param>
+    /// <param name="choice">队伍选择。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <exception cref="InvalidOperationException">队伍不存在、用途与来源不匹配或保存失败。</exception>
+    public async Task SetTeamAsync(QuickRunTeamSlot slot, QuickRunNeeds character, QuickRunTeamChoice? choice, CancellationToken ct = default)
+    {
+        if (choice is null && slot == QuickRunTeamSlot.Combat)
+            throw new InvalidOperationException("“打秘境和首领”必须指定队伍。");
+        if (choice is { Mode: QuickRunTeamMode.Condition })
+        {
+            if (slot == QuickRunTeamSlot.Combat)
+                throw new InvalidOperationException("“打秘境和首领”不能按地图追踪条件换队。");
+            if (!HasPartyConditions)
+                throw new InvalidOperationException("地图追踪的条件配置里没有换队规则，不能选择按条件换队。");
+        }
+
+        // 1. 校验队伍存在；Combat 还要把选中的队伍写为全局默认战斗队伍
+        if (choice is not null)
+        {
+            var teams = await store.LoadCombatTeamsAsync(ct).ConfigureAwait(false);
+            if (choice.Mode == QuickRunTeamMode.Team && choice.TeamId is { } teamId && teams.Find(teamId) is null)
+                throw new InvalidOperationException($"战斗队伍“{teamId}”不存在。");
+            if (slot == QuickRunTeamSlot.Combat && QuickRunTeamEditor.SetDefault(teams, choice))
+                await store.SaveCombatTeamsAsync(teams, ct).ConfigureAwait(false);
+        }
+
+        // 2. 记录用在哪里
+        await UpdateAsync(settings =>
+        {
+            switch (slot)
+            {
+                case QuickRunTeamSlot.Combat:
+                    // 选择“用当前队伍”时默认队伍可能没有变化，需要单独记录已经确认过
+                    settings.Teams.IsCombatConfirmed = true;
+                    break;
+                case QuickRunTeamSlot.RouteCombat:
+                    settings.Teams.RouteCombat = choice;
+                    break;
+                case QuickRunTeamSlot.Collect:
+                    settings.Teams.Collect = choice;
+                    break;
+                default:
+                    foreach (var need in character.GetCharacters())
+                        if (choice is null) settings.Teams.Characters.Remove(need);
+                        else settings.Teams.Characters[need] = choice;
+                    break;
+            }
+        }, ct).ConfigureAwait(false);
+
+        // 3. 重新读取设置与战斗队伍目录，保证后续读取到的状态一致
+        await RefreshStateAsync(ct).ConfigureAwait(false);
+    }
+
     /// <summary>条目的设置；没有设置过时返回默认值。</summary>
     /// <param name="item">条目。</param>
     /// <returns>设置，只读取。</returns>

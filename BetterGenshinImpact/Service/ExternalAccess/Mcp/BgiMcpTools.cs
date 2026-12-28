@@ -98,6 +98,48 @@ public sealed class BgiMcpTools
     }
 
     /// <summary>
+    /// 查询快速运行各用途当前的队伍选择与可选队伍。
+    /// </summary>
+    /// <param name="cancellationToken">MCP 请求取消令牌。</param>
+    /// <returns>队伍选择与可选队伍。</returns>
+    [McpServerTool(Name = "get_quick_run_teams", UseStructuredContent = true)]
+    [Description("查询 BetterGI“快速运行”各用途当前的队伍选择（打秘境和首领、打怪路线、采集、特定角色）以及可选的战斗队伍。启动运行前可用它确认是否缺少队伍选择。")]
+    public Task<BgiQuickRunTeamsDto> GetQuickRunTeamsAsync(CancellationToken cancellationToken)
+    {
+        return _capabilityService.GetQuickRunTeamsAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// 修改快速运行某一用途的队伍选择。
+    /// </summary>
+    /// <param name="purpose">用途：Combat、RouteCombat、Collect 或 Characters。</param>
+    /// <param name="character">特定角色要求，例如 Nahida；purpose 为 Characters 时必填。</param>
+    /// <param name="mode">队伍来源：Team、Current 或 Condition；留空表示清除选择。</param>
+    /// <param name="teamId">战斗队伍 ID，mode 为 Team 时使用；Combat 留空时使用默认战斗队伍。</param>
+    /// <param name="partyName">游戏内队伍名；填写时自动登记为战斗队伍并使用它，不能与 mode、teamId 混用。</param>
+    /// <param name="cancellationToken">MCP 请求取消令牌。</param>
+    /// <returns>修改后的队伍选择与可选队伍。</returns>
+    [McpServerTool(Name = "update_quick_run_team", UseStructuredContent = true)]
+    [Description("修改 BetterGI“快速运行”某一用途的队伍选择。可用 get_quick_run_teams 查看当前选择和可选队伍；start_quick_run 因缺少队伍失败时用它设置。")]
+    public Task<BgiQuickRunTeamsDto> UpdateQuickRunTeamAsync(
+        [Description("用途：Combat（打秘境和首领）、RouteCombat（打怪路线）、Collect（采集）、Characters（需要特定角色的路线）")] string purpose,
+        [Description("特定角色要求，例如 Nahida、Mining、Hydro；purpose 为 Characters 时必填")] string? character,
+        [Description("队伍来源：Team（使用 teamId 指定的战斗队伍）、Current（用当前队伍不切换）、Condition（按地图追踪条件配置，仅路线用途）；留空表示清除选择")] string? mode,
+        [Description("战斗队伍 ID，来自 get_quick_run_teams；mode 为 Team 时使用，Combat 留空时使用默认战斗队伍")] string? teamId,
+        [Description("游戏内队伍名；填写时自动登记为战斗队伍并使用它，不能与 mode、teamId 混用")] string? partyName,
+        CancellationToken cancellationToken)
+    {
+        return _capabilityService.UpdateQuickRunTeamAsync(new BgiQuickRunTeamUpdateRequest
+        {
+            Purpose = purpose,
+            Character = character,
+            Mode = mode,
+            TeamId = teamId,
+            PartyName = partyName
+        }, cancellationToken);
+    }
+
+    /// <summary>
     /// 查询当前未结束的快速运行。
     /// </summary>
     /// <param name="cancellationToken">MCP 请求取消令牌。</param>

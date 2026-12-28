@@ -334,6 +334,21 @@ public sealed class ExternalAccessHost : IHostedService
                 return Results.BadRequest(new { error = exception.Message });
             }
         }).RequireCors("ExternalAccess");
+        app.MapGet("/api/v1/quick-run/teams", async (CancellationToken cancellationToken) =>
+                Results.Ok(await _capabilityService.GetQuickRunTeamsAsync(cancellationToken).ConfigureAwait(false)))
+            .RequireCors("ExternalAccess");
+        app.MapPut("/api/v1/quick-run/teams", async (BgiQuickRunTeamUpdateRequest request, CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                return Results.Ok(await _capabilityService.UpdateQuickRunTeamAsync(request, cancellationToken).ConfigureAwait(false));
+            }
+            catch (Exception exception) when (exception is KeyNotFoundException or InvalidOperationException or ArgumentException
+                or IOException or UnauthorizedAccessException)
+            {
+                return Results.BadRequest(new { error = exception.Message });
+            }
+        }).RequireCors("ExternalAccess");
         app.MapGet("/api/v1/quick-run/runs/active", async (CancellationToken cancellationToken) =>
                 Results.Ok(await _capabilityService.GetActiveQuickRunsAsync(cancellationToken).ConfigureAwait(false)))
             .RequireCors("ExternalAccess");

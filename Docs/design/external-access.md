@@ -39,11 +39,15 @@ HTTP JSON 使用 `System.Text.Json` 和 camelCase 属性名。未启用 HTTP 时
 | `GET /api/v1/version` | 查询版本 | `product`、`version`、`apiVersion` |
 | `GET /api/v1/quick-run/items` | 搜索或浏览快速运行条目 | `query`、`category`、`hasRepository`、`items` |
 | `POST /api/v1/quick-run/runs` | 提交一次快速运行 | `runId`、`itemKey`、`name` |
+| `GET /api/v1/quick-run/teams` | 查询快速运行各用途的队伍选择与可选队伍 | 各用途当前队伍、可选战斗队伍 |
+| `PUT /api/v1/quick-run/teams` | 修改某一用途的队伍选择 | 修改后的队伍选择与可选队伍 |
 | `GET /api/v1/quick-run/runs/active` | 查询未结束的快速运行 | 运行说明数组 |
 | `GET /api/v1/quick-run/runs/{runId}` | 查询一次快速运行的进度或结果 | 运行说明 |
 | `POST /api/v1/quick-run/runs/{runId}/stop` | 停止或取消一次快速运行 | `runId` |
 
 `POST /api/v1/quick-run/runs` 的请求体为 `itemKey`、`ignoresCooldown`、`skipsCharacterRoutes`、`confirm`；条目不存在、状态不可运行、缺少队伍选择等错误返回 `400`，`runId` 不存在返回 `404`。状态为 `NeedsConfirm` 的条目需要传 `confirm=true`（路线确认等同页面的“忽略刷新，全部再跑”）。
+
+`PUT /api/v1/quick-run/teams` 的请求体为 `purpose`（`Combat`、`RouteCombat`、`Collect` 或 `Characters`）、`character`（`purpose` 为 `Characters` 时必填，如 `Nahida`）、`mode`（`Team`、`Current` 或 `Condition`，留空表示清除选择）、`teamId` 与 `partyName`（填写时自动登记为战斗队伍并使用它，不能与 `mode`、`teamId` 混用）；未知用途、队伍不存在或不符合规则返回 `400`。
 
 示例请求：
 
@@ -63,6 +67,8 @@ MCP 使用 `ModelContextProtocol.AspNetCore` 的无状态 Streamable HTTP 传输
 | `get_bgi_version` | 与 `GET /api/v1/version` 相同 |
 | `search_quick_run_items` | 与 `GET /api/v1/quick-run/items` 相同 |
 | `start_quick_run` | 与 `POST /api/v1/quick-run/runs` 相同 |
+| `get_quick_run_teams` | 与 `GET /api/v1/quick-run/teams` 相同 |
+| `update_quick_run_team` | 与 `PUT /api/v1/quick-run/teams` 相同 |
 | `get_active_quick_runs` | 与 `GET /api/v1/quick-run/runs/active` 相同 |
 | `get_quick_run` | 与 `GET /api/v1/quick-run/runs/{runId}` 相同 |
 | `stop_quick_run` | 与 `POST /api/v1/quick-run/runs/{runId}/stop` 相同 |

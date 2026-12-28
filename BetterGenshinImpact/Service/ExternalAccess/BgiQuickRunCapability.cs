@@ -154,6 +154,136 @@ public sealed class BgiQuickRunCapability(QuickRunService quickRunService)
     }
 
     /// <summary>
+    /// 查询快速运行各用途当前的队伍选择与可选队伍。
+    /// </summary>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>队伍选择与可选队伍。</returns>
+    public async Task<BgiQuickRunTeamsDto> GetTeamsAsync(CancellationToken cancellationToken)
+    {
+        await quickRunService.EnsureReadyAsync(cancellationToken).ConfigureAwait(false);
+        return BuildTeamsDto();
+    }
+
+    /// <summary>
+    /// 修改快速运行某一用途的队伍选择。
+    /// </summary>
+    /// <param name="request">修改请求，指定用途与新的选择。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>修改后的队伍选择与可选队伍。</returns>
+    /// <exception cref="InvalidOperationException">请求内容不合法或保存失败。</exception>
+    public async Task<BgiQuickRunTeamsDto> UpdateTeamAsync(BgiQuickRunTeamUpdateRequest request, CancellationToken cancellationToken)
+    {
+        await quickRunService.EnsureReadyAsync(cancellationToken).ConfigureAwait(false);
+
+        // 1. 解析用途
+        if (!Enum.TryParse<QuickRunTeamSlot>(request.Purpose, true, out var slot) || !Enum.IsDefined(slot))
+            throw new InvalidOperationException($"未知的队伍用途“{request.Purpose}”，可用值：Combat、RouteCombat、Collect、Characters。");
+
+        // 2. 解析特定角色要求
+        var character = QuickRunNeeds.None;
+        if (slot == QuickRunTeamSlot.Characters)
+        {
+            if (!TryParseCharacter(request.Character, out character))
+                throw new InvalidOperationException($"未知的特定角色要求“{request.Character}”，可用值："
+                    + string.Join("、", QuickRunNeedsExtensions.AllCharacters) + "。");
+        }
+
+        // 3. 解析新的队伍选择
+        var choice = await ResolveTeamChoiceAsync(request, slot, cancellationToken).ConfigureAwait(false);
+
+        // 4. 保存后返回最新状态
+        await quickRunService.SetTeamAsync(slot, character, choice, cancellationToken).ConfigureAwait(false);
+        return BuildTeamsDto();
+    }
+
+    /// <summary>
+    /// 把当前队伍选择整理成对外 DTO。
+    /// </summary>
+    private BgiQuickRunTeamsDto BuildTeamsDto()
+    {
+        var resolver = quickRunService.TeamResolver;
+        var teams = quickRunService.Teams;
+        var defaultTeam = teams.DefaultTeam;
+        // “打秘境和首领”与页面一致：未确认时视为还没选，默认队伍没填游戏内队伍名时等于用当前队伍
+        QuickRunTeamChoice? combat = !resolver.IsCombatReady ? null
+            : defaultTeam.Setup.PartyName.Length == 0 ? new QuickRunTeamChoice(QuickRunTeamMode.Current)
+            : new QuickRunTeamChoice(QuickRunTeamMode.Team, defaultTeam.Id);
+        return new BgiQuickRunTeamsDto
+        {
+            HasPartyConditions = quickRunService.HasPartyConditions,
+            DefaultTeamId = teams.DefaultTeamId,
+            Teams = teams.Teams.Select(team => new BgiQuickRunCombatTeamDto
+            {
+                Id = team.Id,
+                Name = team.Name,
+                PartyName = team.Setup.PartyName,
+                IsDefault = team.Id == teams.DefaultTeamId
+            }).ToArray(),
+            IsCombatReady = resolver.IsCombatReady,
+            Combat = ToTeamState(combat, resolver),
+            RouteCombat = ToTeamState(resolver.RouteCombat, resolver),
+            Collect = ToTeamState(resolver.Collect, resolver),
+            Characters = QuickRunNeedsExtensions.AllCharacters.Select(need => new BgiQuickRunCharacterTeamDto
+            {
+                Need = need.ToString(),
+                Name = need.DescribeCharacters(),
+                Team = ToTeamState(resolver.GetCharacter(need), resolver)
+            }).ToArray()
+        };
+    }
+
+    /// <summary>
+    /// 把一次队伍选择整理成对外 DTO。
+    /// </summary>
+    private BgiQuickRunTeamStateDto ToTeamState(QuickRunTeamChoice? choice, QuickRunTeamResolver resolver)
+        => choice is null
+            ? new BgiQuickRunTeamStateDto { Mode = null, TeamId = null, Text = "还没选" }
+            : new BgiQuickRunTeamStateDto
+            {
+                Mode = choice.Mode.ToString(),
+                TeamId = choice.Mode == QuickRunTeamMode.Team ? choice.TeamId ?? quickRunService.Teams.DefaultTeamId : null,
+                Text = resolver.Describe(choice)
+            };
+
+    /// <summary>
+    /// 解析请求中的队伍选择；留空表示清除选择，填写队伍名时先检查并登记战斗队伍。
+    /// </summary>
+    private async Task<QuickRunTeamChoice?> ResolveTeamChoiceAsync(BgiQuickRunTeamUpdateRequest request, QuickRunTeamSlot slot,
+        CancellationToken cancellationToken)
+    {
+        var hasPartyName = !string.IsNullOrWhiteSpace(request.PartyName);
+        var hasMode = !string.IsNullOrWhiteSpace(request.Mode);
+        var hasTeamId = !string.IsNullOrWhiteSpace(request.TeamId);
+        if (hasPartyName && (hasMode || hasTeamId))
+            throw new InvalidOperationException("填写 partyName 时不能同时传 mode 或 teamId。");
+        if (hasPartyName)
+            return await quickRunService.GetOrAddPartyChoiceAsync(request.PartyName!, slot == QuickRunTeamSlot.Combat, cancellationToken)
+                .ConfigureAwait(false);
+        if (!hasMode && !hasTeamId) return null;
+        if (!hasMode)
+            throw new InvalidOperationException("传 teamId 时必须同时传 mode=Team。");
+        if (!Enum.TryParse<QuickRunTeamMode>(request.Mode, true, out var mode) || !Enum.IsDefined(mode)
+            || int.TryParse(request.Mode, out _))
+            throw new InvalidOperationException($"未知的队伍来源“{request.Mode}”，可用值：Team、Current、Condition。");
+        if (hasTeamId && mode != QuickRunTeamMode.Team)
+            throw new InvalidOperationException("只有 mode=Team 时才能传 teamId。");
+        return new QuickRunTeamChoice(mode, mode == QuickRunTeamMode.Team ? request.TeamId : null);
+    }
+
+    /// <summary>
+    /// 解析特定角色要求名称；只接受枚举名称，不接受数字字符串或战斗要求。
+    /// </summary>
+    private static bool TryParseCharacter(string? value, out QuickRunNeeds need)
+    {
+        need = QuickRunNeeds.None;
+        if (string.IsNullOrWhiteSpace(value) || int.TryParse(value, out _)) return false;
+        if (!Enum.TryParse<QuickRunNeeds>(value, true, out var parsed)) return false;
+        if (!QuickRunNeedsExtensions.AllCharacters.Contains(parsed)) return false;
+        need = parsed;
+        return true;
+    }
+
+    /// <summary>
     /// 停止或取消一次快速运行。
     /// </summary>
     /// <param name="runId">运行 ID。</param>

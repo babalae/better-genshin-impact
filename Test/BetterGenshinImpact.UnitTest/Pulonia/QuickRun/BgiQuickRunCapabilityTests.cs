@@ -43,7 +43,7 @@ public sealed class BgiQuickRunCapabilityTests : IAsyncLifetime
 
         // 2. 按分类浏览；无效分类返回空
         var scripts = await _capability.SearchAsync(null, "scripts", 20, CancellationToken.None);
-        Assert.Equal(("scripts", "示例脚本"), (scripts.Category, Assert.Single(scripts.Items).Name));
+        Assert.Equal(("Scripts", "示例脚本"), (scripts.Category, Assert.Single(scripts.Items).Name));
         Assert.Empty((await _capability.SearchAsync(null, "NotACategory", 20, CancellationToken.None)).Items);
         // 数字字符串不应被当作枚举值回落到脚本分类
         var numeric = await _capability.SearchAsync(null, "99", 20, CancellationToken.None);
@@ -128,6 +128,68 @@ public sealed class BgiQuickRunCapabilityTests : IAsyncLifetime
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() => _capability.GetRunAsync("missing", CancellationToken.None));
         await Assert.ThrowsAsync<KeyNotFoundException>(() => _capability.StopAsync("missing", CancellationToken.None));
+    }
+
+    /// <summary>队伍查询与修改：初始未选队伍，修改后可保存并可被运行使用；非法用途、角色和队伍被拒绝。</summary>
+    [Fact]
+    public async Task Teams_QueriesAndUpdates()
+    {
+        // 1. 初始状态：打秘境和首领与采集都还没选
+        var initial = await _capability.GetTeamsAsync(CancellationToken.None);
+        Assert.False(initial.IsCombatReady);
+        Assert.Equal(("还没选", "还没选"), (initial.Combat.Text, initial.Collect.Text));
+        Assert.Single(initial.Teams);
+        Assert.Equal(QuickRunNeedsExtensions.AllCharacters.Count, initial.Characters.Count);
+
+        // 2. 修改采集为当前队伍，打秘境和首领也选当前队伍，特定角色选当前队伍
+        var collect = await _capability.UpdateTeamAsync(new BgiQuickRunTeamUpdateRequest
+        {
+            Purpose = "Collect", Mode = "Current"
+        }, CancellationToken.None);
+        Assert.Equal(("Current", "当前队伍"), (collect.Collect.Mode, collect.Collect.Text));
+        var combat = await _capability.UpdateTeamAsync(new BgiQuickRunTeamUpdateRequest
+        {
+            Purpose = "Combat", Mode = "Current"
+        }, CancellationToken.None);
+        Assert.True(combat.IsCombatReady);
+        Assert.Equal("Current", combat.Combat.Mode);
+        var nahida = await _capability.UpdateTeamAsync(new BgiQuickRunTeamUpdateRequest
+        {
+            Purpose = "Characters", Character = "Nahida", Mode = "Current"
+        }, CancellationToken.None);
+        Assert.Equal("当前队伍", nahida.Characters.Single(item => item.Need == "Nahida").Team.Text);
+
+        // 3. 修改后可运行需要队伍和特定角色的条目
+        var started = await _capability.StartAsync(new BgiQuickRunStartRequest { ItemKey = "specialty:幽光星星" },
+            CancellationToken.None);
+        await _environment.Tasks.WaitForCompletionAsync(started.RunId).WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal("Completed", (await _capability.GetRunAsync(started.RunId, CancellationToken.None)).State);
+
+        // 4. 填写游戏内队伍名会自动登记为战斗队伍
+        var named = await _capability.UpdateTeamAsync(new BgiQuickRunTeamUpdateRequest
+        {
+            Purpose = "Collect", PartyName = "采集队"
+        }, CancellationToken.None);
+        Assert.Equal("Team", named.Collect.Mode);
+        Assert.Contains(named.Teams, team => team.Id == named.Collect.TeamId && team.PartyName == "采集队");
+
+        // 5. 非法请求被拒绝
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.UpdateTeamAsync(new BgiQuickRunTeamUpdateRequest
+        {
+            Purpose = "Unknown", Mode = "Current"
+        }, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.UpdateTeamAsync(new BgiQuickRunTeamUpdateRequest
+        {
+            Purpose = "Characters", Character = "Fight", Mode = "Current"
+        }, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.UpdateTeamAsync(new BgiQuickRunTeamUpdateRequest
+        {
+            Purpose = "Collect", Mode = "Team", TeamId = "missing"
+        }, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.UpdateTeamAsync(new BgiQuickRunTeamUpdateRequest
+        {
+            Purpose = "Collect", Mode = "Condition"
+        }, CancellationToken.None));
     }
 
     /// <summary>等待条件成立，最多 20 秒。</summary>

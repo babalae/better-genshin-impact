@@ -44,6 +44,21 @@ public interface IBgiExternalCapabilityService
     Task<BgiQuickRunStartResultDto> StartQuickRunAsync(BgiQuickRunStartRequest request, CancellationToken cancellationToken);
 
     /// <summary>
+    /// 查询快速运行各用途当前的队伍选择与可选队伍。
+    /// </summary>
+    /// <param name="cancellationToken">取消操作的令牌。</param>
+    /// <returns>队伍选择与可选队伍。</returns>
+    Task<BgiQuickRunTeamsDto> GetQuickRunTeamsAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 修改快速运行某一用途的队伍选择。
+    /// </summary>
+    /// <param name="request">修改请求，指定用途与新的选择。</param>
+    /// <param name="cancellationToken">取消操作的令牌。</param>
+    /// <returns>修改后的队伍选择与可选队伍。</returns>
+    Task<BgiQuickRunTeamsDto> UpdateQuickRunTeamAsync(BgiQuickRunTeamUpdateRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
     /// 查询当前未结束的快速运行。
     /// </summary>
     /// <param name="cancellationToken">取消操作的令牌。</param>
