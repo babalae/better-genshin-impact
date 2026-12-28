@@ -12,6 +12,10 @@ public partial class TaskProgress : ObservableObject
 
     [ObservableProperty] private List<string> _scriptGroupNames = new();
 
+    // 旧记录没有组序号，仍按最后成功项目定位。序号区分同名组的多次入队。
+    public int? QueueGroupIndex { get; set; }
+    public bool QueueGroupFinished { get; set; }
+
     [ObservableProperty] private string? _lastScriptGroupName;
     [ObservableProperty] private ScriptGroupProjectInfo? _lastSuccessScriptGroupProjectInfo;
     [ObservableProperty] private string? _currentScriptGroupName;
@@ -47,6 +51,7 @@ public partial class TaskProgress : ObservableObject
     }
     public partial class Progress : ObservableObject
     {
+        public int GroupIndex { get; set; }
         [ObservableProperty] private string _groupName  = string.Empty;
         [ObservableProperty] private int _index  = 0;
         [ObservableProperty] private string _projectName = string.Empty;
