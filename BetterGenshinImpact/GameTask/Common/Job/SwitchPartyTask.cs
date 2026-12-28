@@ -244,7 +244,6 @@ public class SwitchPartyTask
                         Logger.LogInformation("已连续 3 次判定到底，确认抵达最后一个队伍");
                         break;
                     }
-                    Logger.LogInformation("底部判定第 {Count}/3 次，继续向下滚动确认", bottomHitCount);
                 }
                 else
                 {
