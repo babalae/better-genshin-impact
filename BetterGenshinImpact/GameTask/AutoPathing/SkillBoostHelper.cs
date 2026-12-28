@@ -46,6 +46,8 @@ public partial class PathExecutor
         /// 新路段开始时需要执行一次“非 Run/Dash 路段是否仍在上车状态”的检查；随 HurryOnState 按路段重置。
         /// </summary>
         public bool PendingNewSegmentExitCheck = true;
+        /// <summary>本航点接近停车时已尝试的下车轮数。</summary>
+        public int AnastasyaDismountAttempts;
         /// <summary>
         /// 上次施放瓦雷莎 E 时的剩余距离。NaN = 本段尚未放 E。
         /// </summary>
@@ -236,6 +238,7 @@ public partial class PathExecutor
         // 安娜丝塔夏：每个新路段仅检查一次，进入非 Run/Dash 路段时若仍在上车状态则下车。
         if (avatar.Name == AnastasyaName && state.PendingNewSegmentExitCheck)
         {
+            if (!CanSendAnastasyaInput()) return true;
             state.PendingNewSegmentExitCheck = false;
             var isRunDash = waypoint?.MoveMode == MoveModeEnum.Run.Code
                 || waypoint?.MoveMode == MoveModeEnum.Dash.Code;
@@ -244,8 +247,7 @@ public partial class PathExecutor
                 && GetAnastasyaESkillIconState(screen2) == AnastasyaESkillIconState.Transformed)
             {
                 Logger.LogInformation("自动赶路：安娜丝塔夏进入非 Run/Dash 路段，执行下车");
-                await SimulateAnastasyaDismountAsync();
-                return false;
+                return !await SimulateAnastasyaDismountAsync();
             }
         }
 
@@ -1161,6 +1163,7 @@ public partial class PathExecutor
             {
                 try
                 {
+                    if (!CanSendAnastasyaInput()) return true;
                     var isRunDash = waypoint?.MoveMode == MoveModeEnum.Run.Code
                         || waypoint?.MoveMode == MoveModeEnum.Dash.Code;
 
@@ -1189,7 +1192,8 @@ public partial class PathExecutor
                         {
                             if (PartyConfig.SwitchToWalkEnabled)
                             {
-                                InputHub.ReleaseAll();
+                                if (!CanSendAnastasyaInput()) return true;
+                                _runtime.Input.ReleaseAll();
                                 var nextIdx = GetSwitchToWalkIndex();
                                 Logger.LogInformation("自动赶路：安娜丝塔夏接近节点，切人步行 {t}", nextIdx);
                                 var nextAvatar = await SwitchAvatar(nextIdx);
@@ -1202,9 +1206,14 @@ public partial class PathExecutor
                             }
                             else if (anastasyaIconState == AnastasyaESkillIconState.Transformed)
                             {
-                                await SimulateAnastasyaDismountAsync();
+                                // 只在下一帧确认常态后结束接近检查，未知帧不消耗轮数。
+                                if (!CanSendAnastasyaInput()) return true;
+                                if (state.AnastasyaDismountAttempts >= 3)
+                                    throw new RetryException("安娜丝塔夏接近停车失败，仍处于变身状态");
+                                state.AnastasyaDismountAttempts++;
+                                return !await SimulateAnastasyaDismountAsync();
                             }
-                            else
+                            else if (anastasyaIconState == AnastasyaESkillIconState.Normal)
                             {
                                 state.PendingApproach = false;
                                 state.FlyingState = false;
@@ -1249,8 +1258,7 @@ public partial class PathExecutor
                             {
                                 _flyStillFrames = 0;
                                 Logger.LogWarning("自动赶路：安娜丝塔夏卡死，执行退出流程");
-                                await HandleAnastasyaStuckAsync(state);
-                                return false;
+                                return !await HandleAnastasyaStuckAsync(state);
                             }
                         }
 
@@ -1267,7 +1275,18 @@ public partial class PathExecutor
                         && (DateTime.UtcNow - _lastLandingTime).TotalSeconds >= AnastasyaStuckCooldownSeconds)
                     {
                         Logger.LogInformation("自动赶路：安娜丝塔夏启动赶路");
-                        await _runtime.SimulateHoldActionAsync(GIActions.ElementalSkill, AnastasyaESkillHoldMs, ct);
+                        var channel = _runtime.Input.Foreground;
+                        if (!CanSendAnastasyaInput()) return true;
+                        try
+                        {
+                            channel.SimulateAction(GIActions.ElementalSkill, KeyType.KeyDown);
+                            await _runtime.Delay(AnastasyaESkillHoldMs, ct);
+                        }
+                        finally
+                        {
+                            // 取消或切换运行环境也要在原通道松键。
+                            channel.SimulateAction(GIActions.ElementalSkill, KeyType.KeyUp);
+                        }
                         // 安娜丝塔夏 E 冷却固定 15 秒，通过 CdFallbackMap + combat_avatar.json 配置兜底。
                         ESkillCdTracker.ApplyFallback(avatar.Name, log: false);
                         return true;
@@ -1655,50 +1674,82 @@ public partial class PathExecutor
     }
 
     /// <summary>
-    /// 安娜丝塔夏下车动作：松开全部按键后间隔 50ms 连点三次 E。
+    /// 等待期间可能暂停或失焦。中断本组动作后由主循环等待并重新识别，避免向其他窗口发送输入。
     /// </summary>
-    private async Task SimulateAnastasyaDismountAsync()
+    private bool CanSendAnastasyaInput()
     {
-        InputHub.ReleaseAll();
+        ct.ThrowIfCancellationRequested();
+        var window = _runtime.Window;
+        if (_runtime.IsStopping || !ReferenceEquals(_runtime.Input, InputHub.Backend)
+            || !ReferenceEquals(_runtime.Input.Foreground, InputHub.Foreground) || !window.IsAlive)
+            throw new NormalEndException("游戏运行环境已停止或切换");
+
+        return !RunnerContext.Instance.IsSuspend && !window.IsMinimized
+            && (!window.RequiresForeground || window.IsForeground);
+    }
+
+    /// <summary>
+    /// 安娜丝塔夏下车动作：松开全部按键后间隔 50ms 连点三次 E。中断时返回 false。
+    /// </summary>
+    private async Task<bool> SimulateAnastasyaDismountAsync()
+    {
+        if (!CanSendAnastasyaInput()) return false;
+        _runtime.Input.ReleaseAll();
         for (var i = 0; i < 3; i++)
         {
-            InputHub.Foreground.SimulateAction(GIActions.ElementalSkill);
+            if (!CanSendAnastasyaInput()) return false;
+            _runtime.Input.Foreground.SimulateAction(GIActions.ElementalSkill);
             if (i < 2)
             {
                 await _runtime.Delay(AnastasyaESkillTapIntervalMs, ct);
             }
         }
+        return true;
     }
 
     /// <summary>
     /// 安娜丝塔夏卡死退出：三次 E → 100ms → 四次空格 → 一次普攻 → 检查状态；失败则等待 200ms 重试，最多执行三轮。
     /// 中途不检查状态，四次空格和普攻后才检查；成功后记录退出时间，用于 3 秒上车硬冷却。
     /// </summary>
-    private async Task HandleAnastasyaStuckAsync(HurryOnState state)
+    private async Task<bool> HandleAnastasyaStuckAsync(HurryOnState state)
     {
         const int maxAttempts = 3;
         for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
-            await SimulateAnastasyaDismountAsync();
+            if (!await SimulateAnastasyaDismountAsync()) return false;
             await _runtime.Delay(AnastasyaStuckExitDelayMs, ct);
 
             for (var i = 0; i < AnastasyaStuckJumpCount; i++)
             {
-                InputHub.Foreground.SimulateAction(GIActions.Jump);
+                if (!CanSendAnastasyaInput()) return false;
+                _runtime.Input.Foreground.SimulateAction(GIActions.Jump);
                 await _runtime.Delay(AnastasyaESkillTapIntervalMs, ct);
             }
 
-            InputHub.Foreground.SimulateAction(GIActions.NormalAttack);
+            if (!CanSendAnastasyaInput()) return false;
+            _runtime.Input.Foreground.SimulateAction(GIActions.NormalAttack);
             await _runtime.Delay(AnastasyaStuckNormalAttackDelayMs, ct);
 
-            using var checkScreen = _runtime.CaptureToRectArea();
-            if (GetAnastasyaESkillIconState(checkScreen) == AnastasyaESkillIconState.Normal)
+            if (!CanSendAnastasyaInput()) return false;
+            AnastasyaESkillIconState icon;
+            try
+            {
+                using var checkScreen = _runtime.CaptureToRectArea();
+                icon = GetAnastasyaESkillIconState(checkScreen);
+            }
+            catch (Exception e) when (e.GetType() == typeof(Exception))
+            {
+                // CaptureGameImage 连续空帧会抛出普通异常，本轮计为未确认。
+                Logger.LogWarning(e, "安娜丝塔夏卡死退出复查截图失败");
+                icon = AnastasyaESkillIconState.Unknown;
+            }
+            if (icon == AnastasyaESkillIconState.Normal)
             {
                 state.FlyingState = false;
                 _flyStillFrames = 0;
                 _lastLandingTime = DateTime.UtcNow;
                 Logger.LogInformation("自动赶路：安娜丝塔夏卡死退出成功");
-                return;
+                return true;
             }
 
             if (attempt < maxAttempts)
