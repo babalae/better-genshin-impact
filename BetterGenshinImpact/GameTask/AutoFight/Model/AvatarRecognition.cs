@@ -11,6 +11,7 @@ using BetterGenshinImpact.Service;
 using BetterGenshinImpact.Core.Mask;
 using OpenCvSharp;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -559,5 +560,358 @@ public static class AvatarRecognition
             InputHub.Foreground.Mouse.MiddleButtonClick();
             drawingBoard.Clear("ContinuousTargeting");
         }
+    }
+
+    /// <summary>
+    /// 识别屏幕中所有红色箭头，返回每个箭头到屏幕中心连线的角度（度）。
+    /// 识别到几个箭头返回几个角度，未识别到返回空列表。
+    /// 角度约定：以屏幕坐标为准，右方为 0°，上方为 -90°，向下为正。
+    /// 识别步骤（1080p 基准，按截图宽度缩放）：
+    ///   1. 只在预计算环带的扫描线内分类：血条 (255,90,90)±5 显式排除；箭头色带 r>240、G∈[40,115]、B∈[70,138]、B-G≥-15、R-G 和 R-B 均 ≥110
+    ///      （半透明混合后随背景色变化，G 上限 115/B 上限 138 覆盖暗背景与偏蓝背景）
+    ///   2. 环带范围：像素距环心距离与四阶傅里叶拟合半径 r(φ) 之差 ≤50px
+    ///   3. 3×3 闭运算合并箭头的两部分（内尖菱形 + 外包箭头）
+    ///   4. 连通域（面积 ≥10）
+    ///   5. 内尖/外尖判定：MinD∈[Ring-18,Ring-4] / MaxD∈[Ring+6,Ring+20] 且腰宽 MaxW≥18（排除固定方块/横条等非箭头）
+    ///   6. 箭头组合：内尖外尖同域（both）、角度差≤6° 的 innerOnly+outerOnly 配对、
+    ///      血条遮挡分支（对应环带内血条像素 ≥5 时仅一侧尖也可判为箭头）
+    /// </summary>
+    /// <param name="existingCapture">已有截图（避免二次截图）</param>
+    /// <param name="arrowRects">可选：非 null 时填充每个箭头的外接矩形（供绘制）</param>
+    internal static List<double> FindRedArrowAngles(ImageRegion existingCapture, List<Rect>? arrowRects = null) =>
+        AnalyzeRedArrows(existingCapture.SrcMat, arrowRects);
+
+    /// <summary>
+    /// 红色箭头连通域（识别中间结构）
+    /// </summary>
+    private sealed class RedArrowComp
+    {
+        // 像素按连通域遍历顺序保存，位置编码为 y * width + x。
+        public readonly List<int> Pix = new();
+        // 相对屏幕中心的径向范围、质心方向、拟合半径及最大腰宽。
+        public double MinD = double.MaxValue, MaxD = 0;
+        public double Phi, Ring;
+        public double MaxW;
+        // 内外尖判定和包围盒。
+        public bool HasInner, HasOuter;
+        public int MinX = int.MaxValue, MaxX = -1, MinY = int.MaxValue, MaxY = -1;
+    }
+
+    // 傅里叶4阶环拟合系数（1080p 基准，环心相对屏幕中心 (960,540) 偏移约 26px）
+    // r(φ) = a0 + Σ(a_k·cos(kφ) + b_k·sin(kφ))
+    private static double RingR(double phi, double sc)
+    {
+        double v = 462.60;
+        v += -0.72 * Math.Cos(phi) + -26.55 * Math.Sin(phi);
+        v += 41.49 * Math.Cos(2 * phi) + 0.10 * Math.Sin(2 * phi);
+        v += 0.17 * Math.Cos(3 * phi) + -2.63 * Math.Sin(3 * phi);
+        v += 4.09 * Math.Cos(4 * phi) + -0.27 * Math.Sin(4 * phi);
+        return v * sc;
+    }
+
+    // 当前行落在拟合环带内的连续区间，左闭右开。
+    internal readonly record struct ArrowSpan(int Y, int Start, int End);
+    // 按截图尺寸缓存的扫描线查找表。
+    private sealed record ArrowPlan(int Width, int Height, ArrowSpan[] Rows);
+    // 只缓存最近一个尺寸，避免多分辨率切换时表常驻。
+    private static ArrowPlan? _arrowPlan;
+
+    // 只保留最近一个尺寸。每次识别持有自己的不可变快照，切换分辨率不会改变正在读取的坐标。
+    internal static ReadOnlySpan<ArrowSpan> GetArrowRows(int w, int h)
+    {
+        var cached = Volatile.Read(ref _arrowPlan);
+        if (cached != null && cached.Width == w && cached.Height == h) return cached.Rows;
+
+        double scale = w / 1920.0;
+        var rows = new List<ArrowSpan>();
+        for (int y = 0; y < h; y++)
+        {
+            double dy = y - h * 0.5;
+            int start = -1;
+            for (int x = 0; x < w;)
+            {
+                double dx = x - w * 0.5;
+                double d = Math.Sqrt(dx * dx + dy * dy);
+                double margin = Math.Abs(d - RingR(Math.Atan2(dy, dx), scale)) - 50 * scale;
+                if (margin <= 0)
+                {
+                    if (start < 0) start = x;
+                }
+                else if (start >= 0)
+                {
+                    rows.Add(new ArrowSpan(y, start, x));
+                    start = -1;
+                }
+
+                // 系数绝对值求和可得环带内径 > 300*scale，|RingR'| < 140*scale。
+                // 半径 ≥ 150*scale 时每横移 1px 边距变化 < 2px，只跨过确定同侧的点。
+                double safe = d < 150 * scale ? 300 * scale - d :
+                    Math.Min(d - 150 * scale, Math.Abs(margin) / 2);
+                x += Math.Max(1, (int)safe);
+            }
+            if (start >= 0) rows.Add(new ArrowSpan(y, start, w));
+        }
+        var plan = new ArrowPlan(w, h, rows.ToArray());
+        Volatile.Write(ref _arrowPlan, plan);
+        return plan.Rows;
+    }
+
+    // 血条像素不参与箭头颜色匹配，但要参与遮挡判定。
+    private static unsafe bool IsArrowHp(byte* p) =>
+        p[2] >= 250 && Math.Abs(p[1] - 90) <= 5 && Math.Abs(p[0] - 90) <= 5;
+
+    /// <summary>
+    /// 红色箭头核心识别算法（见 <see cref="FindRedArrowAngles"/> 说明）。
+    /// </summary>
+    internal static List<double> AnalyzeRedArrows(Mat src, List<Rect>? arrowRects = null)
+    {
+        if (src.Empty()) return new();
+        int w = src.Width, h = src.Height;
+        double scale = w / 1920.0;
+        double cx = w * 0.5, cy = h * 0.5;
+        var cls = ArrayPool<byte>.Shared.Rent(checked(w * h));
+        List<RedArrowComp> comps;
+        try
+        {
+            comps = FindArrowComponents(src, cls);
+        }
+        finally
+        {
+            GC.KeepAlive(src);
+            ArrayPool<byte>.Shared.Return(cls);
+        }
+        if (comps.Count == 0) return new();
+
+        // 每域统计：内外端点、质心角、腰宽
+        foreach (var c in comps)
+        {
+            double sx = 0, sy = 0;
+            var ds = new List<double>(c.Pix.Count);
+            var phis = new List<double>(c.Pix.Count);
+            foreach (var p in c.Pix)
+            {
+                int px = p % w, py = p / w;
+                double dx = px - cx, dy = py - cy;
+                double d = Math.Sqrt(dx * dx + dy * dy);
+                ds.Add(d);
+                phis.Add(Math.Atan2(dy, dx));
+                if (d < c.MinD) c.MinD = d;
+                if (d > c.MaxD) c.MaxD = d;
+                sx += px;
+                sy += py;
+                if (px < c.MinX) c.MinX = px;
+                if (px > c.MaxX) c.MaxX = px;
+                if (py < c.MinY) c.MinY = py;
+                if (py > c.MaxY) c.MaxY = py;
+            }
+            c.Phi = Math.Atan2(sy / c.Pix.Count - cy, sx / c.Pix.Count - cx);
+            c.Ring = RingR(c.Phi, scale);
+
+            // 腰宽 MaxW：按径向距离 2px 分箱，箱内角度跨度 × 该箱半径 的最大值
+            var bMin = new Dictionary<int, double>();
+            var bMax = new Dictionary<int, double>();
+            var bCent = new Dictionary<int, double>();
+            for (int i = 0; i < ds.Count; i++)
+            {
+                double dphi = phis[i] - c.Phi;
+                while (dphi > Math.PI) dphi -= 2 * Math.PI;
+                while (dphi < -Math.PI) dphi += 2 * Math.PI;
+                int bin = (int)(ds[i] / 2);
+                if (!bMin.TryGetValue(bin, out _))
+                {
+                    bMin[bin] = dphi;
+                    bMax[bin] = dphi;
+                    bCent[bin] = ds[i];
+                }
+                else
+                {
+                    if (dphi < bMin[bin]) bMin[bin] = dphi;
+                    if (dphi > bMax[bin]) bMax[bin] = dphi;
+                }
+            }
+            foreach (var kv in bMin)
+            {
+                double bw = (bMax[kv.Key] - bMin[kv.Key]) * bCent[kv.Key];
+                if (bw > c.MaxW) c.MaxW = bw;
+            }
+
+            c.HasInner = c.MinD >= c.Ring - 18 * scale && c.MinD <= c.Ring - 4 * scale && c.MaxW >= 18 * scale;
+            c.HasOuter = c.MaxD >= c.Ring + 6 * scale && c.MaxD <= c.Ring + 20 * scale && c.MaxW >= 18 * scale;
+        }
+
+        // 箭头组合：both / 配对 / 血条遮挡分支
+        var both = new List<RedArrowComp>();
+        var innerOnly = new List<RedArrowComp>();
+        var outerOnly = new List<RedArrowComp>();
+        foreach (var c in comps)
+        {
+            if (c.HasInner && c.HasOuter) both.Add(c);
+            else if (c.HasInner) innerOnly.Add(c);
+            else if (c.HasOuter) outerOnly.Add(c);
+        }
+
+        var arrows = new List<(RedArrowComp? Inner, RedArrowComp? Outer)>();
+        foreach (var c in both) arrows.Add((c, c));
+
+        var usedI = new bool[innerOnly.Count];
+        var usedO = new bool[outerOnly.Count];
+        for (int i = 0; i < innerOnly.Count; i++)
+        {
+            if (usedI[i]) continue;
+            for (int j = 0; j < outerOnly.Count; j++)
+            {
+                if (usedO[j]) continue;
+                if (Math.Abs(AngleDiff(innerOnly[i].Phi, outerOnly[j].Phi)) <= 0.105)
+                {
+                    arrows.Add((innerOnly[i], outerOnly[j]));
+                    usedI[i] = true;
+                    usedO[j] = true;
+                    break;
+                }
+            }
+        }
+        for (int i = 0; i < innerOnly.Count; i++)
+        {
+            if (usedI[i]) continue;
+            if (HasHpInBand(src, cx, cy, innerOnly[i], innerOnly[i].Ring + 2 * scale, innerOnly[i].Ring + 50 * scale))
+                arrows.Add((innerOnly[i], null));
+        }
+        for (int j = 0; j < outerOnly.Count; j++)
+        {
+            if (usedO[j]) continue;
+            if (HasHpInBand(src, cx, cy, outerOnly[j], outerOnly[j].Ring - 50 * scale, outerOnly[j].Ring - 2 * scale))
+                arrows.Add((null, outerOnly[j]));
+        }
+
+        // 产出：角度（质心角）+ 可选外接矩形（内外尖部件合并）
+        var result = new List<double>(arrows.Count);
+        foreach (var a in arrows)
+        {
+            var comp = a.Inner ?? a.Outer!;
+            result.Add(comp.Phi * 180.0 / Math.PI);
+            arrowRects?.Add(new Rect(
+                Math.Min(a.Inner?.MinX ?? int.MaxValue, a.Outer?.MinX ?? int.MaxValue),
+                Math.Min(a.Inner?.MinY ?? int.MaxValue, a.Outer?.MinY ?? int.MaxValue),
+                Math.Max(a.Inner?.MaxX ?? int.MinValue, a.Outer?.MaxX ?? int.MinValue) - Math.Min(a.Inner?.MinX ?? int.MaxValue, a.Outer?.MinX ?? int.MaxValue) + 1,
+                Math.Max(a.Inner?.MaxY ?? int.MinValue, a.Outer?.MaxY ?? int.MinValue) - Math.Min(a.Inner?.MinY ?? int.MaxValue, a.Outer?.MinY ?? int.MaxValue) + 1));
+        }
+        return result;
+    }
+
+    // 先按扫描线提取候选点，再对候选范围做闭运算和连通域遍历。
+    private static unsafe List<RedArrowComp> FindArrowComponents(Mat src, byte[] cls)
+    {
+        int w = src.Width, h = src.Height, channels = src.Channels();
+        if (src.Depth() != MatType.CV_8U || channels < 3) return new();
+        var rows = GetArrowRows(w, h);
+        Array.Clear(cls, 0, w * h);
+        int left = w, top = h, right = -1, bottom = -1;
+        foreach (var span in rows)
+        {
+            byte* row = (byte*)src.Ptr(span.Y);
+            for (int x = span.Start; x < span.End; x++)
+            {
+                byte* p = row + x * channels;
+                byte b = p[0], g = p[1], r = p[2];
+                if (r > 240 && g >= 40 && g <= 115 && b >= 70 && b <= 138
+                    && (b - g) >= -15 && (r - g) >= 110 && (r - b) >= 110 && !IsArrowHp(p))
+                {
+                    cls[span.Y * w + x] = 1;
+                    left = Math.Min(left, x);
+                    right = Math.Max(right, x);
+                    top = Math.Min(top, span.Y);
+                    bottom = span.Y;
+                }
+            }
+        }
+        if (right < 0) return new();
+
+        // 3×3 闭运算的输出只依赖两像素邻域。值为 1 的输出必在候选两像素内，
+        // 再向外保留两像素血条（值为 2），包括傅里叶环带外的血条。
+        left = Math.Max(0, left - 4);
+        top = Math.Max(0, top - 4);
+        right = Math.Min(w - 1, right + 4);
+        bottom = Math.Min(h - 1, bottom + 4);
+        for (int y = top; y <= bottom; y++)
+        {
+            byte* row = (byte*)src.Ptr(y);
+            for (int x = left; x <= right; x++)
+                if (IsArrowHp(row + x * channels)) cls[y * w + x] = 2;
+        }
+        using var full = Mat.FromPixelData(h, w, MatType.CV_8UC1, cls);
+        using var mask = new Mat(full, new Rect(left, top, right - left + 1, bottom - top + 1));
+        using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(3, 3));
+        Cv2.MorphologyEx(mask, mask, MorphTypes.Close, kernel);
+
+        // 沿用原来的行序和深度优先顺序，腰宽分箱使用每箱首次访问的像素半径。
+        var stack = new Stack<int>();
+        var comps = new List<RedArrowComp>();
+        for (int y = top; y <= bottom; y++)
+        for (int x = left; x <= right; x++)
+        {
+            int idx = y * w + x;
+            if (cls[idx] != 1) continue;
+            var c = new RedArrowComp();
+            stack.Push(idx);
+            while (stack.Count > 0)
+            {
+                int p = stack.Pop();
+                if (cls[p] != 1) continue;
+                cls[p] = 0;
+                c.Pix.Add(p);
+                int px = p % w, py = p / w;
+                for (int ny = Math.Max(top, py - 1); ny <= Math.Min(bottom, py + 1); ny++)
+                for (int nx = Math.Max(left, px - 1); nx <= Math.Min(right, px + 1); nx++)
+                    if (cls[ny * w + nx] == 1) stack.Push(ny * w + nx);
+            }
+            if (c.Pix.Count >= 10) comps.Add(c);
+        }
+        return comps;
+    }
+
+    /// <summary>
+    /// 判断血条像素是否覆盖指定连通域方向上的 [dMin, dMax] 环带（±0.07 rad 角度窗内血条像素 ≥5）。
+    /// 用于遮挡分支：被血条遮挡一侧尖的箭头，另一侧尖 + 血条覆盖即判为箭头。
+    /// </summary>
+    private static unsafe bool HasHpInBand(Mat src, double cx, double cy, RedArrowComp c, double dMin, double dMax)
+    {
+        // 直接读原图。角窗内到中心射线中点的距离不超过半径区间半宽加最大弧长。
+        double mid = (dMin + dMax) / 2;
+        double radius = (dMax - dMin) / 2 + dMax * 0.07;
+        double mx = cx + mid * Math.Cos(c.Phi), my = cy + mid * Math.Sin(c.Phi);
+        int left = Math.Max(0, (int)Math.Floor(mx - radius));
+        int right = Math.Min(src.Width - 1, (int)Math.Ceiling(mx + radius));
+        int top = Math.Max(0, (int)Math.Floor(my - radius));
+        int bottom = Math.Min(src.Height - 1, (int)Math.Ceiling(my + radius));
+        int cnt = 0, channels = src.Channels();
+        for (int y = top; y <= bottom; y++)
+        {
+            byte* row = (byte*)src.Ptr(y);
+            for (int x = left; x <= right; x++)
+            {
+                if (!IsArrowHp(row + x * channels)) continue;
+                double dx = x - cx, dy = y - cy;
+                double d = Math.Sqrt(dx * dx + dy * dy);
+                if (d < dMin || d > dMax) continue;
+                if (Math.Abs(AngleDiff(Math.Atan2(dy, dx), c.Phi)) <= 0.07 && ++cnt >= 5)
+                {
+                    GC.KeepAlive(src);
+                    return true;
+                }
+            }
+        }
+        GC.KeepAlive(src);
+        return false;
+    }
+
+    /// <summary>
+    /// 角度差归一化到 [-π, π]
+    /// </summary>
+    private static double AngleDiff(double a, double b)
+    {
+        double d = a - b;
+        while (d > Math.PI) d -= 2 * Math.PI;
+        while (d < -Math.PI) d += 2 * Math.PI;
+        return d;
     }
 }

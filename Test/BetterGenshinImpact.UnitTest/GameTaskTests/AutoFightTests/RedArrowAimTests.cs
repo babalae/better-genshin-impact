@@ -1,0 +1,420 @@
+using BetterGenshinImpact.Core.Input;
+using BetterGenshinImpact.GameTask;
+using BetterGenshinImpact.GameTask.AutoFight;
+using BetterGenshinImpact.GameTask.AutoFight.Script;
+using BetterGenshinImpact.GameTask.Runtime;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using OpenCvSharp;
+using Vanara.PInvoke;
+using static Vanara.PInvoke.User32;
+
+namespace BetterGenshinImpact.UnitTest.GameTaskTests.AutoFightTests;
+
+/// <summary>JSON 三态及前进键交接。只向内存通道发送输入。</summary>
+public class RedArrowAimTests
+{
+    /// <summary>旧值、缺省和非法值仅影响本字段，写回时规范为字符串。</summary>
+    [Theory]
+    [InlineData("true", "aim")]
+    [InlineData("false", "off")]
+    [InlineData("\"true\"", "aim")]
+    [InlineData("\"false\"", "off")]
+    [InlineData("\"off\"", "off")]
+    [InlineData("\"aim\"", "aim")]
+    [InlineData("\"aimAndMove\"", "aimAndMove")]
+    [InlineData("\"  AIMandMOVE  \"", "aimAndMove")]
+    [InlineData("\"追敌\"", "off")]
+    [InlineData("\"\"", "off")]
+    [InlineData("null", "off")]
+    [InlineData("1", "off")]
+    [InlineData("[true]", "off")]
+    [InlineData("{\"RedArrowAim\":true}", "off")]
+    public void MapsOldAndNewValuesWithoutLosingFollowingFields(string json, string expected)
+    {
+        var strategy = JsonConvert.DeserializeObject<JsonCombatStrategy>(
+            $$"""{"Actions":[{"redArrowAim":{{json}},"Action":"wait(1)"},{}]}""")!;
+        var action = strategy.Actions[0];
+        Assert.Equal(expected, action.RedArrowAim);
+        Assert.Equal("wait(1)", action.Action);
+        Assert.Equal("off", strategy.Actions[1].RedArrowAim);
+        var saved = JObject.FromObject(action)["RedArrowAim"]!;
+        Assert.Equal(JTokenType.String, saved.Type);
+        Assert.Equal(expected, saved.Value<string>());
+    }
+
+    /// <summary>命中、持续可见、失标和退出均只管理本动作的键。</summary>
+    [Fact]
+    public void FollowsVisibleFramesAndDoesNotTakeOverAnExistingHold()
+    {
+        var input = new RecordingChannel();
+        using var move = new RedArrowControl(input, VK.VK_UP, VK.VK_DOWN, new RunnerContext(), default, new GameWindow());
+        input.KeyDown(VK.VK_UP);
+        move.Update(true, move.Version);
+        move.Update(false, move.Version);
+        Assert.True(input.IsKeyDown(VK.VK_UP));
+        input.KeyUp(VK.VK_UP);
+        input.Events.Clear();
+        foreach (bool seen in new[] { false, true, true, false, false, true }) move.Update(seen, move.Version);
+        move.Dispose();
+        Assert.Equal(new[] { "+VK_UP", "-VK_UP", "+VK_UP", "-VK_UP" }, input.Events);
+    }
+
+    /// <summary>取消后立即归还按键，迟到的识别不能重新按下。</summary>
+    [Fact]
+    public void CancellationReleasesDuringCaptureAndRejectsLateHits()
+    {
+        using var cts = new CancellationTokenSource();
+        var input = new RecordingChannel();
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, new RunnerContext(), cts.Token, new GameWindow());
+        using var registration = move.ReleaseOnCancellation();
+        move.Update(true, move.Version);
+        cts.Cancel();
+        move.Update(true, move.Version);
+        Assert.Equal(new[] { "+VK_W", "-VK_W" }, input.Events);
+    }
+
+    /// <summary>截图重试和暂停期间释放移动，暂停等待能被动作取消。</summary>
+    [Fact]
+    public async Task ReleasesBeforeRetryAndWhenWaitingForResume()
+    {
+        var input = new RecordingChannel();
+        var runner = new RunnerContext();
+        using var cts = new CancellationTokenSource();
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, runner, cts.Token, new GameWindow());
+        move.Update(true, move.Version);
+        int attempts = 0;
+        using var frame = await move.CaptureAsync(() =>
+        {
+            if (++attempts == 1) return null;
+            Assert.False(input.IsKeyDown(VK.VK_W));
+            return new Mat(1, 1, MatType.CV_8UC1);
+        });
+        Assert.Equal(2, attempts);
+        move.Update(true, move.Version);
+        runner.IsSuspend = true;
+        var pending = move.CaptureAsync(() => throw new InvalidOperationException());
+        Assert.False(input.IsKeyDown(VK.VK_W));
+        move.Update(true, move.Version);
+        Assert.False(input.IsKeyDown(VK.VK_W));
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(2)));
+    }
+
+    /// <summary>嵌套移动结束前以及旧帧到达时均不抢键。</summary>
+    [Theory]
+    [InlineData(VK.VK_W)]
+    [InlineData(VK.VK_S)]
+    [InlineData(null)]
+    public void NestedScriptOwnsMovementUntilAFreshDetection(VK? key)
+    {
+        var input = new RecordingChannel();
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, new RunnerContext(), default, new GameWindow());
+        Assert.Null(RedArrowControl.YieldToMovement());
+        using (move.TrackCommands())
+        {
+            int oldFrame = move.Version;
+            move.Update(true, oldFrame);
+            Assert.Null(RedArrowControl.YieldToMovement(VK.VK_E));
+            Assert.True(input.IsKeyDown(VK.VK_W));
+            using (RedArrowControl.YieldToMovement(key))
+            {
+                Assert.False(input.IsKeyDown(VK.VK_W));
+                input.KeyDown(key ?? VK.VK_W);
+                using (RedArrowControl.YieldToMovement()) move.Update(false, move.Version);
+                Assert.True(input.IsKeyDown(key ?? VK.VK_W));
+                input.KeyUp(key ?? VK.VK_W);
+                move.Update(true, move.Version);
+                Assert.False(input.IsKeyDown(VK.VK_W));
+            }
+            move.Update(true, oldFrame);
+            Assert.False(input.IsKeyDown(VK.VK_W));
+            move.Update(true, move.Version);
+            Assert.True(input.IsKeyDown(VK.VK_W));
+            input.KeyDown(VK.VK_S);
+            move.Update(true, move.Version);
+            Assert.False(input.IsKeyDown(VK.VK_W));
+            Assert.True(input.IsKeyDown(VK.VK_S));
+        }
+        Assert.Null(RedArrowControl.YieldToMovement());
+    }
+
+    /// <summary>前台、网页和停止三种状态的输入许可。</summary>
+    [Fact]
+    public void OnlyTheOriginalUsableWindowReceivesForwardInput()
+    {
+        var input = new RecordingChannel();
+        var window = new GameWindow();
+        using var stopping = new CancellationTokenSource();
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, new RunnerContext(), stopping.Token, window);
+
+        move.Update(true, 0);
+        window.IsForeground = false;
+        move.Update(true, 0);
+        move.Update(true, 0);
+        Assert.Equal(new[] { "+VK_W", "-VK_W" }, input.Events);
+        window.RequiresForeground = false;
+        move.Update(true, 0);
+        Assert.True(input.IsKeyDown(VK.VK_W));
+        window.IsMinimized = true;
+        move.Update(true, 0);
+        window.IsMinimized = false;
+        window.IsAlive = false;
+        move.Update(true, 0);
+        window.IsAlive = true;
+        stopping.Cancel();
+        move.Update(true, 0);
+        Assert.Equal(new[] { "+VK_W", "-VK_W", "+VK_W", "-VK_W" }, input.Events);
+    }
+
+    /// <summary>查键途中失焦时禁止迟到的按下。</summary>
+    [Fact]
+    public void FocusLostWhileCheckingKeyStatePreventsLateKeyDown()
+    {
+        var window = new GameWindow();
+        var input = new RecordingChannel { OnQueryForward = () => window.IsForeground = false };
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, new RunnerContext(), default, window);
+        move.Update(true, 0);
+        Assert.Empty(input.Events);
+        input.OnQueryForward = null;
+        window.IsForeground = true;
+        move.Update(false, 0);
+        Assert.Empty(input.Events);
+        move.Update(true, 0);
+        input.OnQueryForward = () => window.IsForeground = false;
+        move.Update(true, 0);
+        Assert.Equal(new[] { "+VK_W", "-VK_W" }, input.Events);
+    }
+
+    /// <summary>失焦期间释放截图和按键，退出不要求恢复前台。</summary>
+    [Fact]
+    public async Task DropsFrameOnWindowChangeAndCanCancelWithoutRefocusing()
+    {
+        var input = new RecordingChannel();
+        var runner = new RunnerContext();
+        using var cts = new CancellationTokenSource();
+        var window = new GameWindow();
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, runner, cts.Token, window);
+        move.Update(true, 0);
+        using var stale = new Mat(1, 1, MatType.CV_8UC1);
+        var pending = move.CaptureAsync(() =>
+        {
+            window.IsForeground = false;
+            return stale;
+        });
+        Assert.True(stale.IsDisposed);
+        Assert.False(input.IsKeyDown(VK.VK_W));
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(2)));
+    }
+
+    /// <summary>网页取消的松键与此前按下按队列顺序执行。</summary>
+    [Fact]
+    public async Task WebCancellationDoesNotOvertakePendingKeyDown()
+    {
+        // 模拟 WebView 的派发行为：UI 线程就地执行，后台调用等待 UI 队列。
+        using var onUi = new ThreadLocal<bool>();
+        var applied = new List<string>();
+        var pending = new List<string>();
+        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var input = new RecordingChannel
+        {
+            Deliver = key =>
+            {
+                (onUi.Value ? applied : pending).Add(key);
+                if (key.StartsWith('-')) released.TrySetResult();
+            }
+        };
+        using var cts = new CancellationTokenSource();
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, new RunnerContext(), cts.Token, new GameWindow(), web: true);
+        using var registration = move.ReleaseOnCancellation();
+        move.Update(true, 0);
+        onUi.Value = true;
+        cts.Cancel();
+        onUi.Value = false;
+        await released.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        applied.AddRange(pending);
+        Assert.Equal(new[] { "+VK_W", "-VK_W" }, applied);
+    }
+
+    /// <summary>发送异常时退出仍尝试释放。</summary>
+    [Fact]
+    public void FailedInputStillReleasesOnExit()
+    {
+        var input = new RecordingChannel { FailDown = true };
+        Assert.Throws<InvalidOperationException>(() =>
+        {
+            using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, new RunnerContext(), default, new GameWindow());
+            move.Update(true, move.Version);
+        });
+        Assert.Equal(new[] { "+VK_W", "-VK_W" }, input.Events);
+    }
+
+    /// <summary>仅对准模式既不发键也不接管移动。</summary>
+    [Fact]
+    public void AimOnlyDoesNotReadOrClaimMovement()
+    {
+        var input = new RecordingChannel { OnQueryForward = () => throw new InvalidOperationException() };
+        using var move = new RedArrowControl(input, VK.VK_NONAME, VK.VK_NONAME, new RunnerContext(), default, new GameWindow());
+        Assert.False(move.CanMove);
+        Assert.Null(move.TrackCommands());
+        move.Update(true, 0);
+        move.Update(false, 0);
+        Assert.Empty(input.Events);
+    }
+
+    /// <summary>短暂停跨过取帧时丢弃旧图，即使已经连续三次空图也能重取。</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public async Task CompletedPauseWhileCapturingRequiresANewFrame(int failures)
+    {
+        var input = new RecordingChannel();
+        var runner = new RunnerContext();
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, runner, default, new GameWindow());
+        move.Update(true, 0);
+        using var stale = new Mat(1, 1, MatType.CV_8UC1);
+        using var fresh = new Mat(1, 1, MatType.CV_8UC1);
+        int attempts = 0;
+        var result = await move.CaptureAsync(() =>
+        {
+            if (++attempts <= failures) return null;
+            if (attempts == failures + 1)
+            {
+                runner.IsSuspend = true;
+                runner.IsSuspend = false;
+                return stale;
+            }
+            Assert.False(input.IsKeyDown(VK.VK_W));
+            return fresh;
+        });
+        Assert.Same(fresh, result);
+        Assert.True(stale.IsDisposed);
+        Assert.Equal(failures + 2, attempts);
+        move.Update(true, 0);
+        Assert.True(input.IsKeyDown(VK.VK_W));
+    }
+
+    /// <summary>第四次取图恰逢暂停或失焦时，等待可取消，旧图不得算成截图失败。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InvalidatedLastAttemptCanStillBeCancelled(bool pause)
+    {
+        var input = new RecordingChannel();
+        var runner = new RunnerContext();
+        var window = new GameWindow();
+        using var cts = new CancellationTokenSource();
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, runner, cts.Token, window);
+        using var stale = new Mat(1, 1, MatType.CV_8UC1);
+        int attempts = 0;
+        var invalidated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = move.CaptureAsync(() =>
+        {
+            if (++attempts < 4) return null;
+            runner.IsSuspend = pause;
+            window.IsForeground = pause;
+            invalidated.SetResult();
+            return stale;
+        });
+
+        await invalidated.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.True(stale.IsDisposed);
+        Assert.Equal(4, attempts);
+        Assert.Empty(input.Events);
+    }
+
+    /// <summary>跨暂停的识别结果不能触发按键或转向。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PauseAfterCaptureOrDuringKeyLookupInvalidatesCommands(bool duringLookup)
+    {
+        var runner = new RunnerContext();
+        var input = new RecordingChannel();
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, runner, default, new GameWindow());
+        // 取帧结束到发键前完成暂停和恢复。
+        void PauseOnce()
+        {
+            runner.IsSuspend = true;
+            runner.IsSuspend = false;
+        }
+        if (duringLookup) input.OnQueryForward = PauseOnce;
+        else PauseOnce();
+        move.Update(true, 0);
+        Assert.False(move.CanUseFrame);
+        Assert.Empty(input.Events);
+    }
+
+    /// <summary>通过运行环境的停止令牌取消索敌。</summary>
+    [Fact]
+    public async Task UnbindingDuringCaptureReleasesAndDiscardsLateFrame()
+    {
+        using var runtime = TestGameRuntime.Create(new FakeSystemInfo(new RECT(0, 0, 1920, 1080), 1));
+        using var task = new CancellationTokenSource();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(task.Token, runtime.Stopping);
+        var input = new RecordingChannel();
+        using var control = new RedArrowControl(input, VK.VK_W, VK.VK_S, new RunnerContext(), linked.Token, runtime.Window);
+        using var registration = control.ReleaseOnCancellation();
+        control.Update(true, 0);
+        using var late = new Mat(1, 1, MatType.CV_8UC1);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => control.CaptureAsync(() =>
+        {
+            runtime.SignalStopping();
+            Assert.False(input.IsKeyDown(VK.VK_W));
+            return late;
+        }));
+        Assert.True(late.IsDisposed);
+        Assert.Equal(new[] { "+VK_W", "-VK_W" }, input.Events);
+    }
+
+    /// <summary>可切换前台和存活状态的窗口替身，不调用系统窗口。</summary>
+    internal sealed class GameWindow : IGameWindow
+    {
+        public nint Handle => 1;
+        public int ProcessId => 1;
+        public GameViewport Viewport => default;
+        public bool IsAlive { get; set; } = true;
+        public bool IsForeground { get; set; } = true;
+        public bool IsMinimized { get; set; }
+        public bool RequiresForeground { get; set; } = true;
+        public event EventHandler? ViewportChanged { add { } remove { } }
+        public void Activate() => throw new NotSupportedException();
+        public void Dispose() { }
+    }
+
+    /// <summary>仅记录本次测试发出的键，支持在查键时切换焦点以及模拟发键异常。</summary>
+    internal sealed class RecordingChannel : InputChannelBase
+    {
+        internal readonly List<string> Events = [];
+        internal bool FailDown;
+        internal Action<string>? Deliver;
+        internal Action? OnQueryForward;
+
+        public override bool IsKeyDown(VK key)
+        {
+            if (key == VK.VK_W) OnQueryForward?.Invoke();
+            return base.IsKeyDown(key);
+        }
+
+        protected override void OnKeyDown(VK key)
+        {
+            Events.Add("+" + key);
+            Deliver?.Invoke("+" + key);
+            if (FailDown) throw new InvalidOperationException();
+        }
+
+        protected override void OnKeyUp(VK key)
+        {
+            Events.Add("-" + key);
+            Deliver?.Invoke("-" + key);
+        }
+
+        protected override void OnMouseButton(InputMouseButton button, bool down) => throw new NotSupportedException();
+        protected override void OnMoveBy(int dx, int dy) => throw new NotSupportedException();
+        protected override void OnMoveTo(double absX, double absY) => throw new NotSupportedException();
+        protected override void OnScroll(int clicks) => throw new NotSupportedException();
+    }
+}

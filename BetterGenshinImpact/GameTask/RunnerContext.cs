@@ -31,10 +31,26 @@ public class RunnerContext : Singleton<RunnerContext>
     /// </summary>
     public bool IsContinuousRunGroup { get; set; }
     
-    /// <summary>
-    /// 暂停逻辑
-    /// </summary>
-    public bool IsSuspend { get; set; }
+    // 暂停由快捷键或外部操作切换，后台任务需要看到最新状态。
+    private volatile bool _isSuspend;
+
+    // 进入暂停时递增。取帧期间即使已经恢复，也不能按暂停前的结果发键。
+    private int _pauseVersion;
+
+    /// <summary>最近一次进入暂停的序号，恢复时保持不变。</summary>
+    internal int PauseVersion => Volatile.Read(ref _pauseVersion);
+
+    /// <summary>当前任务是否暂停。</summary>
+    public bool IsSuspend
+    {
+        get => _isSuspend;
+        set
+        {
+            bool entering = value && !_isSuspend;
+            _isSuspend = value;
+            if (entering) Interlocked.Increment(ref _pauseVersion);
+        }
+    }
 
     /// <summary>
     /// 暂停实现
