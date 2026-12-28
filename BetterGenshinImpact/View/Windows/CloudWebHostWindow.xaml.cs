@@ -21,7 +21,7 @@ namespace BetterGenshinImpact.View.Windows;
 /// <summary>
 /// 云原神网页版渲染宿主：承载页面、注入输入 SDK、轮询 SDK 状态判断游戏是否就绪。
 /// <para>
-/// 网页版实例另有 BetterGI 主界面；本窗口默认放在虚拟屏幕外，用户从首页 Banner 点击后才移到屏幕内。
+/// 网页版实例另有 BetterGI 主界面；本窗口默认放在虚拟屏幕外，由首页 Banner 的入口显示和隐藏。
 /// 由 WebPageRuntimeProvider 创建并持有，关闭仍会退出当前实例。
 /// </para>
 /// <para>
@@ -40,8 +40,8 @@ public partial class CloudWebHostWindow : Window
     /// <summary>
     /// 客户区尺寸（物理像素），锁定为 1080P
     /// </summary>
-    private const int ClientWidth = 1920;
-    private const int ClientHeight = 1080;
+    public const int ClientWidth = 1920;
+    public const int ClientHeight = 1080;
 
     /// <summary>
     /// 已就绪后连续多少次查询未就绪才判定为断开，避免单次查询失败就停掉任务
@@ -77,7 +77,16 @@ public partial class CloudWebHostWindow : Window
     private bool _stoppingCaptureForClose;
     private bool _captureStoppedForClose;
     private bool _polling;
-    private bool _showAsBackgroundHost;
+
+    /// <summary>
+    /// 是否隐藏在后台：窗口仍保持显示状态，但位于虚拟屏幕外，也不出现在任务栏
+    /// </summary>
+    private bool _isInBackground;
+
+    /// <summary>
+    /// <see cref="IsWindowCaptured"/> 的值
+    /// </summary>
+    private bool _isWindowCaptured;
     private int _notReadyCount;
     private string? _lastNotReadyReason;
 
@@ -99,6 +108,7 @@ public partial class CloudWebHostWindow : Window
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
         SizeChanged += (_, _) => UpdateControllerBounds();
+        StateChanged += OnStateChanged;
         // 页面里的下拉框、输入法候选框等需要知道窗口移动了
         LocationChanged += (_, _) => _controller?.NotifyParentWindowPositionChanged();
         // 窗口激活时把键盘焦点交给页面，否则用户登录时输入不进去
@@ -136,12 +146,59 @@ public partial class CloudWebHostWindow : Window
     public bool IsClosed => _isClosed;
 
     /// <summary>
+    /// 窗口是否显示在桌面上。隐藏到后台或最小化后为 false
+    /// </summary>
+    public bool IsOnDesktop => !_isClosed && !_isInBackground && WindowState != WindowState.Minimized;
+
+    /// <summary>
+    /// <see cref="IsOnDesktop"/> 可能发生变化，在 UI 线程上触发
+    /// </summary>
+    public event EventHandler? IsOnDesktopChanged;
+
+    /// <summary>
+    /// 是否正在对本窗口截图（WGC）。窗口最小化后 WGC 没有画面，此时改为隐藏到后台；
+    /// 视频流截图和输入都不依赖窗口，可以保持最小化。只在 UI 线程访问
+    /// </summary>
+    public bool IsWindowCaptured
+    {
+        get => _isWindowCaptured;
+        set
+        {
+            _isWindowCaptured = value;
+            KeepRenderedIfCaptured();
+        }
+    }
+
+    /// <summary>
     /// 以后台渲染宿主方式显示窗口：保留可捕获的顶层窗口与完整 1080P 客户区，但不占用可见桌面。
     /// </summary>
     public void ShowAsBackgroundHost()
     {
-        _showAsBackgroundHost = true;
+        _isInBackground = true;
         Show();
+    }
+
+    /// <summary>
+    /// 把已显示的窗口隐藏到后台，页面、截图和任务照常运行。通过 <see cref="ShowForInteraction"/> 重新显示
+    /// </summary>
+    public void HideToBackground()
+    {
+        if (_isClosed || _isInBackground)
+        {
+            return;
+        }
+
+        _isInBackground = true;
+        ShowInTaskbar = false;
+        if (WindowState == WindowState.Minimized)
+        {
+            // 不在任务栏中的窗口最小化后会在桌面左下角留下标题条，先还原（不抢焦点）再移走
+            User32.ShowWindow(Handle, ShowWindowCommand.SW_SHOWNOACTIVATE);
+        }
+
+        ApplyClientSize(center: false);
+        MoveOutsideVirtualScreen();
+        IsOnDesktopChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
@@ -154,7 +211,7 @@ public partial class CloudWebHostWindow : Window
             return;
         }
 
-        _showAsBackgroundHost = false;
+        _isInBackground = false;
         ShowInTaskbar = true;
         if (WindowState == WindowState.Minimized)
         {
@@ -165,6 +222,29 @@ public partial class CloudWebHostWindow : Window
         Activate();
         Focus();
         _controller?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+        IsOnDesktopChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// 用户最小化或还原窗口
+    /// </summary>
+    private void OnStateChanged(object? sender, EventArgs e)
+    {
+        // 等系统完成最小化并激活下一个窗口后再处理
+        Dispatcher.BeginInvoke(KeepRenderedIfCaptured);
+        IsOnDesktopChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// 正在对窗口截图时不允许停留在最小化状态，改为隐藏到后台
+    /// </summary>
+    private void KeepRenderedIfCaptured()
+    {
+        if (_isWindowCaptured && WindowState == WindowState.Minimized)
+        {
+            _logger.LogInformation("WindowsGraphicsCapture 无法截取最小化的窗口，已把云原神窗口隐藏到后台，可以从首页重新打开");
+            HideToBackground();
+        }
     }
 
     /// <summary>
@@ -189,8 +269,8 @@ public partial class CloudWebHostWindow : Window
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
         Handle = new WindowInteropHelper(this).Handle;
-        ApplyClientSize(center: !_showAsBackgroundHost);
-        if (_showAsBackgroundHost)
+        ApplyClientSize(center: !_isInBackground);
+        if (_isInBackground)
         {
             MoveOutsideVirtualScreen();
         }

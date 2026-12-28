@@ -24,7 +24,7 @@
     <Page.Resources>
         <converters:AspectRatioHeightConverter x:Key="AspectRatioHeightConverter" />
 
-        <!-- 云原神实时画面的点击区：平时画面上不放任何控件，指针移入时才显示描边和右下角的提示，不压暗画面 -->
+        <!-- 云原神实时画面的点击区：平时画面上不放任何控件，指针移入时才显示描边和右下角的提示，不压暗画面。提示的图标由 Tag 指定 -->
         <Style x:Key="CloudWebPreviewButton" BasedOn="{StaticResource {x:Type Button}}" TargetType="Button">
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="VerticalAlignment" Value="Stretch" />
@@ -46,7 +46,9 @@
                                         BorderThickness="1"
                                         CornerRadius="16">
                                     <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
-                                        <ui:SymbolIcon FontSize="16" Foreground="White" Symbol="WindowNew24" />
+                                        <ui:SymbolIcon FontSize="16"
+                                                       Foreground="White"
+                                                       Symbol="{Binding Tag, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}" />
                                         <TextBlock Margin="7,0,0,0"
                                                    VerticalAlignment="Center"
                                                    FontSize="12.5"
@@ -117,11 +119,19 @@
                     </Border.Background>
                 </Border>
 
-                <!-- 已连接：整幅实时画面就是入口，点击打开原始 1080P 窗口 -->
-                <Button Command="{Binding OpenCloudWebHostCommand, Mode=OneWay}"
-                        Content="{i18n:T 打开云原神窗口}"
-                        Style="{StaticResource CloudWebPreviewButton}"
-                        Visibility="{Binding TaskDispatcherEnabled, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                <!-- 已连接：整幅实时画面就是入口，点击打开原始 1080P 窗口；窗口已经在桌面上时，点击改为隐藏 -->
+                <Grid Visibility="{Binding TaskDispatcherEnabled, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Button Command="{Binding OpenCloudWebHostCommand, Mode=OneWay}"
+                            Content="{i18n:T 打开云原神窗口}"
+                            Style="{StaticResource CloudWebPreviewButton}"
+                            Tag="{x:Static ui:SymbolRegular.WindowNew24}"
+                            Visibility="{Binding IsCloudWebHostOnDesktop, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                    <Button Command="{Binding HideCloudWebHostCommand, Mode=OneWay}"
+                            Content="{i18n:T 隐藏云原神窗口}"
+                            Style="{StaticResource CloudWebPreviewButton}"
+                            Tag="{x:Static ui:SymbolRegular.EyeOff24}"
+                            Visibility="{Binding IsCloudWebHostOnDesktop, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                </Grid>
 
                 <!-- 未连接：画框是空的，在正中说明现状并给出下一步。网页窗口默认在屏幕外，登录和排队都要从这里打开它 -->
                 <StackPanel HorizontalAlignment="Center"
@@ -154,7 +164,22 @@
                                Appearance="Primary"
                                Command="{Binding OpenCloudWebHostCommand, Mode=OneWay}"
                                Content="{i18n:T 打开云原神窗口}"
-                               Icon="{ui:SymbolIcon WindowNew24}" />
+                               Icon="{ui:SymbolIcon WindowNew24}"
+                               Visibility="{Binding IsCloudWebHostOnDesktop, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                    <!-- 画框在浅色主题下也是深色，因此颜色不跟随主题 -->
+                    <ui:Button Height="36"
+                               Padding="16,0"
+                               HorizontalAlignment="Center"
+                               Background="#24FFFFFF"
+                               BorderBrush="#33FFFFFF"
+                               Command="{Binding HideCloudWebHostCommand, Mode=OneWay}"
+                               Content="{i18n:T 隐藏云原神窗口}"
+                               Foreground="White"
+                               Icon="{ui:SymbolIcon EyeOff24}"
+                               MouseOverBackground="#38FFFFFF"
+                               PressedBackground="#1AFFFFFF"
+                               PressedForeground="White"
+                               Visibility="{Binding IsCloudWebHostOnDesktop, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 </StackPanel>
 
                 <!-- 名称与状态只用于显示，不拦截画面的点击 -->

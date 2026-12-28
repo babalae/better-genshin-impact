@@ -22,7 +22,7 @@ namespace BetterGenshinImpact.GameTask.Runtime.WebPage;
 /// 宿主窗口由本类持有，<see cref="GameRuntime.Dispose"/> 不会关闭它（与"停止截图器不关闭本地游戏"一致）。
 /// </para>
 /// <para>
-/// 网页版实例显示 BetterGI 主界面；固定 1080P 的宿主窗口在后台渲染。
+/// 网页版实例显示 BetterGI 主界面；固定 1080P 的宿主窗口默认在后台渲染，由用户决定显示、隐藏或最小化。
 /// 关闭宿主窗口仍会退出当前网页版实例。
 /// </para>
 /// </summary>
@@ -47,6 +47,16 @@ public sealed class WebPageRuntimeProvider(
     /// </summary>
     public Func<Task>? StopCaptureBeforeCloseAsync { private get; set; }
 
+    /// <summary>
+    /// 云原神窗口是否显示在桌面上。在 UI 线程上读取
+    /// </summary>
+    public bool IsHostOnDesktop => _host?.IsOnDesktop == true;
+
+    /// <summary>
+    /// <see cref="IsHostOnDesktop"/> 可能发生变化，在 UI 线程上触发
+    /// </summary>
+    public event EventHandler? IsHostOnDesktopChanged;
+
     public async Task<GameRuntimeAcquisition> AcquireAsync(CancellationToken ct)
     {
         var host = EnsureHost();
@@ -64,9 +74,6 @@ public sealed class WebPageRuntimeProvider(
         IGameCapture? capture = null;
         try
         {
-            // 最小化时 WGC 拿不到帧，画面尺寸也不合规
-            window.Activate();
-
             // 先按画面区域构建 SystemInfo：分辨率不合规时在启动截图器之前失败
             var systemInfo = new SystemInfo(window.Viewport, maskWindowDrawingBoard);
 
@@ -82,6 +89,8 @@ public sealed class WebPageRuntimeProvider(
                 }
             }
 
+            // WGC 截的是窗口，最小化后没有画面；视频流不受影响，允许最小化
+            host.IsWindowCaptured = capture == null;
             if (capture == null)
             {
                 // WGC 使用 GraphicsCapture。与 Win32 路径一样在 UI 线程上创建（帧池用 Direct3D11CaptureFramePool.Create）
@@ -173,23 +182,24 @@ public sealed class WebPageRuntimeProvider(
     }
 
     /// <summary>
-    /// 已打开的宿主直接复用（最小化时还原），否则新建。在 UI 线程上调用
+    /// 把云原神窗口隐藏到后台，页面和任务照常运行。在 UI 线程上调用
+    /// </summary>
+    public void HideHost() => _host?.HideToBackground();
+
+    /// <summary>
+    /// 已打开的宿主直接复用，不改变它的显示状态，否则新建。在 UI 线程上调用
     /// </summary>
     private CloudWebHostWindow EnsureHost()
     {
         if (_host is { IsClosed: false } existing)
         {
-            if (existing.WindowState == WindowState.Minimized)
-            {
-                existing.WindowState = WindowState.Normal;
-            }
-
             return existing;
         }
 
         var host = hostFactory();
         host.StopCaptureBeforeCloseAsync = StopCaptureBeforeCloseAsync;
         host.Closed += OnHostClosed;
+        host.IsOnDesktopChanged += (_, e) => IsHostOnDesktopChanged?.Invoke(this, e);
         _host = host;
 
         // 宿主保留完整 1920x1080 客户区并在虚拟屏幕外渲染；首页只显示其缩略预览。

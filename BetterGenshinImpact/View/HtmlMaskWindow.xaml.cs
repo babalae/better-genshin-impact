@@ -639,11 +639,7 @@ public partial class HtmlMaskWindow : Window
             // 开启穿透：将焦点还给游戏窗口
             try
             {
-                var gameHandle = CurrentGameHandle;
-                if (gameHandle != IntPtr.Zero)
-                {
-                    SystemControl.FocusWindow(gameHandle);
-                }
+                App.GetService<GameRuntimeService>()?.Current?.Window.FocusIfRequired();
             }
             catch (Exception ex)
             {

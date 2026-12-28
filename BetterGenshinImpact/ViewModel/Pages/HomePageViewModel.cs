@@ -103,6 +103,11 @@ public partial class HomePageViewModel : ViewModel, IDisposable
             : "等待连接 · 1080P";
 
     /// <summary>
+    /// 云原神窗口是否显示在桌面上，决定首页的入口是“打开”还是“隐藏”
+    /// </summary>
+    [ObservableProperty] private bool _isCloudWebHostOnDesktop;
+
+    /// <summary>
     /// 「云原神网页版」卡片只在 Debug 构建且已附加调试器的 Primary 显示
     /// </summary>
     public bool IsCloudWebEntryVisible => RuntimeHelper.IsDebug
@@ -179,6 +184,7 @@ public partial class HomePageViewModel : ViewModel, IDisposable
         _gameRuntimeService.Started += OnRuntimeStarted;
         _gameRuntimeService.Stopped += OnRuntimeStopped;
         _gameRuntimeService.StartingChanged += OnRuntimeStartingChanged;
+        _webPageRuntimeProvider.IsHostOnDesktopChanged += OnCloudWebHostOnDesktopChanged;
         _cloudWebInstanceWindowFactory = cloudWebInstanceWindowFactory;
         _childSessionService = childSessionService;
         _bannerImageService = bannerImageService;
@@ -254,6 +260,20 @@ public partial class HomePageViewModel : ViewModel, IDisposable
         {
             _webPageRuntimeProvider.ShowHostForInteraction();
         }
+    }
+
+    /// <summary>
+    /// 把云原神窗口隐藏到后台，任务照常运行
+    /// </summary>
+    [RelayCommand]
+    private void HideCloudWebHost() => _webPageRuntimeProvider.HideHost();
+
+    /// <summary>
+    /// 云原神窗口显示、隐藏、最小化或还原后更新首页入口
+    /// </summary>
+    private void OnCloudWebHostOnDesktopChanged(object? sender, EventArgs e)
+    {
+        IsCloudWebHostOnDesktop = _webPageRuntimeProvider.IsHostOnDesktop;
     }
 
     /// <summary>
@@ -390,6 +410,7 @@ public partial class HomePageViewModel : ViewModel, IDisposable
         _gameRuntimeService.Started -= OnRuntimeStarted;
         _gameRuntimeService.Stopped -= OnRuntimeStopped;
         _gameRuntimeService.StartingChanged -= OnRuntimeStartingChanged;
+        _webPageRuntimeProvider.IsHostOnDesktopChanged -= OnCloudWebHostOnDesktopChanged;
         WeakReferenceMessenger.Default.UnregisterAll(this);
         _mouseKeyMonitor.Dispose();
         GC.SuppressFinalize(this);

@@ -1020,7 +1020,7 @@ GET /screen/color-blocks?color=FFCC32&x=0&y=900&width=960&height=180
 
 ### POST /runtime/activate-window
 
-把游戏窗口切到前台，最小化时先还原。
+把游戏窗口切到前台，最小化时先还原。云原神网页版在后台也能操作，不会切换窗口。
 
 操作 ID `runtime.activateWindow` · MCP 工具 `runtime_activate_window` · 级别：控制
 

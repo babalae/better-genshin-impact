@@ -88,7 +88,7 @@ public class Win32GameWindow : IGameWindow
 
     public bool IsForeground => (nint)User32.GetForegroundWindow() == Handle;
 
-    public bool IsMinimized => User32.IsIconic(Handle);
+    public virtual bool IsMinimized => User32.IsIconic(Handle);
 
     public virtual bool RequiresForeground => true;
 

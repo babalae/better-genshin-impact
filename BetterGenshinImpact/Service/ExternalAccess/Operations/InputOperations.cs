@@ -19,7 +19,7 @@ public sealed record PerformInputRequest(
 public sealed class InputOperations(GameRuntimeService runtimeService, GameInputPerformer performer, ActivityReader activityReader) : IExternalOperations
 {
     /// <summary>把游戏切到前台。</summary>
-    [ExternalOperation("runtime.activateWindow", ExternalAccessLevel.Control, "把游戏窗口切到前台，最小化时先还原")]
+    [ExternalOperation("runtime.activateWindow", ExternalAccessLevel.Control, "把游戏窗口切到前台，最小化时先还原。云原神网页版在后台也能操作，不会切换窗口")]
     public Task ActivateWindowAsync(CancellationToken ct) => GameInputPerformer.ActivateAsync(runtimeService.RequireCurrent(), ct);
 
     /// <summary>执行一组键鼠动作。</summary>

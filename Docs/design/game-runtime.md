@@ -1,6 +1,11 @@
 # BetterGI 游戏运行环境 GameRuntime 设计
 
-> 状态：P1、P2 已实现（第 8 版） · 2026-12-29 · 前置：[InputHub 设计](input-hub.md)
+> 状态：P1、P2 已实现（第 9 版） · 2026-12-29 · 前置：[InputHub 设计](input-hub.md)
+
+第 9 版变更：
+
+- 网页版允许最小化和隐藏云原神窗口，任务照常运行。以前截图用 WGC，窗口最小化后没有画面，所以任务会自动还原窗口；改用视频流后不再需要（7.3）。
+- 首页入口在窗口已显示时改为“隐藏云原神窗口”（7.6）。
 
 第 8 版变更：
 
@@ -275,6 +280,7 @@ public interface IGameWindow : IDisposable
     /// <summary>前台窗口就是 Handle</summary>
     bool IsForeground { get; }
 
+    /// <summary>窗口已最小化，此时无法截图和操作。网页版恒为 false</summary>
     bool IsMinimized { get; }
 
     /// <summary>
@@ -283,7 +289,7 @@ public interface IGameWindow : IDisposable
     /// </summary>
     bool RequiresForeground { get; }
 
-    /// <summary>让窗口进入可操作状态。Win32：还原并置前；网页版：只从最小化还原，不抢前台</summary>
+    /// <summary>让窗口进入可操作状态。Win32：还原并置前；网页版：始终可操作，不改变窗口状态</summary>
     void Activate();
 
     /// <summary>窗口移动或缩放。只做通知，最新值以 Viewport 为准</summary>
@@ -447,6 +453,9 @@ WinEventHook 从 Dispatcher 搬进这里，同时做两处调整：
   - `OnDpiChanged`（拖到 DPI 不同的显示器）中重新锁定，因为 WPF 会按 DIP 缩放窗口。
 - 不设 Topmost。现有 WGC 对 Topmost 窗口不做客户区裁剪。
 - 网页宿主不是 `Application.MainWindow`。它启动时保持显示状态但移动到虚拟桌面之外，使 WebView2/WGC 保留稳定的 1080P 渲染表面；用户点击首页 Banner 的“打开云原神窗口”或实时画面后，宿主移回主窗口所在屏幕并获得焦点。
+- 窗口显示后可以再隐藏或最小化，页面、截图和任务都照常运行，任务不会改变窗口的状态：
+  - 隐藏（`HideToBackground`）：回到虚拟桌面之外，并从任务栏移除，只能从首页重新打开；
+  - 最小化：保留在任务栏。用 WGC 截图时窗口最小化后没有画面，改为隐藏到后台（`IsWindowCaptured`）。
 - 宿主标题为"云原神 · {实例名}"。关闭宿主窗口即退出实例（`Closed` 中 `BeginInvoke(Application.Shutdown)`），`CloseGame` 也会走到这里。
 - 首页 Banner 不再单独调用 WebView2 的页面快照 API。运行环境绑定后，它与画中画一样读取 `GameRuntime.Capture` 的最新帧，跟随 `CompositionTarget.Rendering` 原地更新 `WriteableBitmap`；只是显示缩放，不改变 WebView2 视口和自动化使用的 1920×1080 截图。离开首页或主窗口最小化时不复制预览帧。
 
@@ -482,7 +491,7 @@ WinEventHook 从 Dispatcher 搬进这里，同时做两处调整：
 
 ### 7.3 运行环境：WebPageGameWindow 与 WebPageRuntimeProvider
 
-宿主是一个真实的顶层 Win32 窗口，而且 WebView 铺满客户区，所以 `WebPageGameWindow` 继承 `Win32GameWindow`，只覆写三个成员：
+宿主是一个真实的顶层 Win32 窗口，而且 WebView 铺满客户区，所以 `WebPageGameWindow` 继承 `Win32GameWindow`，只覆写与窗口状态有关的成员：
 
 ```csharp
 public sealed class WebPageGameWindow(CloudWebHostWindow host) : Win32GameWindow(host.Handle)
@@ -490,26 +499,26 @@ public sealed class WebPageGameWindow(CloudWebHostWindow host) : Win32GameWindow
     /// <summary>宿主关闭后 IsGameReady 为 false</summary>
     public override bool IsAlive => host.IsGameReady;
 
+    /// <summary>缩放固定为 1。最小化后没有客户区，沿用最小化之前的区域</summary>
+    public override GameViewport Viewport { get; }
+
+    /// <summary>最小化不影响输入和视频流截图</summary>
+    public override bool IsMinimized => false;
+
     public override bool RequiresForeground => false;
 
-    /// <summary>只从最小化还原，不抢前台</summary>
-    public override void Activate()
-    {
-        if (IsMinimized)
-        {
-            User32.ShowWindow(Handle, ShowWindowCommand.SW_RESTORE);
-        }
-    }
+    /// <summary>不需要激活，窗口的显示和隐藏只由用户决定</summary>
+    public override void Activate() { }
 }
 ```
 
 以下成员直接继承，不需要单独实现：
-- `Viewport`、`IsForeground`、`IsMinimized`、`ProcessId`（即当前进程）；
+- `IsForeground`、`ProcessId`（即当前进程）；
 - `ViewportChanged`：钩子限定到当前进程即可收到宿主事件。
 
 `WebPageGameWindow` 还订阅宿主的 Closing 事件，在其中调用 `InputHub.ReleaseAll()`（input-hub.md 5.7.5 第 5 步）。Closing 在 UI 线程上触发，桥会直接投递 `releaseAll`（7.5），能在页面销毁前送达。
 
-`AcquireAsync` 在就绪后先调用一次 `window.Activate()`：宿主最小化时画面尺寸不满足 `SystemInfo` 的要求，WGC 也拿不到帧。
+任务读取画面尺寸一律用 `Window.Viewport`，不要用窗口句柄取客户区：宿主最小化后客户区为空。按键前需要焦点时用 `Window.FocusIfRequired()`，不要直接调用 `SystemControl.FocusWindow`，否则会弹出已隐藏或最小化的宿主。
 
 `WebPageRuntimeProvider.AcquireAsync`：
 
@@ -521,6 +530,7 @@ public sealed class WebPageGameWindow(CloudWebHostWindow host) : Win32GameWindow
              视频流：new WebPageVideoCapture(host.VideoBridge, ...)，等待第一帧，5 秒内没有画面时改用 WGC
              WGC：new GraphicsCapture(); capture.Start(host.Handle, GameCaptureSettings.From(config))
                   与 Win32 路径一样在 UI 线程上创建（帧池用 Direct3D11CaptureFramePool.Create）
+   host.IsWindowCaptured = 是否使用 WGC                         WGC 下最小化改为隐藏到后台
    input   = new WebSdkInputBackend(host.Bridge, () => window.Viewport.ScreenRect)
 4. return new GameRuntime(GameRuntimeKind.WebPage, window, capture, input)
 ```
@@ -617,7 +627,8 @@ Primary 的首页：截图器启动过程中（`GameRuntimeService.IsStarting`�
 - 云原神画面不覆盖全局暗色遮罩或块状背景；左下角使用较小标题和状态文字，只给文字本身添加小范围投影。
 - 打开原始网页宿主（保持 1920×1080，用于登录、排队和直接操作）的入口按连接状态区分，关闭宿主会结束实例：
   - 未连接时画框为空，正中显示一句说明和“打开云原神窗口”按钮。网页窗口在屏幕外，没有这个入口就无法登录；
-  - 已连接时画面上不放常驻按钮，点击画面任意处打开；指针移入时才显示细描边和右下角的提示。
+  - 已连接时画面上不放常驻按钮，点击画面任意处打开；指针移入时才显示细描边和右下角的提示；
+  - 窗口已经在桌面上时，两处入口都改为“隐藏云原神窗口”。窗口最小化后仍显示“打开”，点击会还原并移到主窗口所在屏幕。
 - 网页版禁止创建独立 `PictureInPictureWindow`；复用的只是它的截图帧到 `WriteableBitmap` 显示链路。
 - 任务由启动参数决定：默认启动截图器（实时触发器照常工作），一条龙、配置组、任务进度由对应的命令行参数触发。
 - “同时启动原神”等共享配置仍按原有逻辑显示和生效，边界由后续 UI 设计再决定。
@@ -747,7 +758,7 @@ public class TaskContext
 | `SystemControl.IsGenshinImpactActive / Minimized` | 不改，继续按 `TaskContext.GameHandle` 判断。绑定期间与 `Window` 的结果一致；解绑后 `GameHandle` 保留旧值，键鼠监听类热键的行为与改造前相同 | — |
 | `SystemControl.IsGenshinImpactActiveByProcess` | `RequiresForeground == false` 时返回 true，否则保持原逻辑。它的 9 个调用点实际是在问"现在能不能操作游戏" | P1 |
 | `SystemControl.StartFromLocalAsync` / `CloseGameProcesses`（原 `CloseGame` 的实现） | 保留为 L0 函数，由 `Win32RuntimeProvider` 调用 | P1 |
-| `TaskControl.CheckAndActivateGameWindow` | `RequiresForeground == false` 时，只在最小化时调用 `Activate()` | P1 |
+| `TaskControl.CheckAndActivateGameWindow` | `RequiresForeground == false` 时不检查焦点，也不改变窗口状态 | P1 |
 | `CommandLineOptions` / `InstanceContext` / `InstanceBootstrap` | 支持 `--instance-name`，获取实例名互斥体 | P2 |
 | `ConnectionOpenRequest` / `InstanceEndpoint` / `InstanceRequestHandler` / `InstanceService` | 登记与展示实例名，`webview.list` 按实例名排序 | P2 |
 | `KeyMouseMacroPlayer` | 改走 `InputHub.Foreground`，网页版中也能回放（input-hub.md 第 6 版） | P2 |
@@ -761,7 +772,7 @@ public class TaskContext
 
 以下调用点不用改：
 - `MaskWindow` / `HtmlMaskWindow` 定位；
-- `DpiHelper`、`AssertUtils.CheckGameResolution`、各任务的 `LogScreenResolution`；
+- `DpiHelper`；
 - `KeyMouseHook`；
 - `GameCaptureRegion` → `DesktopRegion` 点击链路；
 - 画中画定位（仅 Win32 实例；网页版不创建画中画窗口）。
@@ -846,8 +857,9 @@ P3：渐进收敛。
 | 场景 | 网页版 |
 | --- | --- |
 | 宿主失焦 | 截图和全部触发器照常运行，遮罩隐藏 |
-| 任务中的 Sleep / Delay | 不检查前台，不抢焦点；宿主最小化时自动还原 |
-| `ActivateWindow()` | 只从最小化还原，不置前 |
+| 宿主最小化或隐藏 | 截图和任务照常运行，不会自动弹出；用 WGC 截图时，最小化改为隐藏到后台 |
+| 任务中的 Sleep / Delay | 不检查前台，不抢焦点 |
+| `Window.Activate()` | 不做任何操作 |
 | 截图方式 | 默认读取页面视频流，可选 WGC（`GraphicsCapture`）；由 `CloudWebCaptureMode` 决定，忽略本地原神的截图模式 |
 | 画面尺寸 | 客户区固定 1920×1080 物理像素，不能调整大小；页面固定按 100% 渲染，不跟随系统缩放 |
 | 界面 | 完整 BetterGI 主界面；标题 Tag 标识实例，首页 Banner 复用截图器的最新帧显示预览；不创建画中画小窗；关闭网页宿主即退出实例 |
@@ -884,7 +896,9 @@ P3：渐进收敛。
 | 3 | 100% 与 150% 缩放的显示器，以及在两者之间拖动宿主 | 客户区始终为 1920×1080 物理像素；截图尺寸、遮罩位置与画面一致，截到的是游戏画面而不是黑屏 |
 | 4 | 识图后点击、键盘移动、视角转动 | 坐标准确，按键不卡住 |
 | 5 | 宿主失焦、被其他窗口完全遮挡 | 任务继续，截图画面不冻结 |
-| 6 | 宿主最小化 | 任务的下一次 Sleep 自动还原窗口 |
+| 6 | 任务运行中最小化宿主，再从任务栏还原 | 任务继续，首页预览不冻结；宿主不会自动弹出；遮罩隐藏 |
+| 20 | 任务运行中从首页隐藏、重新打开宿主 | 任务继续；隐藏后不在任务栏；首页入口随窗口状态切换 |
+| 21 | 使用 WGC 时最小化宿主 | 窗口隐藏到后台并从任务栏移除，截图不中断 |
 | 7 | 任务运行中关闭宿主窗口 | 没有卡住的按键，实例进程退出 |
 | 8 | 同时运行实例「A」「B」和 Primary | 各自登录不同账号，任务、遮罩、输入互不干扰 |
 | 9 | 实例「A」运行时再次启动「A」 | Primary 禁用启动按钮；手动用命令行启动时提示已在运行 |
@@ -907,7 +921,7 @@ P3：渐进收敛。
 | 运行环境的粒度 | Win32Window 与 WebPage 两种 | 本地原神与 Windows 云原神的绑定方式相同 |
 | GameRuntime 用类还是接口 | sealed 组合类 | 差异都在 Provider 和 IGameWindow 里 |
 | Provider 的启动接口 | 只保留一个 `AcquireAsync` | "找不到就启动"的策略属于各个环境，编排层不需要按环境分支 |
-| 网页版窗口 | `WebPageGameWindow` 继承 `Win32GameWindow` | 宿主是真实顶层窗口，几何、前台、钩子都可以复用，只覆写三个成员 |
+| 网页版窗口 | `WebPageGameWindow` 继承 `Win32GameWindow` | 宿主是真实顶层窗口，几何、前台、钩子都可以复用，只覆写与窗口状态有关的成员 |
 | WinEventHook | 按游戏进程订阅，去掉 SKIPOWN 标志 | 一套实现同时适用于两种环境，也不再接收全系统的事件 |
 | 启动在哪个线程执行 | 统一切到 UI 线程 | 宿主窗口和 WinEventHook 都依赖消息循环，而 `TaskRunner` 可能从后台线程启动截图器 |
 | 运行环境如何选择 | 由实例类型决定 | 网页版一定运行在独立实例中 |

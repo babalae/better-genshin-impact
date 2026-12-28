@@ -9,13 +9,20 @@ namespace BetterGenshinImpact.GameTask.Runtime.WebPage;
 /// <summary>
 /// 云原神网页版的游戏窗口，即宿主窗口。
 /// <para>
-/// 宿主是真实的顶层 Win32 窗口，且 WebView 铺满客户区，所以几何、前台、最小化和窗口移动监听都直接复用 Win32 实现，
-/// 覆写存活判断、输入坐标缩放、是否依赖前台和激活方式。必须在 UI 线程创建和释放。
+/// 宿主是真实的顶层 Win32 窗口，且 WebView 铺满客户区，所以几何、前台和窗口移动监听都直接复用 Win32 实现。
+/// 输入经 RTC 发往云端，截图来自视频流，都不依赖窗口的状态，因此覆写存活判断、画面区域、最小化、是否依赖前台和激活方式。
+/// 必须在 UI 线程创建和释放。
 /// </para>
 /// </summary>
 public sealed class WebPageGameWindow : Win32GameWindow
 {
     private readonly CloudWebHostWindow _host;
+
+    /// <summary>保护 <see cref="_screenRect"/>，画面区域会在多个线程上读取</summary>
+    private readonly object _screenRectLock = new();
+
+    /// <summary>最近一次有效的画面区域，窗口最小化期间沿用。尺寸固定，一开始就最小化时位置没有意义</summary>
+    private RECT _screenRect = new(0, 0, CloudWebHostWindow.ClientWidth, CloudWebHostWindow.ClientHeight);
 
     public WebPageGameWindow(CloudWebHostWindow host) : base(host.Handle)
     {
@@ -32,8 +39,30 @@ public sealed class WebPageGameWindow : Win32GameWindow
 
     /// <summary>
     /// WebView2 页面固定以 100% 渲染，云端输入坐标不随宿主显示器的 DPI 缩放。
+    /// 最小化后窗口没有客户区，沿用最小化之前的区域，任务已经算好的坐标仍然有效
     /// </summary>
-    public override GameViewport Viewport => new(SystemControl.GetCaptureRect(Handle), 1f);
+    public override GameViewport Viewport
+    {
+        get
+        {
+            var rect = SystemControl.GetCaptureRect(Handle);
+            lock (_screenRectLock)
+            {
+                if (rect.Width > 0 && rect.Height > 0 && !User32.IsIconic(Handle))
+                {
+                    _screenRect = rect;
+                }
+
+                return new GameViewport(_screenRect, 1f);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 始终为 false：最小化不影响输入和视频流截图。用 WGC 截图时，宿主会把最小化改为隐藏到后台
+    /// （见 <see cref="CloudWebHostWindow.IsWindowCaptured"/>）
+    /// </summary>
+    public override bool IsMinimized => false;
 
     /// <summary>
     /// 输入经 RTC 发往云端，不需要前台：失焦后任务继续运行
@@ -41,14 +70,10 @@ public sealed class WebPageGameWindow : Win32GameWindow
     public override bool RequiresForeground => false;
 
     /// <summary>
-    /// 只从最小化还原，不抢前台。最小化后截图器拿不到新帧
+    /// 不需要激活：窗口在后台、隐藏或最小化时都可以操作。窗口的显示和隐藏只由用户决定
     /// </summary>
     public override void Activate()
     {
-        if (IsMinimized)
-        {
-            User32.ShowWindow(Handle, ShowWindowCommand.SW_RESTORE);
-        }
     }
 
     /// <summary>
