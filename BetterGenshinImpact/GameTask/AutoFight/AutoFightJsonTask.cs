@@ -93,6 +93,21 @@ public class AutoFightJsonTask : ISoloTask
         CancellationTokenSource? cts2 = null;
         CancellationTokenRegistration cts2Registration = default;
         ExperienceDetector? expDetector = null;
+        using var cdReadCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var pendingReads = new List<(ESkillCdTracker.Attempt Attempt, Task Read)>();
+        Task finalCdRead = Task.CompletedTask;
+        ESkillCdTracker.Attempt? finalAttempt = null;
+
+        Task ReadMissingCd(Avatar avatar, ESkillCdTracker.Attempt attempt, ImageRegion? frame, DateTime sampledAt)
+        {
+            pendingReads.RemoveAll(entry => entry.Read.IsCompleted);
+            foreach (var entry in pendingReads)
+                if (entry.Attempt == attempt) return entry.Read;
+
+            var read = TryReadMissingSkillCd(avatar, attempt, frame, sampledAt, cdReadCts.Token);
+            if (!read.IsCompleted) pendingReads.Add((attempt, read));
+            return read;
+        }
 
         async Task StopExperienceDetectorAsync()
         {
@@ -261,6 +276,7 @@ public class AutoFightJsonTask : ISoloTask
                         }
     
                         // 每次循环开始：截图一次，供所有条件求值复用
+                        var sampledAt = DateTime.UtcNow;
                         using var capture = CaptureToRectArea();
                         evaluator.SetCachedCapture(capture);
 
@@ -303,6 +319,10 @@ public class AutoFightJsonTask : ISoloTask
                                     var avatar = combatScenes.SelectAvatar(action.Character);
                                     if (avatar == null) continue;
 
+                                    if (prevAvatarName != action.Character && combatScenes.SelectAvatar(prevAvatarName) is { } outgoing)
+                                    {
+                                        _ = ReadMissingCd(outgoing, ESkillCdTracker.Current(outgoing.Name), capture, sampledAt);
+                                    }
                                     avatar.Switch();
                                     _currentAvatarName = action.Character;
                                 }
@@ -321,7 +341,7 @@ public class AutoFightJsonTask : ISoloTask
                                 }
     
                                 // 执行动作
-                                await ExecuteAction(combatScenes, action);
+                                var skillAttempt = await ExecuteAction(combatScenes, action);
     
                                 // 确保E技能释放成功
                                 if (action.EnsureCast)
@@ -332,30 +352,19 @@ public class AutoFightJsonTask : ISoloTask
                                     var avatar = combatScenes.SelectAvatar(characterName);
                                     if (avatar != null)
                                     {
-                                        var imageAfterAction = CaptureToRectArea();
-                                        try
+                                        var retry = 5;
+                                        while (!await AutoFightSkill.IsCastOnCooldown(Logger, avatar, skillAttempt, _ct) && retry > 0)
                                         {
-                                            var retry = 5;
-                                            while (!(await AutoFightSkill.AvatarSkillAsync(Logger, avatar, false, 1, _ct, imageAfterAction)) && retry > 0)
-                                            {
-                                                Logger.LogWarning("{Name} 未检测到技能冷却，重新执行", action.Name);
-                                                // 防止在纳塔飞天或爬墙
-                                                InputHub.ReleaseAll();
-                                                InputHub.Foreground.SimulateAction(GIActions.NormalAttack);
-                                                InputHub.Foreground.SimulateAction(GIActions.Drop);
-                                                await Delay(200, _ct);
-                                                // 重新执行整个动作
-                                                await ExecuteAction(combatScenes, action);
-                                                var previousImage = imageAfterAction;
-                                                imageAfterAction = CaptureToRectArea();
-                                                previousImage.Dispose();
-                                                await Task.Delay(30, _ct);
-                                                retry--;
-                                            }
-                                        }
-                                        finally
-                                        {
-                                            imageAfterAction.Dispose();
+                                            Logger.LogWarning("{Name} 未检测到技能冷却，重新执行", action.Name);
+                                            // 防止在纳塔飞天或爬墙
+                                            InputHub.ReleaseAll();
+                                            InputHub.Foreground.SimulateAction(GIActions.NormalAttack);
+                                            InputHub.Foreground.SimulateAction(GIActions.Drop);
+                                            await Delay(200, _ct);
+                                            // 重新执行整个动作，只认可这次动作的战技识别结果
+                                            skillAttempt = await ExecuteAction(combatScenes, action);
+                                            await Task.Delay(30, _ct);
+                                            retry--;
                                         }
                                     }
                                 }
@@ -381,6 +390,7 @@ public class AutoFightJsonTask : ISoloTask
                 }
                 catch (Exception e)
                 {
+                    cdReadCts.Cancel();
                     Debug.WriteLine(e.Message);
                     Debug.WriteLine(e.StackTrace);
                     throw;
@@ -389,6 +399,12 @@ public class AutoFightJsonTask : ISoloTask
                 {
                     InputHub.ReleaseAll();
                     AutoFightTask.FightStatusFlag = false;
+                    if ((fightEndFlag || _fightEndFlag) && !cdReadCts.IsCancellationRequested &&
+                        combatScenes.SelectAvatar(_currentAvatarName) is { } lastAvatar)
+                    {
+                        finalAttempt = ESkillCdTracker.Current(lastAvatar.Name);
+                        finalCdRead = ReadMissingCd(lastAvatar, finalAttempt, null, DateTime.UtcNow);
+                    }
                 }
             }, cts2.Token);
     
@@ -466,7 +482,12 @@ public class AutoFightJsonTask : ISoloTask
             }
     
             // 战后拾取（完全参照 AutoFightTask）
-            await PostFightPickup(combatScenes, timeOutFlag, lastFightName);
+            await PostFightPickup(combatScenes, timeOutFlag, lastFightName, finalAttempt, finalCdRead);
+        }
+        catch
+        {
+            cdReadCts.Cancel();
+            throw;
         }
         finally
         {
@@ -494,13 +515,51 @@ public class AutoFightJsonTask : ISoloTask
                 cts2Registration.Dispose();
                 cts2?.Dispose();
             }
+            await Task.WhenAll(pendingReads.Select(entry => entry.Read));
         }
     }
 
     private bool _fightEndFlag;
 
+    /// <summary>切人时复用循环截图，战斗结束时按需截图，只向后台交付冷却数字区域。</summary>
+    private static Task TryReadMissingSkillCd(Avatar avatar, ESkillCdTracker.Attempt attempt, ImageRegion? capture, DateTime sampledAt, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested || !ESkillCdTracker.NeedsMeasurement(attempt, sampledAt))
+            return Task.CompletedTask;
+
+        Mat cooldownArea;
+        try
+        {
+            using var finalCapture = capture == null ? CaptureToRectArea() : null;
+            var frame = capture ?? finalCapture!;
+            using var area = frame.DeriveCrop(AutoFightAssets.Get(frame).ECooldownRect);
+            cooldownArea = area.SrcMat.Clone();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "{Name} 读取战技 CD 区域失败", avatar.Name);
+            return Task.CompletedTask;
+        }
+
+        // 由回调释放独立的小图，即使开跑前取消也不泄漏。
+        return Task.Run(() =>
+        {
+            using (cooldownArea)
+            {
+                try
+                {
+                    ESkillCdTracker.TryObserveInBackground(attempt, sampledAt, () => avatar.ReadSkillCdByOcr(cooldownArea), ct);
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogDebug(ex, "{Name} 补读战技 CD 失败", avatar.Name);
+                }
+            }
+        });
+    }
+
     /// <summary>执行单个 JSON 动作节点</summary>
-    private async Task ExecuteAction(CombatScenes combatScenes, JsonAction action)
+    private async Task<ESkillCdTracker.Attempt?> ExecuteAction(CombatScenes combatScenes, JsonAction action)
     {
         try
         {
@@ -514,11 +573,12 @@ public class AutoFightJsonTask : ISoloTask
             LogActionOnce(action.Name);
 
             CombatCommand? lastSubCmd = null;
+            ESkillCdTracker.Attempt? skillAttempt = null;
             foreach (var cmd in commands)
             {
                 if (_ct.IsCancellationRequested) break;
 
-                cmd.Execute(combatScenes, lastSubCmd);
+                skillAttempt = cmd.ExecuteWithSkillAttempt(combatScenes, lastSubCmd) ?? skillAttempt;
                 lastSubCmd = cmd;
 
                 if (_fightEndFlag) break;
@@ -538,6 +598,7 @@ public class AutoFightJsonTask : ISoloTask
 
             // 更新当前角色名，供后续无指定角色动作使用
             _currentAvatarName = character;
+            return skillAttempt;
         }
         catch (RetryException)
         {
@@ -547,6 +608,7 @@ public class AutoFightJsonTask : ISoloTask
         catch (Exception e)
         {
             Logger.LogError("自动战斗：{Name} 执行失败：{Msg}", action.Name, e.Message);
+            return null;
         }
         finally
         {
@@ -607,7 +669,8 @@ public class AutoFightJsonTask : ISoloTask
     }
 
     /// <summary>战后拾取</summary>
-    private async Task PostFightPickup(CombatScenes combatScenes, bool timeOutFlag, string lastFightName)
+    private async Task PostFightPickup(CombatScenes combatScenes, bool timeOutFlag, string lastFightName,
+        ESkillCdTracker.Attempt? finalAttempt, Task finalCdRead)
     {
         if (_taskParam.KazuhaPickupEnabled)
         {
@@ -719,6 +782,8 @@ public class AutoFightJsonTask : ISoloTask
 
                 if (picker.Name == "枫原万叶")
                 {
+                    if (!finalCdRead.IsCompleted && finalAttempt?.Name == picker.Name && ESkillCdTracker.IsCurrent(finalAttempt))
+                        await finalCdRead.WaitAsync(_ct);
                     var time = TimeSpan.FromSeconds(picker.GetSkillCdSeconds());
 
                     bool shouldSkip = lastFightName == picker.Name && time.TotalSeconds > 3;
@@ -731,10 +796,10 @@ public class AutoFightJsonTask : ISoloTask
                         {
                             await Delay(100, _ct);
                             await picker.WaitSkillCd(_ct);
-                            await SimulateHoldElementalSkillAsync(800, _ct);
+                            var skillAttempt = await SimulateHoldElementalSkillAsync(picker.Name, 800, _ct);
                             await SimulateMouseLeftClickLoopAsync(6, _ct);
                             await Delay(1500, _ct);
-                            picker.AfterUseSkill();
+                            picker.AfterUseSkill(skillAttempt);
                         }
                     }
                     else
@@ -762,9 +827,10 @@ public class AutoFightJsonTask : ISoloTask
                             for (int i = 0; i < 2; i++)
                             {
                                 await picker.WaitSkillCd(_ct);
+                                ESkillCdTracker.Attempt? skillAttempt = null;
                                 foreach (var command in pickUpAction.CombatCommands)
                                 {
-                                    command.Execute(combatScenes);
+                                    skillAttempt = command.ExecuteWithSkillAttempt(combatScenes) ?? skillAttempt;
                                     Task.Run(() =>
                                     {
                                         if (Monitor.TryEnter(PickLock))
@@ -798,7 +864,8 @@ public class AutoFightJsonTask : ISoloTask
                                 if (i == 0)
                                 {
                                     Logger.LogInformation("自动拾取；尝试再次执行 琴-长E 拾取");
-                                    picker.AfterUseSkill();
+                                    if (skillAttempt != null) picker.AfterUseSkill(skillAttempt);
+                                    else picker.AfterUseSkill();
                                 }
                                 else
                                 {

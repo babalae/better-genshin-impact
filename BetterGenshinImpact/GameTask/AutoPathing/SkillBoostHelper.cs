@@ -5,11 +5,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Core.Config;
-using BetterGenshinImpact.Core.Recognition.OCR;
 using BetterGenshinImpact.Core.Recognition.OpenCv;
 using BetterGenshinImpact.Core.Simulator.Extensions;
 using BetterGenshinImpact.GameTask.AutoFight;
-using BetterGenshinImpact.GameTask.AutoFight.Assets;
 using BetterGenshinImpact.GameTask.AutoFight.Model;
 using BetterGenshinImpact.GameTask.AutoFight.Script;
 using BetterGenshinImpact.GameTask.AutoPathing.Model;
@@ -269,6 +267,7 @@ public partial class PathExecutor
                         await Delay(200, ct);
                         InputHub.Foreground.SimulateAction(GIActions.ElementalSkill);
                         await Delay(300, ct);
+                        var skillAttempt = boardIconState == 1 ? ESkillCdTracker.BeginAttempt(avatar.Name) : null;
                         InputHub.Foreground.SimulateAction(GIActions.ElementalSkill);
                         await Delay(300, ct);
 
@@ -276,7 +275,7 @@ public partial class PathExecutor
                         // 冲刺跳飞计数同样仅续技能（状态1）时重置，上车（状态2）不重置
                         if (boardIconState == 1)
                         {
-                            await ReadEskillCdAsync("玛薇卡");
+                            ReadEskillCd(avatar.Name, skillAttempt);
                             _mavikaSprintJumpCount = 0;
                         }
 
@@ -567,11 +566,11 @@ public partial class PathExecutor
                         if (charges > 0)
                         {
                             _lastVaresaSkillTime = DateTime.UtcNow;
+                            ESkillCdTracker.BeginAttempt(avatar.Name);
                             InputHub.Foreground.SimulateAction(GIActions.ElementalSkill, KeyType.KeyDown);
                             await Delay(300, ct);
                             InputHub.Foreground.SimulateAction(GIActions.ElementalSkill, KeyType.KeyUp);
                             await Delay(200, ct);
-                            avatar.LastSkillTime = DateTime.UtcNow;
                             state.VaresaLastSkillDistance = distance;
                             state.VaresaNightsoulSeen = false; // 等下一段夜魂条出现，再按 800 阈值判下一段
                             state.VaresaNoChargeLogged = false;
@@ -635,13 +634,13 @@ public partial class PathExecutor
 
                     if (!SpaceAtSecondPlaceExist(state))
                     {
-                        var cd = await ReadEskillCdAsync("希诺宁");
+                        var cd = ReadEskillCd(avatar.Name);
                         if (cd <= 0)
                         {
                             // Logger.LogInformation("[赶路调试] 希诺宁 启动E技能: spaceExist=false, cd={cd}", cd);
+                            ESkillCdTracker.BeginAttempt(avatar.Name);
                             InputHub.Foreground.SimulateAction(GIActions.ElementalSkill);
                             await Delay(200, ct);
-                            avatar.LastSkillTime = DateTime.UtcNow;
                         }
                     }
 
@@ -724,9 +723,10 @@ public partial class PathExecutor
                         {
                             if ((DateTime.UtcNow - _lastSandroneSkillTime).TotalSeconds >= 1)
                             {
-                                var sandroneCd = await ReadEskillCdAsync("桑多涅");
+                                var sandroneCd = ReadEskillCd(avatar.Name);
                                 if (sandroneCd <= 0)
                                 {
+                                    ESkillCdTracker.BeginAttempt(avatar.Name);
                                     InputHub.Foreground.SimulateAction(GIActions.ElementalSkill);
                                     await Delay(150, ct);
                                     if (DashAtSecondPlaceExist())
@@ -799,11 +799,12 @@ public partial class PathExecutor
                                 if (SpaceAtSecondPlaceExist(state))
                                 {
                                     Logger.LogInformation($"自动赶路：{avatar.Name}接近节点，关闭飞行状态");
+                                    var skillAttempt = ESkillCdTracker.BeginAttempt(avatar.Name);
                                     InputHub.Foreground.SimulateAction(GIActions.ElementalSkill, KeyType.KeyDown);
                                     for (var retries = 0; retries < 20; retries++)
                                     {
                                         await Delay(100, ct);
-                                        var cd = await ReadEskillCdAsync(avatar.Name);
+                                        var cd = ReadEskillCd(avatar.Name, skillAttempt);
                                         if (cd > 0)
                                         {
                                             break;
@@ -848,18 +849,18 @@ public partial class PathExecutor
                             if ((DateTime.UtcNow - _lastLandingTime).TotalSeconds < 3)
                                 return false;
 
-                            var cd = await ReadEskillCdAsync(avatar.Name);
+                            var cd = ReadEskillCd(avatar.Name);
                             if (cd <= 0)
                             {
                                 // Logger.LogInformation("[赶路调试] {name} 启动飞行: dist={d}, rotStable={rs}, cd={cd}",
                                 //     avatar.Name, Math.Round(distance, 1), state.RotationStableCount, cd);
                                 InputHub.Foreground.SimulateAction(GIActions.ElementalSkill, KeyType.KeyUp);
                                 await Delay(50, ct);
+                                ESkillCdTracker.BeginAttempt(avatar.Name);
                                 InputHub.Foreground.SimulateAction(GIActions.ElementalSkill);
                                 await Delay(100, ct);
                                 InputHub.Foreground.SimulateAction(GIActions.SprintMouse, KeyType.KeyDown);
 
-                                avatar.LastSkillTime = DateTime.UtcNow;
                                 state.FlyingState = true;
                                 Logger.LogInformation($"自动赶路：{avatar.Name}启动飞行");
                                 return true;
@@ -943,7 +944,7 @@ public partial class PathExecutor
                         if ((DateTime.UtcNow - _lastLandingTime).TotalSeconds < 3)
                             return false;
 
-                        var cd = await ReadEskillCdAsync("流浪者");
+                        var cd = ReadEskillCd(avatar.Name);
                         if (cd <= 0)
                         {
                             // Logger.LogInformation("[赶路调试] 流浪者 启动飞行: dist={d}, rotStable={rs}, cd={cd}",
@@ -953,11 +954,11 @@ public partial class PathExecutor
                             await Delay(50, ct);
                             InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
                             await Delay(100, ct);
+                            ESkillCdTracker.BeginAttempt(avatar.Name);
                             InputHub.Foreground.SimulateAction(GIActions.ElementalSkill);
                             await Delay(50, ct);
                             InputHub.Foreground.SimulateAction(GIActions.SprintMouse, KeyType.KeyDown);
 
-                            avatar.LastSkillTime = DateTime.UtcNow;
                             state.FlyingState = true;
                             Logger.LogInformation("自动赶路：流浪者启动飞行");
                             return true;
@@ -994,14 +995,15 @@ public partial class PathExecutor
                     _lastSkillCheckTime = DateTime.UtcNow;
 
                     // 正常检测并记录CD（识别结果原样记录，无识别结果时由兜底逻辑处理）
-                    var cd = await ReadEskillCdAsync("法尔伽");
+                    var cd = ReadEskillCd(avatar.Name);
 
                     // 视角稳定且CD就绪时施放E（长按500ms，内部try/finally保证取消时也松开按键），施放后直接记录长按CD 8秒
                     if (cd <= 0 && state.RotationStableCount >= 2)
                     {
                         Logger.LogInformation("雷霆大跳！");
+                        var skillAttempt = ESkillCdTracker.BeginAttempt(avatar.Name);
                         await TaskControl.SimulateHoldActionAsync(GIActions.ElementalSkill, 500, ct);
-                        ESkillCdTracker.Record("法尔伽", 8);
+                        ESkillCdTracker.RecordEstimate(skillAttempt, 8);
                         _falgaNextCheckTime = DateTime.UtcNow.AddSeconds(2);
                         return false;
                     }
@@ -1047,7 +1049,7 @@ public partial class PathExecutor
                         // 进入飞行后1.5秒内不进行OCR识别退出，避免刚启动时OCR误判导致误退出
                         if ((DateTime.UtcNow - _lastFlyStartTime).TotalSeconds >= 1.5)
                         {
-                            var cd = await ReadEskillCdAsync("夜兰");
+                            var cd = ReadEskillCd(avatar.Name);
                             if (cd > 0)
                             {
                                 state.FlyingState = false;
@@ -1106,13 +1108,14 @@ public partial class PathExecutor
                             return false;
                         _lastSkillCheckTime = DateTime.UtcNow;
 
-                        var cd = await ReadEskillCdAsync("夜兰");
+                        var cd = ReadEskillCd(avatar.Name);
                         // 技能可用：OCR 无 CD，或技能槽位出现可用高亮色 #00DCFA（OCR 非唯一判断）
                         var skillReady = cd <= 0 || secondESkillAvailable();
                         if (skillReady && state.RotationStableCount >= 1
                             && (DateTime.UtcNow - _lastLandingTime).TotalSeconds >= 2)
                         {
                             Logger.LogInformation("自动赶路：夜兰启动赶路");
+                            ESkillCdTracker.BeginAttempt(avatar.Name);
                             await TaskControl.SimulateHoldActionAsync(GIActions.ElementalSkill, 300, ct);
                             state.FlyingState = true;
                             _lastFlyStartTime = DateTime.UtcNow;
@@ -1733,28 +1736,23 @@ public partial class PathExecutor
 
     /// <summary>
     /// 读取指定角色 E 技能冷却秒数。
-    /// <paramref name="updateTracking"/> 为 true（默认）时同时更新冷却跟踪（Record + 兜底），
-    /// 仅用于技能施放后刷新跟踪器；纯读取判断请传 false 避免副作用。
+    /// 施放后可复用本次实测；判断充能或赶路状态时仍读取现场画面。
     /// </summary>
-    private async Task<double> ReadEskillCdAsync(string avatarName, bool updateTracking = true)
+    private static double ReadEskillCd(string avatarName, ESkillCdTracker.Attempt? skillAttempt = null)
     {
-        using var cdRegion = CaptureToRectArea();
-        var eRa = cdRegion.DeriveCrop(AutoFightAssets.Get(cdRegion).ECooldownRect);
-        using var eRaWhite = OpenCvCommonHelper.InRangeHsv(eRa.SrcMat, new Scalar(0, 0, 235), new Scalar(0, 25, 255));
-        var text = OcrFactory.Paddle.OcrWithoutDetector(eRaWhite);
-        var cd = StringUtils.TryParseDouble(text);
-        // OCR 常丢失小数点：如 "0.3" 被读成 "03"，此时按 0.x 秒处理
-        if (text != null && text.Length == 2 && text[0] == '0' && char.IsAsciiDigit(text[1]))
+        var attempt = skillAttempt ?? ESkillCdTracker.Current(avatarName);
+        var cd = ESkillCdTracker.ObserveSeconds(attempt, DateTime.UtcNow, () =>
         {
-            cd = (text[1] - '0') / 10.0;
-        }
-        if (updateTracking)
+            using var cdRegion = CaptureToRectArea();
+            var text = Avatar.ReadSkillCdText(cdRegion);
+            // OCR 常丢失小数点：如 "0.3" 被读成 "03"，此时按 0.x 秒处理
+            if (text != null && text.Length == 2 && text[0] == '0' && char.IsAsciiDigit(text[1]))
+                return (text[1] - '0') / 10.0;
+            return StringUtils.TryParseDouble(text);
+        }, reuse: skillAttempt != null) ?? 0;
+        if (cd <= 0)
         {
-            ESkillCdTracker.Record(avatarName, cd);
-            if (cd <= 0)
-            {
-                ESkillCdTracker.ApplyFallback(avatarName, log: false);
-            }
+            ESkillCdTracker.ApplyFallback(attempt, log: false);
         }
         return cd;
     }

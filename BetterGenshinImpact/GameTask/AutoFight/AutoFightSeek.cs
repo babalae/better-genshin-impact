@@ -438,6 +438,21 @@ namespace BetterGenshinImpact.GameTask.AutoFight
 
     public class AutoFightSkill
     {
+        internal static async Task<bool> IsCastOnCooldown(ILogger logger, Avatar avatar,
+            ESkillCdTracker.Attempt? attempt, CancellationToken ct)
+        {
+            if (attempt == null || attempt.Name != avatar.Name || !ESkillCdTracker.IsCurrent(attempt))
+            {
+                return await AvatarSkillAsync(logger, avatar, false, 1, ct);
+            }
+            if (attempt.ConfirmedCooldown) return true;
+
+            var sampledAt = DateTime.UtcNow;
+            if (!await AvatarSkillAsync(logger, avatar, false, 1, ct)) return false;
+            ESkillCdTracker.ConfirmCooldown(attempt, sampledAt);
+            return true;
+        }
+
         public static async Task EnsureGuardianSkill(Avatar guardianAvatar, CombatCommand command, string lastFightName,
             string guardianAvatarName, bool guardianAvatarHold, int retryCount, CancellationToken ct,bool guardianCombatSkip = false,
             bool burstEnabled = false)
@@ -453,7 +468,7 @@ namespace BetterGenshinImpact.GameTask.AutoFight
                         guardianAvatar.ManualSkillCd = -1;
                         if (await AvatarSkillAsync(Logger, guardianAvatar, false, 1, ct))
                         {
-                            var cd1 = guardianAvatar.AfterUseSkill();
+                            var cd1 = guardianAvatar.AfterUseSkill(ESkillCdTracker.Current(guardianAvatar.Name));
                             if (cd1 > 0)
                             {
                                 Logger.LogInformation("优先第 {text} 盾奶位 {GuardianAvatar} 战技Cd检测：{cd} 秒", guardianAvatarName,
@@ -463,39 +478,29 @@ namespace BetterGenshinImpact.GameTask.AutoFight
                             }
                         }
             
-                        guardianAvatar.UseSkill(guardianAvatarHold);
-                        var imageAfterUseSkill = CaptureToRectArea();
+                        var skillAttempt = guardianAvatar.UseSkillWithAttempt(guardianAvatarHold);
                         var retry = 50;
-                        try
+                        while (!await IsCastOnCooldown(Logger, guardianAvatar, skillAttempt, ct) && retry > 0)
                         {
-                            while (!(await AvatarSkillAsync(Logger, guardianAvatar, false, 1, ct,imageAfterUseSkill)) && retry > 0)
+                            skillAttempt = ESkillCdTracker.BeginAttempt(guardianAvatar.Name);
+                            InputHub.Foreground.SimulateAction(GIActions.ElementalSkill);
+                            //防止在纳塔飞天或爬墙
+                            InputHub.ReleaseAll();
+                            if (retry % 3 == 0)
                             {
-                                InputHub.Foreground.SimulateAction(GIActions.ElementalSkill);
-                                //防止在纳塔飞天或爬墙
-                                InputHub.ReleaseAll();
-                                if (retry % 3 == 0)
-                                {
-                                    InputHub.Foreground.SimulateAction(GIActions.NormalAttack);
-                                    InputHub.Foreground.SimulateAction(GIActions.Drop);
-                                }
-                                var previousImage = imageAfterUseSkill;
-                                imageAfterUseSkill = CaptureToRectArea();
-                                previousImage.Dispose();
-                                await Task.Delay(30, ct);
-                                // Logger.LogInformation("优先第333 {t}", retry);
-                                retry -= 1;
+                                InputHub.Foreground.SimulateAction(GIActions.NormalAttack);
+                                InputHub.Foreground.SimulateAction(GIActions.Drop);
                             }
-                        }
-                        finally
-                        {
-                            imageAfterUseSkill.Dispose();
+                            await Task.Delay(30, ct);
+                            // Logger.LogInformation("优先第333 {t}", retry);
+                            retry -= 1;
                         }
                         
                         if (retry > 0)
                         {
                             Logger.LogInformation("优先第 {text} 盾奶位 {GuardianAvatar} 释放战技：{t}",
                                 guardianAvatarName, guardianAvatar.Name,"成功");
-                            guardianAvatar.LastSkillTime = DateTime.UtcNow;
+                            if (skillAttempt == null) guardianAvatar.LastSkillTime = DateTime.UtcNow;
                             guardianAvatar.ManualSkillCd = -1;
                             return;
                         }
@@ -662,7 +667,7 @@ namespace BetterGenshinImpact.GameTask.AutoFight
             }
             else
             {
-                guardianAvatar.AfterUseSkill();
+                guardianAvatar.AfterUseSkill(ESkillCdTracker.Current(guardianAvatar.Name));
             }
 
             return false;

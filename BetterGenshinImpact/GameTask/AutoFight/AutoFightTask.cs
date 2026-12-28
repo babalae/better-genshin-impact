@@ -713,7 +713,7 @@ public class AutoFightTask : ISoloTask
                             
                             // 调用统一的辅助方法，模拟万叶长按 E 的输入序列：
                             // 包含释放鼠标左键前摇防卡键 -> E 键 KeyDown -> 延时 800ms -> E 键 KeyUp -> 延时 50ms
-                            await SimulateHoldElementalSkillAsync(800, ct);    
+                            var skillAttempt = await SimulateHoldElementalSkillAsync(picker.Name, 800, ct);
                             
                             // 调用统一的辅助方法，模拟 6 次鼠标左键连续点击：
                             // 配合万叶长 E 的滞空特性执行下落攻击，内部包含 try/finally 以保证取消任务时安全释放左键
@@ -722,7 +722,7 @@ public class AutoFightTask : ISoloTask
                             // 等待下落攻击和聚怪拾取动作彻底结束
                             await Delay(1500, ct);
                             // 截图并更新技能最新冷却时间
-                            picker.AfterUseSkill();
+                            picker.AfterUseSkill(skillAttempt);
                         }
                     }
                     else
@@ -750,9 +750,10 @@ public class AutoFightTask : ISoloTask
                             for (int i = 0; i < 2; i++)
                             {
                                 await picker.WaitSkillCd(ct);
+                                ESkillCdTracker.Attempt? skillAttempt = null;
                                 foreach (var command in pickUpAction.CombatCommands)
                                 {
-                                    command.Execute(combatScenes);
+                                    skillAttempt = command.ExecuteWithSkillAttempt(combatScenes) ?? skillAttempt;
                                     //异步执行，防止卡顿
                                     Task.Run(() =>
                                     {
@@ -789,7 +790,8 @@ public class AutoFightTask : ISoloTask
                                 {
                                     Logger.LogInformation("自动拾取；尝试再次执行 琴-长E 拾取");
                                     // picker.LastSkillTime = DateTime.Now;不正确
-                                    picker.AfterUseSkill();
+                                    if (skillAttempt != null) picker.AfterUseSkill(skillAttempt);
+                                    else picker.AfterUseSkill();
                                 }
                                 else
                                 {

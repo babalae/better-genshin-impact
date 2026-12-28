@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.GameTask.AutoFight.Script;
 using BetterGenshinImpact.GameTask.Model;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Service;
@@ -85,6 +86,10 @@ namespace BetterGenshinImpact.GameTask
                 GameHandle = runtime.Window.Handle;
             }
 
+            if (!ReferenceEquals(Runtime, runtime))
+            {
+                ESkillCdTracker.Clear();
+            }
             Runtime = runtime;
         }
     }

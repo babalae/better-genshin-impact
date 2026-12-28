@@ -12,7 +12,6 @@ using BetterGenshinImpact.GameTask.AutoPathing.Handler;
 using BetterGenshinImpact.GameTask.AutoPathing.Model;
 using BetterGenshinImpact.GameTask.AutoTrackPath;
 using BetterGenshinImpact.GameTask.AutoFight;
-using BetterGenshinImpact.GameTask.AutoFight.Assets;
 using BetterGenshinImpact.GameTask.AutoPick.Assets;
 using BetterGenshinImpact.GameTask.AutoFight.Model;
 using BetterGenshinImpact.GameTask.AutoFight.Script;
@@ -1029,31 +1028,34 @@ public class AutoLeyLineOutcropTask : ISoloTask
 
         _logger.LogInformation("战后聚集拾取：万叶已切换，等待元素战技CD");
         await kazuha.WaitSkillCd(_ct);
+        var previous = ESkillCdTracker.Current(kazuha.Name);
+        var startedAt = DateTime.UtcNow;
         await SimulateHoldElementalSkillAsync(1000, _ct);
         await Delay(200, _ct);
 
         // 获取游戏画面，进行 OCR 及视觉状态双重验证，以确认长E技能是否真正释放成功
+        var sampledAt = DateTime.UtcNow;
         using (var region = CaptureToRectArea())
         {
-            // 裁剪技能 CD 区域并做 HSV 颜色过滤，分离出白色的 CD 数字
-            using var eRa = region.DeriveCrop(AutoFightAssets.Get(region).ECooldownRect);
-            using var eRaWhite = OpenCvCommonHelper.InRangeHsv(eRa.SrcMat, new Scalar(0, 0, 235), new Scalar(0, 25, 255));
-            var text = OcrFactory.Paddle.OcrWithoutDetector(eRaWhite);
-            
-            // 如果成功读到了大于 0 的 CD 数值，说明技能已释放
-            var hasOcrCd = double.TryParse(text, out var ocrCd) && ocrCd > 0;  
-            // 视觉上判断当前技能图标是否高亮就绪，如果不亮（false）也说明技能释放进入了冷却
-            var isVisualReady = Bv.IsSkillReady(region, kazuha.Index, false);  
-            
+            // HUD 可能已看到这次按键。只复用本次长 E 的实测倒计时。
+            var observed = ESkillCdTracker.Current(kazuha.Name);
+            var hasOcrCd = observed != previous && observed.StartedAt > startedAt && observed.MeasuredUntil > DateTime.UtcNow;
+            string? text = null;
+            if (!hasOcrCd)
+            {
+                text = Avatar.ReadSkillCdText(region);
+                hasOcrCd = double.TryParse(text, out var ocrCd) && ocrCd > 0;
+            }
             // 当 OCR 没读出 CD（可能网络卡顿技能没放出来），并且视觉上技能图标依然亮着就绪时，判断为释放失败
-            if (!hasOcrCd && isVisualReady)
+            if (!hasOcrCd && Bv.IsSkillReady(region, kazuha.Index, false))
             {
                 _logger.LogWarning("战后聚集拾取：万叶长E释放确认失败（OCR：{Text}），跳过后续拾取动作", text);
                 return;
             }
 
-            // 更新技能冷却记录，防止干扰后续冷却判断
-            kazuha.AfterUseSkill(region);
+            // 释放成功才登记。复用同一帧的文本，仍按角色自己的 CD 上限写入。
+            var attempt = ESkillCdTracker.BeginHudAttempt(kazuha.Name, startedAt, sampledAt);
+            kazuha.AfterUseSkill(attempt, region, text, sampledAt);
         }
         await SimulateMouseLeftClickLoopAsync(6, _ct);
         await Delay(1500, _ct);
@@ -1079,9 +1081,10 @@ public class AutoLeyLineOutcropTask : ISoloTask
                 for (var i = 0; i < 2; i++)
                 {
                     await qin.WaitSkillCd(_ct);
+                    ESkillCdTracker.Attempt? skillAttempt = null;
                     foreach (var command in pickUpAction.CombatCommands)
                     {
-                        command.Execute(combatScenes);
+                        skillAttempt = command.ExecuteWithSkillAttempt(combatScenes) ?? skillAttempt;
                         Task.Run(() =>
                         {
                             if (Monitor.TryEnter(PickLock))
@@ -1113,7 +1116,10 @@ public class AutoLeyLineOutcropTask : ISoloTask
                     if (i == 0)
                     {
                         _logger.LogInformation("战后聚集拾取：尝试再次执行琴-长E拾取");
-                        qin.AfterUseSkill();
+                        if (skillAttempt != null)
+                            qin.AfterUseSkill(skillAttempt);
+                        else
+                            qin.AfterUseSkill();
                     }
                     else
                     {
