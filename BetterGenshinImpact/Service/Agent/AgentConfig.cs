@@ -26,9 +26,17 @@ public partial class AgentConfig : ObservableObject
     [ObservableProperty]
     private bool _supportsTools = true;
 
+    /// <summary>模型能否看图；不能时不提供截图。以连接测试的结果为准，没有测试过视为不能。</summary>
+    [ObservableProperty]
+    private bool _supportsImages;
+
     /// <summary>查看类操作的确认方式。</summary>
     [ObservableProperty]
     private AgentApprovalMode _viewApproval = AgentApprovalMode.Direct;
+
+    /// <summary>截取游戏画面的确认方式。</summary>
+    [ObservableProperty]
+    private AgentApprovalMode _screenApproval = AgentApprovalMode.OncePerConversation;
 
     /// <summary>启动和停止类操作的确认方式。</summary>
     [ObservableProperty]

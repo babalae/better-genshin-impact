@@ -25,11 +25,12 @@ namespace BetterGenshinImpact.Service.Agent;
 /// <param name="toolbox">工具。</param>
 /// <param name="describer">生成确认卡片的内容。</param>
 /// <param name="privacy">个人信息的替换。</param>
+/// <param name="images">截取的画面。</param>
 /// <param name="store">对话文件。</param>
 /// <param name="createClient">创建模型客户端。</param>
 /// <param name="logger">日志。</param>
 public sealed partial class AgentService(AllConfig config, AgentConnectionService connections, AgentToolbox toolbox, AgentApprovalDescriber describer,
-    AgentPrivacyFilter privacy, AgentConversationStore store, Func<LlmConnection, IChatClient> createClient, ILogger<AgentService> logger) : ObservableObject
+    AgentPrivacyFilter privacy, AgentImageStore images, AgentConversationStore store, Func<LlmConnection, IChatClient> createClient, ILogger<AgentService> logger) : ObservableObject
 {
     /// <summary>标题的最大长度。</summary>
     private const int MaxTitleLength = 30;
@@ -209,7 +210,8 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
         {
             // 1. 准备：每次都按当前设置建立，修改模型和确认方式后立即生效
             await privacy.RefreshAsync(cancellation.Token);
-            using var client = createClient(connections.Load());
+            var modelClient = createClient(connections.Load());
+            using var client = config.AgentConfig.SupportsImages ? new AgentImageChatClient(modelClient, images) : modelClient;
             var history = new InMemoryChatHistoryProvider();
             var agent = CreateAgent(client, history);
             var session = conversation.Session is { } saved
@@ -268,7 +270,7 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
         ChatHistoryProvider = history,
         ChatOptions = new ChatOptions
         {
-            Instructions = AgentPrompt.Create(DateTimeOffset.Now),
+            Instructions = AgentPrompt.Create(DateTimeOffset.Now, config.AgentConfig.SupportsImages),
             Tools = config.AgentConfig.SupportsTools ? toolbox.CreateModelTools(config.AgentConfig) : null
         }
     });
@@ -376,12 +378,14 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
     {
         var text = privacy.Restore(result.Result?.ToString() ?? string.Empty);
         var isFailed = result.Exception is not null || text.StartsWith(AgentTool.FailurePrefix, StringComparison.Ordinal);
+        var image = images.Find(text)?.Bytes;
         if (FindApproval(conversation, result.CallId) is { } approval)
         {
             if (approval.Status == AgentApprovalStatus.Approved)
             {
                 approval.Status = isFailed ? AgentApprovalStatus.Failed : AgentApprovalStatus.Completed;
                 approval.Message = isFailed ? ReadFailure(text) : null;
+                approval.Image = image;
                 if (!isFailed && approval.Undo is { } undo)
                 {
                     await CompleteUndoAsync(conversation, approval, undo);
@@ -394,6 +398,7 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
         if (FindStep(conversation, result.CallId) is { } step)
         {
             step.Result = text.Length > MaxStepResultLength ? text[..MaxStepResultLength] + "…" : text;
+            step.Image = image;
             step.Status = isFailed ? AgentStepStatus.Failed : AgentStepStatus.Completed;
         }
     }

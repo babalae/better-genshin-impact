@@ -112,7 +112,7 @@ public sealed partial class AgentConnectionViewModel(AgentConnectionService conn
 
         try
         {
-            connections.Save(Read(), test.SupportsTools);
+            connections.Save(Read(), test);
         }
         catch (Exception exception)
         {

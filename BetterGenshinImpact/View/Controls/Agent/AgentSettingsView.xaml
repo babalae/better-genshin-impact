@@ -55,7 +55,7 @@
                                DockPanel.Dock="Right" />
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="{Binding Settings.Model, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Style="{StaticResource RowDescription}" Text="{Binding ServiceName, Mode=OneWay}" />
+                        <TextBlock Style="{StaticResource RowDescription}" Text="{Binding ServiceDescription, Mode=OneWay}" />
                     </StackPanel>
                 </DockPanel>
             </Border>
@@ -70,6 +70,16 @@
                         <StackPanel>
                             <TextBlock Text="{i18n:T 查看}" />
                             <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 状态、设置、日志、源码、脚本说明}" />
+                        </StackPanel>
+                    </DockPanel>
+                    <Border Style="{StaticResource RowDivider}" />
+                    <DockPanel Style="{StaticResource Row}">
+                        <ComboBox ItemsSource="{Binding ScreenOptions, Mode=OneWay}"
+                                  SelectedValue="{Binding Settings.ScreenApproval, Mode=TwoWay}"
+                                  Style="{StaticResource ApprovalBox}" />
+                        <StackPanel>
+                            <TextBlock Text="{i18n:T 截取游戏画面}" />
+                            <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 画面会发给模型，右下角的 UID 会遮住；需要能看图的模型}" />
                         </StackPanel>
                     </DockPanel>
                     <Border Style="{StaticResource RowDivider}" />
@@ -109,7 +119,7 @@
                     <TextBlock Style="{StaticResource FixedValue}" Text="{i18n:T 始终开启}" />
                     <StackPanel>
                         <TextBlock Text="{i18n:T 去掉个人信息}" />
-                        <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T UID、账户名、Windows 用户名和密钥在发送前替换}" />
+                        <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 文字中的 UID、账户名、Windows 用户名和密钥在发送前替换}" />
                     </StackPanel>
                 </DockPanel>
             </Border>

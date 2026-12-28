@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 
@@ -52,6 +53,10 @@ public sealed partial class AgentPageViewModel : ViewModel
     /// <summary>查看类操作可以选择的确认方式。</summary>
     public IReadOnlyList<AgentApprovalOption> ViewOptions { get; } = CreateOptions(AgentApprovalMode.Direct, AgentApprovalMode.Always);
 
+    /// <summary>截取游戏画面可以选择的确认方式。</summary>
+    public IReadOnlyList<AgentApprovalOption> ScreenOptions { get; } =
+        CreateOptions(AgentApprovalMode.OncePerConversation, AgentApprovalMode.Always, AgentApprovalMode.Direct);
+
     /// <summary>启动和停止类操作可以选择的确认方式。</summary>
     public IReadOnlyList<AgentApprovalOption> ControlOptions { get; } =
         CreateOptions(AgentApprovalMode.OncePerConversation, AgentApprovalMode.Always, AgentApprovalMode.Direct);
@@ -81,8 +86,12 @@ public sealed partial class AgentPageViewModel : ViewModel
     /// <summary>能否返回对话；第一次使用时要先连接模型。</summary>
     public bool CanReturn => Section != AgentPageSection.Chat && Settings.IsConnected;
 
+    /// <summary>已连接的服务和模型能否看图。</summary>
+    public string ServiceDescription => string.Join(I18nService.Instance.Translate("，"),
+        new[] { ServiceName, I18nService.Instance.Translate(Settings.SupportsImages ? "能看图" : "不能看图，或连接时没有测试过") }.Where(text => text.Length > 0));
+
     /// <summary>已连接的服务，显示域名。</summary>
-    public string ServiceName => Uri.TryCreate(Settings.Endpoint, UriKind.Absolute, out var uri) ? uri.Host
+    private string ServiceName => Uri.TryCreate(Settings.Endpoint, UriKind.Absolute, out var uri) ? uri.Host
         : Settings.Provider == LlmProvider.Anthropic ? "Anthropic" : string.Empty;
 
     /// <summary>建立页面。</summary>
@@ -94,7 +103,7 @@ public sealed partial class AgentPageViewModel : ViewModel
         Settings = config.AgentConfig;
         connection.Saved += (_, _) =>
         {
-            OnPropertyChanged(nameof(ServiceName));
+            OnPropertyChanged(nameof(ServiceDescription));
             ReturnToChat();
         };
         // 标题在发送第一句话时确定，换对话时也会改变

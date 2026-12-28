@@ -20,10 +20,11 @@ public static class AgentServiceCollectionExtensions
         services.AddSingleton<AgentConnectionService>();
         services.AddSingleton<AgentPrivacyFilter>();
         services.AddSingleton<AgentApprovalDescriber>();
+        services.AddSingleton<AgentImageStore>();
         services.AddSingleton(provider => new AgentConversationStore(AgentConversationStore.DefaultDirectory,
             provider.GetRequiredService<ILogger<AgentConversationStore>>()));
         services.AddSingleton(provider => new AgentToolbox(provider.GetRequiredService<Func<ExternalOperationRegistry>>(),
-            provider.GetRequiredService<AgentPrivacyFilter>(), Global.Absolute("log"),
+            provider.GetRequiredService<AgentPrivacyFilter>(), provider.GetRequiredService<AgentImageStore>(), Global.Absolute("log"),
             provider.GetRequiredService<ILogger<ExternalOperationRegistry>>()));
         services.AddSingleton<AgentService>();
     }

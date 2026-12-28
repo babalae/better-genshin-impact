@@ -80,6 +80,11 @@ public sealed partial class AgentStep : ObservableObject
     [ObservableProperty]
     private string _result = string.Empty;
 
+    /// <summary>截取的画面，让用户看到发给模型的是什么；不保存，重新打开对话后为 null。</summary>
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private byte[]? _image;
+
     /// <summary>状态。</summary>
     [ObservableProperty]
     private AgentStepStatus _status;
@@ -176,6 +181,11 @@ public sealed partial class AgentApproval : AgentChatItem
     /// <summary>执行失败或不能撤销的原因。</summary>
     [ObservableProperty]
     private string? _message;
+
+    /// <summary>截取的画面，让用户看到发给模型的是什么；不保存，重新打开对话后为 null。</summary>
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private byte[]? _image;
 
     /// <summary>撤销所需的内容；不能撤销时为 null。</summary>
     [ObservableProperty]

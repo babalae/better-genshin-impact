@@ -44,6 +44,16 @@
             </Setter>
         </Style>
 
+        <!--  截取的画面，与发给模型的相同  -->
+        <Style x:Key="ScreenImage" TargetType="Image">
+            <Setter Property="MaxHeight" Value="400" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="RenderOptions.BitmapScalingMode" Value="HighQuality" />
+            <Setter Property="Source" Value="{Binding Image, Mode=OneWay, TargetNullValue={x:Null}}" />
+            <Setter Property="StretchDirection" Value="DownOnly" />
+            <Setter Property="Visibility" Value="{Binding Image, Mode=OneWay, Converter={StaticResource HideEmpty}}" />
+        </Style>
+
         <!--  用户的话：靠右，浅色强调底  -->
         <DataTemplate DataType="{x:Type model:AgentUserMessage}">
             <Grid MaxWidth="520" Margin="60,4,0,16" HorizontalAlignment="Right">
@@ -149,6 +159,7 @@
                                                        TextWrapping="Wrap" />
                                         </ScrollViewer>
                                     </Border>
+                                    <Image Margin="0,6,0,0" Style="{StaticResource ScreenImage}" />
                                 </StackPanel>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
@@ -222,6 +233,7 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <Image Margin="16,0,16,14" Style="{StaticResource ScreenImage}" />
                     <TextBlock Margin="16,0,16,11"
                                FontSize="12.5"
                                Foreground="{DynamicResource SystemFillColorCautionBrush}"

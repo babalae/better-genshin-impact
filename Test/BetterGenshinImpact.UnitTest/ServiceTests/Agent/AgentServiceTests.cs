@@ -69,6 +69,67 @@ public sealed class AgentServiceTests : IDisposable
         Assert.All(restarted.Conversation.Items.OfType<AgentApproval>(), item => Assert.Equal(AgentApprovalStatus.Completed, item.Status));
     }
 
+    /// <summary>截图第一次要问；图片附在全部结果之后发给模型，界面显示同一张，对话文件中只有说明。</summary>
+    [Fact]
+    public async Task Screenshot_ShouldBeSentToModelButNotSaved()
+    {
+        _environment.Config.AgentConfig.SupportsImages = true;
+        Client.Reply(Call("c1", "runtime_screenshot"), Call("c2", "system_status")).Reply(new TextContent("在大世界。")).Reply(new TextContent("左上角是小地图。"));
+        await Service.SendAsync("看看现在的画面");
+        Assert.Empty(_environment.Operations.Calls);
+        await Service.DecideAsync(Assert.Single(Approvals), true);
+
+        // 后续的话仍能看到之前的画面
+        await Service.SendAsync("左上角是什么");
+        Assert.All(Client.Requests.Skip(1), request => Assert.Equal(Approvals[0].Image, Assert.Single(FindImages(request)).Data.ToArray()));
+        Assert.Equal(AgentApprovalStatus.Completed, Approvals[0].Status);
+        var saved = Assert.IsType<AgentConversation>(await _environment.Store.LoadAsync(Service.Conversation.Id));
+        Assert.Null(Assert.Single(saved.Items.OfType<AgentApproval>()).Image);
+        Assert.DoesNotContain(Convert.ToBase64String(Approvals[0].Image!), JsonSerializer.Serialize(saved.Session));
+
+        // 重新打开软件后图片已不保留，对话仍能继续
+        Client.Reply(new TextContent("需要重新截取。"));
+        var restarted = _environment.CreateService();
+        Assert.True(await restarted.OpenAsync(Service.Conversation.Id));
+        await restarted.SendAsync("右上角呢");
+        Assert.Empty(FindImages(Client.Requests[^1]));
+    }
+
+    /// <summary>截图很多时只发送最近几张。</summary>
+    [Fact]
+    public async Task Screenshots_ShouldSendOnlyRecent()
+    {
+        _environment.Config.AgentConfig.SupportsImages = true;
+        _environment.Config.AgentConfig.ScreenApproval = AgentApprovalMode.Direct;
+        for (var i = 1; i <= 5; i++)
+        {
+            Client.Reply(Call("c" + i, "runtime_screenshot"));
+        }
+
+        Client.Reply(new TextContent("看完了。"));
+        await Service.SendAsync("看五次");
+        var steps = Service.Conversation.Items.OfType<AgentStepGroup>().SelectMany(group => group.Steps).ToArray();
+        Assert.Equal(5, steps.Length);
+        Assert.Equal(steps.TakeLast(3).Select(step => step.Image), FindImages(Client.Requests[^1]).Select(image => image.Data.ToArray()));
+    }
+
+    /// <summary>模型不能看图时不提供截图。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Screenshot_ShouldRequireImageSupport(bool supportsImages)
+    {
+        _environment.Config.AgentConfig.SupportsImages = supportsImages;
+        Client.Reply(new TextContent("你好。"));
+        await Service.SendAsync("你好");
+        Assert.Equal(supportsImages, Client.Options!.Tools!.Any(tool => tool.Name == "runtime_screenshot"));
+        Assert.Equal(supportsImages, Client.Options.Instructions!.Contains("runtime_screenshot"));
+    }
+
+    /// <summary>一次请求中附上的图片。</summary>
+    private static DataContent[] FindImages(IEnumerable<ChatMessage> messages)
+        => messages.SelectMany(message => message.Contents).OfType<DataContent>().ToArray();
+
     /// <summary>删除每次都问；直接回复等于不允许，并把回复交给模型。</summary>
     [Fact]
     public async Task Destructive_ShouldAlwaysAskAndReplyMeansNo()

@@ -13,9 +13,10 @@ namespace BetterGenshinImpact.Service.Agent.Tools;
 /// </summary>
 /// <param name="getOperations">取得对外操作的注册表。</param>
 /// <param name="privacy">个人信息的替换。</param>
+/// <param name="images">保存截取的画面。</param>
 /// <param name="logDirectory">日志目录。</param>
 /// <param name="logger">日志。</param>
-public sealed class AgentToolbox(Func<ExternalOperationRegistry> getOperations, AgentPrivacyFilter privacy, string logDirectory,
+public sealed class AgentToolbox(Func<ExternalOperationRegistry> getOperations, AgentPrivacyFilter privacy, AgentImageStore images, string logDirectory,
     ILogger<ExternalOperationRegistry> logger)
 {
     /// <summary>对外操作的注册表。</summary>
@@ -31,10 +32,10 @@ public sealed class AgentToolbox(Func<ExternalOperationRegistry> getOperations, 
     public IReadOnlyDictionary<string, AgentTool> Tools => _tools ??= CreateTools();
 
     /// <summary>
-    /// 取得交给模型的工具，可能要确认的加上确认要求。顺序固定，模型服务才能重复使用已处理过的开头部分。
+    /// 取得交给模型的工具，可能要确认的加上确认要求；模型不能看图时去掉返回图片的工具。顺序固定，模型服务才能重复使用已处理过的开头部分。
     /// </summary>
     /// <param name="config">助手设置。</param>
-    public IList<AITool> CreateModelTools(AgentConfig config) => Tools.Values.Select(AITool (tool)
+    public IList<AITool> CreateModelTools(AgentConfig config) => Tools.Values.Where(tool => config.SupportsImages || !tool.ReturnsImage).Select(AITool (tool)
         => AgentApprovalPolicy.GetMode(tool.Category, config) == AgentApprovalMode.Direct ? tool : new ApprovalRequiredAIFunction(tool)).ToArray();
 
     /// <summary>建立全部工具。</summary>
@@ -43,10 +44,10 @@ public sealed class AgentToolbox(Func<ExternalOperationRegistry> getOperations, 
         // 源码是公开内容，不替换，避免用户的账户名恰好与代码中的文字相同
         var code = new ExternalOperationRegistry([new AgentCodeOperations()], true, logger);
         var local = new ExternalOperationRegistry([new AgentLogOperations(logDirectory), new AgentRunOperations(Operations)], true, logger);
-        return code.Available.Select(operation => new AgentTool(code, operation, null))
-            .Concat(local.Available.Select(operation => new AgentTool(local, operation, privacy)))
+        return code.Available.Select(operation => new AgentTool(code, operation, null, images))
+            .Concat(local.Available.Select(operation => new AgentTool(local, operation, privacy, images)))
             .Concat(Operations.Available.Where(operation => AgentApprovalPolicy.IsOffered(operation.Id))
-                .Select(operation => new AgentTool(Operations, operation, privacy)))
+                .Select(operation => new AgentTool(Operations, operation, privacy, images)))
             .OrderBy(tool => tool.Name, StringComparer.Ordinal)
             .ToDictionary(tool => tool.Name, StringComparer.Ordinal);
     }

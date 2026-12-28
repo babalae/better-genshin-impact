@@ -22,7 +22,7 @@ public class AgentViewModelTests
     {
         using var environment = new AgentTestEnvironment();
         var connection = new AgentConnectionViewModel(new AgentConnectionService(environment.Config));
-        connection.Test = new AgentConnectionTest(TimeSpan.FromSeconds(1), true);
+        connection.Test = new AgentConnectionTest(TimeSpan.FromSeconds(1), true, true);
 
         connection.Model = "other-model";
 

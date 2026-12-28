@@ -62,9 +62,10 @@ internal sealed class AgentTestEnvironment : IDisposable
     {
         var connections = new AgentConnectionService(Config);
         var privacy = new AgentPrivacyFilter(AccountServiceProxy.Create(), Config, connections);
-        var toolbox = new AgentToolbox(() => _registry, privacy, _directory, NullLogger<ExternalOperationRegistry>.Instance);
-        return new AgentService(Config, connections, toolbox, new AgentApprovalDescriber(() => _registry), privacy, Store, createClient ?? (_ => Client),
-            NullLogger<AgentService>.Instance);
+        var images = new AgentImageStore();
+        var toolbox = new AgentToolbox(() => _registry, privacy, images, _directory, NullLogger<ExternalOperationRegistry>.Instance);
+        return new AgentService(Config, connections, toolbox, new AgentApprovalDescriber(() => _registry), privacy, images, Store,
+            createClient ?? (_ => Client), NullLogger<AgentService>.Instance);
     }
 
     /// <inheritdoc />
@@ -95,6 +96,14 @@ internal sealed class AgentTestEnvironment : IDisposable
             Calls.Add("status");
             await (OnStatus?.Invoke(ct) ?? Task.CompletedTask);
             return $"账户 {AccountName}，UID {Uid}，没有任务在运行";
+        }
+
+        /// <summary>截取画面，每次的内容不同。</summary>
+        [ExternalOperation("runtime.screenshot", ExternalAccessLevel.Read, "截取画面")]
+        public ExternalImage Capture()
+        {
+            Calls.Add("screenshot");
+            return new ExternalImage([0xFF, 0xD8, (byte)Calls.Count], "image/jpeg");
         }
 
         /// <summary>列出计划。</summary>

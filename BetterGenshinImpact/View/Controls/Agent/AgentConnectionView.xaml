@@ -69,7 +69,7 @@
                        Text="{i18n:T 连接你自己的模型}" />
             <TextBlock Margin="0,6,0,16"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                       Text="{i18n:T BetterGI 不提供模型，费用由你选择的服务收取。对话、日志片段和源码片段会发送给它。}"
+                       Text="{i18n:T BetterGI 不提供模型，费用由你选择的服务收取。对话、日志片段、源码片段和截取的游戏画面会发送给它。}"
                        TextWrapping="Wrap" />
 
             <Grid Margin="0,0,0,16">
@@ -156,6 +156,36 @@
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding Test.SupportsTools, Mode=OneWay}" Value="True">
                                             <Setter Property="Text" Value="{i18n:T 可以，能查日志、改设置和运行任务}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </DockPanel>
+                    <DockPanel Margin="0,8,0,0">
+                        <ui:SymbolIcon>
+                            <ui:SymbolIcon.Style>
+                                <Style TargetType="ui:SymbolIcon">
+                                    <Setter Property="Symbol" Value="Warning24" />
+                                    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Test.SupportsImages, Mode=OneWay}" Value="True">
+                                            <Setter Property="Symbol" Value="Checkmark24" />
+                                            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ui:SymbolIcon.Style>
+                        </ui:SymbolIcon>
+                        <TextBlock Width="88" Margin="10,0,0,0" Text="{i18n:T 看图}" />
+                        <TextBlock TextWrapping="Wrap">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <Setter Property="Text" Value="{i18n:T 不能。看不到游戏画面，其他功能不受影响}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Test.SupportsImages, Mode=OneWay}" Value="True">
+                                            <Setter Property="Text" Value="{i18n:T 可以，能截取并看懂游戏画面}" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>

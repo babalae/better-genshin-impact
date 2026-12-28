@@ -744,7 +744,7 @@ GET /runtime/screenshot?maxWidth=1280
 
 响应：`200 OK`，JPEG 图片。
 
-响应是图片本身，`Content-Type` 为 `image/jpeg`。截图器没有启动时返回 `runtime_not_running`。
+响应是图片本身，`Content-Type` 为 `image/jpeg`。截图器没有启动时返回 `runtime_not_running`，游戏窗口最小化时返回 `operation_failed`。
 
 ### POST /activity/stop
 

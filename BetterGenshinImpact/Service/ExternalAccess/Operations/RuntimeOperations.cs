@@ -86,7 +86,14 @@ public sealed class RuntimeOperations(
             throw new ArgumentException("maxWidth 必须大于 0。");
         }
 
-        using var frame = TaskControl.CaptureGameImage(RequireRuntime().Capture);
+        var runtime = RequireRuntime();
+        if (runtime.Window.IsMinimized)
+        {
+            // 最小化后画面不再更新，截图器可能返回之前的画面
+            throw new InvalidOperationException("游戏窗口已最小化，不能截图。");
+        }
+
+        using var frame = TaskControl.CaptureGameImage(runtime.Capture);
         GameScreenshotService.CoverUid(frame);
         if (request.MaxWidth is { } maxWidth && frame.Width > maxWidth)
         {

@@ -22,6 +22,9 @@ public enum AgentOperationCategory
     /// <summary>查看状态、设置、日志和源码。</summary>
     View,
 
+    /// <summary>截取游戏画面。不影响游戏，但画面会发给模型，所以与其他查看分开。</summary>
+    Screen,
+
     /// <summary>让正在进行的事情停下，始终直接执行，不让用户在想停下时还要确认。</summary>
     Halt,
 
@@ -42,11 +45,11 @@ public static class AgentApprovalPolicy
 {
     /// <summary>
     /// 不提供给助手的操作：健康检查只供程序使用；日志由 logs.read 代替，它能读到以前的日志；
-    /// 截图要等支持发送图片后再开放；暂不管理其他实例。
+    /// 暂不管理其他实例。
     /// </summary>
     private static readonly HashSet<string> ExcludedOperations =
     [
-        "system.health", "logs.list", "runtime.screenshot",
+        "system.health", "logs.list",
         "instances.list", "instances.get", "instances.create", "instances.start", "instances.stop", "instances.delete"
     ];
 
@@ -55,6 +58,7 @@ public static class AgentApprovalPolicy
     {
         // 只生成任务内容，不保存也不执行
         ["plans.createTask"] = AgentOperationCategory.View,
+        ["runtime.screenshot"] = AgentOperationCategory.Screen,
         ["activity.stop"] = AgentOperationCategory.Halt,
         ["activity.pause"] = AgentOperationCategory.Halt,
         ["accounts.clearRouteCompletions"] = AgentOperationCategory.Destructive,
@@ -87,6 +91,7 @@ public static class AgentApprovalPolicy
     public static AgentApprovalMode GetMode(AgentOperationCategory category, AgentConfig config) => category switch
     {
         AgentOperationCategory.View => config.ViewApproval,
+        AgentOperationCategory.Screen => config.ScreenApproval,
         AgentOperationCategory.Halt => AgentApprovalMode.Direct,
         AgentOperationCategory.Control => config.ControlApproval,
         AgentOperationCategory.Change => config.ChangeApproval,

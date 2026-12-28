@@ -58,6 +58,14 @@ public class AgentToolTests
         Assert.False(AgentApprovalPolicy.RequiresApproval(AgentOperationCategory.Change, config, new HashSet<AgentOperationCategory>()));
     }
 
+    /// <summary>截图虽然是只读操作，默认也要问，因为画面会发给模型。</summary>
+    [Fact]
+    public void Screenshot_ShouldAskByDefault()
+    {
+        var category = AgentApprovalPolicy.GetCategory("runtime.screenshot", ExternalAccessLevel.Read);
+        Assert.True(AgentApprovalPolicy.RequiresApproval(category, new AgentConfig(), new HashSet<AgentOperationCategory>()));
+    }
+
     /// <summary>可以搜索和读取当前源码，只写文件名也能找到。</summary>
     [Fact]
     public void Code_ShouldSearchAndRead()

@@ -29,7 +29,7 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationRegistry> getOp
     private static readonly char[] ClauseSeparators = ['，', '；', '。', '：'];
 
     /// <summary>用户不关心的参数。</summary>
-    private static readonly HashSet<string> HiddenArguments = ["revision"];
+    private static readonly HashSet<string> HiddenArguments = ["revision", "maxWidth"];
 
     /// <summary>操作说明的开头不适合直接作为名称的操作。</summary>
     private static readonly Dictionary<string, string> Titles = new()
@@ -44,6 +44,7 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationRegistry> getOp
         ["combatTeams.update"] = "修改战斗队伍",
         ["triggers.update"] = "开关实时触发功能",
         ["system.shutdown"] = "退出 BetterGI",
+        ["runtime.screenshot"] = "截取游戏画面并发给模型",
         ["code.search"] = "搜索源码",
         ["code.read"] = "阅读源码",
         ["code.list"] = "查看源码目录",
