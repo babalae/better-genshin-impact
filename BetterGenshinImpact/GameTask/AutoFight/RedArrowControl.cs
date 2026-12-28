@@ -268,6 +268,18 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
     // 后台移动与转向环各自取帧，不能用转向环的新截图替代旧的移动依据。
     private bool CheckFrameReady => !Recovering && CanControl && _checkPauseVersion == runner.PauseVersion;
 
+    /// <summary>仅在 check 实际持键时分段等待，失焦或跨暂停后交给原有清理路径松键。</summary>
+    internal async Task WaitForCheckMovementAsync(CancellationToken ct)
+    {
+        long end = Environment.TickCount64 + 1000;
+        do
+        {
+            long remaining = end - Environment.TickCount64;
+            if (remaining <= 0) return;
+            await Task.Delay((int)Math.Min(remaining, 100), ct);
+        } while (CheckFrameReady);
+    }
+
     /// <summary>先接管者负责归还按键，延迟结束的后台任务不能再抬脚本的键。</summary>
     internal static void FinishCheckInput(Action release)
     {

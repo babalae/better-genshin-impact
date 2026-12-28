@@ -545,6 +545,37 @@ public class RedArrowAimTests
         Assert.Equal(afterPrimary ? new[] { "+VK_W", "-VK_W" } : Array.Empty<string>(), input.Events);
     }
 
+    /// <summary>两键都已按下后再暂停、恢复或失焦，也要提前归还，不能等满一秒。</summary>
+    [Theory]
+    [InlineData("pause")]
+    [InlineData("resume")]
+    [InlineData("focus")]
+    public async Task CheckReleasesHeldDirectionsWhenInputBecomesInvalid(string scenario)
+    {
+        using var action = new CancellationTokenSource();
+        var runner = new RunnerContext();
+        var window = new GameWindow();
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var input = new RecordingChannel { Deliver = key => { if (key == "+VK_A") held.TrySetResult(); } };
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, runner, action.Token, window)
+            { ResolveKey = RecordingChannel.Resolve };
+        using var tracked = move.TrackCommands(action);
+        RedArrowControl.QueueMovement(token =>
+            MoveForwardTask.HoldAsync(input, token, GIActions.MoveForward, GIActions.MoveLeft), action.Token);
+        await held.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        if (scenario == "focus") window.IsForeground = false;
+        else
+        {
+            runner.IsSuspend = true;
+            if (scenario == "resume") runner.IsSuspend = false;
+        }
+
+        await move.PendingMovement.WaitAsync(TimeSpan.FromMilliseconds(750));
+        Assert.Equal(new[] { "+VK_W", "+VK_A", "-VK_W", "-VK_A" }, input.Events);
+        Assert.False(input.IsKeyDown(VK.VK_W));
+        Assert.False(input.IsKeyDown(VK.VK_A));
+    }
+
     /// <summary>脚本先按或后按前进键时，附属移动都不能在接管后补按或提前松键。</summary>
     [Theory]
     [InlineData(false)]

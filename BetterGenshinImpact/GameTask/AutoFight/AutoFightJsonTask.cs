@@ -470,6 +470,13 @@ public class AutoFightJsonTask : ISoloTask<AutoFightParam, NoData>
                 {
                     Debug.WriteLine(e.Message);
                     Debug.WriteLine(e.StackTrace);
+                    // 动作间的截图等异常会跳过正常战后回正。只尝试一次，不等待恢复，不覆盖原异常。
+                    if (_lastRedArrowAim && !_taskParam.EnableCombatTargeting &&
+                        e is not (OperationCanceledException or RetryException or NormalEndException))
+                    {
+                        try { RestoreRedArrowView(); }
+                        catch (Exception resetError) { Logger.LogWarning(resetError, "战斗异常退出时回正视角失败"); }
+                    }
                     throw;
                 }
                 finally

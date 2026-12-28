@@ -63,7 +63,8 @@ namespace BetterGenshinImpact.GameTask.AutoFight
             {
                 if (!RedArrowControl.TryCheckInput(ct, direction, PressPrimary, Release)) return null;
                 if (side.HasValue && !RedArrowControl.TryCheckInput(ct, side.Value, PressSide, Release)) return null;
-                if (primaryStarted || sideStarted) await Task.Delay(1000, ct);
+                if (primaryStarted || sideStarted)
+                    await (RedArrowControl.CurrentAction?.WaitForCheckMovementAsync(ct) ?? Task.Delay(1000, ct));
             }
             finally
             {
