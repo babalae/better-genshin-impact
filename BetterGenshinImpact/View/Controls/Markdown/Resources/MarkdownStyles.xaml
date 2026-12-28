@@ -28,5 +28,9 @@
     <SolidColorBrush x:Key="MarkdownErrorBrush" Color="#E05252" />
     <SolidColorBrush x:Key="MarkdownWarningBrush" Color="#E6A23C" />
     <SolidColorBrush x:Key="MarkdownSuccessBrush" Color="#42B883" />
-    <FontFamily x:Key="MarkdownCodeFontFamily">Cascadia Mono,Consolas</FontFamily>
+    <!--  行内代码的底色：直接画在页面背景上，需要在深色和浅色主题下都能看出来  -->
+    <SolidColorBrush x:Key="MarkdownInlineCodeBackgroundBrush"
+                     Color="{DynamicResource ControlStrokeColorDefault}" />
+    <!--  等宽字体没有中文，末尾接上界面字体，代码里的中文才与正文一致  -->
+    <FontFamily x:Key="MarkdownCodeFontFamily">Cascadia Mono, Consolas, /BetterGI;component/Resources/Fonts/MiSans-Regular.ttf#MiSans</FontFamily>
 </ResourceDictionary>

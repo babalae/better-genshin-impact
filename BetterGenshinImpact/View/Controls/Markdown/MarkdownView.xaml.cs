@@ -138,12 +138,12 @@ public partial class MarkdownView : UserControl
         typeof(MarkdownView),
         new PropertyMetadata(MarkdownLinkNavigationMode.AnchorOnly));
 
-    /// <summary><see cref="IsCompact"/> 的依赖属性。</summary>
-    public static readonly DependencyProperty IsCompactProperty = DependencyProperty.Register(
-        nameof(IsCompact),
-        typeof(bool),
+    /// <summary><see cref="Layout"/> 的依赖属性。</summary>
+    public static readonly DependencyProperty LayoutProperty = DependencyProperty.Register(
+        nameof(Layout),
+        typeof(MarkdownLayout),
         typeof(MarkdownView),
-        new PropertyMetadata(false, OnInputPropertyChanged));
+        new PropertyMetadata(MarkdownLayout.Document, OnInputPropertyChanged));
 
     public static readonly DependencyProperty StateProperty = StatePropertyKey.DependencyProperty;
     public static readonly DependencyProperty IsLoadingProperty = IsLoadingPropertyKey.DependencyProperty;
@@ -274,11 +274,11 @@ public partial class MarkdownView : UserControl
         set => SetValue(LinkNavigationModeProperty, value);
     }
 
-    /// <summary>是否使用较小的标题和正文字号，适合较窄的详情面板；默认不使用。</summary>
-    public bool IsCompact
+    /// <summary>排版方式，按显示的位置选择；默认为完整的说明文档。</summary>
+    public MarkdownLayout Layout
     {
-        get => (bool)GetValue(IsCompactProperty);
-        set => SetValue(IsCompactProperty, value);
+        get => (MarkdownLayout)GetValue(LayoutProperty);
+        set => SetValue(LayoutProperty, value);
     }
 
     public MarkdownViewState State => (MarkdownViewState)GetValue(StateProperty);

@@ -61,11 +61,12 @@
                            Text="{Binding Text, Mode=OneWay}"
                            TextWrapping="Wrap"
                            Visibility="{Binding IsStreaming, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                <!--  Markdown 文档自带页边距，抵消后与其他内容对齐  -->
-                <markdown:MarkdownView Margin="-20,-16,-20,-24"
-                                       HtmlPolicy="Disabled"
+                <!--  模型按 GFM 书写，不启用额外的扩展语法，避免把普通符号当成格式  -->
+                <markdown:MarkdownView HtmlPolicy="Disabled"
+                                       Layout="Reply"
                                        LinkCommand="{Binding DataContext.OpenLinkCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                        Markdown="{Binding Text, Mode=OneWay, Converter={StaticResource WithoutImages}}"
+                                       Profile="Gfm"
                                        Visibility="{Binding IsStreaming, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
             </Grid>
         </DataTemplate>
