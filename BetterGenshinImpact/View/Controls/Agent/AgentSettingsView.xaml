@@ -60,22 +60,13 @@
                 </DockPanel>
             </Border>
 
-            <HeaderedContentControl Header="{i18n:T 哪些操作要先问你}" Style="{StaticResource SettingSection}" />
+            <!--  模式在对话的输入框下方切换；逐项确认和完全放行的规则固定，这里只调整自动模式  -->
+            <HeaderedContentControl Header="{i18n:T 自动模式下，哪些操作要先问你}" Style="{StaticResource SettingSection}" />
             <Border Style="{StaticResource SettingCard}">
                 <StackPanel>
                     <DockPanel Style="{StaticResource Row}">
-                        <ComboBox ItemsSource="{Binding ViewOptions, Mode=OneWay}"
-                                  SelectedValue="{Binding Settings.ViewApproval, Mode=TwoWay}"
-                                  Style="{StaticResource ApprovalBox}" />
-                        <StackPanel>
-                            <TextBlock Text="{i18n:T 查看}" />
-                            <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 状态、设置、日志、源码、脚本说明}" />
-                        </StackPanel>
-                    </DockPanel>
-                    <Border Style="{StaticResource RowDivider}" />
-                    <DockPanel Style="{StaticResource Row}">
-                        <ComboBox ItemsSource="{Binding ScreenOptions, Mode=OneWay}"
-                                  SelectedValue="{Binding Settings.ScreenApproval, Mode=TwoWay}"
+                        <ComboBox ItemsSource="{Binding ApprovalOptions, Mode=OneWay}"
+                                  SelectedValue="{Binding Settings.AutoScreenApproval, Mode=TwoWay}"
                                   Style="{StaticResource ApprovalBox}" />
                         <StackPanel>
                             <TextBlock Text="{i18n:T 查看游戏画面}" />
@@ -84,8 +75,8 @@
                     </DockPanel>
                     <Border Style="{StaticResource RowDivider}" />
                     <DockPanel Style="{StaticResource Row}">
-                        <ComboBox ItemsSource="{Binding InputOptions, Mode=OneWay}"
-                                  SelectedValue="{Binding Settings.InputApproval, Mode=TwoWay}"
+                        <ComboBox ItemsSource="{Binding ApprovalOptions, Mode=OneWay}"
+                                  SelectedValue="{Binding Settings.AutoInputApproval, Mode=TwoWay}"
                                   Style="{StaticResource ApprovalBox}" />
                         <StackPanel>
                             <TextBlock Text="{i18n:T 操作键鼠}" />
@@ -94,8 +85,8 @@
                     </DockPanel>
                     <Border Style="{StaticResource RowDivider}" />
                     <DockPanel Style="{StaticResource Row}">
-                        <ComboBox ItemsSource="{Binding ControlOptions, Mode=OneWay}"
-                                  SelectedValue="{Binding Settings.ControlApproval, Mode=TwoWay}"
+                        <ComboBox ItemsSource="{Binding ApprovalOptions, Mode=OneWay}"
+                                  SelectedValue="{Binding Settings.AutoControlApproval, Mode=TwoWay}"
                                   Style="{StaticResource ApprovalBox}" />
                         <StackPanel>
                             <TextBlock Text="{i18n:T 启动和停止}" />
@@ -104,12 +95,12 @@
                     </DockPanel>
                     <Border Style="{StaticResource RowDivider}" />
                     <DockPanel Style="{StaticResource Row}">
-                        <ComboBox ItemsSource="{Binding ChangeOptions, Mode=OneWay}"
-                                  SelectedValue="{Binding Settings.ChangeApproval, Mode=TwoWay}"
+                        <ComboBox ItemsSource="{Binding ApprovalOptions, Mode=OneWay}"
+                                  SelectedValue="{Binding Settings.AutoChangeApproval, Mode=TwoWay}"
                                   Style="{StaticResource ApprovalBox}" />
                         <StackPanel>
                             <TextBlock Text="{i18n:T 修改}" />
-                            <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 设置、任务计划、战斗队伍、插件}" />
+                            <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 设置、任务计划、战斗队伍；启用插件、修改按键宏和设置方案始终先问}" />
                         </StackPanel>
                     </DockPanel>
                     <Border Style="{StaticResource RowDivider}" />

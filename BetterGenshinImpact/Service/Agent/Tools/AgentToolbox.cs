@@ -32,11 +32,13 @@ public sealed class AgentToolbox(Func<ExternalOperationRegistry> getOperations, 
     public IReadOnlyDictionary<string, AgentTool> Tools => _tools ??= CreateTools();
 
     /// <summary>
-    /// 取得交给模型的工具，可能要确认的加上确认要求；模型不能看图时去掉返回图片的工具。顺序固定，模型服务才能重复使用已处理过的开头部分。
+    /// 取得交给模型的工具；模型不能看图时去掉返回图片的工具。顺序固定，模型服务才能重复使用已处理过的开头部分。
+    /// 会产生影响的工具不论什么模式都加上确认要求，由 <see cref="AgentService"/> 在每次执行前判断是否真的要问：
+    /// 这样回复途中切换模式也有效，直接执行的操作也有卡片，可以查看和撤销。
     /// </summary>
     /// <param name="config">助手设置。</param>
     public IList<AITool> CreateModelTools(AgentConfig config) => Tools.Values.Where(tool => config.SupportsImages || !tool.ReturnsImage).Select(AITool (tool)
-        => AgentApprovalPolicy.GetMode(tool.Category, config) == AgentApprovalMode.Direct ? tool : new ApprovalRequiredAIFunction(tool)).ToArray();
+        => AgentApprovalPolicy.IsAlwaysDirect(tool.Category) ? tool : new ApprovalRequiredAIFunction(tool)).ToArray();
 
     /// <summary>建立全部工具。</summary>
     private IReadOnlyDictionary<string, AgentTool> CreateTools()

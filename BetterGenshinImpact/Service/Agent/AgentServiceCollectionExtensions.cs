@@ -20,6 +20,7 @@ public static class AgentServiceCollectionExtensions
         services.AddSingleton<AgentConnectionService>();
         services.AddSingleton<AgentPrivacyFilter>();
         services.AddSingleton<AgentApprovalDescriber>();
+        services.AddSingleton<AgentChangeUndo>();
         services.AddSingleton<AgentImageStore>();
         services.AddSingleton(provider => new AgentConversationStore(AgentConversationStore.DefaultDirectory,
             provider.GetRequiredService<ILogger<AgentConversationStore>>()));

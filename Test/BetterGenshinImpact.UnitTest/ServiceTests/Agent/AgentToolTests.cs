@@ -50,26 +50,43 @@ public class AgentToolTests
         Assert.Equal(ExpectedCategories.Count, actual.Count);
     }
 
-    /// <summary>删除和退出不受设置影响。</summary>
+    /// <summary>默认使用自动模式：只有删除、退出和不能撤销的修改要问。新增修改类操作时在这里登记，确认它要不要问。</summary>
     [Fact]
-    public void Destructive_ShouldAlwaysRequireApproval()
+    public void Auto_ShouldOnlyAskForIrreversibleOperations()
     {
-        var config = new AgentConfig { ViewApproval = AgentApprovalMode.Direct, ControlApproval = AgentApprovalMode.Direct, ChangeApproval = AgentApprovalMode.Direct };
-        Assert.True(AgentApprovalPolicy.RequiresApproval(AgentOperationCategory.Destructive, config, new HashSet<AgentOperationCategory> { AgentOperationCategory.Destructive }));
-        Assert.False(AgentApprovalPolicy.RequiresApproval(AgentOperationCategory.Change, config, new HashSet<AgentOperationCategory>()));
+        var config = new AgentConfig();
+        Assert.Equal(AgentPermissionMode.Auto, config.Mode);
+        var asked = ExpectedCategories.SelectMany(item => item.Value.Where(id => RequiresApproval(id, item.Key, config.Mode))).Order();
+        Assert.Equal(ExpectedCategories[AgentOperationCategory.Destructive].Concat(["keyMacros.update", "plugins.update", "profiles.save"]).Order(), asked);
     }
 
-    /// <summary>截图和识别文字虽然是只读操作，默认也要问，因为画面内容会发给模型；操作键鼠单独问，允许启动任务不等于允许操作键鼠。</summary>
+    /// <summary>删除和退出只有完全放行时才直接执行，不受设置和之前的允许影响。</summary>
+    [Theory]
+    [InlineData(AgentPermissionMode.Confirm, true)]
+    [InlineData(AgentPermissionMode.Auto, true)]
+    [InlineData(AgentPermissionMode.Unrestricted, false)]
+    public void Destructive_ShouldAskUnlessUnrestricted(AgentPermissionMode mode, bool expected)
+        => Assert.Equal(expected, RequiresApproval("plans.delete", AgentOperationCategory.Destructive, mode, AgentOperationCategory.Destructive));
+
+    /// <summary>逐项确认时，截图和识别文字虽然是只读操作也要问，因为画面内容会发给模型；操作键鼠单独问，允许启动任务不等于允许操作键鼠。</summary>
     [Theory]
     [InlineData("runtime.screenshot", ExternalAccessLevel.Read, AgentOperationCategory.Screen)]
     [InlineData("screen.readText", ExternalAccessLevel.Read, AgentOperationCategory.Screen)]
     [InlineData("input.perform", ExternalAccessLevel.Control, AgentOperationCategory.Input)]
-    public void ScreenAndInput_ShouldAskByDefault(string operationId, ExternalAccessLevel level, AgentOperationCategory expected)
+    public void ScreenAndInput_ShouldAskInConfirmMode(string operationId, ExternalAccessLevel level, AgentOperationCategory expected)
     {
         var category = AgentApprovalPolicy.GetCategory(operationId, level);
         Assert.Equal(expected, category);
-        Assert.True(AgentApprovalPolicy.RequiresApproval(category, new AgentConfig(), new HashSet<AgentOperationCategory>()));
+        Assert.True(RequiresApproval(operationId, category, AgentPermissionMode.Confirm, AgentOperationCategory.Control));
     }
+
+    /// <summary>按默认设置判断是否要问。</summary>
+    /// <param name="operationId">操作 ID。</param>
+    /// <param name="category">操作类别。</param>
+    /// <param name="mode">模式。</param>
+    /// <param name="granted">已经允许过的类别。</param>
+    private static bool RequiresApproval(string operationId, AgentOperationCategory category, AgentPermissionMode mode, params AgentOperationCategory[] granted)
+        => AgentApprovalPolicy.RequiresApproval(operationId, category, mode, new AgentConfig(), new HashSet<AgentOperationCategory>(granted));
 
     /// <summary>键鼠动作逐个列出；参数不正确时按原样显示。</summary>
     [Fact]

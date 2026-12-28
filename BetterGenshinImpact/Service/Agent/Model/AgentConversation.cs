@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace BetterGenshinImpact.Service.Agent.Model;
 
@@ -24,6 +25,10 @@ public sealed partial class AgentConversation : ObservableObject
 
     /// <summary>用户允许后不再询问的操作类别。</summary>
     public HashSet<AgentOperationCategory> GrantedCategories { get; init; } = [];
+
+    /// <summary>用户是否对这个对话选择了完全放行。不保存，重新打开后恢复为平时的模式，避免以后忘记它仍然开着。</summary>
+    [JsonIgnore]
+    public bool IsUnrestricted { get; set; }
 
     /// <summary>对话框架保存的内容，包括发给模型的完整记录；还没有发送过内容时为 null。</summary>
     public JsonElement? Session { get; set; }

@@ -20,7 +20,7 @@ namespace BetterGenshinImpact.Service.Agent;
 /// <param name="getOperations">取得对外操作的注册表。</param>
 public sealed class AgentApprovalDescriber(Func<ExternalOperationRegistry> getOperations)
 {
-    /// <summary>修改设置的操作，可以撤销。</summary>
+    /// <summary>修改设置的操作。</summary>
     public const string UpdateSettingsId = "settings.update";
 
     /// <summary>操作键鼠的操作，逐个列出动作。</summary>
@@ -139,16 +139,6 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationRegistry> getOp
         var request = arguments.Deserialize<PerformInputRequest>(ExternalAccessJson.ReadOptions)!;
         var rows = request.Steps.Select(step => step.Describe()).Select(step => new AgentApprovalRow(step.Name, null, null, step.Detail));
         return request.Background ? [new AgentApprovalRow("后台操作", null, null, "不切换窗口"), .. rows] : [.. rows];
-    }
-
-    /// <summary>读取要修改的设置当前的值，用于撤销。</summary>
-    /// <param name="section">设置分类。</param>
-    /// <param name="names">设置名称。</param>
-    /// <param name="ct">取消令牌。</param>
-    public async Task<JsonObject> ReadSettingsAsync(string section, IEnumerable<string> names, CancellationToken ct)
-    {
-        var values = (await QueryAsync("settings.get", new JsonObject { ["section"] = section }, ct).ConfigureAwait(false))!.AsObject();
-        return new JsonObject(names.Where(values.ContainsKey).Select(name => KeyValuePair.Create(name, values[name]?.DeepClone())));
     }
 
     /// <summary>设置：界面上的名称、所在卡片、前后的值。</summary>

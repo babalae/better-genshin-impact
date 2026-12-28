@@ -140,13 +140,13 @@ public enum AgentApprovalStatus
     Undone
 }
 
-/// <summary>撤销一次设置修改所需的内容。</summary>
-/// <param name="Section">设置分类。</param>
-/// <param name="Before">修改前的值。</param>
-/// <param name="After">修改后的值，用来判断之后有没有被再次修改。</param>
-public sealed record AgentSettingsUndo(string Section, JsonObject Before, JsonObject? After);
+/// <summary>一次修改前后的内容，用于撤销。</summary>
+/// <param name="Target">设置分类或计划 ID；只有一份的内容（战斗队伍）为空。</param>
+/// <param name="Before">修改前的内容；设置只包含要修改的几项。</param>
+/// <param name="After">修改后的内容，用来判断之后有没有被再次修改；还没有执行完时为 null。</param>
+public sealed record AgentChangeBackup(string Target, JsonObject Before, JsonObject? After);
 
-/// <summary>一次需要用户确认的操作。内容由程序按实际参数生成，不使用模型写的说明。</summary>
+/// <summary>一次会产生影响的操作，按模式先问用户或直接执行。内容由程序按实际参数生成，不使用模型写的说明。</summary>
 public sealed partial class AgentApproval : AgentChatItem
 {
     /// <summary>调用标识，用来对应结果。</summary>
@@ -170,10 +170,13 @@ public sealed partial class AgentApproval : AgentChatItem
     /// <summary>允许后，本次对话中的同类操作是否不再询问。</summary>
     public bool GrantsConversation { get; init; }
 
+    /// <summary>能否选择“以后不再问”：现在是逐项确认，而自动模式不会再问这个操作。</summary>
+    public bool OffersAuto { get; init; }
+
     /// <summary>用户的决定是否已经交给对话框架。</summary>
     public bool IsAnswered { get; set; }
 
-    /// <summary>是否只显示成一行：之前已经允许过、会反复进行的操作。</summary>
+    /// <summary>是否只显示成一行：不用再问、会反复进行的操作。</summary>
     public bool IsCompact { get; init; }
 
     /// <summary>只显示一行时，是否展开看具体内容。</summary>
@@ -198,9 +201,9 @@ public sealed partial class AgentApproval : AgentChatItem
     /// <summary>撤销所需的内容；不能撤销时为 null。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanUndo))]
-    private AgentSettingsUndo? _undo;
+    private AgentChangeBackup? _backup;
 
     /// <summary>现在能否撤销。</summary>
     [JsonIgnore]
-    public bool CanUndo => Status == AgentApprovalStatus.Completed && Undo?.After is not null;
+    public bool CanUndo => Status == AgentApprovalStatus.Completed && Backup?.After is not null;
 }

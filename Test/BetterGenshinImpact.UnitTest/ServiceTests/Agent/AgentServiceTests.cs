@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using BetterGenshinImpact.Pulonia.Models;
+using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.Agent;
 using BetterGenshinImpact.Service.Agent.Model;
 using Microsoft.Extensions.AI;
@@ -107,12 +109,146 @@ public sealed class AgentServiceTests : IDisposable
         Assert.All(Approvals, approval => Assert.Equal(AgentApprovalStatus.Completed, approval.Status));
     }
 
+    /// <summary>自动模式下直接执行并显示卡片，设置修改仍能撤销；删除仍要问。</summary>
+    [Fact]
+    public async Task Auto_ShouldRunDirectlyButAskBeforeDestructive()
+    {
+        _environment.Config.AgentConfig.Mode = AgentPermissionMode.Auto;
+        var pick = _environment.Config.AutoPickConfig;
+        var original = pick.Enabled;
+        Client.Reply(Call("c1", "runs_start", ("planId", "pln_1")),
+                Call("c2", "settings_update", ("section", "auto_pick"), ("values", new JsonObject { ["enabled"] = !original })))
+            .Reply(Call("c3", "plans_delete", ("planId", "pln_1")));
+        await Service.SendAsync("跑一次，关掉拾取，再删掉计划");
+
+        Assert.Equal(["start pln_1"], _environment.Operations.Calls);
+        Assert.Equal(!original, pick.Enabled);
+        Assert.Equal([AgentApprovalStatus.Completed, AgentApprovalStatus.Completed, AgentApprovalStatus.Pending], Approvals.Select(item => item.Status));
+        Assert.False(Approvals[2].OffersAuto);
+
+        await Service.UndoAsync(Approvals[1]);
+        Assert.Equal((original, AgentApprovalStatus.Undone), (pick.Enabled, Approvals[1].Status));
+    }
+
+    /// <summary>自动模式下，用户在设置中选择要问的类别仍先问。</summary>
+    [Fact]
+    public async Task Auto_ShouldFollowSettings()
+    {
+        _environment.Config.AgentConfig.Mode = AgentPermissionMode.Auto;
+        _environment.Config.AgentConfig.AutoControlApproval = AgentApprovalMode.Always;
+        Client.Reply(Call("c1", "runs_start", ("planId", "pln_1")));
+        await Service.SendAsync("跑每日任务");
+        Assert.Equal((AgentApprovalStatus.Pending, false), (Approvals[0].Status, Approvals[0].GrantsConversation));
+        Assert.Empty(_environment.Operations.Calls);
+    }
+
+    /// <summary>选择“以后不再问”后，自动模式不用问的立即执行，其余继续等待；之后的对话也使用自动模式。</summary>
+    [Fact]
+    public async Task SwitchingToAuto_ShouldReleasePendingOperations()
+    {
+        Client.Reply(Call("c1", "runs_start", ("planId", "pln_1")), Call("c2", "plans_delete", ("planId", "pln_2"))).Reply(new TextContent("完成。"));
+        await Service.SendAsync("跑一个，删一个");
+        Assert.Equal([true, false], Approvals.Select(item => item.OffersAuto));
+
+        await Service.SetModeAsync(AgentPermissionMode.Auto);
+        Assert.Equal([AgentApprovalStatus.Approved, AgentApprovalStatus.Pending], Approvals.Select(item => item.Status));
+        await Service.DecideAsync(Approvals[1], false);
+        Assert.Equal(["start pln_1"], _environment.Operations.Calls);
+
+        Service.StartNew();
+        Assert.Equal(AgentPermissionMode.Auto, Service.Mode);
+    }
+
+    /// <summary>完全放行时删除也直接执行，只对当前对话有效，重新打开后也不保留。</summary>
+    [Fact]
+    public async Task Unrestricted_ShouldOnlyAffectCurrentConversation()
+    {
+        await Service.SetModeAsync(AgentPermissionMode.Unrestricted);
+        Client.Reply(Call("c1", "plans_delete", ("planId", "pln_1"))).Reply(new TextContent("删掉了。"));
+        await Service.SendAsync("删掉每日任务");
+        Assert.Equal(["delete pln_1"], _environment.Operations.Calls);
+
+        var id = Service.Conversation.Id;
+        Service.StartNew();
+        Assert.Equal(AgentPermissionMode.Confirm, Service.Mode);
+        Assert.True(await Service.OpenAsync(id));
+        Assert.Equal(AgentPermissionMode.Confirm, Service.Mode);
+    }
+
+    /// <summary>回复途中换成更严格的模式，之后提出的操作立即按新的模式判断。</summary>
+    [Fact]
+    public async Task SwitchingWhileReplying_ShouldAffectNextOperation()
+    {
+        _environment.Config.AgentConfig.Mode = AgentPermissionMode.Auto;
+        _environment.Operations.OnStatus = _ => Service.SetModeAsync(AgentPermissionMode.Confirm);
+        Client.Reply(Call("c1", "runs_start", ("planId", "pln_1"))).Reply(Call("c2", "system_status")).Reply(Call("c3", "runs_start", ("planId", "pln_2")));
+        await Service.SendAsync("跑两个");
+        Assert.Equal(["start pln_1", "status"], _environment.Operations.Calls);
+        Assert.Equal([AgentApprovalStatus.Completed, AgentApprovalStatus.Pending], Approvals.Select(item => item.Status));
+    }
+
+    /// <summary>修改战斗队伍后可以撤销；之后又被改过时不覆盖。</summary>
+    [Fact]
+    public async Task CombatTeams_ShouldUndo()
+    {
+        _environment.Config.AgentConfig.Mode = AgentPermissionMode.Auto;
+        var original = await _environment.TaskStore.LoadCombatTeamsAsync();
+        var name = original.Teams[0].Name;
+        await RenameAsync("c1", "新名字");
+        Assert.Equal("新名字", (await _environment.TaskStore.LoadCombatTeamsAsync()).Teams[0].Name);
+        Assert.True(Approvals[0].CanUndo);
+        await Service.UndoAsync(Approvals[0]);
+        Assert.Equal(AgentApprovalStatus.Undone, Approvals[0].Status);
+        Assert.Equal(name, (await _environment.TaskStore.LoadCombatTeamsAsync()).Teams[0].Name);
+
+        await RenameAsync("c2", "新名字");
+        var edited = await _environment.TaskStore.LoadCombatTeamsAsync();
+        edited.Teams[0].Name = "用户改的名字";
+        await _environment.TaskStore.SaveCombatTeamsAsync(edited);
+        await Service.UndoAsync(Approvals[1]);
+        Assert.NotNull(Approvals[1].Message);
+        Assert.Equal("用户改的名字", (await _environment.TaskStore.LoadCombatTeamsAsync()).Teams[0].Name);
+        return;
+
+        async Task RenameAsync(string callId, string newName)
+        {
+            var teams = await _environment.TaskStore.LoadCombatTeamsAsync();
+            teams.Teams[0].Name = newName;
+            Client.Reply(Call(callId, "combat_teams_update", ("document", JsonNode.Parse(PuloniaTaskJson.Write(teams))))).Reply(new TextContent("改好了。"));
+            await Service.SendAsync("改队伍名称");
+        }
+    }
+
+    /// <summary>撤销任务计划时恢复全部内容，包括助手不能写入的 Shell 任务。</summary>
+    [Fact]
+    public async Task Plan_ShouldRestoreShellTask()
+    {
+        var store = _environment.TaskStore;
+        var plan = await store.SavePlanAsync(new PuloniaTaskPlan
+        {
+            Name = "每日任务",
+            RootTask = new PuloniaTask { Name = "根", Children = [new PuloniaTask { Name = "命令", TaskType = "shell", Path = "script" }] }
+        });
+        var undo = _environment.CreateUndo();
+        var backup = await undo.BackupAsync("plans.update", new JsonObject { ["planId"] = plan.Id }, CancellationToken.None);
+
+        var changed = PuloniaTaskJson.ClonePlan(plan);
+        changed.RootTask.Children.Clear();
+        await store.SavePlanAsync(changed);
+        backup = await undo.CompleteAsync("plans.update", backup!);
+        Assert.True(await undo.RestoreAsync("plans.update", backup!));
+        Assert.Equal("命令", Assert.Single((await store.LoadPlanAsync(plan.Id))!.RootTask.Children).Name);
+
+        // 已经撤销过，内容与修改后不同，不再写回
+        Assert.False(await undo.RestoreAsync("plans.update", backup!));
+    }
+
     /// <summary>截图很多时只发送最近几张。</summary>
     [Fact]
     public async Task Screenshots_ShouldSendOnlyRecent()
     {
         _environment.Config.AgentConfig.SupportsImages = true;
-        _environment.Config.AgentConfig.ScreenApproval = AgentApprovalMode.Direct;
+        _environment.Config.AgentConfig.Mode = AgentPermissionMode.Auto;
         for (var i = 1; i <= 5; i++)
         {
             Client.Reply(Call("c" + i, "runtime_screenshot"));
@@ -120,9 +256,9 @@ public sealed class AgentServiceTests : IDisposable
 
         Client.Reply(new TextContent("看完了。"));
         await Service.SendAsync("看五次");
-        var steps = Service.Conversation.Items.OfType<AgentStepGroup>().SelectMany(group => group.Steps).ToArray();
-        Assert.Equal(5, steps.Length);
-        Assert.Equal(steps.TakeLast(3).Select(step => step.Image), FindImages(Client.Requests[^1]).Select(image => image.Data.ToArray()));
+        Assert.Equal(5, Approvals.Length);
+        Assert.All(Approvals, approval => Assert.True(approval.IsCompact));
+        Assert.Equal(Approvals.TakeLast(3).Select(approval => approval.Image), FindImages(Client.Requests[^1]).Select(image => image.Data.ToArray()));
     }
 
     /// <summary>模型不能看图时不提供截图。</summary>
@@ -197,7 +333,7 @@ public sealed class AgentServiceTests : IDisposable
         Assert.Equal(original, pick.Enabled);
         Assert.Equal(AgentApprovalStatus.Undone, Approvals[0].Status);
 
-        // 默认每次都问
+        // 逐项确认时每次都问
         await Service.SendAsync("再改一次");
         await Service.DecideAsync(Approvals[1], true);
         pick.Enabled = original;

@@ -24,13 +24,14 @@ namespace BetterGenshinImpact.Service.Agent;
 /// <param name="connections">模型连接。</param>
 /// <param name="toolbox">工具。</param>
 /// <param name="describer">生成确认卡片的内容。</param>
+/// <param name="undo">撤销修改。</param>
 /// <param name="privacy">个人信息的替换。</param>
 /// <param name="images">截取的画面。</param>
 /// <param name="store">对话文件。</param>
 /// <param name="createClient">创建模型客户端。</param>
 /// <param name="logger">日志。</param>
 public sealed partial class AgentService(AllConfig config, AgentConnectionService connections, AgentToolbox toolbox, AgentApprovalDescriber describer,
-    AgentPrivacyFilter privacy, AgentImageStore images, AgentConversationStore store, Func<LlmConnection, IChatClient> createClient, ILogger<AgentService> logger) : ObservableObject
+    AgentChangeUndo undo, AgentPrivacyFilter privacy, AgentImageStore images, AgentConversationStore store, Func<LlmConnection, IChatClient> createClient, ILogger<AgentService> logger) : ObservableObject
 {
     /// <summary>标题的最大长度。</summary>
     private const int MaxTitleLength = 30;
@@ -43,6 +44,7 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
 
     /// <summary>当前对话。</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Mode))]
     private AgentConversation _conversation = new();
 
     /// <summary>是否正在回复。</summary>
@@ -51,6 +53,9 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
 
     /// <summary>停止当前回复。</summary>
     private CancellationTokenSource? _cancellation;
+
+    /// <summary>当前对话使用的模式。</summary>
+    public AgentPermissionMode Mode => Conversation.IsUnrestricted ? AgentPermissionMode.Unrestricted : config.AgentConfig.Mode;
 
     /// <summary>当前对话中等待用户决定的操作。</summary>
     private IEnumerable<AgentApproval> PendingApprovals
@@ -133,6 +138,37 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
     /// <summary>从中断的地方继续。</summary>
     public Task RetryAsync() => IsBusy || PendingApprovals.Any() ? Task.CompletedTask : RunAsync(CreateApprovalAnswers);
 
+    /// <summary>
+    /// 切换模式。完全放行只对当前对话有效，其余对之后的对话也有效。
+    /// 等待确认的操作按新的模式重新判断，不用再问的立即执行；正在回复时，之后提出的操作使用新的模式。
+    /// </summary>
+    /// <param name="mode">新的模式。</param>
+    public async Task SetModeAsync(AgentPermissionMode mode)
+    {
+        Conversation.IsUnrestricted = mode == AgentPermissionMode.Unrestricted;
+        if (!Conversation.IsUnrestricted)
+        {
+            config.AgentConfig.Mode = mode;
+        }
+
+        OnPropertyChanged(nameof(Mode));
+        if (IsBusy)
+        {
+            return;
+        }
+
+        var released = PendingApprovals.Where(item => !RequiresApproval(item.OperationId, item.Category)).ToArray();
+        foreach (var approval in released)
+        {
+            approval.Status = AgentApprovalStatus.Approved;
+        }
+
+        if (released.Length > 0)
+        {
+            await ContinueAsync();
+        }
+    }
+
     /// <summary>允许或不允许一个操作；同一次提出的操作全部决定后继续。</summary>
     /// <param name="approval">等待确认的操作。</param>
     /// <param name="isAllowed">是否允许。</param>
@@ -153,6 +189,12 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
             }
         }
 
+        await ContinueAsync();
+    }
+
+    /// <summary>用户作出决定后继续；同一次提出的操作还有没决定的，先等着。</summary>
+    private async Task ContinueAsync()
+    {
         if (PendingApprovals.Any())
         {
             store.Save(Conversation);
@@ -162,27 +204,29 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
         await RunAsync(CreateApprovalAnswers);
     }
 
-    /// <summary>撤销一次设置修改；之后又被改过时不覆盖，只说明原因。</summary>
+    /// <summary>这个操作现在执行前是否要问用户。</summary>
+    private bool RequiresApproval(string operationId, AgentOperationCategory category)
+        => AgentApprovalPolicy.RequiresApproval(operationId, category, Mode, config.AgentConfig, Conversation.GrantedCategories);
+
+    /// <summary>撤销一次修改；之后又被改过时不覆盖，只说明原因。</summary>
     public async Task UndoAsync(AgentApproval approval)
     {
-        if (!approval.CanUndo || approval.Undo is not { After: { } after } undo)
+        if (!approval.CanUndo || approval.Backup is not { } backup)
         {
             return;
         }
 
         try
         {
-            var current = await describer.ReadSettingsAsync(undo.Section, after.Select(item => item.Key), CancellationToken.None);
-            if (!JsonNode.DeepEquals(current, after))
+            if (await undo.RestoreAsync(approval.OperationId, backup))
             {
-                approval.Message = "这些设置之后又被修改过，没有撤销。";
-                return;
+                approval.Status = AgentApprovalStatus.Undone;
+                approval.Message = null;
             }
-
-            await toolbox.Operations.InvokeAsync(AgentApprovalDescriber.UpdateSettingsId,
-                new JsonObject { ["section"] = undo.Section, ["values"] = undo.Before.DeepClone() });
-            approval.Status = AgentApprovalStatus.Undone;
-            approval.Message = null;
+            else
+            {
+                approval.Message = "这些内容之后又被修改过，没有撤销。";
+            }
         }
         catch (Exception exception)
         {
@@ -270,7 +314,7 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
         ChatHistoryProvider = history,
         ChatOptions = new ChatOptions
         {
-            Instructions = AgentPrompt.Create(DateTimeOffset.Now, config.AgentConfig.SupportsImages),
+            Instructions = AgentPrompt.Create(DateTimeOffset.Now, config.AgentConfig.SupportsImages, Mode),
             Tools = config.AgentConfig.SupportsTools ? toolbox.CreateModelTools(config.AgentConfig) : null
         }
     });
@@ -386,9 +430,10 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
                 approval.Status = isFailed ? AgentApprovalStatus.Failed : AgentApprovalStatus.Completed;
                 approval.Message = isFailed ? ReadFailure(text) : null;
                 approval.Image = image;
-                if (!isFailed && approval.Undo is { } undo)
+                if (!isFailed && approval.Backup is { } backup)
                 {
-                    await CompleteUndoAsync(conversation, approval, undo);
+                    approval.Backup = await undo.CompleteAsync(approval.OperationId, backup);
+                    store.Save(conversation);
                 }
             }
 
@@ -403,24 +448,8 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
         }
     }
 
-    /// <summary>设置修改完成后记下现在的值，撤销时用来判断之后有没有被再次修改。</summary>
-    private async Task CompleteUndoAsync(AgentConversation conversation, AgentApproval approval, AgentSettingsUndo undo)
-    {
-        try
-        {
-            approval.Undo = undo with { After = await describer.ReadSettingsAsync(undo.Section, undo.Before.Select(item => item.Key), CancellationToken.None) };
-            store.Save(conversation);
-        }
-        catch (Exception exception)
-        {
-            // 只影响撤销
-            logger.LogWarning(exception, "记录设置修改结果失败，不能撤销");
-            approval.Undo = null;
-        }
-    }
-
     /// <summary>
-    /// 为可能要确认的操作添加卡片。本次对话已经允许过的不再询问，仍显示卡片，让用户看到做了什么并能撤销。
+    /// 为会产生影响的操作添加卡片。按当前模式不用问的直接执行，仍显示卡片，让用户看到做了什么并能撤销。
     /// </summary>
     private async Task AddApprovalsAsync(AgentConversation conversation, IReadOnlyList<ToolApprovalRequestContent> requests, CancellationToken ct)
     {
@@ -429,38 +458,29 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
         {
             var call = (FunctionCallContent)request.ToolCall;
             var tool = toolbox.Tools.GetValueOrDefault(call.Name);
+            var operationId = tool?.OperationId ?? call.Name;
             var category = tool?.Category ?? AgentOperationCategory.Destructive;
-            var needsApproval = AgentApprovalPolicy.RequiresApproval(category, config.AgentConfig, conversation.GrantedCategories);
             var arguments = AgentTool.ReadArguments(call.Arguments, privacy);
+            var rows = tool is null ? [] : await describer.DescribeAsync(tool, arguments, ct);
+            var backup = await undo.BackupAsync(operationId, arguments, ct);
+            // 准备卡片时用户可能切换模式，所以最后才判断
+            var needsApproval = RequiresApproval(operationId, category);
             conversation.Items.Add(new AgentApproval
             {
                 CallId = call.CallId,
-                OperationId = tool?.OperationId ?? call.Name,
+                OperationId = operationId,
                 Category = category,
                 Title = tool is null ? call.Name : AgentApprovalDescriber.GetTitle(tool.OperationId, tool.Description),
-                Rows = tool is null ? [] : await describer.DescribeAsync(tool, arguments, ct),
+                Rows = rows,
                 Request = JsonSerializer.SerializeToElement<AIContent>(request, AgentAbstractionsJsonUtilities.DefaultOptions),
-                GrantsConversation = AgentApprovalPolicy.GetMode(category, config.AgentConfig) == AgentApprovalMode.OncePerConversation,
-                Undo = tool?.OperationId == AgentApprovalDescriber.UpdateSettingsId ? await ReadUndoAsync(arguments, ct) : null,
-                // 看画面和操作键鼠会反复进行，允许过之后只占一行，不刷屏
+                GrantsConversation = AgentApprovalPolicy.GetApproval(operationId, category, Mode, config.AgentConfig) == AgentApprovalMode.OncePerConversation,
+                OffersAuto = Mode == AgentPermissionMode.Confirm
+                    && AgentApprovalPolicy.GetApproval(operationId, category, AgentPermissionMode.Auto, config.AgentConfig) == AgentApprovalMode.Direct,
+                Backup = backup,
+                // 看画面和操作键鼠会反复进行，不用问时只占一行，不刷屏
                 IsCompact = !needsApproval && category is (AgentOperationCategory.Screen or AgentOperationCategory.Input),
                 Status = needsApproval ? AgentApprovalStatus.Pending : AgentApprovalStatus.Approved
             });
-        }
-    }
-
-    /// <summary>记下修改前的设置；参数不正确时不能撤销。</summary>
-    private async Task<AgentSettingsUndo?> ReadUndoAsync(JsonObject arguments, CancellationToken ct)
-    {
-        try
-        {
-            var section = (string)arguments["section"]!;
-            var before = await describer.ReadSettingsAsync(section, arguments["values"]!.AsObject().Select(item => item.Key), ct);
-            return new AgentSettingsUndo(section, before, null);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            return null;
         }
     }
 

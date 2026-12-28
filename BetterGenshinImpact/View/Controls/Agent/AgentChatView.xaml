@@ -10,6 +10,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:model="clr-namespace:BetterGenshinImpact.Service.Agent.Model"
              xmlns:pages="clr-namespace:BetterGenshinImpact.ViewModel.Pages.Agent"
+             xmlns:service="clr-namespace:BetterGenshinImpact.Service.Agent"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              d:DataContext="{d:DesignInstance Type=pages:AgentChatViewModel}"
              d:DesignHeight="640"
@@ -179,7 +180,36 @@
             </StackPanel>
         </DataTemplate>
 
-        <!--  确认卡片：内容由程序按实际参数生成；之前允许过、会反复进行的操作先只显示一行  -->
+        <!--  模式菜单中的一项：名称、说明，当前模式打勾  -->
+        <Style x:Key="ModeItem" BasedOn="{StaticResource {x:Type MenuItem}}" TargetType="MenuItem">
+            <Setter Property="CommandParameter" Value="{Binding Mode, Mode=OneWay}" />
+            <Setter Property="Command" Value="{Binding DataContext.SetModeCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+            <Setter Property="AutomationProperties.Name" Value="{Binding Name, Mode=OneWay}" />
+            <Setter Property="HeaderTemplate">
+                <Setter.Value>
+                    <DataTemplate DataType="{x:Type pages:AgentModeOption}">
+                        <DockPanel Width="380" Margin="0,4">
+                            <ui:SymbolIcon Margin="12,0,0,0"
+                                           DockPanel.Dock="Right"
+                                           FontSize="16"
+                                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                           Symbol="Checkmark24"
+                                           Visibility="{Binding IsSelected, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <StackPanel>
+                                <TextBlock Text="{Binding Name, Mode=OneWay}" />
+                                <TextBlock Margin="0,2,0,0"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           Text="{Binding Description, Mode=OneWay}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                        </DockPanel>
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!--  操作卡片：内容由程序按实际参数生成；不用问、会反复进行的操作先只显示一行  -->
         <DataTemplate DataType="{x:Type model:AgentApproval}">
             <StackPanel>
                 <ToggleButton Margin="0,0,0,12"
@@ -283,6 +313,12 @@
                                            Command="{Binding DataContext.RejectCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                            CommandParameter="{Binding}"
                                            Content="{i18n:T 不允许}" />
+                                <ui:Button Margin="8,0,0,0"
+                                           Command="{Binding DataContext.SetModeCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                           CommandParameter="{x:Static service:AgentPermissionMode.Auto}"
+                                           Content="{i18n:T 允许，以后不再问}"
+                                           ToolTip="{i18n:T 切换到自动模式：除删除、退出和不能撤销的修改外，都直接执行}"
+                                           Visibility="{Binding OffersAuto, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                 <TextBlock x:Name="Hint"
                                            HorizontalAlignment="Right"
                                            VerticalAlignment="Center"
@@ -367,9 +403,10 @@
                        TextWrapping="Wrap"
                        Visibility="{Binding Settings.SupportsTools, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
             <Grid>
-                <ui:TextBox MinHeight="72"
-                            MaxHeight="200"
-                            Padding="12,10,56,10"
+                <!--  下方留出一行，放模式和发送按钮  -->
+                <ui:TextBox MinHeight="100"
+                            MaxHeight="230"
+                            Padding="12,10,12,50"
                             VerticalContentAlignment="Top"
                             AcceptsReturn="True"
                             ClearButtonEnabled="False"
@@ -385,6 +422,34 @@
                         <behavior:FocusWhenVisibleBehavior />
                     </b:Interaction.Behaviors>
                 </ui:TextBox>
+                <!--  模式：哪些操作直接执行，哪些先问用户  -->
+                <ui:DropDownButton Height="32"
+                                   Margin="6,0,0,10"
+                                   Padding="8,0"
+                                   HorizontalAlignment="Left"
+                                   VerticalAlignment="Bottom"
+                                   Appearance="Transparent"
+                                   AutomationProperties.Name="{i18n:T 模式}"
+                                   BorderThickness="0"
+                                   Content="{Binding CurrentMode.Name, Mode=OneWay}"
+                                   FontSize="12.5"
+                                   ToolTip="{i18n:T 哪些操作直接执行，哪些先问你}">
+                    <ui:DropDownButton.Style>
+                        <Style BasedOn="{StaticResource {x:Type ui:DropDownButton}}" TargetType="ui:DropDownButton">
+                            <Style.Triggers>
+                                <!--  完全放行时一直提醒  -->
+                                <DataTrigger Binding="{Binding CurrentMode.Mode, Mode=OneWay}" Value="{x:Static service:AgentPermissionMode.Unrestricted}">
+                                    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ui:DropDownButton.Style>
+                    <ui:DropDownButton.Flyout>
+                        <ContextMenu DataContext="{Binding PlacementTarget.DataContext, Mode=OneWay, RelativeSource={RelativeSource Self}}"
+                                     ItemContainerStyle="{StaticResource ModeItem}"
+                                     ItemsSource="{Binding Modes, Mode=OneWay}" />
+                    </ui:DropDownButton.Flyout>
+                </ui:DropDownButton>
                 <ui:Button Width="34"
                            Height="34"
                            Margin="0,0,10,10"

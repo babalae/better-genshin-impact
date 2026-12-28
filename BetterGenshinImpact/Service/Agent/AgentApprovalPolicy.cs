@@ -3,6 +3,19 @@ using System.Collections.Generic;
 
 namespace BetterGenshinImpact.Service.Agent;
 
+/// <summary>助手的模式：哪些操作直接执行，哪些先问用户。取值写入配置文件，不能调整顺序。</summary>
+public enum AgentPermissionMode
+{
+    /// <summary>逐项确认：只有查看和停止直接执行。</summary>
+    Confirm,
+
+    /// <summary>自动：直接执行，删除、退出和不能撤销的修改仍先问；用户可以在设置中增加要问的类别。</summary>
+    Auto,
+
+    /// <summary>完全放行：全部直接执行，只对当前对话有效。</summary>
+    Unrestricted
+}
+
 /// <summary>执行操作前的确认方式。取值写入配置文件，不能调整顺序。</summary>
 public enum AgentApprovalMode
 {
@@ -34,7 +47,7 @@ public enum AgentOperationCategory
     /// <summary>修改设置、计划和队伍等已保存的内容。</summary>
     Change,
 
-    /// <summary>删除内容、关闭游戏和退出软件，始终要确认。</summary>
+    /// <summary>删除内容、关闭游戏和退出软件，除完全放行外始终要确认。</summary>
     Destructive,
 
     /// <summary>操作键鼠、把游戏切到前台。会占用用户的键鼠，能做的事也不限于软件已有的功能，所以与启动任务分开。</summary>
@@ -42,7 +55,7 @@ public enum AgentOperationCategory
 }
 
 /// <summary>
-/// 判断助手的操作是直接执行还是先问用户。只依据操作本身和用户的设置，不参考模型给出的说明。
+/// 判断助手的操作是直接执行还是先问用户。只依据操作本身、当前模式和用户的设置，不参考模型给出的说明。
 /// </summary>
 public static class AgentApprovalPolicy
 {
@@ -81,6 +94,12 @@ public static class AgentApprovalPolicy
         ["system.shutdown"] = AgentOperationCategory.Destructive
     };
 
+    /// <summary>
+    /// 自动模式下可以直接执行的修改：能够撤销，或只新建内容、不影响已有的。
+    /// 没有列出的每次都问，例如启用插件会运行第三方代码；以后新增的修改类操作默认也要问。
+    /// </summary>
+    private static readonly HashSet<string> DirectChanges = [.. AgentChangeUndo.SupportedOperations, "plans.create", "keyMacros.create"];
+
     /// <summary>助手能否使用这个操作。</summary>
     /// <param name="operationId">操作 ID。</param>
     public static bool IsOffered(string operationId) => !ExcludedOperations.Contains(operationId);
@@ -96,27 +115,53 @@ public static class AgentApprovalPolicy
             _ => AgentOperationCategory.Change
         };
 
-    /// <summary>取得类别当前的确认方式。</summary>
+    /// <summary>这类操作是否在任何模式下都直接执行。</summary>
     /// <param name="category">操作类别。</param>
-    /// <param name="config">助手设置。</param>
-    public static AgentApprovalMode GetMode(AgentOperationCategory category, AgentConfig config) => category switch
+    public static bool IsAlwaysDirect(AgentOperationCategory category) => category is AgentOperationCategory.View or AgentOperationCategory.Halt;
+
+    /// <summary>取得操作在指定模式下的确认方式。</summary>
+    /// <param name="operationId">操作 ID。</param>
+    /// <param name="category">操作类别。</param>
+    /// <param name="mode">模式。</param>
+    /// <param name="config">助手设置，只影响自动模式。</param>
+    public static AgentApprovalMode GetApproval(string operationId, AgentOperationCategory category, AgentPermissionMode mode, AgentConfig config)
     {
-        AgentOperationCategory.View => config.ViewApproval,
-        AgentOperationCategory.Screen => config.ScreenApproval,
-        AgentOperationCategory.Halt => AgentApprovalMode.Direct,
-        AgentOperationCategory.Control => config.ControlApproval,
-        AgentOperationCategory.Change => config.ChangeApproval,
-        AgentOperationCategory.Input => config.InputApproval,
-        // 不受设置影响
-        _ => AgentApprovalMode.Always
-    };
+        // 1. 不受设置影响的情况
+        if (IsAlwaysDirect(category) || mode == AgentPermissionMode.Unrestricted)
+        {
+            return AgentApprovalMode.Direct;
+        }
+
+        if (category == AgentOperationCategory.Destructive)
+        {
+            return AgentApprovalMode.Always;
+        }
+
+        // 2. 逐项确认：修改每次都问，其他类别允许一次后本次对话不再问
+        if (mode == AgentPermissionMode.Confirm)
+        {
+            return category == AgentOperationCategory.Change ? AgentApprovalMode.Always : AgentApprovalMode.OncePerConversation;
+        }
+
+        // 3. 自动：按用户的设置
+        return category switch
+        {
+            AgentOperationCategory.Screen => config.AutoScreenApproval,
+            AgentOperationCategory.Input => config.AutoInputApproval,
+            AgentOperationCategory.Control => config.AutoControlApproval,
+            AgentOperationCategory.Change when DirectChanges.Contains(operationId) => config.AutoChangeApproval,
+            _ => AgentApprovalMode.Always
+        };
+    }
 
     /// <summary>这次执行前是否要问用户。</summary>
+    /// <param name="operationId">操作 ID。</param>
     /// <param name="category">操作类别。</param>
+    /// <param name="mode">模式。</param>
     /// <param name="config">助手设置。</param>
     /// <param name="granted">本次对话中已经允许过的类别。</param>
-    public static bool RequiresApproval(AgentOperationCategory category, AgentConfig config, IReadOnlySet<AgentOperationCategory> granted)
-        => GetMode(category, config) switch
+    public static bool RequiresApproval(string operationId, AgentOperationCategory category, AgentPermissionMode mode, AgentConfig config,
+        IReadOnlySet<AgentOperationCategory> granted) => GetApproval(operationId, category, mode, config) switch
         {
             AgentApprovalMode.Direct => false,
             AgentApprovalMode.OncePerConversation => !granted.Contains(category),

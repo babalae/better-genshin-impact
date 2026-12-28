@@ -30,25 +30,25 @@ public partial class AgentConfig : ObservableObject
     [ObservableProperty]
     private bool _supportsImages;
 
-    /// <summary>查看类操作的确认方式。</summary>
+    /// <summary>对话使用的模式。完全放行只对一个对话有效，不保存在这里，见 <see cref="AgentService.Mode"/>。</summary>
     [ObservableProperty]
-    private AgentApprovalMode _viewApproval = AgentApprovalMode.Direct;
+    private AgentPermissionMode _mode = AgentPermissionMode.Auto;
 
-    /// <summary>查看游戏画面的确认方式。</summary>
+    /// <summary>自动模式下，查看游戏画面的确认方式。</summary>
     [ObservableProperty]
-    private AgentApprovalMode _screenApproval = AgentApprovalMode.OncePerConversation;
+    private AgentApprovalMode _autoScreenApproval = AgentApprovalMode.Direct;
 
-    /// <summary>操作键鼠的确认方式。</summary>
+    /// <summary>自动模式下，操作键鼠的确认方式。</summary>
     [ObservableProperty]
-    private AgentApprovalMode _inputApproval = AgentApprovalMode.OncePerConversation;
+    private AgentApprovalMode _autoInputApproval = AgentApprovalMode.Direct;
 
-    /// <summary>启动和停止类操作的确认方式。</summary>
+    /// <summary>自动模式下，启动和停止类操作的确认方式。</summary>
     [ObservableProperty]
-    private AgentApprovalMode _controlApproval = AgentApprovalMode.OncePerConversation;
+    private AgentApprovalMode _autoControlApproval = AgentApprovalMode.Direct;
 
-    /// <summary>修改类操作的确认方式。</summary>
+    /// <summary>自动模式下，修改类操作的确认方式；不能撤销的修改不受影响，始终要问。</summary>
     [ObservableProperty]
-    private AgentApprovalMode _changeApproval = AgentApprovalMode.Always;
+    private AgentApprovalMode _autoChangeApproval = AgentApprovalMode.Direct;
 
     /// <summary>是否已经连接过模型。</summary>
     [JsonIgnore]

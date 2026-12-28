@@ -50,23 +50,9 @@ public sealed partial class AgentPageViewModel : ViewModel
     /// <summary>助手设置。</summary>
     public AgentConfig Settings { get; }
 
-    /// <summary>查看类操作可以选择的确认方式。</summary>
-    public IReadOnlyList<AgentApprovalOption> ViewOptions { get; } = CreateOptions(AgentApprovalMode.Direct, AgentApprovalMode.Always);
-
-    /// <summary>查看游戏画面可以选择的确认方式。</summary>
-    public IReadOnlyList<AgentApprovalOption> ScreenOptions { get; } =
-        CreateOptions(AgentApprovalMode.OncePerConversation, AgentApprovalMode.Always, AgentApprovalMode.Direct);
-
-    /// <summary>操作键鼠可以选择的确认方式。</summary>
-    public IReadOnlyList<AgentApprovalOption> InputOptions { get; } =
-        CreateOptions(AgentApprovalMode.OncePerConversation, AgentApprovalMode.Always, AgentApprovalMode.Direct);
-
-    /// <summary>启动和停止类操作可以选择的确认方式。</summary>
-    public IReadOnlyList<AgentApprovalOption> ControlOptions { get; } =
-        CreateOptions(AgentApprovalMode.OncePerConversation, AgentApprovalMode.Always, AgentApprovalMode.Direct);
-
-    /// <summary>修改类操作可以选择的确认方式。</summary>
-    public IReadOnlyList<AgentApprovalOption> ChangeOptions { get; } = CreateOptions(AgentApprovalMode.Always, AgentApprovalMode.OncePerConversation);
+    /// <summary>自动模式下，每类操作可以选择的确认方式。</summary>
+    public IReadOnlyList<AgentApprovalOption> ApprovalOptions { get; } =
+        CreateOptions(AgentApprovalMode.Direct, AgentApprovalMode.OncePerConversation, AgentApprovalMode.Always);
 
     /// <summary>当前显示的部分。</summary>
     [ObservableProperty]

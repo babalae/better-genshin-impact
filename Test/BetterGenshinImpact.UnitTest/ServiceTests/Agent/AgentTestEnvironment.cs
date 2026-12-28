@@ -16,7 +16,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace BetterGenshinImpact.UnitTest.ServiceTests.Agent;
 
-/// <summary>助手测试的运行环境：真实的设置操作、几个模拟的操作和一个按脚本回复的模型。</summary>
+/// <summary>助手测试的运行环境：真实的设置和战斗队伍操作、几个模拟的操作和一个按脚本回复的模型。</summary>
 internal sealed class AgentTestEnvironment : IDisposable
 {
     /// <summary>测试账户的 UID。</summary>
@@ -43,16 +43,22 @@ internal sealed class AgentTestEnvironment : IDisposable
     /// <summary>对话文件。</summary>
     public AgentConversationStore Store { get; }
 
+    /// <summary>任务计划和战斗队伍的存储。</summary>
+    public PuloniaTaskStore TaskStore { get; }
+
     /// <summary>被测试的服务。</summary>
     public AgentService Service { get; }
 
     public AgentTestEnvironment()
     {
-        _registry = new ExternalOperationRegistry([Operations, new SettingsOperations(Config, new MemoryConfigService(Config))], true,
-            NullLogger<ExternalOperationRegistry>.Instance);
+        TaskStore = new PuloniaTaskStore(Path.Combine(_directory, "Pulonia"));
+        _registry = new ExternalOperationRegistry([Operations, new SettingsOperations(Config, new MemoryConfigService(Config)), new TeamProfileOperations(TaskStore)],
+            true, NullLogger<ExternalOperationRegistry>.Instance);
         Store = new AgentConversationStore(_directory, NullLogger<AgentConversationStore>.Instance);
         Config.AgentConfig.Endpoint = "http://127.0.0.1:1/v1";
         Config.AgentConfig.Model = "test";
+        // 多数用例检查确认流程；自动模式的用例自己切换
+        Config.AgentConfig.Mode = AgentPermissionMode.Confirm;
         Service = CreateService();
     }
 
@@ -64,13 +70,17 @@ internal sealed class AgentTestEnvironment : IDisposable
         var privacy = new AgentPrivacyFilter(AccountServiceProxy.Create(), Config, connections);
         var images = new AgentImageStore();
         var toolbox = new AgentToolbox(() => _registry, privacy, images, _directory, NullLogger<ExternalOperationRegistry>.Instance);
-        return new AgentService(Config, connections, toolbox, new AgentApprovalDescriber(() => _registry), privacy, images, Store,
+        return new AgentService(Config, connections, toolbox, new AgentApprovalDescriber(() => _registry), CreateUndo(), privacy, images, Store,
             createClient ?? (_ => Client), NullLogger<AgentService>.Instance);
     }
+
+    /// <summary>建立撤销服务。</summary>
+    public AgentChangeUndo CreateUndo() => new(() => _registry, TaskStore, NullLogger<AgentChangeUndo>.Instance);
 
     /// <inheritdoc />
     public void Dispose()
     {
+        TaskStore.Dispose();
         if (Directory.Exists(_directory))
         {
             Directory.Delete(_directory, true);

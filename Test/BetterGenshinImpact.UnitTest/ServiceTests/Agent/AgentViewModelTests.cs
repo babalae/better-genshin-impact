@@ -29,6 +29,23 @@ public class AgentViewModelTests
         Assert.Null(connection.Test);
     }
 
+    /// <summary>切换模式后，菜单中的标记和按钮上的名称随之改变。</summary>
+    [Fact]
+    public async Task Mode_ShouldUpdateMenu()
+    {
+        using var environment = new AgentTestEnvironment();
+        var chat = new AgentChatViewModel(environment.Service, environment.Config);
+        var changed = new List<string?>();
+        chat.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+
+        await chat.SetModeCommand.ExecuteAsync(AgentPermissionMode.Auto);
+
+        Assert.Equal(AgentPermissionMode.Auto, chat.CurrentMode.Mode);
+        Assert.Single(chat.Modes, option => option.IsSelected);
+        Assert.Contains(nameof(AgentChatViewModel.CurrentMode), changed);
+
+    }
+
     /// <summary>没有连接模型时先显示连接表单，并且不能返回对话。</summary>
     [Fact]
     public void FirstUse_ShouldShowConnection()
