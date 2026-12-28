@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using BetterGenshinImpact.Core.Recognition.OpenCv.FeatureMatch;
 using BetterGenshinImpact.Core.Recognition.OpenCv.TemplateMatch;
 using OpenCvSharp;
 using BetterGenshinImpact.GameTask.Common.Map.MiniMap;
@@ -16,6 +17,9 @@ using static MiniMapMatchConfig;
 public abstract class SceneBaseMapByTemplateMatch : SceneBaseMap
 {
     private readonly MiniMapPreprocessor _miniMapPreprocessor = new();
+    private readonly SparseTileGrayMap.TileCache _tileCache = new();
+    private readonly object _tileCacheLock = new();
+    private bool _useHalfRes;
     
     private List<BaseMapLayerByTemplateMatch> _layers = [];
     private readonly object _layersLock = new();
@@ -32,8 +36,9 @@ public abstract class SceneBaseMapByTemplateMatch : SceneBaseMap
                         // 纯图像匹配可以脱离 WPF 运行，加载素材时不要为日志启动应用宿主。
                         // 只有提瓦特主世界加载耗时明显，其他地图不输出加载提示。
                         var logger = Type == MapTypes.Teyvat && Application.Current is App ? TaskControl.Logger : null;
-                        logger?.LogInformation("[TemplateMatch]提瓦特大陆地图模板加载中，可能耗时较久，请耐心等待...");
-                        Layers = BaseMapLayerByTemplateMatch.LoadLayers(this);
+                        _useHalfRes = SiftOptimizationHelper.IsHalfResTemplateMatchEnabled();
+                        logger?.LogInformation("[TemplateMatch]提瓦特大陆地图模板加载中（0.5x稀疏瓦片={UseHalfRes}），可能耗时较久，请耐心等待...", _useHalfRes);
+                        Layers = BaseMapLayerByTemplateMatch.LoadLayers(this, _useHalfRes);
                         logger?.LogInformation("地图特征点加载完成！");
                     }
                 }
@@ -152,7 +157,8 @@ public abstract class SceneBaseMapByTemplateMatch : SceneBaseMap
     public void GlobalMatch(Mat miniMap, Mat mask, ref MatchResult result)
     {
         SpeedTimer speedTimer = new SpeedTimer("全局匹配");
-        using var context = new MatchContext(miniMap, mask);
+        _ = Layers;
+        using var context = new MatchContext(miniMap, mask, _useHalfRes);
         RoughMatchGlobal(context, ref result);
         speedTimer.Record("全局粗匹配"); 
         ExactMatch(context, ref result);
@@ -164,10 +170,11 @@ public abstract class SceneBaseMapByTemplateMatch : SceneBaseMap
     public void LocalMatch(Mat miniMap, Mat mask, Point2f pos, ref MatchResult result)
     {
         SpeedTimer speedTimer = new SpeedTimer("局部匹配");
-        using var context = new MatchContext(miniMap, mask);
+        _ = Layers;
+        using var context = new MatchContext(miniMap, mask, _useHalfRes);
         RoughMatchLocal(context, pos, ref result);
         speedTimer.Record("局部粗匹配");
-        ExactMatch(context, ref result);
+        ExactMatch(context, ref result, isTracking: result.Layer != null && result.Layer == PrevSuccessResult.Layer);
         speedTimer.Record("精确匹配");
         speedTimer.DebugPrint();
     }
@@ -246,10 +253,42 @@ public abstract class SceneBaseMapByTemplateMatch : SceneBaseMap
         if (flag) result.Confidence = context.NormalizerRough.Confidence();
     }
     
-    public void ExactMatch(MatchContext context, ref MatchResult result)
+    public void ExactMatch(MatchContext context, ref MatchResult result, bool isTracking = false)
     {
         if (result.Layer == null || !result.IsSuccess(2)) return;
-        var (tempPos, tempVal) = result.Layer.ExactMatch(context.MiniMapExact, context.MaskExact, result.MapPos);
+
+        Point2f tempPos;
+        double tempVal;
+        if (result.Layer.UseHalfResFineMap)
+        {
+            if (isTracking)
+            {
+                // 追踪态先尝试更紧的 0.5x 半径（5px），置信度不足时回退至常规 10px 半径
+                (tempPos, tempVal) = result.Layer.ExactMatchHalfRes(
+                    context.MiniMapExact, context.MaskExact, result.MapPos,
+                    _tileCache, _tileCacheLock, HalfExactTrackRadius);
+                if (tempPos != default && context.NormalizerExact.Update(tempVal))
+                {
+                    var trackConf = context.NormalizerExact.Confidence();
+                    if (trackConf >= ConfidenceThresholds[0] && trackConf <= 1)
+                    {
+                        result.MapPos = tempPos;
+                        result.Confidence = trackConf;
+                        LogMatchResult("精确匹配(0.5x追踪)", result);
+                        return;
+                    }
+                }
+            }
+
+            (tempPos, tempVal) = result.Layer.ExactMatchHalfRes(
+                context.MiniMapExact, context.MaskExact, result.MapPos,
+                _tileCache, _tileCacheLock, HalfExactSearchRadius);
+        }
+        else
+        {
+            (tempPos, tempVal) = result.Layer.ExactMatch(context.MiniMapExact, context.MaskExact, result.MapPos);
+        }
+
         if (tempPos != default && context.NormalizerExact.Update(tempVal))
         {
             result.MapPos = tempPos;

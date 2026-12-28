@@ -44,6 +44,9 @@ internal sealed class MiniMapSiftLocator(SceneBaseMap map)
     /// <summary>分类器的地表格号是否与当前地图一致，不一致时只提示一次。</summary>
     private readonly Lazy<bool> _canClassify = new(() => CheckClassifier(map));
 
+    /// <summary>是否启用 SIFT 优化路径（H-IVF RootSIFT u7 + 方向角预过滤 + 156×156 查询 + 3-DOF RANSAC）。</summary>
+    private readonly bool _useSiftOpt = SiftOptimizationHelper.IsSiftOptimizationEnabled();
+
     /// <summary>
     /// 在上一个点位附近匹配，失败返回 null。
     /// 顺序为：上次命中的层、同组其他楼层、整图层邻近块、点位附近的其他分组分层
@@ -52,16 +55,16 @@ internal sealed class MiniMapSiftLocator(SceneBaseMap map)
     /// <param name="previous">上一次成功的结果。</param>
     public MiniMapMatchResult? LocateNearby(Mat miniMap, MiniMapMatchResult previous)
     {
-        using var query = map.SiftMatcher.ExtractQueryFeatures(miniMap);
+        using var query = ExtractQuery(miniMap, out var queryU7);
         var sameGroup = map.GroupLayers
             .Where(layer => previous.IsGroupLayer && layer.LayerGroupId == previous.LayerGroupId)
             .ToList();
         var distance = GroupLayerNearbyDistance * map.MapImageScale;
 
-        return MatchGroupLayers(query, sameGroup.Where(layer => layer.LayerId == previous.LayerId), MinNearbyInliers)
-               ?? MatchGroupLayers(query, sameGroup.Where(layer => layer.LayerId != previous.LayerId), MinNearbyInliers)
-               ?? MatchNearbyBlocks(query, previous.ImagePosition)
-               ?? MatchGroupLayers(query, map.GroupLayers
+        return MatchGroupLayers(query, queryU7, sameGroup.Where(layer => layer.LayerId == previous.LayerId), MinNearbyInliers)
+               ?? MatchGroupLayers(query, queryU7, sameGroup.Where(layer => layer.LayerId != previous.LayerId), MinNearbyInliers)
+               ?? MatchNearbyBlocks(query, queryU7, previous.ImagePosition)
+               ?? MatchGroupLayers(query, queryU7, map.GroupLayers
                    .Except(sameGroup)
                    .Where(layer => Contains(layer.HighlightRect, previous.ImagePosition, distance)), MinNearbyInliers);
     }
@@ -73,7 +76,7 @@ internal sealed class MiniMapSiftLocator(SceneBaseMap map)
     /// </param>
     public MiniMapMatchResult? LocateGlobal(Mat miniMap, bool allowFullSearch)
     {
-        using var query = map.SiftMatcher.ExtractQueryFeatures(miniMap);
+        using var query = ExtractQuery(miniMap, out var queryU7);
         var matchedLayers = new HashSet<BaseMapLayer>();
 
         if (miniMap.Type() == MatType.CV_8UC3 && _canClassify.Value)
@@ -81,7 +84,7 @@ internal sealed class MiniMapSiftLocator(SceneBaseMap map)
             foreach (var region in MiniMapRegionClassifier.Shared!.Classify(miniMap, map.Type, CandidateCount))
             {
                 var groupLayers = map.GroupLayers.Where(layer => region.GroupLayers.Contains((layer.LayerGroupId, layer.Floor))).ToList();
-                var result = MatchRegion(query, region, groupLayers);
+                var result = MatchRegion(query, queryU7, region, groupLayers);
                 Debug.WriteLine($"小地图分区 {region.ClassKey} 匹配{(result == null ? "失败" : "成功")}");
                 if (result != null)
                 {
@@ -98,39 +101,43 @@ internal sealed class MiniMapSiftLocator(SceneBaseMap map)
         }
 
         // 全图匹配：先整图层，再匹配还没试过的分组分层
-        return MatchBase(query, DescriptorMatcherType.FlannBased, MinGlobalInliers)
-               ?? MatchGroupLayers(query, map.GroupLayers.Where(layer => !matchedLayers.Contains(layer)), MinGlobalInliers);
+        return MatchBase(query, queryU7, DescriptorMatcherType.FlannBased, MinGlobalInliers)
+               ?? MatchGroupLayers(query, queryU7, map.GroupLayers.Where(layer => !matchedLayers.Contains(layer)), MinGlobalInliers);
     }
 
     /// <summary>匹配分类结果中的一个分区。</summary>
     /// <param name="query">小地图特征。</param>
+    /// <param name="queryU7">优化模式下的 RootSIFT u7 特征。</param>
     /// <param name="region">分区。</param>
     /// <param name="groupLayers">分区包含的分组分层。</param>
-    private MiniMapMatchResult? MatchRegion(QueryFeatures query, MiniMapRegion region, IReadOnlyList<BaseMapLayer> groupLayers)
+    private MiniMapMatchResult? MatchRegion(QueryFeatures? query, SiftOptimizationHelper.QueryU7Features? queryU7,
+        MiniMapRegion region, IReadOnlyList<BaseMapLayer> groupLayers)
     {
         if (region.GroupLayers.Count > 0)
         {
-            return MatchGroupLayers(query, groupLayers, MinGlobalInliers);
+            return MatchGroupLayers(query, queryU7, groupLayers, MinGlobalInliers);
         }
 
         return region.SurfaceCells.Count > 0
-            ? MatchSurfaceCells(query, region.SurfaceCells)
-            : MatchBase(query, DescriptorMatcherType.BruteForce, MinGlobalInliers);
+            ? MatchSurfaceCells(query, queryU7, region.SurfaceCells)
+            : MatchBase(query, queryU7, DescriptorMatcherType.BruteForce, MinGlobalInliers);
     }
 
     /// <summary>
     /// 逐层匹配分组分层，各层的匹配点不混用，返回内点最多的层。
     /// 同组楼层共用背景，先命中的不一定正确，因此不提前返回
     /// </summary>
-    private MiniMapMatchResult? MatchGroupLayers(QueryFeatures query, IEnumerable<BaseMapLayer> layers, int minInliers)
+    private MiniMapMatchResult? MatchGroupLayers(QueryFeatures? query, SiftOptimizationHelper.QueryU7Features? queryU7,
+        IEnumerable<BaseMapLayer> layers, int minInliers)
     {
         MiniMapMatchResult? best = null;
         var bestInliers = 0;
+        var querySize = queryU7?.ImageSize ?? query!.ImageSize;
         foreach (var layer in layers.Where(layer => layer.EnsureFeatureLoaded()))
         {
-            var transform = Match(query, layer.TrainKeyPoints, layer.TrainDescriptors, DescriptorMatcherType.BruteForce);
+            var transform = Match(query, queryU7, layer.TrainKeyPoints, layer.TrainDescriptors, DescriptorMatcherType.BruteForce, allowGridThin: false);
             if (transform?.InlierCount > bestInliers &&
-                Validate(query, transform, minInliers, position => Contains(layer.CropRect, position), layer) is { } result)
+                Validate(querySize, transform, minInliers, position => Contains(layer.CropRect, position), layer) is { } result)
             {
                 best = result;
                 bestInliers = transform.Value.InlierCount;
@@ -141,7 +148,7 @@ internal sealed class MiniMapSiftLocator(SceneBaseMap map)
     }
 
     /// <summary>匹配地表分区覆盖的特征块。</summary>
-    private MiniMapMatchResult? MatchSurfaceCells(QueryFeatures query, IReadOnlyList<int> cells)
+    private MiniMapMatchResult? MatchSurfaceCells(QueryFeatures? query, SiftOptimizationHelper.QueryU7Features? queryU7, IReadOnlyList<int> cells)
     {
         var layer = map.Layers[0];
         var block = KeyPointFeatureBlockHelper.MergeFeaturesInCells(layer.SplitBlocks, layer.TrainDescriptors, cells);
@@ -152,8 +159,11 @@ internal sealed class MiniMapSiftLocator(SceneBaseMap map)
 
         using (block.Descriptor)
         {
-            var transform = Match(query, block.KeyPointArray, block.Descriptor, DescriptorMatcherType.BruteForce);
-            return Validate(query, transform, MinGlobalInliers, position =>
+            var querySize = queryU7?.ImageSize ?? query!.ImageSize;
+            var transform = queryU7 != null
+                ? MatchTransientOptimized(queryU7, block.KeyPointArray, block.Descriptor)
+                : Match(query, null, block.KeyPointArray, block.Descriptor, DescriptorMatcherType.BruteForce, allowGridThin: false);
+            return Validate(querySize, transform, MinGlobalInliers, position =>
                 Contains(new Rect(default, map.MapSize), position) &&
                 cells.Contains((int)(position.Y / (map.MapSize.Height / map.SplitRow)) * map.SplitCol +
                                (int)(position.X / (map.MapSize.Width / map.SplitCol))), layer);
@@ -161,11 +171,11 @@ internal sealed class MiniMapSiftLocator(SceneBaseMap map)
     }
 
     /// <summary>匹配底图上一个点位周围的 3×3 特征块，没有切块的地图匹配整张底图。</summary>
-    private MiniMapMatchResult? MatchNearbyBlocks(QueryFeatures query, Point2f previous)
+    private MiniMapMatchResult? MatchNearbyBlocks(QueryFeatures? query, SiftOptimizationHelper.QueryU7Features? queryU7, Point2f previous)
     {
         if (map.SplitRow <= 0 || map.SplitCol <= 0)
         {
-            return MatchBase(query, DescriptorMatcherType.BruteForce, MinNearbyInliers);
+            return MatchBase(query, queryU7, DescriptorMatcherType.BruteForce, MinNearbyInliers);
         }
 
         // 与 ChooseBlocks 选取的范围一致
@@ -173,19 +183,23 @@ internal sealed class MiniMapSiftLocator(SceneBaseMap map)
         var width = map.MapSize.Width / map.SplitCol;
         var height = map.MapSize.Height / map.SplitRow;
         var range = new Rect((col - 1) * width, (row - 1) * height, width * 3, height * 3);
+        var querySize = queryU7?.ImageSize ?? query!.ImageSize;
         return MatchBaseLayers(layer =>
         {
             var (keyPoints, descriptors) = layer.ChooseBlocks(previous.X, previous.Y);
-            return Validate(query, Match(query, keyPoints, descriptors, DescriptorMatcherType.BruteForce), MinNearbyInliers,
+            return Validate(querySize, Match(query, queryU7, keyPoints, descriptors, DescriptorMatcherType.BruteForce, allowGridThin: false), MinNearbyInliers,
                 position => Contains(range, position), layer);
         });
     }
 
     /// <summary>匹配整张底图。</summary>
-    private MiniMapMatchResult? MatchBase(QueryFeatures query, DescriptorMatcherType matcherType, int minInliers)
+    private MiniMapMatchResult? MatchBase(QueryFeatures? query, SiftOptimizationHelper.QueryU7Features? queryU7,
+        DescriptorMatcherType matcherType, int minInliers)
     {
         var range = new Rect(default, map.MapSize);
-        return MatchBaseLayers(layer => Validate(query, Match(query, layer.TrainKeyPoints, layer.TrainDescriptors, matcherType), minInliers,
+        var querySize = queryU7?.ImageSize ?? query!.ImageSize;
+        var allowGridThin = map.Type == MapTypes.Teyvat;
+        return MatchBaseLayers(layer => Validate(querySize, Match(query, queryU7, layer.TrainKeyPoints, layer.TrainDescriptors, matcherType, allowGridThin), minInliers,
             position => Contains(range, position), layer));
     }
 
@@ -195,12 +209,52 @@ internal sealed class MiniMapSiftLocator(SceneBaseMap map)
         return map.Layers.Select(match).FirstOrDefault(result => result != null);
     }
 
+    /// <summary>按当前配置提取小地图查询特征（优化模式缩放到 156×156 灰度并量化为 RootSIFT u7）。</summary>
+    private QueryFeatures? ExtractQuery(Mat miniMap, out SiftOptimizationHelper.QueryU7Features? queryU7)
+    {
+        if (!_useSiftOpt)
+        {
+            queryU7 = null;
+            return map.SiftMatcher.ExtractQueryFeatures(miniMap);
+        }
+
+        using var gray = miniMap.Channels() == 1 ? miniMap.Clone() : new Mat();
+        if (miniMap.Channels() == 3)
+        {
+            Cv2.CvtColor(miniMap, gray, ColorConversionCodes.BGR2GRAY);
+        }
+        else if (miniMap.Channels() == 4)
+        {
+            Cv2.CvtColor(miniMap, gray, ColorConversionCodes.BGRA2GRAY);
+        }
+
+        const int targetSize = SiftOptimizationHelper.MiniMapSiftQuerySize;
+        if (gray.Cols == targetSize && gray.Rows == targetSize)
+        {
+            queryU7 = SiftOptimizationHelper.ExtractQueryU7(SiftOptimizationHelper.GetMiniMapSift(), gray);
+        }
+        else
+        {
+            using var resized = new Mat();
+            Cv2.Resize(gray, resized, new Size(targetSize, targetSize), interpolation: InterpolationFlags.Cubic);
+            queryU7 = SiftOptimizationHelper.ExtractQueryU7(SiftOptimizationHelper.GetMiniMapSift(), resized);
+        }
+
+        return null;
+    }
+
     /// <summary>匹配一组特征，单组异常不影响其他候选。</summary>
-    private FeatureTransform? Match(QueryFeatures query, KeyPoint[] keyPoints, Mat descriptors, DescriptorMatcherType matcherType)
+    private FeatureTransform? Match(QueryFeatures? query, SiftOptimizationHelper.QueryU7Features? queryU7,
+        KeyPoint[] keyPoints, Mat descriptors, DescriptorMatcherType matcherType, bool allowGridThin)
     {
         try
         {
-            return Feature2DExtensions.KnnMatchTransform(query, keyPoints, descriptors, matcherType);
+            if (queryU7 != null)
+            {
+                return SiftOptimizationHelper.MatchTransform(queryU7, keyPoints, descriptors, isBigMap: false, allowGridThin: allowGridThin);
+            }
+
+            return Feature2DExtensions.KnnMatchTransform(query!, keyPoints, descriptors, matcherType);
         }
         catch (OpenCVException e)
         {
@@ -209,8 +263,23 @@ internal sealed class MiniMapSiftLocator(SceneBaseMap map)
         }
     }
 
+    /// <summary>优化模式下匹配临时合并特征块，不写入全局 H-IVF 缓存。</summary>
+    private FeatureTransform? MatchTransientOptimized(SiftOptimizationHelper.QueryU7Features queryU7, KeyPoint[] keyPoints, Mat descriptors)
+    {
+        try
+        {
+            var fit = SiftOptimizationHelper.MatchTransientFit(queryU7, keyPoints, descriptors, isBigMap: false);
+            return fit?.ToFeatureTransform(queryU7.ImageSize);
+        }
+        catch (OpenCVException e)
+        {
+            Debug.WriteLine($"地图{map.Type}临时块特征匹配失败:{e.Message}");
+            return null;
+        }
+    }
+
     /// <summary>校验内点数、缩放、层比例和中心位置，全部满足才算定位成功。</summary>
-    private MiniMapMatchResult? Validate(QueryFeatures query, FeatureTransform? match, int minInliers,
+    private MiniMapMatchResult? Validate(Size querySize, FeatureTransform? match, int minInliers,
         Func<Point2f, bool> isInRange, BaseMapLayer layer)
     {
         if (match is not { } transform || transform.InlierCount < minInliers || !transform.IsUniformScale(ScaleTolerance))
@@ -219,7 +288,7 @@ internal sealed class MiniMapSiftLocator(SceneBaseMap map)
         }
 
         // 换算为 1080P 下每个屏幕像素对应的底图像素数，再求层比例
-        var imagePixelsPerScreenPixel = transform.Scale * query.ImageSize.Width / MapAssets.MimiMapRect1080P.Width;
+        var imagePixelsPerScreenPixel = transform.Scale * querySize.Width / MapAssets.MimiMapRect1080P.Width;
         var layerScale = (float)MiniMapMatchConfig.ExactSize / MiniMapMatchConfig.OriginalSize * map.MapImageScale / imagePixelsPerScreenPixel;
         return layerScale is >= MinLayerScale and <= MaxLayerScale && isInRange(transform.Center)
             ? new MiniMapMatchResult(transform.Center, layerScale)

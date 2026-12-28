@@ -53,15 +53,42 @@ public class BigMapTeyvat256Layer : BaseMapLayer
         return _instance;
     }
 
+    public Point2f GetBigMapPosition(Mat greyBigMapMat)
+    {
+        using var resizedGrey = ResizeHelper.Resize(greyBigMapMat, 1d / 4);
+        if (SiftOptimizationHelper.IsSiftOptimizationEnabled())
+        {
+            var fit = SiftOptimizationHelper.MatchBigMapWithClaheRescue(resizedGrey, TrainKeyPoints, TrainDescriptors);
+            return fit is { Inliers: >= 4 } validFit
+                ? validFit.MapPoint(resizedGrey.Cols * 0.5, resizedGrey.Rows * 0.5)
+                : default;
+        }
+
+        return _siftMatcher.Match(TrainKeyPoints, TrainDescriptors, resizedGrey);
+    }
+
     public Rect GetBigMapRect(Mat greyBigMapMat)
     {
-        greyBigMapMat = ResizeHelper.Resize(greyBigMapMat, 1d / 4);
-        return _siftMatcher.KnnMatchRect(TrainKeyPoints, TrainDescriptors, greyBigMapMat);
+        using var resizedGrey = ResizeHelper.Resize(greyBigMapMat, 1d / 4);
+        if (SiftOptimizationHelper.IsSiftOptimizationEnabled())
+        {
+            return MatchRectOptimized(resizedGrey, TrainKeyPoints, TrainDescriptors, cacheTrain: true);
+        }
+
+        return _siftMatcher.KnnMatchRect(TrainKeyPoints, TrainDescriptors, resizedGrey);
     }
 
     public Point2f GetBigMapPosition(Mat greyBigMapMat, Point2f expectedCenter)
     {
         using var resizedGrey = ResizeHelper.Resize(greyBigMapMat, 1d / 4);
+        if (SiftOptimizationHelper.IsSiftOptimizationEnabled())
+        {
+            var optFit = SiftOptimizationHelper.MatchBigMapWithClaheRescue(resizedGrey, TrainKeyPoints, TrainDescriptors);
+            return optFit is { Inliers: >= 4 } validFit
+                ? validFit.MapPoint(resizedGrey.Cols * 0.5, resizedGrey.Rows * 0.5)
+                : default;
+        }
+
         if (!IsValidPoint(expectedCenter) || SplitBlocks.Length == 0 || SplitBlocks[0].Length == 0)
         {
             return _siftMatcher.Match(TrainKeyPoints, TrainDescriptors, resizedGrey);
@@ -117,18 +144,48 @@ public class BigMapTeyvat256Layer : BaseMapLayer
         colStart -= expand;
         colEnd += expand;
 
-        greyBigMapMat = ResizeHelper.Resize(greyBigMapMat, 1d / 4);
+        using var resizedGrey = ResizeHelper.Resize(greyBigMapMat, 1d / 4);
         var mergedBlock = KeyPointFeatureBlockHelper.MergeFeaturesInRange(SplitBlocks, TrainDescriptors, rowStart, rowEnd, colStart, colEnd);
         var keyPoints = mergedBlock.KeyPointArray;
-        var descriptors = mergedBlock.Descriptor!;
+        using var descriptors = mergedBlock.Descriptor!;
 
-        var res = _siftMatcher.KnnMatchRect(keyPoints, descriptors, greyBigMapMat);
+        if (SiftOptimizationHelper.IsSiftOptimizationEnabled())
+        {
+            var localRes = MatchRectOptimized(resizedGrey, keyPoints, descriptors, cacheTrain: false);
+            if (localRes != default)
+            {
+                return localRes;
+            }
+
+            Debug.WriteLine("[提瓦特大地图]自适应扩展搜索失败，退回全图搜索");
+            return MatchRectOptimized(resizedGrey, TrainKeyPoints, TrainDescriptors, cacheTrain: true);
+        }
+
+        var res = _siftMatcher.KnnMatchRect(keyPoints, descriptors, resizedGrey);
         if (res == default)
         {
             Debug.WriteLine("[提瓦特大地图]自适应扩展搜索失败，退回全图搜索");
-            return _siftMatcher.KnnMatchRect(TrainKeyPoints, TrainDescriptors, greyBigMapMat);
+            return _siftMatcher.KnnMatchRect(TrainKeyPoints, TrainDescriptors, resizedGrey);
         }
         return res;
+    }
+
+    /// <summary>优化模式下将 3-DOF 拟合转换为视口包围矩形。</summary>
+    private static Rect MatchRectOptimized(Mat resizedGrey, KeyPoint[] keyPoints, Mat descriptors, bool cacheTrain)
+    {
+        var fit = SiftOptimizationHelper.MatchBigMapWithClaheRescue(resizedGrey, keyPoints, descriptors, cacheTrain);
+        if (fit is not { Inliers: >= 4 } validFit)
+        {
+            return default;
+        }
+
+        var tl = validFit.MapPoint(0, 0);
+        var br = validFit.MapPoint(resizedGrey.Cols, resizedGrey.Rows);
+        int x = (int)MathF.Round(tl.X);
+        int y = (int)MathF.Round(tl.Y);
+        int w = (int)MathF.Round(br.X - tl.X);
+        int h = (int)MathF.Round(br.Y - tl.Y);
+        return w > 0 && h > 0 ? new Rect(x, y, w, h) : default;
     }
 
     private static bool IsValidPoint(Point2f point)

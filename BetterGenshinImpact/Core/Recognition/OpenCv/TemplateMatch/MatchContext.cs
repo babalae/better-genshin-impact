@@ -18,10 +18,12 @@ public class MatchContext : IDisposable
     public double TplSumSq;
     public double TplSumSqChan;
     public int[] Channels = [0, 1];
+    private readonly bool _useHalfRes;
     private bool _disposed = false;
 
-    public MatchContext(Mat miniMap, Mat mask)
+    public MatchContext(Mat miniMap, Mat mask, bool useHalfRes = false)
     {
+        _useHalfRes = useHalfRes;
         /*
         var name1 = "miniMap.png";
         var path = Global.Absolute($@"log\screenshot\{name1}");
@@ -49,10 +51,12 @@ public class MatchContext : IDisposable
     
     public void GetExactMiniMap(Mat miniMap, Mat mask)
     {
+        int exactSize = _useHalfRes ? HalfExactSize : ExactSize;
+        var interpolation = _useHalfRes ? InterpolationFlags.Area : InterpolationFlags.Cubic;
         using var miniMapGray = new Mat();
         Cv2.CvtColor(miniMap, miniMapGray, ColorConversionCodes.BGR2GRAY);
-        Cv2.Resize(miniMapGray, MiniMapExact, new Size(ExactSize, ExactSize), interpolation: InterpolationFlags.Cubic);
-        Cv2.Resize(mask, MaskExact, new Size(ExactSize, ExactSize), interpolation: InterpolationFlags.Nearest);
+        Cv2.Resize(miniMapGray, MiniMapExact, new Size(exactSize, exactSize), interpolation: interpolation);
+        Cv2.Resize(mask, MaskExact, new Size(exactSize, exactSize), interpolation: InterpolationFlags.Nearest);
         NormalizerExact = new TemplateMatchNormalizer(MiniMapExact, MaskExact);
     }
 

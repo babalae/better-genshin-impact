@@ -18,6 +18,18 @@ public partial class PathingConditionConfig : ObservableObject
 {
     [ObservableProperty]
     private string _mapMatchingMethod = "TemplateMatch";
+
+    /// <summary>
+    /// 启用小地图模板匹配 0.5x 优化（精匹配底图半分辨率 + 256×256 稀疏 LZ4 瓦片压缩，降低内存占用；重启后生效）
+    /// </summary>
+    [ObservableProperty]
+    private bool _enableHalfResTemplateMatch = false;
+
+    /// <summary>
+    /// 启用 SIFT 特征匹配优化（H-IVF RootSIFT u7 索引、方向角预过滤、3-DOF RANSAC 及大地图 UI 掩膜/CLAHE 救援；重启后生效）
+    /// </summary>
+    [ObservableProperty]
+    private bool _enableSiftOptimization = false;
     
     // 地图追踪条件配置
     [ObservableProperty]

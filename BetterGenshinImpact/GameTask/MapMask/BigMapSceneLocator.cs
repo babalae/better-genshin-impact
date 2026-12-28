@@ -39,6 +39,9 @@ internal sealed class BigMapSceneLocator
     /// <summary>特征提取器，与底图特征使用同一算法。</summary>
     private readonly Feature2D _sift = Feature2DFactory.Get(Feature2DType.SIFT);
 
+    /// <summary>是否启用 SIFT 优化路径（H-IVF + 静态 UI 掩膜 + CLAHE 救援 + 3-DOF RANSAC）。</summary>
+    private readonly bool _useSiftOpt = SiftOptimizationHelper.IsSiftOptimizationEnabled();
+
     /// <summary>识别地图并定位视口，全部地图都匹配失败时返回 null。</summary>
     /// <param name="greyBigMap">大地图界面的灰度截图。</param>
     /// <param name="preferred">最先匹配的地图，通常是上一次的结果。</param>
@@ -47,33 +50,98 @@ internal sealed class BigMapSceneLocator
         using var resized = new Mat();
         Cv2.Resize(greyBigMap, resized, new Size(QueryWidth, QueryWidth * greyBigMap.Height / greyBigMap.Width),
             interpolation: InterpolationFlags.Area);
-        using var query = _sift.ExtractQueryFeatures(resized);
+        var orderedMaps = Enum.GetValues<MapTypes>().OrderByDescending(type => type == preferred).ToArray();
 
-        foreach (var mapType in Enum.GetValues<MapTypes>().OrderByDescending(type => type == preferred))
+        if (!_useSiftOpt)
         {
-            if (Match(query, mapType) is { } viewport)
+            using var query = _sift.ExtractQueryFeatures(resized);
+            foreach (var mapType in orderedMaps)
             {
-                return new MaskMapViewport(mapType, viewport);
+                if (Match(query, mapType) is { } viewport)
+                {
+                    return new MaskMapViewport(mapType, viewport);
+                }
             }
+
+            return null;
         }
 
-        return null;
+        // 优化模式：静态 16:9 UI 掩膜 + H-IVF RootSIFT u7 + 3-DOF RANSAC，暗图或首轮失败时执行 CLAHE 救援
+        var uiMask = SiftOptimizationHelper.GetOrCreateBigMapUiMask(resized.Size(), out bool disposeMask);
+        try
+        {
+            bool isDark = Cv2.Mean(resized).Val0 < SiftOptimizationHelper.DarkBigMapMeanThreshold;
+            if (!isDark)
+            {
+                var qPrimary = SiftOptimizationHelper.ExtractQueryU7(SiftOptimizationHelper.GetBigMapSift(), resized, uiMask);
+                foreach (var mapType in orderedMaps)
+                {
+                    if (MatchOptimized(qPrimary, mapType) is { } viewport)
+                    {
+                        return new MaskMapViewport(mapType, viewport);
+                    }
+                }
+            }
+
+            using var claheMat = new Mat();
+            SiftOptimizationHelper.ApplyClahe(resized, claheMat);
+            var qClahe = SiftOptimizationHelper.ExtractQueryU7(SiftOptimizationHelper.GetBigMapClaheSift(), claheMat, uiMask);
+            foreach (var mapType in orderedMaps)
+            {
+                if (MatchOptimized(qClahe, mapType) is { } viewport)
+                {
+                    return new MaskMapViewport(mapType, viewport);
+                }
+            }
+
+            return null;
+        }
+        finally
+        {
+            if (disposeMask)
+            {
+                uiMask?.Dispose();
+            }
+        }
+    }
+
+    /// <summary>优化模式下与一张地图匹配并校验，返回该地图底图坐标下的视口，失败返回 null。</summary>
+    private WpfRect? MatchOptimized(SiftOptimizationHelper.QueryU7Features query, MapTypes mapType)
+    {
+        var scene = GetScene(mapType);
+        if (scene.HivfFeatures == null)
+        {
+            return null;
+        }
+
+        var fit = SiftOptimizationHelper.MatchFit(query, scene.HivfFeatures);
+        return fit is { } validFit ? ValidateViewport(validFit.ToFeatureTransform(query.ImageSize), query.ImageSize, scene) : null;
     }
 
     /// <summary>与一张地图匹配并校验，返回该地图底图坐标下的视口，失败返回 null。</summary>
     private WpfRect? Match(QueryFeatures query, MapTypes mapType)
     {
         var scene = GetScene(mapType);
-        if (Feature2DExtensions.KnnMatchTransform(query, scene.Features) is not { } transform ||
-            transform.InlierCount < MinInliers || !transform.IsUniformScale(ScaleTolerance))
+        if (scene.Features == null || Feature2DExtensions.KnnMatchTransform(query, scene.Features) is not { } transform)
+        {
+            return null;
+        }
+
+        return ValidateViewport(transform, query.ImageSize, scene);
+    }
+
+    /// <summary>校验变换内点数、等比缩放、视口跨度与中心坐标范围。</summary>
+    private static WpfRect? ValidateViewport(FeatureTransform transform, Size querySize, SceneFeatures scene)
+    {
+        if (transform.InlierCount < MinInliers || !transform.IsUniformScale(ScaleTolerance))
         {
             return null;
         }
 
         // 特征坐标换算为底图坐标，再求视口的中心和大小
         var scale = transform.Scale * scene.FeatureScale;
-        var width = query.ImageSize.Width * scale;
-        var height = query.ImageSize.Height * scale;
+        var width = querySize.Width * scale;
+        var height = querySize.Height * scale;
         var centerX = transform.Center.X * scene.FeatureScale;
         var centerY = transform.Center.Y * scene.FeatureScale;
 
@@ -96,15 +164,22 @@ internal sealed class BigMapSceneLocator
         // 提瓦特底图太大，大地图使用专门的 256 级特征；其他地图直接使用底图特征
         var isTeyvat = mapType == MapTypes.Teyvat;
         var layer = isTeyvat ? BigMapTeyvat256Layer.GetInstance(map) : map.Layers[0];
-        scene = new SceneFeatures(map, new IndexedTrainFeatures(layer.TrainKeyPoints, layer.TrainDescriptors),
-            isTeyvat ? BigMapTeyvat256Layer.BigMap256ScaleTo2048 : 1);
+        var featureScale = isTeyvat ? BigMapTeyvat256Layer.BigMap256ScaleTo2048 : 1;
+        scene = _useSiftOpt
+            ? new SceneFeatures(map, null, SiftOptimizationHelper.GetOrBuildCachedTrain(layer.TrainKeyPoints, layer.TrainDescriptors, isBigMap: true, allowGridThin: false), featureScale)
+            : new SceneFeatures(map, new IndexedTrainFeatures(layer.TrainKeyPoints, layer.TrainDescriptors), null, featureScale);
         _scenes[mapType] = scene;
         return scene;
     }
 
     /// <summary>一张地图用于大地图匹配的特征。</summary>
     /// <param name="Map">所属地图。</param>
-    /// <param name="Features">底图特征及索引。</param>
+    /// <param name="Features">底图 FLANN 索引（未启用优化时使用）。</param>
+    /// <param name="HivfFeatures">底图 H-IVF RootSIFT u7 索引（启用优化时使用）。</param>
     /// <param name="FeatureScale">特征坐标换算为底图坐标的倍数。</param>
-    private sealed record SceneFeatures(SceneBaseMap Map, IndexedTrainFeatures Features, int FeatureScale);
+    private sealed record SceneFeatures(
+        SceneBaseMap Map,
+        IndexedTrainFeatures? Features,
+        SiftOptimizationHelper.CachedHivfEntry? HivfFeatures,
+        int FeatureScale);
 }

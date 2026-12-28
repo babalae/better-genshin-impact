@@ -41,9 +41,7 @@ public class TeyvatMap : SceneBaseMap
 
     public override Point2f GetBigMapPosition(Mat greyBigMapMat)
     {
-        greyBigMapMat = ResizeHelper.Resize(greyBigMapMat, 1d / 4);
-        var layer = BigMapTeyvat256Layer.GetInstance(this);
-        return SiftMatcher.Match(layer.TrainKeyPoints, layer.TrainDescriptors, greyBigMapMat);
+        return BigMapTeyvat256Layer.GetInstance(this).GetBigMapPosition(greyBigMapMat);
     }
 
     public override Point2f GetBigMapPosition(Mat greyBigMapMat, Point2f expectedCenter)

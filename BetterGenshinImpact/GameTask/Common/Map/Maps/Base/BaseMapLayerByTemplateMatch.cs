@@ -27,9 +27,24 @@ public class BaseMapLayerByTemplateMatch
     [JsonIgnore]
     public required FastSqDiffMatcher CoarseColorMatcher; // 小尺寸彩图
     [JsonIgnore]
-    public Mat FineGrayMap = new Mat(); // 大尺寸灰度图
-    
-    public void LoadLayer(string layerDir)
+    public Mat FineGrayMap = new Mat(); // 大尺寸灰度图（1.0x 模式）
+
+    /// <summary>
+    /// 0.5x 优化模式下压缩后的 256×256 稀疏 LZ4 灰度瓦片地图。
+    /// </summary>
+    [JsonIgnore]
+    public SparseTileGrayMap? SparseFineGrayMap;
+
+    /// <summary>
+    /// 当前层是否使用 0.5x 稀疏瓦片精匹配底图。
+    /// </summary>
+    [JsonIgnore]
+    public bool UseHalfResFineMap => SparseFineGrayMap != null;
+
+    /// <summary>
+    /// 加载当前图层素材。启用 <paramref name="useHalfRes"/> 时将精匹配灰度底图缩放至 0.5x 并压缩为稀疏 LZ4 瓦片存储。
+    /// </summary>
+    public void LoadLayer(string layerDir, bool useHalfRes = false)
     {
         SpeedTimer speedTimer = new($"加载 {LayerId} 地图图片");
         var colorMapFileName = LayerId + "_color" + ".webp";
@@ -39,12 +54,27 @@ public class BaseMapLayerByTemplateMatch
         CoarseColorMatcher = new FastSqDiffMatcher(coarseColorMap, new Size(52, 52));
         var grayMapFileName = LayerId + "_gray" + (IsOverSize ? ".png" : ".webp");
         var grayMapPath = Path.Combine(layerDir, grayMapFileName);
-        FineGrayMap = Bv.ImRead(grayMapPath, ImreadModes.Grayscale)?? throw new Exception($"灰度分层地图 {LayerId} 读取失败");
+        if (useHalfRes)
+        {
+            using var grayMap = Bv.ImRead(grayMapPath, ImreadModes.Grayscale) ?? throw new Exception($"灰度分层地图 {LayerId} 读取失败");
+            int halfW = Math.Max(1, grayMap.Cols / 2);
+            int halfH = Math.Max(1, grayMap.Rows / 2);
+            using var halfGray = new Mat();
+            Cv2.Resize(grayMap, halfGray, new Size(halfW, halfH), interpolation: InterpolationFlags.Area);
+            SparseFineGrayMap = SparseTileGrayMap.FromGrayMat(halfGray, 0);
+            FineGrayMap.Dispose();
+            FineGrayMap = new Mat();
+        }
+        else
+        {
+            SparseFineGrayMap = null;
+            FineGrayMap = Bv.ImRead(grayMapPath, ImreadModes.Grayscale)?? throw new Exception($"灰度分层地图 {LayerId} 读取失败");
+        }
         speedTimer.Record("粗匹配用灰度图");
         speedTimer.DebugPrint();
     }
 
-    public static List<BaseMapLayerByTemplateMatch> LoadLayers(SceneBaseMapByTemplateMatch sceneBaseMap)
+    public static List<BaseMapLayerByTemplateMatch> LoadLayers(SceneBaseMapByTemplateMatch sceneBaseMap, bool useHalfRes = false)
     {
         var layers = new List<BaseMapLayerByTemplateMatch>();
         var layerDir = Path.Combine(Global.Absolute(@"Assets\Map\"), sceneBaseMap.Type.ToString());
@@ -62,7 +92,7 @@ public class BaseMapLayerByTemplateMatch
         }
         foreach (var layer in layers)
         {
-            layer.LoadLayer(layerDir);
+            layer.LoadLayer(layerDir, useHalfRes);
         }
         return layers;
     }
@@ -97,6 +127,36 @@ public class BaseMapLayerByTemplateMatch
         var bigMap = FineGrayMap[rect];
         var (pos, val) = TemplateMatchHelper.MatchTemplateSubPix(bigMap, miniMap, mode, mask);
         return (MapToWorld( rect.TopLeft + pos, ExactZoom, ExactSize), val);
+    }
+
+    /// <summary>
+    /// 使用 0.5x 稀疏 LZ4 瓦片底图执行精确匹配（需调用方对 <paramref name="tileCache"/> 做线程同步）。
+    /// </summary>
+    public (Point2f, double) ExactMatchHalfRes(
+        Mat miniMap,
+        Mat mask,
+        Point2f preLoc,
+        SparseTileGrayMap.TileCache tileCache,
+        object tileCacheLock,
+        int searchRadius = HalfExactSearchRadius,
+        TemplateMatchModes mode = TemplateMatchModes.SqDiff)
+    {
+        var sparse = SparseFineGrayMap ?? throw new InvalidOperationException($"图层 {LayerId} 未加载 0.5x 稀疏瓦片底图");
+        var exactPos = WorldToMap(preLoc, HalfExactZoom);
+        var rect = GetRect(exactPos, searchRadius, HalfExactSize).Intersect(new Rect(0, 0, sparse.Width, sparse.Height));
+        if (rect.Width < HalfExactSize || rect.Height < HalfExactSize)
+        {
+            return (default, -1);
+        }
+
+        using var roiMat = new Mat();
+        lock (tileCacheLock)
+        {
+            sparse.ExtractRoiInto(this, rect, roiMat, tileCache);
+        }
+
+        var (pos, val) = TemplateMatchHelper.MatchTemplateSubPix(roiMat, miniMap, mode, mask);
+        return (MapToWorld(rect.TopLeft + pos, HalfExactZoom, HalfExactSize), val);
     }
 
     private static Rect GetRect(Point loc, int halfSide, int miniMapSize)
