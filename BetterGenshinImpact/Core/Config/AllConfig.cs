@@ -10,6 +10,7 @@ using BetterGenshinImpact.GameTask.AutoSkip;
 using BetterGenshinImpact.GameTask.AutoWood;
 using BetterGenshinImpact.GameTask.AutoMusicGame;
 using BetterGenshinImpact.GameTask.QuickTeleport;
+using BetterGenshinImpact.GameTask.Runtime.WebPage;
 using BetterGenshinImpact.Service.Agent;
 using BetterGenshinImpact.Service.Notification;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -43,6 +44,12 @@ public partial class AllConfig : ObservableObject
     /// </summary>
     [ObservableProperty]
     private string _captureMode = CaptureModes.BitBlt.ToString();
+
+    /// <summary>
+    ///     云原神网页版的截图方式，只有网页版实例读取，不影响本地原神
+    /// </summary>
+    [ObservableProperty]
+    private CloudWebCaptureMode _cloudWebCaptureMode = CloudWebCaptureMode.VideoStream;
 
     /// <summary>
     ///     详细的错误日志

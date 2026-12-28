@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Input.Backends.WebSdk;
+using BetterGenshinImpact.GameTask.Runtime.WebPage;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.DpiAwareness;
 using BetterGenshinImpact.Infrastructure.WebView;
@@ -117,7 +118,12 @@ public partial class CloudWebHostWindow : Window
     public WebView2InputBridge? Bridge { get; private set; }
 
     /// <summary>
-    /// 关闭窗口前停止 WGC 和截图调度，由运行环境提供。
+    /// 视频流取帧桥，页面初始化完成后可用。随窗口关闭释放
+    /// </summary>
+    public WebPageVideoBridge? VideoBridge { get; private set; }
+
+    /// <summary>
+    /// 关闭窗口前停止截图和截图调度，由运行环境提供。
     /// </summary>
     public Func<Task>? StopCaptureBeforeCloseAsync { get; set; }
 
@@ -332,6 +338,9 @@ public partial class CloudWebHostWindow : Window
             ConfigureController(controller);
             controller.CoreWebView2.ProcessFailed += OnProcessFailed;
 
+            VideoBridge = await WebPageVideoBridge.InstallAsync(controller.CoreWebView2, _logger);
+            if (_isClosed) return;
+
             Bridge = await WebView2InputBridge.InstallAsync(controller.CoreWebView2);
             if (_isClosed) return;
 
@@ -496,6 +505,7 @@ public partial class CloudWebHostWindow : Window
     {
         _isClosed = true;
         _statusTimer.Tick -= OnStatusTimerTick;
+        VideoBridge?.Dispose();
         Bridge?.Dispose();
         _controller?.Close();
         _controller = null;

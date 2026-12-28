@@ -141,7 +141,7 @@ public partial class HomePageViewModel : ViewModel, IDisposable
     [ObservableProperty] private ImageSource _bannerImageSource;
 
     /// <summary>
-    /// 从当前 WGC 运行环境读取的云原神 Banner 预览。
+    /// 从当前运行环境的截图器读取的云原神 Banner 预览。
     /// </summary>
     [ObservableProperty]
     private ImageSource? _cloudWebPreviewImageSource;
@@ -285,7 +285,7 @@ public partial class HomePageViewModel : ViewModel, IDisposable
     }
 
     /// <summary>
-    /// 复用画中画的 CaptureLoop 链路：每个 WPF 渲染帧读取 WGC 缓存的最新帧并原地更新 WriteableBitmap。
+    /// 复用画中画的 CaptureLoop 链路：每个 WPF 渲染帧读取截图器的最新帧并原地更新 WriteableBitmap。
     /// 这里不创建 PictureInPictureWindow，也不对 WebView2 再做 JPEG 截图。
     /// </summary>
     private void OnCloudWebPreviewRendering(object? sender, EventArgs e)
@@ -346,7 +346,7 @@ public partial class HomePageViewModel : ViewModel, IDisposable
     }
 
     /// <summary>
-    /// 离开首页后停止 Banner 的 UI 帧复制；WGC 本身仍供自动化任务使用。
+    /// 离开首页后停止 Banner 的 UI 帧复制；截图器本身仍供自动化任务使用。
     /// </summary>
     [RelayCommand]
     private void OnUnloaded()
@@ -395,13 +395,17 @@ public partial class HomePageViewModel : ViewModel, IDisposable
         GC.SuppressFinalize(this);
     }
 
+    /// <summary>
+    /// 切换截图模式。网页版实例显示的是云原神截图方式，两者共用这个命令
+    /// </summary>
     [RelayCommand]
     private async Task OnCaptureModeDropDownChanged()
     {
         // 启动的情况下重启
         if (TaskDispatcherEnabled)
         {
-            _logger.LogInformation("► 切换捕获模式至[{Mode}]，截图器自动重启...", Config.CaptureMode);
+            _logger.LogInformation("► 切换捕获模式至[{Mode}]，截图器自动重启...",
+                IsWebViewInstance ? Config.CloudWebCaptureMode.ToString() : Config.CaptureMode);
             await OnStopTrigger();
             await OnStartTriggerAsync();
         }

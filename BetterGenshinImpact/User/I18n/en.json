@@ -1481,5 +1481,8 @@
   "改为 {0}": "Change to {0}",
   "打开云原神窗口": "Open Cloud Genshin window",
   "登录并进入游戏后，这里会显示实时画面": "Sign in and enter the game to see the live view here",
-  "启动截图器后，这里会显示实时画面": "Start the capture to see the live view here"
+  "启动截图器后，这里会显示实时画面": "Start the capture to see the live view here",
+  "云原神截图方式": "Cloud Genshin capture method",
+  "推荐选择视频流，画面更及时，也不会截到网页按钮": "Video stream is recommended: fresher frames without web page buttons",
+  "视频流": "Video stream"
 }

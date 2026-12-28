@@ -10,6 +10,7 @@
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:pages="clr-namespace:BetterGenshinImpact.ViewModel.Pages"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      xmlns:webpage="clr-namespace:BetterGenshinImpact.GameTask.Runtime.WebPage"
       Title="HomePage"
       d:DataContext="{d:DesignInstance Type=pages:HomePageViewModel}"
       d:DesignHeight="850"
@@ -312,7 +313,9 @@
             </ui:CardExpander.Header>
             <StackPanel>
                 <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
-                <Grid Margin="16">
+                <!--  截图模式只对本地原神生效，网页版实例改为显示云原神截图方式  -->
+                <Grid Margin="16"
+                      Visibility="{Binding IsWebViewInstance, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -343,6 +346,42 @@
                         <b:Interaction.Triggers>
                             <b:EventTrigger EventName="SelectionChanged">
                                 <b:InvokeCommandAction Command="{Binding CaptureModeDropDownChangedCommand}" CommandParameter="GeniusInvocation" />
+                            </b:EventTrigger>
+                        </b:Interaction.Triggers>
+                    </ComboBox>
+                </Grid>
+                <Grid Margin="16"
+                      Visibility="{Binding IsWebViewInstance, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:TextBlock Grid.Row="0"
+                                  Grid.Column="0"
+                                  FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="视频流 WGC 云游戏"
+                                  Text="{i18n:T 云原神截图方式}"
+                                  TextWrapping="Wrap" />
+                    <ui:TextBlock Grid.Row="1"
+                                  Grid.Column="0"
+                                  Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
+                                  Text="{i18n:T 推荐选择视频流，画面更及时，也不会截到网页按钮}"
+                                  TextWrapping="Wrap" />
+                    <ComboBox Grid.Row="0"
+                              Grid.RowSpan="2"
+                              Grid.Column="1"
+                              Margin="0,0,36,0"
+                              SelectedValue="{Binding Config.CloudWebCaptureMode, Mode=TwoWay}"
+                              SelectedValuePath="Tag">
+                        <ComboBoxItem Content="{i18n:T 视频流}" Tag="{x:Static webpage:CloudWebCaptureMode.VideoStream}" />
+                        <ComboBoxItem Content="WindowsGraphicsCapture" Tag="{x:Static webpage:CloudWebCaptureMode.WindowsGraphicsCapture}" />
+                        <b:Interaction.Triggers>
+                            <b:EventTrigger EventName="SelectionChanged">
+                                <b:InvokeCommandAction Command="{Binding CaptureModeDropDownChangedCommand}" />
                             </b:EventTrigger>
                         </b:Interaction.Triggers>
                     </ComboBox>

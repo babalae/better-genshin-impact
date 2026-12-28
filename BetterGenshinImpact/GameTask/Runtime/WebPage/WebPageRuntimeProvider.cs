@@ -7,14 +7,17 @@ using Fischless.GameCapture;
 using Fischless.GameCapture.Graphics;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using Size = OpenCvSharp.Size;
 
 namespace BetterGenshinImpact.GameTask.Runtime.WebPage;
 
 /// <summary>
-/// 云原神网页版的运行环境：打开（或复用）宿主窗口，等待进入游戏后，组装窗口、WGC 截图和 WebSdk 输入。
+/// 云原神网页版的运行环境：打开（或复用）宿主窗口，等待进入游戏后，组装窗口、截图（视频流或 WGC）和 WebSdk 输入。
 /// <para>
 /// 宿主窗口由本类持有，<see cref="GameRuntime.Dispose"/> 不会关闭它（与"停止截图器不关闭本地游戏"一致）。
 /// </para>
@@ -30,6 +33,11 @@ public sealed class WebPageRuntimeProvider(
     IMaskWindowMapState maskWindowMapState,
     ILogger<WebPageRuntimeProvider> logger) : IGameRuntimeProvider
 {
+    /// <summary>
+    /// 等待视频流第一帧的最长时间
+    /// </summary>
+    private static readonly TimeSpan FirstFrameTimeout = TimeSpan.FromSeconds(5);
+
     private CloudWebHostWindow? _host;
 
     public GameRuntimeKind Kind => GameRuntimeKind.WebPage;
@@ -62,10 +70,24 @@ public sealed class WebPageRuntimeProvider(
             // 先按画面区域构建 SystemInfo：分辨率不合规时在启动截图器之前失败
             var systemInfo = new SystemInfo(window.Viewport, maskWindowDrawingBoard);
 
-            // 固定使用 WGC（GraphicsCapture），不读截图模式配置：config.json 由所有实例共享，网页版改了会影响 Primary。
-            // 与 Win32 路径一样在 UI 线程上创建（帧池用 Direct3D11CaptureFramePool.Create）
-            capture = new GraphicsCapture();
-            capture.Start(host.Handle, GameCaptureSettings.From(configService.Get()));
+            // 不读本地原神的截图模式（CaptureMode）：config.json 由所有实例共享，网页版改了会影响 Primary
+            if (configService.Get().CloudWebCaptureMode == CloudWebCaptureMode.VideoStream)
+            {
+                capture = await StartVideoCaptureAsync(host, systemInfo, ct);
+                if (host.IsClosed)
+                {
+                    capture?.Dispose();
+                    window.Dispose();
+                    return GameRuntimeAcquisition.Failure("云原神窗口已关闭，取消启动截图器");
+                }
+            }
+
+            if (capture == null)
+            {
+                // WGC 使用 GraphicsCapture。与 Win32 路径一样在 UI 线程上创建（帧池用 Direct3D11CaptureFramePool.Create）
+                capture = new GraphicsCapture();
+                capture.Start(host.Handle, GameCaptureSettings.From(configService.Get()));
+            }
 
             // 输入坐标与截图使用同一块画面区域
             var input = new WebSdkInputBackend(host.Bridge!, () => window.Viewport.ScreenRect);
@@ -78,6 +100,44 @@ public sealed class WebPageRuntimeProvider(
             window.Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    /// 启动视频流截图并等待第一帧。取不到画面时返回 null，由调用方改用 WGC：
+    /// 取帧依赖云原神页面的实现和 WebView2 版本，其中任何一个变化都不应让截图器无法启动
+    /// </summary>
+    private async Task<IGameCapture?> StartVideoCaptureAsync(CloudWebHostWindow host, ISystemInfo systemInfo, CancellationToken ct)
+    {
+        var area = systemInfo.CaptureAreaRect;
+        var capture = new WebPageVideoCapture(host.VideoBridge!, host.Dispatcher, new Size(area.Width, area.Height), logger);
+        try
+        {
+            capture.Start(host.Handle);
+            var elapsed = Stopwatch.StartNew();
+            while (!host.IsClosed && elapsed.Elapsed < FirstFrameTimeout)
+            {
+                if (capture.HasFrame)
+                {
+                    return capture;
+                }
+
+                await Task.Delay(50, ct);
+            }
+
+            logger.LogWarning("没有收到云原神的视频流画面，本次改用 WindowsGraphicsCapture 截图");
+        }
+        catch (Exception e) when (e is COMException or InvalidOperationException or NotImplementedException)
+        {
+            logger.LogWarning(e, "无法读取云原神的视频流，本次改用 WindowsGraphicsCapture 截图");
+        }
+        catch
+        {
+            capture.Dispose();
+            throw;
+        }
+
+        capture.Dispose();
+        return null;
     }
 
     /// <summary>
