@@ -296,6 +296,7 @@ public partial class App : Application
                 // 外部访问服务：协议适配层统一复用同一能力服务，仅 Primary 实例实际监听端口。
                 services.AddSingleton<ExternalAccessState>();
                 services.AddSingleton<ExternalAccessTokenService>();
+                services.AddSingleton<BgiQuickRunCapability>();
                 services.AddSingleton<IBgiExternalCapabilityService, BgiExternalCapabilityService>();
                 services.AddSingleton<ExternalLogWebSocketHandler>();
                 services.AddSingleton<ExternalAccessHost>();

@@ -45,6 +45,12 @@ public sealed class QuickRunService(PuloniaTaskStore store, IPuloniaTaskService 
     /// <summary>条目索引；首次加载完成前为空。</summary>
     public QuickRunIndex Index { get; private set; } = new(new QuickRunIndexSource());
 
+    /// <summary>条目索引是否已经建立；首次进入快速运行页或外部访问前为 false。</summary>
+    public bool IsIndexReady { get; private set; }
+
+    /// <summary>等待并建立索引的串行锁，避免页面和外部访问同时触发重复加载。</summary>
+    private readonly SemaphoreSlim _readyGate = new(1, 1);
+
     /// <summary>用户的选择和使用记录；只读取，修改通过 <see cref="UpdateAsync"/>。</summary>
     public QuickRunSettings Settings { get; private set; } = new();
 
@@ -92,6 +98,23 @@ public sealed class QuickRunService(PuloniaTaskStore store, IPuloniaTaskService 
     /// <param name="ct">取消令牌。</param>
     public async Task RefreshIndexAsync(bool updateCultivation, CancellationToken ct = default)
     {
+        // 页面和外部访问共用同一把锁，避免并发重建索引时后写覆盖
+        await _readyGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await RefreshIndexCoreAsync(updateCultivation, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _readyGate.Release();
+        }
+    }
+
+    /// <summary>重建索引的实际逻辑；调用方需已持有 <see cref="_readyGate"/>。</summary>
+    /// <param name="updateCultivation">是否联网更新养成资料。</param>
+    /// <param name="ct">取消令牌。</param>
+    private async Task RefreshIndexCoreAsync(bool updateCultivation, CancellationToken ct)
+    {
         var data = updateCultivation ? await cultivation.LoadAsync(ct).ConfigureAwait(false) : cultivation.Current;
         var definitions = tasks.Definitions.ToDictionary(item => item.TaskType, StringComparer.Ordinal);
         var routes = await resources.GetIndexAsync(definitions["pathing"], ct: ct).ConfigureAwait(false);
@@ -109,6 +132,42 @@ public sealed class QuickRunService(PuloniaTaskStore store, IPuloniaTaskService 
             // 秘境和首领已经按材料列出，其余独立任务搜到后跳转到独立任务页
             SoloTasks = tasks.Definitions.Where(item => item.IsSoloTask).ToArray()
         }), ct).ConfigureAwait(false);
+        IsIndexReady = true;
+    }
+
+    /// <summary>
+    /// 外部访问入口使用：每次读取最新设置与路线完成记录，索引尚未建立时按首次进入快速运行页的方式建立一次。
+    /// </summary>
+    /// <param name="ct">取消令牌。</param>
+    public async Task EnsureReadyAsync(CancellationToken ct = default)
+    {
+        await _readyGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await RefreshStateAsync(ct).ConfigureAwait(false);
+            if (!IsIndexReady) await RefreshIndexCoreAsync(updateCultivation: false, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _readyGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// 外部访问入口使用：只保证索引已建立，不重读设置和路线完成记录；供查询进度、停止等不依赖这些状态的操作使用，避免高频轮询反复读盘。
+    /// </summary>
+    /// <param name="ct">取消令牌。</param>
+    public async Task EnsureIndexAsync(CancellationToken ct = default)
+    {
+        await _readyGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!IsIndexReady) await RefreshIndexCoreAsync(updateCultivation: false, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _readyGate.Release();
+        }
     }
 
     /// <summary>修改并保存用户的选择。</summary>

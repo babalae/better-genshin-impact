@@ -1,6 +1,7 @@
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Service.ExternalAccess.Logging;
 using BetterGenshinImpact.Service.ExternalAccess.Mcp;
+using BetterGenshinImpact.Service.ExternalAccess.Models;
 using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.Service.Interface;
 using Microsoft.AspNetCore.Builder;
@@ -13,6 +14,8 @@ using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Server;
 using Serilog;
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Net;
 using System.Text.Json;
 using System.Threading;
@@ -294,6 +297,7 @@ public sealed class ExternalAccessHost : IHostedService
             app.MapGet("/api/v1/version", async (CancellationToken cancellationToken) =>
                     Results.Ok(await _capabilityService.GetVersionAsync(cancellationToken).ConfigureAwait(false)))
                 .RequireCors("ExternalAccess");
+            MapQuickRunRoutes(app);
         }
 
         if (webSocketEnabled)
@@ -307,6 +311,55 @@ public sealed class ExternalAccessHost : IHostedService
         {
             app.MapMcp("/mcp").RequireCors("ExternalAccess");
         }
+    }
+
+    /// <summary>
+    /// 映射快速运行相关的 HTTP 路由；提交、查询与停止共用同一个能力服务。
+    /// </summary>
+    /// <param name="app">外部访问子 WebApplication。</param>
+    private void MapQuickRunRoutes(WebApplication app)
+    {
+        app.MapGet("/api/v1/quick-run/items", async (string? query, string? category, int? limit, CancellationToken cancellationToken) =>
+                Results.Ok(await _capabilityService.SearchQuickRunItemsAsync(query, category, limit ?? 20, cancellationToken).ConfigureAwait(false)))
+            .RequireCors("ExternalAccess");
+        app.MapPost("/api/v1/quick-run/runs", async (BgiQuickRunStartRequest request, CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                return Results.Ok(await _capabilityService.StartQuickRunAsync(request, cancellationToken).ConfigureAwait(false));
+            }
+            catch (Exception exception) when (exception is KeyNotFoundException or InvalidOperationException or ArgumentException
+                or IOException or UnauthorizedAccessException)
+            {
+                return Results.BadRequest(new { error = exception.Message });
+            }
+        }).RequireCors("ExternalAccess");
+        app.MapGet("/api/v1/quick-run/runs/active", async (CancellationToken cancellationToken) =>
+                Results.Ok(await _capabilityService.GetActiveQuickRunsAsync(cancellationToken).ConfigureAwait(false)))
+            .RequireCors("ExternalAccess");
+        app.MapGet("/api/v1/quick-run/runs/{runId}", async (string runId, CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                return Results.Ok(await _capabilityService.GetQuickRunAsync(runId, cancellationToken).ConfigureAwait(false));
+            }
+            catch (KeyNotFoundException exception)
+            {
+                return Results.NotFound(new { error = exception.Message });
+            }
+        }).RequireCors("ExternalAccess");
+        app.MapPost("/api/v1/quick-run/runs/{runId}/stop", async (string runId, CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                await _capabilityService.StopQuickRunAsync(runId, cancellationToken).ConfigureAwait(false);
+                return Results.Ok(new BgiQuickRunStopResultDto { RunId = runId });
+            }
+            catch (KeyNotFoundException exception)
+            {
+                return Results.NotFound(new { error = exception.Message });
+            }
+        }).RequireCors("ExternalAccess");
     }
 
     /// <summary>

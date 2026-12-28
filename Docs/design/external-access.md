@@ -2,7 +2,7 @@
 
 ## 目标与边界
 
-外部访问服务为本机程序和 BetterGI 内部 WebView2 页面提供统一的 HTTP、WebSocket 与 MCP 入口。首个版本只公开健康状态、版本信息和实时日志，不提供任务启动、停止等业务控制能力。
+外部访问服务为本机程序和 BetterGI 内部 WebView2 页面提供统一的 HTTP、WebSocket 与 MCP 入口。首个版本只公开健康状态、版本信息和实时日志；后续版本增加快速运行的搜索、提交、查询与停止能力，所有业务能力都通过同一能力服务提供。
 
 服务只属于 Primary 实例，只监听 loopback 地址。HTTP、WebSocket 和 MCP 共用一个端口，默认端口为 `30648`。三项功能默认关闭；全部关闭或当前进程不是 Primary 实例时，不创建监听器。端口被占用或宿主启动失败只会更新设置页状态并写入日志，不影响 WPF 主程序继续运行。
 
@@ -37,6 +37,13 @@ HTTP JSON 使用 `System.Text.Json` 和 camelCase 属性名。未启用 HTTP 时
 |---|---|---|
 | `GET /api/v1/health` | 查询进程健康状态 | `status`、`instanceRole`、`processId`、`startedAtUtc`、`uptimeSeconds` |
 | `GET /api/v1/version` | 查询版本 | `product`、`version`、`apiVersion` |
+| `GET /api/v1/quick-run/items` | 搜索或浏览快速运行条目 | `query`、`category`、`hasRepository`、`items` |
+| `POST /api/v1/quick-run/runs` | 提交一次快速运行 | `runId`、`itemKey`、`name` |
+| `GET /api/v1/quick-run/runs/active` | 查询未结束的快速运行 | 运行说明数组 |
+| `GET /api/v1/quick-run/runs/{runId}` | 查询一次快速运行的进度或结果 | 运行说明 |
+| `POST /api/v1/quick-run/runs/{runId}/stop` | 停止或取消一次快速运行 | `runId` |
+
+`POST /api/v1/quick-run/runs` 的请求体为 `itemKey`、`ignoresCooldown`、`skipsCharacterRoutes`、`confirm`；条目不存在、状态不可运行、缺少队伍选择等错误返回 `400`，`runId` 不存在返回 `404`。状态为 `NeedsConfirm` 的条目需要传 `confirm=true`（路线确认等同页面的“忽略刷新，全部再跑”）。
 
 示例请求：
 
@@ -54,6 +61,11 @@ MCP 使用 `ModelContextProtocol.AspNetCore` 的无状态 Streamable HTTP 传输
 |---|---|
 | `get_bgi_health` | 与 `GET /api/v1/health` 相同 |
 | `get_bgi_version` | 与 `GET /api/v1/version` 相同 |
+| `search_quick_run_items` | 与 `GET /api/v1/quick-run/items` 相同 |
+| `start_quick_run` | 与 `POST /api/v1/quick-run/runs` 相同 |
+| `get_active_quick_runs` | 与 `GET /api/v1/quick-run/runs/active` 相同 |
+| `get_quick_run` | 与 `GET /api/v1/quick-run/runs/{runId}` 相同 |
+| `stop_quick_run` | 与 `POST /api/v1/quick-run/runs/{runId}/stop` 相同 |
 
 ## 鉴权、CORS 与本机边界
 

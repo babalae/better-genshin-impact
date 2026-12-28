@@ -1,0 +1,144 @@
+using BetterGenshinImpact.Pulonia.QuickRun;
+using BetterGenshinImpact.Service.ExternalAccess;
+using BetterGenshinImpact.Service.ExternalAccess.Models;
+
+namespace BetterGenshinImpact.UnitTest.Pulonia.QuickRun;
+
+/// <summary>外部访问暴露的快速运行能力：搜索、可用性确认、提交、查询与停止。</summary>
+public sealed class BgiQuickRunCapabilityTests : IAsyncLifetime
+{
+    /// <summary>测试环境。</summary>
+    private QuickRunTestEnvironment _environment = null!;
+
+    /// <summary>被测能力。</summary>
+    private BgiQuickRunCapability _capability = null!;
+
+    /// <summary>快速运行服务。</summary>
+    private QuickRunService Service => _environment.Service;
+
+    /// <summary>建立环境，能力尚未触发索引加载。</summary>
+    public async Task InitializeAsync()
+    {
+        _environment = await QuickRunTestEnvironment.CreateAsync();
+        _capability = new BgiQuickRunCapability(_environment.Service);
+    }
+
+    /// <summary>停止服务并清理临时目录。</summary>
+    public async Task DisposeAsync() => await _environment.DisposeAsync();
+
+    /// <summary>第一次调用会先建立索引；搜索结果附带状态、队伍、路线方案，分类可以浏览，最多种类按 limit 截断。</summary>
+    [Fact]
+    public async Task Search_InitializesIndexAndDescribesItems()
+    {
+        Assert.False(Service.IsIndexReady);
+        var result = await _capability.SearchAsync("幽光星星", null, 20, CancellationToken.None);
+        Assert.True(Service.IsIndexReady);
+        Assert.Equal(("幽光星星", (string?)null, true), (result.Query, result.Category, result.HasRepository));
+
+        var item = Assert.Single(result.Items);
+        Assert.Equal(("specialty:幽光星星", "Specialty", "Ready", "可跑 3 条，约 12 个", "还没选队伍"),
+            (item.Key, item.Kind, item.Availability, item.StatusText, item.Team));
+        var option = Assert.Single(item.RouteOptions);
+        Assert.Equal((3, 12), (option.RouteCount, option.Count));
+
+        // 2. 按分类浏览；无效分类返回空
+        var scripts = await _capability.SearchAsync(null, "scripts", 20, CancellationToken.None);
+        Assert.Equal(("scripts", "示例脚本"), (scripts.Category, Assert.Single(scripts.Items).Name));
+        Assert.Empty((await _capability.SearchAsync(null, "NotACategory", 20, CancellationToken.None)).Items);
+        // 数字字符串不应被当作枚举值回落到脚本分类
+        var numeric = await _capability.SearchAsync(null, "99", 20, CancellationToken.None);
+        Assert.Null(numeric.Category);
+        Assert.Empty(numeric.Items);
+    }
+
+    /// <summary>不可运行的条目拒绝提交并说明原因：找不到、独立任务、缺少特定角色队伍。</summary>
+    [Fact]
+    public async Task Start_RejectsUnavailableItems()
+    {
+        await Assert.ThrowsAsync<KeyNotFoundException>(() =>
+            _capability.StartAsync(new BgiQuickRunStartRequest { ItemKey = "specialty:不存在" }, CancellationToken.None));
+
+        var open = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _capability.StartAsync(new BgiQuickRunStartRequest { ItemKey = "solo:solo.auto_boss" }, CancellationToken.None));
+        Assert.Contains("独立任务", open.Message);
+
+        var gap = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _capability.StartAsync(new BgiQuickRunStartRequest { ItemKey = "specialty:幽光星星" }, CancellationToken.None));
+        Assert.Contains("纳西妲", gap.Message);
+        Assert.Contains("skipsCharacterRoutes", gap.Message);
+    }
+
+    /// <summary>
+    /// 路线：选好队伍后直接运行并完成；全部跑过后变为需要确认，不传确认会拒绝，传确认后忽略刷新全部再跑。
+    /// </summary>
+    [Fact]
+    public async Task Route_RunsThenRequiresConfirm()
+    {
+        await Service.UpdateAsync(settings =>
+        {
+            settings.Teams.Collect = new QuickRunTeamChoice(QuickRunTeamMode.Current);
+            settings.Teams.Characters[QuickRunNeeds.Nahida] = new QuickRunTeamChoice(QuickRunTeamMode.Current);
+        });
+
+        // 1. 第一次运行：三条路线全部完成
+        var started = await _capability.StartAsync(new BgiQuickRunStartRequest { ItemKey = "specialty:幽光星星" }, CancellationToken.None);
+        Assert.Equal(("specialty:幽光星星", "幽光星星"), (started.ItemKey, started.Name));
+        await _environment.Tasks.WaitForCompletionAsync(started.RunId).WaitAsync(TimeSpan.FromSeconds(20));
+        var run = await _capability.GetRunAsync(started.RunId, CancellationToken.None);
+        Assert.Equal(("Completed", false, 3, 3), (run.State, run.IsActive, run.Finished, run.Total));
+
+        // 2. 全部没刷新：状态变为需要确认，没有确认时拒绝并说明
+        var refreshed = await _capability.SearchAsync("幽光星星", null, 20, CancellationToken.None);
+        Assert.Equal("NeedsConfirm", Assert.Single(refreshed.Items).Availability);
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _capability.StartAsync(new BgiQuickRunStartRequest { ItemKey = "specialty:幽光星星" }, CancellationToken.None));
+        Assert.Contains("confirm=true", refused.Message);
+
+        // 3. 确认后忽略刷新，三条路线再次全部执行
+        var executedBefore = _environment.Executor.Executed.Count;
+        var confirmed = await _capability.StartAsync(new BgiQuickRunStartRequest { ItemKey = "specialty:幽光星星", Confirm = true },
+            CancellationToken.None);
+        await _environment.Tasks.WaitForCompletionAsync(confirmed.RunId).WaitAsync(TimeSpan.FromSeconds(20));
+        var rerun = await _capability.GetRunAsync(confirmed.RunId, CancellationToken.None);
+        Assert.Equal(("Completed", 3, 3), (rerun.State, rerun.Finished, rerun.Total));
+        Assert.Equal(executedBefore + 3, _environment.Executor.Executed.Count);
+        Assert.Contains(_environment.Executor.Executed.Skip(executedBefore), task => task.Name.Contains("02"));
+    }
+
+    /// <summary>运行中可以查询并停止；停止排队或执行后状态为已停止；未知运行 ID 抛出找不到。</summary>
+    [Fact]
+    public async Task Run_QueriesActiveAndStops()
+    {
+        await Service.UpdateAsync(settings => settings.Teams.Collect = new QuickRunTeamChoice(QuickRunTeamMode.Current));
+        var gate = new TaskCompletionSource();
+        _environment.Executor.Gate = gate.Task;
+
+        var started = await _capability.StartAsync(new BgiQuickRunStartRequest { ItemKey = "specialty:幽光星星", SkipsCharacterRoutes = true },
+            CancellationToken.None);
+        var active = await WaitUntilAsync(async () =>
+            (await _capability.GetActiveRunsAsync(CancellationToken.None)).FirstOrDefault(item => item.RunId == started.RunId && item.IsActive));
+        Assert.NotNull(active);
+        Assert.Equal("specialty:幽光星星", active.ItemKey);
+
+        await _capability.StopAsync(started.RunId, CancellationToken.None);
+        gate.SetResult();
+        await _environment.Tasks.WaitForCompletionAsync(started.RunId).WaitAsync(TimeSpan.FromSeconds(20));
+        var stopped = await _capability.GetRunAsync(started.RunId, CancellationToken.None);
+        Assert.Equal(("Stopped", false), (stopped.State, stopped.IsActive));
+
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => _capability.GetRunAsync("missing", CancellationToken.None));
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => _capability.StopAsync("missing", CancellationToken.None));
+    }
+
+    /// <summary>等待条件成立，最多 20 秒。</summary>
+    private static async Task<T> WaitUntilAsync<T>(Func<Task<T?>> condition) where T : class
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (true)
+        {
+            if (await condition() is { } value) return value;
+            Assert.True(DateTime.UtcNow < deadline, "等待超时");
+            await Task.Delay(20);
+        }
+    }
+}
