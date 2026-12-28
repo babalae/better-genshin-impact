@@ -642,6 +642,9 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         CurrentState = StygianState.BossSelect;
         await EnsureNextStateTransition(60000);
 
+        // 开场等待由 TXT / JSON 策略共用
+        await WaitForBattleReady();
+
         if (_jsonCombatStrategyPath != null)
         {
             Logger.LogInformation($"{Name}：执行战斗策略(JSON)");
@@ -651,7 +654,7 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         {
             // 初始化战斗
             var combatScenes = await InitializeCombatScenesLoop();
-            var combatCommands = await PrepareForBattleLoop(combatScenes);
+            var combatCommands = FindCombatScriptAndSwitchAvatar(combatScenes);
 
             Logger.LogInformation($"{Name}：执行战斗策略");
             await StartFight(combatScenes, combatCommands);
@@ -836,16 +839,26 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         return result;
     }
 
-    private async Task<List<CombatCommand>> PrepareForBattleLoop(CombatScenes combatScenes)
+    /// <summary>
+    /// 进入战斗场地后的开场等待：等队伍界面出现，再等待开场倒计时并靠近 Boss
+    /// </summary>
+    private async Task WaitForBattleReady()
     {
-        var combatCommands = FindCombatScriptAndSwitchAvatar(combatScenes);
-        await Delay(1500, _ct);
+        // 连续挑战时，过场阶段就会判定进入战斗场地，此时队伍界面还未出现，直接识别会得到“未知角色”
+        var ready = await NewRetry.WaitForAction(() =>
+        {
+            using var ra = CaptureToRectArea();
+            return PartyAvatarSideIndexHelper.HasAnyIndexRect(ra) || PartyAvatarSideIndexHelper.HasActiveAvatarArrow(ra);
+        }, _ct, 50, 200);
 
-        InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
-        await Delay(1200, _ct);
-        InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyUp);
+        if (!ready)
+        {
+            Logger.LogWarning($"{Name}：等待队伍界面出现超时，继续尝试战斗");
+        }
 
-        return combatCommands;
+        // 开场倒计时期间只能移动，不能释放技能
+        await Delay(2000, _ct);
+        await SimulateHoldActionAsync(GIActions.MoveForward, 1200, _ct);
     }
 
     private List<CombatCommand> FindCombatScriptAndSwitchAvatar(CombatScenes combatScenes)
