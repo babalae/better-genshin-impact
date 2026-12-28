@@ -245,6 +245,7 @@ AgentPage、AgentWindow           同一个 AgentChatView
 - 已经允许过的同类操作不再询问，但仍显示卡片，用户能看到做了什么；其中的设置修改也能撤销。
 - 回复生成时显示原文，说完后再按 Markdown 显示，因为 `MarkdownView` 在内容持续变化时不会渲染。
 - 回复里的图片一律改成链接：图片会自动联网加载，模型被日志等内容诱导时，可能借图片地址把对话内容发送出去。链接只在用户点击时打开，并且只打开网页。
+- 模型的思考内容由 `ReasoningChatClient` 随对话记录发回 OpenAI 兼容服务。DeepSeek 的思考模式要求这样做，缺少时返回 400；`Microsoft.Extensions.AI.OpenAI` 到 11.1.0 仍只读取、不发送（[dotnet/extensions#7525](https://github.com/dotnet/extensions/issues/7525)）。它还会合并确认流程拆开的“思考”和“调用”。自动连招没有使用这个包装。
 - 评测集还没有做。
 
 对外接口的修正：`settings.update` 修改含有下级设置的项目时，原来只要没写全，其余下级设置就会恢复默认值；现在只修改写出的部分。

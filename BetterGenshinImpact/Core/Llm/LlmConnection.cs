@@ -34,8 +34,12 @@ public sealed record LlmConnection(string Provider, string Endpoint, string ApiK
     public IChatClient CreateClient()
     {
         var endpoint = ResolveEndpoint();
-        return string.IsNullOrWhiteSpace(Model)
-            ? throw new Exception("请填写或选择模型")
-            : LlmClientFactory.Create(Provider, endpoint, ApiKey.Trim(), Model.Trim());
+        if (string.IsNullOrWhiteSpace(Model))
+        {
+            throw new Exception("请填写或选择模型");
+        }
+
+        var client = LlmClientFactory.Create(Provider, endpoint, ApiKey.Trim(), Model.Trim());
+        return Provider == LlmProvider.Anthropic ? client : new ReasoningChatClient(client);
     }
 }

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Reflection;
 using System.Text.Json.Nodes;
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Core.Llm;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.Agent;
@@ -56,12 +57,13 @@ internal sealed class AgentTestEnvironment : IDisposable
     }
 
     /// <summary>建立服务，再次调用相当于重启软件。</summary>
-    public AgentService CreateService()
+    /// <param name="createClient">创建模型客户端；为空时使用模拟的模型。</param>
+    public AgentService CreateService(Func<LlmConnection, IChatClient>? createClient = null)
     {
         var connections = new AgentConnectionService(Config);
         var privacy = new AgentPrivacyFilter(AccountServiceProxy.Create(), Config, connections);
         var toolbox = new AgentToolbox(() => _registry, privacy, _directory, NullLogger<ExternalOperationRegistry>.Instance);
-        return new AgentService(Config, connections, toolbox, new AgentApprovalDescriber(() => _registry), privacy, Store, _ => Client,
+        return new AgentService(Config, connections, toolbox, new AgentApprovalDescriber(() => _registry), privacy, Store, createClient ?? (_ => Client),
             NullLogger<AgentService>.Instance);
     }
 
