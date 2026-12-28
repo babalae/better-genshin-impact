@@ -403,6 +403,11 @@
                                                              CommandParameter="{Binding Mode=OneWay}"
                                                              Header="{Binding FavoriteActionText, Mode=OneWay}"
                                                              Icon="{ui:SymbolIcon Star24}" />
+                                                <Separator />
+                                                <ui:MenuItem Command="{Binding PlacementTarget.Tag.DeleteMusicItemCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}"
+                                                             CommandParameter="{Binding Mode=OneWay}"
+                                                             Header="{i18n:T 删除}"
+                                                             Icon="{ui:SymbolIcon Delete24}" />
                                             </ContextMenu>
                                         </Border.ContextMenu>
                                         <Grid>
