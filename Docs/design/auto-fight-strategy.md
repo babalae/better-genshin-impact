@@ -80,11 +80,15 @@ P2 明细：
 
 - 不改 txt、JSON、连招的战斗算法。
 - 不迁移秘境、幽境自带的 txt 战斗循环（`StartFight`、`FindCombatScriptAndSwitchAvatar`），只把它们的分流改成按 Kind。
-- "根据队伍自动选择"仍然只匹配 txt；JSON 和键鼠不参与按队伍匹配。
+- 原有"根据队伍自动选择"仍然只匹配 txt；另有独立的 JSON 按队伍匹配选项，键鼠不参与。
 - 不改键鼠录制的文件格式。
 - 控件不做拼音首字母搜索、不预览或编辑策略内容、不预测当前队伍会匹配到哪个策略（需要运行环境识别队伍）。
 - JS 不按脚本工作目录解析录制文件的相对路径，只接受 `keymouse:` 相对路径（相对 `User\KeyMouseScript`）或绝对路径。
 - 不处理战斗静态共享状态在多实例下的问题，例如 `FightStatusFlag`、`AutoFightSeek.RotationCount`、`KeyMouseMacroPlayer.WorkingArea`。这些另行设计。
+
+JSON 按队伍匹配使用 `auto-json:` 引用（例如 `auto-json:子目录`），递归查找对应范围中的 JSON 策略。
+从动作的 `Character` 字段提取角色，沿用文本策略的匹配人数和角色数量排序；同分时保留扫描时先遇到的策略，文件扫描顺序不保证固定。
+`preActions` 不参与角色匹配；没有任何动作角色名或没有匹配角色的策略不会被选中，解析失败的文件会记录警告并跳过。
 
 ## 4. 分层
 

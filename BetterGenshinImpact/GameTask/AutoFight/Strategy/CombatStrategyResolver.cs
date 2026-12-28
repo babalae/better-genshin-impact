@@ -21,6 +21,9 @@ public static class CombatStrategyResolver
     /// </summary>
     public const string AutoScopePrefix = "auto:";
 
+    /// <summary>按队伍匹配 JSON 策略的范围前缀。</summary>
+    public const string AutoJsonScopePrefix = "auto-json:";
+
     /// <summary>键鼠录制策略的前缀。</summary>
     public const string KeyMousePrefix = "keymouse:";
 
@@ -38,6 +41,16 @@ public static class CombatStrategyResolver
                 return new(CombatStrategyKind.Combo, input, input, input, true);
 
             // 前缀必须先于路径判断；相对引用只允许访问所属根目录。
+            if (input.StartsWith(AutoJsonScopePrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                kind = CombatStrategyKind.AutoSelectJson;
+                var directory = System.IO.Path.GetFullPath(System.IO.Path.Combine(fightRoot, input[AutoJsonScopePrefix.Length..]));
+                if (!IsWithin(directory, fightRoot)) return new(kind, input, input, input, false);
+                var relative = System.IO.Path.GetRelativePath(fightRoot, directory);
+                var canonicalJson = AutoJsonScopePrefix + (relative == "." ? "" : relative);
+                var displayJson = relative == "." ? "按队伍匹配 · JSON" : "按队伍匹配 · JSON · " + relative.Replace("\\", " / ");
+                return new(kind, canonicalJson, canonicalJson, displayJson, Directory.Exists(directory));
+            }
             if (input.Equals(AutoSelectName, StringComparison.Ordinal) || input.StartsWith(AutoScopePrefix, StringComparison.OrdinalIgnoreCase))
             {
                 kind = CombatStrategyKind.AutoSelect;
@@ -124,6 +137,16 @@ public static class CombatStrategyResolver
     {
         var strategy = Parse(nameOrPath);
         return strategy.Exists ? strategy : throw new FileNotFoundException("战斗策略不存在。", strategy.Path);
+    }
+
+    /// <summary>取得有效 JSON 自动匹配引用对应的目录。</summary>
+    public static string GetAutoJsonDirectory(string value)
+    {
+        var strategy = Resolve(value);
+        if (strategy.Kind != CombatStrategyKind.AutoSelectJson)
+            throw new ArgumentException("不是 JSON 自动匹配策略", nameof(value));
+        return System.IO.Path.GetFullPath(System.IO.Path.Combine(Global.Absolute(@"User\AutoFight"),
+            strategy.Value[AutoJsonScopePrefix.Length..]));
     }
 
     /// <summary>按路径边界判断归属，避免同名前缀目录及相对引用越界。</summary>

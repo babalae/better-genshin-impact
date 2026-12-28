@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using static BetterGenshinImpact.GameTask.Common.TaskControl;
 
@@ -33,8 +34,26 @@ public class CombatScriptBag(List<CombatScript> combatScripts)
 
     internal (CombatScript Script, int MatchCount) SelectCombatScript(IReadOnlyCollection<string> avatarNames)
     {
-        CombatScript? bestScript = null;
-        var bestMatchCount = 0;
+        if (!TrySelectCombatScript(avatarNames, out var bestScript, out var bestMatchCount))
+        {
+            throw new Exception("未匹配到任何战斗脚本");
+        }
+
+        return (bestScript, bestMatchCount);
+    }
+
+    /// <summary>
+    /// 尝试按队伍匹配战斗脚本；没有任何角色匹配时返回 false。
+    /// </summary>
+    /// <param name="avatarNames">当前队伍角色名。</param>
+    /// <param name="bestScript">匹配最优的脚本；无匹配时为空。</param>
+    /// <param name="bestMatchCount">最优脚本匹配的角色数。</param>
+    /// <returns>是否找到至少一个角色匹配的脚本。</returns>
+    internal bool TrySelectCombatScript(IReadOnlyCollection<string> avatarNames,
+        [NotNullWhen(true)] out CombatScript? bestScript, out int bestMatchCount)
+    {
+        bestScript = null;
+        bestMatchCount = 0;
 
         foreach (var combatScript in CombatScripts)
         {
@@ -64,11 +83,6 @@ public class CombatScriptBag(List<CombatScript> combatScripts)
             // 两项相同时保留先遇到的策略，不改变候选列表顺序。
         }
 
-        if (bestScript == null)
-        {
-            throw new Exception("未匹配到任何战斗脚本");
-        }
-
-        return (bestScript, bestMatchCount);
+        return bestScript is not null;
     }
 }
