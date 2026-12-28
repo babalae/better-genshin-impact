@@ -1523,7 +1523,7 @@
                     <ui:TextBlock Grid.Row="1"
                                   Grid.Column="0"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="{i18n:T 统一配置地图追踪特征匹配方式与可选性能优化，重启后生效}"
+                                  Text="{i18n:T 选择地图识别方式和省内存、提速选项，修改后重启软件生效}"
                                   TextWrapping="Wrap" />
                 </Grid>
             </ui:CardExpander.Header>
@@ -1546,7 +1546,7 @@
                     <ui:TextBlock Grid.Row="1"
                                   Grid.Column="0"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="{i18n:T 影响所有地图追踪功能，重启后生效}"
+                                  Text="{i18n:T 影响所有地图追踪功能，修改后重启软件生效}"
                                   TextWrapping="Wrap" />
                     <ComboBox Grid.Row="0"
                               Grid.RowSpan="2"
@@ -1568,13 +1568,13 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
-                                  behavior:SettingSearch.Keywords="0.5x 小地图 模板匹配 稀疏 瓦片 内存 优化"
-                                  Text="{i18n:T 启用 0.5x 小地图模板匹配优化（实验性）}"
+                                  behavior:SettingSearch.Keywords="0.5x 小地图 模板匹配 稀疏 瓦片 LZ4 内存 省内存 优化"
+                                  Text="{i18n:T 模板匹配省内存模式（实验性）}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
                                   Grid.Column="0"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="{i18n:T 将精匹配灰度底图缩放至半分辨率并使用稀疏 LZ4 瓦片压缩存储，显著降低内存占用，重启后生效}"
+                                  Text="{i18n:T 压缩并降低小地图底图的精细度，能明显减少内存占用；在地形特别空旷的地方定位可能略弱一点。修改后重启软件生效}"
                                   TextWrapping="Wrap" />
                     <ui:ToggleSwitch Grid.Row="0"
                                      Grid.RowSpan="2"
@@ -1594,13 +1594,13 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
-                                  behavior:SettingSearch.Keywords="SIFT H-IVF RootSIFT RANSAC CLAHE 匹配 优化 内存"
-                                  Text="{i18n:T 启用 SIFT 定位匹配优化（实验性）}"
+                                  behavior:SettingSearch.Keywords="SIFT H-IVF RootSIFT RANSAC CLAHE 提速 省内存 匹配 优化 内存 暗图"
+                                  Text="{i18n:T SIFT 定位提速与省内存模式（实验性）}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
                                   Grid.Column="0"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="{i18n:T 使用 H-IVF RootSIFT 索引、方向角预过滤、3-DOF RANSAC 拟合及大地图 UI 掩膜/CLAHE 救援，重启后生效}"
+                                  Text="{i18n:T 用更轻快的方式查找位置，自动忽略大地图边缘的按钮干扰，画面偏暗时还会尝试提亮对比度，更省内存也更稳。修改后重启软件生效}"
                                   TextWrapping="Wrap" />
                     <ui:ToggleSwitch Grid.Row="0"
                                      Grid.RowSpan="2"
