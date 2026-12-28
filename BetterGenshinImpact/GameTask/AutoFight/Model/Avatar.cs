@@ -207,6 +207,8 @@ public class Avatar
                     return;
                 }
 
+                // 二次确认游泳后，将转向和移动交给回点流程。
+                RedArrowControl.StopForRecovery();
                 Logger.LogInformation("游泳检测：尝试回到战斗地点");
 
                 using (AvatarRecognition.BeginExclusiveOperation())
