@@ -95,6 +95,18 @@ public sealed class AgentServiceTests : IDisposable
         Assert.Empty(FindImages(Client.Requests[^1]));
     }
 
+    /// <summary>截图允许过之后不再询问，只显示成一行。</summary>
+    [Fact]
+    public async Task GrantedScreenshot_ShouldBeCompact()
+    {
+        _environment.Config.AgentConfig.SupportsImages = true;
+        Client.Reply(Call("c1", "runtime_screenshot")).Reply(Call("c2", "runtime_screenshot")).Reply(new TextContent("看完了。"));
+        await Service.SendAsync("看两次");
+        await Service.DecideAsync(Assert.Single(Approvals), true);
+        Assert.Equal([false, true], Approvals.Select(approval => approval.IsCompact));
+        Assert.All(Approvals, approval => Assert.Equal(AgentApprovalStatus.Completed, approval.Status));
+    }
+
     /// <summary>截图很多时只发送最近几张。</summary>
     [Fact]
     public async Task Screenshots_ShouldSendOnlyRecent()

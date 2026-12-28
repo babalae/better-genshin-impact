@@ -34,9 +34,13 @@ public partial class AgentConfig : ObservableObject
     [ObservableProperty]
     private AgentApprovalMode _viewApproval = AgentApprovalMode.Direct;
 
-    /// <summary>截取游戏画面的确认方式。</summary>
+    /// <summary>查看游戏画面的确认方式。</summary>
     [ObservableProperty]
     private AgentApprovalMode _screenApproval = AgentApprovalMode.OncePerConversation;
+
+    /// <summary>操作键鼠的确认方式。</summary>
+    [ObservableProperty]
+    private AgentApprovalMode _inputApproval = AgentApprovalMode.OncePerConversation;
 
     /// <summary>启动和停止类操作的确认方式。</summary>
     [ObservableProperty]

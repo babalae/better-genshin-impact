@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
 using BetterGenshinImpact.Service.ExternalAccess.Http;
 using BetterGenshinImpact.Service.ExternalAccess.Mcp;
+using ModelContextProtocol.Protocol;
 
 namespace BetterGenshinImpact.UnitTest.ServiceTests.ExternalAccess;
 
@@ -79,6 +80,16 @@ public class ExternalOperationCatalogTests
         Assert.All(names, name => Assert.Matches("^[a-z_]{1,64}$", name));
         Assert.Equal(names.Length, names.Distinct().Count());
         Assert.Contains("quick_run_start", names);
+    }
+
+    /// <summary>图片的说明附在图片后面，没有说明时只返回图片。</summary>
+    [Fact]
+    public void McpImage_ShouldIncludeDescription()
+    {
+        var content = ExternalMcpTool.ToContent(new ExternalImage([1], "image/jpeg", "图片大小"));
+        Assert.IsType<ImageContentBlock>(content[0]);
+        Assert.Equal("图片大小", Assert.IsType<TextContentBlock>(content[1]).Text);
+        Assert.Single(ExternalMcpTool.ToContent(new ExternalImage([1], "image/jpeg")));
     }
 
     /// <summary>实例管理和日志只在主实例提供，其他能力每个实例都提供。</summary>

@@ -367,7 +367,7 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
         {
             CallId = call.CallId,
             Title = tool is null ? call.Name : AgentApprovalDescriber.GetTitle(tool.OperationId, tool.Description),
-            Arguments = string.Join('\n', AgentTool.ReadArguments(call.Arguments, privacy).Select(item => $"{item.Key}: {JsonChangeFinder.Format(item.Value)}"))
+            Arguments = AgentApprovalDescriber.FormatArguments(tool?.OperationId, AgentTool.ReadArguments(call.Arguments, privacy))
         });
         group.IsRunning = true;
         group.Summary = string.Join("、", group.Steps.Select(step => step.Title).Distinct());
@@ -442,6 +442,8 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
                 Request = JsonSerializer.SerializeToElement<AIContent>(request, AgentAbstractionsJsonUtilities.DefaultOptions),
                 GrantsConversation = AgentApprovalPolicy.GetMode(category, config.AgentConfig) == AgentApprovalMode.OncePerConversation,
                 Undo = tool?.OperationId == AgentApprovalDescriber.UpdateSettingsId ? await ReadUndoAsync(arguments, ct) : null,
+                // 看画面和操作键鼠会反复进行，允许过之后只占一行，不刷屏
+                IsCompact = !needsApproval && category is (AgentOperationCategory.Screen or AgentOperationCategory.Input),
                 Status = needsApproval ? AgentApprovalStatus.Pending : AgentApprovalStatus.Approved
             });
         }

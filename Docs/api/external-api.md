@@ -203,10 +203,24 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 | [`POST /runtime/start`](#post-runtimestart) | 启动截图器 | 控制 |
 | [`POST /runtime/stop`](#post-runtimestop) | 停止截图器和正在运行的任务 | 控制 |
 | [`POST /runtime/close-game`](#post-runtimeclose-game) | 关闭游戏 | 控制 |
-| [`GET /runtime/screenshot`](#get-runtimescreenshot) | 截取当前游戏画面 | 只读 |
+| [`GET /runtime/screenshot`](#get-runtimescreenshot) | 截取当前游戏画面，可以只截取一块区域 | 只读 |
 | [`POST /activity/stop`](#post-activitystop) | 停止正在运行的全部任务 | 控制 |
 | [`POST /activity/pause`](#post-activitypause) | 暂停正在运行的任务 | 控制 |
 | [`POST /activity/resume`](#post-activityresume) | 继续已暂停的任务 | 控制 |
+
+**看画面和操作键鼠**
+
+| 接口 | 说明 | 级别 |
+| --- | --- | --- |
+| [`GET /screen/state`](#get-screenstate) | 查看游戏窗口和当前界面 | 只读 |
+| [`GET /screen/texts`](#get-screentexts) | 识别画面中的文字及其位置 | 只读 |
+| [`GET /screen/images`](#get-screenimages) | 在画面中查找模板图片 | 只读 |
+| [`GET /screen/templates`](#get-screentemplates) | 列出可以用来找图的模板 | 只读 |
+| [`PUT /screen/templates/{name}`](#put-screentemplatesname) | 保存一张模板图片 | 控制 |
+| [`GET /screen/color`](#get-screencolor) | 取得一个位置的颜色 | 只读 |
+| [`GET /screen/color-blocks`](#get-screencolor-blocks) | 查找颜色相近的部分 | 只读 |
+| [`POST /runtime/activate-window`](#post-runtimeactivate-window) | 把游戏窗口切到前台 | 控制 |
+| [`POST /input`](#post-input) | 依次执行一组键盘和鼠标动作 | 控制 |
 
 **实时触发**
 
@@ -728,13 +742,17 @@ POST /runtime/close-game
 
 ### GET /runtime/screenshot
 
-截取当前游戏画面，返回 JPEG 图片，UID 会被遮住。
+截取当前游戏画面，返回 JPEG 图片，UID 会被遮住；可以只截取一块区域，看清小字。
 
 操作 ID `runtime.screenshot` · MCP 工具 `runtime_screenshot` · 级别：只读
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
 | `maxWidth` | 查询 | 整数 | 否 | 图片最大宽度，超过时等比缩小；不填则为原始大小 |
+| `x` | 查询 | 整数 | 否 | 区域左边的横坐标，以 1920×1080 的画面为准；四个区域参数都不填时为整个画面 |
+| `y` | 查询 | 整数 | 否 | 区域上边的纵坐标；不填则从画面上边开始 |
+| `width` | 查询 | 整数 | 否 | 区域宽度；不填则到画面右边 |
+| `height` | 查询 | 整数 | 否 | 区域高度；不填则到画面下边 |
 
 请求：
 
@@ -744,7 +762,7 @@ GET /runtime/screenshot?maxWidth=1280
 
 响应：`200 OK`，JPEG 图片。
 
-响应是图片本身，`Content-Type` 为 `image/jpeg`。截图器没有启动时返回 `runtime_not_running`，游戏窗口最小化时返回 `operation_failed`。
+响应是图片本身，`Content-Type` 为 `image/jpeg`。MCP 工具在图片后面附一句说明，写明图片中的位置怎样换算为点击用的坐标。截图器没有启动时返回 `runtime_not_running`，游戏窗口最小化时返回 `operation_failed`。
 
 ### POST /activity/stop
 
@@ -791,6 +809,269 @@ POST /activity/resume
 ```
 
 响应：`204 No Content`，没有内容。
+
+## 看画面和操作键鼠
+
+用于自己编排操作：先看画面，再按键或点击，然后看画面确认结果。已有现成任务能完成的，优先运行任务。
+
+**坐标**：以 1920×1080 的画面为准，左上角为 (0, 0)，与游戏窗口的实际大小无关。画面不是 16:9 时，宽或高会超过 1920 或 1080，以 [`GET /screen/state`](#get-screenstate) 返回的为准。识别结果中的 `centerX`、`centerY` 可以直接用来点击。
+
+本组接口都要求截图器已启动，否则返回 `runtime_not_running`。查看画面的接口在游戏窗口最小化时返回 `operation_failed`；游戏被其他窗口挡住不影响查看。右下角的 UID 会遮住，识别不到。
+
+一个完整的例子，找到“领取”并点击：
+
+```http
+GET /screen/texts?text=领取&waitSeconds=5
+```
+
+```http
+POST /input
+Content-Type: application/json
+
+{"steps": [{"type": "click", "x": 212, "y": 1016}, {"type": "wait", "durationMs": 800}, {"type": "keyPress", "key": "esc"}]}
+```
+
+### GET /screen/state
+
+查看游戏窗口和当前界面：是否在前台、是否最小化、画面大小，以及处于主界面、对话、大地图还是其他界面。
+
+操作 ID `screen.getState` · MCP 工具 `screen_get_state` · 级别：只读
+
+请求：
+
+```http
+GET /screen/state
+```
+
+响应：`200 OK`，[ScreenState](#screenstate)
+
+```json
+{"foreground": true, "minimized": false, "width": 1920, "height": 1080, "ui": "bigMap", "hasCloseButton": true, "hasDialog": false, "inDomain": false}
+```
+
+最小化时也能查询，此时 `ui` 为 `null`。
+
+### GET /screen/texts
+
+识别游戏画面中的文字及其位置；可以只识别一块区域、只找指定的文字，或等待文字出现。
+
+操作 ID `screen.readText` · MCP 工具 `screen_read_text` · 级别：只读
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `text` | 查询 | 字符串 | 否 | 只返回包含它的文字，忽略空格和大小写；不填则返回全部 |
+| `waitSeconds` | 查询 | 数字 | 否 | 没有结果时继续等待，最多等多少秒，不超过 30；不填则只看一次 |
+| `x` | 查询 | 整数 | 否 | 区域左边的横坐标，以 1920×1080 的画面为准；四个区域参数都不填时为整个画面 |
+| `y` | 查询 | 整数 | 否 | 区域上边的纵坐标；不填则从画面上边开始 |
+| `width` | 查询 | 整数 | 否 | 区域宽度；不填则到画面右边 |
+| `height` | 查询 | 整数 | 否 | 区域高度；不填则到画面下边 |
+
+请求：
+
+```http
+GET /screen/texts?text=圣原&x=960&width=960
+```
+
+响应：`200 OK`，[ScreenText](#screentext) 数组
+
+```json
+[{"text": "慈皑圣原", "score": 1, "area": {"x": 1250, "y": 572, "width": 126, "height": 36, "centerX": 1313, "centerY": 590}}]
+```
+
+没有找到时返回空数组，等待超时也一样。
+
+### GET /screen/images
+
+在游戏画面中查找模板图片，返回相似程度和位置，最相似的在前；可以等待图片出现。
+
+操作 ID `screen.findImage` · MCP 工具 `screen_find_image` · 级别：只读
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `template` | 查询 | 字符串 | 是 | 模板名称，取自 `GET /screen/templates`，或用 `PUT /screen/templates/{name}` 保存 |
+| `threshold` | 查询 | 数字 | 否 | 相似程度要求，0～1；不填则使用模板自带的要求，一般为 0.8 |
+| `maxCount` | 查询 | 整数 | 否 | 最多返回几处，1～100；默认 `10` |
+| `waitSeconds` | 查询 | 数字 | 否 | 没有结果时继续等待，最多等多少秒，不超过 30；不填则只看一次 |
+| `x` | 查询 | 整数 | 否 | 区域左边的横坐标，以 1920×1080 的画面为准；四个区域参数都不填时为整个画面 |
+| `y` | 查询 | 整数 | 否 | 区域上边的纵坐标；不填则从画面上边开始 |
+| `width` | 查询 | 整数 | 否 | 区域宽度；不填则到画面右边 |
+| `height` | 查询 | 整数 | 否 | 区域高度；不填则到画面下边 |
+
+请求：
+
+```http
+GET /screen/images?template=QuickTeleport/MapCloseButton
+```
+
+响应：`200 OK`，[ScreenMatch](#screenmatch) 数组
+
+```json
+[{"score": 0.97, "area": {"x": 1822, "y": 26, "width": 40, "height": 40, "centerX": 1842, "centerY": 46}}]
+```
+
+没有找到时返回空数组。自带模板默认只在它平时出现的位置查找，填写区域后按区域查找。没有这个模板时返回 `not_found`。
+
+### GET /screen/templates
+
+列出可以用来找图的模板：软件自带的界面按钮和图标，以及保存的模板。
+
+操作 ID `screen.listTemplates` · MCP 工具 `screen_list_templates` · 级别：只读
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `query` | 查询 | 字符串 | 否 | 只列出名称包含它的模板，不区分大小写 |
+
+请求：
+
+```http
+GET /screen/templates?query=close
+```
+
+响应：`200 OK`，[ScreenTemplates](#screentemplates)
+
+```json
+{"saved": ["活动关闭按钮"], "builtIn": ["QuickTeleport/MapCloseButton"]}
+```
+
+不要求截图器已启动。
+
+### PUT /screen/templates/{name}
+
+保存一张模板图片，供 `GET /screen/images` 使用；只保存在内存中，退出软件后清除。
+
+操作 ID `screen.saveTemplate` · MCP 工具 `screen_save_template` · 级别：控制
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `name` | 路径 | 字符串 | 是 | 模板名称，不能包含 `/`；同名的会被替换 |
+| `image` | 请求体 | 字符串 | 否 | 图片文件的 base64，要从 1920×1080 的画面中截取；不填则从当前画面截取，此时必须填写区域 |
+| `x` | 请求体 | 整数 | 否 | 区域左边的横坐标，以 1920×1080 的画面为准；四个区域参数都不填时为整个画面 |
+| `y` | 请求体 | 整数 | 否 | 区域上边的纵坐标；不填则从画面上边开始 |
+| `width` | 请求体 | 整数 | 否 | 区域宽度；不填则到画面右边 |
+| `height` | 请求体 | 整数 | 否 | 区域高度；不填则到画面下边 |
+
+请求：
+
+```http
+PUT /screen/templates/活动关闭按钮
+```
+
+请求体：
+
+```json
+{"x": 1820, "y": 24, "width": 44, "height": 44}
+```
+
+响应：`204 No Content`，没有内容。
+
+边长要在 6 以上，不能是纯色，最多保存 100 张。
+
+### GET /screen/color
+
+取得游戏画面中一个位置的颜色。
+
+操作 ID `screen.getColor` · MCP 工具 `screen_get_color` · 级别：只读
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `x` | 查询 | 整数 | 是 | 横坐标，以 1920×1080 的画面为准 |
+| `y` | 查询 | 整数 | 是 | 纵坐标 |
+
+请求：
+
+```http
+GET /screen/color?x=960&y=540
+```
+
+响应：`200 OK`，[ScreenColor](#screencolor)
+
+```json
+{"color": "#FFCC32"}
+```
+
+### GET /screen/color-blocks
+
+在游戏画面中查找颜色相近的部分，返回所占比例和各块的位置，最大的在前；用来判断按钮是否亮起、进度到哪里。
+
+操作 ID `screen.findColor` · MCP 工具 `screen_find_color` · 级别：只读
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `color` | 查询 | 字符串 | 是 | 颜色，格式为 #RRGGBB；在网址中 # 写成 %23，也可以省略 |
+| `tolerance` | 查询 | 整数 | 否 | 红、绿、蓝各自允许的差值，0～255；默认 `10` |
+| `minSize` | 查询 | 整数 | 否 | 宽和高都小于它的部分视为杂点，不返回；默认 `5` |
+| `maxCount` | 查询 | 整数 | 否 | 最多返回几块，1～100；默认 `10` |
+| `x` | 查询 | 整数 | 否 | 区域左边的横坐标，以 1920×1080 的画面为准；四个区域参数都不填时为整个画面 |
+| `y` | 查询 | 整数 | 否 | 区域上边的纵坐标；不填则从画面上边开始 |
+| `width` | 查询 | 整数 | 否 | 区域宽度；不填则到画面右边 |
+| `height` | 查询 | 整数 | 否 | 区域高度；不填则到画面下边 |
+
+请求：
+
+```http
+GET /screen/color-blocks?color=FFCC32&x=0&y=900&width=960&height=180
+```
+
+响应：`200 OK`，[ScreenColorBlocks](#screencolorblocks)
+
+```json
+{"ratio": 0.0417, "blocks": [{"area": {"x": 120, "y": 960, "width": 120, "height": 60, "centerX": 180, "centerY": 990}, "fill": 1}]}
+```
+
+### POST /runtime/activate-window
+
+把游戏窗口切到前台，最小化时先还原。
+
+操作 ID `runtime.activateWindow` · MCP 工具 `runtime_activate_window` · 级别：控制
+
+请求：
+
+```http
+POST /runtime/activate-window
+```
+
+响应：`204 No Content`，没有内容。
+
+已经在前台时直接返回。`POST /input` 会自动切换，不需要先调用它。多次尝试仍不成功时返回 `operation_failed`。
+
+### POST /input
+
+操作游戏的键盘和鼠标：依次执行一组动作，全部做完才返回。
+
+操作 ID `input.perform` · MCP 工具 `input_perform` · 级别：控制
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `steps` | 请求体 | [GameInputStep](#gameinputstep) 数组 | 是 | 依次执行的动作，最多 100 个，共不超过 60 秒；相邻动作之间自动间隔 50 毫秒 |
+| `background` | 请求体 | 布尔 | 否 | 后台操作，不把游戏切到前台；默认 `false` |
+
+请求：
+
+```http
+POST /input
+```
+
+请求体（向前跑两秒并跳一下）：
+
+```json
+{"steps": [
+  {"type": "keyDown", "action": "moveForward"},
+  {"type": "wait", "durationMs": 1000},
+  {"type": "keyPress", "action": "jump"},
+  {"type": "wait", "durationMs": 1000},
+  {"type": "keyUp", "action": "moveForward"}
+]}
+```
+
+响应：`204 No Content`，没有内容。
+
+- 游戏不在前台时先切到前台。执行中游戏离开前台、按下停止快捷键、截图器停止或有任务开始运行时，会中途停下并返回 `operation_failed`，`message` 写明停在第几个动作。
+- 结束时按住没有松开的键会自动松开，不会保持到下一次请求。需要连续完成的动作要放在同一次。
+- 有任务正在运行时返回 `busy`；先调用 `POST /activity/pause` 暂停任务后可以操作。
+- 任何一个动作不能执行时返回 `invalid_argument`，此时一个动作也没有执行。
+- 不能按 Windows 键。
+
+后台操作的限制：只支持按键、左右键点击和等待；带坐标的点击会短暂移动鼠标；部分界面在后台没有反应，操作后请查看画面确认。云原神实例不需要前台，忽略 `background`，但不支持输入文字。
 
 ## 实时触发
 
@@ -3274,6 +3555,133 @@ POST /storage/cache:inference/cleanup
 | `stopped` | 没有启动。 |
 | `starting` | 正在启动，包括启动游戏、等待登录和排队。 |
 | `running` | 正在运行。 |
+
+### ScreenState
+
+游戏窗口和当前界面。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `foreground` | 布尔 |  | 游戏是否在前台。 |
+| `minimized` | 布尔 |  | 是否已最小化。 |
+| `width` | 整数 |  | 画面宽度，也是横坐标的最大值；16:9 时为 1920。 |
+| `height` | 整数 |  | 画面高度，也是纵坐标的最大值；16:9 时为 1080。 |
+| `ui` | [GameUiCategory](#gameuicategory) | 是 | 当前界面；最小化时为 `null`。 |
+| `hasCloseButton` | 布尔 |  | 右上角是否有关闭按钮，此时按 Esc 可以关闭。 |
+| `hasDialog` | 布尔 |  | 是否有提示框或确认框。 |
+| `inDomain` | 布尔 |  | 是否在秘境中。 |
+
+### GameUiCategory
+
+游戏界面。
+
+| 值 | 说明 |
+| --- | --- |
+| `unknown` | 其他界面，例如菜单、背包和加载中 |
+| `main` | 主界面，即大世界或秘境中可以移动角色的状态 |
+| `talk` | 对话 |
+| `bigMap` | 大地图 |
+
+### ScreenArea
+
+画面中的区域，以 1920×1080 的画面为准。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `x` | 整数 |  | 左边的横坐标。 |
+| `y` | 整数 |  | 上边的纵坐标。 |
+| `width` | 整数 |  | 宽度。 |
+| `height` | 整数 |  | 高度。 |
+| `centerX` | 整数 |  | 中心的横坐标，用于点击。 |
+| `centerY` | 整数 |  | 中心的纵坐标，用于点击。 |
+
+### ScreenText
+
+识别到的一段文字。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `text` | 字符串 |  | 文字。 |
+| `score` | 数字 |  | 可信程度，0～1。 |
+| `area` | [ScreenArea](#screenarea) |  | 位置。 |
+
+### ScreenMatch
+
+找到的一处图片。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `score` | 数字 |  | 相似程度，0～1。 |
+| `area` | [ScreenArea](#screenarea) |  | 位置。 |
+
+### ScreenTemplates
+
+可以用来找图的模板。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `saved` | 字符串数组 |  | 保存的模板。 |
+| `builtIn` | 字符串数组 |  | 软件自带的模板，格式为“功能目录/名称”。 |
+
+### ScreenColor
+
+一个位置的颜色。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `color` | 字符串 |  | 颜色，格式为 `#RRGGBB`。 |
+
+### ScreenColorBlocks
+
+颜色的查找结果。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `ratio` | 数字 |  | 相近的像素占查找区域的比例，0～1。 |
+| `blocks` | [ScreenColorBlock](#screencolorblock) 数组 |  | 连在一起的各块，最大的在前。 |
+
+### ScreenColorBlock
+
+颜色相近、连在一起的一块。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `area` | [ScreenArea](#screenarea) |  | 位置。 |
+| `fill` | 数字 |  | 相近的像素占这块区域的比例，0～1；越接近 1 越像实心的矩形。 |
+
+### GameInputStep
+
+一个键鼠动作。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `type` | [GameInputStepType](#gameinputsteptype) | 是 | 动作。 |
+| `key` | 字符串 |  | 键盘动作的按键名，例如 `f`、`1`、`space`、`esc`、`enter`、`lshift`、`f1`、`up`；与 `action` 二选一。 |
+| `action` | 字符串 |  | 键盘动作对应的游戏动作，按用户在游戏中的键位换成按键，例如 `moveForward`、`jump`、`pickUpOrInteract`、`openMap`、`openPaimonMenu`、`showCursor`。全部取值见接口描述。 |
+| `button` | 字符串 |  | 鼠标键：`left`、`right`、`middle`、`x1`、`x2`；默认 `left`。 |
+| `x` | 整数 |  | 横坐标，`moveTo` 必填；`click`、`mouseDown`、`mouseUp` 填写时先移到这里，不填则在当前位置。`moveBy` 是横向移动距离，正数向右。 |
+| `y` | 整数 |  | 纵坐标，规则与 `x` 相同；`moveBy` 时正数向下。 |
+| `amount` | 整数 |  | `scroll` 滚动的格数，正数向上，负数向下。 |
+| `durationMs` | 整数 |  | 持续时间（毫秒）：`wait` 等待多久；`keyPress` 和 `click` 按住多久，默认 50；`moveTo` 和 `moveBy` 用多久移动过去，默认立即到达，拖动时填 300 以上。 |
+| `text` | 字符串 |  | `text` 要输入的文字，先点击输入框再输入；会覆盖用户的剪贴板。 |
+
+### GameInputStepType
+
+键鼠动作的种类。
+
+| 值 | 说明 |
+| --- | --- |
+| `keyPress` | 按一下键 |
+| `keyDown` | 按下键，不松开 |
+| `keyUp` | 松开键 |
+| `click` | 点击鼠标 |
+| `mouseDown` | 按下鼠标键，不松开 |
+| `mouseUp` | 松开鼠标键 |
+| `moveTo` | 移到画面中的位置 |
+| `moveBy` | 相对移动，在大世界中转动视角 |
+| `scroll` | 滚轮 |
+| `wait` | 等待 |
+| `text` | 输入文字 |
 
 ### Activity
 

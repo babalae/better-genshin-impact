@@ -14,7 +14,7 @@ public class AgentToolTests
     /// <summary>会产生影响的对外操作的类别。新增操作时在这里登记，确认它的类别合适。</summary>
     private static readonly Dictionary<AgentOperationCategory, string[]> ExpectedCategories = new()
     {
-        [AgentOperationCategory.View] = ["plans.createTask"],
+        [AgentOperationCategory.View] = ["plans.createTask", "screen.saveTemplate"],
         [AgentOperationCategory.Halt] = ["activity.pause", "activity.stop"],
         [AgentOperationCategory.Control] =
         [
@@ -29,7 +29,8 @@ public class AgentToolTests
         [AgentOperationCategory.Destructive] =
         [
             "accounts.clearRouteCompletions", "keyMacros.delete", "plans.delete", "profiles.delete", "runtime.closeGame", "storage.cleanup", "system.shutdown"
-        ]
+        ],
+        [AgentOperationCategory.Input] = ["input.perform", "runtime.activateWindow"]
     };
 
     /// <summary>每个会产生影响的操作都已登记类别，并与实际判断一致。</summary>
@@ -58,12 +59,25 @@ public class AgentToolTests
         Assert.False(AgentApprovalPolicy.RequiresApproval(AgentOperationCategory.Change, config, new HashSet<AgentOperationCategory>()));
     }
 
-    /// <summary>截图虽然是只读操作，默认也要问，因为画面会发给模型。</summary>
-    [Fact]
-    public void Screenshot_ShouldAskByDefault()
+    /// <summary>截图和识别文字虽然是只读操作，默认也要问，因为画面内容会发给模型；操作键鼠单独问，允许启动任务不等于允许操作键鼠。</summary>
+    [Theory]
+    [InlineData("runtime.screenshot", ExternalAccessLevel.Read, AgentOperationCategory.Screen)]
+    [InlineData("screen.readText", ExternalAccessLevel.Read, AgentOperationCategory.Screen)]
+    [InlineData("input.perform", ExternalAccessLevel.Control, AgentOperationCategory.Input)]
+    public void ScreenAndInput_ShouldAskByDefault(string operationId, ExternalAccessLevel level, AgentOperationCategory expected)
     {
-        var category = AgentApprovalPolicy.GetCategory("runtime.screenshot", ExternalAccessLevel.Read);
+        var category = AgentApprovalPolicy.GetCategory(operationId, level);
+        Assert.Equal(expected, category);
         Assert.True(AgentApprovalPolicy.RequiresApproval(category, new AgentConfig(), new HashSet<AgentOperationCategory>()));
+    }
+
+    /// <summary>键鼠动作逐个列出；参数不正确时按原样显示。</summary>
+    [Fact]
+    public void Input_ShouldDescribeSteps()
+    {
+        var arguments = JsonNode.Parse("""{"steps":[{"type":"click","x":960,"y":540},{"type":"keyPress","key":"esc"}]}""")!.AsObject();
+        Assert.Equal("点击左键 (960, 540)\n按 Esc 一下", AgentApprovalDescriber.FormatArguments("input.perform", arguments));
+        Assert.Equal("steps: 1", AgentApprovalDescriber.FormatArguments("input.perform", new JsonObject { ["steps"] = 1 }));
     }
 
     /// <summary>可以搜索和读取当前源码，只写文件名也能找到。</summary>

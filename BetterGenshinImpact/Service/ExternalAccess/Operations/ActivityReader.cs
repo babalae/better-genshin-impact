@@ -64,8 +64,21 @@ public sealed class ActivityReader(IPuloniaTaskService tasks, SoloTaskExecutionS
     {
         if ((await ReadAsync(ct).ConfigureAwait(false)).Activity is { } activity)
         {
-            throw new ExternalAccessException(ExternalErrorCodes.Busy,
-                activity.Name is null ? "当前实例正在运行其他任务。" : $"当前实例正在运行“{activity.Name}”。", activity);
+            throw CreateBusy(activity);
         }
     }
+
+    /// <summary>要求没有任务正在操作游戏，已暂停的任务不算。</summary>
+    /// <exception cref="ExternalAccessException">有任务在运行，且没有暂停。</exception>
+    public async Task RequireNotRunningAsync(CancellationToken ct)
+    {
+        if ((await ReadAsync(ct).ConfigureAwait(false)).Activity is { Paused: false } activity)
+        {
+            throw CreateBusy(activity);
+        }
+    }
+
+    /// <summary>说明正在运行什么。</summary>
+    private static ExternalAccessException CreateBusy(ActivityDto activity) => new(ExternalErrorCodes.Busy,
+        activity.Name is null ? "当前实例正在运行其他任务。" : $"当前实例正在运行“{activity.Name}”。", activity);
 }

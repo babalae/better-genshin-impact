@@ -29,7 +29,7 @@ public sealed class AgentImageStore
     {
         lock (_lock)
         {
-            var text = $"画面 {++_count}，截取于 {DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}，图片附在后面。看不到图片说明它已不再保留，需要时重新截取。";
+            var text = $"画面 {++_count}，截取于 {DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}，图片附在后面。{image.Description}看不到图片说明它已不再保留，需要时重新截取。";
             _images.Add((text, image));
             if (_images.Count > MaxCount)
             {

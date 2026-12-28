@@ -78,8 +78,18 @@
                                   SelectedValue="{Binding Settings.ScreenApproval, Mode=TwoWay}"
                                   Style="{StaticResource ApprovalBox}" />
                         <StackPanel>
-                            <TextBlock Text="{i18n:T 截取游戏画面}" />
-                            <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 画面会发给模型，右下角的 UID 会遮住；需要能看图的模型}" />
+                            <TextBlock Text="{i18n:T 查看游戏画面}" />
+                            <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 截图、识别文字、找图；内容会发给模型，右下角的 UID 会遮住}" />
+                        </StackPanel>
+                    </DockPanel>
+                    <Border Style="{StaticResource RowDivider}" />
+                    <DockPanel Style="{StaticResource Row}">
+                        <ComboBox ItemsSource="{Binding InputOptions, Mode=OneWay}"
+                                  SelectedValue="{Binding Settings.InputApproval, Mode=TwoWay}"
+                                  Style="{StaticResource ApprovalBox}" />
+                        <StackPanel>
+                            <TextBlock Text="{i18n:T 操作键鼠}" />
+                            <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 把游戏切到前台，替你按键、点击和移动鼠标}" />
                         </StackPanel>
                     </DockPanel>
                     <Border Style="{StaticResource RowDivider}" />

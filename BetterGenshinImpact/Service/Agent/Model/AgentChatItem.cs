@@ -173,6 +173,14 @@ public sealed partial class AgentApproval : AgentChatItem
     /// <summary>用户的决定是否已经交给对话框架。</summary>
     public bool IsAnswered { get; set; }
 
+    /// <summary>是否只显示成一行：之前已经允许过、会反复进行的操作。</summary>
+    public bool IsCompact { get; init; }
+
+    /// <summary>只显示一行时，是否展开看具体内容。</summary>
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private bool _isExpanded;
+
     /// <summary>状态。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanUndo))]

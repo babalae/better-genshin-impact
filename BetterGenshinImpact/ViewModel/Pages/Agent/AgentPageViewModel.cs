@@ -53,8 +53,12 @@ public sealed partial class AgentPageViewModel : ViewModel
     /// <summary>查看类操作可以选择的确认方式。</summary>
     public IReadOnlyList<AgentApprovalOption> ViewOptions { get; } = CreateOptions(AgentApprovalMode.Direct, AgentApprovalMode.Always);
 
-    /// <summary>截取游戏画面可以选择的确认方式。</summary>
+    /// <summary>查看游戏画面可以选择的确认方式。</summary>
     public IReadOnlyList<AgentApprovalOption> ScreenOptions { get; } =
+        CreateOptions(AgentApprovalMode.OncePerConversation, AgentApprovalMode.Always, AgentApprovalMode.Direct);
+
+    /// <summary>操作键鼠可以选择的确认方式。</summary>
+    public IReadOnlyList<AgentApprovalOption> InputOptions { get; } =
         CreateOptions(AgentApprovalMode.OncePerConversation, AgentApprovalMode.Always, AgentApprovalMode.Direct);
 
     /// <summary>启动和停止类操作可以选择的确认方式。</summary>

@@ -33,9 +33,20 @@ public static class ExternalHttpRoutes
         new("POST", "/runtime/stop", "runtime.stop"),
         new("POST", "/runtime/close-game", "runtime.closeGame"),
         new("GET", "/runtime/screenshot", "runtime.screenshot"),
+        new("POST", "/runtime/activate-window", "runtime.activateWindow"),
         new("POST", "/activity/stop", "activity.stop"),
         new("POST", "/activity/pause", "activity.pause"),
         new("POST", "/activity/resume", "activity.resume"),
+
+        // 看画面和操作键鼠
+        new("GET", "/screen/state", "screen.getState"),
+        new("GET", "/screen/texts", "screen.readText"),
+        new("GET", "/screen/images", "screen.findImage"),
+        new("GET", "/screen/templates", "screen.listTemplates"),
+        new("PUT", "/screen/templates/{name}", "screen.saveTemplate"),
+        new("GET", "/screen/color", "screen.getColor"),
+        new("GET", "/screen/color-blocks", "screen.findColor"),
+        new("POST", "/input", "input.perform"),
 
         // 实时触发
         new("GET", "/triggers", "triggers.list"),

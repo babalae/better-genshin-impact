@@ -54,6 +54,38 @@
             <Setter Property="Visibility" Value="{Binding Image, Mode=OneWay, Converter={StaticResource HideEmpty}}" />
         </Style>
 
+        <!--  折叠成一行的内容：点击展开  -->
+        <Style x:Key="FoldButton" TargetType="ToggleButton">
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{DynamicResource DefaultControlFocusVisualStyle}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <StackPanel Background="Transparent" Orientation="Horizontal">
+                            <ContentPresenter />
+                            <ui:SymbolIcon x:Name="Arrow"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                           Symbol="ChevronRight16" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Arrow" Property="Symbol" Value="ChevronDown16" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="FoldTitle" TargetType="TextBlock">
+            <Setter Property="MaxWidth" Value="560" />
+            <Setter Property="Margin" Value="8,2" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+
         <!--  用户的话：靠右，浅色强调底  -->
         <DataTemplate DataType="{x:Type model:AgentUserMessage}">
             <Grid MaxWidth="520" Margin="60,4,0,16" HorizontalAlignment="Right">
@@ -84,39 +116,18 @@
         <!--  直接执行的步骤：折叠成一行，展开看参数和结果  -->
         <DataTemplate DataType="{x:Type model:AgentStepGroup}">
             <StackPanel Margin="0,0,0,12">
-                <ToggleButton HorizontalAlignment="Left"
-                              Cursor="Hand"
-                              FocusVisualStyle="{DynamicResource DefaultControlFocusVisualStyle}"
-                              IsChecked="{Binding IsExpanded, Mode=TwoWay}">
-                    <ToggleButton.Template>
-                        <ControlTemplate TargetType="ToggleButton">
-                            <StackPanel Background="Transparent" Orientation="Horizontal">
-                                <ui:ProgressRing Width="14"
-                                                 Height="14"
-                                                 IsIndeterminate="True"
-                                                 Visibility="{Binding IsRunning, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                <ui:SymbolIcon FontSize="14"
-                                               Foreground="{DynamicResource SystemFillColorSuccessBrush}"
-                                               Symbol="Checkmark24"
-                                               Visibility="{Binding IsRunning, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
-                                <TextBlock MaxWidth="560"
-                                           Margin="8,2"
-                                           FontSize="12.5"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                           Text="{Binding Summary, Mode=OneWay}"
-                                           TextTrimming="CharacterEllipsis" />
-                                <ui:SymbolIcon x:Name="Arrow"
-                                               FontSize="12"
-                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Symbol="ChevronRight16" />
-                            </StackPanel>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsChecked" Value="True">
-                                    <Setter TargetName="Arrow" Property="Symbol" Value="ChevronDown16" />
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </ToggleButton.Template>
+                <ToggleButton IsChecked="{Binding IsExpanded, Mode=TwoWay}" Style="{StaticResource FoldButton}">
+                    <StackPanel Orientation="Horizontal">
+                        <ui:ProgressRing Width="14"
+                                         Height="14"
+                                         IsIndeterminate="True"
+                                         Visibility="{Binding IsRunning, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <ui:SymbolIcon FontSize="14"
+                                       Foreground="{DynamicResource SystemFillColorSuccessBrush}"
+                                       Symbol="Checkmark24"
+                                       Visibility="{Binding IsRunning, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                        <TextBlock Style="{StaticResource FoldTitle}" Text="{Binding Summary, Mode=OneWay}" />
+                    </StackPanel>
                 </ToggleButton>
                 <Border Margin="6,6,0,0"
                         Padding="14,0,0,0"
@@ -168,103 +179,129 @@
             </StackPanel>
         </DataTemplate>
 
-        <!--  确认卡片：内容由程序按实际参数生成  -->
+        <!--  确认卡片：内容由程序按实际参数生成；之前允许过、会反复进行的操作先只显示一行  -->
         <DataTemplate DataType="{x:Type model:AgentApproval}">
-            <Border x:Name="Card"
-                    Margin="0,0,0,16"
-                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                    BorderThickness="1"
-                    CornerRadius="8">
-                <StackPanel>
-                    <DockPanel Margin="16,11">
-                        <ui:Button Margin="8,-4,0,-4"
-                                   Command="{Binding DataContext.UndoCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                   CommandParameter="{Binding}"
-                                   Content="{i18n:T 撤销}"
-                                   DockPanel.Dock="Right"
-                                   Visibility="{Binding CanUndo, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                        <TextBlock x:Name="StatusText"
-                                   VerticalAlignment="Center"
-                                   DockPanel.Dock="Right"
-                                   FontSize="12.5"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                        <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding Title, Mode=OneWay}" />
-                    </DockPanel>
-                    <ItemsControl ItemsSource="{Binding Rows, Mode=OneWay}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Padding="16,9"
-                                        BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
-                                        BorderThickness="0,1,0,0">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" MaxWidth="340" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Name, Mode=OneWay}" TextWrapping="Wrap" />
-                                            <TextBlock Margin="0,2,0,0"
-                                                       FontSize="12"
-                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                       Text="{Binding Location, Mode=OneWay}"
-                                                       TextWrapping="Wrap"
-                                                       Visibility="{Binding Location, Mode=OneWay, Converter={StaticResource HideEmpty}}" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center" Orientation="Horizontal">
-                                            <StackPanel Orientation="Horizontal" Visibility="{Binding OldValue, Mode=OneWay, Converter={StaticResource HideEmpty}}">
-                                                <TextBlock MaxWidth="130"
-                                                           VerticalAlignment="Center"
-                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                           Text="{Binding OldValue, Mode=OneWay}"
-                                                           TextTrimming="CharacterEllipsis"
-                                                           ToolTip="{Binding OldValue, Mode=OneWay}" />
-                                                <ui:SymbolIcon Margin="10,0" FontSize="12" Symbol="ChevronRight16" />
-                                            </StackPanel>
-                                            <TextBlock MaxWidth="170"
-                                                       VerticalAlignment="Center"
-                                                       FontWeight="SemiBold"
-                                                       Text="{Binding NewValue, Mode=OneWay}"
-                                                       TextTrimming="CharacterEllipsis"
-                                                       ToolTip="{Binding NewValue, Mode=OneWay}" />
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <Image Margin="16,0,16,14" Style="{StaticResource ScreenImage}" />
-                    <TextBlock Margin="16,0,16,11"
-                               FontSize="12.5"
-                               Foreground="{DynamicResource SystemFillColorCautionBrush}"
-                               Text="{Binding Message, Mode=OneWay}"
-                               TextWrapping="Wrap"
-                               Visibility="{Binding Message, Mode=OneWay, Converter={StaticResource HideEmpty}}" />
-                    <Border x:Name="Actions"
-                            Padding="16,11"
-                            BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
-                            BorderThickness="0,1,0,0"
-                            Visibility="Collapsed">
-                        <DockPanel>
-                            <ui:Button Appearance="Primary"
-                                       Command="{Binding DataContext.AllowCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+            <StackPanel>
+                <ToggleButton Margin="0,0,0,12"
+                              IsChecked="{Binding IsExpanded, Mode=TwoWay}"
+                              Style="{StaticResource FoldButton}"
+                              Visibility="{Binding IsCompact, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <StackPanel Orientation="Horizontal">
+                        <ui:ProgressRing x:Name="LineRunning"
+                                         Width="14"
+                                         Height="14"
+                                         IsIndeterminate="True"
+                                         Visibility="Collapsed" />
+                        <ui:SymbolIcon x:Name="LineStatus"
+                                       FontSize="14"
+                                       Foreground="{DynamicResource SystemFillColorSuccessBrush}"
+                                       Symbol="Checkmark24" />
+                        <TextBlock Style="{StaticResource FoldTitle}" Text="{Binding Title, Mode=OneWay}" />
+                    </StackPanel>
+                </ToggleButton>
+                <Border x:Name="Card"
+                        Margin="0,0,0,16"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8">
+                    <StackPanel>
+                        <DockPanel Margin="16,11">
+                            <ui:Button Margin="8,-4,0,-4"
+                                       Command="{Binding DataContext.UndoCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                        CommandParameter="{Binding}"
-                                       Content="{i18n:T 允许}" />
-                            <ui:Button Margin="8,0,0,0"
-                                       Command="{Binding DataContext.RejectCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                       CommandParameter="{Binding}"
-                                       Content="{i18n:T 不允许}" />
-                            <TextBlock x:Name="Hint"
-                                       HorizontalAlignment="Right"
+                                       Content="{i18n:T 撤销}"
+                                       DockPanel.Dock="Right"
+                                       Visibility="{Binding CanUndo, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <TextBlock x:Name="StatusText"
                                        VerticalAlignment="Center"
-                                       FontSize="12"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="{i18n:T 也可以直接回复，让它改别的}" />
+                                       DockPanel.Dock="Right"
+                                       FontSize="12.5"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding Title, Mode=OneWay}" />
                         </DockPanel>
-                    </Border>
-                </StackPanel>
-            </Border>
+                        <ItemsControl ItemsSource="{Binding Rows, Mode=OneWay}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Padding="16,9"
+                                            BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
+                                            BorderThickness="0,1,0,0">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" MaxWidth="340" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Name, Mode=OneWay}" TextWrapping="Wrap" />
+                                                <TextBlock Margin="0,2,0,0"
+                                                           FontSize="12"
+                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                           Text="{Binding Location, Mode=OneWay}"
+                                                           TextWrapping="Wrap"
+                                                           Visibility="{Binding Location, Mode=OneWay, Converter={StaticResource HideEmpty}}" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center" Orientation="Horizontal">
+                                                <StackPanel Orientation="Horizontal" Visibility="{Binding OldValue, Mode=OneWay, Converter={StaticResource HideEmpty}}">
+                                                    <TextBlock MaxWidth="130"
+                                                               VerticalAlignment="Center"
+                                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                               Text="{Binding OldValue, Mode=OneWay}"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               ToolTip="{Binding OldValue, Mode=OneWay}" />
+                                                    <ui:SymbolIcon Margin="10,0" FontSize="12" Symbol="ChevronRight16" />
+                                                </StackPanel>
+                                                <TextBlock MaxWidth="170"
+                                                           VerticalAlignment="Center"
+                                                           FontWeight="SemiBold"
+                                                           Text="{Binding NewValue, Mode=OneWay}"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           ToolTip="{Binding NewValue, Mode=OneWay}" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Image Margin="16,0,16,14" Style="{StaticResource ScreenImage}" />
+                        <TextBlock Margin="16,0,16,11"
+                                   FontSize="12.5"
+                                   Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                   Text="{Binding Message, Mode=OneWay}"
+                                   TextWrapping="Wrap"
+                                   Visibility="{Binding Message, Mode=OneWay, Converter={StaticResource HideEmpty}}" />
+                        <Border x:Name="Actions"
+                                Padding="16,11"
+                                BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
+                                BorderThickness="0,1,0,0"
+                                Visibility="Collapsed">
+                            <DockPanel>
+                                <ui:Button Appearance="Primary"
+                                           Command="{Binding DataContext.AllowCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                           CommandParameter="{Binding}"
+                                           Content="{i18n:T 允许}" />
+                                <ui:Button Margin="8,0,0,0"
+                                           Command="{Binding DataContext.RejectCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                           CommandParameter="{Binding}"
+                                           Content="{i18n:T 不允许}" />
+                                <TextBlock x:Name="Hint"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Center"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                           Text="{i18n:T 也可以直接回复，让它改别的}" />
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
             <DataTemplate.Triggers>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsCompact, Mode=OneWay}" Value="True" />
+                        <Condition Binding="{Binding IsExpanded, Mode=OneWay}" Value="False" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="Card" Property="Visibility" Value="Collapsed" />
+                </MultiDataTrigger>
                 <DataTrigger Binding="{Binding Status, Mode=OneWay}" Value="{x:Static model:AgentApprovalStatus.Pending}">
                     <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
                     <Setter TargetName="Actions" Property="Visibility" Value="Visible" />
@@ -272,6 +309,8 @@
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Status, Mode=OneWay}" Value="{x:Static model:AgentApprovalStatus.Approved}">
                     <Setter TargetName="StatusText" Property="Text" Value="{i18n:T 正在执行}" />
+                    <Setter TargetName="LineRunning" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="LineStatus" Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Status, Mode=OneWay}" Value="{x:Static model:AgentApprovalStatus.Rejected}">
                     <Setter TargetName="StatusText" Property="Text" Value="{i18n:T 没有允许}" />
@@ -282,6 +321,8 @@
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Status, Mode=OneWay}" Value="{x:Static model:AgentApprovalStatus.Failed}">
                     <Setter TargetName="StatusText" Property="Text" Value="{i18n:T 失败}" />
+                    <Setter TargetName="LineStatus" Property="Symbol" Value="Dismiss24" />
+                    <Setter TargetName="LineStatus" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
                     <Setter TargetName="StatusText" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Status, Mode=OneWay}" Value="{x:Static model:AgentApprovalStatus.Undone}">

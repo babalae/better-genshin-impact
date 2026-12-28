@@ -22,7 +22,7 @@ public enum AgentOperationCategory
     /// <summary>查看状态、设置、日志和源码。</summary>
     View,
 
-    /// <summary>截取游戏画面。不影响游戏，但画面会发给模型，所以与其他查看分开。</summary>
+    /// <summary>查看游戏画面，包括截图和识别文字。不影响游戏，但画面内容会发给模型，所以与其他查看分开。</summary>
     Screen,
 
     /// <summary>让正在进行的事情停下，始终直接执行，不让用户在想停下时还要确认。</summary>
@@ -35,7 +35,10 @@ public enum AgentOperationCategory
     Change,
 
     /// <summary>删除内容、关闭游戏和退出软件，始终要确认。</summary>
-    Destructive
+    Destructive,
+
+    /// <summary>操作键鼠、把游戏切到前台。会占用用户的键鼠，能做的事也不限于软件已有的功能，所以与启动任务分开。</summary>
+    Input
 }
 
 /// <summary>
@@ -59,6 +62,14 @@ public static class AgentApprovalPolicy
         // 只生成任务内容，不保存也不执行
         ["plans.createTask"] = AgentOperationCategory.View,
         ["runtime.screenshot"] = AgentOperationCategory.Screen,
+        ["screen.readText"] = AgentOperationCategory.Screen,
+        ["screen.findImage"] = AgentOperationCategory.Screen,
+        ["screen.getColor"] = AgentOperationCategory.Screen,
+        ["screen.findColor"] = AgentOperationCategory.Screen,
+        // 只留在内存中供找图使用，不发给模型
+        ["screen.saveTemplate"] = AgentOperationCategory.View,
+        ["runtime.activateWindow"] = AgentOperationCategory.Input,
+        ["input.perform"] = AgentOperationCategory.Input,
         ["activity.stop"] = AgentOperationCategory.Halt,
         ["activity.pause"] = AgentOperationCategory.Halt,
         ["accounts.clearRouteCompletions"] = AgentOperationCategory.Destructive,
@@ -95,6 +106,7 @@ public static class AgentApprovalPolicy
         AgentOperationCategory.Halt => AgentApprovalMode.Direct,
         AgentOperationCategory.Control => config.ControlApproval,
         AgentOperationCategory.Change => config.ChangeApproval,
+        AgentOperationCategory.Input => config.InputApproval,
         // 不受设置影响
         _ => AgentApprovalMode.Always
     };

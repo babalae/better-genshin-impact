@@ -31,6 +31,7 @@ using BetterGenshinImpact.GameTask.QuestVoice;
 using BetterGenshinImpact.GameTask.QuestVoice.Features.Diagnostics;
 using BetterGenshinImpact.GameTask.QuestVoice.Features.Routing;
 using BetterGenshinImpact.GameTask.MapMask.Track;
+using BetterGenshinImpact.GameTask.Operator;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.GameTask.Runtime.Win32;
 using BetterGenshinImpact.GameTask.Runtime.WebPage;
@@ -454,6 +455,9 @@ public partial class App : Application
                     sp.GetRequiredService<ILogger<MapTrackRecorder>>()));
                 services.AddSingleton<TaskTriggerDispatcher>();
                 services.AddSingleton<GameScreenshotService>();
+                // 供 AI 助手和对外接口看画面、操作键鼠，见 Docs/design/game-operator.md
+                services.AddSingleton<GameScreenTemplates>();
+                services.AddSingleton<GameInputPerformer>();
                 services.AddSingleton<TaskStopService>();
                 services.AddSingleton<WindowsNotificationSuppressionService>();
                 // 游戏运行环境：按实例类型选定 Provider，见 Docs/design/game-runtime.md

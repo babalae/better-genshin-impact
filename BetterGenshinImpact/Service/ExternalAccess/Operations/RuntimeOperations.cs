@@ -1,9 +1,8 @@
 using BetterGenshinImpact.GameTask;
-using BetterGenshinImpact.GameTask.Common;
+using BetterGenshinImpact.GameTask.Operator;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
 using Microsoft.Extensions.Logging;
-using OpenCvSharp;
 using System;
 using System.ComponentModel;
 using System.Threading;
@@ -38,7 +37,7 @@ public sealed record RuntimeDto(RuntimeState State, string? LastError = null)
 
 /// <summary>截图参数。</summary>
 /// <param name="MaxWidth">图片最大宽度。</param>
-public sealed record ScreenshotRequest([property: Description("图片最大宽度，超过时等比缩小；不填则为原始大小")] int? MaxWidth = null);
+public sealed record ScreenshotRequest([property: Description("图片最大宽度，超过时等比缩小；不填则为原始大小")] int? MaxWidth = null) : ScreenAreaRequest;
 
 /// <summary>截图器、当前画面，以及对正在运行任务的停止和暂停。</summary>
 public sealed class RuntimeOperations(
@@ -47,9 +46,6 @@ public sealed class RuntimeOperations(
     ActivityReader activityReader,
     ILogger<RuntimeOperations> logger) : IExternalOperations
 {
-    /// <summary>JPEG 质量。</summary>
-    private const int JpegQuality = 85;
-
     /// <summary>启动截图器。</summary>
     [ExternalOperation("runtime.start", ExternalAccessLevel.Control, "启动截图器，并按软件设置决定是否同时启动游戏；立即返回，用 system.status 查看是否已启动，失败原因在 lastError 中",
         StartsBackgroundWork = true)]
@@ -73,12 +69,12 @@ public sealed class RuntimeOperations(
     [ExternalOperation("runtime.closeGame", ExternalAccessLevel.Control, "关闭游戏，截图器随后自动停止", StartsBackgroundWork = true)]
     public Task CloseGameAsync()
     {
-        RequireRuntime();
+        runtimeService.RequireCurrent();
         return ExternalDispatch.OnUiAsync(runtimeService.CloseGame);
     }
 
     /// <summary>截取当前画面，始终遮住 UID。</summary>
-    [ExternalOperation("runtime.screenshot", ExternalAccessLevel.Read, "截取当前游戏画面，返回 JPEG 图片，UID 会被遮住")]
+    [ExternalOperation("runtime.screenshot", ExternalAccessLevel.Read, "截取当前游戏画面，返回 JPEG 图片，UID 会被遮住；可以只截取一块区域，看清小字")]
     public ExternalImage Capture(ScreenshotRequest request)
     {
         if (request.MaxWidth is <= 0)
@@ -86,23 +82,9 @@ public sealed class RuntimeOperations(
             throw new ArgumentException("maxWidth 必须大于 0。");
         }
 
-        var runtime = RequireRuntime();
-        if (runtime.Window.IsMinimized)
-        {
-            // 最小化后画面不再更新，截图器可能返回之前的画面
-            throw new InvalidOperationException("游戏窗口已最小化，不能截图。");
-        }
-
-        using var frame = TaskControl.CaptureGameImage(runtime.Capture);
-        GameScreenshotService.CoverUid(frame);
-        if (request.MaxWidth is { } maxWidth && frame.Width > maxWidth)
-        {
-            var scale = (double)maxWidth / frame.Width;
-            Cv2.Resize(frame, frame, new Size(), scale, scale, InterpolationFlags.Area);
-        }
-
-        Cv2.ImEncode(".jpg", frame, out var bytes, new ImageEncodingParam(ImwriteFlags.JpegQuality, JpegQuality));
-        return new ExternalImage(bytes, "image/jpeg");
+        using var frame = GameScreenFrame.CaptureOriginal(runtimeService.RequireCurrent());
+        var (bytes, description) = frame.Encode(request.GetArea(frame), request.MaxWidth);
+        return new ExternalImage(bytes, "image/jpeg", description);
     }
 
     /// <summary>停止正在运行的全部任务。</summary>
@@ -125,8 +107,4 @@ public sealed class RuntimeOperations(
     /// <summary>继续已暂停的任务。</summary>
     [ExternalOperation("activity.resume", ExternalAccessLevel.Control, "继续已暂停的任务")]
     public void Resume() => RunnerContext.Instance.IsSuspend = false;
-
-    /// <summary>取得当前运行环境。</summary>
-    private GameRuntime RequireRuntime() => runtimeService.Current
-        ?? throw new ExternalAccessException(ExternalErrorCodes.RuntimeNotRunning, "截图器没有启动。");
 }

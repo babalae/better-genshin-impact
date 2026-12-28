@@ -1,6 +1,7 @@
 using BetterGenshinImpact.Service.Agent.Model;
 using BetterGenshinImpact.Service.Agent.Tools;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
+using BetterGenshinImpact.Service.ExternalAccess.Operations;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -22,6 +23,9 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationRegistry> getOp
     /// <summary>修改设置的操作，可以撤销。</summary>
     public const string UpdateSettingsId = "settings.update";
 
+    /// <summary>操作键鼠的操作，逐个列出动作。</summary>
+    private const string PerformInputId = "input.perform";
+
     /// <summary>卡片最多显示的行数。</summary>
     private const int MaxRows = 12;
 
@@ -29,7 +33,7 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationRegistry> getOp
     private static readonly char[] ClauseSeparators = ['，', '；', '。', '：'];
 
     /// <summary>用户不关心的参数。</summary>
-    private static readonly HashSet<string> HiddenArguments = ["revision", "maxWidth"];
+    private static readonly HashSet<string> HiddenArguments = ["revision", "maxWidth", "maxCount"];
 
     /// <summary>操作说明的开头不适合直接作为名称的操作。</summary>
     private static readonly Dictionary<string, string> Titles = new()
@@ -45,6 +49,13 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationRegistry> getOp
         ["triggers.update"] = "开关实时触发功能",
         ["system.shutdown"] = "退出 BetterGI",
         ["runtime.screenshot"] = "截取游戏画面并发给模型",
+        ["runtime.activateWindow"] = "把游戏切到前台",
+        ["screen.getState"] = "查看当前界面",
+        ["screen.readText"] = "识别画面文字",
+        ["screen.findImage"] = "在画面中找图",
+        ["screen.findColor"] = "在画面中找颜色",
+        ["screen.getColor"] = "取得画面颜色",
+        [PerformInputId] = "操作键鼠",
         ["code.search"] = "搜索源码",
         ["code.read"] = "阅读源码",
         ["code.list"] = "查看源码目录",
@@ -87,6 +98,7 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationRegistry> getOp
                 UpdateSettingsId => await DescribeSettingsAsync(arguments, ct).ConfigureAwait(false),
                 "plans.create" => JsonChangeFinder.Find(null, SelectPlanContent(arguments["document"])),
                 "plans.update" => await DescribePlanAsync(arguments, ct).ConfigureAwait(false),
+                PerformInputId => DescribeInput(arguments),
                 "combatTeams.update" => JsonChangeFinder.Find(await QueryAsync("combatTeams.get", new JsonObject(), ct).ConfigureAwait(false), arguments["document"]),
                 _ => await DescribeArgumentsAsync(tool, arguments, ct).ConfigureAwait(false)
             };
@@ -99,6 +111,34 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationRegistry> getOp
 
         return rows.Count <= MaxRows ? rows
             : [.. rows.Take(MaxRows - 1), new AgentApprovalRow($"另有 {rows.Count - MaxRows + 1} 处", null, null, "没有列出")];
+    }
+
+    /// <summary>步骤中显示的参数，每项一行。</summary>
+    /// <param name="operationId">操作 ID；不认识的工具为 null。</param>
+    /// <param name="arguments">参数。</param>
+    public static string FormatArguments(string? operationId, JsonObject arguments)
+    {
+        if (operationId == PerformInputId)
+        {
+            try
+            {
+                return string.Join('\n', DescribeInput(arguments).Select(row => $"{row.Name} {row.NewValue}"));
+            }
+            catch (JsonException)
+            {
+                // 参数不正确，按原样显示
+            }
+        }
+
+        return string.Join('\n', arguments.Select(item => $"{item.Key}: {JsonChangeFinder.Format(item.Value)}"));
+    }
+
+    /// <summary>键鼠动作：每个动作一行。</summary>
+    private static IReadOnlyList<AgentApprovalRow> DescribeInput(JsonObject arguments)
+    {
+        var request = arguments.Deserialize<PerformInputRequest>(ExternalAccessJson.ReadOptions)!;
+        var rows = request.Steps.Select(step => step.Describe()).Select(step => new AgentApprovalRow(step.Name, null, null, step.Detail));
+        return request.Background ? [new AgentApprovalRow("后台操作", null, null, "不切换窗口"), .. rows] : [.. rows];
     }
 
     /// <summary>读取要修改的设置当前的值，用于撤销。</summary>
