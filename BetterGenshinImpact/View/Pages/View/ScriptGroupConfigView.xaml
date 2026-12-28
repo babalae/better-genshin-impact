@@ -1847,29 +1847,6 @@
                                                 Text="{Binding PathingConfig.AutoFightConfig.BattleThresholdForLoot}" />
                                 </Grid>
 
-                                <!-- 只拾取精英掉落模式 -->
-                                <Grid Margin="16,8,16,12">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                        <ui:TextBlock FontTypography="Body"
-                                                      Text="{i18n:T 只拾取精英掉落模式}"
-                                                      TextWrapping="Wrap" />
-                                        <ui:TextBlock Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                                      Text="{i18n:T 需要路径文件支持，需勾选区分怪物拾取才生效。只拾取标记为精英或传奇的点位}"
-                                                      TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <ComboBox Grid.Column="1"
-                                              MinWidth="100"
-                                              Margin="0,0,36,0"
-                                              SelectedValuePath="Key"
-                                              DisplayMemberPath="Value"
-                                              ItemsSource="{Binding OnlyPickEliteDropsSource}"
-                                              SelectedValue="{Binding PathingConfig.AutoFightConfig.OnlyPickEliteDropsMode}" />
-                                </Grid>
-
                                 <!-- 万叶拾取队伍名 -->
                                 <Grid Margin="16,8,16,16">
                                     <Grid.ColumnDefinitions>

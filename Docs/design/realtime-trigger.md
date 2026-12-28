@@ -404,12 +404,12 @@ sequenceDiagram
 
 ### 4.5 暂停
 
-暂停计数和 5 个调用点都不改，只改检查的位置：从 `AutoPickTrigger.OnCapture` 里的 Sleep 循环挪到 Tick。计数大于 0 时，本帧不调用任何触发器的 `OnCapture`。
+暂停计数和 4 个调用点都不改，只改检查的位置：从 `AutoPickTrigger.OnCapture` 里的 Sleep 循环挪到 Tick。计数大于 0 时，本帧不调用任何触发器的 `OnCapture`。
 
 | 调用点 | 写法 |
 | --- | --- |
 | 暂停热键 `TaskControl.TrySuspend` | `StopAutoPick()` / `ResumeAutoPick()`，不变 |
-| 战斗、传送、去冒险家协会（`PathExecutor` ×2、`AutoFightHandler`） | `StopAutoPickRunTask(task, 5)`，不变 |
+| 传送、去冒险家协会（`PathExecutor` ×2） | `StopAutoPickRunTask(task, 5)`，不变 |
 | 选择 F 选项 `ChooseFOptionTask` | `StopAutoPick()` / `ResumeAutoPick()`，不变 |
 
 效果与原来一致，都是全部触发器停止，区别只有两点：不管 AutoPick 是否启用都会生效；Tick 的基础工作照常运行。`AutoPickTriggerStopCount` 的名字保留，注释改为"暂停全部实时触发器的计数"。`RunnerContext.Clear()` 在任务开始和结束时把计数清零，这一点也不变。

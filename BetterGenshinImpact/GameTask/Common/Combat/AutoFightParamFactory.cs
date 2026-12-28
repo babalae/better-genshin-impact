@@ -34,8 +34,7 @@ public static class AutoFightParamFactory
             QinDoublePickUp = false,
             ExpBasedPickupEnabled = false,
             KazuhaPartyName = string.Empty,
-            BattleThresholdForLoot = -1,
-            OnlyPickEliteDropsMode = "DisableAutoPickupForNonElite"
+            BattleThresholdForLoot = -1
         };
 
         // 3. 任务负责判定结束时，依附于结束检测的快速检查、旋转寻敌和爆发前检查都不能再运行
