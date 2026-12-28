@@ -214,8 +214,35 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
         }
     }
 
+    /// <summary>沿用输入通道的动作键映射，按实际改键判断脚本是否已持键。</summary>
+    internal Func<GIActions, KeyId> ResolveKey { get; init; } = SimulateKeyHelper.GetActionKey;
+
+    // 仅在 check 准备发键时查询。已按住或未绑定的键不归本次移动所有。
+    private bool SkipCheckKey(GIActions direction)
+    {
+        var key = ResolveKey(direction);
+        return key is KeyId.None or KeyId.Unknown || input.IsKeyDown(key.ToVK());
+    }
+
+    /// <summary>仅开启红箭头的 JSON 动作需要协调 check 的移动。</summary>
+    internal static RedArrowControl? CurrentAction => Current.Value;
+
+    /// <summary>旋转寻敌取图前记录，用于识别取图和点按期间的短暂停。</summary>
+    internal int PauseVersion => runner.PauseVersion;
+
+    /// <summary>沿用前台两次前进的节奏，已持键时不接管，首键后失效时不补第二键。</summary>
+    internal void TapForwardTwice(int pause)
+    {
+        if (SkipCheckKey(GIActions.MoveForward)) return;
+        for (int i = 0; i < 2; i++)
+        {
+            if (Recovering || !CanControl || pause != runner.PauseVersion) return;
+            input.SimulateAction(GIActions.MoveForward);
+        }
+    }
+
     /// <summary>发每个方向键前复核本次 check 的取图版本。普通战斗不依赖对准环。</summary>
-    internal static bool TryCheckInput(CancellationToken ct, Action send, Action? release = null)
+    internal static bool TryCheckInput(CancellationToken ct, GIActions direction, Action send, Action? release = null)
     {
         var owner = Current.Value;
         if (owner == null)
@@ -227,7 +254,10 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
 
         lock (owner._gate)
         {
+            if (ct.IsCancellationRequested) return false;
+            bool skip = owner.SkipCheckKey(direction);
             if (ct.IsCancellationRequested || !owner.CheckFrameReady) return false;
+            if (skip) return true; // 仅跳过此键，另一方向仍可正常移动。
             // 先登记再按下，输入通道抛出异常时也能清理。
             if (release != null) owner._releaseCheck = release;
             send();
@@ -346,8 +376,8 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
     {
         var id = (KeyId)key;
         return id is not (KeyId.None or KeyId.Unknown) &&
-            (id == GIActions.MoveLeft.ToActionKey() || id == GIActions.MoveRight.ToActionKey() ||
-             (!CanMove && (id == GIActions.MoveForward.ToActionKey() || id == GIActions.MoveBackward.ToActionKey())));
+            (id == ResolveKey(GIActions.MoveLeft) || id == ResolveKey(GIActions.MoveRight) ||
+             (!CanMove && (id == ResolveKey(GIActions.MoveForward) || id == ResolveKey(GIActions.MoveBackward))));
     }
 
     // 以运行时改键后的值判断是否需要交接。

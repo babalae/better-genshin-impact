@@ -36,8 +36,10 @@ namespace BetterGenshinImpact.GameTask.AutoFight
             // 让键、取消、正常松键三条路径共用同一次归还，始终使用原输入通道。
             void Release()
             {
-                if (!primaryStarted) return;
-                try { input.SimulateAction(direction, KeyType.KeyUp); }
+                try
+                {
+                    if (primaryStarted) input.SimulateAction(direction, KeyType.KeyUp);
+                }
                 finally
                 {
                     if (sideStarted) input.SimulateAction(side.GetValueOrDefault(), KeyType.KeyUp);
@@ -59,9 +61,9 @@ namespace BetterGenshinImpact.GameTask.AutoFight
 
             try
             {
-                if (!RedArrowControl.TryCheckInput(ct, PressPrimary, Release)) return null;
-                if (side.HasValue && !RedArrowControl.TryCheckInput(ct, PressSide)) return null;
-                await Task.Delay(1000, ct);
+                if (!RedArrowControl.TryCheckInput(ct, direction, PressPrimary, Release)) return null;
+                if (side.HasValue && !RedArrowControl.TryCheckInput(ct, side.Value, PressSide, Release)) return null;
+                if (primaryStarted || sideStarted) await Task.Delay(1000, ct);
             }
             finally
             {
@@ -72,7 +74,7 @@ namespace BetterGenshinImpact.GameTask.AutoFight
 
         // 单按后退也必须使用同一取帧依据和输入归属检查。
         private static void StepBack(IInputChannel input, CancellationToken ct) =>
-            RedArrowControl.TryCheckInput(ct, () => input.SimulateAction(GIActions.MoveBackward));
+            RedArrowControl.TryCheckInput(ct, GIActions.MoveBackward, () => input.SimulateAction(GIActions.MoveBackward));
 
         /// <summary>
         /// 按画面中第一个血条的位置向敌人移动
@@ -273,11 +275,13 @@ namespace BetterGenshinImpact.GameTask.AutoFight
             // Logger.LogInformation("开始寻找敌人 {Text} ...",adjustedX);
             
             int retryCount = isEndCheck? 1 : 0;
+            var control = RedArrowControl.CurrentAction;
 
             while (retryCount < 25+(int)(adjustedX / 5))
             {
                 int imageWidth;
                 int imageHeight;
+                var pause = control?.PauseVersion ?? default;
                 using (var image = runtime.CaptureToRectArea())
                 using (var imageCrop = image.DeriveCrop(0, 0, 1500, 900))
                 using (var mask = OpenCvCommonHelper.Threshold(imageCrop.SrcMat, bloodLower))
@@ -311,6 +315,10 @@ namespace BetterGenshinImpact.GameTask.AutoFight
                                     Task.Delay(100, ct).Wait();;
                                     InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyUp);
                                 }, ct);
+                            }
+                            else if (control != null)
+                            {
+                                control.TapForwardTwice(pause);
                             }
                             else
                             {

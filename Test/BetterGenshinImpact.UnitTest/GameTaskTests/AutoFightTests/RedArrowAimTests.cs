@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Input;
 using BetterGenshinImpact.Core.Simulator.Extensions;
 using BetterGenshinImpact.GameTask;
@@ -410,6 +411,85 @@ public class RedArrowAimTests
         Assert.True(input.IsKeyDown(VK.VK_W));
     }
 
+    /// <summary>脚本先持键、后执行 check 时，只归还附属移动自己按下的方向。</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task CheckPreservesPreviouslyHeldDirections(bool forward, bool left)
+    {
+        using var action = new CancellationTokenSource();
+        var input = new RecordingChannel();
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, new RunnerContext(), action.Token, new GameWindow())
+            { ResolveKey = RecordingChannel.Resolve };
+        using var tracked = move.TrackCommands(action);
+        if (forward) input.KeyDown(VK.VK_W);
+        if (left) input.KeyDown(VK.VK_A);
+        input.Events.Clear();
+        input.Deliver = key => { if (key.StartsWith('+')) action.Cancel(); };
+        RedArrowControl.QueueMovement(token =>
+            MoveForwardTask.HoldAsync(input, token, GIActions.MoveForward, GIActions.MoveLeft), action.Token);
+        await move.PendingMovement.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(forward, input.IsKeyDown(VK.VK_W));
+        Assert.Equal(left, input.IsKeyDown(VK.VK_A));
+        Assert.Equal(forward && left ? Array.Empty<string>() :
+            forward ? new[] { "+VK_A", "-VK_A" } : new[] { "+VK_W", "-VK_W" }, input.Events);
+        if (forward) input.KeyUp(VK.VK_W);
+        if (left) input.KeyUp(VK.VK_A);
+    }
+
+    /// <summary>旋转寻敌的前台连点与后台移动独立，必须沿用前台首图的暂停代次。</summary>
+    [Theory]
+    [InlineData("held", 0)]
+    [InlineData("capture", 0)]
+    [InlineData("between", 1)]
+    [InlineData("cancel", 1)]
+    [InlineData("normal", 2)]
+    public void ForwardTapsRespectExistingHoldAndOriginalFrame(string scenario, int taps)
+    {
+        using var action = new CancellationTokenSource();
+        var runner = new RunnerContext();
+        var input = new RecordingChannel();
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, runner, action.Token, new GameWindow())
+            { ResolveKey = RecordingChannel.Resolve };
+        using var tracked = move.TrackCommands(action);
+        Assert.Same(move, RedArrowControl.CurrentAction);
+        if (scenario == "held") input.KeyDown(VK.VK_W);
+        input.Events.Clear();
+        int pause = move.PauseVersion;
+        void PauseOnce()
+        {
+            runner.IsSuspend = true;
+            runner.IsSuspend = false;
+        }
+        if (scenario == "capture") PauseOnce();
+        input.Deliver = key =>
+        {
+            if (key != "+VK_W") return;
+            if (scenario == "between") PauseOnce();
+            if (scenario == "cancel") action.Cancel();
+        };
+        move.TapForwardTwice(pause);
+        Assert.Equal(Enumerable.Repeat(new[] { "+VK_W", "-VK_W" }, taps).SelectMany(pair => pair), input.Events);
+        Assert.Equal(scenario == "held", input.IsKeyDown(VK.VK_W));
+        if (scenario == "held") input.KeyUp(VK.VK_W);
+    }
+
+    /// <summary>查键期间完成暂停及恢复时，不能在旧的检查结果上发键。</summary>
+    [Fact]
+    public async Task PauseDuringCheckKeyLookupDiscardsBothDirections()
+    {
+        var runner = new RunnerContext();
+        var input = new RecordingChannel { OnQueryForward = () => { runner.IsSuspend = true; runner.IsSuspend = false; } };
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, runner, default, new GameWindow())
+            { ResolveKey = RecordingChannel.Resolve };
+        using var tracked = move.TrackCommands();
+        RedArrowControl.QueueMovement(token =>
+            MoveForwardTask.HoldAsync(input, token, GIActions.MoveForward, GIActions.MoveLeft), default);
+        await move.PendingMovement.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Empty(input.Events);
+    }
+
     /// <summary>取消时同时归还主方向和侧向，尚未启动的第二次检查不能补按。</summary>
     [Fact]
     public async Task CancellingQueuedCheckReleasesBothDirectionsAndSkipsPendingCheck()
@@ -417,7 +497,8 @@ public class RedArrowAimTests
         using var cts = new CancellationTokenSource();
         var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var input = new RecordingChannel { Deliver = key => { if (key == "+VK_A") held.TrySetResult(); } };
-        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, new RunnerContext(), cts.Token, new GameWindow());
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, new RunnerContext(), cts.Token, new GameWindow())
+            { ResolveKey = RecordingChannel.Resolve };
         using var tracked = move.TrackCommands(cts);
         RedArrowControl.QueueMovement(token => MoveForwardTask.HoldAsync(input, token, GIActions.MoveForward, GIActions.MoveLeft), cts.Token);
         await held.Task.WaitAsync(TimeSpan.FromSeconds(2));
@@ -441,7 +522,8 @@ public class RedArrowAimTests
         var window = new GameWindow();
         var input = new RecordingChannel();
         using var action = new CancellationTokenSource();
-        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, runner, action.Token, window);
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, runner, action.Token, window)
+            { ResolveKey = RecordingChannel.Resolve };
         using var tracked = move.TrackCommands(action);
         void Invalidate()
         {
@@ -473,7 +555,8 @@ public class RedArrowAimTests
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var input = new RecordingChannel { Deliver = key => { if (key == "+VK_A") reached.TrySetResult(); } };
-        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, new RunnerContext(), action.Token, new GameWindow());
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, new RunnerContext(), action.Token, new GameWindow())
+            { ResolveKey = RecordingChannel.Resolve };
         using var tracked = move.TrackCommands(action);
         RedArrowControl.QueueMovement(async token =>
         {
@@ -545,16 +628,19 @@ public class RedArrowAimTests
         internal Action? OnQueryForward;
 
         // 不读取实际键位配置，用固定的内存键模拟方向键交接。
+        internal static KeyId Resolve(GIActions action) => action switch
+        {
+            GIActions.MoveForward => KeyId.W,
+            GIActions.MoveLeft => KeyId.A,
+            _ => throw new NotSupportedException()
+        };
+
         public override IInputChannel SimulateAction(GIActions action, KeyType type = KeyType.KeyPress)
         {
-            var key = action switch
-            {
-                GIActions.MoveForward => VK.VK_W,
-                GIActions.MoveLeft => VK.VK_A,
-                _ => throw new NotSupportedException()
-            };
+            var key = Resolve(action).ToVK();
             if (type == KeyType.KeyDown) KeyDown(key);
             else if (type == KeyType.KeyUp) KeyUp(key);
+            else if (type == KeyType.KeyPress) KeyPress(key);
             else throw new NotSupportedException();
             return this;
         }
