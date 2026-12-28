@@ -84,12 +84,13 @@ public class AutoLeyLineOutcropTask : ISoloTask
 
     private const int MaxRecheckCount = 3;
     private const int MaxConsecutiveFailures = 5;
-    private const int MaxCountryScrollAttempts = 8;
+    private const int MaxCountryScrollAttempts = 12;
     private const int CountryScrollDelayMs = 250;
     private const double CountryListLeftRatio = 0.55;
     private const double CountryListTopRatio = 0.15;
     private const double CountryListRightRatio = 0.95;
     private const double CountryListVisibleBottomRatio = 0.74;
+    private const double CountryListFallbackBottomRatio = 0.85;
     private const string OcrFlowOverlayKey = "AutoLeyLineOutcrop.OcrFlow";
     private const string OcrFightOverlayKey = "AutoLeyLineOutcrop.OcrFight";
     private const int OcrOverlayRenderLeadMs = 300;
@@ -2119,6 +2120,8 @@ public class AutoLeyLineOutcropTask : ISoloTask
     private async Task FindAndClickCountry(string country)
     {
         var match = country == "挪德卡莱" ? "挪德卡" : country;
+        int? lastMatchedTop = null;
+        var stagnantCount = 0;
 
         for (var attempt = 0; attempt <= MaxCountryScrollAttempts; attempt++)
         {
@@ -2134,7 +2137,37 @@ public class AutoLeyLineOutcropTask : ISoloTask
 
             if (matchingTargets.Count > 0)
             {
+                var fallbackTarget = matchingTargets.FirstOrDefault(r => IsCountryOptionInListBounds(r, capture, CountryListFallbackBottomRatio));
+                if (fallbackTarget != null)
+                {
+                    if (lastMatchedTop.HasValue && Math.Abs(fallbackTarget.Top - lastMatchedTop.Value) <= 3)
+                    {
+                        stagnantCount++;
+                    }
+                    else
+                    {
+                        stagnantCount = 0;
+                    }
+
+                    lastMatchedTop = fallbackTarget.Top;
+
+                    // 列表已滚到底部（连续两次位置不变）或已达最后一次尝试时，直接点击可见区域内的目标选项
+                    if (stagnantCount >= 2 || attempt == MaxCountryScrollAttempts)
+                    {
+                        _logger.LogDebug(
+                            "国家 {Country} 已滚动至冒险之证下拉列表底部附近 (Top={Top}, Bottom={Bottom}, CaptureHeight={Height})，直接点击",
+                            country, fallbackTarget.Top, fallbackTarget.Bottom, capture.Height);
+                        fallbackTarget.Click();
+                        return;
+                    }
+                }
+
                 _logger.LogDebug("国家 {Country} 仅在冒险之证下拉列表裁切区域中被识别，继续向下滚动", country);
+            }
+            else
+            {
+                lastMatchedTop = null;
+                stagnantCount = 0;
             }
 
             if (attempt == MaxCountryScrollAttempts)
@@ -2143,7 +2176,7 @@ public class AutoLeyLineOutcropTask : ISoloTask
             }
 
             GameCaptureRegion.GameRegion1080PPosMove(1500, 600);
-            InputHub.Foreground.Mouse.VerticalScroll(-1);
+            InputHub.Foreground.Mouse.VerticalScroll(-2);
             await Delay(CountryScrollDelayMs, _ct);
         }
 
@@ -2153,10 +2186,15 @@ public class AutoLeyLineOutcropTask : ISoloTask
 
     private static bool IsCountryOptionFullyVisible(Region region, ImageRegion capture)
     {
+        return IsCountryOptionInListBounds(region, capture, CountryListVisibleBottomRatio);
+    }
+
+    private static bool IsCountryOptionInListBounds(Region region, ImageRegion capture, double bottomRatio)
+    {
         return region.Left >= capture.Width * CountryListLeftRatio
                && region.Top >= capture.Height * CountryListTopRatio
                && region.Right <= capture.Width * CountryListRightRatio
-               && region.Bottom <= capture.Height * CountryListVisibleBottomRatio;
+               && region.Bottom <= capture.Height * bottomRatio;
     }
 
     private async Task<bool> TryOpenBigMapFromHandbook()
