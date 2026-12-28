@@ -557,7 +557,9 @@ public static class AvatarRecognition
             // 若使用已取消的 token 会导致 Task.Delay 抛出异常，跳过中键复位和叠加层清理。
             InputHub.ReleaseAll();
             await Task.Delay(50, CancellationToken.None);
-            InputHub.Foreground.Mouse.MiddleButtonClick();
+            // 正常结束也会取消索敌令牌。延时后只在原游戏窗口仍可操作时回正。
+            if (!runtime.IsStopping && RedArrowControl.WindowReady(runtime.Window) && !RunnerContext.Instance.IsSuspend)
+                runtime.Input.Foreground.Mouse.MiddleButtonClick();
             drawingBoard.Clear("ContinuousTargeting");
         }
     }
