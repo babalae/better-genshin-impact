@@ -474,8 +474,7 @@ public class AutoFightJsonTask : ISoloTask<AutoFightParam, NoData>
                     if (_lastRedArrowAim && !_taskParam.EnableCombatTargeting &&
                         e is not (OperationCanceledException or RetryException or NormalEndException))
                     {
-                        try { RestoreRedArrowView(); }
-                        catch (Exception resetError) { Logger.LogWarning(resetError, "战斗异常退出时回正视角失败"); }
+                        RestoreRedArrowViewOnError();
                     }
                     throw;
                 }
@@ -723,12 +722,20 @@ public class AutoFightJsonTask : ISoloTask<AutoFightParam, NoData>
                 redArrowCts?.Dispose();
                 redArrowScope?.Dispose();
                 if (!_runtime.IsStopping) _runtime.Input.ReleaseAll();
-                if (control?.Recovering == true)
+                if (control?.SuppressViewReset == true)
                     _lastRedArrowAim = false;
-                else if (control != null && (!actionCompleted || redArrowTask?.IsFaulted == true))
-                    RestoreRedArrowView();
+                // 普通动作已在开头尝试回正，发送失败时留给下次安全时机，不在收尾立即重发。
+                else if (redArrowScope != null && control != null && (!actionCompleted || redArrowTask?.IsFaulted == true))
+                    RestoreRedArrowViewOnError();
             }
         }
+    }
+
+    /// <summary>回正失败不能覆盖原异常，也不能让战斗外层因同一次失败再发中键。</summary>
+    private void RestoreRedArrowViewOnError()
+    {
+        try { RestoreRedArrowView(); }
+        catch (Exception resetError) { Logger.LogWarning(resetError, "自动战斗：异常收尾时回正视角失败"); }
     }
 
     /// <summary>正常切换到普通动作或战后拾取前才等待恢复，暂停期间不丢失回正请求。</summary>
@@ -746,17 +753,16 @@ public class AutoFightJsonTask : ISoloTask<AutoFightParam, NoData>
     private bool RestoreRedArrowView()
     {
         if (!_lastRedArrowAim || _ct.IsCancellationRequested || _runtime.IsStopping ||
-            !RedArrowControl.WindowReady(_runtime.Window) ||
-            !ConsumeRedArrowReset(ref _lastRedArrowAim, RunnerContext.Instance.IsSuspend))
+            !RedArrowControl.WindowReady(_runtime.Window))
             return false;
-        _runtime.Input.Foreground.Mouse.MiddleButtonClick();
-        return true;
+        return ConsumeRedArrowReset(ref _lastRedArrowAim, RunnerContext.Instance.IsSuspend, _runtime.Input.Foreground.Mouse);
     }
 
     // 暂停只推迟回正，恢复后同一次低头只需回正一次。
-    internal static bool ConsumeRedArrowReset(ref bool lowered, bool paused)
+    internal static bool ConsumeRedArrowReset(ref bool lowered, bool paused, IMouseInput mouse)
     {
         if (paused || !lowered) return false;
+        mouse.MiddleButtonClick();
         lowered = false;
         return true;
     }

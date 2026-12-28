@@ -35,8 +35,11 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
     // 当前动作的令牌源只用于中止索敌和附属移动，不能取消前台的恢复流程。
     private CancellationTokenSource? _action;
 
-    /// <summary>已进入复苏或传送，退出动作时不能在地图上补点中键。</summary>
+    /// <summary>恢复流程已接管，本动作不再转向或移动。</summary>
     internal bool Recovering { get; private set; }
+
+    /// <summary>复苏、传送和回点途中不能补点中键。脱困成功后保留原回正请求。</summary>
+    internal bool SuppressViewReset { get; private set; }
 
     /// <summary>本动作 check 发起的后台移动，在全部松键后完成。</summary>
     internal Task PendingMovement { get; private set; } = Task.CompletedTask;
@@ -188,7 +191,9 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
     internal static void StopForRecovery()
     {
         var owner = Current.Value;
-        if (owner == null || owner.Recovering) return;
+        if (owner == null) return;
+        owner.SuppressViewReset = true;
+        if (owner.Recovering) return;
         lock (owner._gate)
         {
             owner.Recovering = true;
@@ -197,6 +202,12 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
         // 后台检查可能正在持键，恢复界面接管前一并归还。
         if (!owner.PendingMovement.IsCompleted) owner.InterruptCheck();
         owner._action?.Cancel();
+    }
+
+    /// <summary>回点成功只允许后续正常回正，不重启已经停止的索敌。</summary>
+    internal static void FinishSwimRecovery()
+    {
+        if (Current.Value is { } owner) owner.SuppressViewReset = false;
     }
 
     /// <summary>恢复流程和转向互斥，无目标时的下压也不能越过恢复边界。</summary>

@@ -627,12 +627,19 @@ public class RedArrowAimTests
         RedArrowControl.StopForRecovery();
         RedArrowControl.StopForRecovery();
         Assert.True(move.Recovering);
+        Assert.True(move.SuppressViewReset);
+        RedArrowControl.FinishSwimRecovery();
+        Assert.False(move.SuppressViewReset);
+        Assert.True(move.Recovering);
         Assert.True(action.IsCancellationRequested);
         Assert.False(fight.IsCancellationRequested);
         Assert.False(move.TryRotate(0, 1));
         Assert.False(move.TryRotate(10, 2));
         move.Update(true, move.Version);
         Assert.Equal(advance ? new[] { "+VK_W", "1,2", "-VK_W" } : new[] { "1,2" }, input.Events);
+        // 同一动作之后再进入传送时，不能在地图界面回正。
+        RedArrowControl.StopForRecovery();
+        Assert.True(move.SuppressViewReset);
     }
 
     /// <summary>可切换前台和存活状态的窗口替身，不调用系统窗口。</summary>
@@ -693,6 +700,13 @@ public class RedArrowAimTests
         {
             Events.Add("-" + key);
             Deliver?.Invoke("-" + key);
+        }
+
+        protected override void OnMouseClick(InputMouseButton button)
+        {
+            if (button != InputMouseButton.Middle) throw new NotSupportedException();
+            Deliver?.Invoke("middle");
+            Events.Add("middle");
         }
 
         protected override void OnMouseButton(InputMouseButton button, bool down) => throw new NotSupportedException();

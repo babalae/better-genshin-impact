@@ -111,12 +111,27 @@ public class RedArrowPauseTests
     [InlineData(false, false, false)]
     public void ResetOnlyOnceOutsidePause(bool lowered, bool paused, bool expected)
     {
+        var input = new RedArrowAimTests.RecordingChannel();
         bool deferred = lowered && paused;
-        Assert.Equal(expected, AutoFightJsonTask.ConsumeRedArrowReset(ref lowered, paused));
+        Assert.Equal(expected, AutoFightJsonTask.ConsumeRedArrowReset(ref lowered, paused, input.Mouse));
         Assert.Equal(deferred, lowered);
-        Assert.Equal(deferred, AutoFightJsonTask.ConsumeRedArrowReset(ref lowered, false));
+        Assert.Equal(deferred, AutoFightJsonTask.ConsumeRedArrowReset(ref lowered, false, input.Mouse));
         Assert.False(lowered);
-        Assert.False(AutoFightJsonTask.ConsumeRedArrowReset(ref lowered, false));
+        Assert.False(AutoFightJsonTask.ConsumeRedArrowReset(ref lowered, false, input.Mouse));
+        Assert.Equal(expected || deferred ? 1 : 0, input.Events.Count);
+    }
+
+    [Fact]
+    public void FailedResetRetainsRequestUntilSuccessfulClick()
+    {
+        var input = new RedArrowAimTests.RecordingChannel { Deliver = _ => throw new InvalidOperationException() };
+        bool lowered = true;
+        Assert.Throws<InvalidOperationException>(() => AutoFightJsonTask.ConsumeRedArrowReset(ref lowered, false, input.Mouse));
+        Assert.True(lowered);
+        input.Deliver = null;
+        Assert.True(AutoFightJsonTask.ConsumeRedArrowReset(ref lowered, false, input.Mouse));
+        Assert.False(lowered);
+        Assert.Single(input.Events);
     }
 
     /// <summary>并发的相同状态写入只发布一次，暂停和恢复各占一个版本。</summary>

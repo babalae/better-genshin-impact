@@ -260,6 +260,7 @@ public class Avatar
                 using var bitmap2 = runtime.CaptureToRectArea();
                 if (!SwimmingConfirm(bitmap2))
                 {
+                    RedArrowControl.FinishSwimRecovery();
                     Logger.LogInformation("游泳检测：游泳脱困成功");
                     return;
                 }
