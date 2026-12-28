@@ -46,7 +46,7 @@ public partial class PathExecutor
         /// 新路段开始时需要执行一次“非 Run/Dash 路段是否仍在上车状态”的检查；随 HurryOnState 按路段重置。
         /// </summary>
         public bool PendingNewSegmentExitCheck = true;
-        /// <summary>本航点接近停车时已尝试的下车轮数。</summary>
+        /// <summary>本航点接近停车时已尝试的下车或切人轮数。</summary>
         public int AnastasyaDismountAttempts;
         /// <summary>
         /// 上次施放瓦雷莎 E 时的剩余距离。NaN = 本段尚未放 E。
@@ -1193,9 +1193,12 @@ public partial class PathExecutor
                             if (PartyConfig.SwitchToWalkEnabled)
                             {
                                 if (!CanSendAnastasyaInput()) return true;
+                                if (state.AnastasyaDismountAttempts >= 3)
+                                    throw new RetryException("安娜丝塔夏接近停车失败，未能切换到步行角色");
                                 _runtime.Input.ReleaseAll();
                                 var nextIdx = GetSwitchToWalkIndex();
                                 Logger.LogInformation("自动赶路：安娜丝塔夏接近节点，切人步行 {t}", nextIdx);
+                                state.AnastasyaDismountAttempts++;
                                 var nextAvatar = await SwitchAvatar(nextIdx);
                                 if (nextAvatar != null)
                                 {
