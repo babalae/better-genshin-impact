@@ -11,6 +11,9 @@ public static class HttpClientNames
     /// <summary>游戏相关第三方接口：米游社、HoYoLab、空荧酒馆、日志解析。浏览器 UA 与 Referer 由各服务按请求设置。超时 30 秒</summary>
     public const string GameApi = "bgi-game-api";
 
+    /// <summary>旅行札记携带用户 Cookie，禁止自动跟随重定向。</summary>
+    public const string TravelsDiary = "bgi-travels-diary";
+
     /// <summary>图片：地图图标、点位图片、封面、文档图片。超时 15 秒</summary>
     public const string Images = "bgi-images";
 

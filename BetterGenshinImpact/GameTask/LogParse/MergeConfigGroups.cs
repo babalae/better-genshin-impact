@@ -1,6 +1,7 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using BetterGenshinImpact.GameTask.LogParse.Core;
 
 namespace BetterGenshinImpact.GameTask.LogParse;
 
@@ -26,17 +27,13 @@ public class ConfigGroupMerger
             LogParse.ConfigGroupEntity next = reversedGroups[i];
 
             // 检查名称相同且开始日期在同一天内
-            if (current.Name == next.Name && 
+            if (current.Name == next.Name && current.InstanceId == next.InstanceId &&
                 AreDatesInSameDay(current.StartDate, next.StartDate))
             {
-                // 创建新的合并组对象
-                current = new LogParse.ConfigGroupEntity
-                {
-                    Name = current.Name,
-                    StartDate = MinDateTime(current.StartDate, next.StartDate),
-                    EndDate = MaxDateTime(current.EndDate, next.EndDate),
-                    ConfigTaskList = MergeTaskLists(current.ConfigTaskList, next.ConfigTaskList)
-                };
+                // 当前组已独立克隆，追加任务时保留首个分卷的定位字段。
+                current.StartDate = MinDateTime(current.StartDate, next.StartDate);
+                current.EndDate = MaxDateTime(current.EndDate, next.EndDate);
+                current.ConfigTaskList = MergeTaskLists(current.ConfigTaskList, next.ConfigTaskList);
             }
             else
             {
@@ -56,9 +53,9 @@ public class ConfigGroupMerger
         List<LogParse.ConfigGroupEntity.ConfigTask> list2)
     {
         if (list1.Count == 0) return CloneTaskList(list2);
-        if (list2.Count == 0) return CloneTaskList(list1);
+        if (list2.Count == 0) return list1;
 
-        var mergedList = new List<LogParse.ConfigGroupEntity.ConfigTask>(list1.Select(CloneTask));
+        var mergedList = list1;
         var clonedList2 = CloneTaskList(list2);
 
         // 获取连接处的任务
@@ -67,6 +64,10 @@ public class ConfigGroupMerger
 
         if (lastTask.Name == firstTask.Name)
         {
+            // lastTask 已独立克隆，只追加仍有空位的早期摘要。
+            lastTask.ErrorSnippets.AddRange(firstTask.ErrorSnippets.Take(
+                LogLineScanner.MaxErrorSnippetsPerTask - lastTask.ErrorSnippets.Count));
+
             // 创建新的合并任务
             var mergedTask = new LogParse.ConfigGroupEntity.ConfigTask
             {
@@ -74,9 +75,14 @@ public class ConfigGroupMerger
                 Name = lastTask.Name,
                 StartDate = MinDateTime(lastTask.StartDate, firstTask.StartDate),
                 EndDate = MaxDateTime(lastTask.EndDate, firstTask.EndDate),
+                SourceFileDate = lastTask.SourceFileDate,
+                SourceFileName = lastTask.SourceFileName,
+                FirstErrorFileName = lastTask.FirstErrorLineNumber > 0 ? lastTask.FirstErrorFileName : firstTask.FirstErrorFileName,
+                StartLineNumber = lastTask.StartLineNumber,
+                FirstErrorLineNumber = lastTask.FirstErrorLineNumber > 0 ? lastTask.FirstErrorLineNumber : firstTask.FirstErrorLineNumber,
                 Picks = MergePickDictionaries(lastTask.Picks, firstTask.Picks),
-                Fault = (lastTask.StartDate ?? DateTime.MinValue) >= (firstTask.StartDate ?? DateTime.MinValue)
-                    ? lastTask.Fault : firstTask.Fault
+                ErrorSnippets = lastTask.ErrorSnippets,
+                Fault = CombineFaults(lastTask.Fault, firstTask.Fault)
             };
 
             // 替换并连接列表
@@ -90,6 +96,17 @@ public class ConfigGroupMerger
 
         return mergedList;
     }
+
+    // 合并次数与失败标志，同时保持原任务独立。
+    private static LogParse.ConfigGroupEntity.ConfigTask.FaultScenario CombineFaults(
+        LogParse.ConfigGroupEntity.ConfigTask.FaultScenario a, LogParse.ConfigGroupEntity.ConfigTask.FaultScenario b) => new()
+    {
+        PathingSuccessEnd = a.PathingSuccessEnd && b.PathingSuccessEnd,
+        ErrCount = a.ErrCount + b.ErrCount, ReviveCount = a.ReviveCount + b.ReviveCount,
+        StuckCount = a.StuckCount + b.StuckCount, RetryCount = a.RetryCount + b.RetryCount,
+        BattleTimeoutCount = a.BattleTimeoutCount + b.BattleTimeoutCount,
+        TeleportFailCount = a.TeleportFailCount + b.TeleportFailCount
+    };
 
     // 合并拾取字典
     private Dictionary<string, int> MergePickDictionaries(
@@ -110,7 +127,8 @@ public class ConfigGroupMerger
     private bool AreDatesInSameDay(DateTime? date1, DateTime? date2)
     {
         if (date1 == null || date2 == null) return false;
-        return (date1.Value - DayStartOffset).Date == (date2.Value - DayStartOffset).Date;
+        return DateOnly.FromDateTime(date1.Value).DayNumber - (date1.Value.TimeOfDay < DayStartOffset ? 1 : 0)
+            == DateOnly.FromDateTime(date2.Value).DayNumber - (date2.Value.TimeOfDay < DayStartOffset ? 1 : 0);
     }
 
     // 辅助方法：取最小日期
@@ -135,6 +153,10 @@ public class ConfigGroupMerger
         return new LogParse.ConfigGroupEntity
         {
             Name = group.Name,
+            InstanceId = group.InstanceId,
+            SourceFileName = group.SourceFileName,
+            SourceFileDate = group.SourceFileDate,
+            StartLineNumber = group.StartLineNumber,
             StartDate = group.StartDate,
             EndDate = group.EndDate,
             ConfigTaskList = CloneTaskList(group.ConfigTaskList)
@@ -156,8 +178,14 @@ public class ConfigGroupMerger
             Name = task.Name,
             StartDate = task.StartDate,
             EndDate = task.EndDate,
+            SourceFileDate = task.SourceFileDate,
+            SourceFileName = task.SourceFileName,
+            FirstErrorFileName = task.FirstErrorFileName,
+            StartLineNumber = task.StartLineNumber,
+            FirstErrorLineNumber = task.FirstErrorLineNumber,
             Picks = new Dictionary<string, int>(task.Picks),
-            Fault = task.Fault // 直接引用，不克隆（根据要求）
+            ErrorSnippets = task.ErrorSnippets.Take(LogLineScanner.MaxErrorSnippetsPerTask).ToList(),
+            Fault = CombineFaults(task.Fault, new())
         };
     }
 }

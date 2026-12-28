@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Infrastructure.Storage;
+using BetterGenshinImpact.GameTask.LogParse.Core;
 
 namespace BetterGenshinImpact.Service;
 
@@ -32,6 +33,13 @@ public sealed class AppStorageAreaProvider : IStorageAreaProvider
         {
             Description = "自动保留最近 21 天，排查问题时需要",
             Timing = StorageCleanupTiming.None,
+        };
+
+        // 只登记可重建的分卷索引，配置与旅行札记位于其外。
+        yield return new StorageArea("cache:log-analysis", "日志分析索引", StorageGroup.Cache, [LogIndexStore.DefaultCacheDirectory])
+        {
+            Description = "日志分析的分卷断点和统计数据",
+            CleanupEffect = "下次打开看板时重新解析日志",
         };
 
         yield return new StorageArea("diagnostics:screenshot", "截图", StorageGroup.Diagnostics,

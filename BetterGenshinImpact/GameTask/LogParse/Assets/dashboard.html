@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none'" />
+  <title>BetterGI 日志分析看板</title>
+  <link rel="stylesheet" href="dashboard.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-row">
+      <div class="brand">
+        <span class="brand-title">BetterGI 日志分析看板</span>
+        <span id="perfBadge" class="badge badge-perf">加载中...</span>
+        <span id="accountBadge" class="badge badge-muted hidden"></span>
+      </div>
+      <div class="actions">
+        <button id="btnMysLogin" class="btn btn-primary" title="打开米游社登录页并自动提取含 HttpOnly 的完整 Cookie">一键登录米游社</button>
+        <button id="btnManualCookie" class="btn btn-ghost" title="手动粘贴完整米游社 Cookie">贴 Cookie</button>
+        <button id="btnSyncMys" class="btn btn-secondary" title="增量拉取最新旅行札记">同步札记</button>
+        <button id="btnCopyMd" class="btn btn-ghost" title="复制本次查询全部配置组的 Markdown 战报">复制战报</button>
+        <button id="btnExportCsv" class="btn btn-ghost" title="导出本次查询的全部任务（含折叠和本页筛选隐藏的行）">导出 CSV</button>
+        <button id="btnTheme" class="btn btn-ghost" title="切换亮色 / 暗色主题">🌙 暗色</button>
+      </div>
+    </div>
+
+    <div id="manualCookieBar" class="cookie-bar hidden">
+      <input id="txtManualCookie" class="ctrl cookie-input" type="password" placeholder="粘贴包含 cookie_token_v2 / ltoken_v2 的完整米游社 Cookie..." />
+      <button id="btnSaveManualCookie" class="btn btn-primary">保存并同步</button>
+      <button id="btnCancelManualCookie" class="btn btn-ghost">取消</button>
+    </div>
+
+    <div class="toolbar">
+      <select id="selRange" class="ctrl">
+        <option value="CurrentConfig">当前配置组</option>
+        <option value="All">所有配置组</option>
+      </select>
+
+      <select id="selDays" class="ctrl">
+        <option value="1">近 1 天</option>
+        <option value="3">近 3 天</option>
+        <option value="7" selected>近 7 天</option>
+        <option value="15">近 15 天</option>
+        <option value="31">近 31 天</option>
+        <option value="61">近 61 天</option>
+        <option value="92">近 92 天</option>
+        <option value="All">全部日志</option>
+      </select>
+
+      <input id="txtSearch" class="ctrl ctrl-search" type="search" placeholder="搜索配置组 / 任务 / 拾取物... (按 / 聚焦)" />
+
+      <label class="toggle"><input id="chkMerge" type="checkbox" />合并同名组</label>
+      <label class="toggle"><input id="chkFault" type="checkbox" />异常列</label>
+      <label class="toggle"><input id="chkOnlyFault" type="checkbox" />仅看异常</label>
+      <label class="toggle"><input id="chkHoeing" type="checkbox" />锄地收益</label>
+
+      <div class="delay-box" title="札记记录延时补偿（秒）">
+        <span>延时</span>
+        <input id="numDelay" class="ctrl ctrl-num" type="number" min="-60" max="60" value="0" />
+        <span>秒</span>
+      </div>
+
+      <button id="btnRefresh" class="btn btn-secondary">刷新</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- KPI 概览卡片 -->
+    <section id="kpiGrid" class="kpi-grid"></section>
+
+    <!-- 趋势图 + 耗时环形图（常驻） + 拾取物 Top 排行（常驻） -->
+    <section class="insights-grid">
+      <div id="dailyChartCard" class="card hidden">
+        <div class="card-header">
+          <div class="chart-title-group">
+            <h3 id="dailyChartTitle">按日锄地摩拉趋势</h3>
+            <span id="dailyChartSub" class="muted"></span>
+          </div>
+          <div class="segmented" id="chartMetricSwitch">
+            <button class="seg-btn active" data-metric="mora">摩拉</button>
+            <button class="seg-btn" data-metric="elite" title="按游戏上限权重折算：200/400/600=1，1200=2，3000=3，每日上限 400">精英(400)</button>
+            <button class="seg-btn" data-metric="small" title="普通小怪每日上限 2000">小怪(2000)</button>
+          </div>
+        </div>
+        <div id="dailyChart" class="chart-wrap"></div>
+      </div>
+
+      <div id="durationDonutCard" class="card">
+        <div class="card-header">
+          <div class="chart-title-group">
+            <h3>配置组耗时占比</h3>
+            <span class="muted">点击图例快速筛选</span>
+          </div>
+        </div>
+        <div id="durationDonutWrap" class="donut-wrap"></div>
+      </div>
+
+      <div id="topPicksCard" class="card">
+        <div class="card-header">
+          <div class="chart-title-group">
+            <h3>拾取物 Top 排行</h3>
+            <span class="muted">点击标签快速筛选</span>
+          </div>
+        </div>
+        <div id="topPicksList" class="pick-rank-list"></div>
+      </div>
+    </section>
+
+    <!-- 按日摩拉明细表（默认展开，可点击左上角小三角收起） -->
+    <section id="dailyTableSection" class="card hidden">
+      <details id="dailyTableDetails" open>
+        <summary class="card-header clickable daily-summary">
+          <div class="daily-title">
+            <span class="collapse-caret" aria-hidden="true">▾</span>
+            <h3>按日摩拉收益明细（凌晨 4 点分界）</h3>
+          </div>
+          <span id="dailyCountBadge" class="badge badge-muted"></span>
+        </summary>
+        <div class="table-scroll">
+          <table class="data-table" id="dailyTable">
+            <thead>
+              <tr>
+                <th data-sort="date">日期</th>
+                <th class="num-col" data-sort="smallCount">小怪</th>
+                <th>小怪详细(摩拉/10)</th>
+                <th>最后小怪</th>
+                <th class="num-col" data-sort="eliteGameCount">精英(折算)</th>
+                <th>精英详细</th>
+                <th>最后精英</th>
+                <th class="num-col" data-sort="totalMonsterMora">锄地摩拉</th>
+                <th>突发事件</th>
+                <th>宝箱奖励</th>
+              </tr>
+            </thead>
+            <tbody id="dailyTbody"></tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+
+    <!-- 配置组快捷控制栏：全部展开/收起 + 配置组胶囊 + 日期筛选清除 -->
+    <section id="groupControls" class="group-controls hidden">
+      <div class="group-controls-left">
+        <button id="btnExpandAll" class="btn btn-secondary btn-xs">全部展开</button>
+        <button id="btnCollapseAll" class="btn btn-secondary btn-xs">全部收起</button>
+        <span id="activeDatePill" class="filter-pill hidden"></span>
+      </div>
+      <div id="groupQuickChips" class="group-chips"></div>
+    </section>
+
+    <!-- 配置组列表（数据驱动 + 虚拟滚动） -->
+    <section id="groupsContainer" class="groups-container"></section>
+  </main>
+
+  <!-- 精致图表悬浮提示卡 -->
+  <div id="chartTooltip" class="chart-tooltip hidden"></div>
+
+  <!-- 抽屉遮罩 -->
+  <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
+
+  <!-- 任务详情与原始日志上下文抽屉 -->
+  <aside id="drawer" class="drawer hidden">
+    <div class="drawer-header">
+      <div>
+        <h3 id="drawerTitle">任务详情与原始日志</h3>
+        <div id="drawerSub" class="muted"></div>
+      </div>
+      <button id="btnCloseDrawer" class="btn btn-ghost" title="关闭 (Esc)">✕</button>
+    </div>
+    <div id="drawerSummary" class="drawer-summary hidden"></div>
+    <div id="drawerBody" class="drawer-body"></div>
+  </aside>
+
+  <div id="toastStack" class="toast-stack"></div>
+
+  <script type="module" src="dashboard.js"></script>
+</body>
+</html>

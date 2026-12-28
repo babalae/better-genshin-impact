@@ -24,8 +24,11 @@ public static class TempCategories
     /// </summary>
     public static readonly TempCategory Notification = new("notification", "通知图片");
 
+    /// <summary>超过 WebView2 内联大小限制的日志分析报告。</summary>
+    public static readonly TempCategory LogAnalysis = new("log-analysis", "日志分析报告");
+
     /// <summary>
     /// 全部分类，供存储区域登记
     /// </summary>
-    public static IReadOnlyList<TempCategory> All { get; } = [ScriptRepository, Notification];
+    public static IReadOnlyList<TempCategory> All { get; } = [ScriptRepository, Notification, LogAnalysis];
 }
