@@ -25,6 +25,8 @@ public sealed class OnnxRuntimeLoader : IOnnxRuntimeSelection
 {
     // 原生库必须与编译时引用的托管 ONNX Runtime 主次修订版一致，不再另外维护版本号。
     public static string RequiredVersion { get; } = GetRequiredVersion();
+    // Microsoft.ML.OnnxRuntime 1.24.1 托管层把 P/Invoke 的库名从 "onnxruntime" 改成了 "onnxruntime.dll"
+    private static readonly string[] NativeLibraryNames = ["onnxruntime", "onnxruntime.dll"];
     private IntPtr _libraryHandle;
     private readonly Func<string, IntPtr> _loadLibrary;
     private readonly Func<IntPtr, string> _readRuntimeVersion;
@@ -121,7 +123,7 @@ public sealed class OnnxRuntimeLoader : IOnnxRuntimeSelection
             }
 
             NativeLibrary.SetDllImportResolver(typeof(InferenceSession).Assembly,
-                (name, _, _) => name == "onnxruntime" ? _libraryHandle : IntPtr.Zero);
+                (name, _, _) => IsNativeLibraryName(name) ? _libraryHandle : IntPtr.Zero);
         }
         catch (Exception e)
         {
@@ -174,6 +176,9 @@ public sealed class OnnxRuntimeLoader : IOnnxRuntimeSelection
         var getVersion = Marshal.GetDelegateForFunctionPointer<OrtGetVersionString>(Marshal.ReadIntPtr(apiBase, IntPtr.Size));
         return Marshal.PtrToStringUTF8(getVersion()) ?? throw new InvalidDataException("无法读取原生运行库版本。");
     }
+
+    private static bool IsNativeLibraryName(string name)
+        => NativeLibraryNames.Any(expected => string.Equals(name, expected, StringComparison.OrdinalIgnoreCase));
 
     private static string GetRequiredVersion()
     {
