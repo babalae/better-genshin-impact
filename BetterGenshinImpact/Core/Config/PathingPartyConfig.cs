@@ -245,12 +245,6 @@ public partial class PathingPartyConfig : ObservableObject
     private int _mwkJumpFlyDistance = 75;
 
     /// <summary>
-    /// 跳飞间隔（秒），闲云使用其1/2值
-    /// </summary>
-    [ObservableProperty]
-    private double _mwkJumpFlyIntervalSeconds = 1;
-
-    /// <summary>
     /// 玛薇卡在车上禁用冲刺。0命玛薇卡酌情勾选，节约夜魂值。
     /// </summary>
     [ObservableProperty]
