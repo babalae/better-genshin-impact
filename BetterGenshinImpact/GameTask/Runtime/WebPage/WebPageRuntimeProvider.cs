@@ -202,6 +202,13 @@ public sealed class WebPageRuntimeProvider(
     public void HideHost() => _host?.HideToBackground();
 
     /// <summary>
+    /// 把视频流画面交给主程序直接读取，用于预览。在 UI 线程上调用
+    /// </summary>
+    /// <param name="processId">主程序的进程标识</param>
+    /// <returns>在主程序中有效的共享内存句柄；没有使用视频流截图时为 0</returns>
+    public nint ShareVideo(int processId) => _host?.VideoBridge?.ShareWith(processId) ?? 0;
+
+    /// <summary>
     /// 已打开的宿主直接复用，不改变它的显示状态，否则新建；已经断开或出错的换一个新的，保持原来是否显示。在 UI 线程上调用
     /// </summary>
     private CloudWebHostWindow EnsureHost()
@@ -230,7 +237,7 @@ public sealed class WebPageRuntimeProvider(
         host.NeedsLoginChanged += (_, e) => NeedsLoginChanged?.Invoke(this, e);
         _host = host;
 
-        // 宿主保留完整 1920x1080 客户区并在虚拟屏幕外渲染；主程序只显示其缩略图。
+        // 宿主保留完整 1920x1080 客户区并在虚拟屏幕外渲染；主程序直接读取视频流显示预览。
         host.ShowAsBackgroundHost();
         if (isVisible)
         {

@@ -3,6 +3,7 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior"
       xmlns:b="http://schemas.microsoft.com/xaml/behaviors"
+      xmlns:childSession="clr-namespace:BetterGenshinImpact.View.Controls.ChildSession"
       xmlns:converters="clr-namespace:BetterGenshinImpact.View.Converters"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:games="clr-namespace:BetterGenshinImpact.ViewModel.Games"
@@ -126,6 +127,21 @@
                 </Setter>
             </Style>
 
+            <!--  游戏画面的点击区：画面上不放任何控件  -->
+            <Style x:Key="PreviewButton" BasedOn="{StaticResource {x:Type Button}}" TargetType="Button">
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="VerticalAlignment" Value="Stretch" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Focusable" Value="False" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="Transparent" />
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
             <!--  “在哪里玩”的选项：选中后为强调色边框和浅色底，边框宽度不变，避免内容移动  -->
             <Style x:Key="PlaceButton" BasedOn="{StaticResource {x:Type Button}}" TargetType="Button">
                 <Setter Property="Template">
@@ -199,7 +215,7 @@
         <Border Height="200"
                 Margin="0,0,0,12"
                 CornerRadius="8"
-                Visibility="{Binding HasPreview, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
+                Visibility="{Binding Preview.IsAvailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
             <Border.ContextMenu>
                 <ContextMenu>
                     <ui:MenuItem Header="{i18n:T 更换背景图片}" Command="{Binding ChangeBannerImageCommand}" Icon="{ui:SymbolIcon Image24}" />
@@ -248,7 +264,7 @@
         <!--  状态：没有进入游戏时只有一行  -->
         <Border Padding="20,18,12,18"
                 Style="{StaticResource SettingCard}"
-                Visibility="{Binding HasPreview, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
+                Visibility="{Binding Preview.IsAvailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
             <DockPanel>
                 <ItemsControl Margin="16,0,0,0"
                               VerticalAlignment="Center"
@@ -272,7 +288,7 @@
         <!--  状态：进入游戏后左侧为画面  -->
         <Border Padding="16"
                 Style="{StaticResource SettingCard}"
-                Visibility="{Binding HasPreview, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                Visibility="{Binding Preview.IsAvailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -288,14 +304,42 @@
                                        VerticalAlignment="Center"
                                        FontSize="40"
                                        Foreground="#40FFFFFF"
-                                       Symbol="Games24" />
+                                       Symbol="Games24">
+                            <ui:SymbolIcon.Style>
+                                <Style TargetType="ui:SymbolIcon">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Preview.Notice, Mode=OneWay}" Value="">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ui:SymbolIcon.Style>
+                        </ui:SymbolIcon>
                         <Border CornerRadius="6">
                             <Border.Background>
-                                <ImageBrush ImageSource="{Binding PreviewImage, Mode=OneWay}"
-                                            RenderOptions.BitmapScalingMode="HighQuality"
+                                <ImageBrush ImageSource="{Binding Preview.Image, Mode=OneWay}"
+                                            RenderOptions.BitmapScalingMode="Linear"
                                             Stretch="Uniform" />
                             </Border.Background>
                         </Border>
+                        <!--  画面没有更新的原因，压暗停住的画面  -->
+                        <Border Background="#B310151D"
+                                CornerRadius="6"
+                                Visibility="{Binding Preview.Notice, Mode=OneWay, Converter={StaticResource EmptyToCollapsedConverter}}">
+                            <TextBlock Margin="16"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Foreground="#E6FFFFFF"
+                                       Text="{Binding Preview.Notice, Mode=OneWay}"
+                                       TextAlignment="Center"
+                                       TextWrapping="Wrap" />
+                        </Border>
+                        <!--  桌面分身的画面盖在上面的内容之上，鼠标由下方的点击区接收  -->
+                        <childSession:RdpPreview Session="{Binding Preview.Desktop, Mode=OneWay}" />
+                        <Button Command="{Binding ShowGameCommand, Mode=OneWay}"
+                                Style="{StaticResource PreviewButton}"
+                                ToolTip="{i18n:T 点击显示游戏窗口}" />
                     </Grid>
                 </Border>
                 <DockPanel Grid.Column="1" Margin="20,4,0,0" LastChildFill="False">

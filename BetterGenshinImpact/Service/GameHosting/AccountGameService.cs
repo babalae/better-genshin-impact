@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.Runtime;
+using BetterGenshinImpact.GameTask.Runtime.WebPage;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.ChildSession;
@@ -391,6 +392,25 @@ public sealed class AccountGameService(IPuloniaAccountService accounts, IAccount
             User32.AllowSetForegroundWindow((uint)endpoint.ProcessId);
             await processes.SetWindowVisibleAsync(endpoint, isVisible).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// 本机的游戏窗口是否已最小化，此时取不到画面。
+    /// </summary>
+    public bool IsLocalGameMinimized => runtime.Current?.Window.IsMinimized == true;
+
+    /// <summary>
+    /// 打开云原神的视频流画面，用于预览。画面直接从共享内存读取，后台进程不需要逐帧处理。
+    /// </summary>
+    /// <param name="accountId">在云原神玩的账号 ID，它的游戏必须已经打开</param>
+    /// <returns>画面，由调用方释放；改用 WGC 截图等没有视频流时为 null</returns>
+    /// <exception cref="ExternalAccessException">没有打开，或后台进程无法提供</exception>
+    public async Task<WebPageVideoView?> OpenVideoAsync(string accountId)
+    {
+        var response = await InvokeRemoteAsync(accountId, BackgroundGameHost.ShareVideoOperation,
+            JsonSerializer.Serialize(Environment.ProcessId, ExternalAccessJson.WriteOptions), CancellationToken.None).ConfigureAwait(false);
+        var section = JsonSerializer.Deserialize<long>(response.Result!, ExternalAccessJson.WriteOptions);
+        return section == 0 ? null : new WebPageVideoView((nint)section);
     }
 
     /// <inheritdoc />

@@ -19,12 +19,8 @@ using Fischless.GameCapture;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
-using System.Windows;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace BetterGenshinImpact.ViewModel.Pages;
@@ -38,12 +34,7 @@ public partial class HomePageViewModel : ViewModel, IDisposable
     /// <summary>
     /// 页面显示期间更新画面和已用时间的间隔。
     /// </summary>
-    private static readonly TimeSpan PreviewInterval = TimeSpan.FromSeconds(1);
-
-    /// <summary>
-    /// 画面预览的宽度，按页面上的实际大小留出高分屏的余量。
-    /// </summary>
-    private const int PreviewWidth = 800;
+    private static readonly TimeSpan StatusInterval = TimeSpan.FromSeconds(1);
 
     private bool _disposed;
 
@@ -69,17 +60,7 @@ public partial class HomePageViewModel : ViewModel, IDisposable
     /// <summary>
     /// 页面显示期间更新画面和已用时间。
     /// </summary>
-    private readonly DispatcherTimer _previewTimer;
-
-    /// <summary>
-    /// 正在截取画面，上一张没有完成时不截下一张。
-    /// </summary>
-    private bool _isCapturing;
-
-    /// <summary>
-    /// 界面正显示的账号，切换账号后清除上一个账号的画面。
-    /// </summary>
-    private string? _shownAccountId;
+    private readonly DispatcherTimer _statusTimer;
 
     /// <summary>
     /// 当前账号的游戏状态。
@@ -92,14 +73,9 @@ public partial class HomePageViewModel : ViewModel, IDisposable
     [ObservableProperty] private IReadOnlyList<GameActionItem> _actions = [];
 
     /// <summary>
-    /// 是否已经进入游戏，可以显示画面。
+    /// 当前账号的游戏画面。
     /// </summary>
-    [ObservableProperty] private bool _hasPreview;
-
-    /// <summary>
-    /// 最近一次截取的画面；还没有截到时为 null。
-    /// </summary>
-    [ObservableProperty] private ImageSource? _previewImage;
+    public GamePreviewViewModel Preview { get; }
 
     /// <summary>
     /// 当前账号所选的地方。
@@ -156,6 +132,7 @@ public partial class HomePageViewModel : ViewModel, IDisposable
         _win32RuntimeProvider = win32RuntimeProvider;
         _childSessionService = childSessionService;
         _bannerImageService = bannerImageService;
+        Preview = new GamePreviewViewModel(games, childSessionService, _logger);
         Config = configService.Get();
         _appliedCaptureModes = (Config.CaptureMode, Config.CloudWebCaptureMode);
         RefreshGenshinStartArgsSummary();
@@ -181,8 +158,8 @@ public partial class HomePageViewModel : ViewModel, IDisposable
                 .ToArray();
         }
 
-        _previewTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = PreviewInterval };
-        _previewTimer.Tick += OnPreviewTick;
+        _statusTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = StatusInterval };
+        _statusTimer.Tick += OnStatusTick;
         _refresh = new PuloniaCoalescedRefresh(RefreshAsync, TimeSpan.FromMilliseconds(100));
         _games.Changed += _refresh.Request;
         _accounts.AccountsChanged += OnAccountsChanged;
@@ -202,7 +179,8 @@ public partial class HomePageViewModel : ViewModel, IDisposable
         }
 
         _disposed = true;
-        _previewTimer.Stop();
+        _statusTimer.Stop();
+        Preview.Stop();
         _games.Changed -= _refresh.Request;
         _accounts.AccountsChanged -= OnAccountsChanged;
         _accounts.CurrentAccountChanged -= OnAccountsChanged;
@@ -214,17 +192,22 @@ public partial class HomePageViewModel : ViewModel, IDisposable
     [RelayCommand]
     private void OnLoaded()
     {
-        _previewTimer.Start();
+        _statusTimer.Start();
+        Preview.Start();
         // 其他窗口可能清理过云原神的缓存
         _measuredCloudAccountId = null;
         _refresh.Request();
     }
 
     /// <summary>
-    /// 离开首页后停止截取画面。
+    /// 离开首页后停止更新画面。
     /// </summary>
     [RelayCommand]
-    private void OnUnloaded() => _previewTimer.Stop();
+    private void OnUnloaded()
+    {
+        _statusTimer.Stop();
+        Preview.Stop();
+    }
 
     /// <summary>
     /// 执行状态旁的按钮。打开游戏可能要等很久，期间仍能点“取消”。
@@ -274,12 +257,6 @@ public partial class HomePageViewModel : ViewModel, IDisposable
             return;
         }
 
-        if (_shownAccountId != accountId)
-        {
-            _shownAccountId = accountId;
-            PreviewImage = null;
-        }
-
         Place = account.Place;
         foreach (var option in Places)
         {
@@ -302,72 +279,26 @@ public partial class HomePageViewModel : ViewModel, IDisposable
             Actions = Status.Actions;
         }
 
-        HasPreview = game is { State: GameState.Ready or GameState.Busy, IsClosing: false };
-        if (!HasPreview)
-        {
-            PreviewImage = null;
-        }
-
+        Preview.Refresh();
         PlaceHint = game is { IsOpen: true } && game.Place != Place
             ? string.Format(T("现在还在{0}玩，下次启动时改到{1}。"), GamePlaceText.GetName(game.Place), GamePlaceText.GetName(Place))
             : "";
     }
 
     /// <summary>
-    /// 更新已用时间，并截取一张画面。
+    /// 更新已用时间和画面。
     /// </summary>
-    private void OnPreviewTick(object? sender, EventArgs e)
+    private void OnStatusTick(object? sender, EventArgs e)
     {
         UpdateStatus();
-        _ = UpdatePreviewAsync();
+        _ = Preview.UpdateAsync();
     }
 
     /// <summary>
-    /// 截取当前账号的画面。窗口不可见、没有进入游戏或连接断开时不截取。
+    /// 点击画面：显示游戏窗口。
     /// </summary>
-    private async Task UpdatePreviewAsync()
-    {
-        var accountId = _games.CurrentAccountId;
-        if (_isCapturing || !HasPreview || _games.Find(accountId) is not { IsReconnecting: false }
-            || Application.Current?.MainWindow is not { IsVisible: true, WindowState: not WindowState.Minimized })
-        {
-            return;
-        }
-
-        _isCapturing = true;
-        try
-        {
-            // 截图和解码都不占用 UI 线程
-            var image = await Task.Run(async () => await _games.CaptureAsync(accountId, PreviewWidth) is { } bytes ? Decode(bytes) : null);
-            if (image is not null && HasPreview && accountId == _games.CurrentAccountId)
-            {
-                PreviewImage = image;
-            }
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            _logger.LogTrace(exception, "显示预览画面失败");
-        }
-        finally
-        {
-            _isCapturing = false;
-        }
-    }
-
-    /// <summary>
-    /// 解码图片，结果可以跨线程使用。
-    /// </summary>
-    private static BitmapImage Decode(byte[] bytes)
-    {
-        using var stream = new MemoryStream(bytes);
-        var image = new BitmapImage();
-        image.BeginInit();
-        image.CacheOption = BitmapCacheOption.OnLoad;
-        image.StreamSource = stream;
-        image.EndInit();
-        image.Freeze();
-        return image;
-    }
+    [RelayCommand]
+    private Task ShowGameAsync() => _games.ExecuteAsync(_games.CurrentAccountId, GameActionKind.Show);
 
     /// <summary>翻译界面文字。</summary>
     private static string T(string text) => I18nService.Instance.Translate(text);

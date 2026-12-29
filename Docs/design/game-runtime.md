@@ -14,7 +14,7 @@
 第 7 版变更：
 
 - 云原神子实例恢复 BetterGI 主界面，标题栏用“云原神 · {实例名}”Tag 标识。
-- 固定 1920×1080 的 WebView2 宿主默认在虚拟屏幕外渲染；运行环境绑定后，首页 Banner 复用画中画的 WGC 最新帧更新链路，点击“打开云原神窗口”或实时画面可把原始宿主移到屏幕内。
+- 固定 1920×1080 的 WebView2 宿主默认在虚拟屏幕外渲染；进入游戏后，启动页直接读取视频流显示画面，点击“打开云原神窗口”或实时画面可把原始宿主移到屏幕内。
 - 主界面与网页宿主分离：`Application.MainWindow` 始终是 BetterGI 主窗口，关闭网页宿主仍会退出云原神实例。
 
 第 6 版变更（维护者要求与 feat/yys 的目标对齐，正文已同步，汇总见第 11 节）：
@@ -457,7 +457,7 @@ WinEventHook 从 Dispatcher 搬进这里，同时做两处调整：
   - 隐藏（`HideToBackground`）：回到虚拟桌面之外，并从任务栏移除，只能从首页重新打开；
   - 最小化：保留在任务栏。用 WGC 截图时窗口最小化后没有画面，改为隐藏到后台（`IsWindowCaptured`）。
 - 宿主标题为"云原神 · {实例名}"。关闭宿主窗口即退出实例（`Closed` 中 `BeginInvoke(Application.Shutdown)`），`CloseGame` 也会走到这里。
-- 首页 Banner 不再单独调用 WebView2 的页面快照 API。运行环境绑定后，它与画中画一样读取 `GameRuntime.Capture` 的最新帧，跟随 `CompositionTarget.Rendering` 原地更新 `WriteableBitmap`；只是显示缩放，不改变 WebView2 视口和自动化使用的 1920×1080 截图。离开首页或主窗口最小化时不复制预览帧。
+- 启动页的画面由主程序直接读取视频流的共享内存（7.4），不调用 WebView2 的页面快照 API，也不经过后台进程截图；只是显示缩放，不改变 WebView2 视口和自动化使用的 1920×1080 截图。离开启动页或主窗口最小化时不读取。
 
 初始化：
 
@@ -551,7 +551,8 @@ public sealed class WebPageGameWindow(CloudWebHostWindow host) : Win32GameWindow
 ```
 
 - 按需取帧：每次 `Capture()` 先在共享内存里写下请求时间，页面收到下一帧时发现有新请求才复制，没有请求的画面直接丢弃。识图返回的画面不早于调用前约一帧，否则等待下一帧（通常 5～20 ms，最长 100 ms）。
-- 双方只通过共享内存交换画面，不发消息：WebView2 的消息都要经过 UI 线程，UI 线程繁忙时会拖慢截图。UI 线程上的首页预览使用已有画面，不等待。
+- 双方只通过共享内存交换画面，不发消息：WebView2 的消息都要经过 UI 线程，UI 线程繁忙时会拖慢截图。在 UI 线程上取帧时使用已有画面，不等待。
+- 启动页的预览在主程序中，也读同一块共享内存：后台进程把内存句柄复制给主程序（`WebPageVideoBridge.ShareWith`），由 `WebPageVideoView` 读取，约 30 帧/秒。两个进程共用请求时间，所以计时起点也放在共享内存里，写入时只增不减。截图器重新启动后内存会换一块，1 秒没有新画面就重新打开。预览不遮盖 UID，不能用于对外接口。
 - 共享内存有 3 个槽位轮流写入。读取前后各检查一次序号，画面被覆盖时重试，不会得到上下两半不同的画面。页面给出的数值先校验再使用。
 - 画面以解码器输出的 NV12 或 I420 传输，由 `VideoFrameConverter` 按 BT.709 有限范围转成 BGR。OpenCV 的转换使用 BT.601，颜色会偏。其他格式由浏览器转成 BGRA，结果正确但更慢。
 - 视频不是 1080P 时缩放到 1920×1080，并在日志中记录分辨率。
@@ -573,7 +574,7 @@ public sealed class WebPageGameWindow(CloudWebHostWindow host) : Win32GameWindow
 - 宿主和 BetterGI 同进程，WGC 可以用 `CreateForWindow` 截取本进程的窗口。WebView2 的内容在宿主的子 HWND 中渲染，由 DWM 合成到宿主窗口。
 - WGC 在没有新帧时会返回缓存帧。如果 Chromium 在宿主被遮挡时停止渲染，任务会拿到旧画面而不自知。因此宿主通过浏览器参数禁用了遮挡降帧（7.2），测试见 13.2 #5。
 
-首页 Banner 与自动化复用同一个 `IGameCapture`，不创建第二条截图链。
+使用 WGC 时没有共享内存可读，启动页改为每秒向后台进程要一张截图，与自动化复用同一个 `IGameCapture`，不创建第二条截图链。
 
 ### 7.5 输入：接入与精简
 

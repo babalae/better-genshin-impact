@@ -110,6 +110,48 @@ public sealed unsafe class WebPageVideoFramesTests : IDisposable
         Assert.True(received > 20, $"只收到 {received} 帧");
     }
 
+    /// <summary>预览沿用识图的计时起点，持续读取时两边都能拿到新画面，识图仍然不会得到调用之前的画面。</summary>
+    [Fact]
+    public void ReadNext_WhileAnotherReaderIsWaiting_BothGetNewFrames()
+    {
+        // 起点不一致时，后加入的一方会写入更小的请求时间
+        Thread.Sleep(100);
+        var preview = new WebPageVideoFrames();
+        preview.Join((nint)_memory);
+        StartPage(intervalMs: 5);
+
+        var shown = 0;
+        using var stop = new CancellationTokenSource();
+        var showing = Task.Run(() =>
+        {
+            using var frame = new Mat();
+            var sequence = 0;
+            while (!stop.IsCancellationRequested)
+            {
+                if (preview.ReadNext(frame, ref sequence))
+                {
+                    shown++;
+                }
+
+                Thread.Sleep(10);
+            }
+        });
+
+        for (var i = 0; i < 10; i++)
+        {
+            Thread.Sleep(20);
+            var arrived = Volatile.Read(ref _arrived);
+            using var frame = _frames.Read(0);
+            Assert.NotNull(frame);
+            Assert.True((ReadNumber(frame) - arrived % NumberCount + NumberCount) % NumberCount < NumberCount / 2, "拿到了调用之前的画面");
+        }
+
+        stop.Cancel();
+        showing.Wait();
+        preview.Detach();
+        Assert.True(shown > 5, $"预览只收到 {shown} 帧");
+    }
+
     /// <summary>页面给出的数值不合法时不读取，避免越界。</summary>
     [Theory]
     [InlineData(0, 100000, 100000)]

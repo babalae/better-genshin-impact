@@ -55,6 +55,11 @@ internal sealed class BackgroundGameHost(RootProcessClient client, GameReporter 
     internal const string RunScriptGroupsOperation = "game.runScriptGroups";
 
     /// <summary>
+    /// 把云原神的视频流画面交给主程序直接读取，参数为主程序的进程标识，返回共享内存在主程序中的句柄；没有视频流时为 0。
+    /// </summary>
+    internal const string ShareVideoOperation = "game.shareVideo";
+
+    /// <summary>
     /// 主程序不在且没有任务时，等待多久退出。
     /// </summary>
     private static readonly TimeSpan OrphanTimeout = TimeSpan.FromMinutes(5);
@@ -172,6 +177,13 @@ internal sealed class BackgroundGameHost(RootProcessClient client, GameReporter 
         {
             StartScriptGroups(JsonSerializer.Deserialize<ScriptGroupRunRequest>(request.Arguments, ExternalAccessJson.WriteOptions)!);
             return new InvokeResponse();
+        }
+
+        if (request.Operation == ShareVideoOperation)
+        {
+            var processId = JsonSerializer.Deserialize<int>(request.Arguments, ExternalAccessJson.WriteOptions);
+            long section = await ExternalDispatch.OnUiAsync(() => webPage.ShareVideo(processId)).ConfigureAwait(false);
+            return new InvokeResponse { Result = JsonSerializer.Serialize(section, ExternalAccessJson.WriteOptions) };
         }
 
         var arguments = JsonNode.Parse(request.Arguments) as JsonObject ?? [];

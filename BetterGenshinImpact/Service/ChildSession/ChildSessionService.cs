@@ -11,6 +11,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.View.Controls.ChildSession;
 using BetterGenshinImpact.View.Windows;
 using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.Service.Interface;
@@ -43,6 +44,16 @@ public sealed class ChildSessionService : IDisposable
     private readonly CancellationTokenSource _disposeCancellationTokenSource = new();
 
     private ChildSessionWindow? _desktopWindow;
+
+    /// <summary>
+    /// 启动页上希望显示分身画面的位置；没有时为 null
+    /// </summary>
+    private RdpPreview? _preview;
+
+    /// <summary>
+    /// RDP 控件现在所在的预览位置；在分身窗口中时为 null
+    /// </summary>
+    private RdpPreview? _rdpHostPreview;
 
     /// <summary>
     /// 正在连接新建的会话：首次初始化可能失败，允许自动重试
@@ -105,6 +116,11 @@ public sealed class ChildSessionService : IDisposable
     public bool IsDesktopVisible => _desktopWindow?.IsVisible == true;
 
     public int ConnectedState { get; private set; }
+
+    /// <summary>
+    /// 是否已经连接并登录，可以看到分身的桌面
+    /// </summary>
+    public bool IsLoggedIn => ConnectedState == 1 && !_isLoginPending;
 
     public uint? ChildSessionId { get; private set; }
 
@@ -275,6 +291,63 @@ public sealed class ChildSessionService : IDisposable
         ThrowIfDisposed();
         _desktopWindow?.Hide();
         RefreshState("已隐藏 BetterGI 桌面分身，RDP 连接保持不变");
+    }
+
+    /// <summary>
+    /// 在启动页上显示分身的画面。分身窗口显示着时不受影响，收起后才移到启动页。在 UI 线程上调用
+    /// </summary>
+    /// <param name="preview">显示的位置</param>
+    internal void AttachPreview(RdpPreview preview)
+    {
+        _preview = preview;
+        // 调用方可能正在处理布局，稍后再移动控件
+        _statusTimer.Dispatcher.BeginInvoke(PlaceRdpHost);
+    }
+
+    /// <summary>
+    /// 不再在启动页上显示分身的画面，立即移回分身窗口。在 UI 线程上调用
+    /// </summary>
+    /// <param name="preview">显示的位置</param>
+    internal void DetachPreview(RdpPreview preview)
+    {
+        if (_preview == preview)
+        {
+            _preview = null;
+            PlaceRdpHost();
+        }
+    }
+
+    /// <summary>
+    /// 决定 RDP 控件放在分身窗口还是启动页：同一个控件只能在一处，分身窗口显示着或没有登录时放在分身窗口。
+    /// 移动时控件不会重新创建，连接保持不变
+    /// </summary>
+    private void PlaceRdpHost()
+    {
+        if (_desktopWindow is not { } window)
+        {
+            return;
+        }
+
+        var preview = window.IsVisible || !IsLoggedIn ? null : _preview;
+        if (preview == _rdpHostPreview)
+        {
+            return;
+        }
+
+        _rdpHostPreview?.SetRdpHost(null);
+        _rdpHostPreview = preview;
+        if (preview is null)
+        {
+            window.RdpFormsHost.Child = window.RdpHost;
+        }
+        else
+        {
+            window.RdpFormsHost.Child = null;
+            preview.SetRdpHost(window.RdpHost);
+        }
+
+        // 预览比分身的桌面小得多，必须缩放
+        window.RdpHost.SetSmartSizing(preview is not null || SmartSizingEnabled);
     }
 
     public void ShowChildSessionDesktop()
@@ -529,6 +602,7 @@ public sealed class ChildSessionService : IDisposable
             StatusText = exception.GetBaseException().Message;
         }
 
+        PlaceRdpHost();
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -550,6 +624,9 @@ public sealed class ChildSessionService : IDisposable
         _pendingRdpSettingChanges = RdpSettingChange.None;
         _rdpSettingsReconnectRetriesRemaining = 0;
 
+        // 收回 RDP 控件，随分身窗口一起释放
+        _preview = null;
+        PlaceRdpHost();
         if (_desktopWindow is not null)
         {
             _desktopWindow.IsVisibleChanged -= OnDesktopWindowVisibilityChanged;

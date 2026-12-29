@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using BetterGenshinImpact.GameTask.Runtime.WebPage;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
@@ -229,7 +230,12 @@ public sealed class AccountGameActions
     /// <summary>
     /// 眼前的游戏所属的账号；焦点不在任何游戏上时为当前账号。
     /// </summary>
-    public string GetFocusedAccountId() => _games.FindFocusedAccountId() ?? CurrentAccountId;
+    public string GetFocusedAccountId() => GetFocusedGameAccountId() ?? CurrentAccountId;
+
+    /// <summary>
+    /// 键盘焦点所在的游戏属于哪个账号；焦点不在任何游戏上时为 null。
+    /// </summary>
+    public string? GetFocusedGameAccountId() => _games.FindFocusedAccountId();
 
     /// <summary>
     /// 启动停止快捷键：没有打开时打开，正在打开时取消，正在做任务时停止；本机同时不再操作游戏。
@@ -299,6 +305,30 @@ public sealed class AccountGameActions
             return null;
         }
     }
+
+    /// <summary>
+    /// 打开云原神的视频流画面，用于预览。
+    /// </summary>
+    /// <param name="accountId">在云原神玩的账号 ID</param>
+    /// <returns>画面，由调用方释放；现在没有视频流时为 null</returns>
+    public async Task<WebPageVideoView?> OpenVideoAsync(string accountId)
+    {
+        try
+        {
+            return await _games.OpenVideoAsync(accountId);
+        }
+        catch (Exception exception)
+        {
+            // 刚关闭、正在换页面等，下一次再打开
+            _logger.LogTrace(exception, "打开云原神的视频流画面失败");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 本机的游戏窗口是否已最小化。
+    /// </summary>
+    public bool IsLocalGameMinimized => _games.IsLocalGameMinimized;
 
     /// <summary>
     /// 执行需要占用一个地方的操作，有冲突时询问用户，处理后重试。
