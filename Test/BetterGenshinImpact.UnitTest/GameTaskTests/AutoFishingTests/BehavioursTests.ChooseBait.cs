@@ -40,7 +40,7 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.AutoFishingTests
             Assert.Null(result[2].Item2);
         }
 
-        [Theory]
+        [Theory(Skip = "选中鱼饵后会发送真实鼠标点击，测试环境无法发送，暂不执行。")]
         [InlineData(@"20250225101300361_ChooseBait_Succeeded.png", new string[] { "medaka", "butterflyfish", "butterflyfish", "pufferfish" })]
         [InlineData(@"20250226161354285_ChooseBait_Succeeded.png", new string[] { "medaka" })]  // 不稳定的测试用例，因未学习被照亮的场景
         [InlineData(@"202503160917566615@900p.png", new string[] { "pufferfish" })]
@@ -152,7 +152,7 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.AutoFishingTests
         /// 测试选鱼饵失败若干次，失败列表应符合预期
         /// 这个测试侧重连续选鱼饵失败、两次选鱼饵失败之间穿插一次选鱼饵成功的情况
         /// </summary>
-        [Fact]
+        [Fact(Skip = "选中鱼饵后会发送真实鼠标点击，测试环境无法发送，暂不执行。")]
         public async Task ChooseBaitTest_AllBaitIgnored_Case1_FailureListShouldBeExpected()
         {
             //
