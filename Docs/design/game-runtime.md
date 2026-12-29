@@ -440,18 +440,23 @@ WinEventHook 从 Dispatcher 搬进这里，同时做两处调整：
 
 约束：
 
-- 使用系统标题栏的普通 WPF `Window`，不用自绘标题栏（例如 FluentWindow + ExtendsContentIntoTitleBar）。自绘标题栏属于 Win32 客户区，会被截进画面，坐标也会偏。
-- WebView2 铺满客户区，不留边距，也不放工具栏。
+- 使用与其他窗口一致的 `FluentWindow` 和自绘标题栏，高 32 DIP，与桌面分身窗口相同。
+- 自绘标题栏属于 Win32 客户区，所以**游戏画面不等于客户区**：画面固定在客户区底部，尺寸为 1920×1080，上方是标题栏。
+  - 读取画面区域一律用 `Window.Viewport`；`SystemControl.GetCaptureRect(句柄)` 会把标题栏算进去，不能用于宿主。
+  - WGC 截图由 `GraphicsCapture` 的 `pictureHeight` 参数去掉标题栏；视频流不受影响。
+- 画面区域只有 WebView2，不留边距，也不放工具栏。
+- 后台进程没有主窗口，深浅色由宿主应用（`WindowHelper.ApplyApplicationTheme`），并跟随 `CurrentThemeType` 的变化。
+- `FluentWindow` 设置边框时就会触发 `Loaded`，早于 `SourceInitialized` 事件，所以在重写的 `OnSourceInitialized` 中先取得句柄，否则创建 Controller 时句柄为 0。
 - 页面固定按 100% 渲染，不跟随系统缩放：
   - WebView2 默认按显示器 DPI 设置 `RasterizationScale`。150% 缩放时页面视口只有 1280×720 CSS 像素，页面自己的悬浮菜单、登录框等都会跟着放大，不同机器上的页面布局也不一样。
-  - 宿主关闭 `ShouldDetectMonitorScaleChanges`，把 `RasterizationScale` 固定为 1，`BoundsMode = UseRawPixels`、`Bounds` 为客户区物理像素。页面视口因此始终是 1920×1080 CSS 像素，`devicePixelRatio` 为 1。
+  - 宿主关闭 `ShouldDetectMonitorScaleChanges`，把 `RasterizationScale` 固定为 1，`BoundsMode = UseRawPixels`、`Bounds` 为画面区域的物理像素。页面视口因此始终是 1920×1080 CSS 像素，`devicePixelRatio` 为 1。
   - WPF 的 `WebView2` 控件不公开 `CoreWebView2Controller`，做不到这一点，所以宿主不用该控件，而是用 `CoreWebView2Environment.CreateCoreWebView2ControllerAsync(Handle)` 直接托管在窗口句柄上。宿主自己负责：客户区尺寸变化时更新 `Bounds`、窗口移动时 `NotifyParentWindowPositionChanged`、窗口激活时 `MoveFocus`（否则登录时键盘输入不进页面）、关闭时 `Close`。
-  - 标题栏和边框属于非客户区，仍由系统按 DPI 绘制，不影响截图。
-- 客户区锁定为 1920×1080 物理像素，不随 DPI 缩放，截图和识图直接工作在 1080P 下：
-  - `ResizeMode="CanMinimize"`：不能拖动调整大小，也不能最大化；
-  - `SourceInitialized` 中用 `SetWindowPos` 设置外框尺寸（当前边框 + 1920×1080），不走 DIP 换算，避免舍入误差；首次设置时按 `Screen.FromHandle` 的物理像素工作区居中，工作区放不下时记 warn，窗口会超出屏幕；
+- 画面锁定为 1920×1080 物理像素，不随 DPI 缩放，截图和识图直接工作在 1080P 下；标题栏按 DPI 缩放：
+  - `ResizeMode="CanMinimize"`：不能最大化。WPF-UI 的边框和 `TitleBar` 仍会在边缘返回调整大小的命中结果，需要在 `SetWindowChrome` 和 `WndProcInvoked` 中去掉；
+  - `OnSourceInitialized` 中用 `SetWindowPos` 设置外框尺寸（当前边框 + 标题栏 + 1920×1080），不走 DIP 换算，避免舍入误差；显示时按工作区居中，工作区放不下时记 warn，窗口会超出屏幕；
+  - 系统默认不允许窗口比桌面大，1080P 显示器放不下标题栏加画面，窗口会被压小。处理 `WM_GETMINMAXINFO` 放开上限；
   - `OnDpiChanged`（拖到 DPI 不同的显示器）中重新锁定，因为 WPF 会按 DIP 缩放窗口。
-- 不设 Topmost。现有 WGC 对 Topmost 窗口不做客户区裁剪。
+- 不设 Topmost。现有 WGC 对 Topmost 窗口不做裁剪。
 - 网页宿主不是 `Application.MainWindow`。它启动时保持显示状态但移动到虚拟桌面之外，使 WebView2/WGC 保留稳定的 1080P 渲染表面；用户点击首页 Banner 的“打开云原神窗口”或实时画面后，宿主移回主窗口所在屏幕并获得焦点。
 - 窗口显示后可以再隐藏或最小化，页面、截图和任务都照常运行，任务不会改变窗口的状态：
   - 隐藏（`HideToBackground`）：回到虚拟桌面之外，并从任务栏移除，只能从首页重新打开；
@@ -471,7 +476,7 @@ WinEventHook 从 Dispatcher 搬进这里，同时做两处调整：
    - 前两项让宿主在被遮挡时照常渲染，否则 WGC 会一直拿到旧帧（7.4）。
    - 后两项让页面在后台不降低优先级，也不限流定时器。SDK 的 `tapKey` / `click` 用 `setTimeout` 控制按住时长，限流后按键时序会被拉长。
    - 每个实例的数据目录都是独立的，这些参数不会和 HtmlMask 等功能的 WebView2 环境冲突。
-2. `controller = await environment.CreateCoreWebView2ControllerAsync(Handle)`，然后设置（`ConfigureController`）。页面必须按 1:1 铺满 1920×1080 客户区，截图与输入坐标才一致：
+2. `controller = await environment.CreateCoreWebView2ControllerAsync(Handle)`，然后设置（`ConfigureController`）。页面必须按 1:1 铺满 1920×1080 的画面区域，截图与输入坐标才一致：
    - `ShouldDetectMonitorScaleChanges = false`，`RasterizationScale = 1`，`BoundsMode = UseRawPixels`：不跟随系统缩放（见上）；
    - `IsZoomControlEnabled = false`，`ZoomFactor = 1`：禁止 Ctrl + 滚轮 / Ctrl + +/- 缩放（与 feat/yys 一致，下同）；
    - `IsStatusBarEnabled = false`：左下角的链接状态栏会被截进画面；
@@ -491,7 +496,7 @@ WinEventHook 从 Dispatcher 搬进这里，同时做两处调整：
 
 ### 7.3 运行环境：WebPageGameWindow 与 WebPageRuntimeProvider
 
-宿主是一个真实的顶层 Win32 窗口，而且 WebView 铺满客户区，所以 `WebPageGameWindow` 继承 `Win32GameWindow`，只覆写与窗口状态有关的成员：
+宿主是一个真实的顶层 Win32 窗口，所以 `WebPageGameWindow` 继承 `Win32GameWindow`，只覆写画面区域和与窗口状态有关的成员：
 
 ```csharp
 public sealed class WebPageGameWindow(CloudWebHostWindow host) : Win32GameWindow(host.Handle)
@@ -499,7 +504,7 @@ public sealed class WebPageGameWindow(CloudWebHostWindow host) : Win32GameWindow
     /// <summary>宿主关闭后 IsGameReady 为 false</summary>
     public override bool IsAlive => host.IsGameReady;
 
-    /// <summary>缩放固定为 1。最小化后没有客户区，沿用最小化之前的区域</summary>
+    /// <summary>客户区底部的 1920×1080，缩放固定为 1。最小化后没有客户区，沿用最小化之前的区域</summary>
     public override GameViewport Viewport { get; }
 
     /// <summary>最小化不影响输入和视频流截图</summary>
@@ -518,7 +523,7 @@ public sealed class WebPageGameWindow(CloudWebHostWindow host) : Win32GameWindow
 
 `WebPageGameWindow` 还订阅宿主的 Closing 事件，在其中调用 `InputHub.ReleaseAll()`（input-hub.md 5.7.5 第 5 步）。Closing 在 UI 线程上触发，桥会直接投递 `releaseAll`（7.5），能在页面销毁前送达。
 
-任务读取画面尺寸一律用 `Window.Viewport`，不要用窗口句柄取客户区：宿主最小化后客户区为空。按键前需要焦点时用 `Window.FocusIfRequired()`，不要直接调用 `SystemControl.FocusWindow`，否则会弹出已隐藏或最小化的宿主。
+任务读取画面尺寸一律用 `Window.Viewport`，不要用窗口句柄取客户区：客户区包含标题栏，宿主最小化后还会为空。按键前需要焦点时用 `Window.FocusIfRequired()`，不要直接调用 `SystemControl.FocusWindow`，否则会弹出已隐藏或最小化的宿主。
 
 `WebPageRuntimeProvider.AcquireAsync`：
 
@@ -528,7 +533,7 @@ public sealed class WebPageGameWindow(CloudWebHostWindow host) : Win32GameWindow
 3. window  = new WebPageGameWindow(host)
    capture = 按 CloudWebCaptureMode 选择（7.4）
              视频流：new WebPageVideoCapture(host.VideoBridge, ...)，等待第一帧，5 秒内没有画面时改用 WGC
-             WGC：new GraphicsCapture(); capture.Start(host.Handle, GameCaptureSettings.From(config))
+             WGC：new GraphicsCapture(pictureHeight: 1080); capture.Start(host.Handle, GameCaptureSettings.From(config))
                   与 Win32 路径一样在 UI 线程上创建（帧池用 Direct3D11CaptureFramePool.Create）
    host.IsWindowCaptured = 是否使用 WGC                         WGC 下最小化改为隐藏到后台
    input   = new WebSdkInputBackend(host.Bridge, () => window.Viewport.ScreenRect)
@@ -570,7 +575,7 @@ public sealed class WebPageGameWindow(CloudWebHostWindow host) : Win32GameWindow
 #### WGC
 
 - 使用 `GraphicsCapture`（不是 `GraphicsCaptureV2`）对宿主窗口句柄截图，参数取 `GameCaptureSettings.From(config)`。
-- 现有 WGC 已经会从窗口裁出客户区，而 7.2 的约束保证客户区就是 1920×1080 的游戏画面。
+- 现有 WGC 会从窗口裁出客户区，再按 `pictureHeight` 去掉客户区顶部的标题栏，得到 1920×1080 的游戏画面。
 - 宿主和 BetterGI 同进程，WGC 可以用 `CreateForWindow` 截取本进程的窗口。WebView2 的内容在宿主的子 HWND 中渲染，由 DWM 合成到宿主窗口。
 - WGC 在没有新帧时会返回缓存帧。如果 Chromium 在宿主被遮挡时停止渲染，任务会拿到旧画面而不自知。因此宿主通过浏览器参数禁用了遮挡降帧（7.2），测试见 13.2 #5。
 
@@ -771,14 +776,17 @@ public class TaskContext
 | `ApplicationHostService` | 所有实例都创建 MainWindow；网页版额外走 `HandleWebViewActivation`（7.1） | P2 |
 | `HomePage` | Primary 的「云原神网页版」卡片；网页版的 1080P 页面预览 Banner；启动按钮改绑 `IsTriggerButtonChecked`（7.6） | P2 |
 
-以下调用点不用改：
-- `MaskWindow` / `HtmlMaskWindow` 定位；
-- `DpiHelper`；
+以下调用点原来按句柄取客户区。宿主改用自绘标题栏后客户区不再等于画面，已改为读取 `Window.Viewport`：
+- `MaskWindow` / `HtmlMaskWindow` 定位，遮罩文字的缩放比例；
 - `KeyMouseHook`；
+- 悬浮小窗的 `GuideGameWatcher`。
+
+以下调用点不用改：
+- `DpiHelper`；
 - `GameCaptureRegion` → `DesktopRegion` 点击链路；
 - 画中画定位（仅 Win32 实例；网页版不创建画中画窗口）。
 
-它们只用 GameHandle 做几何计算。网页版的 Handle 也是真实的顶层窗口，并且 WebView 铺满客户区，所以算出来的结果与 Viewport 一致。网页版的坐标换算只是 0~65535 与屏幕像素之间的算术往返，不受多显示器影响。
+它们使用 Handle 所在的显示器或已经算好的截图区域。网页版的坐标换算只是 0~65535 与屏幕像素之间的算术往返，不受多显示器影响。
 
 ## 11. 迁移步骤
 
@@ -862,7 +870,7 @@ P3：渐进收敛。
 | 任务中的 Sleep / Delay | 不检查前台，不抢焦点 |
 | `Window.Activate()` | 不做任何操作 |
 | 截图方式 | 默认读取页面视频流，可选 WGC（`GraphicsCapture`）；由 `CloudWebCaptureMode` 决定，忽略本地原神的截图模式 |
-| 画面尺寸 | 客户区固定 1920×1080 物理像素，不能调整大小；页面固定按 100% 渲染，不跟随系统缩放 |
+| 画面尺寸 | 画面固定 1920×1080 物理像素，窗口不能调整大小；页面固定按 100% 渲染，不跟随系统缩放 |
 | 界面 | 完整 BetterGI 主界面；标题 Tag 标识实例，首页 Banner 复用截图器的最新帧显示预览；不创建画中画小窗；关闭网页宿主即退出实例 |
 | 游戏退出判定 | 宿主窗口关闭，或 RTC 通道连续约 3 秒未就绪。之后只停止截图器，不自动刷新页面或重新绑定 |
 | 热键 | 不响应任何热键 |
@@ -894,7 +902,7 @@ P3：渐进收敛。
 | --- | --- | --- |
 | 1 | 新建实例名：非法字符、保留名、与已有名称仅大小写不同 | 都被拒绝，并给出原因 |
 | 2 | 启动实例「A」 | 显示带“云原神 · A”Tag 的主界面；登录/排队期间 Banner 显示等待状态，进入游戏并启动截图器后出现预览；页面视口仍为 1920×1080；数据写入 `WebView2Data/CloudGame/A` |
-| 3 | 100% 与 150% 缩放的显示器，以及在两者之间拖动宿主 | 客户区始终为 1920×1080 物理像素；截图尺寸、遮罩位置与画面一致，截到的是游戏画面而不是黑屏 |
+| 3 | 100% 与 150% 缩放的显示器，以及在两者之间拖动宿主 | 画面始终为 1920×1080 物理像素，标题栏随缩放变化；截图尺寸、遮罩位置与画面一致，截到的是游戏画面而不是黑屏 |
 | 4 | 识图后点击、键盘移动、视角转动 | 坐标准确，按键不卡住 |
 | 5 | 宿主失焦、被其他窗口完全遮挡 | 任务继续，截图画面不冻结 |
 | 6 | 任务运行中最小化宿主，再从任务栏还原 | 任务继续，首页预览不冻结；宿主不会自动弹出；遮罩隐藏 |
@@ -930,10 +938,11 @@ P3：渐进收敛。
 | 实例名存储 | 每个实例一个目录，不建索引文件 | 数据目录本身就是实例名的唯一来源，不会出现不一致 |
 | 同名互斥 | 命名互斥体，不走 IPC | 不依赖 Primary 是否在线，也不需要改协议 |
 | 截图方式 | 网页版默认读取视频流，可选 WGC（`GraphicsCapture`），用单独的配置 | 视频流比 WGC 早约 25 ms，不丢帧，也不含网页元素；维护者指定 WGC 而不是 V2；本地原神的截图模式由所有实例共享，不能被网页版实例修改 |
-| 宿主尺寸 | 客户区固定 1920×1080 物理像素 | 维护者确认；识图直接工作在 1080P 下，不需要缩放 |
+| 宿主标题栏 | `FluentWindow` 自绘标题栏，与其他窗口一致 | 维护者要求（2026-12-29）；原来为了让客户区等于画面而用系统标题栏，与其他窗口不一致 |
+| 宿主尺寸 | 画面固定 1920×1080 物理像素 | 维护者确认；识图直接工作在 1080P 下，不需要缩放 |
 | 页面缩放 | 固定 `RasterizationScale = 1`，不跟随系统；为此不用 WPF `WebView2` 控件，直接托管 `CoreWebView2Controller` | 维护者要求；WPF 控件不公开 Controller。用 `ZoomFactor = 1/DPI` 抵消也能做到，但缩放比例会有舍入误差，也不影响右键菜单、滚动条等；反射取私有字段则会随 SDK 升级失效 |
 | 网页版界面 | 显示完整主界面和实例 Tag；宿主后台渲染，Banner 显示缩略预览，关闭宿主仍退出实例 | 主界面负责配置与状态，原始 1080P 宿主负责登录、操作、截图和输入 |
-| 画面裁剪 | 不裁剪，约定 WebView 铺满客户区 | 复用现有 WGC 的客户区裁剪，只做几何计算的旧调用点不用改 |
+| 画面裁剪 | 约定画面在客户区底部，高度固定 | 标题栏高度随 DPI 变化，画面高度不变，按底部对齐不需要传递标题栏高度 |
 | 失焦策略 | 由 `IGameWindow.RequiresForeground` 声明 | 是否依赖前台是输入通道的属性，不是任务的属性 |
 | WebSdk 后端 | 后端兼任通道，脚本注入和状态查询收进桥 | 文件从 5 个减到 4 个，宿主只需调用一个方法 |
 | SDK 调用投递 | `BeginInvoke` 非阻塞 | 调用本身就是 fire-and-forget；FIFO 保证顺序，还能避免死锁 |

@@ -7,7 +7,6 @@ using System.Windows.Interop;
 using System.Windows.Threading;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Mask;
-using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Service.Interface;
 using Microsoft.Extensions.Logging;
@@ -62,7 +61,7 @@ public sealed class MaskWindowHost : IMaskWindowHost
 
     public event EventHandler<MaskWindowState>? StateChanged;
 
-    public void Attach(nint gameHandle)
+    public void Attach(RECT gameBounds)
     {
         lock (_lock)
         {
@@ -70,7 +69,7 @@ public sealed class MaskWindowHost : IMaskWindowHost
             _lastReport = null;
             _lastGameActive = true;
             _desiredVisible = true;
-            _desiredBounds = SystemControl.GetCaptureRect(gameHandle);
+            _desiredBounds = gameBounds;
             _bringToTopPending = true;
         }
 
