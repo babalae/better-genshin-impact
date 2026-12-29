@@ -200,10 +200,32 @@ public sealed class AccountGameService(IPuloniaAccountService accounts, IAccount
     /// <exception cref="InvalidOperationException">打开失败，信息可以直接展示</exception>
     /// <exception cref="OperationCanceledException">用户取消，或打开期间被关闭</exception>
     public Task OpenAsync(string accountId, CancellationToken ct = default)
-        => OpenAsync(accountId, GetAll().Any(game => game.IsOpen && game.AccountId != accountId), ct);
+        => OpenAsync(accountId, IsOtherOpen(accountId), ct);
+
+    /// <summary>
+    /// 用户自己点了“启动”：与 <see cref="OpenAsync(string, CancellationToken)"/> 相同，并在云原神打开时直接显示它的窗口。
+    /// 任务和对外接口打开的留在后台，不打断用户。
+    /// </summary>
+    /// <param name="accountId">账号 ID</param>
+    public Task OpenAndShowAsync(string accountId) => OpenAsync(accountId, IsOtherOpen(accountId), showsCloudWindow: true, CancellationToken.None);
 
     /// <inheritdoc />
-    public async Task OpenAsync(string accountId, bool isOtherPlaying, CancellationToken ct)
+    public Task OpenAsync(string accountId, bool isOtherPlaying, CancellationToken ct)
+        => OpenAsync(accountId, isOtherPlaying, showsCloudWindow: false, ct);
+
+    /// <summary>
+    /// 是否有别的账号正开着游戏。
+    /// </summary>
+    private bool IsOtherOpen(string accountId) => GetAll().Any(game => game.IsOpen && game.AccountId != accountId);
+
+    /// <summary>
+    /// 打开游戏，等到能够操作后返回。
+    /// </summary>
+    /// <param name="accountId">账号 ID</param>
+    /// <param name="isOtherPlaying">是否有别的账号正在另一处玩</param>
+    /// <param name="showsCloudWindow">新打开云原神时是否显示它的窗口</param>
+    /// <param name="ct">取消打开</param>
+    private async Task OpenAsync(string accountId, bool isOtherPlaying, bool showsCloudWindow, CancellationToken ct)
     {
         var place = await PrepareAsync(accountId, ct).ConfigureAwait(false);
         if (Find(accountId) is { State: GameState.Ready or GameState.Busy, IsReconnecting: false })
@@ -252,7 +274,7 @@ public sealed class AccountGameService(IPuloniaAccountService accounts, IAccount
         RaiseChanged();
         try
         {
-            await OpenRemoteAsync(game, switchTo).ConfigureAwait(false);
+            await OpenRemoteAsync(game, switchTo, showsCloudWindow).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -704,7 +726,7 @@ public sealed class AccountGameService(IPuloniaAccountService accounts, IAccount
     /// <summary>
     /// 启动后台进程，再让它打开游戏。
     /// </summary>
-    private async Task OpenRemoteAsync(RemoteGame game, string? switchTo)
+    private async Task OpenRemoteAsync(RemoteGame game, string? switchTo, bool showsCloudWindow)
     {
         var ct = game.Opening!.Token;
         if (game.Endpoint is null)
@@ -727,6 +749,13 @@ public sealed class AccountGameService(IPuloniaAccountService accounts, IAccount
             catch (TimeoutException exception)
             {
                 throw new InvalidOperationException("后台进程没有在规定时间内启动，详情见日志。", exception);
+            }
+
+            // 重新连接时沿用原来的进程，不会走到这里，窗口保持断开前是否显示
+            if (showsCloudWindow && game.Snapshot.Place == GamePlace.Cloud)
+            {
+                // 与打开同时进行：显示失败不影响进入游戏，用户还可以点“显示画面”
+                ExternalDispatch.RunInBackground(logger, "显示云原神窗口", () => SetWindowVisibleAsync(game.AccountId, true));
             }
         }
 

@@ -115,11 +115,11 @@ public sealed class AccountGameActions
     };
 
     /// <summary>
-    /// 打开账号的游戏，等到能够操作。启动页会显示失败原因，所以失败时不弹窗。
+    /// 用户自己打开账号的游戏，等到能够操作；云原神会直接显示窗口。启动页会显示失败原因，所以失败时不弹窗。
     /// </summary>
     /// <param name="accountId">账号 ID</param>
     /// <returns>是否已经打开</returns>
-    public Task<bool> OpenAsync(string accountId) => OpenAsync(accountId, null, () => _games.OpenAsync(accountId));
+    public Task<bool> OpenAsync(string accountId) => OpenAsync(accountId, null, () => _games.OpenAndShowAsync(accountId));
 
     /// <summary>
     /// 重新打开断开的游戏；断开时正在执行计划的，从当时的任务继续。
