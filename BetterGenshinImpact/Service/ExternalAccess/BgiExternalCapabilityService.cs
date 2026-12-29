@@ -63,6 +63,10 @@ public sealed class BgiExternalCapabilityService(InstanceService instanceService
         => quickRunCapability.GetActiveRunsAsync(cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<BgiQuickRunRunDto>> ListQuickRunRunsAsync(int limit, CancellationToken cancellationToken)
+        => quickRunCapability.ListRunsAsync(limit, cancellationToken);
+
+    /// <inheritdoc />
     public Task<BgiQuickRunRunDto> GetQuickRunAsync(string runId, CancellationToken cancellationToken)
         => quickRunCapability.GetRunAsync(runId, cancellationToken);
 

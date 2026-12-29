@@ -192,6 +192,34 @@ public sealed class BgiQuickRunCapabilityTests : IAsyncLifetime
         }, CancellationToken.None));
     }
 
+    /// <summary>运行历史列表包括已经结束的运行，按提交时间从新到旧排列，并按 limit 截断。</summary>
+    [Fact]
+    public async Task Runs_ListsHistoryNewestFirst()
+    {
+        await Service.UpdateAsync(settings => settings.Teams.Collect = new QuickRunTeamChoice(QuickRunTeamMode.Current));
+
+        // 1. 连续运行两次并等待结束
+        var first = await _capability.StartAsync(new BgiQuickRunStartRequest
+        {
+            ItemKey = "specialty:幽光星星", SkipsCharacterRoutes = true
+        }, CancellationToken.None);
+        await _environment.Tasks.WaitForCompletionAsync(first.RunId).WaitAsync(TimeSpan.FromSeconds(20));
+        var second = await _capability.StartAsync(new BgiQuickRunStartRequest
+        {
+            ItemKey = "specialty:幽光星星", SkipsCharacterRoutes = true, IgnoresCooldown = true
+        }, CancellationToken.None);
+        await _environment.Tasks.WaitForCompletionAsync(second.RunId).WaitAsync(TimeSpan.FromSeconds(20));
+
+        // 2. 最近的在前，包含已完成状态
+        var runs = await _capability.ListRunsAsync(20, CancellationToken.None);
+        Assert.Equal([second.RunId, first.RunId], runs.Select(run => run.RunId).ToArray());
+        Assert.All(runs, run => Assert.Equal(("Completed", false), (run.State, run.IsActive)));
+
+        // 3. limit 限制返回条数，非法值按 1 处理
+        Assert.Equal(second.RunId, Assert.Single(await _capability.ListRunsAsync(1, CancellationToken.None)).RunId);
+        Assert.Single(await _capability.ListRunsAsync(0, CancellationToken.None));
+    }
+
     /// <summary>等待条件成立，最多 20 秒。</summary>
     private static async Task<T> WaitUntilAsync<T>(Func<Task<T?>> condition) where T : class
     {

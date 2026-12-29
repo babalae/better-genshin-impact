@@ -152,6 +152,21 @@ public sealed class BgiMcpTools
     }
 
     /// <summary>
+    /// 查询最近的快速运行，包括已经结束的。
+    /// </summary>
+    /// <param name="limit">最多返回条数，默认 20。</param>
+    /// <param name="cancellationToken">MCP 请求取消令牌。</param>
+    /// <returns>最近的快速运行。</returns>
+    [McpServerTool(Name = "list_quick_run_runs", UseStructuredContent = true)]
+    [Description("查询 BetterGI“快速运行”最近的运行记录，包括已经结束的，按提交时间从新到旧排列，返回运行 ID、状态、进度或结果说明。")]
+    public Task<IReadOnlyList<BgiQuickRunRunDto>> ListQuickRunRunsAsync(
+        [Description("最多返回条数，默认 20")] int? limit,
+        CancellationToken cancellationToken)
+    {
+        return _capabilityService.ListQuickRunRunsAsync(limit ?? 20, cancellationToken);
+    }
+
+    /// <summary>
     /// 查询一次快速运行的进度或结果。
     /// </summary>
     /// <param name="runId">运行 ID。</param>

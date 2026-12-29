@@ -142,6 +142,19 @@ public sealed class BgiQuickRunCapability(QuickRunService quickRunService)
     }
 
     /// <summary>
+    /// 查询最近的快速运行，包括已经结束的，按提交时间从新到旧排列。
+    /// </summary>
+    /// <param name="limit">最多返回条数。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>运行说明。</returns>
+    public async Task<IReadOnlyList<BgiQuickRunRunDto>> ListRunsAsync(int limit, CancellationToken cancellationToken)
+    {
+        await quickRunService.EnsureIndexAsync(cancellationToken).ConfigureAwait(false);
+        limit = Math.Clamp(limit, 1, 200);
+        return (await quickRunService.GetRecentRunsAsync(limit, cancellationToken).ConfigureAwait(false)).Select(ToDto).ToArray();
+    }
+
+    /// <summary>
     /// 查询一次快速运行的进度或结果。
     /// </summary>
     /// <param name="runId">运行 ID。</param>

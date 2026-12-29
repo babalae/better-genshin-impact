@@ -345,6 +345,19 @@ public sealed class QuickRunService(PuloniaTaskStore store, IPuloniaTaskService 
             .Where(run => run.PlanId == PuloniaId.QuickRunPlanId && PuloniaTaskRunClassifier.IsActive(run.Status))
             .OrderBy(run => run.Status == PuloniaTaskRunStatus.Queued).ThenBy(run => run.SubmittedAt).Select(Summarize).ToArray();
 
+    /// <summary>
+    /// 取得最近的快速运行，包括已经结束的，按提交时间从新到旧排列。
+    /// </summary>
+    /// <param name="limit">最多返回条数。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>运行说明。</returns>
+    public async Task<IReadOnlyList<QuickRunRunSummary>> GetRecentRunsAsync(int limit, CancellationToken ct = default)
+        => (await tasks.ListRunsAsync(ct).ConfigureAwait(false))
+            .Where(run => run.PlanId == PuloniaId.QuickRunPlanId)
+            .OrderByDescending(run => run.SubmittedAt)
+            .Take(limit)
+            .Select(Summarize).ToArray();
+
     /// <summary>取得一次快速运行的进度或结果。</summary>
     /// <param name="runId">运行 ID。</param>
     /// <param name="ct">取消令牌。</param>

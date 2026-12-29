@@ -349,6 +349,9 @@ public sealed class ExternalAccessHost : IHostedService
                 return Results.BadRequest(new { error = exception.Message });
             }
         }).RequireCors("ExternalAccess");
+        app.MapGet("/api/v1/quick-run/runs", async (int? limit, CancellationToken cancellationToken) =>
+                Results.Ok(await _capabilityService.ListQuickRunRunsAsync(limit ?? 20, cancellationToken).ConfigureAwait(false)))
+            .RequireCors("ExternalAccess");
         app.MapGet("/api/v1/quick-run/runs/active", async (CancellationToken cancellationToken) =>
                 Results.Ok(await _capabilityService.GetActiveQuickRunsAsync(cancellationToken).ConfigureAwait(false)))
             .RequireCors("ExternalAccess");

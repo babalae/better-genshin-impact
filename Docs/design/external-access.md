@@ -42,6 +42,7 @@ HTTP JSON 使用 `System.Text.Json` 和 camelCase 属性名。未启用 HTTP 时
 | `GET /api/v1/quick-run/teams` | 查询快速运行各用途的队伍选择与可选队伍 | 各用途当前队伍、可选战斗队伍 |
 | `PUT /api/v1/quick-run/teams` | 修改某一用途的队伍选择 | 修改后的队伍选择与可选队伍 |
 | `GET /api/v1/quick-run/runs/active` | 查询未结束的快速运行 | 运行说明数组 |
+| `GET /api/v1/quick-run/runs?limit=20` | 查询最近的快速运行，包括已经结束的 | 运行说明数组 |
 | `GET /api/v1/quick-run/runs/{runId}` | 查询一次快速运行的进度或结果 | 运行说明 |
 | `POST /api/v1/quick-run/runs/{runId}/stop` | 停止或取消一次快速运行 | `runId` |
 
@@ -70,6 +71,7 @@ MCP 使用 `ModelContextProtocol.AspNetCore` 的无状态 Streamable HTTP 传输
 | `get_quick_run_teams` | 与 `GET /api/v1/quick-run/teams` 相同 |
 | `update_quick_run_team` | 与 `PUT /api/v1/quick-run/teams` 相同 |
 | `get_active_quick_runs` | 与 `GET /api/v1/quick-run/runs/active` 相同 |
+| `list_quick_run_runs` | 与 `GET /api/v1/quick-run/runs` 相同 |
 | `get_quick_run` | 与 `GET /api/v1/quick-run/runs/{runId}` 相同 |
 | `stop_quick_run` | 与 `POST /api/v1/quick-run/runs/{runId}/stop` 相同 |
 
