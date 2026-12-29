@@ -677,7 +677,7 @@ public sealed class SoloTaskRunResult
 
 - `AutoFightTask`（TXT）、`AutoFightJsonTask`、`AutoFightKeyMouseTask`：`AutoFightEntryTask` 分派到的具体实现。`ICombatTaskFactory` 返回 `ISoloTask<AutoFightParam, NoData>`。
 - `AutoComboRunTask`：构造函数接收行为树会话。
-- `ClaimMailRewardsTask`：领取邮件，由 `ClaimRedeemCodeAndMailTask` 和 JS 的 `genshin.claimMailRewards()` 使用；出现“获得”弹窗时返回 `Succeeded`，否则返回 `Unverified`。
+- `ClaimMailRewardsTask`：领取邮件，由 `ClaimRedeemCodeAndMailTask` 和 JS 的 `genshin.claimMailRewards()` 使用；领取到附件或没有可领取的附件时都返回 `Succeeded`，由 `Claimed` 区分；邮件页中找不到“全部领取”按钮时返回 `Unverified`。
 - `AutoEatTask`、`CountInventoryItem`：目前只有 JS 使用，数据分别包装为 `AutoEatData`、`InventoryCountData`。
 - `AutoOpenChestTask`、`ShellTask`。
 

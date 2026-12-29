@@ -57,7 +57,7 @@ public class ClaimMailRewardsTask : ISoloTask<NoParam, ClaimMailRewardsData>
     /// </summary>
     /// <param name="param">空参数</param>
     /// <param name="ct">取消令牌</param>
-    /// <returns>确认领取到附件时返回 Succeeded 并附带物品；没有邮件或没有出现“获得”弹窗时返回 Unverified</returns>
+    /// <returns>领取到附件，或没有可领取的附件时返回 Succeeded，由 Claimed 区分；邮件页中找不到“全部领取”按钮时返回 Unverified</returns>
     public async Task<SoloTaskResult<ClaimMailRewardsData>> RunAsync(NoParam param, CancellationToken ct)
     {
         await _returnMainUiTask.Start(ct);
@@ -88,7 +88,7 @@ public class ClaimMailRewardsTask : ISoloTask<NoParam, ClaimMailRewardsData>
         if (!mailIcon.IsExist())
         {
             Logger.LogInformation("邮件：{Text}", "没有邮件奖励");
-            return SoloTaskResult.Unverified(new ClaimMailRewardsData(), "没有邮件奖励。");
+            return SoloTaskResult.Success(new ClaimMailRewardsData(), "没有邮件奖励。");
         }
 
         mailIcon.Click();
@@ -105,11 +105,11 @@ public class ClaimMailRewardsTask : ISoloTask<NoParam, ClaimMailRewardsData>
         claimAll.Click();
         Logger.LogInformation("邮件：{Text}", "全部领取");
 
-        // 3. 出现“获得”弹窗才说明领取到了附件
+        // 3. 出现“获得”弹窗才说明领取到了附件；没有出现说明没有可领取的物品，同样算成功
         if (!await WaitForRewardPopupAsync(ct))
         {
-            Logger.LogInformation("邮件：{Text}", "未出现获得物品的弹窗，可能没有可领取的附件");
-            return SoloTaskResult.Unverified(new ClaimMailRewardsData(), "已点击邮件全部领取，但未出现获得物品的弹窗，可能没有可领取的附件。");
+            Logger.LogInformation("邮件：{Text}", "没有可领取的物品");
+            return SoloTaskResult.Success(new ClaimMailRewardsData(), "已点击邮件全部领取，没有可领取的物品。");
         }
 
         // 4. 识别弹窗中的物品，然后关闭弹窗
