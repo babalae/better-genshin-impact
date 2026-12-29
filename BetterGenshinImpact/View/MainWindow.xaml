@@ -174,14 +174,6 @@
 
                 <!--<ui:NavigationViewItemSeparator />-->
 
-                <ui:NavigationViewItem Content="{i18n:T 一条龙}"
-                                       NavigationCacheMode="Enabled"
-                                       TargetPageType="{x:Type pages:OneDragonFlowPage}">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:SymbolIcon Symbol="AnimalTurtle24" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-
                 <ui:NavigationViewItem Content="{i18n:T 全自动}">
                     <ui:NavigationViewItem.Icon>
                         <ui:SymbolIcon Symbol="Bot24" />
@@ -189,6 +181,13 @@
                     <ui:NavigationViewItem.MenuItems>
 
                         <!--<ui:NavigationViewItemSeparator />-->
+                        <ui:NavigationViewItem Content="{i18n:T 一条龙}"
+                                               NavigationCacheMode="Enabled"
+                                               TargetPageType="{x:Type pages:OneDragonFlowPage}">
+                            <ui:NavigationViewItem.Icon>
+                                <ui:SymbolIcon Symbol="AnimalTurtle24" />
+                            </ui:NavigationViewItem.Icon>
+                        </ui:NavigationViewItem>
                         <!--  ConvertRange20  -->
                         <ui:NavigationViewItem Content="{i18n:T 调度器}"
                                                NavigationCacheMode="Enabled"
@@ -213,14 +212,6 @@
                                 <ui:SymbolIcon Symbol="Map24" />
                             </ui:NavigationViewItem.Icon>
                         </ui:NavigationViewItem>
-                        <!--  Script16  -->
-                        <ui:NavigationViewItem Content="{i18n:T 录制回放}"
-                                               NavigationCacheMode="Enabled"
-                                               TargetPageType="{x:Type pages:KeyMouseRecordPage}">
-                            <ui:NavigationViewItem.Icon>
-                                <ui:SymbolIcon Symbol="Record24" />
-                            </ui:NavigationViewItem.Icon>
-                        </ui:NavigationViewItem>
                     </ui:NavigationViewItem.MenuItems>
                 </ui:NavigationViewItem>
 
@@ -243,6 +234,15 @@
                                                TargetPageType="{x:Type pages:KeyMacroPage}">
                             <ui:NavigationViewItem.Icon>
                                 <ui:SymbolIcon Symbol="KeyboardLayoutFloat24" />
+                            </ui:NavigationViewItem.Icon>
+                        </ui:NavigationViewItem>
+
+                        <!--  Script16  -->
+                        <ui:NavigationViewItem Content="{i18n:T 录制回放}"
+                                               NavigationCacheMode="Enabled"
+                                               TargetPageType="{x:Type pages:KeyMouseRecordPage}">
+                            <ui:NavigationViewItem.Icon>
+                                <ui:SymbolIcon Symbol="Record24" />
                             </ui:NavigationViewItem.Icon>
                         </ui:NavigationViewItem>
 
