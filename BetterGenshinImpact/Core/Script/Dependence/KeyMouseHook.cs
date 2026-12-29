@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using BetterGenshinImpact.Core.Monitor;
+using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.Runtime;
 using Gma.System.MouseKeyHook;
 using Microsoft.ClearScript;
@@ -93,7 +94,7 @@ public class KeyMouseHook: IDisposable
             }
             
             // 获取游戏窗口捕获区域
-            var captureRect = _runtime.Window.Viewport.ScreenRect;
+            var captureRect = SystemControl.GetCaptureRect(gameHandle);
             
             // 检查捕获区域是否有效
             if (captureRect.Width <= 0 || captureRect.Height <= 0)

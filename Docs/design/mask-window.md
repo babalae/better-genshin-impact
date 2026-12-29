@@ -233,7 +233,7 @@ public sealed record MaskWindowDrawingEntry(MaskWindowDrawingGroup Group, IReadO
 ```csharp
 public interface IMaskWindowHost
 {
-    void Attach(RECT gameBounds);                  // UI 线程。首次调用时创建窗口，贴到游戏画面上并显示
+    void Attach(nint gameHandle);                  // UI 线程。首次调用时创建窗口，绑定游戏窗口并显示
     void Detach();                                 // UI 线程。隐藏窗口并解除绑定，窗口实例保留复用
     void Close();                                  // UI 线程。关闭并释放窗口（程序退出时）
     void ReportGameWindow(GameWindowState state);  // 任意线程，每帧可调；宿主去重后决定显隐、置顶、跟随
@@ -382,7 +382,7 @@ DI 容器
 | 技能 CD | `PutOrRemoveTextList("SkillCdText", list)`，由 `OnRender` 特判样式 | `SkillCdOverlayRenderer.Update(board, key, cds)`，分组类型为 `Feature`，颜色和字号由生产方写进 `MaskWindowDrawingTextStyle` |
 | 任务期间的提示 | 临时改写用户配置，再设置 `Topmost`、调用 `BringToTop`、`Refresh()` | `using var scope = capture.DrawingBoard.Scope(group)`，分组类型为 `Feature`；游戏在前台时遮罩本来就显示 |
 | 跟随与显隐 | `maskWindow.Invoke(HideSelf)`、`BeginInvoke(Show)`、`RefreshPosition()` | `_maskWindowHost.ReportGameWindow(state)` |
-| 启动 / 停止 | `new MaskWindow()`、`Show()`、`Hide()`、`Close()` | `GameRuntimeService.Started / Stopped` 中 `_maskWindowHost.Attach(画面区域)`、`Detach()` |
+| 启动 / 停止 | `new MaskWindow()`、`Show()`、`Hide()`、`Close()` | `GameRuntimeService.Started / Stopped` 中 `_maskWindowHost.Attach(handle)`、`Detach()` |
 | 大地图状态 | `vm.IsInBigMapUi = x`、`window.PointsCanvasControl.UpdateViewport(...)` | `Runtime?.MaskWindowMapState.Update(isInBigMap: x, bigMapViewport: r)` |
 | 任务开始 | `UIDispatcherHelper.Invoke(() => vm.IsInBigMapUi = false)`、`maskWindow.Invoke(Show)` | `Runtime?.MaskWindowMapState.Reset()`，显示交给下一帧的 `ReportGameWindow` |
 | 样式变更后刷新 | `MaskWindow.InstanceNullable()?.Refresh()` | 删除，由绑定自动重绘 |

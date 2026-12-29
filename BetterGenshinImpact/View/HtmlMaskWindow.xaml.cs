@@ -563,10 +563,10 @@ public partial class HtmlMaskWindow : Window
     }
 
     /// <summary>
-    /// 当前运行环境的游戏窗口，截图器未启动时为 null。
+    /// 当前运行环境的游戏窗口句柄，截图器未启动时为 0。
     /// 本窗口由脚本经静态入口 <see cref="Show"/> 创建，不经过 DI，因此从容器取进程级的 GameRuntimeService；每次读取，不缓存
     /// </summary>
-    private static IGameWindow? CurrentGameWindow => App.GetService<GameRuntimeService>()?.Current?.Window;
+    private static nint CurrentGameHandle => App.GetService<GameRuntimeService>()?.Current?.Window.Handle ?? 0;
 
     /// <summary>
     /// 更新窗口位置
@@ -575,13 +575,14 @@ public partial class HtmlMaskWindow : Window
     {
         try
         {
-            // 截图器未启动时没有游戏窗口，跳过定位（不沿用上一次的窗口）
-            if (CurrentGameWindow is not { } gameWindow) return;
+            // 截图器未启动时没有游戏窗口，跳过定位（不沿用上一次的句柄）
+            var gameHandle = CurrentGameHandle;
+            if (gameHandle == IntPtr.Zero) return;
 
-            var currentRect = gameWindow.Viewport.ScreenRect;
+            var currentRect = SystemControl.GetCaptureRect(gameHandle);
             if (currentRect.Width <= 0 || currentRect.Height <= 0) return;
 
-            var dpiScale = DpiHelper.GetScale(gameWindow.Handle);
+            var dpiScale = DpiHelper.GetScale(gameHandle);
             Dispatcher.Invoke(() =>
             {
                 Left = currentRect.Left / dpiScale.X;

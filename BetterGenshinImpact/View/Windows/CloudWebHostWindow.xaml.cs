@@ -1,9 +1,7 @@
-using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Input.Backends.WebSdk;
 using BetterGenshinImpact.GameTask.Runtime.WebPage;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.DpiAwareness;
-using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Infrastructure.WebView;
 using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.Service.Interface;
@@ -11,15 +9,12 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Web.WebView2.Core;
 using System;
 using System.ComponentModel;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Shell;
 using System.Windows.Threading;
 using Vanara.PInvoke;
-using Wpf.Ui.Controls;
 
 namespace BetterGenshinImpact.View.Windows;
 
@@ -30,8 +25,7 @@ namespace BetterGenshinImpact.View.Windows;
 /// 由 WebPageRuntimeProvider 创建、持有和真正关闭。
 /// </para>
 /// <para>
-/// 游戏画面固定为 1920x1080 物理像素（不随 DPI 缩放），截图与识图直接工作在 1080P 下。
-/// 画面位于客户区底部，上方是自绘标题栏，标题栏高度随 DPI 变化。
+/// 客户区固定为 1920x1080 物理像素（不随 DPI 缩放），截图与识图直接工作在 1080P 下。
 /// 页面也固定按 100% 渲染，不跟随系统缩放（见 <see cref="ConfigureController"/>）。
 /// WPF 的 WebView2 控件不公开 CoreWebView2Controller、无法关闭系统缩放，所以这里直接在窗口句柄上托管 Controller。
 /// </para>
@@ -40,13 +34,13 @@ namespace BetterGenshinImpact.View.Windows;
 /// 这里不会自动刷新页面，也不会自动重新绑定；用户在主程序点“重新连接”后，由 WebPageRuntimeProvider 换一个新窗口。
 /// </para>
 /// </summary>
-public partial class CloudWebHostWindow : FluentWindow
+public partial class CloudWebHostWindow : Window
 {
     /// <summary>
-    /// 游戏画面的尺寸（物理像素），锁定为 1080P
+    /// 客户区尺寸（物理像素），锁定为 1080P
     /// </summary>
-    public const int PictureWidth = 1920;
-    public const int PictureHeight = 1080;
+    public const int ClientWidth = 1920;
+    public const int ClientHeight = 1080;
 
     /// <summary>
     /// 已就绪后连续多少次查询未就绪才判定为断开，避免单次查询失败就停掉任务
@@ -74,11 +68,6 @@ public partial class CloudWebHostWindow : FluentWindow
     /// WebView2 环境入口；云原神的浏览器参数（禁用遮挡检测和后台降频）定义在环境入口中
     /// </summary>
     private readonly IWebViewEnvironmentProvider _environmentProvider;
-
-    /// <summary>
-    /// 软件的通用设置，用于跟随主程序的主题
-    /// </summary>
-    private readonly CommonConfig _commonConfig;
 
     private readonly DispatcherTimer _statusTimer = new() { Interval = TimeSpan.FromSeconds(1) };
 
@@ -132,25 +121,20 @@ public partial class CloudWebHostWindow : FluentWindow
     private string? _lastNotReadyReason;
 
     public CloudWebHostWindow(InstanceBootstrap bootstrap, IWebViewEnvironmentProvider environmentProvider,
-        IConfigService configService, ILogger<CloudWebHostWindow> logger)
+        ILogger<CloudWebHostWindow> logger)
     {
         _accountId = bootstrap.Context is { IsWebView: true, AccountId: { } accountId }
             ? accountId
             : throw new InvalidOperationException("只有云原神的后台进程可以打开云原神窗口");
         _environmentProvider = environmentProvider;
-        _commonConfig = configService.Get().CommonConfig;
         _logger = logger;
 
-        // 主题平时由主窗口应用，而后台进程没有主窗口
-        WindowHelper.ApplyApplicationTheme(_commonConfig.CurrentThemeType);
-        _commonConfig.PropertyChanged += OnCommonConfigChanged;
-
         InitializeComponent();
-        WindowTitleBar.WndProcInvoked += OnTitleBarWndProc;
         // 宿主窗口仍主动启用 Per-Monitor DPI 感知，避免它在主窗口初始化时序变化后被 Windows
-        // 虚拟化客户区尺寸和坐标，确保画面的 1920x1080 不随系统缩放变化。
+        // 虚拟化客户区尺寸和坐标，确保 1920x1080 不随系统缩放变化。
         this.InitializeDpiAwareness();
         _statusTimer.Tick += OnStatusTimerTick;
+        SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
         SizeChanged += (_, _) => UpdateControllerBounds();
         StateChanged += OnStateChanged;
@@ -163,7 +147,7 @@ public partial class CloudWebHostWindow : FluentWindow
     }
 
     /// <summary>
-    /// 窗口句柄，窗口显示后可用
+    /// 窗口句柄，SourceInitialized 之后可用
     /// </summary>
     public nint Handle { get; private set; }
 
@@ -235,7 +219,7 @@ public partial class CloudWebHostWindow : FluentWindow
     }
 
     /// <summary>
-    /// 以后台渲染宿主方式显示窗口：保留可捕获的顶层窗口与完整 1080P 画面，但不占用可见桌面。
+    /// 以后台渲染宿主方式显示窗口：保留可捕获的顶层窗口与完整 1080P 客户区，但不占用可见桌面。
     /// </summary>
     public void ShowAsBackgroundHost()
     {
@@ -331,75 +315,13 @@ public partial class CloudWebHostWindow : FluentWindow
         return false;
     }
 
-    /// <summary>
-    /// 窗口句柄已创建。FluentWindow 在这里设置边框时就会触发 Loaded，早于 SourceInitialized 事件，
-    /// 而加载页面需要句柄，所以重写本方法，在调用基类之前取得句柄
-    /// </summary>
-    protected override void OnSourceInitialized(EventArgs e)
+    private void OnSourceInitialized(object? sender, EventArgs e)
     {
         Handle = new WindowInteropHelper(this).Handle;
-        HwndSource.FromHwnd(Handle)?.AddHook(OnWindowMessage);
-        base.OnSourceInitialized(e);
-
-        WindowHelper.TryApplySystemBackdrop(this);
         ApplyClientSize(center: !_isInBackground);
         if (_isInBackground)
         {
             MoveOutsideVirtualScreen();
-        }
-    }
-
-    /// <summary>
-    /// 系统默认不允许窗口比桌面大，1080P 显示器放不下标题栏加画面，窗口会被压小。这里放开上限，保证画面完整。
-    /// 只修改数值，不标记为已处理，之后由 WPF 按修改后的上限继续处理
-    /// </summary>
-    private static nint OnWindowMessage(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
-    {
-        if (msg == (int)User32.WindowMessage.WM_GETMINMAXINFO)
-        {
-            var info = Marshal.PtrToStructure<User32.MINMAXINFO>(lParam);
-            info.maxTrackSize = new SIZE(Math.Max(info.maxTrackSize.cx, PictureWidth * 2),
-                Math.Max(info.maxTrackSize.cy, PictureHeight * 2));
-            Marshal.StructureToPtr(info, lParam, false);
-        }
-
-        return 0;
-    }
-
-    /// <summary>
-    /// 主程序切换主题后跟着切换。任务运行期间不更新设置，等任务结束后才会收到
-    /// </summary>
-    private void OnCommonConfigChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName == nameof(CommonConfig.CurrentThemeType))
-        {
-            WindowHelper.ApplyApplicationTheme(_commonConfig.CurrentThemeType);
-            WindowHelper.TryApplySystemBackdrop(this);
-        }
-    }
-
-    /// <summary>
-    /// 画面尺寸固定，去掉 FluentWindow 默认的可拖动边框
-    /// </summary>
-    protected override void SetWindowChrome()
-    {
-        base.SetWindowChrome();
-        if (WindowChrome.GetWindowChrome(this) is { } chrome)
-        {
-            chrome.ResizeBorderThickness = default;
-        }
-    }
-
-    /// <summary>
-    /// TitleBar 总在窗口边缘保留至少 2 像素用于调整大小，这里改为移动窗口。
-    /// 标题栏按钮在此之前已经处理，页面是子窗口、自己接收鼠标，其余位置都属于标题栏
-    /// </summary>
-    private static void OnTitleBarWndProc(object? sender, HwndProcEventArgs e)
-    {
-        if (e.Message == (int)User32.WindowMessage.WM_NCHITTEST)
-        {
-            e.ReturnValue = (nint)User32.HitTestValues.HTCAPTION;
-            e.Handled = true;
         }
     }
 
@@ -427,7 +349,7 @@ public partial class CloudWebHostWindow : FluentWindow
     }
 
     /// <summary>
-    /// 换到 DPI 不同的显示器时 WPF 会按 DIP 缩放窗口，标题栏高度也会变化，这里重新按物理像素锁定画面
+    /// 换到 DPI 不同的显示器时 WPF 会按 DIP 缩放窗口，这里重新按物理像素锁定客户区
     /// </summary>
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {
@@ -436,8 +358,7 @@ public partial class CloudWebHostWindow : FluentWindow
     }
 
     /// <summary>
-    /// 按物理像素把客户区设为标题栏加 1920x1080 的画面：外框尺寸 = 当前边框 + 目标客户区，
-    /// 直接用 SetWindowPos 设置，避免 DIP 换算的舍入误差
+    /// 按物理像素把客户区设为 1920x1080：外框尺寸 = 当前边框 + 目标客户区，直接用 SetWindowPos 设置，避免 DIP 换算的舍入误差
     /// </summary>
     private void ApplyClientSize(bool center)
     {
@@ -448,10 +369,8 @@ public partial class CloudWebHostWindow : FluentWindow
             return;
         }
 
-        var titleBarHeight = (int)Math.Round(WindowTitleBar.Height * DpiHelper.GetScale(Handle).Y);
-        var clientHeight = titleBarHeight + PictureHeight;
-        var width = windowRect.Width - clientRect.Width + PictureWidth;
-        var height = windowRect.Height - clientRect.Height + clientHeight;
+        var width = windowRect.Width - clientRect.Width + ClientWidth;
+        var height = windowRect.Height - clientRect.Height + ClientHeight;
         var flags = User32.SetWindowPosFlags.SWP_NOZORDER | User32.SetWindowPosFlags.SWP_NOACTIVATE;
         int x = 0, y = 0;
         if (center)
@@ -469,7 +388,7 @@ public partial class CloudWebHostWindow : FluentWindow
         }
         else
         {
-            if (clientRect.Width == PictureWidth && clientRect.Height == clientHeight)
+            if (clientRect.Width == ClientWidth && clientRect.Height == ClientHeight)
             {
                 return;
             }
@@ -481,7 +400,7 @@ public partial class CloudWebHostWindow : FluentWindow
     }
 
     /// <summary>
-    /// WebView 固定为画面尺寸（物理像素），对齐客户区底部，上方留给标题栏。最小化时客户区为空，保持原位置
+    /// WebView 铺满客户区（物理像素）。最小化时客户区为空，保持原尺寸
     /// </summary>
     private void UpdateControllerBounds()
     {
@@ -491,15 +410,15 @@ public partial class CloudWebHostWindow : FluentWindow
             return;
         }
 
-        _controller.Bounds = new System.Drawing.Rectangle(0, clientRect.Height - PictureHeight, PictureWidth, PictureHeight);
+        _controller.Bounds = new System.Drawing.Rectangle(0, 0, clientRect.Width, clientRect.Height);
     }
 
     /// <summary>
-    /// 页面必须按 1:1 铺满 1920x1080 的画面区域，并且在任何系统缩放下布局都一致：
+    /// 页面必须按 1:1 铺满 1920x1080 客户区，并且在任何系统缩放下布局都一致：
     /// <list type="bullet">
     /// <item>不跟随系统缩放：WebView2 默认按显示器 DPI 设置 RasterizationScale（150% 时页面视口只有 1280x720 CSS 像素，
     /// 页面自己的悬浮菜单、登录框等都会跟着放大）。这里关闭检测并固定为 1，页面视口始终是 1920x1080 CSS 像素、devicePixelRatio 为 1；</item>
-    /// <item>Bounds 按物理像素给出，与画面区域一致；</item>
+    /// <item>Bounds 按物理像素给出，与客户区一致；</item>
     /// <item>禁止 Ctrl + 滚轮 / Ctrl + +/- 缩放并固定为 100%，关闭左下角的链接状态栏（会被截进画面）；</item>
     /// <item>开发者工具只在 Debug 下可用；输入桥依赖 WebMessage，显式开启。</item>
     /// </list>
@@ -711,7 +630,6 @@ public partial class CloudWebHostWindow : FluentWindow
     private void OnClosed(object? sender, EventArgs e)
     {
         _isClosed = true;
-        _commonConfig.PropertyChanged -= OnCommonConfigChanged;
         _statusTimer.Tick -= OnStatusTimerTick;
         VideoBridge?.Dispose();
         Bridge?.Dispose();

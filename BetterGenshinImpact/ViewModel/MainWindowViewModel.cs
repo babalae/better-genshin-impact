@@ -382,13 +382,38 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
             return;
         }
 
-        WindowHelper.ApplyApplicationTheme(themeType);
-        CurrentBackdropType = themeType switch
+        switch (themeType)
         {
-            ThemeType.DarkMica or ThemeType.LightMica => WindowBackdropType.Mica,
-            ThemeType.DarkAcrylic or ThemeType.LightAcrylic => WindowBackdropType.Acrylic,
-            _ => WindowBackdropType.None
-        };
+            case ThemeType.DarkNone:
+                Wpf.Ui.Appearance.ApplicationThemeManager.Apply(Wpf.Ui.Appearance.ApplicationTheme.Dark);
+                CurrentBackdropType = WindowBackdropType.None;
+                break;
+            case ThemeType.DarkMica:
+                Wpf.Ui.Appearance.ApplicationThemeManager.Apply(Wpf.Ui.Appearance.ApplicationTheme.Dark);
+                CurrentBackdropType = WindowBackdropType.Mica;
+                break;
+            case ThemeType.DarkAcrylic:
+                Wpf.Ui.Appearance.ApplicationThemeManager.Apply(Wpf.Ui.Appearance.ApplicationTheme.Dark);
+                CurrentBackdropType = WindowBackdropType.Acrylic;
+                break;
+            case ThemeType.LightNone:
+                Wpf.Ui.Appearance.ApplicationThemeManager.Apply(Wpf.Ui.Appearance.ApplicationTheme.Light);
+                CurrentBackdropType = WindowBackdropType.None;
+                break;
+            case ThemeType.LightMica:
+                Wpf.Ui.Appearance.ApplicationThemeManager.Apply(Wpf.Ui.Appearance.ApplicationTheme.Light);
+                CurrentBackdropType = WindowBackdropType.Mica;
+                break;
+            case ThemeType.LightAcrylic:
+                Wpf.Ui.Appearance.ApplicationThemeManager.Apply(Wpf.Ui.Appearance.ApplicationTheme.Light);
+                CurrentBackdropType = WindowBackdropType.Acrylic;
+                break;
+        }
+
+        Wpf.Ui.Violeta.Appearance.SystemMenuThemeManager.Apply(
+            themeType is ThemeType.DarkNone or ThemeType.DarkMica or ThemeType.DarkAcrylic
+                ? Wpf.Ui.Violeta.Appearance.SystemMenuTheme.Dark
+                : Wpf.Ui.Violeta.Appearance.SystemMenuTheme.Light);
 
         // 立即应用主题到当前窗口
         if (Application.Current.MainWindow != null)

@@ -1,5 +1,6 @@
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Mask;
+using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.AutoSkip;
 using BetterGenshinImpact.GameTask.SkillCd;
 using BetterGenshinImpact.GuideRoute.Mask;
@@ -685,8 +686,9 @@ namespace BetterGenshinImpact.ViewModel
         /// </summary>
         private void RecalculateScaleTo1080PRatio()
         {
-            // 截图器未启动时没有游戏窗口，保留上次的值
-            if (_runtimeService.Current?.Window.Viewport is { Width: > 0, Height: > 0 } gameScreenRect)
+            // 截图器未启动时句柄为 0，取不到客户区，保留上次的值
+            var gameScreenRect = SystemControl.GetGameScreenRect(_runtimeService.Current?.Window.Handle ?? 0);
+            if (gameScreenRect.Width > 0 && gameScreenRect.Height > 0)
             {
                 // 取宽高缩放比中的较小值，与 SystemInfo.ScaleTo1080PRatio / GameCaptureRegion.DeriveTo1080P 保持一致
                 ScaleTo1080PRatio = Math.Min(gameScreenRect.Width / 1920d, gameScreenRect.Height / 1080d);
