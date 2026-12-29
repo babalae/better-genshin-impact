@@ -53,7 +53,7 @@ public partial class CloudWebHostWindow : Window
     private const string CloudGameUrl = "https://ys.mihoyo.com/cloud/?autobegin=1";
 
     /// <summary>
-    /// 连续多少次查询都需要登录才提示用户：页面刚加载、还没有恢复登录状态时也会短暂显示登录按钮
+    /// 连续多少次查询都需要登录才提示用户：页面刚加载、还没有恢复登录状态时也会短暂显示未登录的首页
     /// </summary>
     private const int LoginThreshold = 5;
 
@@ -529,6 +529,7 @@ public partial class CloudWebHostWindow : Window
         if (needsLogin != _needsLogin)
         {
             _needsLogin = needsLogin;
+            _logger.LogInformation(needsLogin ? "云原神需要登录，登录后自动继续" : "云原神已离开登录页");
             NeedsLoginChanged?.Invoke(this, EventArgs.Empty);
         }
 

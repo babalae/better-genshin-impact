@@ -57,14 +57,15 @@ public sealed class WebView2InputBridge : IWebInputBridge, IDisposable
 
     /// <summary>
     /// 状态查询脚本：SDK 未注入或页面尚未加载到游戏时 status() 会抛错，统一转成 error 字段。
-    /// 需要登录的依据是登录框（米哈游通行证的内嵌页面）可见，或页面上有登录按钮。选择器取自页面结构，页面改版后需要重新确认
+    /// 需要登录的依据是下面任意一项可见：登录框（米哈游通行证的内嵌页面）、未登录首页的“开始游戏”按钮、文字为“登录”的按钮。
+    /// 用户关掉登录框后只剩“开始游戏”按钮；登录后的首页和排队界面没有它。选择器取自页面结构，页面改版后需要重新确认
     /// </summary>
     private const string StatusScript = """
         (() => {
           const isVisible = e => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
           let needsLogin = false;
           try {
-            needsLogin = [...document.querySelectorAll('iframe[src*="login-platform"]')].some(isVisible)
+            needsLogin = [...document.querySelectorAll('iframe[src*="login-platform"], .welcome-wrapper__btn')].some(isVisible)
               || [...document.querySelectorAll("button, a, [class*=login]")].some(e =>
                 /^(登录|立即登录|登录\/注册|登录注册)$/.test((e.textContent ?? "").trim()) && isVisible(e));
           } catch { }
@@ -259,7 +260,7 @@ public sealed class WebView2InputBridge : IWebInputBridge, IDisposable
 /// <param name="RtcDataChannelState">RTC 数据通道状态，open 时输入才能发往云端</param>
 /// <param name="GameDataStarted">游戏数据通道是否已开始，即已进入游戏画面</param>
 /// <param name="Error">SDK 未注入、页面未加载到游戏或查询失败时的原因</param>
-/// <param name="NeedsLogin">页面上是否显示着登录框或登录按钮</param>
+/// <param name="NeedsLogin">页面上是否显示着登录框，或停在未登录的首页</param>
 public sealed record WebSdkStatus(string? RtcDataChannelState, bool? GameDataStarted, string? Error, bool NeedsLogin = false)
 {
     public bool IsReady => RtcDataChannelState == "open" && GameDataStarted == true;
