@@ -365,6 +365,13 @@ public sealed class QuickRunService(PuloniaTaskStore store, IPuloniaTaskService 
     public async Task<QuickRunRunSummary> GetRunAsync(string runId, CancellationToken ct = default)
         => Summarize(await tasks.GetRunAsync(runId, ct).ConfigureAwait(false));
 
+    /// <summary>等待一次快速运行进入最终状态；调用方令牌只取消本次等待，不取消运行。</summary>
+    /// <param name="runId">运行 ID。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>运行说明。</returns>
+    public async Task<QuickRunRunSummary> WaitForRunAsync(string runId, CancellationToken ct = default)
+        => Summarize(await tasks.WaitForCompletionAsync(runId, ct).ConfigureAwait(false));
+
     /// <summary>停止或取消一次运行；不等待执行器退出。</summary>
     /// <param name="runId">运行 ID。</param>
     /// <param name="ct">取消令牌。</param>

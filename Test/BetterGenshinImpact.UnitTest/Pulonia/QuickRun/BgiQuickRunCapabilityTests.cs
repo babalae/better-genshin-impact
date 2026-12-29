@@ -220,6 +220,36 @@ public sealed class BgiQuickRunCapabilityTests : IAsyncLifetime
         Assert.Single(await _capability.ListRunsAsync(0, CancellationToken.None));
     }
 
+    /// <summary>等待运行结束：超时返回当前状态，结束后立即返回结果；未知运行 ID 抛出找不到。</summary>
+    [Fact]
+    public async Task Run_WaitsForCompletion()
+    {
+        await Service.UpdateAsync(settings => settings.Teams.Collect = new QuickRunTeamChoice(QuickRunTeamMode.Current));
+        var gate = new TaskCompletionSource();
+        _environment.Executor.Gate = gate.Task;
+        var started = await _capability.StartAsync(new BgiQuickRunStartRequest
+        {
+            ItemKey = "specialty:幽光星星", SkipsCharacterRoutes = true
+        }, CancellationToken.None);
+
+        // 1. 超时后返回仍在运行的状态，不取消运行
+        var timedOut = await _capability.WaitForRunAsync(started.RunId, 1, CancellationToken.None);
+        Assert.True(timedOut.IsActive);
+
+        // 2. 等待到运行结束
+        var waiting = _capability.WaitForRunAsync(started.RunId, 30, CancellationToken.None);
+        Assert.False(waiting.IsCompleted);
+        gate.SetResult();
+        var completed = await waiting;
+        Assert.Equal(("Completed", false), (completed.State, completed.IsActive));
+
+        // 3. 已结束的运行立即返回
+        Assert.Equal("Completed", (await _capability.WaitForRunAsync(started.RunId, 30, CancellationToken.None)).State);
+
+        // 4. 未知运行 ID 抛出找不到
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => _capability.WaitForRunAsync("missing", 1, CancellationToken.None));
+    }
+
     /// <summary>等待条件成立，最多 20 秒。</summary>
     private static async Task<T> WaitUntilAsync<T>(Func<Task<T?>> condition) where T : class
     {

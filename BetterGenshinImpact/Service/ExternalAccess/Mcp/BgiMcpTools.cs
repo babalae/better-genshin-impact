@@ -167,18 +167,24 @@ public sealed class BgiMcpTools
     }
 
     /// <summary>
-    /// 查询一次快速运行的进度或结果。
+    /// 查询一次快速运行的进度或结果；可等待运行结束。
     /// </summary>
     /// <param name="runId">运行 ID。</param>
+    /// <param name="wait">是否等待运行结束再返回，默认 false。</param>
+    /// <param name="timeoutSeconds">等待时的最长等待秒数，默认 30。</param>
     /// <param name="cancellationToken">MCP 请求取消令牌。</param>
     /// <returns>运行状态与结果说明。</returns>
     [McpServerTool(Name = "get_quick_run", UseStructuredContent = true)]
-    [Description("查询一次“快速运行”的进度或结果，返回状态（Queued、Running、Completed、TeamProblem、Failed、Stopped 等）、已结束与总条数、进度或失败原因。")]
-    public Task<BgiQuickRunRunDto> GetQuickRunAsync(
+    [Description("查询一次“快速运行”的进度或结果，返回状态（Queued、Running、Completed、TeamProblem、Failed、Stopped 等）、已结束与总条数、进度或失败原因。wait=true 时等待运行结束或超时再返回。")]
+    public async Task<BgiQuickRunRunDto> GetQuickRunAsync(
         [Description("运行 ID，由 start_quick_run 返回")] string runId,
+        [Description("是否等待运行结束再返回，默认 false")] bool? wait,
+        [Description("wait 为 true 时的最长等待秒数，默认 30，范围 1～300")] int? timeoutSeconds,
         CancellationToken cancellationToken)
     {
-        return _capabilityService.GetQuickRunAsync(runId, cancellationToken);
+        return wait == true
+            ? await _capabilityService.WaitForQuickRunAsync(runId, timeoutSeconds ?? 30, cancellationToken).ConfigureAwait(false)
+            : await _capabilityService.GetQuickRunAsync(runId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

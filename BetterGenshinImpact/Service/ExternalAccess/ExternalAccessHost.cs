@@ -355,11 +355,14 @@ public sealed class ExternalAccessHost : IHostedService
         app.MapGet("/api/v1/quick-run/runs/active", async (CancellationToken cancellationToken) =>
                 Results.Ok(await _capabilityService.GetActiveQuickRunsAsync(cancellationToken).ConfigureAwait(false)))
             .RequireCors("ExternalAccess");
-        app.MapGet("/api/v1/quick-run/runs/{runId}", async (string runId, CancellationToken cancellationToken) =>
+        app.MapGet("/api/v1/quick-run/runs/{runId}", async (string runId, bool? wait, int? timeoutSeconds, CancellationToken cancellationToken) =>
         {
             try
             {
-                return Results.Ok(await _capabilityService.GetQuickRunAsync(runId, cancellationToken).ConfigureAwait(false));
+                var result = wait == true
+                    ? await _capabilityService.WaitForQuickRunAsync(runId, timeoutSeconds ?? 30, cancellationToken).ConfigureAwait(false)
+                    : await _capabilityService.GetQuickRunAsync(runId, cancellationToken).ConfigureAwait(false);
+                return Results.Ok(result);
             }
             catch (KeyNotFoundException exception)
             {

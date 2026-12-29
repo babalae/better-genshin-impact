@@ -44,6 +44,15 @@ public interface IBgiExternalCapabilityService
     Task<BgiQuickRunStartResultDto> StartQuickRunAsync(BgiQuickRunStartRequest request, CancellationToken cancellationToken);
 
     /// <summary>
+    /// 等待一次快速运行进入最终状态；超时或取消时返回当前状态。
+    /// </summary>
+    /// <param name="runId">运行 ID。</param>
+    /// <param name="timeoutSeconds">最长等待秒数。</param>
+    /// <param name="cancellationToken">取消操作的令牌。</param>
+    /// <returns>运行说明。</returns>
+    Task<BgiQuickRunRunDto> WaitForQuickRunAsync(string runId, int timeoutSeconds, CancellationToken cancellationToken);
+
+    /// <summary>
     /// 查询快速运行各用途当前的队伍选择与可选队伍。
     /// </summary>
     /// <param name="cancellationToken">取消操作的令牌。</param>

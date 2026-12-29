@@ -167,6 +167,30 @@ public sealed class BgiQuickRunCapability(QuickRunService quickRunService)
     }
 
     /// <summary>
+    /// 等待一次快速运行进入最终状态；超时或取消时返回当前状态。等待只取消等待，不取消运行。
+    /// </summary>
+    /// <param name="runId">运行 ID。</param>
+    /// <param name="timeoutSeconds">最长等待秒数，超出范围时按 1～300 截断。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>运行说明。</returns>
+    public async Task<BgiQuickRunRunDto> WaitForRunAsync(string runId, int timeoutSeconds, CancellationToken cancellationToken)
+    {
+        await quickRunService.EnsureIndexAsync(cancellationToken).ConfigureAwait(false);
+        timeoutSeconds = Math.Clamp(timeoutSeconds, 1, 300);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
+        try
+        {
+            return ToDto(await quickRunService.WaitForRunAsync(runId, timeout.Token).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // 等待超时后返回当前状态，调用方可继续等待
+            return ToDto(await quickRunService.GetRunAsync(runId, cancellationToken).ConfigureAwait(false));
+        }
+    }
+
+    /// <summary>
     /// 查询快速运行各用途当前的队伍选择与可选队伍。
     /// </summary>
     /// <param name="cancellationToken">取消令牌。</param>

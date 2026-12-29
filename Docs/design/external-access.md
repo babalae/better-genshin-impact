@@ -43,12 +43,14 @@ HTTP JSON 使用 `System.Text.Json` 和 camelCase 属性名。未启用 HTTP 时
 | `PUT /api/v1/quick-run/teams` | 修改某一用途的队伍选择 | 修改后的队伍选择与可选队伍 |
 | `GET /api/v1/quick-run/runs/active` | 查询未结束的快速运行 | 运行说明数组 |
 | `GET /api/v1/quick-run/runs?limit=20` | 查询最近的快速运行，包括已经结束的 | 运行说明数组 |
-| `GET /api/v1/quick-run/runs/{runId}` | 查询一次快速运行的进度或结果 | 运行说明 |
+| `GET /api/v1/quick-run/runs/{runId}` | 查询一次快速运行的进度或结果；`wait=true` 时等待运行结束或超时 | 运行说明 |
 | `POST /api/v1/quick-run/runs/{runId}/stop` | 停止或取消一次快速运行 | `runId` |
 
 `POST /api/v1/quick-run/runs` 的请求体为 `itemKey`、`ignoresCooldown`、`skipsCharacterRoutes`、`confirm`；条目不存在、状态不可运行、缺少队伍选择等错误返回 `400`，`runId` 不存在返回 `404`。状态为 `NeedsConfirm` 的条目需要传 `confirm=true`（路线确认等同页面的“忽略刷新，全部再跑”）。
 
 `PUT /api/v1/quick-run/teams` 的请求体为 `purpose`（`Combat`、`RouteCombat`、`Collect` 或 `Characters`）、`character`（`purpose` 为 `Characters` 时必填，如 `Nahida`）、`mode`（`Team`、`Current` 或 `Condition`，留空表示清除选择）、`teamId` 与 `partyName`（填写时自动登记为战斗队伍并使用它，不能与 `mode`、`teamId` 混用）；未知用途、队伍不存在或不符合规则返回 `400`。
+
+`GET /api/v1/quick-run/runs/{runId}` 支持 `wait=true` 与 `timeoutSeconds`（默认 30，范围 1～300）：等待运行结束或超时后返回当前状态，等待只取消等待、不取消运行。
 
 示例请求：
 
