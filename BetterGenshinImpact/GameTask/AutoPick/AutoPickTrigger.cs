@@ -89,7 +89,7 @@ public partial class AutoPickTrigger : ITaskTrigger
     /// <summary>
     /// 当前名单对应的缓存键，键不变就不重读文件
     /// </summary>
-    private (AutoPickMode Mode, bool BlacklistModePickEnabled, bool WhitelistModeDoNotPickEnabled, int Version)? _loadedListKey;
+    private (AutoPickMode Mode, bool BlacklistModePickEnabled, bool WhitelistModeDoNotPickEnabled, int Version, string AccountDirectory)? _loadedListKey;
 
     /// <summary>
     /// 创建自动拾取触发器
@@ -124,11 +124,12 @@ public partial class AutoPickTrigger : ITaskTrigger
     }
 
     /// <summary>
-    /// 拾取模式、名单开关或名单文件变化时重读名单，否则直接使用缓存
+    /// 拾取模式、名单开关、名单文件或所属账号变化时重读名单，否则直接使用缓存
     /// </summary>
     internal void EnsureLists(AutoPickConfig config)
     {
-        var key = (config.Mode, config.BlacklistModePickEnabled, config.WhitelistModeDoNotPickEnabled, Volatile.Read(ref _listVersion));
+        var key = (config.Mode, config.BlacklistModePickEnabled, config.WhitelistModeDoNotPickEnabled, Volatile.Read(ref _listVersion),
+            _config.Account.DirectoryPath);
         if (_loadedListKey == key)
         {
             return;
@@ -151,21 +152,21 @@ public partial class AutoPickTrigger : ITaskTrigger
         if (config.Mode == AutoPickMode.Blacklist)
         {
             blackList = ReadJson(@"Assets\Config\Pick\default_pick_black_lists.json");
-            blackList.UnionWith(ReadText(@"User\pick_black_lists.txt"));
-            fuzzyBlackList = ReadTextList(@"User\pick_fuzzy_black_lists.txt");
+            blackList.UnionWith(ReadText(_config.Account.GetListPath("pick_black_lists.txt")));
+            fuzzyBlackList = ReadTextList(_config.Account.GetListPath("pick_fuzzy_black_lists.txt"));
 
             if (config.BlacklistModePickEnabled)
             {
-                whiteList = ReadText(@"User\pick_white_lists.txt");
+                whiteList = ReadText(_config.Account.GetListPath("pick_white_lists.txt"));
             }
         }
         else
         {
             whitelistModeFinalPickList = ReadJson(@"Assets\Config\Pick\default_pick_white_lists.json");
-            whitelistModeFinalPickList.UnionWith(ReadText(@"User\pick_whitelist_mode_pick_lists.txt"));
+            whitelistModeFinalPickList.UnionWith(ReadText(_config.Account.GetListPath("pick_whitelist_mode_pick_lists.txt")));
             if (config.WhitelistModeDoNotPickEnabled)
             {
-                whitelistModeDoNotPickList = ReadText(@"User\pick_whitelist_mode_do_not_pick_lists.txt");
+                whitelistModeDoNotPickList = ReadText(_config.Account.GetListPath("pick_whitelist_mode_do_not_pick_lists.txt"));
                 whitelistModeFinalPickList.ExceptWith(whitelistModeDoNotPickList);
             }
 

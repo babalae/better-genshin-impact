@@ -14,7 +14,8 @@ namespace BetterGenshinImpact.GameTask.Common.Job;
 /// 进入游戏本身由「自动开门」触发器负责；这里只负责等待，并在长时间未就绪时恢复焦点、把鼠标移回游戏内
 /// </summary>
 /// <param name="runtime">本次运行使用的运行环境</param>
-public class WaitForGameReadyTask(GameRuntime runtime)
+/// <param name="assists">是否在长时间未就绪时恢复焦点、移动鼠标；用户只是打开游戏自己玩时不干扰他</param>
+public class WaitForGameReadyTask(GameRuntime runtime, bool assists = true)
 {
     /// <summary>
     /// 开始识别前的等待，给截图器出第一帧的时间
@@ -86,7 +87,7 @@ public class WaitForGameReadyTask(GameRuntime runtime)
             }
 
             // 首次未就绪时提示用户，只提示一次
-            if (!hinted)
+            if (assists && !hinted)
             {
                 hinted = true;
                 LogWaitingHint();
@@ -100,7 +101,7 @@ public class WaitForGameReadyTask(GameRuntime runtime)
             await Task.Delay(PollInterval, ct);
 
             // 长时间未就绪：尝试排除失焦、鼠标在游戏外这两类会让自动开门卡住的情况
-            if (elapsed.Elapsed >= AssistAfter)
+            if (assists && elapsed.Elapsed >= AssistAfter)
             {
                 AssistEnterGame(elapsed.Elapsed);
             }

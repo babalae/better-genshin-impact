@@ -124,25 +124,33 @@ public sealed partial class ScriptRepositoryStore
     }
 
     /// <summary>
-    /// JS 工作目录镜像仓库相对路径：<c>Workspaces\&lt;仓库ID&gt;\&lt;资源相对路径&gt;</c>，
-    /// 用户可以直接找到脚本的 saved_files 数据。
+    /// JS 工作目录镜像仓库相对路径：<c>Workspaces\&lt;账号ID&gt;\&lt;仓库ID&gt;\&lt;资源相对路径&gt;</c>，
+    /// 用户可以直接找到脚本的 saved_files 数据。每个账号一份，因为脚本常在其中记录进度，几个账号也会同时运行同一个脚本。
+    /// 删除账号后保留其中的数据，暂不清理。
     /// 暂不支持：仓库中嵌套的 JS 项目，或只差大小写的两个项目路径，它们会落到同一目录。
     /// </summary>
-    private string GetWorkspaceDirectory(ScriptResourceReference reference)
-        => SafeCombine(Path.Combine(RootDirectory, "Workspaces", reference.RepositoryId), reference.RelativePath);
+    private string GetWorkspaceDirectory(ScriptResourceReference reference, string? accountId)
+        => SafeCombine(Path.Combine(RootDirectory, "Workspaces", accountId ?? SharedWorkspaceName, reference.RepositoryId), reference.RelativePath);
+
+    /// <summary>运行没有确定账号时使用的工作目录名称。</summary>
+    private const string SharedWorkspaceName = "shared";
 
     /// <summary>
-    /// 取得按仓库和脚本共享的工作目录，直到执行退出都保持跨进程独占。
+    /// 取得一个账号运行脚本使用的工作目录，直到执行退出都保持跨进程独占。
     /// 工作目录锁是同级的 <c>&lt;目录名&gt;.lock</c>，替换目录时不受影响，用完保留供下次复用。
-    /// 另一个运行（可能来自其他 BetterGI 实例）正在使用同一脚本时，等待 <see cref="WorkspaceLockTimeout"/> 后明确报错。
+    /// 这个账号的另一个运行正在使用同一脚本时，等待 <see cref="WorkspaceLockTimeout"/> 后明确报错。
     /// </summary>
-    public async Task<ScriptWorkspaceLease> AcquireWorkspaceAsync(ScriptResourceReference reference, CancellationToken ct = default)
+    /// <param name="reference">脚本</param>
+    /// <param name="accountId">为哪个账号运行；没有确定账号时为 null</param>
+    /// <param name="ct">取消令牌</param>
+    public async Task<ScriptWorkspaceLease> AcquireWorkspaceAsync(ScriptResourceReference reference, string? accountId = null,
+        CancellationToken ct = default)
     {
         reference.Validate();
-        var directory = GetWorkspaceDirectory(reference);
+        var directory = GetWorkspaceDirectory(reference, accountId);
         Directory.CreateDirectory(Path.GetDirectoryName(directory)!);
         var gate = await AcquireFileLockAsync(directory + ".lock", ct, WorkspaceLockTimeout,
-            $"另一个运行（可能来自其他 BetterGI 实例）正在使用脚本“{reference.RelativePath}”的工作目录，"
+            $"另一个运行正在使用脚本“{reference.RelativePath}”的工作目录，"
             + $"等待 {WorkspaceLockTimeout.TotalSeconds:0} 秒后仍未释放。请等待其结束后再运行。").ConfigureAwait(false);
         try
         {

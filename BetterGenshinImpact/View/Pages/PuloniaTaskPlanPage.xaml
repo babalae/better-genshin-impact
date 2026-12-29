@@ -112,7 +112,7 @@
             <Setter Property="Background" Value="{DynamicResource DividerStrokeColorDefaultBrush}" />
         </Style>
 
-        <!-- 任务树名称后的小标签（执行次数、路线 CD、设置方案）共用的胶囊外观。 -->
+        <!-- 任务树名称后的小标签（执行次数、路线 CD）共用的胶囊外观。 -->
         <Style x:Key="TreeBadgeStyle" TargetType="Border">
             <Setter Property="Margin" Value="8,0,0,0" />
             <Setter Property="Padding" Value="6,1" />
@@ -494,33 +494,14 @@
                                 </TextBlock.Style>
                             </TextBlock>
                         </Border>
-                        <!-- 共享设置标记：方案名与本节点覆盖数量，悬停列出覆盖的设置项。 -->
+                        <!-- 共享设置标记：本节点覆盖数量，悬停列出覆盖的设置项。 -->
                         <StackPanel Grid.Column="4" Margin="8,0,0,0" Orientation="Horizontal" VerticalAlignment="Center"
                                     ToolTip="{Binding SharedSettingsToolTip, Mode=OneWay}"
-                                    Visibility="{Binding HasSharedSettingsBadge, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
-                            <Border Margin="0,0,4,0"
-                                    Style="{StaticResource TreeBadgeStyle}"
-                                    Visibility="{Binding HasProfile, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <TextBlock FontSize="11" Text="{Binding ProfileLabel, Mode=OneWay}">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsProfileMissing, Mode=OneWay}" Value="True">
-                                                    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                            </Border>
-                            <StackPanel Orientation="Horizontal"
-                                        Visibility="{Binding HasSharedSettings, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <ui:SymbolIcon FontSize="12" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" Symbol="Settings16" />
-                                <TextBlock Margin="2,0,0,0" FontSize="11" VerticalAlignment="Center"
-                                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
-                                           Text="{Binding SharedSettingCount, Mode=OneWay}" />
-                            </StackPanel>
+                                    Visibility="{Binding HasSharedSettings, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <ui:SymbolIcon FontSize="12" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" Symbol="Settings16" />
+                            <TextBlock Margin="2,0,0,0" FontSize="11" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                       Text="{Binding SharedSettingCount, Mode=OneWay}" />
                         </StackPanel>
                     </Grid>
                     <TextBlock Grid.Column="1"
@@ -648,9 +629,6 @@
                                              Icon="{ui:SymbolIcon Settings24}"
                                              Command="{Binding Data.ViewModel.EditPlanSharedSettingsCommand, Source={StaticResource PageBindingProxy}}"
                                              CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}" />
-                                <ui:MenuItem Header="设置方案…"
-                                             Icon="{ui:SymbolIcon Options24}"
-                                             Command="{Binding Data.ViewModel.ManageSettingsProfilesCommand, Source={StaticResource PageBindingProxy}}" />
                                 <ui:MenuItem Header="战斗队伍…"
                                              Icon="{ui:SymbolIcon People24}"
                                              Command="{Binding Data.ViewModel.ManageCombatTeamsCommand, Source={StaticResource PageBindingProxy}}" />
@@ -701,23 +679,6 @@
                                                     </ui:SymbolIcon.Style>
                                                 </ui:SymbolIcon>
                                             </Grid>
-                                            <!-- 计划级设置方案（挂在计划根节点上）；方案缺失时用警示色。 -->
-                                            <TextBlock Margin="0,2,0,0"
-                                                       FontSize="11"
-                                                       Text="{Binding RootNode.ProfileDisplayText, Mode=OneWay}"
-                                                       TextTrimming="CharacterEllipsis"
-                                                       ToolTip="{Binding RootNode.ProfileDisplayText, Mode=OneWay}">
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-                                                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding RootNode.IsProfileMissing, Mode=OneWay}" Value="True">
-                                                                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
                                         </StackPanel>
                                     </ContentControl>
                                     <!-- 新运行入口位于每张计划卡片，不依赖历史选中状态。 -->
@@ -820,7 +781,7 @@
                                            AutomationProperties.Name="重命名计划" />
                             </Grid>
                             <WrapPanel Margin="0,2,0,0">
-                                <!-- 计划级设置方案与共享设置入口：点击打开计划共享设置，方案缺失时用警示色。 -->
+                                <!-- 共享设置入口：点击打开计划共享设置。 -->
                                 <ui:Button Margin="-6,0,10,0"
                                            Padding="6,3"
                                            MinHeight="0"
@@ -838,62 +799,10 @@
                                                        Symbol="Settings24" />
                                         <TextBlock VerticalAlignment="Center"
                                                    FontSize="12"
-                                                   Text="{Binding ViewModel.SelectedDocument.RootNode.ProfileDisplayText, Mode=OneWay}">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                    <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding ViewModel.SelectedDocument.RootNode.IsProfileMissing, Mode=OneWay}" Value="True">
-                                                            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                   Text="{Binding ViewModel.SelectedDocument.RootNode.SharedSettingsEntryText, Mode=OneWay}" />
                                     </StackPanel>
                                 </ui:Button>
-                                <!-- 运行账户：游戏里登录的账户或指定填写了 UID 的账户；账户目录只有一个账户且计划没有指定账户时不显示，规则与新一条龙相同。 -->
-                                <StackPanel Margin="0,0,10,0"
-                                            VerticalAlignment="Center"
-                                            Orientation="Horizontal"
-                                            Visibility="{Binding ViewModel.ShowRunAccountEntry, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                    <ui:SymbolIcon Margin="0,0,5,0"
-                                                   VerticalAlignment="Center"
-                                                   FontSize="14"
-                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                   Symbol="PeopleSwap24" />
-                                    <TextBlock Margin="0,0,6,0"
-                                               VerticalAlignment="Center"
-                                               FontSize="12"
-                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                               Text="运行账户" />
-                                    <ComboBox MinWidth="170"
-                                              MaxWidth="280"
-                                              VerticalAlignment="Center"
-                                              FontSize="12"
-                                              DisplayMemberPath="Value"
-                                              SelectedValuePath="Key"
-                                              ItemsSource="{Binding ViewModel.RunAccountOptions, Mode=OneWay}"
-                                              SelectedValue="{Binding ViewModel.SelectedRunAccountId, Mode=TwoWay}"
-                                              ToolTip="游戏里登录的账户：不切换，运行开始时按画面右下角的 UID 确定。指定账户：运行前切换到该账户并核验 UID，只能选择填写了 UID 的账户。"
-                                              AutomationProperties.Name="运行账户" />
-                                    <ui:Button Margin="4,0,0,0"
-                                               Padding="6"
-                                               Appearance="Transparent"
-                                               BorderThickness="0"
-                                               Command="{Binding ViewModel.ManageAccountsCommand, Mode=OneWay}"
-                                               Icon="{ui:SymbolIcon PersonAccounts24}"
-                                               ToolTip="管理账户"
-                                               AutomationProperties.Name="管理账户" />
-                                    <TextBlock MaxWidth="320"
-                                               Margin="8,0,0,0"
-                                               VerticalAlignment="Center"
-                                               FontSize="12"
-                                               Foreground="{DynamicResource SystemFillColorCautionBrush}"
-                                               Text="{Binding ViewModel.RunAccountProblem, Mode=OneWay}"
-                                               TextWrapping="Wrap"
-                                               Visibility="{Binding ViewModel.HasRunAccountProblem, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                </StackPanel>
                                 <!-- 默认战斗队伍：没有单独选择队伍的战斗任务都使用它，与新一条龙页共用；计划中没有战斗任务和计划引用时不显示。 -->
                                 <StackPanel Margin="0,0,10,0"
                                             VerticalAlignment="Center"
@@ -961,41 +870,6 @@
                                         <controls:PuloniaPlanCompletionView Width="480" />
                                     </ui:Flyout>
                                 </Grid>
-                                <!--
-                                    CD 按账户（统筹设计 5.6）：账户目录有多个账户时显示，默认按计划的运行账户（指定账户或本实例最近一次运行的账户）。
-                                    临时改选只改变本页的任务树标记、摘要和路线 CD 表单，不修改计划和实例设置，切换计划或离开本页后恢复。
-                                -->
-                                <StackPanel Margin="0,0,10,0"
-                                            VerticalAlignment="Center"
-                                            Orientation="Horizontal"
-                                            Visibility="{Binding ViewModel.ShowCooldownAccountSelector, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                    <ui:SymbolIcon Margin="0,0,5,0"
-                                                   VerticalAlignment="Center"
-                                                   FontSize="14"
-                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                   Symbol="Timer24" />
-                                    <TextBlock Margin="0,0,6,0"
-                                               VerticalAlignment="Center"
-                                               FontSize="12"
-                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                               Text="CD 按账户" />
-                                    <ComboBox MinWidth="120"
-                                              MaxWidth="220"
-                                              VerticalAlignment="Center"
-                                              FontSize="12"
-                                              DisplayMemberPath="Label"
-                                              SelectedValuePath="Key"
-                                              ItemsSource="{Binding ViewModel.CooldownAccountOptions, Mode=OneWay}"
-                                              SelectedValue="{Binding ViewModel.SelectedCooldownAccountId, Mode=TwoWay}"
-                                              ToolTip="任务树的路线 CD 标记、计划摘要和路线 CD 表单按这个账户的完成记录显示。默认按计划的运行账户：指定账户的计划为该账户，没有指定账户的计划为本实例最近一次运行的账户。临时改选只影响本页显示，不修改计划，切换计划后恢复。"
-                                              AutomationProperties.Name="CD 按账户" />
-                                    <TextBlock Margin="8,0,0,0"
-                                               VerticalAlignment="Center"
-                                               FontSize="12"
-                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                               Text="{Binding ViewModel.CooldownAccountNotice, Mode=OneWay}"
-                                               Visibility="{Binding ViewModel.HasCooldownAccountNotice, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                </StackPanel>
                                 <!-- 开始前的路线 CD 摘要：本次会因 CD 跳过多少项、多少路线未识别刷新规则；逐项结果在运行预览中查看。 -->
                                 <StackPanel VerticalAlignment="Center"
                                             Orientation="Horizontal"
@@ -1014,7 +888,7 @@
                             </WrapPanel>
                         </StackPanel>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Orientation="Horizontal">
-                            <!-- 查看路线 CD：打开账户窗口的“路线 CD”，选中“CD 按账户”显示的账户，并按当前计划筛选。 -->
+                            <!-- 查看路线 CD：打开“管理账号”窗口的“路线 CD”，选中这份计划显示路线 CD 的账号，并按当前计划筛选。 -->
                             <ui:Button Margin="0,0,8,0"
                                        Command="{Binding ViewModel.ShowRouteCooldownsCommand, Mode=OneWay}"
                                        Content="查看路线 CD"
@@ -1026,21 +900,13 @@
                                        Content="预览"
                                        Icon="{ui:SymbolIcon Eye24}"
                                        ToolTip="按当前配置逐项查看本次会执行还是因路线 CD 跳过，可在预览中清除记录后开始执行" />
-                            <!--
-                                运行于：主实例且有在线子实例时显示，与新一条龙页共用；没有指定账户的计划可多选，每个实例各运行一次，
-                                指定账户的计划只能选一个。子实例不显示，运行提交到本实例。
-                            -->
-                            <controls:PuloniaRunTargetsView MaxWidth="280"
-                                                            Margin="0,0,8,0"
-                                                            VerticalAlignment="Center"
-                                                            DataContext="{Binding ViewModel.RunTargets, Mode=OneWay}"
-                                                            Visibility="{Binding IsChoiceVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                             <ui:Button Appearance="Primary"
                                        Command="{Binding ViewModel.RunPlanCommand, Mode=OneWay}"
                                        CommandParameter="{Binding ViewModel.SelectedDocument, Mode=OneWay}"
                                        Content="开始执行"
                                        Icon="{ui:SymbolIcon Play24}"
                                        ToolTip="从头执行此计划（不限时）" />
+                            <controls:PuloniaPlanStartView DataContext="{Binding ViewModel.StartOptions, Mode=OneWay}" />
                         </StackPanel>
                     </Grid>
                     <TabControl Grid.Row="1" BorderThickness="0" SelectedIndex="{Binding ViewModel.SelectedPlanTabIndex}">
@@ -1198,9 +1064,6 @@
                                                                  Icon="{ui:SymbolIcon Settings24}"
                                                                  Command="{Binding Data.ViewModel.EditNodeSharedSettingsCommand, Source={StaticResource PageBindingProxy}}"
                                                                  CommandParameter="{Binding Data.ViewModel.SelectedDocument.RootNode, Source={StaticResource PageBindingProxy}}" />
-                                                    <ui:MenuItem Header="设置方案…"
-                                                                 Icon="{ui:SymbolIcon Options24}"
-                                                                 Command="{Binding Data.ViewModel.ManageSettingsProfilesCommand, Source={StaticResource PageBindingProxy}}" />
                                                     <ui:MenuItem Header="战斗队伍…"
                                                                  Icon="{ui:SymbolIcon People24}"
                                                                  Command="{Binding Data.ViewModel.ManageCombatTeamsCommand, Source={StaticResource PageBindingProxy}}" />

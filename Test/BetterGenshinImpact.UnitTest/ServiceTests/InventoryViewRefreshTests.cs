@@ -88,7 +88,7 @@ public sealed class InventoryViewRefreshTests
         await Task.CompletedTask;
     });
 
-    /// <summary>同账户含异常导入、未变文件时间及已有加载任务均不能跳过导入后的完整刷新。</summary>
+    /// <summary>同账号含异常导入、未变文件时间及已有加载任务均不能跳过导入后的完整刷新。</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

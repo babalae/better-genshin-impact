@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask.Common.Map.Maps.Base;
 using BetterGenshinImpact.GameTask.MapMask;
 using BetterGenshinImpact.GameTask.MapMask.Track;
@@ -29,7 +30,7 @@ public sealed class MapTrackRecorderTests : IDisposable
     public MapTrackRecorderTests()
     {
         _time.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("test", TimeSpan.FromHours(8), "test", "test"));
-        _recorder = new MapTrackRecorder(_config, _directory, _time, NullLogger<MapTrackRecorder>.Instance);
+        _recorder = new MapTrackRecorder(new AllConfig { MapMaskConfig = _config }, _directory, _time, NullLogger<MapTrackRecorder>.Instance);
     }
 
     /// <summary>关闭文件并删除目录。</summary>

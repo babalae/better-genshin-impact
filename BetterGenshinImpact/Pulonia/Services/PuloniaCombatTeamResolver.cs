@@ -10,7 +10,8 @@ namespace BetterGenshinImpact.Pulonia.Services;
 
 /// <summary>
 /// 确定每个任务使用的战斗设置，运行准备与界面预览共用，纯函数、不读存储。
-/// 取值顺序：任务自己的选择 → 计划默认（被引用时由内到外）→ 全局默认；取到哪一层就整份使用，不逐项合并。
+/// 取值顺序：任务自己的选择 → 计划默认（被引用时由内到外）→ 账号的默认队伍；取到哪一层就整份使用，不逐项合并。
+/// 计划由全部账号共用，队伍属于各个账号：按同一个 ID 在账号的目录里查找，找不到时使用该账号的默认队伍。
 /// </summary>
 public static class PuloniaCombatTeamResolver
 {
@@ -23,7 +24,7 @@ public static class PuloniaCombatTeamResolver
     /// <param name="value">节点参数中该位置的值。</param>
     /// <param name="planTeamId">计划默认战斗队伍；被引用计划没有设置时由调用方传入外层计划的默认。</param>
     /// <param name="teams">战斗队伍目录。</param>
-    /// <returns>取值结果；引用的队伍不存在时没有战斗设置。</returns>
+    /// <returns>取值结果。</returns>
     /// <exception cref="JsonException">单独设置的内容格式无效。</exception>
     public static PuloniaCombatTeamResolution Resolve(JToken? value, string? planTeamId, PuloniaCombatTeamSettings teams)
     {
@@ -33,36 +34,44 @@ public static class PuloniaCombatTeamResolver
             if (value is not JObject combat)
                 throw new JsonSerializationException("战斗设置必须是对象。");
             return GetTeamId(combat) is { } teamId
-                ? FromTeam(PuloniaCombatTeamSource.Task, teamId)
+                ? FromTeam(PuloniaCombatTeamSource.Task, teamId, teams)
                 : new PuloniaCombatTeamResolution(PuloniaCombatTeamSource.Custom, null, ReadSetup(combat));
         }
 
-        // 2. 计划默认，最后是全局默认
+        // 2. 计划默认，最后是账号的默认队伍
         return planTeamId is not null
-            ? FromTeam(PuloniaCombatTeamSource.Plan, planTeamId)
-            : FromTeam(PuloniaCombatTeamSource.Global, teams.DefaultTeamId);
+            ? FromTeam(PuloniaCombatTeamSource.Plan, planTeamId, teams)
+            : FromTeam(PuloniaCombatTeamSource.Global, teams.DefaultTeamId, teams);
+    }
 
-        PuloniaCombatTeamResolution FromTeam(PuloniaCombatTeamSource source, string teamId)
-        {
-            var team = teams.Find(teamId);
-            return new PuloniaCombatTeamResolution(source, team, team?.Setup);
-        }
+    /// <summary>按 ID 取队伍；账号没有这支队伍时使用它的默认队伍。</summary>
+    /// <param name="source">选择这支队伍的层级。</param>
+    /// <param name="teamId">战斗队伍 ID。</param>
+    /// <param name="teams">战斗队伍目录。</param>
+    private static PuloniaCombatTeamResolution FromTeam(PuloniaCombatTeamSource source, string teamId, PuloniaCombatTeamSettings teams)
+    {
+        if (teams.Find(teamId) is { } team)
+            return new PuloniaCombatTeamResolution(source, team, team.Setup);
+        // 目录未加载时没有任何队伍，此时不能说明所选的队伍不存在
+        return teams.Find(teams.DefaultTeamId) is { } fallback
+            ? new PuloniaCombatTeamResolution(PuloniaCombatTeamSource.Global, fallback, fallback.Setup, IsFallback: true)
+            : new PuloniaCombatTeamResolution(source, null, null);
     }
 
     /// <summary>
-    /// 把能力声明的全部战斗设置位置换成具体值，并返回各位置的来源文本；文本记名称而不是 ID，队伍改名或删除后历史仍可读。
+    /// 把能力声明的全部战斗设置位置换成具体值，并返回各位置的取值结果。
     /// </summary>
     /// <param name="parameters">节点的有效参数，原地改写。</param>
     /// <param name="paths">战斗设置位置。</param>
     /// <param name="planTeamId">计划默认战斗队伍。</param>
     /// <param name="teams">战斗队伍目录。</param>
     /// <param name="address">节点运行地址，用于报错。</param>
-    /// <returns>参数路径到来源文本，形如 <c>combat_team/plan/主队</c>；单独设置记为 <c>combat_team/custom</c>。</returns>
-    /// <exception cref="PuloniaTaskValidationException">引用的战斗队伍不存在，或单独设置的内容无效。</exception>
-    public static IReadOnlyDictionary<string, string> Expand(JObject parameters, IReadOnlyList<string> paths,
+    /// <returns>参数路径到取值结果。</returns>
+    /// <exception cref="PuloniaTaskValidationException">单独设置的内容无效。</exception>
+    public static IReadOnlyDictionary<string, PuloniaCombatTeamResolution> Expand(JObject parameters, IReadOnlyList<string> paths,
         string? planTeamId, PuloniaCombatTeamSettings teams, string address)
     {
-        var sources = new Dictionary<string, string>(StringComparer.Ordinal);
+        var resolutions = new Dictionary<string, PuloniaCombatTeamResolution>(StringComparer.Ordinal);
         foreach (var path in paths)
         {
             PuloniaCombatTeamResolution resolution;
@@ -74,15 +83,11 @@ public static class PuloniaCombatTeamResolver
             {
                 throw new PuloniaTaskValidationException(address + "/parameters/" + path, "战斗设置无效：" + ex.Message, ex);
             }
-            if (resolution.Setup is not { } setup)
-                throw new PuloniaTaskValidationException(address, resolution.Source == PuloniaCombatTeamSource.Plan
-                    ? "计划默认战斗队伍已不存在，请重新选择。"
-                    : "任务选择的战斗队伍已不存在，请重新选择。");
-            PuloniaParameterResolver.SetPath(parameters, path, ToParameter(setup));
-            sources[path] = "combat_team/" + resolution.Source.ToString().ToLowerInvariant()
-                            + (resolution.Team is { } team ? "/" + team.Name : string.Empty);
+            // 已保存的目录一定有默认队伍，因此总有战斗设置
+            PuloniaParameterResolver.SetPath(parameters, path, ToParameter(resolution.Setup!));
+            resolutions[path] = resolution;
         }
-        return sources;
+        return resolutions;
     }
 
     /// <summary>
@@ -92,21 +97,15 @@ public static class PuloniaCombatTeamResolver
     /// <param name="parameters">节点的有效参数，原地改写。</param>
     /// <param name="planTeamId">计划默认战斗队伍。</param>
     /// <param name="teams">战斗队伍目录。</param>
-    /// <param name="address">节点运行地址，用于报错。</param>
-    /// <returns>来源文本，形如 <c>combat_team/shared/主队</c>；没有使用战斗队伍时为 null。</returns>
-    /// <exception cref="PuloniaTaskValidationException">选择的战斗队伍不存在。</exception>
-    public static string? ExpandHostSettings(JObject parameters, string? planTeamId, PuloniaCombatTeamSettings teams, string address)
+    /// <returns>取值结果；没有使用战斗队伍时为 null。</returns>
+    public static PuloniaCombatTeamResolution? ExpandHostSettings(JObject parameters, string? planTeamId, PuloniaCombatTeamSettings teams)
     {
         if (!UsesHostTeam(parameters))
             return null;
         var resolution = ResolveHostTeam(parameters.Value<string?>(PuloniaTaskCommonSettings.PartyTeamIdParameter), planTeamId, teams);
-        if (resolution.Setup is not { } setup)
-            throw new PuloniaTaskValidationException(address, resolution.Source == PuloniaCombatTeamSource.Plan
-                ? "计划默认战斗队伍已不存在，请重新选择。"
-                : "共享设置选择的战斗队伍已不存在，请重新选择。");
-        foreach (var property in ToSharedSettings(setup).Properties())
+        foreach (var property in ToSharedSettings(resolution.Setup!).Properties())
             PuloniaParameterResolver.SetPath(parameters, PuloniaSettingCatalog.Get(property.Name).ParameterPath, property.Value);
-        return "combat_team/" + resolution.Source.ToString().ToLowerInvariant() + "/" + resolution.Team!.Name;
+        return resolution;
     }
 
     /// <summary>有效参数是否让地图追踪或 JS 使用战斗队伍。</summary>
@@ -114,18 +113,15 @@ public static class PuloniaCombatTeamResolver
     public static bool UsesHostTeam(JObject parameters)
         => parameters[PuloniaTaskCommonSettings.PartySourceParameter] is JValue { Value: PuloniaTaskCommonSettings.TeamPartySource };
 
-    /// <summary>取得共享设置“战斗队伍”一项对应的队伍：指定的队伍，其次计划默认、全局默认。</summary>
+    /// <summary>取得共享设置“战斗队伍”一项对应的队伍：指定的队伍，其次计划默认、账号的默认队伍。</summary>
     /// <param name="teamId">设置项的值；空字符串或 null 表示使用默认。</param>
     /// <param name="planTeamId">计划默认战斗队伍。</param>
     /// <param name="teams">战斗队伍目录。</param>
-    /// <returns>取值结果；队伍不存在时没有战斗设置。</returns>
+    /// <returns>取值结果。</returns>
     public static PuloniaCombatTeamResolution ResolveHostTeam(string? teamId, string? planTeamId, PuloniaCombatTeamSettings teams)
-    {
-        if (string.IsNullOrEmpty(teamId))
-            return Resolve(null, planTeamId, teams);
-        var team = teams.Find(teamId);
-        return new PuloniaCombatTeamResolution(PuloniaCombatTeamSource.Shared, team, team?.Setup);
-    }
+        => string.IsNullOrEmpty(teamId)
+            ? Resolve(null, planTeamId, teams)
+            : FromTeam(PuloniaCombatTeamSource.Shared, teamId, teams);
 
     /// <summary>战斗设置到共享设置项的对应关系；选择“使用战斗队伍”后这些项由战斗队伍决定。</summary>
     /// <param name="setup">战斗设置。</param>
@@ -158,7 +154,7 @@ public static class PuloniaCombatTeamResolver
     public static bool UsesTeam(PuloniaTaskPlan plan, string teamId)
         => plan.CombatTeamId == teamId || UsesTeam(plan.RootTask, teamId);
 
-    /// <summary>共享设置（节点自身或设置方案的设置项）是否引用了指定战斗队伍。</summary>
+    /// <summary>节点的共享设置是否引用了指定战斗队伍。</summary>
     /// <param name="settings">设置项 ID 到值。</param>
     /// <param name="teamId">战斗队伍 ID。</param>
     public static bool UsesTeam(JObject settings, string teamId)

@@ -7,7 +7,7 @@ using BetterGenshinImpact.Pulonia.Models;
 namespace BetterGenshinImpact.Pulonia.Services;
 
 /// <summary>
-/// 一个账户的完成记录按路线身份建立的只读索引，供运行判定、界面和运行预览多次查询；
+/// 一个账号的完成记录按路线身份建立的只读索引，供运行判定、界面和运行预览多次查询；
 /// 由一份已读取的完成记录构建，文件变化后重建。
 /// </summary>
 public sealed class PuloniaRouteCompletionIndex
@@ -19,7 +19,7 @@ public sealed class PuloniaRouteCompletionIndex
     public static PuloniaRouteCompletionIndex Empty { get; } = new([]);
 
     /// <summary>建立索引；同一路线有多条时保留完成时间最晚的一条（文件中本来每份路线只有一条）。</summary>
-    /// <param name="completions">一个账户的完成记录。</param>
+    /// <param name="completions">一个账号的完成记录。</param>
     public PuloniaRouteCompletionIndex(IEnumerable<PuloniaRouteCompletion> completions)
     {
         foreach (var completion in completions)

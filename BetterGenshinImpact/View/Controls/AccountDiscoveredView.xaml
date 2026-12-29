@@ -1,0 +1,60 @@
+<UserControl x:Class="BetterGenshinImpact.View.Controls.AccountDiscoveredView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+    <!--
+        提示刚按游戏里的 UID 自动添加了账号，一直显示到用户处理，因为添加时用户通常正在看游戏。
+        本视图只使用本地声明的资源与主题资源，构造时不依赖父视图的资源树。
+    -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="DiscoveredVisibility" />
+    </UserControl.Resources>
+    <Border Padding="16,12,8,12"
+            Background="{DynamicResource SolidBackgroundFillColorQuarternaryBrush}"
+            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Visibility="{Binding HasDiscovered, Mode=OneWay, Converter={StaticResource DiscoveredVisibility}, FallbackValue=Collapsed}">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="16"
+                              Opacity="0.2"
+                              ShadowDepth="2"
+                              Color="Black" />
+        </Border.Effect>
+        <StackPanel Orientation="Horizontal">
+            <ui:SymbolIcon Margin="0,0,12,0"
+                           VerticalAlignment="Center"
+                           FontSize="20"
+                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                           Symbol="PersonAdd24" />
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock FontWeight="SemiBold" Text="{Binding DiscoveredTitle, Mode=OneWay}" />
+                <TextBlock Margin="0,2,0,0"
+                           FontSize="12"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           Text="{i18n:T 游戏里登录的是新账号，它有自己的一份设置}" />
+            </StackPanel>
+            <ui:Button Margin="24,0,0,0"
+                       VerticalAlignment="Center"
+                       Command="{Binding RenameDiscoveredCommand, Mode=OneWay}"
+                       Content="{i18n:T 改名}" />
+            <ui:Button Margin="8,0,0,0"
+                       VerticalAlignment="Center"
+                       Command="{Binding UndoDiscoveredCommand, Mode=OneWay}"
+                       Content="{i18n:T 撤销}" />
+            <ui:Button Width="28"
+                       Height="28"
+                       Margin="8,0,0,0"
+                       Padding="0"
+                       VerticalAlignment="Center"
+                       Appearance="Transparent"
+                       AutomationProperties.Name="{i18n:T 关闭}"
+                       BorderThickness="0"
+                       Command="{Binding KeepDiscoveredCommand, Mode=OneWay}"
+                       Icon="{ui:SymbolIcon Dismiss16}"
+                       ToolTip="{i18n:T 关闭}" />
+        </StackPanel>
+    </Border>
+</UserControl>

@@ -15,11 +15,11 @@ namespace BetterGenshinImpact.Service.Agent.Tools;
 /// 把一个操作提供给模型调用，说明和参数取自操作声明，与 MCP 工具的做法相同。
 /// 参数中的代号换回原文后再执行，结果去掉个人信息并限制长度后才返回给模型；图片另外保存，结果中只有说明。
 /// </summary>
-/// <param name="registry">操作所在的注册表。</param>
+/// <param name="operations">执行操作的入口。</param>
 /// <param name="operation">对应的操作。</param>
 /// <param name="privacy">个人信息的替换；为 null 时不处理，只用于源码等公开内容。</param>
 /// <param name="images">保存返回的图片。</param>
-public sealed class AgentTool(ExternalOperationRegistry registry, ExternalOperation operation, AgentPrivacyFilter? privacy, AgentImageStore images) : AIFunction
+public sealed class AgentTool(IExternalOperationInvoker operations, ExternalOperation operation, AgentPrivacyFilter? privacy, AgentImageStore images) : AIFunction
 {
     /// <summary>执行失败时结果的开头，界面据此显示失败。</summary>
     public const string FailurePrefix = "操作失败：";
@@ -36,6 +36,9 @@ public sealed class AgentTool(ExternalOperationRegistry registry, ExternalOperat
     /// <summary>请求类型；没有参数时为 null。</summary>
     public Type? RequestType => operation.RequestType;
 
+    /// <summary>是否针对一个账号；没有指定时使用窗口当前的账号。</summary>
+    public bool TakesAccount => operation.TakesAccount;
+
     /// <summary>结果是否为图片；只提供给能看图的模型。</summary>
     public bool ReturnsImage => operation.ResultType == typeof(ExternalImage);
 
@@ -46,7 +49,7 @@ public sealed class AgentTool(ExternalOperationRegistry registry, ExternalOperat
     public override string Description => operation.Info.Description;
 
     /// <inheritdoc />
-    public override JsonElement JsonSchema { get; } = JsonSerializer.SerializeToElement(ExternalAccessJson.CreateSchema(operation.RequestType));
+    public override JsonElement JsonSchema { get; } = JsonSerializer.SerializeToElement(ExternalAccessJson.CreateSchema(operation, "用户当前查看的账号"));
 
     /// <summary>把模型给出的参数转换为操作的参数，代号换回原文。</summary>
     /// <param name="arguments">模型给出的参数。</param>
@@ -71,7 +74,7 @@ public sealed class AgentTool(ExternalOperationRegistry registry, ExternalOperat
         {
             // 操作可能同步读取文件，放到后台执行，不影响界面
             var values = ReadArguments(arguments, privacy);
-            var result = await Task.Run(() => registry.InvokeAsync(operation.Id, values, cancellationToken), cancellationToken).ConfigureAwait(false);
+            var result = await Task.Run(() => operations.InvokeAsync(operation.Id, values, cancellationToken), cancellationToken).ConfigureAwait(false);
             if (result is ExternalImage image)
             {
                 return images.Add(image);

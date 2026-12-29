@@ -19,32 +19,11 @@ public partial class OtherConfig : ObservableObject
     /// </summary>
     [ObservableProperty]
     private bool _suppressWindowsNotificationsDuringSoloTask;
-    //自动领取派遣任务城市
-    [ObservableProperty]
-    private string _autoFetchDispatchAdventurersGuildCountry = "无";
-    //服务器时区偏移量
-    [ObservableProperty]
-    private TimeSpan _serverTimeZoneOffset = TimeSpan.FromHours(8);
     //物品图标识别模型
     [ObservableProperty]
     private ItemIconRecognitionMode _itemIconRecognitionMode = ItemIconRecognitionMode.Item;
-    [ObservableProperty]
-    private Miyoushe _miyousheConfig = new();
     // OCR 模型改为可插拔能力，选择保存在 PluginConfig.Selections；旧的 ocrConfig 字段不再读取，所有用户使用 PP-OCRv6
     
-
-    public partial class Miyoushe : ObservableObject
-    {
-
-        //cookie
-        [ObservableProperty]
-        private string _cookie = "";
-        
-        //与调度器日志处相互同步cookie
-        [ObservableProperty]
-        private bool _logSyncCookie = true;
-        
-    }
 
     //public partial class OtherConfig : ObservableObject
     

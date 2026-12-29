@@ -1,5 +1,7 @@
+using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.QuickRun;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
+using BetterGenshinImpact.Service.GameHosting;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -41,22 +43,22 @@ public sealed record StartQuickRunRequest([property: Description("条目标识�
 public sealed record RunStartedDto(string RunId);
 
 /// <summary>快速运行：按名称找到材料、秘境、首领或脚本并直接运行。</summary>
-public sealed class QuickRunOperations(QuickRunService quickRun) : IExternalOperations
+public sealed class QuickRunOperations(QuickRunService service, AccountRunScheduler scheduler) : IExternalOperations
 {
     /// <summary>搜索可以运行的内容。</summary>
     [ExternalOperation("quickRun.search", ExternalAccessLevel.Read, "按名称搜索可以快速运行的内容；搜索角色或武器时返回它们需要的材料")]
-    public async Task<IReadOnlyList<QuickRunItemDto>> SearchAsync(SearchQuickRunRequest request, CancellationToken ct)
+    public async Task<IReadOnlyList<QuickRunItemDto>> SearchAsync(SearchQuickRunRequest request, ExternalAccount account, CancellationToken ct)
     {
-        await RefreshAsync(ct).ConfigureAwait(false);
+        var quickRun = await LoadAsync(account, ct).ConfigureAwait(false);
         return quickRun.Index.Search(request.Q, key => quickRun.Settings.Entries.ContainsKey(key))
-            .SelectMany(ExpandItems).DistinctBy(item => item.Key).Take(request.Limit).Select(ToDto).ToArray();
+            .SelectMany(result => ExpandItems(quickRun, result)).DistinctBy(item => item.Key).Take(request.Limit).Select(item => ToDto(quickRun, item)).ToArray();
     }
 
     /// <summary>运行一项内容。</summary>
-    [ExternalOperation("quickRun.start", ExternalAccessLevel.Control, "运行一项内容，返回运行 ID；之后用 runs.get 查看进度", StartsBackgroundWork = true)]
-    public async Task<RunStartedDto> StartAsync(StartQuickRunRequest request, CancellationToken ct)
+    [ExternalOperation("quickRun.start", ExternalAccessLevel.Control, "为账号运行一项内容，返回运行 ID；游戏没有打开时自动打开，已有任务时排队，之后用 runs.get 查看进度", StartsBackgroundWork = true)]
+    public async Task<RunStartedDto> StartAsync(StartQuickRunRequest request, ExternalAccount account, CancellationToken ct)
     {
-        await RefreshAsync(ct).ConfigureAwait(false);
+        var quickRun = await LoadAsync(account, ct).ConfigureAwait(false);
         var item = quickRun.Index.Find(request.Key) ?? throw new KeyNotFoundException("没有这个条目，请重新搜索。");
 
         // 1. 检查现在能不能运行；确认重跑没刷新的路线等同于忽略刷新时间
@@ -82,18 +84,23 @@ public sealed class QuickRunOperations(QuickRunService quickRun) : IExternalOper
                 new { gap = preparation.Gap, preparation.AffectedRoutes, preparation.TotalRoutes });
         }
 
-        return new RunStartedDto(await quickRun.StartAsync(preparation, ct).ConfigureAwait(false));
+        var runs = await scheduler.SubmitAsync(new AccountRunRequest(PuloniaTaskRequest.CreateQuickRun(), [account.Id]) { Plan = preparation.Plan }, ct: ct)
+            .ConfigureAwait(false);
+        await quickRun.RecordStartedAsync(item, runs[0], ct).ConfigureAwait(false);
+        return new RunStartedDto(runs[0]);
     }
 
-    /// <summary>读取最新的设置和脚本索引；养成资料使用已有内容，不等待网络。</summary>
-    private async Task RefreshAsync(CancellationToken ct)
+    /// <summary>取得账号的快速运行，并读取最新的设置和脚本索引；养成资料使用已有内容，不等待网络。</summary>
+    private async Task<QuickRunService> LoadAsync(ExternalAccount account, CancellationToken ct)
     {
+        var quickRun = service.ForAccount(account.Id);
         await quickRun.RefreshStateAsync(ct).ConfigureAwait(false);
         await quickRun.RefreshIndexAsync(false, ct).ConfigureAwait(false);
+        return quickRun;
     }
 
     /// <summary>把搜索结果展开为可以运行的条目：角色和武器展开为所需材料。</summary>
-    private IEnumerable<QuickRunItem> ExpandItems(QuickRunSearchResult result)
+    private static IEnumerable<QuickRunItem> ExpandItems(QuickRunService quickRun, QuickRunSearchResult result)
     {
         if (result.Character is { } character)
         {
@@ -107,7 +114,7 @@ public sealed class QuickRunOperations(QuickRunService quickRun) : IExternalOper
     }
 
     /// <summary>转换为对外数据。</summary>
-    private QuickRunItemDto ToDto(QuickRunItem item)
+    private static QuickRunItemDto ToDto(QuickRunService quickRun, QuickRunItem item)
     {
         var status = quickRun.GetStatus(item);
         return new QuickRunItemDto(item.Key, item.Name, item.Kind, item.Source, status.Availability, status.Text, status.ConfirmText);

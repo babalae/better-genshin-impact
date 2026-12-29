@@ -30,13 +30,13 @@ public sealed class PuloniaTaskSnapshot
     public DateTimeOffset PreparedAt { get; }
 
     /// <summary>
-    /// 计划指定的账户 ID，准备时固定；没有指定时为空（运行账户在运行开始时由游戏里的 UID 确定，写入运行记录）。
+    /// 为哪个账号运行，准备时固定；只有一个账号时为空，运行开始时由游戏里的 UID 确定，写入运行记录。
     /// 不代表已经核验游戏 UID。
     /// </summary>
     [JsonProperty("account_id")]
     public string? AccountId { get; }
 
-    /// <summary>计划指定账户时准备时固定的账户资料 JSON；没有指定时为空。</summary>
+    /// <summary>准备时固定的账号资料 JSON；<see cref="AccountId"/> 为空时为空。</summary>
     [JsonProperty("genshin_account_json")]
     public string? GenshinAccountJson { get; }
 
@@ -52,45 +52,42 @@ public sealed class PuloniaTaskSnapshot
     [JsonProperty("plan_json_by_id")]
     public IReadOnlyDictionary<string, string> PlanJsonById { get; }
 
-    /// <summary>
-    /// 实际使用的设置方案 JSON，包含修订；修改方案不影响已固定的快照。
-    /// </summary>
-    [JsonProperty("profile_json_by_id")]
-    public IReadOnlyDictionary<string, string> ProfileJsonById { get; }
+    /// <summary>开始前需要用户知道的事，例如账号没有所选的战斗队伍；没有时为空列表。</summary>
+    [JsonProperty("notices")]
+    public IReadOnlyList<string> Notices { get; }
 
-    /// <summary>没有使用方案时不写出，旧快照读入后再写出保持逐字一致。</summary>
-    public bool ShouldSerializeProfileJsonById() => ProfileJsonById.Count > 0;
+    /// <summary>没有需要说明的事时不写入文件，由 Newtonsoft.Json 按名称调用。</summary>
+    public bool ShouldSerializeNotices() => Notices.Count > 0;
 
     /// <summary>
     /// 复制来源记录并建立只读快照。
     /// </summary>
     /// <param name="plan">入口计划副本</param>
-    /// <param name="account">计划指定的账户资料；没有指定时为空</param>
+    /// <param name="account">为哪个账号运行；只有一个账号时为空</param>
     /// <param name="root">准备好的根节点</param>
     /// <param name="plans">入口及引用计划的原始 JSON</param>
-    /// <param name="profiles">本次用到的设置方案 JSON</param>
+    /// <param name="notices">开始前需要用户知道的事</param>
     internal PuloniaTaskSnapshot(PuloniaTaskPlan plan, PuloniaGenshinAccountProfile? account, PuloniaTaskPreparedTask root,
-        Dictionary<string, string> plans, Dictionary<string, string> profiles)
+        Dictionary<string, string> plans, IEnumerable<string> notices)
     {
         PlanId = plan.Id;
         Revision = plan.Revision;
         PreparedAt = DateTimeOffset.UtcNow;
         AccountId = account?.Id;
-        // 用独立的不可变 JSON 固定账户资料，不暴露可被编辑的模型对象。
+        // 用独立的不可变 JSON 固定账号资料，不暴露可被编辑的模型对象。
         GenshinAccountJson = account is null ? null : PuloniaTaskJson.Write(account);
         RootTask = root;
+        Notices = [.. notices];
         PlanJsonById = new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(plans));
-        ProfileJsonById = new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(profiles));
     }
 
     /// <summary>
-    /// 从持久化运行快照恢复不可变对象；旧快照没有方案字段时视为空。
+    /// 从持久化运行快照恢复不可变对象。
     /// </summary>
     [JsonConstructor]
     internal PuloniaTaskSnapshot(string planId, long revision, DateTimeOffset preparedAt, string? accountId,
         PuloniaTaskPreparedTask rootTask, IDictionary<string, string> planJsonById,
-        string? genshinAccountJson = null,
-        IDictionary<string, string>? profileJsonById = null)
+        string? genshinAccountJson = null, IReadOnlyList<string>? notices = null)
     {
         PlanId = planId;
         Revision = revision;
@@ -98,10 +95,8 @@ public sealed class PuloniaTaskSnapshot
         AccountId = accountId;
         GenshinAccountJson = genshinAccountJson;
         RootTask = rootTask;
+        Notices = notices ?? [];
         PlanJsonById = new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(planJsonById));
-        ProfileJsonById = new ReadOnlyDictionary<string, string>(profileJsonById is null
-            ? new Dictionary<string, string>()
-            : new Dictionary<string, string>(profileJsonById));
     }
 
     /// <summary>

@@ -34,6 +34,7 @@ public class NotificationEvent(string code, string msg)
     public static readonly NotificationEvent DragonEnd = new("dragon.end", "一条龙结束");
     public static readonly NotificationEvent PlanStart = new("plan.start", "任务计划启动");
     public static readonly NotificationEvent PlanEnd = new("plan.end", "任务计划结束");
+    public static readonly NotificationEvent PlanAttention = new("plan.attention", "任务计划需要处理");
     public static readonly NotificationEvent TcgStart = new("tcg.start", "七圣召唤启动");
     public static readonly NotificationEvent TcgEnd = new("tcg.end", "七圣召唤结束");
     public static readonly NotificationEvent AlbumStart = new("album.start", "自动音游专辑启动");

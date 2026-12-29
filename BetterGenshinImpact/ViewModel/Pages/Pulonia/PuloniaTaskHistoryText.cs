@@ -96,7 +96,10 @@ public static class PuloniaTaskHistoryText
         "hotkey" => "快捷键触发",
         "cli" => "命令行启动",
         "csharp" => "程序调用",
-        PuloniaTaskRequest.DispatchSource => "主实例下发",
+        "external" => "对外接口",
+        "quick_run" => "快速运行",
+        // 旧版本由主实例下发到子实例的记录
+        "dispatch" => "手动执行",
         _ => source
     };
 

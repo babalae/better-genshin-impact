@@ -24,11 +24,11 @@ public class AgentToolTests
         ],
         [AgentOperationCategory.Change] =
         [
-            "combatTeams.update", "keyMacros.create", "keyMacros.update", "plans.create", "plans.update", "plugins.update", "profiles.save", "settings.update"
+            "combatTeams.update", "keyMacros.create", "keyMacros.update", "plans.create", "plans.update", "plugins.update", "settings.update"
         ],
         [AgentOperationCategory.Destructive] =
         [
-            "accounts.clearRouteCompletions", "keyMacros.delete", "plans.delete", "profiles.delete", "runtime.closeGame", "storage.cleanup", "system.shutdown"
+            "accounts.clearRouteCompletions", "keyMacros.delete", "plans.delete", "runtime.closeGame", "storage.cleanup", "system.shutdown"
         ],
         [AgentOperationCategory.Input] = ["input.perform", "runtime.activateWindow"]
     };
@@ -57,7 +57,7 @@ public class AgentToolTests
         var config = new AgentConfig();
         Assert.Equal(AgentPermissionMode.Auto, config.Mode);
         var asked = ExpectedCategories.SelectMany(item => item.Value.Where(id => RequiresApproval(id, item.Key, config.Mode))).Order();
-        Assert.Equal(ExpectedCategories[AgentOperationCategory.Destructive].Concat(["keyMacros.update", "plugins.update", "profiles.save"]).Order(), asked);
+        Assert.Equal(ExpectedCategories[AgentOperationCategory.Destructive].Concat(["keyMacros.update", "plugins.update"]).Order(), asked);
     }
 
     /// <summary>删除和退出只有完全放行时才直接执行，不受设置和之前的允许影响。</summary>
@@ -157,16 +157,16 @@ public class AgentToolTests
         }
     }
 
-    /// <summary>个人信息换成代号后能换回，默认账户名和单词的一部分不受影响。</summary>
+    /// <summary>个人信息换成代号后能换回，默认账号名和单词的一部分不受影响。</summary>
     [Fact]
     public void Privacy_ShouldMaskAndRestore()
     {
         var filter = new AgentPrivacyFilter(null!, null!, null!);
-        filter.SetRules([("我的账户", "123456789"), ("小号甲", null), ("main", null)], ["my-secret-key"], @"C:\Users\zhangsan", "zhangsan");
-        const string text = """123456789 0123456789 我的账户 小号甲 main domain my-secret-key {"path":"C:\\Users\\zhangsan\\BetterGI"} zhangsan sk-abcdefghijklmnopqrst""";
+        filter.SetRules([("我的账号", "123456789"), ("小号甲", null), ("main", null)], ["my-secret-key"], @"C:\Users\zhangsan", "zhangsan");
+        const string text = """123456789 0123456789 我的账号 小号甲 main domain my-secret-key {"path":"C:\\Users\\zhangsan\\BetterGI"} zhangsan sk-abcdefghijklmnopqrst""";
         var masked = filter.Mask(text);
-        Assert.Equal("""[UID1] 0123456789 我的账户 [账户2] [账户3] domain [密钥] {"path":"%USERPROFILE%\\BetterGI"} [Windows用户名] [密钥]""", masked);
-        Assert.Equal("123456789 小号甲 main", filter.Restore("[UID1] [账户2] [账户3]"));
+        Assert.Equal("""[UID1] 0123456789 我的账号 [账号2] [账号3] domain [密钥] {"path":"%USERPROFILE%\\BetterGI"} [Windows用户名] [密钥]""", masked);
+        Assert.Equal("123456789 小号甲 main", filter.Restore("[UID1] [账号2] [账号3]"));
     }
 
     /// <summary>计划的差别按任务名称列出，忽略修订号。</summary>

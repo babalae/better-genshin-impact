@@ -1,376 +1,595 @@
-using BetterGenshinImpact.GameTask;
-using BetterGenshinImpact.GameTask.AutoDomain;
+using BetterGenshinImpact.GameTask.AutoArtifactSalvage;
 using BetterGenshinImpact.GameTask.AutoBoss;
 using BetterGenshinImpact.GameTask.AutoCombo.ComboBuild;
+using BetterGenshinImpact.GameTask.AutoCook;
+using BetterGenshinImpact.GameTask.AutoDomain;
+using BetterGenshinImpact.GameTask.AutoEat;
 using BetterGenshinImpact.GameTask.AutoFight;
 using BetterGenshinImpact.GameTask.AutoFishing;
 using BetterGenshinImpact.GameTask.AutoGeniusInvokation;
+using BetterGenshinImpact.GameTask.AutoLeyLineOutcrop;
+using BetterGenshinImpact.GameTask.AutoMusicGame;
 using BetterGenshinImpact.GameTask.AutoPick;
 using BetterGenshinImpact.GameTask.AutoSkip;
+using BetterGenshinImpact.GameTask.AutoStygianOnslaught;
+using BetterGenshinImpact.GameTask.AutoTrackPath;
 using BetterGenshinImpact.GameTask.AutoWood;
-using BetterGenshinImpact.GameTask.AutoMusicGame;
+using BetterGenshinImpact.GameTask.GetGridIcons;
+using BetterGenshinImpact.GameTask.MapMask;
 using BetterGenshinImpact.GameTask.QuickTeleport;
 using BetterGenshinImpact.GameTask.Runtime.WebPage;
+using BetterGenshinImpact.GameTask.SkillCd;
+using BetterGenshinImpact.GameTask.UseRedeemCode;
+using BetterGenshinImpact.Service;
 using BetterGenshinImpact.Service.Agent;
 using BetterGenshinImpact.Service.Notification;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Fischless.GameCapture;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.Text.Json.Serialization;
-using System.Threading.Tasks;
-using BetterGenshinImpact.GameTask.AutoTrackPath;
-using BetterGenshinImpact.GameTask.AutoArtifactSalvage;
-using BetterGenshinImpact.GameTask.AutoStygianOnslaught;
-using BetterGenshinImpact.GameTask.GetGridIcons;
-using BetterGenshinImpact.GameTask.AutoEat;
-using BetterGenshinImpact.GameTask.AutoLeyLineOutcrop;
-using BetterGenshinImpact.GameTask.AutoCook;
-using BetterGenshinImpact.GameTask.MapMask;
-using BetterGenshinImpact.GameTask.SkillCd;
-using BetterGenshinImpact.GameTask.UseRedeemCode;
+using System.Linq;
+using System.Text.Json;
 
 namespace BetterGenshinImpact.Core.Config;
 
 /// <summary>
-///     更好的原神配置
+/// 更好的原神配置：由 <see cref="SoftwareConfig"/>（全部账号共用）和一个账号的 <see cref="AccountConfig"/> 组合而成，本身不保存。
+/// <para>
+/// 程序中有两个实例：界面用的跟随当前账号，运行用的跟随正在执行的任务，见 <c>ConfigService</c>。
+/// 两者共用同一个软件设置；属于同一个账号时也共用同一个账号设置，修改立即互相可见。
+/// </para>
+/// <para>
+/// 切换账号会整体换掉账号部分：长期存在的对象每次从这里读取，不要把账号部分的某一段存成字段；
+/// 需要订阅变化时使用 <see cref="ObserveAccount{T}"/>。
+/// </para>
 /// </summary>
-[Serializable]
-public partial class AllConfig : ObservableObject
+public sealed class AllConfig : ObservableObject
 {
-    /// <summary>
-    ///     窗口捕获的方式
-    /// </summary>
-    [ObservableProperty]
-    private string _captureMode = CaptureModes.BitBlt.ToString();
+    /// <summary>保证替换账号设置与转移订阅一起完成；不在锁内通知订阅者。</summary>
+    private readonly object _accountGate = new();
 
-    /// <summary>
-    ///     云原神网页版的截图方式，只有网页版实例读取，不影响本地原神
-    /// </summary>
-    [ObservableProperty]
-    private CloudWebCaptureMode _cloudWebCaptureMode = CloudWebCaptureMode.VideoStream;
+    /// <summary>当前账号的设置，切换账号时整体替换。</summary>
+    private volatile AccountConfig _account;
 
-    /// <summary>
-    ///     详细的错误日志
-    /// </summary>
-    [ObservableProperty]
-    private bool _detailedErrorLogs;
-
-    /// <summary>
-    ///     不展示新版本提示的最新版本
-    /// </summary>
-    [ObservableProperty]
-    private string _notShowNewVersionNoticeEndVersion = "";
-
-    /// <summary>
-    ///     触发器触发频率(ms)
-    /// </summary>
-    [ObservableProperty]
-    private int _triggerInterval = 50;
-
-    /// <summary>
-    ///     WGC V2 帧率上限（毫秒，即最小更新间隔，限制 DWM 推帧频率以降低 GPU 占用）
-    ///     0 = 不启用限流（默认）；仅 Windows 11 24H2 及以上系统生效
-    /// </summary>
-    [ObservableProperty]
-    private int _wgcMinUpdateIntervalMs;
-
-    /// <summary>
-    ///     WGC V2 使用 CPU 颜色转换（BGRA→BGR 由 CPU CvtColor 完成）
-    ///     默认关闭 = GPU compute shader 打包 BGR24（回读量更小、CPU 零转换）；重启捕获后生效
-    /// </summary>
-    [ObservableProperty]
-    private bool _wgcV2UseCpuConvert;
-
-    // /// <summary>
-    // ///     WGC使用位图缓存
-    // ///     高帧率情况下，可能会导致卡顿
-    // ///     云原神可能会出现黑屏
-    // /// </summary>
-    // [ObservableProperty]
-    // private bool _wgcUseBitmapCache = true;
-
-    /// <summary>
-    /// 自动修复Win11下BitBlt截图方式不可用的问题
-    /// </summary>
-    [ObservableProperty]
-    private bool _autoFixWin11BitBlt = true;
-
-    // /// <summary>
-    // /// 推理使用的设备
-    // /// </summary>
-    // [ObservableProperty]
-    // private string _inferenceDevice = "CPU";
-
-    [ObservableProperty]
-    private List<ValueTuple<string, int, string, string>> _nextScheduledTask = [];
-    
-    /// <summary>
-    /// 禁用键鼠监听，需重启
-    /// </summary>
-    [ObservableProperty]
-    private bool _disableInputMonitor = false;
-
-    /// <summary>
-    /// 连续执行任务时，从此任务开始执行
-    /// </summary>
-    [JsonIgnore]
-    public string NextScriptGroupName { get; set; }= string.Empty;
-    
-    /// <summary>
-    /// 一条龙选中使用的配置
-    /// </summary>
-    [ObservableProperty]
-    private string _selectedOneDragonFlowConfigName = string.Empty;
-
-    /// <summary>
-    ///     遮罩窗口配置
-    /// </summary>
-    public MaskWindowConfig MaskWindowConfig { get; set; } = new();
-
-    /// <summary>
-    ///     通用配置
-    /// </summary>
-    public CommonConfig CommonConfig { get; set; } = new();
-
-    /// <summary>
-    ///     原神启动配置
-    /// </summary>
-    public GenshinStartConfig GenshinStartConfig { get; set; } = new();
-
-    /// <summary>
-    ///     自动拾取配置
-    /// </summary>
-    public AutoPickConfig AutoPickConfig { get; set; } = new();
-
-    /// <summary>
-    ///     自动剧情配置
-    /// </summary>
-    public AutoSkipConfig AutoSkipConfig { get; set; } = new();
-
-    /// <summary>
-    ///     自动钓鱼配置
-    /// </summary>
-    public AutoFishingConfig AutoFishingConfig { get; set; } = new();
-
-    /// <summary>
-    ///     自动连招配置
-    /// </summary>
-    public AutoComboBuildConfig AutoComboBuildConfig { get; set; } = new();
-
-    /// <summary>
-    /// AI 助手的设置
-    /// </summary>
-    public AgentConfig AgentConfig { get; set; } = new();
-
-    /// <summary>
-    ///     快速传送配置
-    /// </summary>
-    public QuickTeleportConfig QuickTeleportConfig { get; set; } = new();
-
-    /// <summary>
-    ///     自动打牌配置
-    /// </summary>
-    public AutoGeniusInvokationConfig AutoGeniusInvokationConfig { get; set; } = new();
-
-    /// <summary>
-    ///     自动伐木配置
-    /// </summary>
-    public AutoWoodConfig AutoWoodConfig { get; set; } = new();
-
-    /// <summary>
-    ///     自动战斗配置
-    /// </summary>
-    public AutoFightConfig AutoFightConfig { get; set; } = new();
-
-    /// <summary>
-    ///     自动乐曲配置 - 千音雅集
-    /// </summary>
-    public AutoMusicGameConfig AutoMusicGameConfig { get; set; } = new();
-
-    /// <summary>
-    ///     自动秘境配置
-    /// </summary>
-    public AutoDomainConfig AutoDomainConfig { get; set; } = new();
-
-    /// <summary>
-    ///     自动首领讨伐配置
-    /// </summary>
-    public AutoBossConfig AutoBossConfig { get; set; } = new();
-    
-    
-    /// <summary>
-    ///     自动秘境配置
-    /// </summary>
-    public AutoStygianOnslaughtConfig AutoStygianOnslaughtConfig { get; set; } = new();
-
-    /// <summary>
-    ///     自动分解圣遗物配置
-    /// </summary>
-    public AutoArtifactSalvageConfig AutoArtifactSalvageConfig { get; set; } = new();
-
-    /// <summary>
-    ///     自动吃药配置
-    /// </summary>
-    public AutoEatConfig AutoEatConfig { get; set; } = new();
-
-    /// <summary>
-    ///     自动地脉花配置
-    /// </summary>
-    public AutoLeyLineOutcropConfig AutoLeyLineOutcropConfig { get; set; } = new();
-
-    public AutoCookConfig AutoCookConfig { get; set; } = new();
-    
-    /// <summary>
-    ///   地图遮罩
-    /// </summary>
-    public MapMaskConfig MapMaskConfig { get; set; } = new();
-
-    /// <summary>
-    /// 技能 CD 提示
-    /// </summary>
-    public SkillCdConfig SkillCdConfig { get; set; } = new();
-
-    /// <summary>
-    /// 自动使用
-    /// </summary>
-    public AutoRedeemCodeConfig AutoRedeemCodeConfig { get; set; } = new();
-
-    /// <summary>
-    ///     截取物品图标配置
-    /// </summary>
-    public GetGridIconsConfig GetGridIconsConfig { get; set; } = new();
-
-    /// <summary>
-    ///     宏配置
-    /// </summary>
-    public MacroConfig MacroConfig { get; set; } = new();
-
-    /// <summary>
-    ///     按键宏全局设置（宏内容保存在 User/BgiMacro）
-    /// </summary>
-    public KeyMacroConfig KeyMacroConfig { get; set; } = new();
-
-    public RecordConfig RecordConfig { get; set; } = new();
-
-    /// <summary>
-    /// 原琴演奏配置
-    /// </summary>
-    public MusicConfig MusicConfig { get; set; } = new();
-
-    /// <summary>原神自动配音配置，与其他模块共用配置持久化机制。</summary>
-    public QuestVoiceConfig QuestVoiceConfig { get; set; } = new();
-
-    /// <summary>
-    /// 脚本配置
-    /// </summary>
-    public ScriptConfig ScriptConfig { get; set; } = new();
-
-    /// <summary>
-    /// 地图追踪配置
-    /// </summary>
-    public PathingConditionConfig PathingConditionConfig { get; set; } = PathingConditionConfig.Default;
-
-    /// <summary>
-    ///     快捷键配置
-    /// </summary>
-    public HotKeyConfig HotKeyConfig { get; set; } = new();
-
-    /// <summary>
-    ///     通知配置
-    /// </summary>
-    public NotificationConfig NotificationConfig { get; set; } = new();
-
-    /// <summary>
-    /// 原神按键绑定配置
-    /// </summary>
-    public KeyBindingsConfig KeyBindingsConfig { get; set; } = new();
-
-    /// <summary>
-    /// 其他配置
-    /// </summary>
-    public OtherConfig OtherConfig { get; set; } = new();
-
-    /// <summary>
-    /// 传送相关配置
-    /// </summary>
-    public TpConfig TpConfig { get; set; } = new();
-
-    /// <summary>
-    /// 开发者配置
-    /// </summary>
-    public DevConfig DevConfig { get; set; } = new();
-
-
-    /// <summary>
-    /// 硬件加速设置
-    /// </summary>
-    public HardwareAccelerationConfig HardwareAccelerationConfig { get; set; } = new();
-
-    /// <summary>
-    /// 桌面分身配置
-    /// </summary>
-    public ChildSessionConfig ChildSessionConfig { get; set; } = new();
-
-    /// <summary>
-    /// 本机外部访问服务配置
-    /// </summary>
-    public ExternalAccessConfig ExternalAccessConfig { get; set; } = new();
-
-    /// <summary>
-    /// 网络与代理设置
-    /// </summary>
-    public NetworkConfig NetworkConfig { get; set; } = new();
-
-    /// <summary>
-    /// 存储空间设置
-    /// </summary>
-    public StorageConfig StorageConfig { get; set; } = new();
-
-    /// <summary>
-    /// 悬浮小窗配置
-    /// </summary>
-    public GuideWindowConfig GuideWindowConfig { get; set; } = new();
-
-    /// <summary>
-    /// 插件与可插拔能力配置：启用的插件、各可插拔能力选中的实现
-    /// </summary>
-    public PluginConfig PluginConfig { get; set; } = new();
-
-    /// <summary>
-    /// 任意配置项变更后的回调（由 ConfigService 设置为防抖保存）
-    /// </summary>
-    [JsonIgnore]
-    public Action? OnAnyChangedAction { get; set; }
-
-    private ConfigChangeTracker? _changeTracker;
-
-    /// <summary>
-    /// 开始追踪整个配置对象图的变更（含嵌套对象与集合），重复调用无副作用
-    /// </summary>
-    public void InitEvent()
+    /// <summary>建立只在内存中使用的默认配置。</summary>
+    public AllConfig() : this(new SoftwareConfig(), new AccountConfig())
     {
-        if (_changeTracker != null)
+    }
+
+    /// <summary>组合软件设置和一个账号的设置。</summary>
+    /// <param name="software">软件设置</param>
+    /// <param name="account">账号设置</param>
+    public AllConfig(SoftwareConfig software, AccountConfig account)
+    {
+        Software = software;
+        _account = account;
+        // 根上的属性名与这里相同，直接转发通知
+        software.PropertyChanged += (_, e) => OnPropertyChanged(e);
+        account.PropertyChanged += OnAccountPropertyChanged;
+    }
+
+    /// <summary>全部账号共用的软件设置。</summary>
+    public SoftwareConfig Software { get; }
+
+    /// <summary>所属账号的设置。</summary>
+    public AccountConfig Account => _account;
+
+    /// <summary>换成另一个账号的设置之后触发，参数为换下来的账号设置；在调用 <see cref="UseAccount"/> 的线程上触发。</summary>
+    public event Action<AccountConfig>? AccountChanged;
+
+    /// <summary>
+    /// 换成另一个账号的设置，并通知界面重新读取全部账号设置。
+    /// </summary>
+    /// <param name="account">要使用的账号设置</param>
+    public void UseAccount(AccountConfig account)
+    {
+        AccountConfig previous;
+        lock (_accountGate)
         {
-            return;
+            previous = _account;
+            if (ReferenceEquals(previous, account))
+            {
+                return;
+            }
+
+            previous.PropertyChanged -= OnAccountPropertyChanged;
+            _account = account;
+            account.PropertyChanged += OnAccountPropertyChanged;
         }
 
-        NotificationConfig.PropertyChanged += OnNotificationPropertyChanged;
-        _changeTracker = new ConfigChangeTracker(OnConfigChanged);
-        _changeTracker.Track(this);
+        // 绑定路径都从这些属性开始，逐个通知即可让整条路径换到新账号
+        foreach (var name in AccountPropertyNames)
+        {
+            OnPropertyChanged(name);
+        }
+
+        AccountChanged?.Invoke(previous);
     }
 
-    /// <param name="sender">触发变更的对象（某个子配置、嵌套对象或集合）</param>
-    private void OnConfigChanged(object sender)
+    /// <summary>
+    /// 订阅账号设置中的一段；换账号后自动改为订阅新账号的同一段，并以空属性名调用一次，表示全部属性都可能变化。
+    /// </summary>
+    /// <param name="section">取得要订阅的一段</param>
+    /// <param name="handler">变化处理，参数与 <see cref="INotifyPropertyChanged.PropertyChanged"/> 相同</param>
+    /// <returns>取消订阅的句柄</returns>
+    public IDisposable ObserveAccount<T>(Func<AccountConfig, T> section, PropertyChangedEventHandler handler)
+        where T : class, INotifyPropertyChanged
+        => new AccountObserver<T>(this, section, handler);
+
+    /// <summary>复制一份独立的配置，修改它不影响原来的，也不会保存。</summary>
+    public AllConfig Clone()
     {
-        // 实时触发器每帧读取配置，不需要在这里通知。
-        // 切换遮罩显示相关的开关时清掉旧识别结果，由 MaskWindowViewModel 订阅 MaskWindowConfig 完成：配置对象不访问运行环境
-        OnAnyChangedAction?.Invoke();
+        var account = Copy(_account);
+        account.ServerTimeZoneOffset = _account.ServerTimeZoneOffset;
+        account.DirectoryPath = _account.DirectoryPath;
+        return new AllConfig(Copy(Software), account);
+
+        static T Copy<T>(T value) => JsonSerializer.Deserialize<T>(
+            JsonSerializer.Serialize(value, ConfigService.JsonOptions), ConfigService.JsonOptions)!;
     }
 
-    public void OnNotificationPropertyChanged(object? sender, PropertyChangedEventArgs args)
+    /// <summary>转发账号设置根上的属性变化。</summary>
+    private void OnAccountPropertyChanged(object? sender, PropertyChangedEventArgs e) => OnPropertyChanged(e);
+
+    /// <summary>账号部分的属性名，换账号时逐个通知。</summary>
+    private static readonly string[] AccountPropertyNames =
+        [.. typeof(AccountConfig).GetProperties().Select(property => property.Name)
+            .Where(name => typeof(AllConfig).GetProperty(name) is not null), nameof(Account)];
+
+    /// <summary>随账号切换重新订阅的句柄。</summary>
+    private sealed class AccountObserver<T> : IDisposable where T : class, INotifyPropertyChanged
     {
-        NotificationService.Instance().RefreshNotifiers();
+        /// <summary>所属的配置。</summary>
+        private readonly AllConfig _owner;
+
+        /// <summary>取得要订阅的一段。</summary>
+        private readonly Func<AccountConfig, T> _section;
+
+        /// <summary>变化处理。</summary>
+        private readonly PropertyChangedEventHandler _handler;
+
+        /// <summary>现在订阅着的对象。</summary>
+        private T _current;
+
+        /// <summary>订阅现在账号的这一段。</summary>
+        public AccountObserver(AllConfig owner, Func<AccountConfig, T> section, PropertyChangedEventHandler handler)
+        {
+            _owner = owner;
+            _section = section;
+            _handler = handler;
+            _current = section(owner.Account);
+            _current.PropertyChanged += handler;
+            owner.AccountChanged += OnAccountChanged;
+        }
+
+        /// <summary>换到新账号的同一段，并通知订阅者重新读取。</summary>
+        private void OnAccountChanged(AccountConfig previous)
+        {
+            _current.PropertyChanged -= _handler;
+            _current = _section(_owner.Account);
+            _current.PropertyChanged += _handler;
+            _handler(_current, new PropertyChangedEventArgs(string.Empty));
+        }
+
+        /// <inheritdoc />
+        public void Dispose()
+        {
+            _owner.AccountChanged -= OnAccountChanged;
+            _current.PropertyChanged -= _handler;
+        }
     }
+
+    #region 软件设置
+
+    /// <inheritdoc cref="SoftwareConfig.CaptureMode"/>
+    public string CaptureMode
+    {
+        get => Software.CaptureMode;
+        set => Software.CaptureMode = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.CloudWebCaptureMode"/>
+    public CloudWebCaptureMode CloudWebCaptureMode
+    {
+        get => Software.CloudWebCaptureMode;
+        set => Software.CloudWebCaptureMode = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.DetailedErrorLogs"/>
+    public bool DetailedErrorLogs
+    {
+        get => Software.DetailedErrorLogs;
+        set => Software.DetailedErrorLogs = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.NotShowNewVersionNoticeEndVersion"/>
+    public string NotShowNewVersionNoticeEndVersion
+    {
+        get => Software.NotShowNewVersionNoticeEndVersion;
+        set => Software.NotShowNewVersionNoticeEndVersion = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.TriggerInterval"/>
+    public int TriggerInterval
+    {
+        get => Software.TriggerInterval;
+        set => Software.TriggerInterval = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.WgcMinUpdateIntervalMs"/>
+    public int WgcMinUpdateIntervalMs
+    {
+        get => Software.WgcMinUpdateIntervalMs;
+        set => Software.WgcMinUpdateIntervalMs = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.WgcV2UseCpuConvert"/>
+    public bool WgcV2UseCpuConvert
+    {
+        get => Software.WgcV2UseCpuConvert;
+        set => Software.WgcV2UseCpuConvert = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.AutoFixWin11BitBlt"/>
+    public bool AutoFixWin11BitBlt
+    {
+        get => Software.AutoFixWin11BitBlt;
+        set => Software.AutoFixWin11BitBlt = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.NextScheduledTask"/>
+    public List<ValueTuple<string, int, string, string>> NextScheduledTask
+    {
+        get => Software.NextScheduledTask;
+        set => Software.NextScheduledTask = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.DisableInputMonitor"/>
+    public bool DisableInputMonitor
+    {
+        get => Software.DisableInputMonitor;
+        set => Software.DisableInputMonitor = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.CurrentAccountId"/>
+    public string CurrentAccountId
+    {
+        get => Software.CurrentAccountId;
+        set => Software.CurrentAccountId = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.NextScriptGroupName"/>
+    public string NextScriptGroupName
+    {
+        get => Software.NextScriptGroupName;
+        set => Software.NextScriptGroupName = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.MaskWindowConfig"/>
+    public MaskWindowConfig MaskWindowConfig
+    {
+        get => Software.MaskWindowConfig;
+        set => Software.MaskWindowConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.CommonConfig"/>
+    public CommonConfig CommonConfig
+    {
+        get => Software.CommonConfig;
+        set => Software.CommonConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.GenshinStartConfig"/>
+    public GenshinStartConfig GenshinStartConfig
+    {
+        get => Software.GenshinStartConfig;
+        set => Software.GenshinStartConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.AutoComboBuildConfig"/>
+    public AutoComboBuildConfig AutoComboBuildConfig
+    {
+        get => Software.AutoComboBuildConfig;
+        set => Software.AutoComboBuildConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.AgentConfig"/>
+    public AgentConfig AgentConfig
+    {
+        get => Software.AgentConfig;
+        set => Software.AgentConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.AutoRedeemCodeConfig"/>
+    public AutoRedeemCodeConfig AutoRedeemCodeConfig
+    {
+        get => Software.AutoRedeemCodeConfig;
+        set => Software.AutoRedeemCodeConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.MacroConfig"/>
+    public MacroConfig MacroConfig
+    {
+        get => Software.MacroConfig;
+        set => Software.MacroConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.KeyMacroConfig"/>
+    public KeyMacroConfig KeyMacroConfig
+    {
+        get => Software.KeyMacroConfig;
+        set => Software.KeyMacroConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.RecordConfig"/>
+    public RecordConfig RecordConfig
+    {
+        get => Software.RecordConfig;
+        set => Software.RecordConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.MusicConfig"/>
+    public MusicConfig MusicConfig
+    {
+        get => Software.MusicConfig;
+        set => Software.MusicConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.QuestVoiceConfig"/>
+    public QuestVoiceConfig QuestVoiceConfig
+    {
+        get => Software.QuestVoiceConfig;
+        set => Software.QuestVoiceConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.ScriptConfig"/>
+    public ScriptConfig ScriptConfig
+    {
+        get => Software.ScriptConfig;
+        set => Software.ScriptConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.HotKeyConfig"/>
+    public HotKeyConfig HotKeyConfig
+    {
+        get => Software.HotKeyConfig;
+        set => Software.HotKeyConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.NotificationConfig"/>
+    public NotificationConfig NotificationConfig
+    {
+        get => Software.NotificationConfig;
+        set => Software.NotificationConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.KeyBindingsConfig"/>
+    public KeyBindingsConfig KeyBindingsConfig
+    {
+        get => Software.KeyBindingsConfig;
+        set => Software.KeyBindingsConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.OtherConfig"/>
+    public OtherConfig OtherConfig
+    {
+        get => Software.OtherConfig;
+        set => Software.OtherConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.DevConfig"/>
+    public DevConfig DevConfig
+    {
+        get => Software.DevConfig;
+        set => Software.DevConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.HardwareAccelerationConfig"/>
+    public HardwareAccelerationConfig HardwareAccelerationConfig
+    {
+        get => Software.HardwareAccelerationConfig;
+        set => Software.HardwareAccelerationConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.ChildSessionConfig"/>
+    public ChildSessionConfig ChildSessionConfig
+    {
+        get => Software.ChildSessionConfig;
+        set => Software.ChildSessionConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.ExternalAccessConfig"/>
+    public ExternalAccessConfig ExternalAccessConfig
+    {
+        get => Software.ExternalAccessConfig;
+        set => Software.ExternalAccessConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.NetworkConfig"/>
+    public NetworkConfig NetworkConfig
+    {
+        get => Software.NetworkConfig;
+        set => Software.NetworkConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.StorageConfig"/>
+    public StorageConfig StorageConfig
+    {
+        get => Software.StorageConfig;
+        set => Software.StorageConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.GuideWindowConfig"/>
+    public GuideWindowConfig GuideWindowConfig
+    {
+        get => Software.GuideWindowConfig;
+        set => Software.GuideWindowConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.PluginConfig"/>
+    public PluginConfig PluginConfig
+    {
+        get => Software.PluginConfig;
+        set => Software.PluginConfig = value;
+    }
+
+    #endregion
+
+    #region 账号设置
+
+    /// <inheritdoc cref="AccountConfig.SelectedOneDragonFlowConfigName"/>
+    public string SelectedOneDragonFlowConfigName
+    {
+        get => Account.SelectedOneDragonFlowConfigName;
+        set => Account.SelectedOneDragonFlowConfigName = value;
+    }
+
+    /// <inheritdoc cref="AccountConfig.AccountGeneralConfig"/>
+    public AccountGeneralConfig AccountGeneralConfig
+    {
+        get => Account.AccountGeneralConfig;
+        set => Account.AccountGeneralConfig = value;
+    }
+
+    /// <inheritdoc cref="AccountConfig.AutoPickConfig"/>
+    public AutoPickConfig AutoPickConfig
+    {
+        get => Account.AutoPickConfig;
+        set => Account.AutoPickConfig = value;
+    }
+
+    /// <inheritdoc cref="AccountConfig.AutoSkipConfig"/>
+    public AutoSkipConfig AutoSkipConfig
+    {
+        get => Account.AutoSkipConfig;
+        set => Account.AutoSkipConfig = value;
+    }
+
+    /// <inheritdoc cref="AccountConfig.AutoFishingConfig"/>
+    public AutoFishingConfig AutoFishingConfig
+    {
+        get => Account.AutoFishingConfig;
+        set => Account.AutoFishingConfig = value;
+    }
+
+    /// <inheritdoc cref="AccountConfig.QuickTeleportConfig"/>
+    public QuickTeleportConfig QuickTeleportConfig
+    {
+        get => Account.QuickTeleportConfig;
+        set => Account.QuickTeleportConfig = value;
+    }
+
+    /// <inheritdoc cref="AccountConfig.AutoGeniusInvokationConfig"/>
+    public AutoGeniusInvokationConfig AutoGeniusInvokationConfig
+    {
+        get => Account.AutoGeniusInvokationConfig;
+        set => Account.AutoGeniusInvokationConfig = value;
+    }
+
+    /// <inheritdoc cref="AccountConfig.AutoWoodConfig"/>
+    public AutoWoodConfig AutoWoodConfig
+    {
+        get => Account.AutoWoodConfig;
+        set => Account.AutoWoodConfig = value;
+    }
+
+    /// <inheritdoc cref="AccountConfig.AutoFightConfig"/>
+    public AutoFightConfig AutoFightConfig
+    {
+        get => Account.AutoFightConfig;
+        set => Account.AutoFightConfig = value;
+    }
+
+    /// <inheritdoc cref="AccountConfig.AutoMusicGameConfig"/>
+    public AutoMusicGameConfig AutoMusicGameConfig
+    {
+        get => Account.AutoMusicGameConfig;
+        set => Account.AutoMusicGameConfig = value;
+    }
+
+    /// <inheritdoc cref="AccountConfig.AutoDomainConfig"/>
+    public AutoDomainConfig AutoDomainConfig
+    {
+        get => Account.AutoDomainConfig;
+        set => Account.AutoDomainConfig = value;
+    }
+
+    /// <inheritdoc cref="AccountConfig.AutoBossConfig"/>
+    public AutoBossConfig AutoBossConfig
+    {
+        get => Account.AutoBossConfig;
+        set => Account.AutoBossConfig = value;
+    }
+
+    /// <inheritdoc cref="AccountConfig.AutoStygianOnslaughtConfig"/>
+    public AutoStygianOnslaughtConfig AutoStygianOnslaughtConfig
+    {
+        get => Account.AutoStygianOnslaughtConfig;
+        set => Account.AutoStygianOnslaughtConfig = value;
+    }
+
+    /// <inheritdoc cref="AccountConfig.AutoArtifactSalvageConfig"/>
+    public AutoArtifactSalvageConfig AutoArtifactSalvageConfig
+    {
+        get => Account.AutoArtifactSalvageConfig;
+        set => Account.AutoArtifactSalvageConfig = value;
+    }
+
+    /// <inheritdoc cref="AccountConfig.AutoEatConfig"/>
+    public AutoEatConfig AutoEatConfig
+    {
+        get => Account.AutoEatConfig;
+        set => Account.AutoEatConfig = value;
+    }
+
+    /// <inheritdoc cref="AccountConfig.AutoLeyLineOutcropConfig"/>
+    public AutoLeyLineOutcropConfig AutoLeyLineOutcropConfig
+    {
+        get => Account.AutoLeyLineOutcropConfig;
+        set => Account.AutoLeyLineOutcropConfig = value;
+    }
+
+    /// <inheritdoc cref="AccountConfig.AutoCookConfig"/>
+    public AutoCookConfig AutoCookConfig
+    {
+        get => Account.AutoCookConfig;
+        set => Account.AutoCookConfig = value;
+    }
+
+    /// <inheritdoc cref="AccountConfig.MapMaskConfig"/>
+    public MapMaskConfig MapMaskConfig
+    {
+        get => Account.MapMaskConfig;
+        set => Account.MapMaskConfig = value;
+    }
+
+    /// <inheritdoc cref="AccountConfig.SkillCdConfig"/>
+    public SkillCdConfig SkillCdConfig
+    {
+        get => Account.SkillCdConfig;
+        set => Account.SkillCdConfig = value;
+    }
+
+    /// <inheritdoc cref="AccountConfig.GetGridIconsConfig"/>
+    public GetGridIconsConfig GetGridIconsConfig
+    {
+        get => Account.GetGridIconsConfig;
+        set => Account.GetGridIconsConfig = value;
+    }
+
+    /// <inheritdoc cref="AccountConfig.PathingConditionConfig"/>
+    public PathingConditionConfig PathingConditionConfig
+    {
+        get => Account.PathingConditionConfig;
+        set => Account.PathingConditionConfig = value;
+    }
+
+    /// <inheritdoc cref="AccountConfig.TpConfig"/>
+    public TpConfig TpConfig
+    {
+        get => Account.TpConfig;
+        set => Account.TpConfig = value;
+    }
+
+    #endregion
 }

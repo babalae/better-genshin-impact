@@ -171,6 +171,7 @@ public sealed class InferenceRuntimeServiceTests
         public AllConfig Read() => _all;
         public void Save() => SaveCount++;
         public void Flush() { }
-        public void Write(AllConfig value) { }
+        public AllConfig Runtime => _all;
+        public event Action? Changed { add { } remove { } }
     }
 }

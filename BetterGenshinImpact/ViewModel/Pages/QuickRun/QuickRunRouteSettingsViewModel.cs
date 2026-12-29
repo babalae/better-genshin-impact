@@ -19,17 +19,7 @@ public sealed record QuickRunRouteChoice(string Key, string Name, string Descrip
     public override string ToString() => Name;
 }
 
-/// <summary>可选的设置方案；<paramref name="Id"/> 为 null 表示不使用。</summary>
-/// <param name="Id">方案 ID。</param>
-/// <param name="Name">方案名称。</param>
-public sealed record QuickRunProfileChoice(string? Id, string Name)
-{
-    /// <summary>下拉框使用名称。</summary>
-    /// <returns>名称。</returns>
-    public override string ToString() => Name;
-}
-
-/// <summary>采集和怪物路线的单项设置：路线方案、没刷新的是否也跑、队伍和设置方案；修改后立即保存。</summary>
+/// <summary>采集和怪物路线的单项设置：路线方案、没刷新的是否也跑和队伍；修改后立即保存。</summary>
 public sealed partial class QuickRunRouteSettingsViewModel : QuickRunPanelViewModel
 {
     /// <summary>快速运行服务。</summary>
@@ -47,17 +37,11 @@ public sealed partial class QuickRunRouteSettingsViewModel : QuickRunPanelViewMo
     /// <summary>路线方案。</summary>
     public IReadOnlyList<QuickRunRouteChoice> Routes { get; }
 
-    /// <summary>设置方案。</summary>
-    public IReadOnlyList<QuickRunProfileChoice> Profiles { get; }
-
     /// <summary>选中的路线方案。</summary>
     [ObservableProperty] private QuickRunRouteChoice? _selectedRoute;
 
     /// <summary>没刷新的路线是否也跑。</summary>
     [ObservableProperty] private bool _ignoresCooldown;
-
-    /// <summary>选中的设置方案。</summary>
-    [ObservableProperty] private QuickRunProfileChoice? _selectedProfile;
 
     /// <summary>队伍选择。</summary>
     [ObservableProperty] private QuickRunTeamPickerViewModel _team = null!;
@@ -74,7 +58,6 @@ public sealed partial class QuickRunRouteSettingsViewModel : QuickRunPanelViewMo
         _service = service;
         _teamSaver = teamSaver;
         Routes = item.Routes.Select(option => new QuickRunRouteChoice(option.Key, option.Name, Describe(option))).ToArray();
-        Profiles = [new QuickRunProfileChoice(null, "不使用"), .. service.Profiles.Select(profile => new QuickRunProfileChoice(profile.Id, profile.Name))];
         Load();
     }
 
@@ -112,7 +95,6 @@ public sealed partial class QuickRunRouteSettingsViewModel : QuickRunPanelViewMo
         var selected = _service.GetRouteOption(_item)?.Key;
         SelectedRoute = Routes.FirstOrDefault(route => route.Key == selected);
         IgnoresCooldown = entry.IgnoresCooldown;
-        SelectedProfile = Profiles.FirstOrDefault(profile => profile.Id == entry.ProfileId) ?? Profiles[0];
         LoadTeam();
         _isLoading = false;
     }
@@ -150,12 +132,6 @@ public sealed partial class QuickRunRouteSettingsViewModel : QuickRunPanelViewMo
 
     /// <summary>保存“没刷新的也跑”。</summary>
     partial void OnIgnoresCooldownChanged(bool value) => SaveOption(entry => entry.IgnoresCooldown = value);
-
-    /// <summary>保存设置方案。</summary>
-    partial void OnSelectedProfileChanged(QuickRunProfileChoice? value)
-    {
-        if (value is not null) SaveOption(entry => entry.ProfileId = value.Id);
-    }
 
     /// <summary>保存路线方案并刷新默认队伍。</summary>
     private async Task SaveRouteAsync(string key)

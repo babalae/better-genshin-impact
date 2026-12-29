@@ -9,6 +9,7 @@ using BetterGenshinImpact.Pulonia.QuickRun;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service;
 using BetterGenshinImpact.UnitTest.GameTaskTests.ResinPlanTests;
+using BetterGenshinImpact.UnitTest.ServiceTests;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -67,7 +68,8 @@ internal sealed class QuickRunTestEnvironment : IAsyncDisposable
         var resources = new PuloniaTaskResourceCatalog(repositories);
         var cultivation = new CultivationCatalog(new ResinEventCalendarTests.StubClientFactory(null), new ResinEventCalendarTests.PassThroughCache(),
             NullLogger<CultivationCatalog>.Instance);
-        environment.Service = new QuickRunService(environment.Store, environment.Tasks, accounts, resources, cultivation, new AllConfig());
+        var configs = new MemoryConfigService(new AllConfig()) { CurrentAccountId = (await accounts.LoadAccountsAsync()).Accounts[0].Id };
+        environment.Service = new QuickRunService(environment.Store, environment.Tasks, accounts, resources, cultivation, configs);
         return environment;
     }
 

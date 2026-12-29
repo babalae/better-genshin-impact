@@ -10,8 +10,8 @@ using Microsoft.ClearScript.V8;
 namespace BetterGenshinImpact.UnitTest.ServiceTests;
 
 /// <summary>
-/// 库存以 Pulonia 账户为主体：在临时目录用真实的库存存储与账户服务验证修改 UID 后库存仍属于该账户、
-/// 删除账户时一并删除，以及 JSON 文件与脚本两种写入方式。与其他人工操作测试共用门禁，串行执行。
+/// 库存以 Pulonia 账号为主体：在临时目录用真实的库存存储与账号服务验证修改 UID 后库存仍属于该账号、
+/// 删除账号时一并删除，以及 JSON 文件与脚本两种写入方式。与其他人工操作测试共用门禁，串行执行。
 /// </summary>
 [Collection("AccountRecordsManualOperations")]
 public sealed class AccountInventoryTests : IDisposable
@@ -19,16 +19,16 @@ public sealed class AccountInventoryTests : IDisposable
     /// <summary>每个测试独立的 Pulonia 数据根。</summary>
     private readonly string _root = Path.Combine(Path.GetTempPath(), "BetterGI.AccountInventoryTests", Guid.NewGuid().ToString("N"));
 
-    /// <summary>Pulonia 存储，保存账户目录。</summary>
+    /// <summary>Pulonia 存储，保存账号目录。</summary>
     private readonly PuloniaTaskStore _puloniaStore;
 
-    /// <summary>账户服务。</summary>
+    /// <summary>账号服务。</summary>
     private readonly PuloniaAccountService _accounts;
 
-    /// <summary>与账户服务共用数据根的库存存储。</summary>
+    /// <summary>与账号服务共用数据根的库存存储。</summary>
     private readonly InventoryStore _store;
 
-    /// <summary>建立测试字典、库存存储与账户服务，不依赖资源包或用户目录。</summary>
+    /// <summary>建立测试字典、库存存储与账号服务，不依赖资源包或用户目录。</summary>
     public AccountInventoryTests()
     {
         Directory.CreateDirectory(_root);
@@ -39,7 +39,7 @@ public sealed class AccountInventoryTests : IDisposable
         _store = new InventoryStore(new InventoryCatalog(csv), _puloniaStore);
     }
 
-    /// <summary>修改或清空 UID 后库存仍属于该账户；删除账户时库存一并删除，其他账户不受影响。</summary>
+    /// <summary>修改或清空 UID 后库存仍属于该账号；删除账号时库存一并删除，其他账号不受影响。</summary>
     [Fact]
     public async Task Inventory_FollowsAccountNotUid()
     {
@@ -48,16 +48,16 @@ public sealed class AccountInventoryTests : IDisposable
         await ReportAsync(first.Id, 8);
         await ReportAsync(second.Id, 9);
 
-        // 1. 两个账户互换 UID，再清空其中一个：库存都留在原账户
+        // 1. 两个账号互换 UID，再清空其中一个：库存都留在原账号
         (first.Uid, second.Uid) = (second.Uid, first.Uid);
         settings = await SaveAsync(settings);
-        // 目录中最多一个账户可以不填 UID，先给“我的账户”填写
+        // 目录中最多一个账号可以不填 UID，先给“我的账号”填写
         (settings.Accounts[0].Uid, settings.Accounts[2].Uid) = ("100000001", null);
         settings = await SaveAsync(settings);
         Assert.Equal(8, await ReadAsync(first.Id));
         Assert.Equal(9, await ReadAsync(second.Id));
 
-        // 2. 删除账户：影响说明列出库存，保存后它的库存目录不再存在
+        // 2. 删除账号：影响说明列出库存，保存后它的库存目录不再存在
         Assert.Contains("库存记录", (await _accounts.DescribeAccountRemovalAsync(first.Id)).Describe());
         Assert.False((await _accounts.DescribeAccountRemovalAsync(settings.Accounts[0].Id)).HasInventory);
         settings.Accounts.RemoveAt(1);
@@ -66,7 +66,7 @@ public sealed class AccountInventoryTests : IDisposable
         Assert.Equal(9, await ReadAsync(second.Id));
     }
 
-    /// <summary>导入窗口把文件写入所选账户；文件 UID 与账户不同时不能导入，账户没有填写 UID 时可以导入。</summary>
+    /// <summary>导入窗口把文件写入所选账号；文件 UID 与账号不同时不能导入，账号没有填写 UID 时可以导入。</summary>
     [Fact]
     public async Task Import_ChecksFileUidAgainstSelectedAccount()
     {
@@ -85,7 +85,7 @@ public sealed class AccountInventoryTests : IDisposable
         Assert.False(mismatch.HasWritten);
         Assert.Null(await ReadAsync(second.Id));
 
-        // 2. 没有填写 UID 的账户：可以导入，写入后通知库存页签刷新
+        // 2. 没有填写 UID 的账号：可以导入，写入后通知库存页签刷新
         var my = settings.Accounts[0];
         var import = new AccountRecordsImportViewModel(_store, my);
         await import.LoadFileAsync(path);
@@ -96,7 +96,7 @@ public sealed class AccountInventoryTests : IDisposable
         Assert.Equal(8, await ReadAsync(my.Id));
     }
 
-    /// <summary>脚本把当前总数写入本次运行的账户，来源显示为脚本名称；未收录的名称与未识别的数量不写入，也不改变原有库存。</summary>
+    /// <summary>脚本把当前总数写入本次运行的账号，来源显示为脚本名称；未收录的名称与未识别的数量不写入，也不改变原有库存。</summary>
     [Fact]
     public async Task ScriptReport_WritesToRunAccount()
     {
@@ -119,7 +119,7 @@ public sealed class AccountInventoryTests : IDisposable
         Assert.Equal(35, (await _store.ReadAsync(account.Id)).Inventory.Items["甜甜花"][0].Quantity);
     }
 
-    /// <summary>没有运行账户、参数不是对象或数量不是整数时抛出错误，不写入任何内容。</summary>
+    /// <summary>没有运行账号、参数不是对象或数量不是整数时抛出错误，不写入任何内容。</summary>
     [Fact]
     public async Task ScriptReport_RejectsMissingAccountAndInvalidQuantity()
     {
@@ -141,7 +141,7 @@ public sealed class AccountInventoryTests : IDisposable
     }
 
     /// <summary>建立与脚本项目使用相同标志的引擎，只注册库存宿主。</summary>
-    /// <param name="accountId">运行账户；为空表示脚本不由任务计划运行</param>
+    /// <param name="accountId">运行账号；为空表示脚本不由任务计划运行</param>
     private V8ScriptEngine CreateEngine(string? accountId)
     {
         var engine = new V8ScriptEngine(V8ScriptEngineFlags.UseCaseInsensitiveMemberBinding | V8ScriptEngineFlags.EnableTaskPromiseConversion);
@@ -160,25 +160,25 @@ public sealed class AccountInventoryTests : IDisposable
         return error.ToString();
     }
 
-    /// <summary>在“我的账户”之后加入给定 UID 的账户并保存。</summary>
+    /// <summary>在“我的账号”之后加入给定 UID 的账号并保存。</summary>
     private async Task<PuloniaGenshinAccountSettings> AddAccountsAsync(params string[] uids)
     {
         var settings = await _accounts.LoadAccountsAsync();
         foreach (var uid in uids)
-            settings.Accounts.Add(new PuloniaGenshinAccountProfile { Name = "账户 " + uid, Uid = uid });
+            settings.Accounts.Add(new PuloniaGenshinAccountProfile { Name = "账号 " + uid, Uid = uid });
         return await SaveAsync(settings);
     }
 
-    /// <summary>保存账户目录并返回新修订。</summary>
+    /// <summary>保存账号目录并返回新修订。</summary>
     private async Task<PuloniaGenshinAccountSettings> SaveAsync(PuloniaGenshinAccountSettings settings) =>
         (await _accounts.SaveAccountsAsync(settings, new Dictionary<string, (string, string)>())).Settings;
 
-    /// <summary>为账户写入一条摩拉库存。</summary>
+    /// <summary>为账号写入一条摩拉库存。</summary>
     private Task ReportAsync(string accountId, long quantity) => _store.ReportAsync(accountId,
         new AccountRecordSource { Reference = "scan", DisplayName = "scan" },
         [new InventoryReport { Name = "摩拉", Quantity = quantity, RecordedAt = DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O", CultureInfo.InvariantCulture) }]);
 
-    /// <summary>读取账户当前的摩拉数量；没有记录时为空。</summary>
+    /// <summary>读取账号当前的摩拉数量；没有记录时为空。</summary>
     private async Task<long?> ReadAsync(string accountId) =>
         (await _store.ReadAsync(accountId)).Inventory.Items.TryGetValue("摩拉", out var records) ? records[0].Quantity : null;
 }

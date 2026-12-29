@@ -1,3 +1,4 @@
+using BetterGenshinImpact.ViewModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using System;
@@ -225,7 +226,8 @@ public partial class CheckUpdateWindow : FluentWindow
             return;
         }
 
-        // 启动
+        // 后台进程占用着程序文件，先关闭再启动更新程序
+        await App.GetService<ApplicationExit>()!.CloseGamesAsync();
         Process.Start(updaterExePath, parameters);
 
         // 退出程序

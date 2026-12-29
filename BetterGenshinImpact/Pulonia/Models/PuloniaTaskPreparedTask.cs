@@ -91,7 +91,7 @@ public sealed class PuloniaTaskPreparedTask
     public IReadOnlyDictionary<string, string> ParameterSources { get; }
 
     /// <summary>
-    /// 本任务使用的每个共享设置项的来源：default、node/&lt;地址&gt; 或 profile/&lt;方案 ID&gt;@&lt;地址&gt;；旧快照为空。
+    /// 本任务使用的每个共享设置项的来源：default 或 node/&lt;地址&gt;；旧快照为空。
     /// </summary>
     [JsonProperty("setting_sources")]
     public IReadOnlyDictionary<string, string> SettingSources { get; }

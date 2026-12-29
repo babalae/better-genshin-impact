@@ -13,7 +13,7 @@ using Newtonsoft.Json;
 
 namespace BetterGenshinImpact.ViewModel.Controls;
 
-/// <summary>所选账户库存的 JSON 导入与导出、清空，以及各账户共用设置的恢复。</summary>
+/// <summary>所选账号库存的 JSON 导入与导出、清空，以及各账号共用设置的恢复。</summary>
 public partial class AccountRecordsInventoryViewModel
 {
     /// <summary>列宽恢复信号，不影响排序和库存内容。</summary>
@@ -23,7 +23,7 @@ public partial class AccountRecordsInventoryViewModel
     [RelayCommand]
     private void ResetColumnWidths() => ColumnWidthResetVersion++;
 
-    /// <summary>从 JSON 文件导入所选账户的当前库存；关闭窗口后完整重新读取。</summary>
+    /// <summary>从 JSON 文件导入所选账号的当前库存；关闭窗口后完整重新读取。</summary>
     [RelayCommand]
     private async Task Import()
     {
@@ -36,14 +36,14 @@ public partial class AccountRecordsInventoryViewModel
         if (import is { CompletionSummary: { } summary, HasImportErrors: false }) _ = ShowImportSummaryAsync(summary);
     }
 
-    /// <summary>导出所选账户的当前库存；完整写入临时文件后替换目标。</summary>
+    /// <summary>导出所选账号的当前库存；完整写入临时文件后替换目标。</summary>
     [RelayCommand]
     private async Task Export()
     {
         if (_account is not { } account || AccountId != account.Id) return;
         if (account.Uid is not { } uid || !InventoryStore.IsValidUid(uid))
         {
-            await ThemedMessageBox.ShowAsync("导出文件按 UID 标识账户，请先在“资料”中填写这个账户的 UID 并保存。", "导出库存", MessageBoxButton.OK);
+            await ThemedMessageBox.ShowAsync("导出文件按 UID 标识账号，请先在“资料”中填写这个账号的 UID 并保存。", "导出库存", MessageBoxButton.OK);
             return;
         }
         var dialog = new SaveFileDialog
@@ -65,12 +65,12 @@ public partial class AccountRecordsInventoryViewModel
         finally { if (temporary != null && File.Exists(temporary)) File.Delete(temporary); }
     }
 
-    /// <summary>确认后清空所选账户的库存、异常、事件和快照。</summary>
+    /// <summary>确认后清空所选账号的库存、异常、事件和快照。</summary>
     [RelayCommand]
     private async Task Clear()
     {
         if (_account is not { } account || AccountId != account.Id) return;
-        if (await ThemedMessageBox.ShowAsync($"确定清空账户“{account.Name}”的库存、异常、事件和库存快照？此操作不可撤销。", "清空库存记录",
+        if (await ThemedMessageBox.ShowAsync($"确定清空账号“{account.Name}”的库存、异常、事件和库存快照？此操作不可撤销。", "清空库存记录",
                 MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         try
         {
@@ -80,11 +80,11 @@ public partial class AccountRecordsInventoryViewModel
         catch (Exception ex) { await ThemedMessageBox.ShowAsync(AccountRecordsErrorMessages.Describe(ex), "清空库存记录失败", MessageBoxButton.OK); }
     }
 
-    /// <summary>确认后把各账户共用的设置、补充字典和提醒规则恢复为预设值，不改动任何账户的库存。</summary>
+    /// <summary>确认后把各账号共用的设置、补充字典和提醒规则恢复为预设值，不改动任何账号的库存。</summary>
     [RelayCommand]
     private async Task ResetToDefaults()
     {
-        if (await ThemedMessageBox.ShowAsync("将库存设置、补充字典和提醒规则恢复为预设值？\n这些内容由所有账户共用，原文件保存为 .bak 备份。各账户的库存不受影响；保留数量变小时，会清理超出上限的旧记录。",
+        if (await ThemedMessageBox.ShowAsync("将库存设置、补充字典和提醒规则恢复为预设值？\n这些内容由所有账号共用，原文件保存为 .bak 备份。各账号的库存不受影响；保留数量变小时，会清理超出上限的旧记录。",
                 "恢复预设值", MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         try
         {

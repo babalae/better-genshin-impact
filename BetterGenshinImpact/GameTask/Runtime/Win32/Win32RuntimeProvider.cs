@@ -35,6 +35,7 @@ public sealed class Win32RuntimeProvider(
         DisableGenshinHdrIfNeeded(config);
 
         var hWnd = SystemControl.FindGenshinImpactHandle();
+        var isLaunched = hWnd == IntPtr.Zero;
         if (hWnd == IntPtr.Zero)
         {
             var startConfig = config.GenshinStartConfig;
@@ -78,7 +79,7 @@ public sealed class Win32RuntimeProvider(
         }
 
         ct.ThrowIfCancellationRequested();
-        return GameRuntimeAcquisition.Success(AttachTo(hWnd));
+        return GameRuntimeAcquisition.Success(AttachTo(hWnd, isLaunched));
     }
 
     /// <summary>
@@ -93,7 +94,9 @@ public sealed class Win32RuntimeProvider(
     /// <summary>
     /// 附着到指定的游戏窗口，手动选窗也走这里。在 UI 线程上调用
     /// </summary>
-    public GameRuntime AttachTo(nint hWnd)
+    /// <param name="hWnd">游戏窗口</param>
+    /// <param name="isLaunched">游戏是否刚由 BetterGI 启动，还需要加载和进入</param>
+    public GameRuntime AttachTo(nint hWnd, bool isLaunched = false)
     {
         // 激活窗口，保证后面能够正常获取窗口信息
         SystemControl.ActivateWindow(hWnd);
@@ -115,7 +118,7 @@ public sealed class Win32RuntimeProvider(
             capture = GameCaptureFactory.Create(GetCaptureMode(config));
             capture.Start(hWnd, GameCaptureSettings.From(config));
             var runtime = new GameRuntime(Kind, window, capture, new Win32InputBackend(hWnd), systemInfo,
-                maskWindowDrawingBoard, maskWindowMapState);
+                maskWindowDrawingBoard, maskWindowMapState) { IsEntering = isLaunched };
 
             // 自动查找、关联启动、手动选窗都经过这里；同一个游戏进程只通知一次
             StarwardPlaytime.TryRecord(window, config.GenshinStartConfig);

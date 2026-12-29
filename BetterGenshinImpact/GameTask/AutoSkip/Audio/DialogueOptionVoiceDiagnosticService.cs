@@ -18,7 +18,16 @@ internal sealed class DialogueOptionVoiceDiagnosticService : BackgroundService
     private static readonly TimeSpan DisabledPollInterval = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan DetectorRetryDelay = TimeSpan.FromSeconds(5);
 
-    private readonly AutoSkipConfig _config;
+    /// <summary>
+    /// 配置根。每次从这里读取，切换账号后使用新账号的设置
+    /// </summary>
+    private readonly AllConfig _allConfig;
+
+    /// <summary>
+    /// 当前账号的自动剧情设置；诊断开关在设置页中
+    /// </summary>
+    private AutoSkipConfig _config => _allConfig.AutoSkipConfig;
+
     private readonly DialogueOptionVoiceDiagnosticState _state;
     private readonly ILogger<DialogueOptionVoiceDiagnosticService> _logger;
     private readonly TaskTriggerDispatcher _triggers;
@@ -39,7 +48,7 @@ internal sealed class DialogueOptionVoiceDiagnosticService : BackgroundService
         TaskTriggerDispatcher triggers,
         GameRuntimeService runtimeService)
     {
-        _config = configService.Get().AutoSkipConfig;
+        _allConfig = configService.Get();
         _state = state;
         _logger = logger;
         _triggers = triggers;

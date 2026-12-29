@@ -20,11 +20,14 @@ public sealed class PuloniaTaskRunView
     /// </summary>
     private readonly Lazy<string>? _snapshotJson;
 
-    /// <summary>运行开始时在游戏里读到的完整 UID；没有读到、尚未确定运行账户或不含游戏节点时为空。</summary>
+    /// <summary>运行开始时在游戏里读到的完整 UID；没有读到、尚未确定运行账号或不含游戏节点时为空。</summary>
     public string? VerifiedUid => _record.VerifiedUid;
 
-    /// <summary>运行账户 ID；不含游戏节点或尚未确定时为空。</summary>
+    /// <summary>运行账号 ID；不含游戏节点或尚未确定时为空。</summary>
     public string? AccountId => _record.AccountId;
+
+    /// <summary>正在等用户在游戏里登录要运行的账号，<see cref="Message"/> 是给用户的说明。</summary>
+    public bool IsWaitingForLogin => _record.IsWaitingForLogin;
 
     /// <summary>
     /// 本次运行 ID，提交时生成；查询、取消和历史都使用此身份关联。
@@ -112,11 +115,6 @@ public sealed class PuloniaTaskRunView
     /// 执行实例键（<c>primary</c>、<c>child_session</c>、<c>webview:&lt;小写实例名&gt;</c>），界面用 <see cref="PuloniaInstanceKey.Describe"/> 显示。
     /// </summary>
     public string Instance => _record.Instance;
-
-    /// <summary>
-    /// 是否为主实例一步下发到本实例的运行（来源为 <see cref="PuloniaTaskRequest.DispatchSource"/>）。
-    /// </summary>
-    public bool IsDispatched => _record.Request.Source == PuloniaTaskRequest.DispatchSource;
 
     /// <summary>
     /// 固定后的调用请求，供服务内部（触发反馈）读取；调用方不能修改。

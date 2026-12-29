@@ -9,6 +9,7 @@
 - [Pulonia 任务系统概要设计](pulonia/README.md)（用户故事见 [pulonia/requirements.md](pulonia/requirements.md)，进度见 [pulonia/roadmap.md](pulonia/roadmap.md)；旧入口 [automation-system.md](automation-system.md) 保留为跳转页）
 - [三种实例的能力边界与 IPC 规划](instance-capability-boundaries.md)（现状核对与后续规划）
 - [实例、账户、配置与路线 CD 统筹设计](instance-account-model.md)（第 4 版，已实施，待用户验收；账户归入 Pulonia，由游戏画面的 UID 决定；账本改为按账户存放的完成记录；各实例自己协调运行，主实例一步下发；触发器按执行实例触发）
+- [以账号为中心：多账号、多配置与多开的重新设计](account-first.md)（第 2 版，方向已确认，第 1 步“设置按账号保存”已实现待验收；界面只保留“账号”和“计划”，设置跟着账号走，本机、桌面分身、云原神是账号的“在哪里玩”；只有一个主窗口，计划可为多个账号同时或依次运行，对外接口改为单一地址；取代统筹设计、核心概念、能力边界、IPC 和外部接口中冲突的部分；含界面图）
 - [Pulonia 核心概念简化：账户、任务、游戏实例](core-concepts.md)（概要设计第 2 版，已于 2026-12-18 实施，待用户验收；运行开始时由游戏右下角的 UID 决定账户，删除“实例当前账户”及其比对、提示和检查；标题栏账户徽标与子实例图标合并为胶囊；统筹设计已同步为第 4 版）
 - [BetterGI 多实例命名管道协议](multi-instance-ipc.md)
 - [BetterGI 输入层 InputHub 设计](input-hub.md)

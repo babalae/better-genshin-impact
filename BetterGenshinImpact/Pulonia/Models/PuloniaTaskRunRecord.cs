@@ -16,16 +16,20 @@ public sealed class PuloniaTaskRunRecord
     [JsonProperty("instance", Required = Required.Always)]
     public string Instance { get; set; } = PuloniaInstanceKey.Primary;
 
-    /// <summary>运行开始时在游戏里读到的完整 UID，就是运行账户的 UID；没有读到或尚未确定运行账户时为空。</summary>
+    /// <summary>运行开始时在游戏里读到的完整 UID，就是运行账号的 UID；没有读到或尚未确定运行账号时为空。</summary>
     [JsonProperty("verified_uid")]
     public string? VerifiedUid { get; set; }
 
     /// <summary>
-    /// 运行账户 ID，含游戏节点的运行在执行第一个节点前确定；不含游戏节点或尚未开始时为空。
+    /// 运行账号 ID，含游戏节点的运行在执行第一个节点前确定；不含游戏节点或尚未开始时为空。
     /// 路线 CD 判定和完成记录、首领领奖次数都按它读写。
     /// </summary>
     [JsonProperty("account_id")]
     public string? AccountId { get; set; }
+
+    /// <summary>正在等用户在游戏里登录要运行的账号；只用于显示，不保存。</summary>
+    [JsonIgnore]
+    public bool IsWaitingForLogin { get; set; }
 
     /// <summary>
     /// 运行 ID，形如 <c>run_yyyyMMdd-HHmmss-xxxx</c>；提交、查询、取消、历史文件名和完成记录的幂等键都使用此身份。
@@ -94,7 +98,7 @@ public sealed class PuloniaTaskRunRecord
     public List<PuloniaTaskNodeResult> NodeResults { get; set; } = [];
 
     /// <summary>
-    /// 本次完成的路线：每份地图追踪路线整份成功后，先写入运行账户的完成记录，再随节点结果写入这里；
+    /// 本次完成的路线：每份地图追踪路线整份成功后，先写入运行账号的完成记录，再随节点结果写入这里；
     /// 与完成记录同一结构，保存每次成功的明细。没有时为空集合，不凭执行状态补造。
     /// </summary>
     [JsonProperty("route_completions", Required = Required.Always)]

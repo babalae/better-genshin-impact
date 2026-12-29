@@ -45,9 +45,9 @@ public sealed class ExternalLogEvent
     public string? Exception { get; init; }
 
     /// <summary>
-    /// 产生该日志的实例 ID，与实例接口中的 ID 一致。
+    /// 在哪个账号的桌面分身或云原神中产生；主程序自己的日志为空。
     /// </summary>
-    public required string InstanceId { get; init; }
+    public string? Account { get; init; }
 
     /// <summary>
     /// 产生该日志的 BetterGI 进程标识，与日志文件中的一致。

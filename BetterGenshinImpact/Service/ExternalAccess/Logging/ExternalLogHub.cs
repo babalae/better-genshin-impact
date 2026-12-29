@@ -12,7 +12,7 @@ namespace BetterGenshinImpact.Service.ExternalAccess.Logging;
 public sealed class ExternalLogHub
 {
     /// <summary>
-    /// 每个实例保留的历史日志数量，新连接时全部回放。
+    /// 每个进程保留的历史日志数量，新连接时全部回放。
     /// </summary>
     private const int ReplayCapacity = 200;
 
@@ -22,7 +22,7 @@ public sealed class ExternalLogHub
     private readonly object _locker = new();
 
     /// <summary>
-    /// 各实例最近产生的日志，键为实例 ID。分开保留，避免一个实例的大量日志挤掉其他实例的。
+    /// 各进程最近产生的日志，键为账号 ID，主程序为空文字。分开保留，避免一个进程的大量日志挤掉其他进程的。
     /// </summary>
     private readonly Dictionary<string, Queue<ExternalLogEvent>> _replayBuffers = new();
 
@@ -40,9 +40,10 @@ public sealed class ExternalLogHub
     /// 将日志写入回放缓冲并非阻塞地投递给所有客户端。
     /// </summary>
     /// <param name="entry">日志内容。</param>
-    /// <param name="instanceId">产生日志的实例 ID。</param>
-    public void Publish(InstanceLogEntry entry, string instanceId)
+    /// <param name="accountId">产生日志的后台进程所属的账号；主程序为 null。</param>
+    public void Publish(InstanceLogEntry entry, string? accountId)
     {
+        var bufferKey = accountId ?? string.Empty;
         var logEvent = new ExternalLogEvent
         {
             Sequence = Interlocked.Increment(ref _sequence),
@@ -52,15 +53,15 @@ public sealed class ExternalLogHub
             Source = entry.Source,
             Message = entry.Message,
             Exception = entry.Exception,
-            InstanceId = instanceId,
+            Account = accountId,
             Instance = entry.Process
         };
 
         lock (_locker)
         {
-            if (!_replayBuffers.TryGetValue(instanceId, out var buffer))
+            if (!_replayBuffers.TryGetValue(bufferKey, out var buffer))
             {
-                _replayBuffers.Add(instanceId, buffer = new Queue<ExternalLogEvent>());
+                _replayBuffers.Add(bufferKey, buffer = new Queue<ExternalLogEvent>());
             }
 
             buffer.Enqueue(logEvent);
@@ -108,7 +109,7 @@ public sealed class ExternalLogHub
     }
 
     /// <summary>
-    /// 合并各实例的历史日志，按时间从旧到新。子实例的日志稍后才到，不能按序号排列。调用方必须持有锁。
+    /// 合并各进程的历史日志，按时间从旧到新。后台进程的日志稍后才到，不能按序号排列。调用方必须持有锁。
     /// </summary>
     /// <param name="filter">要求的范围。</param>
     private ExternalLogEvent[] ReadReplay(ExternalLogFilter filter)

@@ -192,7 +192,7 @@
         <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
         <ui:TextBlock Margin="16"
                       Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                      Text="生效范围：软件内的网络请求、通知推送和 JS 脚本请求；自定义代理模式下也用于脚本仓库的 Git 拉取。网页窗口和云原神网页版跟随系统代理，更新程序不受影响。其他已打开的 BetterGI 实例需要重启后生效。"
+                      Text="生效范围：软件内的网络请求、通知推送和 JS 脚本请求；自定义代理模式下也用于脚本仓库的 Git 拉取。网页窗口和云原神网页版跟随系统代理，更新程序不受影响。"
                       TextWrapping="Wrap" />
     </StackPanel>
 </UserControl>

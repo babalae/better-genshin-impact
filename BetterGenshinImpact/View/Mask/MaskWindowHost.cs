@@ -90,19 +90,8 @@ public sealed class MaskWindowHost : IMaskWindowHost
         RunOnUiThread(Apply);
     }
 
-    public void Close()
-    {
-        Detach();
-        RunOnUiThread(() =>
-        {
-            var window = _window;
-            _window = null;
-            window?.Close();
-        });
-    }
-
     /// <summary>
-    /// 生命周期操作（Attach / Detach / Close）调用方需要等待完成，非 UI 线程时同步切换
+    /// 生命周期操作（Attach / Detach）调用方需要等待完成，非 UI 线程时同步切换
     /// </summary>
     private static void RunOnUiThread(Action action)
     {

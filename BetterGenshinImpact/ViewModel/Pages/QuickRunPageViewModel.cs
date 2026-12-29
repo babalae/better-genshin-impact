@@ -40,6 +40,9 @@ public sealed partial class QuickRunPageViewModel : ViewModel
     /// <summary>任务服务，提供运行状态变化和任务默认参数。</summary>
     private readonly IPuloniaTaskService _tasks;
 
+    /// <summary>各账号的运行，包括在桌面分身和云原神中的。</summary>
+    private readonly PuloniaRunOverview _overview;
+
     /// <summary>与任务计划共用的编辑会话，战斗队伍经它保存。</summary>
     private readonly PuloniaPlanEditingSession _session;
 
@@ -141,9 +144,6 @@ public sealed partial class QuickRunPageViewModel : ViewModel
     /// <summary>服务器日期，例如“今天 周四”。</summary>
     [ObservableProperty] private string _todayText = string.Empty;
 
-    /// <summary>路线刷新时间按哪个账户显示；只有一个账户时为空。</summary>
-    [ObservableProperty] private string _accountText = string.Empty;
-
     /// <summary>需要用户知道的问题；没有时为空。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasMessage))]
@@ -163,10 +163,11 @@ public sealed partial class QuickRunPageViewModel : ViewModel
     /// <param name="windows">执行记录窗口入口；测试中为空。</param>
     /// <param name="navigation">页面导航；测试中为空。</param>
     /// <param name="services">创建任务设置所用的服务容器；为空时使用应用容器。</param>
+    /// <param name="overview">各账号的运行；为空时只看本进程的运行（测试用）。</param>
     public QuickRunPageViewModel(QuickRunService service, IPuloniaTaskService tasks, PuloniaPlanEditingSession session,
         PuloniaTaskStore store, SoloTaskRegistry registry, ICombatTeamService? combatTeams = null,
         IPuloniaTaskSettingsDialogs? dialogs = null, IPuloniaWindowService? windows = null,
-        INavigationService? navigation = null, IServiceProvider? services = null)
+        INavigationService? navigation = null, IServiceProvider? services = null, PuloniaRunOverview? overview = null)
     {
         _service = service;
         _tasks = tasks;
@@ -177,6 +178,7 @@ public sealed partial class QuickRunPageViewModel : ViewModel
         _windows = windows;
         _navigation = navigation;
         _services = services;
+        _overview = overview ?? new PuloniaRunOverview(tasks, store, session.AccountService.CurrentInstanceKey);
         _teamSaver = new QuickRunTeamSaver(service, session, store);
         _runRefresh = new PuloniaCoalescedRefresh(async () =>
         {
@@ -193,6 +195,8 @@ public sealed partial class QuickRunPageViewModel : ViewModel
         if (_isListening) return;
         _isListening = true;
         _tasks.RunChanged += OnRunChanged;
+        if (_session.Games is { } games) games.Changed += OnGamesChanged;
+        _session.AccountService.CurrentAccountChanged += OnCurrentAccountChanged;
 
         try
         {
@@ -216,7 +220,23 @@ public sealed partial class QuickRunPageViewModel : ViewModel
     {
         _isListening = false;
         _tasks.RunChanged -= OnRunChanged;
+        if (_session.Games is { } games) games.Changed -= OnGamesChanged;
+        _session.AccountService.CurrentAccountChanged -= OnCurrentAccountChanged;
         return base.OnNavigatedFromAsync();
+    }
+
+    /// <summary>换账号后显示新账号的固定项、队伍和路线刷新时间。</summary>
+    private async void OnCurrentAccountChanged(object? sender, EventArgs e)
+    {
+        try
+        {
+            await _service.RefreshStateAsync();
+            await RefreshAllAsync();
+        }
+        catch (Exception ex) when (IsExpected(ex))
+        {
+            Message = "读取失败：" + ex.Message;
+        }
     }
 
     /// <summary>页面 Loaded 时进入，通过 Behaviors 接入。</summary>
@@ -272,7 +292,6 @@ public sealed partial class QuickRunPageViewModel : ViewModel
         CollectTeamText = resolver.Collect is { } collect ? resolver.Describe(collect) : "还没选";
         IsTeamSetupVisible = IsReady && (!resolver.IsCombatReady || resolver.Collect is null);
         TodayText = QuickRunText.DescribeToday(ServerTimeHelper.GetServerTimeNow());
-        AccountText = _service.AccountName is { } account ? $"路线刷新时间按账户“{account}”的记录显示" : string.Empty;
     }
 
     /// <summary>刷新一行。</summary>

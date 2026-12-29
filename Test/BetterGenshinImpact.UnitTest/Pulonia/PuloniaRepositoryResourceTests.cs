@@ -210,9 +210,9 @@ public sealed class PuloniaRepositoryResourceTests : IDisposable
         var store = CreateStore();
         var source = CreateSource("official");
         var reference = await ReferenceAsync(store, source);
-        using var workspace = await store.AcquireWorkspaceAsync(reference);
+        using var workspace = await store.AcquireWorkspaceAsync(reference, "acc_1");
         // 工作目录镜像仓库相对路径，便于用户直接找到脚本数据。
-        Assert.Equal(Path.Combine(store.RootDirectory, "Workspaces", reference.RepositoryId, "js", "示例"), workspace.Path);
+        Assert.Equal(Path.Combine(store.RootDirectory, "Workspaces", "acc_1", reference.RepositoryId, "js", "示例"), workspace.Path);
         Assert.Equal("// 初始版本", File.ReadAllText(Path.Combine(workspace.Path, "main.js")));
         Assert.Equal("// 旧公共包", File.ReadAllText(Path.Combine(workspace.Path, "packages", "shared.js")));
         var context = new ScriptRepositoryResourceContext(store, reference.RepositoryId, CancellationToken.None);
@@ -268,7 +268,7 @@ public sealed class PuloniaRepositoryResourceTests : IDisposable
         {
             File.WriteAllText(Path.Combine(workspace.Path, "progress.json"), "{\"done\":true}");
             using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(150));
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => store.AcquireWorkspaceAsync(reference, cancellation.Token));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => store.AcquireWorkspaceAsync(reference, ct: cancellation.Token));
         }
         Write(source, "repo/js/示例/main.js", "// 更新入口");
         Write(source, "repo/js/示例/helper.js", "// 更新模块");
@@ -387,7 +387,7 @@ public sealed class PuloniaRepositoryResourceTests : IDisposable
         }
     }
 
-    /// <summary>同一脚本的工作目录被占用时，超过等待时间后明确报错，而不是无限等待。</summary>
+    /// <summary>同一脚本的工作目录被占用时，超过等待时间后明确报错，而不是无限等待；另一个账号同时运行不受影响。</summary>
     [Fact]
     public async Task WorkspaceLock_TimesOutWithClearMessage()
     {
@@ -400,6 +400,7 @@ public sealed class PuloniaRepositoryResourceTests : IDisposable
                 .WaitAsync(TimeSpan.FromSeconds(10));
             Assert.Contains("另一个运行", error.Message);
             Assert.Contains(reference.RelativePath, error.Message);
+            using var other = await store.AcquireWorkspaceAsync(reference, "acc_1");
         }
         using var released = await store.AcquireWorkspaceAsync(reference);
         Assert.True(File.Exists(Path.Combine(released.Path, "main.js")));

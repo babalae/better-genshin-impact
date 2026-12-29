@@ -1,6 +1,7 @@
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.Model;
+using BetterGenshinImpact.Service.Interface;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using System.Collections.Generic;
@@ -11,15 +12,19 @@ namespace BetterGenshinImpact.ViewModel.Pages.View;
 
 public partial class PathingConfigViewModel : ObservableObject, IViewModel
 {
+    /// <summary>配置服务，关闭窗口时保存。</summary>
+    private readonly IConfigService _configService;
+
     public AllConfig Config { get; }
 
     /// <summary>
     /// 创建地图追踪设置 ViewModel（DI 单例）
     /// </summary>
-    /// <param name="config">配置根（DI 注入）</param>
-    public PathingConfigViewModel(AllConfig config)
+    /// <param name="configService">配置服务</param>
+    public PathingConfigViewModel(IConfigService configService)
     {
-        Config = config;
+        _configService = configService;
+        Config = configService.Get();
     }
 
     [ObservableProperty]
@@ -66,6 +71,6 @@ public partial class PathingConfigViewModel : ObservableObject, IViewModel
     [RelayCommand]
     private void OnClosing(CancelEventArgs e)
     {
-        Config.OnAnyChangedAction?.Invoke();
+        _configService.Save();
     }
 }

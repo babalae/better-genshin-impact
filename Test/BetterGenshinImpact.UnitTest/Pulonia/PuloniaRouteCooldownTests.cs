@@ -11,8 +11,8 @@ using Newtonsoft.Json.Linq;
 namespace BetterGenshinImpact.UnitTest.Pulonia;
 
 /// <summary>
-/// 不启动游戏的路线 CD 回归：刷新规则与时间计算、路线身份、按运行账户存放的完成记录（写入顺序、幂等、清除、账户隔离、
-/// 日切时区）、运行预览的账户选择，以及失败结算和重启。
+/// 不启动游戏的路线 CD 回归：刷新规则与时间计算、路线身份、按运行账号存放的完成记录（写入顺序、幂等、清除、账号隔离、
+/// 日切时区）、运行预览的账号选择，以及失败结算和重启。
 /// </summary>
 public sealed class PuloniaRouteCooldownTests : IDisposable
 {
@@ -136,7 +136,7 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
         Assert.Equal(monday.AddDays(7).ToUniversalTime(), PuloniaRouteCooldown.GetNextEligibleAt(weekly, monday, -300));
     }
 
-    /// <summary>账户服务器时区与分钟偏移的对照：UtcPlus8 480、Europe 60、America -300，日切因此不同。</summary>
+    /// <summary>账号服务器时区与分钟偏移的对照：UtcPlus8 480、Europe 60、America -300，日切因此不同。</summary>
     [Fact]
     public void AccountServerTimeZone_ChangesDailyBoundary()
     {
@@ -184,8 +184,8 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
     }
 
     /// <summary>
-    /// 完成记录每个账户每份路线只保留最新一条；同一运行、节点、尝试重复写入时幂等；不同账户互不影响；
-    /// 清除只删除指定账户的指定路线，并发布账户进度变化。
+    /// 完成记录每个账号每份路线只保留最新一条；同一运行、节点、尝试重复写入时幂等；不同账号互不影响；
+    /// 清除只删除指定账号的指定路线，并发布账号进度变化。
     /// </summary>
     [Fact]
     public async Task Completions_KeepLatestPerRouteAreIdempotentAndIsolatedByAccount()
@@ -207,12 +207,12 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
         var second = Completion(rule, t0.AddDays(2));
         Assert.True(await accounts.RecordRouteCompletionAsync(my, second));
         Assert.Equal(second.RunId, Assert.Single(await accounts.ListRouteCompletionsAsync(my)).RunId);
-        // 3. 另一个账户互不影响
+        // 3. 另一个账号互不影响
         Assert.Empty(await accounts.ListRouteCompletionsAsync(other));
         Assert.True(await accounts.RecordRouteCompletionAsync(other, Completion(Resolve("宝箱"), t0)));
         Assert.Single(await accounts.ListRouteCompletionsAsync(my));
         Assert.Single(await accounts.ListRouteCompletionsAsync(other));
-        // 4. 清除：只删除指定账户的指定路线
+        // 4. 清除：只删除指定账号的指定路线
         Assert.Equal(1, await accounts.ClearRouteCompletionsAsync(my, [rule.FileIdentity]));
         Assert.Equal(0, await accounts.ClearRouteCompletionsAsync(my, [rule.FileIdentity]));
         Assert.Empty(await accounts.ListRouteCompletionsAsync(my));
@@ -225,7 +225,7 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
             ((JObject)((JArray)file["completions"]!)[0]).Properties().Select(item => item.Name));
     }
 
-    /// <summary>按文件修改时间缓存：其他实例（另一个账户服务与存储对象）写入后，下一次读取发现变化并重新读取。</summary>
+    /// <summary>按文件修改时间缓存：其他实例（另一个账号服务与存储对象）写入后，下一次读取发现变化并重新读取。</summary>
     [Fact]
     public async Task Completions_AreReloadedWhenAnotherInstanceWrites()
     {
@@ -322,7 +322,7 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
 
     /// <summary>
     /// 运行预览与实际运行一致：同一文件第二次出现预测为本次重复；成功后再次预览为 CD 中，清除记录后恢复可执行。
-    /// 预览不写完成记录，清除经账户服务并发布账户进度变化。
+    /// 预览不写完成记录，清除经账号服务并发布账号进度变化。
     /// </summary>
     [Fact]
     public async Task Preview_MatchesRunAndClearRestoresExecution()
@@ -341,7 +341,7 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
         Assert.Equal(new[] { PuloniaTaskPreviewOutcome.Execute, PuloniaTaskPreviewOutcome.RepeatedInRun, PuloniaTaskPreviewOutcome.Execute },
             preview.Items.Select(item => item.Outcome));
         Assert.Equal(1, preview.UnmatchedCount);
-        Assert.Equal((my.Id, my.Name, (string?)null), (preview.AccountId, preview.AccountName, preview.AccountNotice));
+        Assert.Equal((my.Id, my.Name, 0), (preview.AccountId, preview.AccountName, preview.Notices.Count));
         Assert.Empty(await CompletionsAsync(store));
 
         await Run(service, plan);
@@ -359,8 +359,7 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
     }
 
     /// <summary>
-    /// 运行预览的账户（统筹设计 5.6）：计划指定账户时为该账户，调用方可以临时指定其他账户；都没有时为本实例最近一次运行的账户，
-    /// 没有运行过时为账户列表第一个，并说明实际为游戏里登录的账户执行。日切偏移取所选账户的服务器时区。
+    /// 运行预览的账号：调用方指明的账号，没有指明时为当前账号。日切偏移取所选账号的服务器时区。
     /// </summary>
     [Fact]
     public async Task Preview_SelectsAccountBySettings()
@@ -373,28 +372,23 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
         settings.Accounts.Add(alt);
         await accounts.SaveAccountsAsync(settings, new Dictionary<string, (string, string)>());
         var anyAccount = await store.SavePlanAsync(Plan(CreateTask("落落莓", "A.json")));
-        var specified = Plan(CreateTask("落落莓", "B.json"));
-        specified.AccountId = alt.Id;
-        specified = await store.SavePlanAsync(specified);
-        await using var service = Service(store, new FileExecutor(), accounts, new UidSwitcher { GameUid = alt.Uid });
+        await using var service = Service(store, new FileExecutor(), accounts);
 
+        accounts.SelectAccount(my.Id);
         var initial = await service.PreviewAsync(new PuloniaTaskRequest { PlanId = anyAccount.Id });
         Assert.Equal((my.Id, PuloniaServerTime.GetUtcOffsetMinutes(my.ServerTimeZone)), (initial.AccountId, initial.ServerUtcOffsetMinutes));
-        Assert.Contains("实际为游戏里登录的账户执行", initial.AccountNotice);
         var viewed = await service.PreviewAsync(new PuloniaTaskRequest { PlanId = anyAccount.Id }, alt.Id);
         Assert.Equal((alt.Id, "欧服号", 60), (viewed.AccountId, viewed.AccountName, viewed.ServerUtcOffsetMinutes));
-        Assert.Equal(alt.Id, (await service.PreviewAsync(new PuloniaTaskRequest { PlanId = specified.Id })).AccountId);
 
-        // 游戏里登录的是“欧服号”，运行一次后默认按它预测
-        Assert.Equal(alt.Id, (await Run(service, anyAccount)).AccountId);
+        accounts.SelectAccount(alt.Id);
         Assert.Equal(alt.Id, (await service.PreviewAsync(new PuloniaTaskRequest { PlanId = anyAccount.Id })).AccountId);
     }
 
     /// <summary>
-    /// 完成记录按运行账户存放：游戏里换成另一个账户后，同一路线不受前一个账户的记录影响；换回后仍按原记录跳过。
+    /// 完成记录按运行账号存放：换成另一个账号后，同一路线不受前一个账号的记录影响；换回后仍按原记录跳过。
     /// </summary>
     [Fact]
-    public async Task Runs_UseLoggedInAccountProgress()
+    public async Task Runs_UseAccountProgress()
     {
         using var store = new PuloniaTaskStore(Path.Combine(_directory, "state"));
         var accounts = new PuloniaAccountService(store, new PuloniaInstanceKeyProvider(PuloniaInstanceKey.Primary));
@@ -406,8 +400,8 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
         await accounts.SaveAccountsAsync(settings, new Dictionary<string, (string, string)>());
         var executor = new FileExecutor();
         var plan = await store.SavePlanAsync(Plan(CreateTask("落落莓", "A.json")));
-        var switcher = new UidSwitcher { GameUid = my.Uid };
-        await using var service = Service(store, executor, accounts, switcher);
+        await using var service = Service(store, executor, accounts, new UidSwitcher());
+        accounts.SelectAccount(my.Id);
 
         var first = await Run(service, plan);
         Assert.Equal(my.Id, first.AccountId);
@@ -416,19 +410,19 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
         Assert.Equal(PuloniaTaskRunStatus.Succeeded, (await Run(service, plan)).Status);
         Assert.Equal(1, executor.Executions);
 
-        switcher.GameUid = alt.Uid;
-        Assert.Equal(PuloniaTaskNodeStatus.Succeeded, Assert.Single((await Run(service, plan)).NodeResults).Status);
+        accounts.SelectAccount(alt.Id);
+        Assert.Equal(PuloniaTaskNodeStatus.Succeeded, (await Run(service, plan)).NodeResults[^1].Status);
         Assert.Equal(2, executor.Executions);
         Assert.Single(await accounts.ListRouteCompletionsAsync(alt.Id));
 
-        switcher.GameUid = my.Uid;
-        Assert.Equal(PuloniaTaskNodeStatus.Skipped, Assert.Single((await Run(service, plan)).NodeResults).Status);
+        accounts.SelectAccount(my.Id);
+        Assert.Equal(PuloniaTaskNodeStatus.Skipped, (await Run(service, plan)).NodeResults[^1].Status);
         Assert.Equal(2, executor.Executions);
     }
 
     /// <summary>
-    /// 日切时区按运行账户：运行开始确定运行账户后，请求的服务器偏移改为该账户的服务器时区，节点结果的下次可执行时间按它计算；
-    /// 不含游戏节点、没有运行账户的运行保留通用配置的偏移。
+    /// 日切时区按运行账号：运行开始确定运行账号后，请求的服务器偏移改为该账号的服务器时区，节点结果的下次可执行时间按它计算；
+    /// 不含游戏节点、没有运行账号的运行保留通用配置的偏移。
     /// </summary>
     [Fact]
     public async Task ServerOffset_FollowsRunAccount()
@@ -453,7 +447,7 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
         var result = Assert.Single(run.NodeResults);
         Assert.Equal(PuloniaRouteCooldown.GetNextEligibleAt(Resolve("晶核"), result.FinishedAt, -300)!.Value.ToString("O"),
             result.Data.Value<string>("route_next_eligible_at"));
-        // 历史中的请求同样记录账户的偏移
+        // 历史中的请求同样记录账号的偏移
         Assert.Equal(-300, store.ReadHistoryRecord(plan.Id, run.RunId)!.Request.ServerUtcOffsetMinutes);
         Assert.Equal(-300, (await service.PreviewAsync(new PuloniaTaskRequest { PlanId = plan.Id })).ServerUtcOffsetMinutes);
 
@@ -636,7 +630,7 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
                 Assert.Equal(1, executor.Executions);
                 Assert.DoesNotContain(run.NodeResults, result => result.Status == PuloniaTaskNodeStatus.Succeeded);
                 Assert.Empty(run.RouteCompletions);
-                // 第 1 步已经完成：完成记录在账户目录中
+                // 第 1 步已经完成：完成记录在账号目录中
                 Assert.Single(await CompletionsAsync(store));
                 await Assert.ThrowsAsync<InvalidOperationException>(() => service.EnqueueAsync(new PuloniaTaskRequest { PlanId = plan.Id }));
             }
@@ -706,11 +700,11 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
         TaskAddress = "plan/task", Attempt = 1, Instance = PuloniaInstanceKey.Primary, Rule = PuloniaRouteCompletionRule.From(rule)
     };
 
-    /// <summary>读取“我的账户”（初始唯一账户）的完成记录。</summary>
+    /// <summary>读取“我的账号”（初始唯一账号）的完成记录。</summary>
     private static async Task<IReadOnlyList<PuloniaRouteCompletion>> CompletionsAsync(PuloniaTaskStore store)
         => await store.ReadRouteCompletionsAsync((await store.LoadAccountSettingsAsync()).Accounts[0].Id);
 
-    /// <summary>建立不触碰游戏的串行服务：地图追踪节点需要游戏会话，租约替换为空租约；没有切号器时读不到 UID，为唯一的账户执行。</summary>
+    /// <summary>建立不触碰游戏的串行服务：地图追踪节点需要游戏会话，租约替换为空租约；没有切号器时读不到 UID，为唯一的账号执行。</summary>
     private static PuloniaTaskService Service(PuloniaTaskStore store, FileExecutor executor, IPuloniaAccountService? accounts = null,
         IPuloniaGenshinAccountSwitcher? switcher = null)
         => new(store, new PuloniaTaskBuilder(store), [executor], new PuloniaGameTaskCoordinator(null!),
@@ -738,7 +732,7 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
         if (Directory.Exists(_directory)) Directory.Delete(_directory, true);
     }
 
-    /// <summary>只能读取 UID 的切号器，游戏里登录的账户由测试设置。</summary>
+    /// <summary>只能读取 UID 的切号器，游戏里登录的账号由测试设置。</summary>
     private sealed class UidSwitcher : IPuloniaGenshinAccountSwitcher
     {
         /// <summary>游戏当前显示的 UID。</summary>
@@ -753,7 +747,10 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
 
         /// <inheritdoc />
         public Task<string> PrepareAsync(GameRuntime runtime, PuloniaGenshinAccountProfile account, CancellationToken ct)
-            => throw new InvalidOperationException("本测试不切换账户。");
+        {
+            GameUid = account.Uid;
+            return Task.FromResult(account.Uid!);
+        }
 
         /// <inheritdoc />
         public Task<(string Uid, string ImagePath)> CaptureCurrentAccountAsync(GameRuntime runtime, string accountId, CancellationToken ct)

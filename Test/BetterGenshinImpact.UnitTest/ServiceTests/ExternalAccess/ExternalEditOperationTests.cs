@@ -3,9 +3,7 @@ using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
-using BetterGenshinImpact.Service.ExternalAccess.Instances;
 using BetterGenshinImpact.Service.ExternalAccess.Operations;
-using BetterGenshinImpact.Service.Interface;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace BetterGenshinImpact.UnitTest.ServiceTests.ExternalAccess;
@@ -20,7 +18,10 @@ public sealed class ExternalEditOperationTests : IDisposable
     private readonly PuloniaTaskStore _store;
 
     /// <summary>记录是否保存过设置。</summary>
-    private readonly FakeConfigService _configService = new();
+    private readonly MemoryConfigService _configService = new(new AllConfig());
+
+    /// <summary>执行操作的账号，它的数据在 <see cref="_store"/> 中。</summary>
+    private static readonly ExternalAccount Account = new("acc_0000000000000001");
 
     /// <summary>包含真实操作的注册表，错误码由它转换。</summary>
     private readonly ExternalOperationRegistry _registry;
@@ -28,10 +29,10 @@ public sealed class ExternalEditOperationTests : IDisposable
     public ExternalEditOperationTests()
     {
         _store = new PuloniaTaskStore(_directory);
-        // 预览之外的计划操作不使用任务服务
+        // 预览之外的计划操作不使用任务服务，列表之外的不使用触发状态
         _registry = new ExternalOperationRegistry(
-            [new PlanOperations(_store, null!, ExternalInstanceIdentity.Primary), new TeamProfileOperations(_store), new SettingsOperations(_configService.Get(), _configService)],
-            true, NullLogger<ExternalOperationRegistry>.Instance);
+            [new PlanOperations(_store, null!, null!), new CombatTeamOperations(_store), new SettingsOperations(_configService, _configService)],
+            NullLogger<ExternalOperationRegistry>.Instance);
     }
 
     /// <inheritdoc />
@@ -173,13 +174,16 @@ public sealed class ExternalEditOperationTests : IDisposable
     /// <summary>执行操作并转换为对外 JSON。</summary>
     private async Task<JsonNode> InvokeAsync(string id, JsonObject arguments)
     {
-        var result = await _registry.InvokeAsync(id, arguments);
+        var result = await _registry.InvokeAsync(id, arguments, GetAccount(id));
         return System.Text.Json.JsonSerializer.SerializeToNode(result, ExternalAccessJson.WriteOptions)!;
     }
 
     /// <summary>确认操作以指定错误码失败。</summary>
     private async Task AssertErrorAsync(string code, string id, JsonObject arguments)
-        => Assert.Equal(code, (await Assert.ThrowsAsync<ExternalAccessException>(() => _registry.InvokeAsync(id, arguments))).Code);
+        => Assert.Equal(code, (await Assert.ThrowsAsync<ExternalAccessException>(() => _registry.InvokeAsync(id, arguments, GetAccount(id)))).Code);
+
+    /// <summary>操作需要账号时使用测试账号。</summary>
+    private ExternalAccount? GetAccount(string id) => _registry.Find(id)!.TakesAccount ? Account : null;
 
     /// <summary>建立只含一个任务的计划内容。</summary>
     private static JsonObject CreateDocument(string taskType) => JsonNode.Parse(PuloniaTaskJson.Write(new PuloniaTaskPlan
@@ -187,33 +191,4 @@ public sealed class ExternalEditOperationTests : IDisposable
         Name = "测试计划",
         RootTask = new PuloniaTask { Name = "根", Children = [new PuloniaTask { Name = "任务", TaskType = taskType, Path = "script" }] }
     }))!.AsObject();
-
-    /// <summary>只在内存中保存的配置服务。</summary>
-    private sealed class FakeConfigService : IConfigService
-    {
-        /// <summary>配置根。</summary>
-        private readonly AllConfig _config = new();
-
-        /// <summary>是否保存过。</summary>
-        public bool IsSaved { get; private set; }
-
-        /// <inheritdoc />
-        public AllConfig Get() => _config;
-
-        /// <inheritdoc />
-        public void Save() => IsSaved = true;
-
-        /// <inheritdoc />
-        public void Flush()
-        {
-        }
-
-        /// <inheritdoc />
-        public AllConfig Read() => _config;
-
-        /// <inheritdoc />
-        public void Write(AllConfig config)
-        {
-        }
-    }
 }

@@ -318,7 +318,7 @@
             </Grid>
         </DataTemplate>
 
-        <!-- 一条记录：计划名（固定为一个计划时为时间）、结果，以及多实例或多账户时的执行位置。 -->
+        <!-- 一条记录：计划名（固定为一个计划时为时间）、结果，以及多实例或多账号时的执行位置。 -->
         <DataTemplate x:Key="RunTemplate" DataType="{x:Type pulonia:PuloniaTaskRunItemViewModel}">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -356,7 +356,7 @@
                                Text="{Binding ResultText, Mode=OneWay}"
                                TextTrimming="CharacterEllipsis" />
                     <WrapPanel>
-                        <!-- 只有一个账户时 AccountText 为空，不显示。 -->
+                        <!-- 只有一个账号时 AccountText 为空，不显示。 -->
                         <TextBlock Margin="0,3,10,0"
                                    FontSize="12"
                                    Foreground="{DynamicResource TextFillColorTertiaryBrush}"
@@ -390,7 +390,13 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
+                <CheckBox Grid.Row="2"
+                          Margin="0,8,0,0"
+                          Content="显示全部账号"
+                          IsChecked="{Binding ShowAllAccounts, Mode=TwoWay}"
+                          Visibility="{Binding HasMultipleAccounts, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
                 <ComboBox Margin="0,0,0,8"
                           HorizontalAlignment="Stretch"
                           DisplayMemberPath="Name"

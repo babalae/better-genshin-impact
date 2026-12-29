@@ -16,20 +16,20 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace BetterGenshinImpact.UnitTest.Pulonia;
 
 /// <summary>
-/// 账户窗口：用临时目录中的账户数据构造视图模型与窗口内容，在 STA 线程实际实例化 XAML 并布局，
-/// 不启动主程序、不显示窗口、不触碰游戏。另验证删除账户时清理账户图片。
+/// “管理账号”窗口：用临时目录中的账号数据构造视图模型与窗口内容，在 STA 线程实际实例化 XAML 并布局，
+/// 不启动主程序、不显示窗口、不触碰游戏。另验证删除账号时清理账号图片。
 /// </summary>
 public sealed class PuloniaAccountsWindowTests : IDisposable
 {
-    /// <summary>本测试独占的目录，不接触用户真实账户与凭据。</summary>
+    /// <summary>本测试独占的目录，不接触用户真实账号与凭据。</summary>
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "bgi-" + BetterGenshinImpact.Helpers.ShortId.Create(null, 8));
 
-    /// <summary>有多个账户时显示列表，各行带 UID 尾号、正在哪个实例做什么与最近一次运行，布局不抛出异常。</summary>
+    /// <summary>有多个账号时显示列表，各行带 UID 尾号、正在哪个实例做什么与最近一次运行，布局不抛出异常。</summary>
     [Fact] public Task ViewInstantiatesAndLaysOutWithMultipleAccounts() => RunSta(async () =>
     {
         using var store = new PuloniaTaskStore(_directory);
         var accounts = new PuloniaAccountService(store, new PuloniaInstanceKeyProvider(PuloniaInstanceKey.Primary));
-        // 测试数据：“我的账户”加两个有 UID 的账户；云原神实例“小号a”正在为“乙”运行，“丙”有一次已结束的运行
+        // 测试数据：“我的账号”加两个有 UID 的账号；云原神实例“小号a”正在为“乙”运行，“丙”有一次已结束的运行
         var settings = await accounts.LoadAccountsAsync();
         settings.Accounts.Add(new PuloniaGenshinAccountProfile { Name = "乙", Uid = "100000002", ListText = "138****0000" });
         settings.Accounts.Add(new PuloniaGenshinAccountProfile { Name = "丙", Uid = "100000003", ServerTimeZone = PuloniaTaskServerTimeZone.Europe });
@@ -48,12 +48,12 @@ public sealed class PuloniaAccountsWindowTests : IDisposable
         Assert.True(vm.ShowAccountList);
         Assert.False(vm.HasUnsavedChanges);
         Assert.Equal(("", "还没有运行记录。"), (vm.Accounts[0].RunningText, vm.Accounts[0].LastRunText));
-        Assert.Equal("正在云原神 · 小号a 做 每日一条龙", vm.Accounts[1].RunningText);
+        Assert.Equal("正在云原神做 每日一条龙", vm.Accounts[1].RunningText);
         Assert.False(vm.Accounts[2].IsRunning);
         Assert.EndsWith(" · 每日一条龙", vm.Accounts[2].LastRunSummary);
         Assert.Contains("已完成", vm.Accounts[2].LastRunText);
         Assert.Equal("UID 尾号 0002", vm.Accounts[1].UidText);
-        // 选中的“我的账户”没有 UID，不能测试切换
+        // 选中的“我的账号”没有 UID，不能测试切换
         Assert.False(vm.TestSwitchCommand.CanExecute(null));
 
         var view = new PuloniaAccountsView { DataContext = vm };
@@ -64,9 +64,9 @@ public sealed class PuloniaAccountsWindowTests : IDisposable
         Assert.Equal(3, list.Items.Count);
         Assert.NotNull(list.ItemContainerGenerator.ContainerFromIndex(0));
         // 列表中显示正在做什么
-        Assert.Contains(VisualChildren(list).OfType<TextBlock>(), text => text.Text == "正在云原神 · 小号a 做 每日一条龙");
+        Assert.Contains(VisualChildren(list).OfType<TextBlock>(), text => text.Text == "正在云原神做 每日一条龙");
 
-        // 选中其他账户、切换到“自动切换”页签后重新布局，草稿修改标记为未保存
+        // 选中其他账号、切换到“自动切换”页签后重新布局，草稿修改标记为未保存
         vm.SelectedAccount = vm.Accounts[2];
         vm.SelectedDetailTabIndex = 1;
         Layout(view, 1100, 720);
@@ -85,10 +85,10 @@ public sealed class PuloniaAccountsWindowTests : IDisposable
         await vm.SaveCommand.ExecuteAsync(null);
         Assert.False(vm.HasUnsavedChanges);
         var saved = await accounts.LoadAccountsAsync();
-        Assert.Equal(["我的账户", "丙", "乙"], saved.Accounts.Select(account => account.Name));
+        Assert.Equal(["我的账号", "丙", "乙"], saved.Accounts.Select(account => account.Name));
         Assert.Equal("139****1111", saved.Accounts[1].ListText);
 
-        // “库存”页签：实际实例化并布局，读取所选账户的库存；切换账户后随之改变
+        // “库存”页签：实际实例化并布局，读取所选账号的库存；切换账号后随之改变
         await new InventoryStore(new InventoryCatalog(), store).SetLocalQuantityAsync(vm.Accounts[1].Id, "摩拉", 12);
         vm.SelectedDetailTabIndex = PuloniaAccountsViewModel.InventoryTabIndex;
         Layout(view, 1100, 720);
@@ -103,31 +103,28 @@ public sealed class PuloniaAccountsWindowTests : IDisposable
         vm.Inventory.HideCommand.Execute(null);
     });
 
-    /// <summary>只有一个账户时列表收起、直接显示该账户的资料，顶部说明不需要提前设置。</summary>
+    /// <summary>只有一个账号时列表收起、直接显示该账号的资料，顶部说明不需要提前设置。</summary>
     [Fact] public Task ViewCollapsesListWithSingleAccount() => RunSta(async () =>
     {
         using var store = new PuloniaTaskStore(_directory);
-        var accounts = new PuloniaAccountService(store, new PuloniaInstanceKeyProvider("webview:小号a"));
+        var accounts = new PuloniaAccountService(store, new PuloniaInstanceKeyProvider(PuloniaInstanceKey.Primary));
         await using var service = CreateService(store, accounts);
         var vm = CreateViewModel(store, accounts, service);
         await vm.LoadAsync(force: false);
         Assert.True(vm.IsSingleAccount);
         Assert.Same(vm.Accounts[0], vm.SelectedAccount);
         Assert.False(vm.DeleteAccountCommand.CanExecute(null));
-        // 云原神实例不能测试切换
-        Assert.True(vm.IsCloudInstance);
-        Assert.Equal("云原神实例不能切换账户。", vm.TestSwitchHint);
 
         var view = new PuloniaAccountsView { DataContext = vm };
         Layout(view, 900, 640);
         var list = Assert.Single(VisualChildren(view).OfType<ListBox>().Where(box => ReferenceEquals(box.ItemsSource, vm.Accounts)));
         Assert.False(IsShown(list, view));
         Assert.Contains(VisualChildren(view).OfType<TextBlock>(), text => text.Text.StartsWith("不需要提前设置") && IsShown(text, view));
-        // 资料中的名称输入框绑定到唯一账户
+        // 资料中的名称输入框绑定到唯一账号
         Assert.Contains(VisualChildren(view).OfType<TextBox>(), box => box.Text == PuloniaGenshinAccountProfile.MyAccountName);
     });
 
-    /// <summary>删除账户后，它不再被引用的账户图片（含被替换的旧图片）一并删除，其他账户的图片保留。</summary>
+    /// <summary>删除账号后，它不再被引用的账号图片（含被替换的旧图片）一并删除，其他账号的图片保留。</summary>
     [Fact] public async Task RemovingAccountDeletesItsUnreferencedImages()
     {
         using var store = new PuloniaTaskStore(_directory);
@@ -156,28 +153,28 @@ public sealed class PuloniaAccountsWindowTests : IDisposable
         if (Directory.Exists(_directory)) Directory.Delete(_directory, true);
     }
 
-    /// <summary>建立没有执行器、不触碰游戏的任务服务（队列为空，不会执行任何运行）；账户窗口只用它构造编辑会话。</summary>
+    /// <summary>建立没有执行器、不触碰游戏的任务服务（队列为空，不会执行任何运行）；“管理账号”窗口只用它构造编辑会话。</summary>
     private static PuloniaTaskService CreateService(PuloniaTaskStore store, IPuloniaAccountService accounts)
         => new(store, new PuloniaTaskBuilder(store), [], new PuloniaGameTaskCoordinator(null!),
             new TaskStopService(NullLogger<TaskStopService>.Instance), accountService: accounts);
 
-    /// <summary>建立账户窗口的视图模型：编辑会话与窗口共用同一账户服务，游戏操作替换为会使测试失败的空实现。</summary>
+    /// <summary>建立“管理账号”窗口的视图模型：编辑会话与窗口共用同一账号服务，游戏操作替换为会使测试失败的空实现。</summary>
     private static PuloniaAccountsViewModel CreateViewModel(PuloniaTaskStore store, IPuloniaAccountService accounts,
         IPuloniaTaskService service)
         => new(accounts, store, new PuloniaGameTaskCoordinator(null!), new NoGameSwitcher(),
             new PuloniaPlanEditingSession(store, new PuloniaTaskClipboardService(), service, new PuloniaTaskResourceCatalog(), accounts),
             CreateInventory(store), runOverview: new PuloniaRunOverview(service, store, accounts.CurrentInstanceKey));
 
-    /// <summary>建立与账户共用数据根的库存页签视图模型。</summary>
+    /// <summary>建立与账号共用数据根的库存页签视图模型。</summary>
     private static AccountRecordsInventoryViewModel CreateInventory(PuloniaTaskStore store)
     {
         var catalog = new InventoryCatalog();
         return new AccountRecordsInventoryViewModel(new InventoryStore(catalog, store), catalog, new InventoryIconCache());
     }
 
-    /// <summary>建立一条为指定账户执行的运行记录，计划名为“每日一条龙”。</summary>
+    /// <summary>建立一条为指定账号执行的运行记录，计划名为“每日一条龙”。</summary>
     /// <param name="instanceKey">执行实例键</param>
-    /// <param name="accountId">运行账户 ID</param>
+    /// <param name="accountId">运行账号 ID</param>
     /// <param name="status">运行状态</param>
     private static PuloniaTaskRunRecord Run(string instanceKey, string accountId, PuloniaTaskRunStatus status)
     {
@@ -245,7 +242,7 @@ public sealed class PuloniaAccountsWindowTests : IDisposable
     {
         /// <inheritdoc />
         public Task<string> PrepareAsync(GameRuntime runtime, PuloniaGenshinAccountProfile account, CancellationToken ct)
-            => throw new InvalidOperationException("窗口测试不应切换账户。");
+            => throw new InvalidOperationException("窗口测试不应切换账号。");
 
         /// <inheritdoc />
         public Task VerifyAsync(GameRuntime runtime, string expectedUid, CancellationToken ct)

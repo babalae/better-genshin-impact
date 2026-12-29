@@ -21,8 +21,8 @@ namespace BetterGenshinImpact.View.Windows;
 /// <summary>
 /// 云原神网页版渲染宿主：承载页面、注入输入 SDK、轮询 SDK 状态判断游戏是否就绪。
 /// <para>
-/// 网页版实例另有 BetterGI 主界面；本窗口默认放在虚拟屏幕外，由首页 Banner 的入口显示和隐藏。
-/// 由 WebPageRuntimeProvider 创建并持有，关闭仍会退出当前实例。
+/// 本窗口默认放在虚拟屏幕外，由主程序启动页的“显示画面”显示。用户关闭它只是收起，不影响正在做的任务；
+/// 由 WebPageRuntimeProvider 创建、持有和真正关闭。
 /// </para>
 /// <para>
 /// 客户区固定为 1920x1080 物理像素（不随 DPI 缩放），截图与识图直接工作在 1080P 下。
@@ -31,8 +31,7 @@ namespace BetterGenshinImpact.View.Windows;
 /// </para>
 /// <para>
 /// 注意：RTC 断开（断网、被踢下线等）后只会让 <see cref="IsGameReady"/> 变为 false，截图器随之停止；
-/// 这里不会自动刷新页面，也不会自动重新绑定；用户可从 BetterGI 主界面重新操作启动流程，
-/// 或关闭本窗口后从主实例重新启动整个云原神实例。
+/// 这里不会自动刷新页面，也不会自动重新绑定；用户在主程序点“重新连接”后，由 WebPageRuntimeProvider 换一个新窗口。
 /// </para>
 /// </summary>
 public partial class CloudWebHostWindow : Window
@@ -53,7 +52,16 @@ public partial class CloudWebHostWindow : Window
     /// </summary>
     private const string CloudGameUrl = "https://ys.mihoyo.com/cloud/?autobegin=1";
 
-    private readonly string _instanceName;
+    /// <summary>
+    /// 连续多少次查询都需要登录才提示用户：页面刚加载、还没有恢复登录状态时也会短暂显示登录按钮
+    /// </summary>
+    private const int LoginThreshold = 5;
+
+    /// <summary>
+    /// 所属账号的 ID，决定使用哪个浏览器数据目录
+    /// </summary>
+    private readonly string _accountId;
+
     private readonly ILogger<CloudWebHostWindow> _logger;
 
     /// <summary>
@@ -61,10 +69,6 @@ public partial class CloudWebHostWindow : Window
     /// </summary>
     private readonly IWebViewEnvironmentProvider _environmentProvider;
 
-    /// <summary>
-    /// 是否正在提示网页进程异常退出，避免连续崩溃时弹出多个对话框
-    /// </summary>
-    private bool _processFailedPromptShown;
     private readonly DispatcherTimer _statusTimer = new() { Interval = TimeSpan.FromSeconds(1) };
 
     /// <summary>
@@ -73,6 +77,32 @@ public partial class CloudWebHostWindow : Window
     private CoreWebView2Controller? _controller;
 
     private volatile bool _isGameReady;
+
+    /// <summary>
+    /// <see cref="NeedsLogin"/> 的值
+    /// </summary>
+    private volatile bool _needsLogin;
+
+    /// <summary>
+    /// <see cref="FailureReason"/> 的值
+    /// </summary>
+    private volatile string? _failureReason;
+
+    /// <summary>
+    /// 曾经进入过游戏
+    /// </summary>
+    private volatile bool _hasBeenReady;
+
+    /// <summary>
+    /// 允许真正关闭；用户关闭窗口时为 false，只收起
+    /// </summary>
+    private bool _isClosingRequested;
+
+    /// <summary>
+    /// 连续多少次查询需要登录
+    /// </summary>
+    private int _loginCount;
+
     private volatile bool _isClosed;
     private bool _stoppingCaptureForClose;
     private bool _captureStoppedForClose;
@@ -93,8 +123,9 @@ public partial class CloudWebHostWindow : Window
     public CloudWebHostWindow(InstanceBootstrap bootstrap, IWebViewEnvironmentProvider environmentProvider,
         ILogger<CloudWebHostWindow> logger)
     {
-        _instanceName = bootstrap.Context.InstanceName
-                        ?? throw new InvalidOperationException("只有网页版实例可以打开云原神宿主窗口");
+        _accountId = bootstrap.Context is { IsWebView: true, AccountId: { } accountId }
+            ? accountId
+            : throw new InvalidOperationException("只有云原神的后台进程可以打开云原神窗口");
         _environmentProvider = environmentProvider;
         _logger = logger;
 
@@ -102,8 +133,6 @@ public partial class CloudWebHostWindow : Window
         // 宿主窗口仍主动启用 Per-Monitor DPI 感知，避免它在主窗口初始化时序变化后被 Windows
         // 虚拟化客户区尺寸和坐标，确保 1920x1080 不随系统缩放变化。
         this.InitializeDpiAwareness();
-        Title = $"云原神 · {_instanceName}";
-
         _statusTimer.Tick += OnStatusTimerTick;
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
@@ -144,6 +173,26 @@ public partial class CloudWebHostWindow : Window
     public bool IsGameReady => _isGameReady && !_isClosed;
 
     public bool IsClosed => _isClosed;
+
+    /// <summary>
+    /// 停在登录页，需要用户登录。任意线程可读
+    /// </summary>
+    public bool NeedsLogin => _needsLogin && !_isClosed;
+
+    /// <summary>
+    /// <see cref="NeedsLogin"/> 变化，在 UI 线程上触发
+    /// </summary>
+    public event EventHandler? NeedsLoginChanged;
+
+    /// <summary>
+    /// 页面无法继续使用的原因，例如网页进程异常退出；正常时为 null
+    /// </summary>
+    public string? FailureReason => _failureReason;
+
+    /// <summary>
+    /// 页面已经不能恢复：发生了错误，或进入游戏后断开了连接。重新连接时要换一个新窗口
+    /// </summary>
+    public bool IsBroken => _failureReason is not null || (_hasBeenReady && !_isGameReady);
 
     /// <summary>
     /// 窗口是否显示在桌面上。隐藏到后台或最小化后为 false
@@ -202,7 +251,7 @@ public partial class CloudWebHostWindow : Window
     }
 
     /// <summary>
-    /// 将原始 1080P 网页宿主移到 BetterGI 主窗口所在屏幕，供用户完成登录或直接操作。
+    /// 将原始 1080P 网页宿主移到鼠标所在的屏幕（用户刚在那里点了“显示画面”），供用户完成登录或直接操作。
     /// </summary>
     public void ShowForInteraction()
     {
@@ -249,11 +298,11 @@ public partial class CloudWebHostWindow : Window
 
     /// <summary>
     /// 等待游戏就绪（登录、排队可能需要几分钟，不设超时）。
-    /// 就绪返回 true；窗口被关闭返回 false；取消时抛出 <see cref="OperationCanceledException"/>
+    /// 就绪返回 true；窗口被关闭或页面出错时返回 false；取消时抛出 <see cref="OperationCanceledException"/>
     /// </summary>
     public async Task<bool> WaitGameReadyAsync(CancellationToken ct)
     {
-        while (!_isClosed)
+        while (!_isClosed && _failureReason is null)
         {
             if (IsGameReady)
             {
@@ -327,11 +376,7 @@ public partial class CloudWebHostWindow : Window
         if (center)
         {
             // 进程为 Per-Monitor DPI 感知，WinForms Screen 返回物理像素
-            var mainWindow = Application.Current?.MainWindow;
-            var anchorHandle = mainWindow != null && !ReferenceEquals(mainWindow, this)
-                ? new WindowInteropHelper(mainWindow).Handle
-                : Handle;
-            var workArea = System.Windows.Forms.Screen.FromHandle(anchorHandle).WorkingArea;
+            var workArea = System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position).WorkingArea;
             if (width > workArea.Width || height > workArea.Height)
             {
                 _logger.LogWarning("当前显示器工作区 {W}x{H} 小于云原神窗口 {WW}x{WH}，窗口会超出屏幕", workArea.Width,
@@ -405,7 +450,7 @@ public partial class CloudWebHostWindow : Window
     {
         try
         {
-            var environment = await _environmentProvider.CreateCloudGameAsync(_instanceName);
+            var environment = await _environmentProvider.CreateCloudGameAsync(_accountId);
             if (_isClosed) return;
 
             var controller = await environment.CreateCoreWebView2ControllerAsync(Handle);
@@ -426,7 +471,7 @@ public partial class CloudWebHostWindow : Window
 
             controller.CoreWebView2.Navigate(CloudGameUrl);
             _statusTimer.Start();
-            _logger.LogInformation("云原神网页版「{Name}」已打开 {Url}，请在窗口中登录并进入游戏", _instanceName, CloudGameUrl);
+            _logger.LogInformation("云原神已打开 {Url}", CloudGameUrl);
         }
         catch (Exception ex) when (_isClosed)
         {
@@ -436,18 +481,17 @@ public partial class CloudWebHostWindow : Window
         catch (Exception ex)
         {
             _logger.LogError(ex, "云原神宿主窗口初始化失败");
-            await ThemedMessageBox.ErrorAsync($"云原神页面初始化失败：{ex.Message}\n请确认已安装 Microsoft Edge WebView2 Runtime。");
-            Close();
+            _failureReason = $"云原神页面初始化失败：{ex.Message} 请确认已安装 Microsoft Edge WebView2 Runtime。";
         }
     }
 
     /// <summary>
-    /// 网页进程异常退出：立即标记为未就绪（截图器随之停止），不再只靠就绪轮询发现；
-    /// 渲染进程退出时询问是否重新加载，浏览器进程退出后只能关闭实例重新打开
+    /// 网页进程异常退出：立即标记为未就绪（截图器随之停止），不再只靠就绪轮询发现。
+    /// 主程序显示为“连接断开了”，用户点“重新连接”后换一个新窗口
     /// </summary>
-    private async void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
+    private void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
     {
-        _environmentProvider.ReportProcessFailed($"云原神 · {_instanceName}", e);
+        _environmentProvider.ReportProcessFailed("云原神", e);
         if (e.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.RenderProcessExited
             or CoreWebView2ProcessFailedKind.BrowserProcessExited))
         {
@@ -455,32 +499,8 @@ public partial class CloudWebHostWindow : Window
         }
 
         _isGameReady = false;
-        if (_isClosed || _processFailedPromptShown)
-        {
-            return;
-        }
-
-        _processFailedPromptShown = true;
-        try
-        {
-            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
-            {
-                await ThemedMessageBox.ErrorAsync($"云原神「{_instanceName}」的网页进程已退出，请关闭该实例后重新打开。");
-                return;
-            }
-
-            var result = await ThemedMessageBox.QuestionAsync(
-                $"云原神「{_instanceName}」的页面进程异常退出，截图已停止。\n是否重新加载页面？登录状态会保留。",
-                "云原神页面异常", MessageBoxButton.OKCancel, MessageBoxResult.OK);
-            if (result == MessageBoxResult.OK && !_isClosed)
-            {
-                _controller?.CoreWebView2.Navigate(CloudGameUrl);
-            }
-        }
-        finally
-        {
-            _processFailedPromptShown = false;
-        }
+        _failureReason = "云原神的网页进程异常退出。";
+        _statusTimer.Stop();
     }
 
     private async void OnStatusTimerTick(object? sender, EventArgs e)
@@ -504,6 +524,14 @@ public partial class CloudWebHostWindow : Window
 
     private void UpdateReadyState(WebSdkStatus status)
     {
+        _loginCount = status is { NeedsLogin: true, IsReady: false } ? _loginCount + 1 : 0;
+        var needsLogin = _loginCount >= LoginThreshold;
+        if (needsLogin != _needsLogin)
+        {
+            _needsLogin = needsLogin;
+            NeedsLoginChanged?.Invoke(this, EventArgs.Empty);
+        }
+
         if (status.IsReady)
         {
             _notReadyCount = 0;
@@ -511,7 +539,8 @@ public partial class CloudWebHostWindow : Window
             if (!_isGameReady)
             {
                 _isGameReady = true;
-                _logger.LogInformation("云原神网页版「{Name}」已进入游戏", _instanceName);
+                _hasBeenReady = true;
+                _logger.LogInformation("已进入云原神");
             }
 
             return;
@@ -526,8 +555,8 @@ public partial class CloudWebHostWindow : Window
 
             // 只标记断开，不自动刷新页面、不自动重新绑定（见类注释）
             _isGameReady = false;
-            _logger.LogWarning("云原神网页版「{Name}」连接已断开（RTC：{State}），截图器将停止",
-                _instanceName, status.RtcDataChannelState ?? status.Error ?? "unknown");
+            _logger.LogWarning("云原神连接已断开（RTC：{State}），截图器将停止",
+                status.RtcDataChannelState ?? status.Error ?? "unknown");
         }
 
         // 未就绪原因只在变化时记录，避免每秒刷日志（例如页面更新导致 ClientCore 模块找不到）
@@ -539,8 +568,25 @@ public partial class CloudWebHostWindow : Window
         }
     }
 
+    /// <summary>
+    /// 真正关闭窗口，退出云原神。在 UI 线程上调用
+    /// </summary>
+    public void CloseGame()
+    {
+        _isClosingRequested = true;
+        Close();
+    }
+
     private void OnClosing(object? sender, CancelEventArgs e)
     {
+        if (!_isClosingRequested)
+        {
+            // 用户关闭窗口只是收起。进程退出时 WPF 忽略这里的取消，延后执行的收起也不会再运行
+            e.Cancel = true;
+            Dispatcher.BeginInvoke(HideToBackground);
+            return;
+        }
+
         if (!_captureStoppedForClose && StopCaptureBeforeCloseAsync is { } stopCapture)
         {
             e.Cancel = true;
@@ -577,7 +623,6 @@ public partial class CloudWebHostWindow : Window
             _stoppingCaptureForClose = false;
             _isClosed = false;
             _statusTimer.Start();
-            await ThemedMessageBox.ErrorAsync($"停止截图器失败：{ex.Message}");
         }
     }
 

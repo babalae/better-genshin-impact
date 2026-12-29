@@ -19,7 +19,7 @@ using BetterGenshinImpact.GameTask.Common.Job;
 using BetterGenshinImpact.GameTask.OneDragon;
 using BetterGenshinImpact.GameTask.SoloTask;
 using BetterGenshinImpact.GameTask.SoloTask.Execution;
-using BetterGenshinImpact.Service.Instance;
+using BetterGenshinImpact.ViewModel.Games;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Service;
@@ -239,22 +239,28 @@ public partial class OneDragonFlowViewModel : ViewModel
     /// <summary>
     /// 创建一条龙页面 ViewModel
     /// </summary>
-    /// <param name="config">配置根：由 DI 容器注入单例</param>
-    /// <param name="instanceService">多实例连接与独立任务操作服务</param>
+    /// <param name="games">各账号的游戏</param>
     /// <param name="soloTaskRegistry">独立任务注册表</param>
     /// <param name="configService">配置服务，启动前把配置落盘供目标实例读取</param>
     /// <param name="dialogs">公共树脂弹窗服务。</param>
-    public OneDragonFlowViewModel(AllConfig config, InstanceService instanceService,
+    public OneDragonFlowViewModel(AccountGameActions games,
         SoloTaskRegistry soloTaskRegistry, IConfigService configService, IResinSettingsDialogs? dialogs = null)
     {
-        Config = config;
-        var domainConfig = Config.AutoDomainConfig;
-        DomainResin = ResinUsageConfigBinding.Create("自动秘境", AutoDomainTask.ResinCapability, domainConfig,
-            domainConfig.EnsureResinUsage, value => domainConfig.ResinUsage = value, dialogs);
+        Config = configService.Get();
+        DomainResin = ResinUsageConfigBinding.Create("自动秘境", AutoDomainTask.ResinCapability, Config,
+            account => account.AutoDomainConfig, section => section.EnsureResinUsage(), (section, value) => section.ResinUsage = value, dialogs);
+        // 每个账号各自记住选中的配置；页面还没有打开过时不需要刷新
+        Config.AccountChanged += _ =>
+        {
+            if (ConfigList.Count > 0)
+            {
+                InitConfigList();
+            }
+        };
         AutoFightViewModel = new AutoFightViewModel(Config);
 
-        // 启动按钮复用独立任务的按钮行为：单实例直接启停，多实例打开实例管理窗口
-        _soloTaskButtonController = new SoloTaskButtonController(instanceService, soloTaskRegistry, configService,
+        // 启动按钮复用独立任务的按钮行为
+        _soloTaskButtonController = new SoloTaskButtonController(games, soloTaskRegistry, configService,
             [OneDragonSoloTaskState]);
         _soloTaskButtonController.Refreshed += OnSoloTaskButtonRefreshed;
         OneDragonFlowConfigStore.AutoBossCompletedRunCountSaved += OnAutoBossCompletedRunCountSaved;
@@ -517,54 +523,14 @@ public partial class OneDragonFlowViewModel : ViewModel
         }
     }
     
-    private bool _autoRun = true;
-    
-    [RelayCommand]
-    private void OnLoaded()
-    {
-        // 组件首次加载时运行一次。
-        if (!_autoRun)
-        {
-            return;
-        }
-        _autoRun = false;
-        //
-        var cmdOptions = CommandLineOptions.Instance;
-        if (cmdOptions.Action == CommandLineAction.StartOneDragon)
-        {
-            // 通过命令行参数启动一条龙。
-            if (cmdOptions.OneDragonConfigName != null)
-            {
-                // 从命令行参数中提取一条龙配置名称。
-                _logger.LogInformation($"参数指定的一条龙配置：{cmdOptions.OneDragonConfigName}");
-                var argsOneDragonConfig = ConfigList.FirstOrDefault(x =>
-                    string.Equals(x.Name, cmdOptions.OneDragonConfigName, StringComparison.Ordinal));
-                if (argsOneDragonConfig != null)
-                {
-                    // 设定配置，配置下拉框会选定。
-                    SelectedConfig = argsOneDragonConfig;
-                    // 调用选定更新函数。
-                    OnConfigDropDownChanged();
-                }
-                else
-                {
-                    _logger.LogWarning("未找到，请检查。");
-                }
-            }
-            // 异步执行一条龙：命令行只针对当前实例，不打开实例管理窗口
-            Toast.Information($"命令行一条龙「{SelectedConfig?.Name}」。");
-            _ = StartOnCurrentInstanceAsync();
-        }
-    }
-
     /// <summary>
-    /// 一条龙启动按钮与快捷键的统一入口：单实例时直接启动或停止，多实例时打开实例管理窗口
+    /// 一条龙启动按钮与快捷键的统一入口：为界面选择的账号启动或停止
     /// </summary>
     /// <param name="taskId">任务标识，固定为一条龙</param>
     [RelayCommand(AllowConcurrentExecutions = false)]
     private Task ManageSoloTask(string taskId)
     {
-        return _soloTaskButtonController.ManageAsync(taskId, BuildOneDragonDefinitionAsync);
+        return _soloTaskButtonController.ToggleAsync(taskId, BuildOneDragonDefinitionAsync);
     }
 
     /// <summary>
@@ -616,37 +582,11 @@ public partial class OneDragonFlowViewModel : ViewModel
     }
 
     /// <summary>
-    /// 在当前实例启动一条龙（命令行入口）
-    /// </summary>
-    private async Task StartOnCurrentInstanceAsync()
-    {
-        try
-        {
-            var definition = await BuildOneDragonDefinitionAsync();
-            if (definition is null)
-            {
-                return;
-            }
-
-            var response = await _soloTaskButtonController.StartOnCurrentInstanceAsync(definition);
-            if (!response.Accepted)
-            {
-                Toast.Warning(response.ErrorMessage ?? "当前实例拒绝启动一条龙。");
-            }
-        }
-        catch (Exception e)
-        {
-            _logger.LogError(e, "命令行启动一条龙失败");
-            Toast.Error($"命令行启动一条龙失败：{e.Message}");
-        }
-    }
-
-    /// <summary>
-    /// 一条龙在任一实例运行结束后，从文件重新读取首领讨伐累计次数：子实例中的累计结果不会自动同步到本进程
+    /// 一条龙运行结束后，从文件重新读取首领讨伐累计次数：后台进程中的累计结果不会自动同步到本进程
     /// </summary>
     private void OnSoloTaskButtonRefreshed(object? sender, EventArgs e)
     {
-        var isRunning = OneDragonSoloTaskState.ActiveRunCount > 0;
+        var isRunning = OneDragonSoloTaskState.IsRunning;
         if (_wasOneDragonRunning && !isRunning)
         {
             ReloadAutoBossCompletedRunCounts();

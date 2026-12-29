@@ -18,6 +18,16 @@ internal sealed class ChildSessionOwnership
 
     public void CancelConnection() => _awaitingNewSession = false;
 
+    /// <summary>
+    /// 接回已有的会话：其中运行着 BetterGI 的后台进程，说明它是上一次运行的主程序创建的。
+    /// </summary>
+    /// <param name="sessionId">会话标识</param>
+    public void Adopt(uint sessionId)
+    {
+        OwnedSessionId = sessionId;
+        _awaitingNewSession = false;
+    }
+
     public void Update(uint? currentSessionId, bool connected)
     {
         // RDP 断线或重连不会注销分身。仅在会话消失或被替换时清除记录。

@@ -212,7 +212,7 @@ public sealed class QuickRunIndexTests
         Assert.Equal(QuickRunAvailability.Unavailable, Status("boss:无相之风", Thursday).Availability);
         Assert.Equal(QuickRunAvailability.Open, Status("solo:solo.auto_fishing", Thursday).Availability);
         var context = new QuickRunStatusContext(Thursday, Thursday, 480, PuloniaRouteCompletionIndex.Empty);
-        Assert.Contains("「公平」的哲学", QuickRunStatusEvaluator.Evaluate(Index.Find("talent:正义")!, null, false, null, Index, context).ConfirmText);
+        Assert.Contains("「公平」的哲学", QuickRunStatusEvaluator.Evaluate(Index.Find("talent:正义")!, null, false, Index, context).ConfirmText);
     }
 
     /// <summary>路线状态：扣掉没刷新的条数和数量，全部没刷新时说明何时刷新。</summary>
@@ -228,11 +228,11 @@ public sealed class QuickRunIndexTests
         Assert.EndsWith("起刷新", text);
         Assert.Equal((QuickRunAvailability.Ready, "可跑 2 条，约 20 个"), Evaluate(2, true));
         Assert.Equal(QuickRunAvailability.NeedsRepository,
-            QuickRunStatusEvaluator.Evaluate(item, null, false, null, new QuickRunIndex(new QuickRunIndexSource()), Context(0)).Availability);
+            QuickRunStatusEvaluator.Evaluate(item, null, false, new QuickRunIndex(new QuickRunIndexSource()), Context(0)).Availability);
 
         (QuickRunAvailability, string) Evaluate(int completed, bool ignores)
         {
-            var status = QuickRunStatusEvaluator.Evaluate(item, option, ignores, null, Index, Context(completed));
+            var status = QuickRunStatusEvaluator.Evaluate(item, option, ignores, Index, Context(completed));
             return (status.Availability, status.Text);
         }
 
@@ -278,7 +278,7 @@ public sealed class QuickRunIndexTests
     /// <summary>取得条目状态的两个主要字段。</summary>
     private static (QuickRunAvailability Availability, string Text) Status(string key, DateTimeOffset serverTime)
     {
-        var status = QuickRunStatusEvaluator.Evaluate(Index.Find(key)!, null, false, null, Index,
+        var status = QuickRunStatusEvaluator.Evaluate(Index.Find(key)!, null, false, Index,
             new QuickRunStatusContext(serverTime, serverTime, 480, PuloniaRouteCompletionIndex.Empty));
         return (status.Availability, status.Text);
     }

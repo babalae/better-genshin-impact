@@ -1,3 +1,4 @@
+using BetterGenshinImpact.ViewModel.Games;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Script;
 using BetterGenshinImpact.Core.Script.Group;
@@ -83,21 +84,27 @@ public partial class ScriptControlViewModel : ViewModel
     }
 
     /// <summary>
-    /// 配置根（DI 注入），实例方法使用
+    /// 当前账号的配置，实例方法使用
     /// </summary>
     private readonly AllConfig _config;
+
+    /// <summary>
+    /// 各账号的游戏，执行配置组时使用
+    /// </summary>
+    private readonly AccountGameActions _games;
 
     /// <summary>
     /// 静态方法没有创建方可以传配置时使用的配置根（见 task-context-removal.md 第 5 节）
     /// </summary>
     private static AllConfig RootConfig => BetterGenshinImpact.Service.ConfigService.Config!;
 
-    public ScriptControlViewModel(ISnackbarService snackbarService, IScriptService scriptService, ScriptGroupRunner scriptGroupRunner, AllConfig config)
+    public ScriptControlViewModel(ISnackbarService snackbarService, IScriptService scriptService, ScriptGroupRunner scriptGroupRunner, IConfigService configService, AccountGameActions games)
     {
         _snackbarService = snackbarService;
         _scriptService = scriptService;
         _scriptGroupRunner = scriptGroupRunner;
-        _config = config;
+        _config = configService.Get();
+        _games = games;
         ScriptGroups.CollectionChanged += ScriptGroupsCollectionChanged;
     }
 
@@ -165,7 +172,7 @@ public partial class ScriptControlViewModel : ViewModel
         GameInfo? gameInfo = null;
         var config = LogParse.LoadConfig();
 
-        OtherConfig.Miyoushe mcfg = _config.OtherConfig.MiyousheConfig;
+        var mcfg = _config.AccountGeneralConfig.MiyousheConfig;
         if (mcfg.LogSyncCookie && !string.IsNullOrEmpty(mcfg.Cookie))
         {
             config.Cookie = mcfg.Cookie;
@@ -1973,9 +1980,13 @@ public partial class ScriptControlViewModel : ViewModel
             return;
         }
 
-        RunnerContext.Instance.Reset();
-        await new TaskRunner().RunThreadAsync((runtime, ct) =>
-            _scriptService.RunMulti(runtime, ScriptGroupRunner.GetNextProjects(SelectedScriptGroup), SelectedScriptGroup.Name, ct));
+        var group = SelectedScriptGroup;
+        await _games.RunScriptGroupsAsync(_games.CurrentAccountId, [group.Name], loop: false, () =>
+        {
+            RunnerContext.Instance.Reset();
+            return new TaskRunner().RunThreadAsync((runtime, ct) =>
+                _scriptService.RunMulti(runtime, ScriptGroupRunner.GetNextProjects(group), group.Name, ct));
+        });
     }
 
     [RelayCommand]
@@ -2161,39 +2172,10 @@ public partial class ScriptControlViewModel : ViewModel
         throw new NotImplementedException();
     }
 
-    public async Task OnStartMultiScriptGroupWithNamesAsync(params string[] names)
-    {
-        if (ScriptGroups.Count == 0)
-        {
-            ReadScriptGroup();
-        }
-        List<ScriptGroup> scriptGroups = new List<ScriptGroup>();
-        foreach (var name in names)
-        {
-            try
-            {
-                var group = ScriptGroups.First(x => x.Name == name);
-                scriptGroups.Add(group);
-            }
-            catch (InvalidOperationException)
-            {
-                _logger.LogWarning("传入的配置组名称不存在:{Name}", name);
-            }
-        }
-
-        if (scriptGroups.Count > 0)
-        {
-            await StartGroups(scriptGroups);
-        }
-        else
-        {
-            _logger.LogWarning("需要执行的配置组为空");
-        }
-    }
-
     /// <summary>
-    /// 在一个独立任务作用域内连续执行选中的配置组。
+    /// 为当前账号连续执行选中的配置组，在本机玩时为一个独立任务作用域。
     /// </summary>
     public Task StartGroups(List<ScriptGroup> scriptGroups, bool loop = false)
-        => _scriptGroupRunner.RunAsync(scriptGroups, loop);
+        => _games.RunScriptGroupsAsync(_games.CurrentAccountId, [.. scriptGroups.Select(group => group.Name)], loop,
+            () => _scriptGroupRunner.RunAsync(scriptGroups, loop));
 }

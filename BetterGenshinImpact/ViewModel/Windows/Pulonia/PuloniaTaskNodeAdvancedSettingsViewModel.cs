@@ -114,9 +114,8 @@ public partial class PuloniaTaskNodeAdvancedSettingsViewModel : ObservableObject
         _dialogs = dialogs;
         _session = session;
         Refresh();
-        // 只在模型内容或方案变化时重读；自动保存完成等状态通知不能覆盖正在输入的 JSON。
+        // 只在模型内容变化时重读；自动保存完成等状态通知不能覆盖正在输入的 JSON。
         Document.ContentChanged += OnDocumentChanged;
-        Document.ProfilesChanged += OnDocumentChanged;
     }
 
     /// <summary>从节点当前模型重新读取 JSON、共享设置摘要和有效参数来源。</summary>
@@ -339,6 +338,5 @@ public partial class PuloniaTaskNodeAdvancedSettingsViewModel : ObservableObject
     public void Dispose()
     {
         Document.ContentChanged -= OnDocumentChanged;
-        Document.ProfilesChanged -= OnDocumentChanged;
     }
 }

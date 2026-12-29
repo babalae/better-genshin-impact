@@ -15,18 +15,8 @@ public enum ExternalAccessLevel
     Manage
 }
 
-/// <summary>提供对外操作的实例范围。</summary>
-public enum ExternalInstanceScope
-{
-    /// <summary>每个实例都提供。</summary>
-    All,
-
-    /// <summary>只有主实例提供。</summary>
-    PrimaryOnly
-}
-
 /// <summary>
-/// 把一个方法声明为对外操作。方法最多接收一个请求对象和一个取消令牌，不涉及具体的传输方式。
+/// 把一个方法声明为对外操作。方法最多接收一个请求对象、一个 <see cref="ExternalAccount"/> 和一个取消令牌，不涉及具体的传输方式。
 /// </summary>
 /// <param name="id">操作 ID，例如 <c>runs.start</c>。</param>
 /// <param name="level">权限级别。</param>
@@ -43,11 +33,16 @@ public sealed class ExternalOperationAttribute(string id, ExternalAccessLevel le
     /// <summary>面向调用方的说明。</summary>
     public string Description { get; } = description;
 
-    /// <summary>提供该操作的实例范围。</summary>
-    public ExternalInstanceScope Scope { get; init; } = ExternalInstanceScope.All;
-
     /// <summary>是否只是开始一项后台工作，返回时工作尚未完成。</summary>
     public bool StartsBackgroundWork { get; init; }
+
+    /// <summary>
+    /// 是否操作游戏或读取它的画面和任务，要在账号的游戏所在的进程中执行。游戏没有打开时返回错误，不自动打开。
+    /// </summary>
+    public bool RunsInGame { get; init; }
+
+    /// <summary>是否开始一个任务：游戏没有打开时先打开，等到能够操作后再执行。只与 <see cref="RunsInGame"/> 一起使用。</summary>
+    public bool OpensGame { get; init; }
 }
 
 /// <summary>标记一个包含对外操作的类，供注册表收集。</summary>

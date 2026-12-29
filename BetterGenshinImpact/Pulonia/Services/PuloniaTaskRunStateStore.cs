@@ -144,7 +144,6 @@ internal sealed class PuloniaTaskRunStateStore : IDisposable
         Sequence = state.Sequence,
         PendingRequests = [.. state.PendingRequests],
         ActiveRun = state.ActiveRun,
-        PendingArchives = [.. state.PendingArchives],
-        TriggerStates = [.. state.TriggerStates]
+        PendingArchives = [.. state.PendingArchives]
     };
 }

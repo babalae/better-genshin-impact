@@ -60,10 +60,8 @@ public sealed partial class PuloniaPlanCompletionViewModel : ObservableObject
         get
         {
             var hints = new List<string>();
-            if (Current.Action.HasFlag(PuloniaCompletionAction.CloseChildSession))
-                hints.Add(Text("桌面分身中的程序会一起关闭；还在运行任务时，会等它结束。"));
             if (Current.Action.HasFlag(PuloniaCompletionAction.Shutdown))
-                hints.Add(Text("60 秒后关机，需要取消时按 Win + R，运行 shutdown /a。其他实例还在运行时，会等它们结束。"));
+                hints.Add(Text("60 秒后关机，需要取消时按 Win + R，运行 shutdown /a。其他账号还在运行时，会等它们结束。"));
             if (Current.Action.HasFlag(PuloniaCompletionAction.CloseApp))
                 hints.Add(Text("BetterGI 关闭后，之后的定时任务不会运行。"));
             return string.Join(Environment.NewLine, hints);
@@ -77,7 +75,6 @@ public sealed partial class PuloniaPlanCompletionViewModel : ObservableObject
     public PuloniaPlanCompletionViewModel() => Actions =
     [
         CreateOption(PuloniaCompletionAction.CloseGame, "关闭游戏"),
-        CreateOption(PuloniaCompletionAction.CloseChildSession, "关闭桌面分身"),
         CreateOption(PuloniaCompletionAction.Shutdown, "关机"),
         CreateOption(PuloniaCompletionAction.CloseApp, "关闭 BetterGI")
     ];

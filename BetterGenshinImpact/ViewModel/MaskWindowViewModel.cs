@@ -313,7 +313,8 @@ namespace BetterGenshinImpact.ViewModel
             GameRuntimeService runtimeService,
             IMaskWindowDrawingBoard drawingBoard)
         {
-            Config = configService.Get();
+            // 遮罩反映正在运行的触发器，任务运行期间不随界面切换账号
+            Config = configService.Runtime;
             _overlayMetricsService = overlayMetricsService;
             _maskMapPointService = maskMapPointService;
             _drawingSource = drawingSource;
@@ -336,9 +337,9 @@ namespace BetterGenshinImpact.ViewModel
             var pointerCoalescer = new UiCoalescer(() => PointerScene = pointerSource.Current);
             pointerSource.Changed += pointerCoalescer.Request;
             Config.MaskWindowConfig.PropertyChanged += OnMaskWindowConfigPropertyChanged;
-            Config.AutoSkipConfig.PropertyChanged += OnAutoSkipConfigPropertyChanged;
-            Config.SkillCdConfig.PropertyChanged += OnSkillCdConfigPropertyChanged;
-            Config.MapMaskConfig.PropertyChanged += OnMapMaskConfigPropertyChanged;
+            Config.ObserveAccount(account => account.AutoSkipConfig, OnAutoSkipConfigPropertyChanged);
+            Config.ObserveAccount(account => account.SkillCdConfig, OnSkillCdConfigPropertyChanged);
+            Config.ObserveAccount(account => account.MapMaskConfig, OnMapMaskConfigPropertyChanged);
             DrawingStyle = CreateDrawingStyle();
 
             PointInfoPopup.ToggleHiddenRequested += (_, point) => ToggleMapPointHidden(point);
@@ -438,7 +439,7 @@ namespace BetterGenshinImpact.ViewModel
         /// </summary>
         private void OnAutoSkipConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(AutoSkipConfig.SynopsisEnabled))
+            if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(AutoSkipConfig.SynopsisEnabled))
             {
                 OnPropertyChanged(nameof(IsSynopsisLayoutVisible));
             }
@@ -466,7 +467,13 @@ namespace BetterGenshinImpact.ViewModel
         /// </summary>
         private void OnMapMaskConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(MapMaskConfig.MiniMapMaskEnabled))
+            if (string.IsNullOrEmpty(e.PropertyName))
+            {
+                // 换了账号；可能在任务线程上触发，点位随合并刷新在界面线程上重新决定
+                OnPropertyChanged(nameof(IsMiniMapMaskVisible));
+                _mapCoalescer.Request();
+            }
+            else if (e.PropertyName == nameof(MapMaskConfig.MiniMapMaskEnabled))
             {
                 OnPropertyChanged(nameof(IsMiniMapMaskVisible));
                 RestoreMapPointsForMiniMap();
@@ -489,6 +496,10 @@ namespace BetterGenshinImpact.ViewModel
         {
             switch (e.PropertyName)
             {
+                case null or "":
+                    OnPropertyChanged(nameof(IsSkillCdLayoutVisible));
+                    UpdateSkillCdLayout();
+                    break;
                 case nameof(SkillCdConfig.Enabled):
                     OnPropertyChanged(nameof(IsSkillCdLayoutVisible));
                     break;
@@ -557,11 +568,11 @@ namespace BetterGenshinImpact.ViewModel
             // VM 是单例，窗口重建后 Loaded 会再次触发，避免重复添加
             if (StatusList.Count == 0)
             {
-                StatusList.Add(new StatusItem("\uf256 拾取", Config.AutoPickConfig));
-                StatusList.Add(new StatusItem("\uf075 剧情", Config.AutoSkipConfig));
-                StatusList.Add(new StatusItem("\ue5c8 邀约", Config.AutoSkipConfig, "AutoHangoutEventEnabled"));
-                StatusList.Add(new StatusItem("\uf578 钓鱼", Config.AutoFishingConfig));
-                StatusList.Add(new StatusItem("\uf3c5 传送", Config.QuickTeleportConfig));
+                StatusList.Add(new StatusItem("\uf256 拾取", Config, account => account.AutoPickConfig));
+                StatusList.Add(new StatusItem("\uf075 剧情", Config, account => account.AutoSkipConfig));
+                StatusList.Add(new StatusItem("\ue5c8 邀约", Config, account => account.AutoSkipConfig, "AutoHangoutEventEnabled"));
+                StatusList.Add(new StatusItem("\uf578 钓鱼", Config, account => account.AutoFishingConfig));
+                StatusList.Add(new StatusItem("\uf3c5 传送", Config, account => account.QuickTeleportConfig));
             }
         }
 

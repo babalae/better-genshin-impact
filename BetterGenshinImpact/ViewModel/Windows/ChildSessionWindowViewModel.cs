@@ -165,7 +165,6 @@ public partial class ChildSessionWindowViewModel : ViewModel
         ? SmallWindowWidth
         : DefaultWindowWidth;
 
-    public bool HasActiveOwnedChildSession() => _childSessionService.HasActiveOwnedChildSession();
 
     public bool IsSessionInteractionEnabled => !IsSessionClosing;
 
@@ -252,7 +251,7 @@ public partial class ChildSessionWindowViewModel : ViewModel
         try
         {
             await Dispatcher.Yield(DispatcherPriority.Background);
-            await ExecuteAsync(_childSessionService.StartAsync, suggestDiagnosticsOnError: true);
+            await ExecuteAsync(() => _childSessionService.StartAsync(), suggestDiagnosticsOnError: true);
         }
         finally
         {
@@ -273,10 +272,16 @@ public partial class ChildSessionWindowViewModel : ViewModel
         Execute(_childSessionService.ShowChildSessionTaskView);
     }
 
+    /// <summary>
+    /// 关闭桌面分身：确认后注销，其中的游戏和任务随之停止。
+    /// </summary>
     [RelayCommand]
-    private Task LaunchBetterGiAsync()
+    private async Task CloseSessionAsync()
     {
-        return ExecuteAsync(_childSessionService.LaunchBetterGiAsync);
+        if (await ThemedMessageBox.ConfirmAsync("其中运行的软件都会关闭，没有保存的数据会丢失。", "关闭桌面分身", "关闭"))
+        {
+            await LogoffAndHideAsync();
+        }
     }
 
     [RelayCommand]
@@ -487,26 +492,11 @@ public partial class ChildSessionWindowViewModel : ViewModel
         {
             var owner = Application.Current.Windows.OfType<ChildSessionWindow>().FirstOrDefault()
                         ?? Application.Current.MainWindow;
-            var ownerHandle = owner is null ? IntPtr.Zero : new WindowInteropHelper(owner).Handle;
-            var credential = ChildSessionCredentialStore.Prompt(
-                ownerHandle,
-                ChildSessionCredentialStore.GetDefaultUserName());
-            if (credential is null)
+            if (!_childSessionService.PromptAndSaveCredential(owner))
             {
                 return;
             }
 
-            if (string.IsNullOrWhiteSpace(credential.UserName)
-                || string.IsNullOrEmpty(credential.Password))
-            {
-                ShowNotification(
-                    "未保存登录密码",
-                    "用户名和密码都不能为空。",
-                    InfoBarSeverity.Warning);
-                return;
-            }
-
-            _childSessionService.SaveCredential(credential);
             ShowNotification(
                 "登录密码已保存",
                 IsRdpConnected

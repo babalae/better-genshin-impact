@@ -1,3 +1,4 @@
+using BetterGenshinImpact.ViewModel;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Infrastructure.Network;
@@ -140,7 +141,8 @@ public class UpdateService : IUpdateService
                             return;
                         }
 
-                        // 启动
+                        // 后台进程占用着程序文件，先关闭再启动更新程序
+                        await App.GetService<ApplicationExit>()!.CloseGamesAsync();
                         Process.Start(updaterExePath, "-I");
 
                         // 退出程序

@@ -35,7 +35,7 @@ public sealed record TaskSettingChoiceDto(JsonNode? Value, string Label);
 /// <param name="Negate">为 true 时相反，值不在列表中才显示。</param>
 public sealed record TaskSettingConditionDto(string Key, IReadOnlyList<JsonNode?> Values, bool Negate);
 
-/// <summary>任务可以使用的一项共享设置。没有填写时依次沿用上级分组、计划和设置方案中的值。</summary>
+/// <summary>任务可以使用的一项共享设置。没有填写时依次沿用上级分组和计划中的值。</summary>
 /// <param name="Key">设置项 ID，作为任务 settings 的键。</param>
 /// <param name="Category">分类名称。</param>
 /// <param name="Name">名称。</param>

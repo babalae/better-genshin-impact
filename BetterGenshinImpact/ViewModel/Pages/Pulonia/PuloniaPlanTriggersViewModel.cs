@@ -7,7 +7,10 @@ using System.Windows;
 using BetterGenshinImpact.Model;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
+using BetterGenshinImpact.Service.ChildSession;
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.View.Windows;
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -25,19 +28,10 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
     private readonly PuloniaPlanEditingSession _session;
     /// <summary>提供运行时状态的唯一调度宿主；测试中可为空。</summary>
     private readonly PuloniaTaskTriggerHost? _triggerHost;
-    /// <summary>可选为执行实例的实例、在线判断与其他实例的触发游标（统筹设计 9.5）。</summary>
-    private readonly PuloniaTriggerInstanceCatalog _instances;
-    /// <summary>其他实例状态的刷新间隔：在线判断要短暂打开在线标记文件，不随每秒的调度通知读取。</summary>
-    private static readonly TimeSpan OtherInstancesRefreshInterval = TimeSpan.FromSeconds(10);
-    /// <summary>最近一次读取的其他实例状态：实例键 → 是否在线与游标。</summary>
-    private IReadOnlyDictionary<string, (bool Online, IReadOnlyList<PuloniaTaskTriggerState> Cursors)> _otherInstances =
-        new Dictionary<string, (bool, IReadOnlyList<PuloniaTaskTriggerState>)>();
-    /// <summary>上次读取其他实例状态的时间；为空表示尚未读取。</summary>
-    private DateTimeOffset? _otherInstancesReadAt;
-    /// <summary>是否正在读取其他实例状态。</summary>
-    private bool _isReadingOtherInstances;
     /// <summary>列表最后显示的配置版本，树编辑不覆盖尚未保存的触发器草稿。</summary>
     private string _triggerListRevision = "";
+    /// <summary>最近一次读取的账号列表，用于选择为谁运行；还没有读取时为空。</summary>
+    private IReadOnlyList<PuloniaGenshinAccountProfile> _accounts = [];
     /// <summary>卡片开关保存期间仅刷新列表，保留编辑器内其他尚未保存的字段。</summary>
     private bool _preserveTriggerDraft;
     /// <summary>当前编辑的计划；切换后重建列表并放弃旧计划的草稿。</summary>
@@ -57,18 +51,47 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
     /// <summary>正在保存触发配置，期间禁用触发器界面。</summary>
     [ObservableProperty] private bool _isBusy;
 
+    /// <summary>桌面分身，用于提醒定时会停在输入密码的界面；测试中可为空。</summary>
+    private readonly ChildSessionService? _desktop;
+    /// <summary>定时会停在输入 Windows 密码这一步的提醒；不需要提醒时为空。</summary>
+    [ObservableProperty] private string _desktopHint = "";
+    /// <summary>是否可以保存登录密码来解决 <see cref="DesktopHint"/>。</summary>
+    [ObservableProperty] private bool _canSaveDesktopPassword;
+
     /// <summary>建立触发配置视图模型，订阅文档变化和调度宿主反馈。</summary>
     /// <param name="session">编辑会话。</param>
     /// <param name="triggerHost">调度宿主；为空时只显示配置。</param>
-    /// <param name="instances">实例目录；为空时只列出主实例、桌面分身与 Pulonia 实例目录中的实例，不显示其他实例的游标。</param>
+    /// <param name="desktop">桌面分身；为空时不提醒能否自动登录。</param>
     public PuloniaPlanTriggersViewModel(PuloniaPlanEditingSession session, PuloniaTaskTriggerHost? triggerHost,
-        PuloniaTriggerInstanceCatalog? instances = null)
+        ChildSessionService? desktop = null)
     {
+        _desktop = desktop;
         _session = session;
         _triggerHost = triggerHost;
-        _instances = instances ?? new PuloniaTriggerInstanceCatalog(session.Store, session.AccountService);
         _session.DocumentChanged += OnDocumentContentOrStateChanged;
         if (_triggerHost is not null) _triggerHost.Changed += OnTriggerHostChanged;
+        _session.AccountService.AccountsChanged += OnAccountsChanged;
+        _ = RefreshAccountsAsync();
+    }
+
+    /// <summary>账号列表变化（可能来自后台线程）后更新“为谁运行”。</summary>
+    private void OnAccountsChanged(object? sender, EventArgs e)
+        => Application.Current?.Dispatcher.InvokeAsync(RefreshAccountsAsync);
+
+    /// <summary>读取账号列表并更新列表和编辑区，保留还没有保存的选择；读取失败时保留上一次的内容。</summary>
+    private async Task RefreshAccountsAsync()
+    {
+        try
+        {
+            _accounts = (await _session.LoadAccountDirectoryAsync()).Accounts;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            System.Diagnostics.Debug.WriteLine(ex);
+            return;
+        }
+        foreach (var item in Triggers) item.SetAccounts(_accounts);
+        TriggerEditor?.SetAccounts(_accounts);
     }
 
     /// <summary>切换计划后重建列表。</summary>
@@ -105,7 +128,7 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
         TriggerEditor = null;
         Triggers.Clear();
         if (document is not null)
-            foreach (var trigger in document.Plan.Triggers) Triggers.Add(new PuloniaTaskTriggerItemViewModel(trigger));
+            foreach (var trigger in document.Plan.Triggers) Triggers.Add(new PuloniaTaskTriggerItemViewModel(trigger, _accounts));
         SelectedTrigger = Triggers.FirstOrDefault(item => item.Trigger.Id == id)
             ?? (draft is not null ? null : Triggers.FirstOrDefault());
         if (draft is not null)
@@ -118,100 +141,58 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
 
     /// <summary>列表选择建立草稿，不直接回写自动保存文档。</summary>
     partial void OnSelectedTriggerChanged(PuloniaTaskTriggerItemViewModel? value)
-        => TriggerEditor = value is not null && Document is not null ? CreateEditor(value.Trigger, Document.Plan) : null;
+        => TriggerEditor = value is not null && Document is not null ? new PuloniaTaskTriggerEditorViewModel(value.Trigger, Document.Plan, _accounts) : null;
 
-    /// <summary>建立触发器草稿，执行实例选项列出全部已知实例（含已保存的执行实例）。</summary>
-    /// <param name="trigger">要编辑的触发器</param>
-    /// <param name="plan">触发器所属计划</param>
-    private PuloniaTaskTriggerEditorViewModel CreateEditor(PuloniaTaskTrigger trigger, PuloniaTaskPlan plan)
-        => new(trigger, plan, _instances.ListInstances(trigger.Instances));
+    /// <summary>更换草稿后重新判断是否需要提醒，并跟随草稿中“为谁运行”的变化。</summary>
+    partial void OnTriggerEditorChanged(PuloniaTaskTriggerEditorViewModel? oldValue, PuloniaTaskTriggerEditorViewModel? newValue)
+    {
+        if (oldValue is not null) oldValue.PropertyChanged -= OnEditorPropertyChanged;
+        if (newValue is not null) newValue.PropertyChanged += OnEditorPropertyChanged;
+        UpdateDesktopHint();
+    }
+
+    /// <summary>选择的账号变化后，“会怎么运行”随之更新。</summary>
+    private void OnEditorPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(PuloniaTaskTriggerEditorViewModel.Steps)) UpdateDesktopHint();
+    }
+
+    /// <summary>为在桌面分身玩的账号设置定时，而且不确定能自动登录时，给出提醒；不阻止保存。</summary>
+    private void UpdateDesktopHint()
+    {
+        var needsCheck = _desktop is { RequiresPassword: not false } && TriggerEditor is { UsesDesktop: true };
+        CanSaveDesktopPassword = needsCheck && _desktop!.RequiresPassword == true;
+        DesktopHint = !needsCheck ? ""
+            : CanSaveDesktopPassword ? I18nService.Instance.Translate("上次打开桌面分身时需要输入 Windows 密码，定时会停在这一步")
+            : I18nService.Instance.Translate("还没有打开过桌面分身，先打开一次，确认能自动登录 Windows");
+    }
+
+    /// <summary>保存 Windows 密码，之后定时打开桌面分身时自动登录。</summary>
+    [RelayCommand]
+    private async Task SaveDesktopPasswordAsync()
+    {
+        try
+        {
+            _desktop?.PromptAndSaveCredential(Application.Current.Windows.OfType<Window>().FirstOrDefault(window => window.IsActive));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            await ThemedMessageBox.WarningAsync(ex.Message, I18nService.Instance.Translate("没有保存登录密码"));
+        }
+        UpdateDesktopHint();
+    }
 
     /// <summary>在 UI 线程合并最新的平台状态和当前计划的触发反馈。</summary>
     private void UpdateTriggerStatus()
     {
         TriggerStatus = _triggerHost?.Status ?? "调度服务不可用，定时与快捷键暂不会执行。";
         HasTriggerProblem = _triggerHost?.HasProblem ?? true;
-        var local = _instances.CurrentInstanceKey;
         foreach (var item in Triggers)
         {
-            var trigger = item.Trigger;
-            // 本实例负责的部分：本实例负责的定时，或主实例上的热键
-            var handledHere = trigger.IsScheduledOn(local)
-                              || trigger.Kind == PuloniaTaskTriggerKind.Hotkey && local == PuloniaInstanceKey.Primary;
-            item.Update(_triggerHost?.Statuses.FirstOrDefault(status => status.PlanId == Document?.Id && status.TriggerId == trigger.Id),
-                handledHere, DescribeOtherInstances(trigger, local));
+            item.Update(_triggerHost?.Statuses.FirstOrDefault(status => status.PlanId == Document?.Id && status.TriggerId == item.Trigger.Id));
             if (Document?.LastSaveError is { } error)
                 item.RuntimeText = "配置尚未保存，仍按上次保存的设置执行：" + error;
         }
-        // 其他实例的在线状态与游标按较长间隔读取
-        if (_otherInstancesReadAt is not { } readAt || DateTimeOffset.UtcNow - readAt >= OtherInstancesRefreshInterval)
-            _ = RefreshOtherInstancesAsync();
-    }
-
-    /// <summary>
-    /// 其他执行实例的状态行（统筹设计 9.5）：例如“云原神 · 小号a：在线，已处理到 04:30”“云原神 · 小号b：未运行，尚未处理过”；
-    /// 游标在提交、合并和遗漏时都会前移，是否真的提交了运行要看执行记录。
-    /// </summary>
-    /// <param name="trigger">定时触发器</param>
-    /// <param name="local">本实例的实例键</param>
-    private IReadOnlyList<string> DescribeOtherInstances(PuloniaTaskTrigger trigger, string local)
-    {
-        if (trigger.Kind != PuloniaTaskTriggerKind.Schedule || Document is not { } document)
-            return [];
-        var keys = trigger.Instances.Count == 0 ? [PuloniaInstanceKey.Primary] : trigger.Instances;
-        var lines = new List<string>();
-        foreach (var key in keys.Where(key => key != local))
-        {
-            var name = PuloniaInstanceKey.Describe(key);
-            if (!_instances.Exists(key))
-            {
-                lines.Add(name + "：执行实例不存在，没有实例会检查这个定时。");
-                continue;
-            }
-            if (!_otherInstances.TryGetValue(key, out var info))
-            {
-                lines.Add(name + "：正在读取状态…");
-                continue;
-            }
-            var cursor = info.Cursors.FirstOrDefault(item => item.PlanId == document.Id && item.TriggerId == trigger.Id
-                                                             && item.TriggerActivatedAtUtc == trigger.ActivatedAtUtc);
-            var processed = cursor?.LastOccurrenceUtc is { } last
-                ? "已处理到 " + last.ToOffset(PuloniaTaskSchedule.GetUtcOffset(trigger.ServerTimeZone)).ToString("MM-dd HH:mm")
-                : "尚未处理过";
-            lines.Add(info.Online ? $"{name}：在线，{processed}" : $"{name}：未运行，{processed}");
-        }
-        return lines;
-    }
-
-    /// <summary>读取其他实例的在线状态与触发游标，完成后在 UI 线程刷新列表；读取期间不重复发起。</summary>
-    private async Task RefreshOtherInstancesAsync()
-    {
-        if (_isReadingOtherInstances)
-            return;
-        _isReadingOtherInstances = true;
-        _otherInstancesReadAt = DateTimeOffset.UtcNow;
-        try
-        {
-            var keys = Triggers.SelectMany(item => item.Trigger.Instances.Count == 0
-                    ? [PuloniaInstanceKey.Primary]
-                    : item.Trigger.Instances)
-                .Where(key => key != _instances.CurrentInstanceKey).Distinct(StringComparer.Ordinal).ToArray();
-            if (keys.Length == 0)
-                return;
-            var cursors = await _instances.ListOtherCursorsAsync();
-            var infos = await Task.Run(() => keys.ToDictionary(key => key,
-                key => (_instances.IsOnline(key), cursors.GetValueOrDefault(key) ?? []), StringComparer.Ordinal));
-            _otherInstances = infos;
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            System.Diagnostics.Debug.WriteLine(ex);
-        }
-        finally
-        {
-            _isReadingOtherInstances = false;
-        }
-        UpdateTriggerStatus();
     }
 
     /// <summary>后台通知只安排 UI 工作，不从计时器线程修改可观察集合。</summary>
@@ -223,29 +204,20 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
     }
 
     /// <summary>
-    /// 新增默认关闭的每日 4 点定时草稿；计划指定了账户时，Cron 的服务器时区默认取该账户的服务器（统筹设计 6.4.2），否则为 UTC+8。
+    /// 新增默认关闭的每日 4 点定时草稿，为当前账号运行，服务器时区取该账号的服务器。
     /// </summary>
     [RelayCommand]
-    private async Task AddScheduleTriggerAsync()
+    private void AddScheduleTrigger()
     {
         if (Document is not { } document) return;
         var trigger = new PuloniaTaskTrigger();
-        if (document.Plan.AccountId is { } accountId)
+        if (_accounts.FirstOrDefault(account => account.Id == _session.AccountService.CurrentAccountId) is { } account)
         {
-            try
-            {
-                if ((await _instances.Accounts.LoadAccountsAsync()).Accounts.FirstOrDefault(account => account.Id == accountId) is { } account)
-                    trigger.ServerTimeZone = account.ServerTimeZone;
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                // 账户目录读不出时沿用默认时区，用户可以在编辑区修改
-                System.Diagnostics.Debug.WriteLine(ex);
-            }
+            trigger.Accounts = [account.Id];
+            trigger.ServerTimeZone = account.ServerTimeZone;
         }
-        if (!ReferenceEquals(Document, document)) return;
         SelectedTrigger = null;
-        TriggerEditor = CreateEditor(trigger, document.Plan);
+        TriggerEditor = new PuloniaTaskTriggerEditorViewModel(trigger, document.Plan, _accounts);
         Message = NewTriggerMessage;
     }
 
@@ -255,8 +227,8 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
     {
         if (Document is null) return;
         SelectedTrigger = null;
-        TriggerEditor = CreateEditor(new PuloniaTaskTrigger
-        { Kind = PuloniaTaskTriggerKind.Hotkey, HotkeyType = HotKeyTypeEnum.KeyboardMonitor, Hotkey = "F8" }, Document.Plan);
+        TriggerEditor = new PuloniaTaskTriggerEditorViewModel(new PuloniaTaskTrigger
+        { Kind = PuloniaTaskTriggerKind.Hotkey, HotkeyType = HotKeyTypeEnum.KeyboardMonitor, Hotkey = "F8" }, Document.Plan, _accounts);
         Message = NewTriggerMessage;
     }
 
@@ -369,7 +341,7 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
     {
         Message = "";
         TriggerEditor = SelectedTrigger is not null && Document is not null
-            ? CreateEditor(SelectedTrigger.Trigger, Document.Plan) : null;
+            ? new PuloniaTaskTriggerEditorViewModel(SelectedTrigger.Trigger, Document.Plan, _accounts) : null;
         SelectedTrigger ??= Triggers.FirstOrDefault();
     }
 
@@ -377,6 +349,7 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
     public void Dispose()
     {
         _session.DocumentChanged -= OnDocumentContentOrStateChanged;
+        _session.AccountService.AccountsChanged -= OnAccountsChanged;
         if (_triggerHost is not null) _triggerHost.Changed -= OnTriggerHostChanged;
     }
 }

@@ -21,11 +21,6 @@ public interface IMaskWindowHost
     void Detach();
 
     /// <summary>
-    /// UI 线程调用。关闭并释放窗口（程序退出时）
-    /// </summary>
-    void Close();
-
-    /// <summary>
     /// 任意线程调用，每帧可调，立即返回。宿主去重后决定显隐、置顶、跟随
     /// </summary>
     void ReportGameWindow(GameWindowState state);

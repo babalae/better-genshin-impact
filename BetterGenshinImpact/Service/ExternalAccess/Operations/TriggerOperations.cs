@@ -1,5 +1,6 @@
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
+using BetterGenshinImpact.Service.Interface;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -20,40 +21,46 @@ public sealed record TriggerDto(string Id, string Name, bool Enabled);
 public sealed record UpdateTriggerRequest([property: Description("功能 ID，取自 triggers.list")] string Id,
     [property: Description("是否开启")] bool Enabled);
 
-/// <summary>实时触发功能的开关。开关保存在共享配置中，对其他正在运行的实例不会立即生效。</summary>
-public sealed class TriggerOperations(AllConfig config) : IExternalOperations
+/// <summary>实时触发功能的开关。每个账号各有一份，修改后立即生效。</summary>
+/// <param name="configs">各账号的设置。</param>
+public sealed class TriggerOperations(IAccountConfigService configs) : IExternalOperations
 {
     /// <summary>可以开关的功能。</summary>
-    private readonly Trigger[] _triggers =
+    private static readonly Trigger[] Triggers =
     [
-        new("auto_pick", "自动拾取", () => config.AutoPickConfig.Enabled, value => config.AutoPickConfig.Enabled = value),
-        new("auto_skip", "自动剧情", () => config.AutoSkipConfig.Enabled, value => config.AutoSkipConfig.Enabled = value),
-        new("quick_teleport", "快速传送", () => config.QuickTeleportConfig.Enabled, value => config.QuickTeleportConfig.Enabled = value),
-        new("auto_fishing", "半自动钓鱼", () => config.AutoFishingConfig.Enabled, value => config.AutoFishingConfig.Enabled = value),
-        new("auto_eat", "自动吃药", () => config.AutoEatConfig.Enabled, value => config.AutoEatConfig.Enabled = value),
-        new("map_mask", "地图遮罩", () => config.MapMaskConfig.Enabled, value => config.MapMaskConfig.Enabled = value),
-        new("skill_cd", "技能冷却提示", () => config.SkillCdConfig.Enabled, value => config.SkillCdConfig.Enabled = value)
+        new("auto_pick", "自动拾取", config => config.AutoPickConfig.Enabled, (config, value) => config.AutoPickConfig.Enabled = value),
+        new("auto_skip", "自动剧情", config => config.AutoSkipConfig.Enabled, (config, value) => config.AutoSkipConfig.Enabled = value),
+        new("quick_teleport", "快速传送", config => config.QuickTeleportConfig.Enabled, (config, value) => config.QuickTeleportConfig.Enabled = value),
+        new("auto_fishing", "半自动钓鱼", config => config.AutoFishingConfig.Enabled, (config, value) => config.AutoFishingConfig.Enabled = value),
+        new("auto_eat", "自动吃药", config => config.AutoEatConfig.Enabled, (config, value) => config.AutoEatConfig.Enabled = value),
+        new("map_mask", "地图遮罩", config => config.MapMaskConfig.Enabled, (config, value) => config.MapMaskConfig.Enabled = value),
+        new("skill_cd", "技能冷却提示", config => config.SkillCdConfig.Enabled, (config, value) => config.SkillCdConfig.Enabled = value)
     ];
 
     /// <summary>列出全部功能。</summary>
     [ExternalOperation("triggers.list", ExternalAccessLevel.Read, "列出自动拾取、自动剧情等实时触发功能及其开关")]
-    public IReadOnlyList<TriggerDto> List() => _triggers.Select(trigger => trigger.ToDto()).ToArray();
+    public IReadOnlyList<TriggerDto> List(ExternalAccount account)
+    {
+        var config = configs.GetFor(account.Id);
+        return Triggers.Select(trigger => trigger.ToDto(config)).ToArray();
+    }
 
     /// <summary>开关一个功能。</summary>
     [ExternalOperation("triggers.update", ExternalAccessLevel.Control, "开启或关闭一个实时触发功能")]
-    public async Task<TriggerDto> UpdateAsync(UpdateTriggerRequest request)
+    public async Task<TriggerDto> UpdateAsync(UpdateTriggerRequest request, ExternalAccount account)
     {
-        var trigger = _triggers.FirstOrDefault(item => item.Id == request.Id)
+        var trigger = Triggers.FirstOrDefault(item => item.Id == request.Id)
                       ?? throw new KeyNotFoundException($"没有实时触发功能 {request.Id}。");
         // 修改配置会触发界面绑定
-        await ExternalDispatch.OnUiAsync(() => trigger.Set(request.Enabled)).ConfigureAwait(false);
-        return trigger.ToDto();
+        var config = configs.GetFor(account.Id);
+        await ExternalDispatch.OnUiAsync(() => trigger.Set(config, request.Enabled)).ConfigureAwait(false);
+        return trigger.ToDto(config);
     }
 
     /// <summary>一个功能及其配置开关。</summary>
-    private sealed record Trigger(string Id, string Name, Func<bool> Get, Action<bool> Set)
+    private sealed record Trigger(string Id, string Name, Func<AllConfig, bool> Get, Action<AllConfig, bool> Set)
     {
         /// <summary>转换为对外数据。</summary>
-        public TriggerDto ToDto() => new(Id, Name, Get());
+        public TriggerDto ToDto(AllConfig config) => new(Id, Name, Get(config));
     }
 }

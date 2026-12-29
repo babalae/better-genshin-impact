@@ -17,13 +17,13 @@ using Newtonsoft.Json.Linq;
 namespace BetterGenshinImpact.UnitTest.Pulonia;
 
 /// <summary>
-/// 按账户查看路线 CD 与首领领奖的界面逻辑（统筹设计 5.6、9.3）：路线 CD 记录按现在的规则显示，
-/// 以及账户窗口的“查看路线 CD”请求与“首领领奖”列表。
-/// 只构造视图模型（账户窗口的内容另在 STA 线程实际实例化并布局），不启动主程序、不显示窗口、不触碰游戏。
+/// 按账号查看路线 CD 与首领领奖的界面逻辑（统筹设计 5.6、9.3）：路线 CD 记录按现在的规则显示，
+/// 以及“管理账号”窗口的“查看路线 CD”请求与“首领领奖”列表。
+/// 只构造视图模型（“管理账号”窗口的内容另在 STA 线程实际实例化并布局），不启动主程序、不显示窗口、不触碰游戏。
 /// </summary>
 public sealed class PuloniaAccountProgressViewTests : IDisposable
 {
-    /// <summary>本测试独占的目录，不接触用户真实账户与计划。</summary>
+    /// <summary>本测试独占的目录，不接触用户真实账号与计划。</summary>
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "bgi-" + BetterGenshinImpact.Helpers.ShortId.Create(null, 8));
 
     /// <summary>路线 CD 总览：记录时未识别规则的路线，规则表补上后按现在的规则显示为 CD 中；手动设为不检查的仍按记录显示。</summary>
@@ -41,7 +41,7 @@ public sealed class PuloniaAccountProgressViewTests : IDisposable
     }
 
     /// <summary>
-    /// 账户窗口：“查看路线 CD”请求在窗口打开后选中账户、切到“路线 CD”并按计划筛选；“首领领奖”按所选账户列出各计划（含一条龙配置）
+    /// “管理账号”窗口：“查看路线 CD”请求在窗口打开后选中账号、切到“路线 CD”并按计划筛选；“首领领奖”按所选账号列出各计划（含一条龙配置）
     /// 首领讨伐节点当前批次的次数，没有记录时说明；两个新页签都能实际实例化并布局。
     /// </summary>
     [Fact]
@@ -68,10 +68,10 @@ public sealed class PuloniaAccountProgressViewTests : IDisposable
         var dragonBoss = new PuloniaTask { Name = "首领", TaskType = BossTaskType };
         var dragon = await store.SavePlanAsync(new PuloniaTaskPlan
         {
-            Name = "乙的一条龙", Purpose = PuloniaTaskPlanPurpose.OneDragon, AccountId = alt.Id,
+            Name = "乙的一条龙", Purpose = PuloniaTaskPlanPurpose.OneDragon,
             RootTask = new PuloniaTask { Name = "根", Children = [dragonBoss] }
         });
-        // 乙在“日常”当前批次领奖 2 次（旧批次 1 次不计入），在一条龙中领奖 1 次；我的账户没有记录
+        // 乙在“日常”当前批次领奖 2 次（旧批次 1 次不计入），在一条龙中领奖 1 次；我的账号没有记录
         await accounts.IncrementBossRewardCountAsync(alt.Id, plan.Id, boss.Id, "batch");
         await accounts.IncrementBossRewardCountAsync(alt.Id, plan.Id, boss.Id, "batch");
         await accounts.IncrementBossRewardCountAsync(alt.Id, plan.Id, boss.Id, "old");
@@ -80,7 +80,7 @@ public sealed class PuloniaAccountProgressViewTests : IDisposable
         var vm = new PuloniaAccountsViewModel(accounts, store, new PuloniaGameTaskCoordinator(null!), new NoGameSwitcher(),
             CreateSession(store, service, accounts));
 
-        // 1. 先记下请求再打开窗口：账户列表就绪后选中乙、切到“路线 CD”，计划选项建立后按一条龙配置筛选
+        // 1. 先记下请求再打开窗口：账号列表就绪后选中乙、切到“路线 CD”，计划选项建立后按一条龙配置筛选
         vm.RequestShowRouteCooldowns(alt.Id, dragon.Id);
         await vm.OpenAsync();
         Assert.Equal(alt.Id, vm.SelectedAccount?.Id);
@@ -93,11 +93,11 @@ public sealed class PuloniaAccountProgressViewTests : IDisposable
         Assert.Equal([("日常", "周常 / 讨伐", "2 次（上限 10）"), ("一条龙：乙的一条龙", "首领", "1 次")],
             vm.BossRewards.Entries.Select(entry => (entry.PlanName, entry.NodeName, entry.CountText)));
 
-        // 3. 切换到没有记录的账户：列表为空并说明
+        // 3. 切换到没有记录的账号：列表为空并说明
         vm.SelectedAccount = vm.Accounts.First(item => item.Id == my.Id);
         await vm.BossRewards.LoadAsync();
         Assert.Empty(vm.BossRewards.Entries);
-        Assert.Equal("这个账户还没有领奖记录。", vm.BossRewards.EmptyText);
+        Assert.Equal("这个账号还没有领奖记录。", vm.BossRewards.EmptyText);
         Assert.False(vm.HasUnsavedChanges);
 
         // 4. 两个新页签都能实际实例化并布局
@@ -121,7 +121,7 @@ public sealed class PuloniaAccountProgressViewTests : IDisposable
     /// <summary>自动首领讨伐节点的任务类型。</summary>
     private static string BossTaskType => PuloniaSoloTaskExecutor.ToTaskType(AutoBossTask.TaskId);
 
-    /// <summary>在“我的账户”之外新增有 UID 的账户“乙”，返回两个已保存的账户。</summary>
+    /// <summary>在“我的账号”之外新增有 UID 的账号“乙”，返回两个已保存的账号。</summary>
     private static async Task<(PuloniaGenshinAccountProfile My, PuloniaGenshinAccountProfile Alt)> AddAltAccountAsync(
         IPuloniaAccountService accounts)
     {
@@ -136,7 +136,7 @@ public sealed class PuloniaAccountProgressViewTests : IDisposable
         => new(store, new PuloniaTaskBuilder(store), [], new PuloniaGameTaskCoordinator(null!),
             new TaskStopService(NullLogger<TaskStopService>.Instance), accountService: accounts);
 
-    /// <summary>建立与页面共用账户服务的编辑会话。</summary>
+    /// <summary>建立与页面共用账号服务的编辑会话。</summary>
     private static PuloniaPlanEditingSession CreateSession(PuloniaTaskStore store, IPuloniaTaskService service,
         IPuloniaAccountService accounts)
         => new(store, new PuloniaTaskClipboardService(), service, new PuloniaTaskResourceCatalog(), accounts);
@@ -186,7 +186,7 @@ public sealed class PuloniaAccountProgressViewTests : IDisposable
     {
         /// <inheritdoc />
         public Task<string> PrepareAsync(GameRuntime runtime, PuloniaGenshinAccountProfile account, CancellationToken ct)
-            => throw new InvalidOperationException("页面测试不应切换账户。");
+            => throw new InvalidOperationException("页面测试不应切换账号。");
 
         /// <inheritdoc />
         public Task VerifyAsync(GameRuntime runtime, string expectedUid, CancellationToken ct)

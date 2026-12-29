@@ -1,0 +1,58 @@
+<UserControl x:Class="BetterGenshinImpact.View.Controls.PuloniaPlanStartView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:BetterGenshinImpact.View.Controls"
+             xmlns:converters="clr-namespace:BetterGenshinImpact.View.Converters"
+             xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+    <!--  紧跟在“开始”按钮右侧；只有一个账号时不显示  -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="StartVisibility" />
+        <converters:InverseBooleanConverter x:Key="StartInverse" />
+    </UserControl.Resources>
+    <Grid Visibility="{Binding Selection.HasMultipleAccounts, Mode=OneWay, Converter={StaticResource StartVisibility}}">
+        <!--  弹出层打开时不响应点击，避免关闭后又立即打开  -->
+        <ui:Button Width="32"
+                   Margin="2,0,0,0"
+                   Padding="0"
+                   VerticalAlignment="Stretch"
+                   Appearance="Primary"
+                   AutomationProperties.Name="{i18n:T 为其他账号运行}"
+                   Command="{Binding OpenCommand, Mode=OneWay}"
+                   Icon="{ui:SymbolIcon ChevronDown24, FontSize=14}"
+                   IsHitTestVisible="{Binding IsOpen, Mode=OneWay, Converter={StaticResource StartInverse}}"
+                   ToolTip="{i18n:T 为其他账号或多个账号运行}" />
+        <ui:Flyout HorizontalAlignment="Right"
+                   VerticalAlignment="Bottom"
+                   IsOpen="{Binding IsOpen, Mode=TwoWay}"
+                   Placement="Bottom">
+            <StackPanel Width="420" Margin="4">
+                <ui:TextBlock Margin="0,0,0,12"
+                              FontTypography="BodyStrong"
+                              Text="{i18n:T 为谁运行}" />
+                <controls:AccountRunSelectionView DataContext="{Binding Selection, Mode=OneWay}" />
+                <Border Margin="0,0,0,12"
+                        Padding="0,8,0,0"
+                        BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
+                        BorderThickness="0,1,0,0">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Steps.Count, Mode=OneWay}" Value="0">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <controls:AccountRunStepsView DataContext="{Binding Steps, Mode=OneWay}" />
+                </Border>
+                <ui:Button HorizontalAlignment="Stretch"
+                           Appearance="Primary"
+                           Command="{Binding StartCommand, Mode=OneWay}"
+                           Content="{i18n:T 开始}"
+                           Icon="{ui:SymbolIcon Play24}" />
+            </StackPanel>
+        </ui:Flyout>
+    </Grid>
+</UserControl>

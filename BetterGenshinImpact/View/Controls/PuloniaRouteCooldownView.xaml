@@ -8,7 +8,7 @@
         <BooleanToVisibilityConverter x:Key="CdVisibility" />
     </UserControl.Resources>
     <StackPanel>
-        <!--  叶子节点：计划所选账户下的状态与清除记录  -->
+        <!--  叶子节点：计划所选账号下的状态与清除记录  -->
         <Border Margin="0,0,0,12"
                 Padding="10,8"
                 Background="{DynamicResource SubtleFillColorSecondaryBrush}"

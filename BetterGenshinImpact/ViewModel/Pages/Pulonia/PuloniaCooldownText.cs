@@ -4,7 +4,7 @@ using BetterGenshinImpact.Pulonia.Models;
 namespace BetterGenshinImpact.ViewModel.Pages.Pulonia;
 
 /// <summary>
-/// 路线 CD 在界面上的统一文字：状态名称、时间格式与账户说明；任务树标记、CD 总览、运行预览和设置表单共用。
+/// 路线 CD 在界面上的统一文字：状态名称、时间格式与账号说明；任务树标记、CD 总览、运行预览和设置表单共用。
 /// </summary>
 internal static class PuloniaCooldownText
 {
@@ -50,8 +50,8 @@ internal static class PuloniaCooldownText
             : Time(next);
 
     /// <summary>
-    /// 路线 CD 所按账户的说明，例如“CD 按账户：小号”。完成记录按账户存放，界面始终说明按哪个账户显示。
+    /// “路线 CD”的标题；有多个账号时写明是谁的，例如“小号的路线 CD”。
     /// </summary>
-    /// <param name="accountName">账户名称。</param>
-    public static string Account(string accountName) => "CD 按账户：" + accountName;
+    /// <param name="accountName">账号名称；只有一个账号时为 null。</param>
+    public static string Title(string? accountName) => accountName is null ? "路线 CD" : accountName + "的路线 CD";
 }

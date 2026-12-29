@@ -197,8 +197,6 @@
                                        Icon="{ui:SymbolIcon AppsList24}">
                         <ui:DropDownButton.Flyout>
                             <ContextMenu>
-                                <ui:MenuItem Header="{i18n:T 运行 BetterGI}"
-                                             Command="{Binding LaunchBetterGiCommand}" />
                                 <ui:MenuItem Header="{Binding WindowSizeModeMenuHeader}"
                                              Command="{Binding ToggleSmallWindowModeCommand}"
                                              ToolTip="{Binding WindowSizeModeMenuToolTip}" />
@@ -257,6 +255,9 @@
                                                  Icon="{ui:SymbolIcon Stethoscope24}"
                                                  ToolTip="{i18n:T 检查并修复影响桌面分身启动的系统设置（远程桌面服务、RDP 补丁残留等）}" />
                                 </ui:MenuItem>
+                                <Separator />
+                                <ui:MenuItem Header="{i18n:T 关闭桌面分身}"
+                                             Command="{Binding CloseSessionCommand, Mode=OneWay}" />
                             </ContextMenu>
                         </ui:DropDownButton.Flyout>
                     </ui:DropDownButton>

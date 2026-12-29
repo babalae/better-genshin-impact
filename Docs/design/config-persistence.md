@@ -1,6 +1,8 @@
 # 配置持久化链路（AllConfig 保存）优化
 
 > 状态：已实施（第 1~3 项） · 2026-09-30
+>
+> 2026-12-28 起设置拆成多份文件：软件设置 `User/config.json` 和每个账号的 `User/Pulonia/accounts/<账号 ID>/settings.json`，见[以账号为中心的重新设计](account-first.md#4-配置跟着账号走)。保存链路不变，由 `PersistedConfigFile<T>` 实现，每份文件一个；下文的 `config.json` 对两种文件都适用。`AllConfig` 改为不保存的组合视图，变更追踪从每份文件自己的根对象开始。
 
 ## 1. 背景
 

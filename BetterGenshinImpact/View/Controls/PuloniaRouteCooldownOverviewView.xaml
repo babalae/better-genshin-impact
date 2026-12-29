@@ -5,7 +5,7 @@
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
              ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
-    <!--  账户窗口的“路线 CD”页签：所选账户的完成记录，按材料分组，可按计划、状态与关键词筛选；显示时重新读取  -->
+    <!--  “管理账号”窗口的“路线 CD”页签：所选账号的完成记录，按材料分组，可按计划、状态与关键词筛选；显示时重新读取  -->
     <b:Interaction.Triggers>
         <b:EventTrigger EventName="Loaded">
             <b:InvokeCommandAction Command="{Binding RefreshCommand, Mode=OneWay}" />

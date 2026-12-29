@@ -1,6 +1,7 @@
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
+using BetterGenshinImpact.Service.GameHosting;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -82,7 +83,7 @@ public sealed record RunScriptRequest([property: Description("脚本种类")] Sc
 
 /// <summary>浏览和直接运行路线、JS 脚本与键鼠脚本。</summary>
 public sealed class ScriptOperations(
-    IPuloniaTaskService tasks,
+    AccountRunScheduler scheduler,
     ScriptFinder scripts,
     PuloniaTaskCreationService taskCreation) : IExternalOperations
 {
@@ -116,9 +117,9 @@ public sealed class ScriptOperations(
     }
 
     /// <summary>直接运行一个脚本。</summary>
-    [ExternalOperation("scripts.run", ExternalAccessLevel.Control, "直接运行一个脚本或一个路线目录，返回运行 ID；之后用 runs.get 查看进度",
+    [ExternalOperation("scripts.run", ExternalAccessLevel.Control, "为账号直接运行一个脚本或一个路线目录，返回运行 ID；游戏没有打开时自动打开，已有任务时排队，之后用 runs.get 查看进度",
         StartsBackgroundWork = true)]
-    public async Task<RunStartedDto> RunAsync(RunScriptRequest request, CancellationToken ct)
+    public async Task<RunStartedDto> RunAsync(RunScriptRequest request, ExternalAccount account, CancellationToken ct)
     {
         var resource = await scripts.FindAsync(request.Type, request.Path, ct).ConfigureAwait(false);
         var task = await taskCreation.BuildAsync(new PuloniaTaskCreationRequest
@@ -130,11 +131,14 @@ public sealed class ScriptOperations(
         }).ConfigureAwait(false);
 
         // 与快速运行相同：建立只含这个脚本的临时计划，不写入计划目录
-        return new RunStartedDto(await tasks.EnqueueTransientAsync(new PuloniaTaskPlan
+        var plan = new PuloniaTaskPlan
         {
+            Id = PuloniaId.QuickRunPlanId,
             Name = resource.DisplayName,
             RootTask = new PuloniaTask { Name = resource.DisplayName, Children = [task] }
-        }, ct).ConfigureAwait(false));
+        };
+        var runs = await scheduler.SubmitAsync(new AccountRunRequest(PuloniaTaskRequest.CreateQuickRun(), [account.Id]) { Plan = plan }, ct: ct).ConfigureAwait(false);
+        return new RunStartedDto(runs[0]);
     }
 
     /// <summary>转换为对外数据。</summary>

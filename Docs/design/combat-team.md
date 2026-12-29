@@ -207,6 +207,8 @@ public sealed record CombatSetup
 
 ### 5.5 战斗队伍目录
 
+> 2026-12-28 起每个账号一份：`User/Pulonia/accounts/<账号 ID>/teams.json`。计划只记录队伍 ID，运行时在运行账号的目录里查找，没有时用该账号的默认队伍并提示；设置方案已删除。见[以账号为中心的重新设计](account-first.md#42-取值顺序)。
+
 单个文件 `User/Pulonia/combat-teams.json`，做法与账户目录 `accounts.json` 相同：带修订号、写锁内原子替换，首次读取时在写锁内建立并保存，主实例与子实例共用。
 
 ```json

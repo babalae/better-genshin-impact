@@ -23,7 +23,7 @@ public sealed partial class PuloniaTaskService
 
         /// <summary>
         /// 固定后的调用请求；请求对象本身不再修改，持久记录和视图直接共用。
-        /// 运行开始确定运行账户后，整体替换为服务器偏移改为账户服务器时区的副本（见 <see cref="UseServerUtcOffset"/>）。
+        /// 运行开始确定运行账号后，整体替换为服务器偏移改为账号服务器时区的副本（见 <see cref="UseServerUtcOffset"/>）。
         /// </summary>
         public PuloniaTaskRequest Request { get; private set; }
 
@@ -64,7 +64,7 @@ public sealed partial class PuloniaTaskService
         public List<PuloniaTaskNodeResult> NodeResults { get; } = [];
 
         /// <summary>
-        /// 本次完成的路线：完成记录已写入账户目录后，随节点结果一起落盘到运行状态，再随运行写入不可变历史。
+        /// 本次完成的路线：完成记录已写入账号目录后，随节点结果一起落盘到运行状态，再随运行写入不可变历史。
         /// </summary>
         public List<PuloniaRouteCompletion> RouteCompletions { get; } = [];
 
@@ -91,7 +91,7 @@ public sealed partial class PuloniaTaskService
         /// <summary>
         /// 提交时间。
         /// </summary>
-        public DateTimeOffset SubmittedAt { get; private init; } = DateTimeOffset.UtcNow;
+        public DateTimeOffset SubmittedAt { get; } = DateTimeOffset.UtcNow;
 
         /// <summary>
         /// 开始时间。
@@ -108,16 +108,26 @@ public sealed partial class PuloniaTaskService
         /// </summary>
         public string? FailureMessage { get; set; }
 
-        /// <summary>运行开始时在游戏里读到的 UID，编辑账户资料不能改写此身份；没有读到时为空，节点执行前不再核验。</summary>
+        /// <summary>运行开始时在游戏里读到的 UID，编辑账号资料不能改写此身份；没有读到时为空，节点执行前不再核验。</summary>
         public string? VerifiedUid { get; set; }
 
         /// <summary>
-        /// 运行账户 ID，运行开始时确定。
+        /// 运行账号 ID：提交时为要求的账号，运行开始时按游戏里登录的账号确定。
         /// </summary>
         public string? AccountId { get; set; }
 
         /// <summary>
-        /// 运行账户的占用句柄：确定运行账户后取得，运行执行流程结束时释放；只在内存中，不落盘。
+        /// 用户正在操作：需要换账号而没有登录资料时，等用户在游戏里切换。
+        /// </summary>
+        public bool IsAttended { get; init; }
+
+        /// <summary>
+        /// 正在等用户在游戏里登录要运行的账号，<see cref="Message"/> 是给他的说明。
+        /// </summary>
+        public bool IsWaitingForLogin { get; set; }
+
+        /// <summary>
+        /// 运行账号的占用句柄：确定运行账号后取得，运行执行流程结束时释放；只在内存中，不落盘。
         /// 只由本运行的执行流程读写。
         /// </summary>
         public IDisposable? AccountOccupancy { get; set; }
@@ -129,47 +139,21 @@ public sealed partial class PuloniaTaskService
         /// <param name="request">已校验的请求。</param>
         /// <param name="planName">计划名称。</param>
         /// <param name="snapshot">固定快照。</param>
-        /// <param name="snapshotJson">快照 JSON；为空时由快照序列化。</param>
-        public RunState(string runId, PuloniaTaskRequest request, string planName,
-            PuloniaTaskSnapshot snapshot, string? snapshotJson = null)
+        public RunState(string runId, PuloniaTaskRequest request, string planName, PuloniaTaskSnapshot snapshot)
         {
             RunId = runId;
             Request = request;
             PlanName = planName;
             Snapshot = snapshot;
-            SnapshotJson = snapshotJson ?? snapshot.ToJson();
+            SnapshotJson = snapshot.ToJson();
             HasReachedStart = request.StartTaskAddress is null;
-        }
-
-        /// <summary>
-        /// 从 state.json 恢复尚未归档的运行；记录已由读取时校验，这里只复制，不重复校验请求。
-        /// </summary>
-        /// <param name="record">排队请求或未能归档的结束运行。</param>
-        public static RunState FromRecord(PuloniaTaskRunRecord record)
-        {
-            var state = new RunState(record.RunId, record.Request, record.PlanName,
-                PuloniaTaskJson.ReadSnapshot(record.SnapshotJson), record.SnapshotJson)
-            {
-                Instance = record.Instance,
-                Status = record.Status,
-                CurrentTaskAddress = record.CurrentTaskAddress,
-                Message = record.Message,
-                SubmittedAt = record.SubmittedAt,
-                StartedAt = record.StartedAt,
-                FinishedAt = record.FinishedAt,
-                VerifiedUid = record.VerifiedUid,
-                AccountId = record.AccountId
-            };
-            state.NodeResults.AddRange(record.NodeResults);
-            state.RouteCompletions.AddRange(record.RouteCompletions);
-            return state;
         }
 
         /// <summary>
         /// 把请求换成服务器偏移为指定值的副本；其余字段与原请求相同。
         /// 调用方必须持有 <see cref="_runsGate"/>。
         /// </summary>
-        /// <param name="serverUtcOffsetMinutes">运行账户服务器时区的分钟偏移。</param>
+        /// <param name="serverUtcOffsetMinutes">运行账号服务器时区的分钟偏移。</param>
         public void UseServerUtcOffset(int serverUtcOffsetMinutes)
         {
             if (Request.ServerUtcOffsetMinutes == serverUtcOffsetMinutes)
@@ -199,6 +183,7 @@ public sealed partial class PuloniaTaskService
             Instance = Instance,
             VerifiedUid = VerifiedUid,
             AccountId = AccountId,
+            IsWaitingForLogin = IsWaitingForLogin,
             RunId = RunId,
             Request = Request,
             PlanName = PlanName,

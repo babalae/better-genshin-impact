@@ -8,7 +8,7 @@ using System.Text.Json;
 namespace BetterGenshinImpact.Service.ExternalAccess.Operations;
 
 /// <summary>
-/// 记录本实例的独立任务运行，供查询和事件共用。界面、快捷键和接口启动的独立任务都经过同一个执行服务，因此都会记录。
+/// 记录当前进程的独立任务运行，供查询和上报状态共用。界面、快捷键和接口启动的独立任务都经过同一个执行服务，因此都会记录。
 /// 只保存在内存中，重启后清空。
 /// </summary>
 public sealed class SoloRunHistory

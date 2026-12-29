@@ -8,7 +8,6 @@ using BetterGenshinImpact.Service.ExternalAccess;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
 using BetterGenshinImpact.Service.ExternalAccess.Events;
 using BetterGenshinImpact.Service.ExternalAccess.Http;
-using BetterGenshinImpact.Service.ExternalAccess.Instances;
 using BetterGenshinImpact.Service.ExternalAccess.Logging;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -25,7 +24,7 @@ public sealed class ExternalWebServerTests : IDisposable
     private readonly ExternalAccessTokenService _tokens;
 
     /// <summary>事件中心。</summary>
-    private readonly ExternalEventHub _events = new("primary");
+    private readonly ExternalEventHub _events = new();
 
     public ExternalWebServerTests()
     {
@@ -42,15 +41,15 @@ public sealed class ExternalWebServerTests : IDisposable
     {
         await using var server = await StartAsync();
         using var anonymous = new HttpClient { BaseAddress = server.Client.BaseAddress };
-        var response = await anonymous.GetAsync("status");
+        var response = await anonymous.GetAsync("scripts");
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Equal(ExternalErrorCodes.Unauthorized, await ReadErrorCodeAsync(response));
         // 只有日志 WebSocket 接受地址中的令牌
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"status?access_token={_tokens.Token}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"scripts?access_token={_tokens.Token}")).StatusCode);
 
-        Assert.Equal(HttpStatusCode.OK, (await server.Client.GetAsync("status")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await server.Client.GetAsync("scripts")).StatusCode);
         _tokens.RegenerateToken();
-        Assert.Equal(HttpStatusCode.Unauthorized, (await server.Client.GetAsync("status")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await server.Client.GetAsync("scripts")).StatusCode);
     }
 
     /// <summary>拒绝非本机 Host，允许网页跨域调用。</summary>
@@ -58,7 +57,7 @@ public sealed class ExternalWebServerTests : IDisposable
     public async Task HostAndCors_ShouldBeChecked()
     {
         await using var server = await StartAsync();
-        using var rebinding = new HttpRequestMessage(HttpMethod.Get, "status");
+        using var rebinding = new HttpRequestMessage(HttpMethod.Get, "scripts");
         rebinding.Headers.Host = "example.com";
         Assert.Equal(HttpStatusCode.BadRequest, (await server.Client.SendAsync(rebinding)).StatusCode);
 
@@ -124,49 +123,16 @@ public sealed class ExternalWebServerTests : IDisposable
         Assert.Equal(ExternalErrorCodes.OperationFailed, await ReadErrorCodeAsync(failed));
         Assert.Equal(ExternalErrorCodes.InternalError, await ReadErrorCodeAsync(await server.Client.GetAsync("version")));
         Assert.Equal(ExternalErrorCodes.NotFound, await ReadErrorCodeAsync(await server.Client.GetAsync("no-such-api")));
-        Assert.Equal(HttpStatusCode.OK, (await server.Client.GetAsync("instances")).StatusCode);
     }
 
-    /// <summary>子实例只接受带自己 ID 的地址，并拒绝只在主实例提供的操作。</summary>
+    /// <summary>端口被占用时报错，由界面提示用户换一个端口。</summary>
     [Fact]
-    public async Task ChildInstance_ShouldCheckAddressAndScope()
-    {
-        var identity = ExternalInstanceIdentity.ForWebView("小号A");
-        await using var server = await StartAsync(identity);
-        Assert.Equal(HttpStatusCode.OK, (await server.Client.GetAsync("status")).StatusCode);
-        Assert.Equal(ExternalErrorCodes.NotAvailable, await ReadErrorCodeAsync(await server.Client.GetAsync("instances")));
-
-        var root = new Uri(server.Client.BaseAddress!, "/");
-        foreach (var path in new[] { "api/v1/status", "i/webview-00000000/api/v1/status" })
-        {
-            var response = await server.Client.GetAsync(new Uri(root, path));
-            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-            Assert.Equal(ExternalErrorCodes.InstanceMismatch, await ReadErrorCodeAsync(response));
-        }
-    }
-
-    /// <summary>主实例拒绝带实例 ID 的地址，避免旧的子实例地址误操作主实例。</summary>
-    [Fact]
-    public async Task PrimaryInstance_ShouldRejectChildAddress()
-    {
-        await using var server = await StartAsync();
-        var response = await server.Client.GetAsync(new Uri(server.Client.BaseAddress!, "/i/child_session/api/v1/status"));
-        Assert.Equal(ExternalErrorCodes.InstanceMismatch, await ReadErrorCodeAsync(response));
-    }
-
-    /// <summary>端口被占用时使用下一个；没有可用端口时报错。</summary>
-    [Fact]
-    public async Task OccupiedPort_ShouldUseNext()
+    public async Task OccupiedPort_ShouldFail()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var occupied = ((IPEndPoint)listener.LocalEndpoint).Port;
-        var free = GetFreePort();
-        var server = CreateServer(ExternalInstanceIdentity.ChildSession);
-        var (application, port) = await server.StartAsync([occupied, free], default);
-        await using var _ = application;
-        Assert.Equal(free, port);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => server.StartAsync([occupied], default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateServer().StartAsync(occupied, default));
     }
 
     /// <summary>切换开关时在同一端口重新监听：停止时主动结束事件流，关闭的接入方式不再提供。</summary>
@@ -174,8 +140,8 @@ public sealed class ExternalWebServerTests : IDisposable
     public async Task SamePort_ShouldBeReusableAfterStop()
     {
         var port = GetFreePort();
-        var (first, _) = await CreateServer(ExternalInstanceIdentity.Primary).StartAsync([port], default);
-        using var client = new HttpClient { BaseAddress = new Uri(ExternalInstanceIdentity.Primary.GetBaseUrl(port) + "/") };
+        var first = await CreateServer().StartAsync(port, default);
+        using var client = new HttpClient { BaseAddress = GetBaseAddress(port) };
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _tokens.Token);
         using var stream = await client.GetAsync("events", HttpCompletionOption.ResponseHeadersRead);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -183,10 +149,8 @@ public sealed class ExternalWebServerTests : IDisposable
         await first.DisposeAsync();
         Assert.False(timeout.IsCancellationRequested);
 
-        var (second, _) = await CreateServer(ExternalInstanceIdentity.Primary, new ExternalAccessFeatures(true, false, false))
-            .StartAsync([port], default);
-        await using var _ = second;
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("status")).StatusCode);
+        await using var second = await CreateServer(new ExternalAccessFeatures(true, false, false)).StartAsync(port, default);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("scripts")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync(new Uri(client.BaseAddress!, "/mcp"), null)).StatusCode);
     }
 
@@ -202,11 +166,11 @@ public sealed class ExternalWebServerTests : IDisposable
         Assert.Equal(": connected", await reader.ReadLineAsync(timeout.Token));
         await reader.ReadLineAsync(timeout.Token);
 
-        _events.Publish("runtime.changed", new { state = "running" });
-        Assert.Equal("event: runtime.changed", await reader.ReadLineAsync(timeout.Token));
+        _events.Publish("account.changed", new { state = "ready" }, "acc_1");
+        Assert.Equal("event: account.changed", await reader.ReadLineAsync(timeout.Token));
         var data = JsonNode.Parse((await reader.ReadLineAsync(timeout.Token))!["data: ".Length..])!;
-        Assert.Equal("primary", (string?)data["instance"]);
-        Assert.Equal("running", (string?)data["data"]!["state"]);
+        Assert.Equal("acc_1", (string?)data["account"]);
+        Assert.Equal("ready", (string?)data["data"]!["state"]);
     }
 
     /// <summary>接口描述需要令牌。</summary>
@@ -264,20 +228,23 @@ public sealed class ExternalWebServerTests : IDisposable
         => (string?)(await response.Content.ReadFromJsonAsync<JsonObject>())!["code"];
 
     /// <summary>建立使用替身操作的服务。</summary>
-    private ExternalWebServer CreateServer(ExternalInstanceIdentity identity, ExternalAccessFeatures? features = null) => new(
-        features ?? new ExternalAccessFeatures(true, true, true), identity, _tokens,
-        new ExternalOperationRegistry([new FakeOperations()], identity.PathPrefix.Length == 0, NullLogger<ExternalOperationRegistry>.Instance),
-        _events, new ExternalLogWebSocketHandler(new ExternalLogHub()));
+    private ExternalWebServer CreateServer(ExternalAccessFeatures? features = null) => new(
+        features ?? new ExternalAccessFeatures(true, true, true), _tokens,
+        new ExternalOperationRegistry([new FakeOperations()], NullLogger<ExternalOperationRegistry>.Instance),
+        _events, new ExternalLogWebSocketHandler(new ExternalLogHub(), FakeAccountCatalog.CreateFinder()));
 
     /// <summary>启动服务并建立带令牌的客户端。</summary>
-    private async Task<TestServer> StartAsync(ExternalInstanceIdentity? identity = null)
+    private async Task<TestServer> StartAsync()
     {
-        identity ??= ExternalInstanceIdentity.Primary;
-        var (application, port) = await CreateServer(identity).StartAsync([GetFreePort(), GetFreePort()], default);
-        var client = new HttpClient { BaseAddress = new Uri(identity.GetBaseUrl(port) + "/") };
+        var port = GetFreePort();
+        var application = await CreateServer().StartAsync(port, default);
+        var client = new HttpClient { BaseAddress = GetBaseAddress(port) };
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _tokens.Token);
         return new TestServer(application, client);
     }
+
+    /// <summary>接口的根地址。</summary>
+    private static Uri GetBaseAddress(int port) => new($"http://127.0.0.1:{port}/api/v1/");
 
     /// <summary>取得一个空闲端口。</summary>
     private static int GetFreePort()
@@ -310,8 +277,8 @@ public sealed class ExternalWebServerTests : IDisposable
     /// <summary>覆盖各种结果和异常的替身操作，ID 取自真实路由。</summary>
     private sealed class FakeOperations : IExternalOperations
     {
-        [ExternalOperation("system.status", ExternalAccessLevel.Read, "状态")]
-        public object GetStatus() => new { ok = true };
+        [ExternalOperation("scripts.list", ExternalAccessLevel.Read, "正常的结果")]
+        public object ListScripts() => new { ok = true };
 
         [ExternalOperation("system.version", ExternalAccessLevel.Read, "未预期的错误")]
         public object GetVersion() => throw new NotSupportedException("内部细节");
@@ -335,8 +302,5 @@ public sealed class ExternalWebServerTests : IDisposable
         public void Start()
         {
         }
-
-        [ExternalOperation("instances.list", ExternalAccessLevel.Read, "只在主实例提供", Scope = ExternalInstanceScope.PrimaryOnly)]
-        public string[] ListInstances() => [];
     }
 }

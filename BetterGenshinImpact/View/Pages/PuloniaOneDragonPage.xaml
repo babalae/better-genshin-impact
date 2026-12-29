@@ -139,29 +139,39 @@
                                Style="{StaticResource SidebarIconButton}"
                                ToolTip="{i18n:T 删除配置}" />
 
-                    <!--  开始与停止：运行中只留停止，避免误点后重复排队；可以选择其他实例时仍允许继续提交  -->
-                    <ui:Button MinWidth="104"
-                               Margin="8,0,0,0"
-                               Appearance="Primary"
-                               Command="{Binding ViewModel.RunCommand, Mode=OneWay}"
-                               Content="{i18n:T 开始运行}"
-                               DockPanel.Dock="Right"
-                               Icon="{ui:SymbolIcon Play24}"
-                               ToolTip="{i18n:T 从头运行这份配置}">
-                        <ui:Button.Style>
-                            <Style BasedOn="{StaticResource {x:Type ui:Button}}" TargetType="ui:Button">
-                                <Style.Triggers>
-                                    <MultiDataTrigger>
-                                        <MultiDataTrigger.Conditions>
-                                            <Condition Binding="{Binding ViewModel.HasActiveRun, Mode=OneWay}" Value="True" />
-                                            <Condition Binding="{Binding ViewModel.RunTargets.IsChoiceVisible, Mode=OneWay}" Value="False" />
-                                        </MultiDataTrigger.Conditions>
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                    </MultiDataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </ui:Button.Style>
-                    </ui:Button>
+                    <!--  开始与停止：当前账号正在运行时只留停止，避免误点后重复排队  -->
+                    <StackPanel VerticalAlignment="Center"
+                                DockPanel.Dock="Right"
+                                Orientation="Horizontal">
+                        <ui:Button MinWidth="104"
+                                   Margin="8,0,0,0"
+                                   Appearance="Primary"
+                                   Command="{Binding ViewModel.RunCommand, Mode=OneWay}"
+                                   Content="{i18n:T 开始运行}"
+                                   Icon="{ui:SymbolIcon Play24}"
+                                   ToolTip="{i18n:T 从头运行这份配置}">
+                            <ui:Button.Style>
+                                <Style BasedOn="{StaticResource {x:Type ui:Button}}" TargetType="ui:Button">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ViewModel.HasActiveRun, Mode=OneWay}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ui:Button.Style>
+                        </ui:Button>
+                        <controls:PuloniaPlanStartView DataContext="{Binding ViewModel.StartOptions, Mode=OneWay}">
+                            <controls:PuloniaPlanStartView.Style>
+                                <Style TargetType="UserControl">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Data.HasActiveRun, Source={StaticResource DragonProxy}, Mode=OneWay}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </controls:PuloniaPlanStartView.Style>
+                        </controls:PuloniaPlanStartView>
+                    </StackPanel>
                     <ui:Button MinWidth="104"
                                Margin="8,0,0,0"
                                Appearance="Danger"
@@ -178,24 +188,20 @@
                                        ToolTip="{i18n:T 更多}">
                         <ui:DropDownButton.Flyout>
                             <ContextMenu>
-                                <!--  配置级共享设置写在配置根节点，传给清单中的全部任务；方案可被多份配置和任务计划复用  -->
+                                <!--  配置级共享设置写在配置根节点，传给清单中的全部任务  -->
                                 <ui:MenuItem Command="{Binding Data.ConfigurePlanSharedSettingsCommand, Source={StaticResource DragonProxy}, Mode=OneWay}"
                                              Header="{i18n:T 配置共享设置…}"
                                              Icon="{ui:SymbolIcon Settings24}"
                                              ToolTip="{i18n:T 修改会传给这份配置中的全部任务，任务自身的修改优先}" />
-                                <ui:MenuItem Command="{Binding Data.ManageSettingsProfilesCommand, Source={StaticResource DragonProxy}, Mode=OneWay}"
-                                             Header="{i18n:T 设置方案…}"
-                                             Icon="{ui:SymbolIcon DocumentSettings20}"
-                                             ToolTip="{i18n:T 管理可复用的共享设置方案}" />
                                 <ui:MenuItem Command="{Binding Data.ManageCombatTeamsCommand, Source={StaticResource DragonProxy}, Mode=OneWay}"
                                              Header="{i18n:T 战斗队伍…}"
                                              Icon="{ui:SymbolIcon People24}"
                                              ToolTip="{i18n:T 管理秘境、首领、幽境危战和地脉花选用的队伍与战斗策略}" />
                                 <Separator />
                                 <ui:MenuItem Command="{Binding Data.ManageGenshinAccountsCommand, Source={StaticResource DragonProxy}, Mode=OneWay}"
-                                             Header="{i18n:T 管理账户…}"
+                                             Header="{i18n:T 管理账号…}"
                                              Icon="{ui:SymbolIcon PersonAccounts24}" />
-                                <!--  打开账户窗口的“路线 CD”，选中这份配置按运行账户设置选出的账户，并按这份配置筛选  -->
+                                <!--  打开“管理账号”窗口的“路线 CD”，选中当前账号，并按这份配置筛选  -->
                                 <ui:MenuItem Command="{Binding Data.ShowRouteCooldownsCommand, Source={StaticResource DragonProxy}, Mode=OneWay}"
                                              Header="{i18n:T 查看路线 CD…}"
                                              Icon="{ui:SymbolIcon Timer24}"
@@ -302,38 +308,10 @@
                                             Focusable="False"
                                             Visibility="{Binding HasWarning, Mode=OneWay, Converter={StaticResource DragonBoolVisibility}}" />
                         </StackPanel>
-                        <!--  运行账户：配置指定了账户，或账户目录有多个账户时显示；规则与任务计划页相同  -->
-                        <StackPanel Style="{StaticResource RunOption}" Visibility="{Binding ViewModel.ShowRunAccountEntry, Mode=OneWay, Converter={StaticResource DragonBoolVisibility}}">
-                            <TextBlock Margin="4,0,8,0"
-                                       Style="{StaticResource RunOptionLabel}"
-                                       Text="{i18n:T 运行账户}" />
-                            <ComboBox MinWidth="170"
-                                      MaxWidth="260"
-                                      AutomationProperties.Name="{i18n:T 运行账户}"
-                                      DisplayMemberPath="Value"
-                                      ItemsSource="{Binding ViewModel.RunAccountOptions, Mode=OneWay}"
-                                      SelectedValue="{Binding ViewModel.SelectedGenshinAccountId, Mode=TwoWay}"
-                                      SelectedValuePath="Key"
-                                      ToolTip="{i18n:T 游戏里登录的账户：不切换，运行开始时按画面右下角的 UID 确定。指定账户：运行前切换到该账户并核验 UID，只能选择填写了 UID 的账户。}" />
-                        </StackPanel>
-                        <!--
-                            运行于：主实例与在线子实例，与任务计划页共用；没有指定账户的配置可多选，每个实例各运行一次，指定账户的配置只能选一个。
-                            只有主实例且有在线子实例时显示。
-                        -->
-                        <controls:PuloniaRunTargetsView MaxWidth="280"
-                                                        Margin="0,8,16,0"
-                                                        DataContext="{Binding ViewModel.RunTargets, Mode=OneWay}"
-                                                        Visibility="{Binding IsChoiceVisible, Mode=OneWay, Converter={StaticResource DragonBoolVisibility}}" />
                     </WrapPanel>
                 </DockPanel>
 
                 <!--  需要处理的问题：没有内容时不占位置  -->
-                <TextBlock Margin="4,8,0,0"
-                           Style="{StaticResource CautionText}"
-                           Text="{Binding ViewModel.RunAccountProblem, Mode=OneWay, TargetNullValue=''}" />
-                <TextBlock Margin="4,8,0,0"
-                           Style="{StaticResource CautionText}"
-                           Text="{Binding ViewModel.AccountMessage, Mode=OneWay}" />
                 <TextBlock Margin="4,8,0,0"
                            Foreground="{DynamicResource SystemFillColorCriticalBrush}"
                            Style="{StaticResource CautionText}"
@@ -443,31 +421,21 @@
                                                Style="{StaticResource CautionText}"
                                                Text="{Binding OneDragonWarning, Mode=OneWay}" />
                                 </StackPanel>
-                                <!--  共享设置标记：挂了方案或本任务有修改时显示，悬停列出方案与修改项；方案缺失时用警示色  -->
+                                <!--  共享设置标记：本任务有修改时显示，悬停列出修改项  -->
                                 <StackPanel Grid.Column="2"
                                             Margin="8,0,0,0"
                                             VerticalAlignment="Center"
                                             Orientation="Horizontal"
                                             ToolTip="{Binding SharedSettingsToolTip, Mode=OneWay}"
-                                            Visibility="{Binding HasSharedSettingsBadge, Mode=OneWay, Converter={StaticResource DragonBoolVisibility}}">
-                                    <ui:SymbolIcon FontSize="12" Symbol="Settings16">
-                                        <ui:SymbolIcon.Style>
-                                            <Style TargetType="ui:SymbolIcon">
-                                                <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsProfileMissing, Mode=OneWay}" Value="True">
-                                                        <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </ui:SymbolIcon.Style>
-                                    </ui:SymbolIcon>
+                                            Visibility="{Binding HasSharedSettings, Mode=OneWay, Converter={StaticResource DragonBoolVisibility}}">
+                                    <ui:SymbolIcon FontSize="12"
+                                                   Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                                   Symbol="Settings16" />
                                     <TextBlock Margin="2,0,0,0"
                                                VerticalAlignment="Center"
                                                FontSize="11"
                                                Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
-                                               Text="{Binding SharedSettingCount, Mode=OneWay}"
-                                               Visibility="{Binding HasSharedSettings, Mode=OneWay, Converter={StaticResource DragonBoolVisibility}}" />
+                                               Text="{Binding SharedSettingCount, Mode=OneWay}" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="3"
                                                  Margin="8,0,0,0"

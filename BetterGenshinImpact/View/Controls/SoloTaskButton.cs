@@ -1,13 +1,14 @@
 using BetterGenshinImpact.ViewModel;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
-using Wpf.Ui.Controls;
+using Button = Wpf.Ui.Controls.Button;
 
 namespace BetterGenshinImpact.View.Controls;
 
 /// <summary>
-/// 独立任务页面统一使用的启动与实例管理按钮。
+/// 独立任务页面统一使用的启动与停止按钮。
 /// 控件只负责展示状态，任务操作仍由 ViewModel 命令完成。
 /// </summary>
 public sealed class SoloTaskButton : Button
@@ -29,6 +30,12 @@ public sealed class SoloTaskButton : Button
         {
             RelativeSource = RelativeSource.Self,
             FallbackValue = false
+        });
+        // 不能点击时在提示中说明原因
+        ToolTipService.SetShowOnDisabled(this, true);
+        SetBinding(ToolTipProperty, new Binding($"{nameof(State)}.{nameof(SoloTaskButtonState.BlockedReason)}")
+        {
+            RelativeSource = RelativeSource.Self
         });
         SetBinding(CommandProperty, new Binding(nameof(ActionCommand))
         {

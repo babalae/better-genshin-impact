@@ -29,6 +29,38 @@
                    FontWeight="SemiBold"
                    Text="{i18n:T 软件设置}" />
 
+        <ui:CardControl Margin="0,0,0,12" Icon="{ui:SymbolIcon PersonAccounts24}">
+            <ui:CardControl.Header>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:TextBlock Grid.Row="0"
+                                  Grid.Column="0"
+                                  FontTypography="Body"
+                                  behavior:SettingSearch.Keywords="多账号 小号 UID 切换账号"
+                                  Text="{i18n:T 账号}"
+                                  TextWrapping="Wrap" />
+                    <ui:TextBlock Grid.Row="1"
+                                  Grid.Column="0"
+                                  Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
+                                  Text="{i18n:T 有多个原神账号时，每个账号有自己的设置、队伍和进度}"
+                                  TextWrapping="Wrap" />
+                    <ui:Button Grid.Row="0"
+                               Grid.RowSpan="2"
+                               Grid.Column="1"
+                               Margin="0,0,36,0"
+                               Command="{Binding ManageAccountsCommand, Mode=OneWay}"
+                               Content="{i18n:T 管理账号}" />
+                </Grid>
+            </ui:CardControl.Header>
+        </ui:CardControl>
+
         <ui:CardControl Margin="0,0,0,12" Icon="{ui:SymbolIcon Globe24}">
             <ui:CardControl.Header>
                 <Grid>
@@ -113,7 +145,7 @@
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="仅本机可以访问；开关和端口修改后立即生效，其他已打开的实例需要重启"
+                                  Text="仅本机可以访问；开关和端口修改后立即生效"
                                   TextWrapping="Wrap" />
                 </Grid>
             </ui:CardExpander.Header>
@@ -130,7 +162,7 @@
                     <ui:TextBlock Grid.Row="0" FontTypography="Body" Text="HTTP API" />
                     <ui:TextBlock Grid.Row="1"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="供网页、机器人等程序查看状态和执行任务，每个实例提供各自的接口"
+                                  Text="供网页、机器人等程序查看状态和执行任务"
                                   TextWrapping="Wrap" />
                     <ui:ToggleSwitch Grid.Row="0"
                                      Grid.RowSpan="2"
@@ -151,7 +183,7 @@
                     <ui:TextBlock Grid.Row="0" FontTypography="Body" Text="WebSocket 实时日志" />
                     <ui:TextBlock Grid.Row="1"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="只在主实例提供，连接时需要访问令牌"
+                                  Text="推送所有账号的日志，连接时需要访问令牌"
                                   TextWrapping="Wrap" />
                     <ui:ToggleSwitch Grid.Row="0"
                                      Grid.RowSpan="2"
@@ -189,7 +221,7 @@
                     <StackPanel Grid.Column="0">
                         <ui:TextBlock FontTypography="Body" Text="监听端口" />
                         <ui:TextBlock Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                      Text="主实例使用的端口，有效范围 1024～65535；子实例从下一个端口开始自动分配"
+                                      Text="有效范围 1024～65535"
                                       TextWrapping="Wrap" />
                     </StackPanel>
                     <ui:TextBox Grid.Column="1"
@@ -207,7 +239,7 @@
                     <StackPanel Grid.Column="0">
                         <ui:TextBlock FontTypography="Body" Text="访问令牌" />
                         <ui:TextBlock Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                      Text="所有实例的 HTTP API、MCP 和实时日志共用；令牌等于本机 BetterGI 的控制权，请勿泄露"
+                                      Text="HTTP API、MCP 和实时日志共用；令牌等于本机 BetterGI 的控制权，请勿泄露"
                                       TextWrapping="Wrap" />
                         <ui:TextBlock Margin="0,4,0,0"
                                       FontFamily="Consolas"
@@ -1977,7 +2009,7 @@
                               MinWidth="100"
                               Margin="0,0,36,0"
                               ItemsSource="{Binding AdventurersGuildCountry}"
-                              SelectedItem="{Binding Config.OtherConfig.AutoFetchDispatchAdventurersGuildCountry, Mode=TwoWay}" />
+                              SelectedItem="{Binding Config.AccountGeneralConfig.AutoFetchDispatchAdventurersGuildCountry, Mode=TwoWay}" />
                     <!--<ui:ToggleSwitch Grid.Row="0"
                                      Grid.RowSpan="2"
                                      Grid.Column="1"
@@ -2010,7 +2042,7 @@
                               MinWidth="100"
                               Margin="0,0,36,0"
                               ItemsSource="{Binding ServerTimeZones}"
-                              SelectedValue="{Binding Config.OtherConfig.ServerTimeZoneOffset}"
+                              SelectedValue="{Binding ServerTimeZoneOffset, Mode=TwoWay}"
                               SelectedValuePath="Item1"
                               DisplayMemberPath="Item2" />
                 </Grid>
@@ -2117,7 +2149,7 @@
                                         MaxWidth="400"
                                         Margin="0,0,8,0"
                                         VerticalAlignment="Stretch"
-                                        Text="{Binding Config.OtherConfig.MiyousheConfig.Cookie, Mode=TwoWay, ValidatesOnNotifyDataErrors=True}" />
+                                        Text="{Binding Config.AccountGeneralConfig.MiyousheConfig.Cookie, Mode=TwoWay, ValidatesOnNotifyDataErrors=True}" />
 
                             <!--  新增帮助按钮  -->
                             <ui:Button Grid.Row="0"
@@ -2155,7 +2187,7 @@
                                              Grid.RowSpan="2"
                                              Grid.Column="1"
                                              Margin="0,0,24,0"
-                                             IsChecked="{Binding Config.OtherConfig.MiyousheConfig.LogSyncCookie, Mode=TwoWay}" />
+                                             IsChecked="{Binding Config.AccountGeneralConfig.MiyousheConfig.LogSyncCookie, Mode=TwoWay}" />
                             <b:Interaction.Triggers>
                                 <b:EventTrigger EventName="Unchecked">
                                     <b:InvokeCommandAction Command="{Binding SwitchMaskEnabledCommand}" />

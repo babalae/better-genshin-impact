@@ -13,6 +13,13 @@ internal static partial class I18nScanner
     [GeneratedRegex(@"I18nService\.Instance\.Translate\(\s*""(?<key>[^""]+)""\s*\)", RegexOptions.CultureInvariant)]
     private static partial Regex CodeTranslationKeyRegex();
 
+    // 文案较多的类用一个私有方法 T 简写 I18nService.Instance.Translate
+    [GeneratedRegex(@"static string T\(string ")]
+    private static partial Regex ShortTranslationDeclarationRegex();
+
+    [GeneratedRegex(@"(?<![\w.])T\(\s*""(?<key>[^""]+)""\s*\)", RegexOptions.CultureInvariant)]
+    private static partial Regex ShortTranslationKeyRegex();
+
     [GeneratedRegex(@"new\s+(?:HotKeySettingModel|StatusItem)\(\s*""(?<key>[^""]+)""", RegexOptions.CultureInvariant)]
     private static partial Regex CodeModelKeyRegex();
 
@@ -54,6 +61,10 @@ internal static partial class I18nScanner
             var source = RemoveComments(File.ReadAllText(filePath));
             AddMatches(CodeTranslationKeyRegex().Matches(source), keys, knownKeys, normalizeCSharpEscapes: true);
             AddMatches(CodeModelKeyRegex().Matches(source), keys, knownKeys, normalizeCSharpEscapes: true);
+            if (ShortTranslationDeclarationRegex().IsMatch(source))
+            {
+                AddMatches(ShortTranslationKeyRegex().Matches(source), keys, knownKeys, normalizeCSharpEscapes: true);
+            }
         }
 
         return new I18nScanResult(keys, xamlFileCount, codeFileCount);

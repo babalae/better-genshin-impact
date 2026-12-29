@@ -124,7 +124,7 @@ public sealed class PuloniaTaskNodeResultViewModel : ObservableObject
     public IReadOnlyList<PuloniaTaskHistoryField> SettingsFields { get; }
 
     /// <summary>
-    /// 能否从这个任务重新执行：运行已结束；切换账户步骤由每次运行自动安排，不能作为起点。
+    /// 能否从这个任务重新执行：运行已结束；切换账号步骤由每次运行自动安排，不能作为起点。
     /// </summary>
     public bool CanStartFrom { get; }
 

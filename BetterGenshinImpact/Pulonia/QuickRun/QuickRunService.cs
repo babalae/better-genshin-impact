@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Script.Repositories;
 using BetterGenshinImpact.GameTask.AutoBoss;
 using BetterGenshinImpact.GameTask.AutoFight.Config;
@@ -14,32 +13,37 @@ using BetterGenshinImpact.GameTask.Cultivation;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
+using BetterGenshinImpact.Service.Interface;
 using Newtonsoft.Json.Linq;
 
 namespace BetterGenshinImpact.Pulonia.QuickRun;
 
 /// <summary>
-/// 快速运行的业务入口：整理条目、读写用户的选择、运行前检查并提交。界面只负责显示和询问。
+/// 快速运行的业务入口：整理条目、读写用户的选择和运行前检查。提交由界面或接口经运行调度完成。
 /// </summary>
 /// <param name="store">计划与设置存储。</param>
-/// <param name="tasks">任务服务，负责排队与执行。</param>
-/// <param name="accounts">账户服务，提供路线完成记录。</param>
+/// <param name="tasks">任务服务，提供可以运行的任务种类。</param>
+/// <param name="accounts">账号服务，提供路线完成记录。</param>
 /// <param name="resources">脚本仓库的资源索引。</param>
 /// <param name="cultivation">养成资料。</param>
-/// <param name="config">全局配置，读取地图追踪的条件配置。</param>
+/// <param name="configs">配置服务，读取账号的地图追踪条件配置。</param>
+/// <param name="accountId">固定使用的账号；为 null 时跟随窗口的当前账号。</param>
 public sealed class QuickRunService(PuloniaTaskStore store, IPuloniaTaskService tasks, IPuloniaAccountService accounts,
-    PuloniaTaskResourceCatalog resources, CultivationCatalog cultivation, AllConfig config)
+    PuloniaTaskResourceCatalog resources, CultivationCatalog cultivation, IAccountConfigService configs, string? accountId = null)
 {
-    /// <summary>设置方案中的路线 CD，以方案 ID 索引；没有设置的方案不在其中。</summary>
-    private IReadOnlyDictionary<string, JToken> _profileCooldowns = new Dictionary<string, JToken>();
-
     /// <summary>本次启动后显示过的运行快照，以运行 ID 索引。</summary>
     private readonly ConcurrentDictionary<string, PuloniaTaskSnapshot> _snapshots = new(StringComparer.Ordinal);
 
-    /// <summary>所显示账户的路线完成记录。</summary>
+    /// <summary>本次启动后提交的运行对应的条目，以运行 ID 索引。</summary>
+    private readonly ConcurrentDictionary<string, QuickRunItem> _items = new(StringComparer.Ordinal);
+
+    /// <summary>使用哪个账号的选择、队伍和完成记录。</summary>
+    private string AccountId => accountId ?? configs.CurrentAccountId;
+
+    /// <summary>账号的路线完成记录。</summary>
     private PuloniaRouteCompletionIndex _completions = PuloniaRouteCompletionIndex.Empty;
 
-    /// <summary>所显示账户的服务器时区偏移。</summary>
+    /// <summary>账号的服务器时区偏移。</summary>
     private int _serverUtcOffsetMinutes = PuloniaServerTime.GetUtcOffsetMinutes();
 
     /// <summary>条目索引；首次加载完成前为空。</summary>
@@ -52,39 +56,27 @@ public sealed class QuickRunService(PuloniaTaskStore store, IPuloniaTaskService 
     public PuloniaCombatTeamSettings Teams { get; private set; } = PuloniaCombatTeamSettings.CreateInitial();
 
     /// <summary>是否有按地图追踪条件换队的规则；有时采集队伍可以选择沿用它。</summary>
-    public bool HasPartyConditions => config.PathingConditionConfig.PartyConditions.Count > 0;
-
-    /// <summary>设置方案，供单项设置选择。</summary>
-    public IReadOnlyList<PuloniaSettingsProfile> Profiles { get; private set; } = [];
-
-    /// <summary>路线刷新时间按哪个账户显示；只有一个账户时为 null，不需要说明。</summary>
-    public string? AccountName { get; private set; }
+    public bool HasPartyConditions => configs.GetFor(AccountId).PathingConditionConfig.PartyConditions.Count > 0;
 
     /// <summary>按当前设置取队伍。</summary>
     public QuickRunTeamResolver TeamResolver => new(Settings.Teams, Teams, HasPartyConditions);
 
-    /// <summary>读取用户的选择、战斗队伍、设置方案和所显示账户的路线完成记录；每次进入页面或运行结束后调用。</summary>
+    /// <summary>为一个账号提供服务，接口用它操作不是窗口当前账号的账号。</summary>
+    /// <param name="id">账号 ID。</param>
+    /// <returns>窗口的当前账号直接使用本对象，页面能看到新开始的运行。</returns>
+    public QuickRunService ForAccount(string id)
+        => id == AccountId ? this : new QuickRunService(store, tasks, accounts, resources, cultivation, configs, id);
+
+    /// <summary>读取账号的选择、战斗队伍和路线完成记录；每次进入页面、换账号或运行结束后调用。</summary>
     /// <param name="ct">取消令牌。</param>
     public async Task RefreshStateAsync(CancellationToken ct = default)
     {
-        Settings = await store.LoadQuickRunAsync(ct).ConfigureAwait(false);
-        Teams = await store.LoadCombatTeamsAsync(ct).ConfigureAwait(false);
-        Profiles = (await store.ListProfilesAsync(ct).ConfigureAwait(false)).Items;
-        _profileCooldowns = Profiles.Where(profile => profile.Settings[PuloniaSettingCatalog.RouteCooldownKey] is not null)
-            .ToDictionary(profile => profile.Id, profile => profile.Settings[PuloniaSettingCatalog.RouteCooldownKey]!, StringComparer.Ordinal);
-
-        // 实际账户由运行时游戏画面的 UID 决定；运行前按最近一次使用的账户显示，与运行预览相同，没有运行过时取第一个
-        var accountSettings = await accounts.LoadAccountsAsync(ct).ConfigureAwait(false);
-        var latestId = await tasks.GetLatestRunAccountIdAsync(ct).ConfigureAwait(false);
-        var account = accountSettings.Accounts.FirstOrDefault(item => item.Id == latestId)
-                      ?? accountSettings.Accounts.FirstOrDefault();
-        AccountName = accountSettings.Accounts.Count > 1 ? account?.Name : null;
-        _completions = account is null
-            ? PuloniaRouteCompletionIndex.Empty
-            : await accounts.GetRouteCompletionIndexAsync(account.Id, ct).ConfigureAwait(false);
-        _serverUtcOffsetMinutes = account is null
-            ? PuloniaServerTime.GetUtcOffsetMinutes()
-            : PuloniaServerTime.GetUtcOffsetMinutes(account.ServerTimeZone);
+        var profiles = (await accounts.LoadAccountsAsync(ct).ConfigureAwait(false)).Accounts;
+        var account = profiles.Find(item => item.Id == AccountId) ?? profiles[0];
+        Settings = await store.LoadQuickRunAsync(ct, account.Id).ConfigureAwait(false);
+        Teams = await store.LoadCombatTeamsAsync(ct, account.Id).ConfigureAwait(false);
+        _completions = await accounts.GetRouteCompletionIndexAsync(account.Id, ct).ConfigureAwait(false);
+        _serverUtcOffsetMinutes = PuloniaServerTime.GetUtcOffsetMinutes(account.ServerTimeZone);
     }
 
     /// <summary>重新建立条目索引：读取脚本仓库索引，并尝试更新养成资料。耗时，在后台执行。</summary>
@@ -115,7 +107,7 @@ public sealed class QuickRunService(PuloniaTaskStore store, IPuloniaTaskService 
     /// <param name="update">修改方法。</param>
     /// <param name="ct">取消令牌。</param>
     public async Task UpdateAsync(Action<QuickRunSettings> update, CancellationToken ct = default)
-        => Settings = await store.UpdateQuickRunAsync(update, ct).ConfigureAwait(false);
+        => Settings = await store.UpdateQuickRunAsync(update, ct, AccountId).ConfigureAwait(false);
 
     /// <summary>条目的设置；没有设置过时返回默认值。</summary>
     /// <param name="item">条目。</param>
@@ -134,8 +126,7 @@ public sealed class QuickRunService(PuloniaTaskStore store, IPuloniaTaskService 
     public QuickRunStatus GetStatus(QuickRunItem item)
     {
         var entry = GetEntry(item);
-        return QuickRunStatusEvaluator.Evaluate(item, GetRouteOption(item), entry.IgnoresCooldown, GetCooldownSettings(entry), Index,
-            CreateStatusContext());
+        return QuickRunStatusEvaluator.Evaluate(item, GetRouteOption(item), entry.IgnoresCooldown, Index, CreateStatusContext());
     }
 
     /// <summary>说明条目会用哪支队伍；路线按仓库标签预估，准确结果在运行前检查时得到。</summary>
@@ -185,49 +176,38 @@ public sealed class QuickRunService(PuloniaTaskStore store, IPuloniaTaskService 
         return new QuickRunPreparation(item, QuickRunPlanBuilder.Build(item, entry, null));
     }
 
-    /// <summary>提交运行并记入最近运行。</summary>
-    /// <param name="preparation">已经齐全的检查结果。</param>
+    /// <summary>记入最近运行，提交后调用。</summary>
+    /// <param name="item">条目。</param>
+    /// <param name="runId">运行 ID。</param>
     /// <param name="ct">取消令牌。</param>
-    /// <returns>运行 ID。</returns>
-    public async Task<string> StartAsync(QuickRunPreparation preparation, CancellationToken ct = default)
+    public Task RecordStartedAsync(QuickRunItem item, string runId, CancellationToken ct = default)
     {
-        var plan = preparation.Plan ?? throw new InvalidOperationException("还没有选好队伍，不能运行。");
-        var runId = await tasks.EnqueueTransientAsync(plan, ct).ConfigureAwait(false);
-        await UpdateAsync(settings =>
+        _items[runId] = item;
+        return UpdateAsync(settings =>
         {
-            var entry = settings.GetOrAddEntry(preparation.Item.Key);
-            entry.Name = preparation.Item.Name;
+            var entry = settings.GetOrAddEntry(item.Key);
+            entry.Name = item.Name;
             entry.LastRunAt = DateTimeOffset.Now;
-        }, ct).ConfigureAwait(false);
-        return runId;
+        }, ct);
     }
 
-    /// <summary>取得没有结束的快速运行，正在执行的在前，排队的按提交顺序排列；包括离开页面前提交的。</summary>
-    /// <param name="ct">取消令牌。</param>
+    /// <summary>从全部运行中取出没有结束的快速运行，正在执行的在前，排队的按提交顺序排列。</summary>
+    /// <param name="runs">全部运行。</param>
+    /// <returns>运行。</returns>
+    public static IReadOnlyList<PuloniaTaskRunView> FindActiveRuns(IEnumerable<PuloniaTaskRunView> runs)
+        => runs.Where(run => run.PlanId == PuloniaId.QuickRunPlanId && PuloniaTaskRunClassifier.IsActive(run.Status))
+            .OrderBy(run => run.Status == PuloniaTaskRunStatus.Queued).ThenBy(run => run.SubmittedAt).ToArray();
+
+    /// <summary>整理一次运行的进度或结果；快照固定不变，只在第一次解析。</summary>
+    /// <param name="run">运行。</param>
     /// <returns>运行说明。</returns>
-    public async Task<IReadOnlyList<QuickRunRunSummary>> GetActiveRunsAsync(CancellationToken ct = default)
-        => (await tasks.ListRunsAsync(ct).ConfigureAwait(false))
-            .Where(run => run.PlanId == PuloniaId.QuickRunPlanId && PuloniaTaskRunClassifier.IsActive(run.Status))
-            .OrderBy(run => run.Status == PuloniaTaskRunStatus.Queued).ThenBy(run => run.SubmittedAt).Select(Summarize).ToArray();
-
-    /// <summary>取得一次快速运行的进度或结果。</summary>
-    /// <param name="runId">运行 ID。</param>
-    /// <param name="ct">取消令牌。</param>
-    /// <returns>运行说明。</returns>
-    public async Task<QuickRunRunSummary> GetRunAsync(string runId, CancellationToken ct = default)
-        => Summarize(await tasks.GetRunAsync(runId, ct).ConfigureAwait(false));
-
-    /// <summary>停止或取消一次运行；不等待执行器退出。</summary>
-    /// <param name="runId">运行 ID。</param>
-    /// <param name="ct">取消令牌。</param>
-    public Task StopAsync(string runId, CancellationToken ct = default) => tasks.RequestCancelAsync(runId, ct);
-
-    /// <summary>整理一次运行；快照固定不变，只在第一次解析。</summary>
-    private QuickRunRunSummary Summarize(PuloniaTaskRunView run)
+    public QuickRunRunSummary Summarize(PuloniaTaskRunView run)
     {
-        var snapshot = _snapshots.GetOrAdd(run.RunId, _ => PuloniaTaskJson.ReadSnapshot(run.SnapshotJson));
-        var taskId = snapshot.RootTask.Children.FirstOrDefault()?.SourceTaskId;
-        return QuickRunRunSummary.Create(run, snapshot, taskId is null ? null : Index.FindByTaskId(taskId));
+        // 还没有开始的运行没有快照，按提交时的记录找到条目
+        if (!_snapshots.TryGetValue(run.RunId, out var snapshot) && PuloniaTaskJson.FindSnapshot(run) is { } loaded)
+            snapshot = _snapshots.GetOrAdd(run.RunId, loaded);
+        var taskId = snapshot?.RootTask.Children.FirstOrDefault()?.SourceTaskId;
+        return QuickRunRunSummary.Create(run, snapshot, taskId is null ? _items.GetValueOrDefault(run.RunId) : Index.FindByTaskId(taskId));
     }
 
     /// <summary>检查路线：只看这次真正会跑的路线，没刷新而会被跳过的不要求角色。</summary>
@@ -249,7 +229,7 @@ public sealed class QuickRunService(PuloniaTaskStore store, IPuloniaTaskService 
         }
 
         // 3. 会因没刷新而跳过的路线不参与角色要求
-        var skipped = ignoresCooldown ? [] : QuickRunStatusEvaluator.GetRouteStatuses(option, GetCooldownSettings(entry), CreateStatusContext())
+        var skipped = ignoresCooldown ? [] : QuickRunStatusEvaluator.GetRouteStatuses(option, CreateStatusContext())
             .Where(route => route.Status.IsSkipped).Select(route => route.Route.Resource.RelativePath).ToHashSet(StringComparer.Ordinal);
         var pending = routes.Where(route => !skipped.Contains(route.Resource.RelativePath)).ToArray();
         if (pending.Length == 0) throw new InvalidOperationException("路线都还没有刷新。");
@@ -262,10 +242,6 @@ public sealed class QuickRunService(PuloniaTaskStore store, IPuloniaTaskService 
         return new QuickRunPreparation(item, QuickRunPlanBuilder.Build(item, entry,
             new QuickRunRoutePlan(option, team, ignoresCooldown, options.SkipsCharacterRoutes ? routes : null)), TotalRoutes: pending.Length);
     }
-
-    /// <summary>条目所用设置方案中的路线 CD；没有时为 null，按自动识别。</summary>
-    private JToken? GetCooldownSettings(QuickRunEntry entry)
-        => entry.ProfileId is { } profileId ? _profileCooldowns.GetValueOrDefault(profileId) : null;
 
     /// <summary>取得计算状态所需的当前情况。</summary>
     private QuickRunStatusContext CreateStatusContext()

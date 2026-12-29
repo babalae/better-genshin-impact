@@ -144,7 +144,7 @@ public sealed partial class AgentLogOperations(string directory)
         }
     }
 
-    /// <summary>由标题行和内容建立一条日志；去掉每条都相同的主实例标识。</summary>
+    /// <summary>由标题行和内容建立一条日志；去掉主程序的标识，它几乎每条都相同。</summary>
     private static Entry CreateEntry(Match header, string body)
     {
         var level = header.Groups["level"].Value switch

@@ -22,7 +22,7 @@ public partial class PuloniaTaskNodeSettingsDialogViewModel : ObservableObject
     /// <summary>节点对应的能力定义；分组或未注册能力为空。</summary>
     private readonly PuloniaTaskDefinition? _definition;
 
-    /// <summary>编辑会话，提供设置方案与路线 CD 的账户。</summary>
+    /// <summary>编辑会话，提供设置方案与路线 CD 的账号。</summary>
     public PuloniaPlanEditingSession Session { get; }
 
     /// <summary>节点所属的计划文档。</summary>
@@ -157,9 +157,9 @@ public partial class PuloniaTaskNodeSettingsDialogViewModel : ObservableObject
             ? PuloniaTaskSettingsEditorViewModel.Create(_registry, _definition, Document.GetOneDragonParameters(Node))
             : null;
         settings?.SetPlanCombatTeam(Document.CombatTeamId);
-        // 累计次数以本页显示路线 CD 的账户为主（统筹设计 5.6，含“CD 按账户”的临时选择）
+        // 累计次数以本页显示路线 CD 的账号为主（统筹设计 5.6）
         if (settings?.DedicatedSettings is AutoBossSettingsViewModel boss)
-            _ = boss.SetProgressScopeAsync(Document.Id, Node.Id, Session.GetCooldownAccount(Document)?.Id);
+            _ = boss.SetProgressScopeAsync(Document.Id, Node.Id, Session.GetCooldownAccount()?.Id);
         return settings;
     }
 

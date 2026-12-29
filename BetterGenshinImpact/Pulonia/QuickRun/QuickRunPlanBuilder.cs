@@ -84,7 +84,6 @@ public static class QuickRunPlanBuilder
         var task = new PuloniaTask
         {
             TaskType = "group",
-            ProfileId = entry.ProfileId,
             Settings = BuildTeamSettings(route.Team),
             Policy = new PuloniaTaskPolicy { FailureBehavior = "continue" }
         };
@@ -108,7 +107,7 @@ public static class QuickRunPlanBuilder
         return task;
     }
 
-    /// <summary>把队伍选择写成共享设置；三种方式都明确写出，避免被设置方案中的队伍覆盖。</summary>
+    /// <summary>把队伍选择写成共享设置；三种方式都明确写出。</summary>
     /// <param name="team">队伍选择。</param>
     /// <returns>共享设置。</returns>
     internal static JObject BuildTeamSettings(QuickRunTeamChoice team) => team.Mode switch

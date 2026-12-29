@@ -56,8 +56,7 @@ public sealed class ExtraTtsConfigurationTests
     {
         var all = new AllConfig();
         var changes = 0;
-        all.OnAnyChangedAction = () => changes++;
-        all.InitEvent();
+        new ConfigChangeTracker(_ => changes++).Track(all.Software);
         all.QuestVoiceConfig.ExtraProviders["openai-speech"].Model = "local-reader";
         Assert.True(changes > 0);
         var serialized = System.Text.Json.JsonSerializer.Serialize(all.QuestVoiceConfig, BetterGenshinImpact.Service.ConfigService.JsonOptions);

@@ -20,7 +20,7 @@ public class ExternalOperationCatalogTests
 
     /// <summary>操作的请求类型；没有参数时为 null。</summary>
     private static Type? GetRequestType(MethodInfo method)
-        => method.GetParameters().Select(parameter => parameter.ParameterType).SingleOrDefault(type => type != typeof(CancellationToken));
+        => method.GetParameters().Select(parameter => parameter.ParameterType).SingleOrDefault(type => type != typeof(CancellationToken) && type != typeof(ExternalAccount));
 
     /// <summary>每个操作恰好对应一条路由，路由也不指向不存在的操作。</summary>
     [Fact]
@@ -38,9 +38,16 @@ public class ExternalOperationCatalogTests
     {
         foreach (var route in ExternalHttpRoutes.All)
         {
-            var requestType = GetRequestType(Operations.Single(item => item.Info.Id == route.OperationId).Method);
+            var method = Operations.Single(item => item.Info.Id == route.OperationId).Method;
+            var requestType = GetRequestType(method);
             foreach (Match match in Regex.Matches(route.Pattern, @"\{(\w+)\}"))
             {
+                if (match.Groups[1].Value == ExternalOperationDispatcher.AccountArgument)
+                {
+                    Assert.Contains(method.GetParameters(), parameter => parameter.ParameterType == typeof(ExternalAccount));
+                    continue;
+                }
+
                 Assert.True(requestType?.GetProperty(match.Groups[1].Value, BindingFlags.IgnoreCase | BindingFlags.Public | BindingFlags.Instance) is not null,
                     $"{route.OperationId} 没有参数 {match.Groups[1].Value}");
             }
@@ -91,11 +98,4 @@ public class ExternalOperationCatalogTests
         Assert.Equal("图片大小", Assert.IsType<TextContentBlock>(content[1]).Text);
         Assert.Single(ExternalMcpTool.ToContent(new ExternalImage([1], "image/jpeg")));
     }
-
-    /// <summary>实例管理和日志只在主实例提供，其他能力每个实例都提供。</summary>
-    [Fact]
-    public void PrimaryOnly_ShouldOnlyCoverInstancesAndLogs()
-        => Assert.All(Operations, item => Assert.Equal(
-            item.Info.Id.StartsWith("instances.") || item.Info.Id.StartsWith("logs."),
-            item.Info.Scope == ExternalInstanceScope.PrimaryOnly));
 }

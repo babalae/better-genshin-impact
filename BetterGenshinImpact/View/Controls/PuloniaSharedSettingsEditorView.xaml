@@ -7,8 +7,8 @@
              ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
              ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
     <!--
-        共享设置编辑器（DataContext 为 PuloniaSharedSettingsEditorViewModel），节点设置窗口与方案管理窗口共用：
-        1. 顶部：说明、方案选择（仅节点）、搜索与筛选
+        共享设置编辑器（DataContext 为 PuloniaSharedSettingsEditorViewModel）：
+        1. 顶部：说明、搜索与筛选
         2. 左侧类别导航：圆点表示本类别有修改，置灰表示当前位置下没有任务使用
         3. 右侧逐项显示有效值、来源与恢复继承；修改立即生效
     -->
@@ -35,7 +35,7 @@
                         <ColumnDefinition Width="36" />
                     </Grid.ColumnDefinitions>
 
-                    <!--  修改标记：本节点（或方案）设置了这一项  -->
+                    <!--  修改标记：本节点设置了这一项  -->
                     <Border Grid.Column="0"
                             Margin="0,2,0,2"
                             Background="{DynamicResource AccentFillColorDefaultBrush}"
@@ -109,7 +109,7 @@
 
                     <!--
                         来源：只显示图标，悬停查看来源文字和沿设置链的每一层取值。
-                        圆点为默认值（方案中为未设置），转折箭头为上层节点的修改，书架为设置方案，铅笔为本节点（方案中为已设置）。
+                        圆点为默认值，转折箭头为上层节点的修改，铅笔为本节点。
                         透明背景让整个方块都能触发悬停说明。
                     -->
                     <Border Grid.Column="3"
@@ -130,10 +130,6 @@
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding SourceKind, Mode=OneWay}" Value="Inherited">
                                             <Setter Property="Symbol" Value="ArrowTurnDownRight20" />
-                                            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding SourceKind, Mode=OneWay}" Value="Profile">
-                                            <Setter Property="Symbol" Value="Library16" />
                                             <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding SourceKind, Mode=OneWay}" Value="Own">
@@ -210,42 +206,11 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!--  顶部：说明、方案、搜索与筛选  -->
+        <!--  顶部：说明、搜索与筛选  -->
         <StackPanel Grid.Row="0">
             <ui:TextBlock Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                           Text="{Binding Description, Mode=OneWay}"
                           TextWrapping="Wrap" />
-            <Grid Margin="0,10,0,0" Visibility="{Binding CanSelectProfile, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <ui:TextBlock Margin="0,0,10,0" VerticalAlignment="Center" Text="设置方案" />
-                <ComboBox Grid.Column="1"
-                          DisplayMemberPath="DisplayName"
-                          IsEnabled="{Binding IsEditable, Mode=OneWay}"
-                          ItemsSource="{Binding ProfileOptions, Mode=OneWay}"
-                          SelectedItem="{Binding SelectedProfileOption, Mode=TwoWay}"
-                          ToolTip="方案中的设置先于本节点自己的修改生效，可在多个计划中复用" />
-                <StackPanel Grid.Column="2" Margin="8,0,0,0" Orientation="Horizontal">
-                    <ui:Button Margin="0,0,6,0"
-                               Command="{Binding EditProfileCommand, Mode=OneWay}"
-                               Content="编辑方案"
-                               IsEnabled="{Binding CanEditProfile, Mode=OneWay}" />
-                    <ui:Button Margin="0,0,6,0"
-                               Command="{Binding SaveAsProfileCommand, Mode=OneWay}"
-                               Content="另存为方案…"
-                               IsEnabled="{Binding IsEditable, Mode=OneWay}"
-                               ToolTip="把本节点当前的设置存成方案，用在其他节点或计划上" />
-                    <ui:Button Command="{Binding ManageProfilesCommand, Mode=OneWay}" Content="管理方案…" />
-                </StackPanel>
-            </Grid>
-            <ui:TextBlock Margin="0,4,0,0"
-                          Foreground="{DynamicResource SystemFillColorCautionBrush}"
-                          Text="{Binding ProfileWarning, Mode=OneWay}"
-                          TextWrapping="Wrap"
-                          Visibility="{Binding HasProfileWarning, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
             <Grid Margin="0,10,0,10">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -258,7 +223,7 @@
                 <CheckBox Grid.Column="1"
                           Margin="12,0,0,0"
                           VerticalAlignment="Center"
-                          Content="{Binding OnlyOverriddenLabel, Mode=OneWay}"
+                          Content="只看本节点修改"
                           IsChecked="{Binding ShowOnlyOverridden, Mode=TwoWay}" />
                 <CheckBox Grid.Column="2"
                           Margin="12,0,0,0"
@@ -325,10 +290,9 @@
                 <ui:Button Margin="0,0,8,0"
                            Command="{Binding RemoveRedundantCommand, Mode=OneWay}"
                            Content="清除与继承值相同的修改"
-                           IsEnabled="{Binding IsEditable, Mode=OneWay}"
-                           Visibility="{Binding ShowsInheritance, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                           IsEnabled="{Binding IsEditable, Mode=OneWay}" />
                 <ui:Button Command="{Binding ResetAllCommand, Mode=OneWay}"
-                           Content="{Binding ResetAllText, Mode=OneWay}"
+                           Content="全部恢复继承"
                            IsEnabled="{Binding IsEditable, Mode=OneWay}" />
             </StackPanel>
         </Grid>

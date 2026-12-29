@@ -145,19 +145,19 @@ public sealed class InventoryStoreTests : IDisposable
     private readonly InventoryCatalog _catalog;
     /// <summary>测试存储。</summary>
     private readonly InventoryStore _store;
-    /// <summary>固定测试账户，与实际账户无关。</summary>
+    /// <summary>固定测试账号，与实际账号无关。</summary>
     private const string AccountId = "acc_test0001";
-    /// <summary>另一个测试账户，用于验证账户之间互不影响。</summary>
+    /// <summary>另一个测试账号，用于验证账号之间互不影响。</summary>
     private const string OtherAccountId = "acc_test0002";
-    /// <summary>交换文件中标识测试账户的 UID，不参与存储路径。</summary>
+    /// <summary>交换文件中标识测试账号的 UID，不参与存储路径。</summary>
     private const string Uid = "100000001";
     /// <summary>测试数据根目录，对应 User/Pulonia。</summary>
     private string DataRoot => Path.Combine(_root, "records");
-    /// <summary>各账户共用的设置与字典目录。</summary>
+    /// <summary>各账号共用的设置与字典目录。</summary>
     private string SharedDirectory => Path.Combine(DataRoot, "inventory");
-    /// <summary>测试账户的库存目录。</summary>
+    /// <summary>测试账号的库存目录。</summary>
     private string AccountDirectory => AccountDirectoryOf(AccountId);
-    /// <summary>一个账户的库存目录。</summary>
+    /// <summary>一个账号的库存目录。</summary>
     private string AccountDirectoryOf(string accountId) => Path.Combine(DataRoot, "accounts", accountId, "inventory");
 
     /// <summary>非公历区域下，新事件及旧错误补建事件的 ID 仍使用可解析的公历 UTC 时间。</summary>
@@ -603,7 +603,7 @@ public sealed class InventoryStoreTests : IDisposable
         Assert.Equal("ReadFailed", document.Errors["甜甜花"].Code);
     }
 
-    /// <summary>清空只移除所选账户的库存目录，其他账户与共用设置保持不变；清空后可以重新写入。</summary>
+    /// <summary>清空只移除所选账号的库存目录，其他账号与共用设置保持不变；清空后可以重新写入。</summary>
     [Fact]
     public async Task Clear_RemovesOnlySelectedAccount()
     {
@@ -618,7 +618,7 @@ public sealed class InventoryStoreTests : IDisposable
         Assert.Equal(3, (await _store.LoadAsync(AccountId)).Inventory.Items["甜甜花"][0].Quantity);
     }
 
-    /// <summary>库存保存在账户目录内，共用设置另存；不合法的账户 ID 在写入任何文件前拒绝。</summary>
+    /// <summary>库存保存在账号目录内，共用设置另存；不合法的账号 ID 在写入任何文件前拒绝。</summary>
     [Fact]
     public async Task Storage_UsesAccountDirectoryAndRejectsInvalidId()
     {
@@ -1014,7 +1014,7 @@ public sealed class InventoryStoreTests : IDisposable
             item => item.Kind == "SourceWarning" && !item.Archived);
     }
 
-    /// <summary>恢复预设值只影响共用设置、补充字典和提醒规则，原文件保留 .bak；各账户的库存、异常和来源名称不变。</summary>
+    /// <summary>恢复预设值只影响共用设置、补充字典和提醒规则，原文件保留 .bak；各账号的库存、异常和来源名称不变。</summary>
     [Fact]
     public async Task ResetToDefaults_RestoresSharedSettingsAndKeepsInventory()
     {
@@ -1040,7 +1040,7 @@ public sealed class InventoryStoreTests : IDisposable
         Assert.Equal("scan", workspace.Sources["scan"].DisplayName);
     }
 
-    /// <summary>置顶按账户隔离，跨实例保存，上报不覆盖，取消和删除均清除标记。</summary>
+    /// <summary>置顶按账号隔离，跨实例保存，上报不覆盖，取消和删除均清除标记。</summary>
     [Fact]
     public async Task Prior_PersistsPerUidAndSurvivesReports()
     {

@@ -764,7 +764,7 @@ public partial class PathExecutor
         await tpTask.OpenBigMapUi();
         bool changeBigMap = false;
         string adventurersGuildCountry =
-            _config.OtherConfig.AutoFetchDispatchAdventurersGuildCountry;
+            _config.AccountGeneralConfig.AutoFetchDispatchAdventurersGuildCountry;
         if (!RunnerContext.Instance.isAutoFetchDispatch && adventurersGuildCountry != "无" && !string.IsNullOrEmpty(adventurersGuildCountry))
         {
             using var ra1 = _runtime.CaptureToRectArea();

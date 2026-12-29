@@ -8,7 +8,7 @@ using BetterGenshinImpact.Pulonia.Services;
 namespace BetterGenshinImpact.ViewModel.Pages.Pulonia;
 
 /// <summary>
-/// CD 总览中的一条完成记录。总览没有计划上下文，状态与剩余时间按记录时规则（完成记录中的 <c>rule</c>）和账户的服务器时区推算，
+/// CD 总览中的一条完成记录。总览没有计划上下文，状态与剩余时间按记录时规则（完成记录中的 <c>rule</c>）和账号的服务器时区推算，
 /// 记录时未识别规则的改按现在的规则表推算；
 /// 计划中的节点按当前规则判定，以任务树标记为准。
 /// </summary>
@@ -17,7 +17,7 @@ public sealed class PuloniaRouteCooldownEntryViewModel
     /// <summary>原始完成记录。</summary>
     public PuloniaRouteCompletion Completion { get; }
 
-    /// <summary>记录身份（账户与路线），供清除使用。</summary>
+    /// <summary>记录身份（账号与路线），供清除使用。</summary>
     public PuloniaCooldownRecordKey Key { get; }
 
     /// <summary>所属的材料分组；列表按它分组显示。</summary>
@@ -58,8 +58,8 @@ public sealed class PuloniaRouteCooldownEntryViewModel
 
     /// <summary>建立一条记录。</summary>
     /// <param name="completion">完成记录。</param>
-    /// <param name="accountId">记录所属账户 ID。</param>
-    /// <param name="serverUtcOffsetMinutes">账户服务器时区的分钟偏移。</param>
+    /// <param name="accountId">记录所属账号 ID。</param>
+    /// <param name="serverUtcOffsetMinutes">账号服务器时区的分钟偏移。</param>
     /// <param name="now">当前时间。</param>
     public PuloniaRouteCooldownEntryViewModel(PuloniaRouteCompletion completion, string accountId,
         int serverUtcOffsetMinutes, DateTimeOffset now)

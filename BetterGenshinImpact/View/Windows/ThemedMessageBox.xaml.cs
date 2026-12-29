@@ -2,6 +2,8 @@ using System;
 using System.Threading.Tasks;
 using System.Windows;
 using BetterGenshinImpact.Helpers.Ui;
+using BetterGenshinImpact.Service.Instance;
+using Microsoft.Extensions.Logging;
 using Wpf.Ui.Controls;
 using MessageBoxButton = System.Windows.MessageBoxButton;
 using MessageBoxResult = System.Windows.MessageBoxResult;
@@ -51,14 +53,7 @@ public partial class ThemedMessageBox : FluentWindow
         // 如果没有明确设置结果，根据按钮类型返回默认的关闭结果
         if (_result == MessageBoxResult.None)
         {
-            _result = _buttonType switch
-            {
-                MessageBoxButton.OK => MessageBoxResult.OK,
-                MessageBoxButton.OKCancel => MessageBoxResult.Cancel,
-                MessageBoxButton.YesNo => MessageBoxResult.No,
-                MessageBoxButton.YesNoCancel => MessageBoxResult.Cancel,
-                _ => MessageBoxResult.None
-            };
+            _result = GetCloseResult(_buttonType);
         }
     }
 
@@ -129,10 +124,36 @@ public partial class ThemedMessageBox : FluentWindow
         MessageBoxResult defaultResult = MessageBoxResult.None,
         Window? owner = null)
     {
+        if (InstanceBootstrap.IsBackgroundProcess)
+        {
+            return ReportWithoutDialog(content, title, button, defaultResult);
+        }
+
         var messageBox = Create(content, title, button, icon, defaultResult, owner);
         var result = messageBox.ShowDialogWithResult();
         return result == MessageBoxResult.None ? defaultResult : result;
     }
+
+    /// <summary>
+    /// 后台进程没有界面，弹窗没有人能看到，还会让任务一直等待：把内容写进日志，按直接关闭窗口处理
+    /// </summary>
+    private static MessageBoxResult ReportWithoutDialog(string content, string title, MessageBoxButton button, MessageBoxResult defaultResult)
+    {
+        App.GetLogger<ThemedMessageBox>().LogWarning("{Title}：{Content}", title, content);
+        return defaultResult != MessageBoxResult.None ? defaultResult : GetCloseResult(button);
+    }
+
+    /// <summary>
+    /// 没有选择任何按钮、直接关闭窗口时的结果
+    /// </summary>
+    private static MessageBoxResult GetCloseResult(MessageBoxButton button) => button switch
+    {
+        MessageBoxButton.OK => MessageBoxResult.OK,
+        MessageBoxButton.OKCancel => MessageBoxResult.Cancel,
+        MessageBoxButton.YesNo => MessageBoxResult.No,
+        MessageBoxButton.YesNoCancel => MessageBoxResult.Cancel,
+        _ => MessageBoxResult.None
+    };
 
     /// <summary>
     /// 创建对话框并设置内容、图标和按钮
@@ -182,11 +203,38 @@ public partial class ThemedMessageBox : FluentWindow
     {
         return Application.Current.Dispatcher.InvokeAsync(() =>
         {
+            if (InstanceBootstrap.IsBackgroundProcess)
+            {
+                return ReportWithoutDialog(content, title, MessageBoxButton.YesNoCancel, MessageBoxResult.None);
+            }
+
             var messageBox = Create(content, title, MessageBoxButton.YesNoCancel, icon, MessageBoxResult.None, owner: null);
             messageBox.PrimaryButton.Content = yesText;
             messageBox.SecondaryButton.Content = noText;
             messageBox.CloseButton.Content = cancelText;
             return messageBox.ShowDialogWithResult();
+        }).Task;
+    }
+
+    /// <summary>
+    /// 异步询问是否做一件事，确定按钮的文字写明要做什么。可以从任何线程调用
+    /// </summary>
+    /// <param name="content">消息内容</param>
+    /// <param name="title">标题</param>
+    /// <param name="confirmText">确定按钮的文字</param>
+    /// <returns>是否确定；直接关闭窗口算取消</returns>
+    public static Task<bool> ConfirmAsync(string content, string title, string confirmText)
+    {
+        return Application.Current.Dispatcher.InvokeAsync(() =>
+        {
+            if (InstanceBootstrap.IsBackgroundProcess)
+            {
+                return ReportWithoutDialog(content, title, MessageBoxButton.OKCancel, MessageBoxResult.None) == MessageBoxResult.OK;
+            }
+
+            var messageBox = Create(content, title, MessageBoxButton.OKCancel, MessageBoxIcon.Question, MessageBoxResult.None, owner: null);
+            messageBox.PrimaryButton.Content = confirmText;
+            return messageBox.ShowDialogWithResult() == MessageBoxResult.OK;
         }).Task;
     }
 

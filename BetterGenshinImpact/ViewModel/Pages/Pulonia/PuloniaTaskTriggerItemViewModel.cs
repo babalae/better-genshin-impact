@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using BetterGenshinImpact.Model;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
+using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace BetterGenshinImpact.ViewModel.Pages.Pulonia;
@@ -20,48 +21,42 @@ public partial class PuloniaTaskTriggerItemViewModel : ObservableObject
     public string Title => IsHotkey ? $"{Trigger.DisplayText}（{Trigger.HotkeyType.ToLocalizedName()}）" : Trigger.DisplayText;
     /// <summary>游标状态和下次执行时间。</summary>
     [ObservableProperty] private string _runtimeText = "正在读取运行状态…";
+    /// <summary>为谁运行，例如“大号、小号 · 同时运行”；只有一个账号时为空。</summary>
+    [ObservableProperty] private string _accountsText = "";
     /// <summary>建立不影响编辑模型的列表项。</summary>
-    public PuloniaTaskTriggerItemViewModel(PuloniaTaskTrigger trigger)
-        => Trigger = trigger.Clone();
+    /// <param name="trigger">触发器</param>
+    /// <param name="accounts">账号列表；还没有读取时为空</param>
+    public PuloniaTaskTriggerItemViewModel(PuloniaTaskTrigger trigger, IReadOnlyList<PuloniaGenshinAccountProfile> accounts)
+    {
+        Trigger = trigger.Clone();
+        SetAccounts(accounts);
+    }
+    /// <summary>账号列表读取完成或变化后更新为谁运行。</summary>
+    /// <param name="accounts">账号列表</param>
+    public void SetAccounts(IReadOnlyList<PuloniaGenshinAccountProfile> accounts)
+    {
+        var names = Trigger.Accounts.Select(id => accounts.FirstOrDefault(account => account.Id == id)?.Name).OfType<string>().ToArray();
+        AccountsText = accounts.Count < 2 ? ""
+            : names.Length == 0 ? IsHotkey ? "眼前的游戏" : accounts[0].Name
+            : string.Join("、", names) + (names.Length < 2 ? "" : Trigger.RunMode == PuloniaAccountRunMode.Parallel ? " · 同时运行" : " · 依次运行");
+    }
     /// <summary>确认取消或校验失败后让单向绑定恢复真实开关值，不留下误导性的选中外观。</summary>
     public void RefreshEnabledBinding() => OnPropertyChanged(nameof(Enabled));
-    /// <summary>
-    /// 只显示与当前配置版本一致的反馈，禁用配置不伪称将执行（统筹设计 9.5）：
-    /// 本实例负责的部分显示实时状态；其他执行实例只显示游标记录的上次处理时刻和是否在线，由调用方逐行给出。
-    /// </summary>
-    /// <param name="status">本实例的运行期反馈；本实例不负责时忽略</param>
-    /// <param name="handledHere">本实例是否负责这个触发器（本实例负责的定时，或主实例上的热键）</param>
-    /// <param name="otherInstances">其他执行实例的状态行，例如“云原神 · 小号a：在线，已处理到 04:30”</param>
-    public void Update(PuloniaTaskTriggerStatus? status, bool handledHere = true, IReadOnlyList<string>? otherInstances = null)
+    /// <summary>只显示与当前配置版本一致的反馈，禁用配置不伪称将执行。</summary>
+    /// <param name="status">运行期反馈；还没有时为空</param>
+    public void Update(PuloniaTaskTriggerStatus? status)
     {
         if (!Trigger.Enabled) { RuntimeText = "未启用"; return; }
-        var lines = new List<string>();
-        // 1. 本实例负责的部分：实时反馈
-        if (handledHere)
-        {
-            if (status is null || status.TriggerActivatedAtUtc != Trigger.ActivatedAtUtc)
-                lines.Add("已保存，稍后开始生效。");
-            else
-            {
-                var parts = new List<string>();
-                // 正常等待时只显示下次时间，其余状态写明结果和原因
-                if (status.RunStatus is not null || status.Outcome != PuloniaTaskTriggerOutcome.Waiting)
-                    parts.Add(GetStatusText(status) + (string.IsNullOrEmpty(status.Message) ? "" : " · " + status.Message));
-                if (status.NextOccurrenceUtc is { } utc)
-                    parts.Add("下次 " + FormatServerTime(utc));
-                if (parts.Count == 0)
-                    parts.Add("已启用");
-                lines.Add((otherInstances is { Count: > 0 } ? "本实例：" : "") + string.Join("\n", parts));
-            }
-        }
-        // 2. 其他执行实例：上次处理时刻与是否在线
-        if (otherInstances is { Count: > 0 })
-            lines.AddRange(otherInstances);
-        if (lines.Count == 0)
-            lines.Add(Trigger.Kind == PuloniaTaskTriggerKind.Hotkey
-                ? "计划热键只在主实例生效，本实例不响应。"
-                : "执行实例不含本实例，本实例不检查这个定时。");
-        RuntimeText = string.Join("\n", lines);
+        if (status is null || status.TriggerActivatedAtUtc != Trigger.ActivatedAtUtc) { RuntimeText = "已保存，稍后开始生效。"; return; }
+        var parts = new List<string>();
+        // 正常等待时只显示下次时间，其余状态写明结果和原因
+        if (status.RunStatus is not null || status.Outcome != PuloniaTaskTriggerOutcome.Waiting)
+            parts.Add(GetStatusText(status) + (string.IsNullOrEmpty(status.Message) ? "" : " · " + status.Message));
+        if (status.NextOccurrenceUtc is { } utc)
+            parts.Add("下次 " + FormatServerTime(utc));
+        if (parts.Count == 0)
+            parts.Add("已启用");
+        RuntimeText = string.Join("\n", parts);
     }
 
     /// <summary>按触发器的服务器时区显示时间；与本机时区不同时附上时差，避免按本机时钟误判。</summary>

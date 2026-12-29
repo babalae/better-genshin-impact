@@ -1,4 +1,3 @@
-using BetterGenshinImpact.Service.ExternalAccess.Instances;
 using BetterGenshinImpact.Service.Instance;
 using Serilog.Events;
 using System;
@@ -10,34 +9,33 @@ using System.Threading.Tasks;
 namespace BetterGenshinImpact.Service.ExternalAccess.Logging;
 
 /// <summary>
-/// 把子实例的日志汇总到主实例。子实例分批转发，主实例收到后与自己的日志一起提供。
+/// 把后台进程的日志汇总到主程序。后台进程分批转发，主程序收到后与自己的日志一起提供。
 /// 转发失败时不写日志，否则失败的记录又会被转发。
 /// </summary>
-public sealed class ExternalLogForwarder(ExternalLogHub logHub, InstanceService instanceService)
+public sealed class ExternalLogForwarder(ExternalLogHub logHub, BackgroundProcessHub processes, RootProcessClient rootProcess)
 {
     /// <summary>两批之间的间隔，用于合并短时间内的多条日志。</summary>
     private static readonly TimeSpan BatchInterval = TimeSpan.FromMilliseconds(200);
 
-    /// <summary>没有连接主实例时重试的间隔。</summary>
+    /// <summary>没有连接主程序时重试的间隔。</summary>
     private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(2);
 
     /// <summary>每批最多转发的条数。</summary>
     internal const int BatchSize = 50;
 
-    /// <summary>每段文字最多转发的字数，与 <see cref="BatchSize"/> 一起保证不超过实例通信 1 MB 的限制。</summary>
+    /// <summary>每段文字最多转发的字数，与 <see cref="BatchSize"/> 一起控制每条消息的大小。</summary>
     internal const int MaxTextLength = 3000;
 
-    /// <summary>主实例开始接收子实例的日志。</summary>
-    public void Receive() => instanceService.LogsReceived += (endpoint, entries) =>
+    /// <summary>主程序开始接收后台进程的日志。</summary>
+    public void Receive() => processes.LogsReceived += (endpoint, entries) =>
     {
-        var instanceId = ExternalInstanceIdentity.From(endpoint).Id;
         foreach (var entry in entries)
         {
-            logHub.Publish(entry, instanceId);
+            logHub.Publish(entry, endpoint.AccountId);
         }
     };
 
-    /// <summary>子实例持续转发日志，直到取消。</summary>
+    /// <summary>后台进程持续转发日志，直到取消。</summary>
     /// <param name="ct">取消令牌。</param>
     public async Task ForwardAsync(CancellationToken ct)
     {
@@ -67,22 +65,22 @@ public sealed class ExternalLogForwarder(ExternalLogHub logHub, InstanceService 
         }
     }
 
-    /// <summary>转发一批日志；没有连接主实例时等待，已连接但失败时放弃这一批。</summary>
+    /// <summary>转发一批日志；没有连接主程序时等待，已连接但失败时放弃这一批。</summary>
     private async Task SendAsync(IReadOnlyList<ExternalLogEvent> logs, CancellationToken ct)
     {
-        while (!instanceService.IsConnectedToRoot)
+        while (!rootProcess.IsConnected)
         {
             await Task.Delay(RetryInterval, ct).ConfigureAwait(false);
         }
 
         try
         {
-            await instanceService.ForwardLogsAsync(new InstanceLogBatch(logs.Select(log => new InstanceLogEntry(log.TimestampUtc, log.LevelValue,
-                log.Source, Truncate(log.Message)!, Truncate(log.Exception), log.Instance)).ToArray()), ct).ConfigureAwait(false);
+            await rootProcess.ForwardLogsAsync(new InstanceLogBatch(logs.Select(log => new InstanceLogEntry(log.TimestampUtc, log.LevelValue,
+                log.Source, Truncate(log.Message)!, Truncate(log.Exception), log.Instance)).ToArray())).ConfigureAwait(false);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
-            // 主实例正在退出或连接刚刚断开，下一批会等待重新连接
+            // 主程序正在退出或连接刚刚断开，下一批会等待重新连接
         }
     }
 

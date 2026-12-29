@@ -612,7 +612,7 @@ public sealed class PluginManager
     {
         if (!CanManagePackages)
         {
-            throw new InvalidOperationException("只有主实例可以安装或卸载插件。");
+            throw new InvalidOperationException("只有主程序可以安装或卸载插件。");
         }
     }
 

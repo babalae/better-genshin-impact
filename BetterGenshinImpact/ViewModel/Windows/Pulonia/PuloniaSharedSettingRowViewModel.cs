@@ -135,8 +135,8 @@ public partial class PuloniaSharedSettingRowViewModel : ObservableObject
     /// <summary>是否有可悬停查看的值来历。</summary>
     public bool HasHistory => !string.IsNullOrEmpty(HistoryText);
 
-    /// <summary>恢复按钮的说明：节点上为恢复继承，方案中为移除。</summary>
-    public string ResetToolTip => _owner.ShowsInheritance ? "恢复继承（移除本节点的这项修改）" : "从方案中移除这一项";
+    /// <summary>恢复按钮的说明。</summary>
+    public string ResetToolTip => "恢复继承（移除本节点的这项修改）";
 
     /// <summary>跨项约束或格式提示。</summary>
     [ObservableProperty]
@@ -190,10 +190,10 @@ public partial class PuloniaSharedSettingRowViewModel : ObservableObject
                     NumberValue = value.Type is JTokenType.Integer or JTokenType.Float ? value.Value<double>() : null;
                     break;
                 case PuloniaSettingEditorKind.Choice or PuloniaSettingEditorKind.CombatTeam:
-                    // 引用的战斗队伍已不存在时补一个选项，说明原因并保留原值
+                    // 当前账号没有所选的战斗队伍时补一个选项，说明原因并保留原值
                     if (Definition.Editor == PuloniaSettingEditorKind.CombatTeam
                         && Choices.All(choice => !JToken.DeepEquals(choice.Value, value)))
-                        Choices = [.. Choices, new PuloniaSettingChoice(value.DeepClone(), "⚠ 战斗队伍已不存在")];
+                        Choices = [.. Choices, new PuloniaSettingChoice(value.DeepClone(), "⚠ 当前账号没有这支队伍，改用默认队伍")];
                     SelectedChoice = Choices.FirstOrDefault(choice => JToken.DeepEquals(choice.Value, value));
                     break;
                 case PuloniaSettingEditorKind.CombatStrategy:
@@ -245,7 +245,7 @@ public partial class PuloniaSharedSettingRowViewModel : ObservableObject
             : new JValue(value.Value));
     }
 
-    /// <summary>恢复继承（方案中为移除该项）。</summary>
+    /// <summary>恢复继承。</summary>
     [RelayCommand]
     private void Reset() => _owner.Reset(this);
 

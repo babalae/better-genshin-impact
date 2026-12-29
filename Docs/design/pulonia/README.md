@@ -22,7 +22,6 @@ Pulonia 是 BetterGI 的任务计划系统，命名空间 `BetterGenshinImpact.P
 | 节点 | 分组或一个具体任务。分组可以设执行次数，也可以引用另一份计划或一个目录 | `PuloniaTask` | 计划内 |
 | 任务类型 | 路线 `pathing`、脚本 `javascript`、键鼠录制 `keymouse`、独立任务 `solo.*`、命令 `shell`，各由一个执行器实现 | `IPuloniaTaskExecutor` | — |
 | 共享设置 | 队伍、战斗、拾取、路线 CD 等设置，可写在任意节点上，传给下面所有任务 | `PuloniaSettingCatalog` | 计划内 |
-| 设置方案 | 命名的一组共享设置，可挂在任意计划的任意节点上复用 | `PuloniaSettingsProfile` | `profiles/` |
 | 任务参数 | 只属于一个任务、不向下传的参数，如秘境名、脚本自定义设置 | `PuloniaTask.Parameters` | 计划内 |
 | 完成后 | 计划跑完后的收尾：检查每日奖励、发送通知，以及可多选的关闭游戏、关闭桌面分身、关机、关闭 BetterGI。被其他计划引用时忽略 | `PuloniaPlanCompletion` | 计划内 |
 | 触发器 | 定时或热键，决定何时发起运行 | `PuloniaTaskTrigger` | 计划内 |

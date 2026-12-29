@@ -120,7 +120,7 @@
                     <TextBlock Style="{StaticResource FixedValue}" Text="{i18n:T 始终开启}" />
                     <StackPanel>
                         <TextBlock Text="{i18n:T 去掉个人信息}" />
-                        <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 文字中的 UID、账户名、Windows 用户名和密钥在发送前替换}" />
+                        <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 文字中的 UID、账号名、Windows 用户名和密钥在发送前替换}" />
                     </StackPanel>
                 </DockPanel>
             </Border>

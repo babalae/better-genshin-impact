@@ -9,7 +9,7 @@
              Foreground="{DynamicResource TextFillColorPrimaryBrush}"
              ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
              ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
-    <!-- 只在页签显示期间读取所选账户的库存。 -->
+    <!-- 只在页签显示期间读取所选账号的库存。 -->
     <b:Interaction.Triggers>
         <b:EventTrigger EventName="Loaded">
             <b:InvokeCommandAction Command="{Binding ShowCommand, Mode=OneWay}" />
@@ -138,7 +138,7 @@
                 </Style>
             </TextBlock.Style>
         </TextBlock>
-        <!-- 工具栏：导入、更多操作、搜索与分类筛选；账户由账户窗口选择，这里不再提供选择。 -->
+        <!-- 工具栏：导入、更多操作、搜索与分类筛选；账号由“管理账号”窗口选择，这里不再提供选择。 -->
         <Grid Grid.Row="1" Margin="0,0,0,8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -147,7 +147,7 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <ui:Button Height="34" Margin="0,0,8,0" Content="导入库存" Icon="{ui:SymbolIcon ArrowDownload24}"
-                       ToolTip="从 JSON 文件导入这个账户的当前库存"
+                       ToolTip="从 JSON 文件导入这个账号的当前库存"
                        Command="{Binding ImportCommand, Mode=OneWay}" IsEnabled="{Binding HasAccount, Mode=OneWay}" />
             <ui:DropDownButton Grid.Column="1" Height="34" Margin="0,0,12,0" Icon="{ui:SymbolIcon MoreHorizontal24}"
                                ToolTip="更多操作" AutomationProperties.Name="更多库存操作">
@@ -191,14 +191,14 @@
                             <MenuItem Header="事件保留数量…" Command="{Binding Data.SetRetentionCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="events" />
                             <Separator />
                             <MenuItem Header="使用图像缓存" IsCheckable="True"
-                                      ToolTip="所有账户共用；关闭仅停用图片缓存，不删除文件。"
+                                      ToolTip="所有账号共用；关闭仅停用图片缓存，不删除文件。"
                                       IsChecked="{Binding Data.UseImageCache, Source={StaticResource InventoryProxy}, Mode=OneWay}"
                                       Command="{Binding Data.ToggleImageCacheCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
                             <MenuItem Header="无图像时显示行号" IsCheckable="True"
                                       IsChecked="{Binding Data.ShowMissingIconRowNumbers, Source={StaticResource InventoryProxy}, Mode=OneWay}"
                                       Command="{Binding Data.ToggleMissingIconRowNumbersCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
                             <MenuItem Header="清理所有图像缓存…" Command="{Binding Data.ClearIconCacheCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
-                            <MenuItem Header="恢复共用设置为预设值…" ToolTip="恢复库存设置、补充字典和提醒规则；各账户的库存不受影响。"
+                            <MenuItem Header="恢复共用设置为预设值…" ToolTip="恢复库存设置、补充字典和提醒规则；各账号的库存不受影响。"
                                       Command="{Binding Data.ResetToDefaultsCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
                         </MenuItem>
                     </ContextMenu>
@@ -465,7 +465,7 @@
                         </Grid>
                     </DataTemplate></DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <!-- 账户窗口右侧较窄时各列先压缩到最小宽度，仍放不下时使用横向滚动；最小宽度保证名称和时间可读。 -->
+                <!-- “管理账号”窗口右侧较窄时各列先压缩到最小宽度，仍放不下时使用横向滚动；最小宽度保证名称和时间可读。 -->
                 <DataGridTextColumn Header="名称" Binding="{Binding Name, Mode=OneWay}" SortMemberPath="ItemNameSortKey" ElementStyle="{StaticResource InventoryName}" Width="156" MinWidth="120" />
                 <DataGridTextColumn Header="类型" Binding="{Binding Category, Mode=OneWay}" ElementStyle="{StaticResource InventoryText}" Width="112" MinWidth="64" />
                 <DataGridTemplateColumn Header="库存" SortMemberPath="Quantity" HeaderStyle="{StaticResource InventoryQuantityHeader}" Width="96" MinWidth="64">
@@ -571,7 +571,7 @@
                                             <ui:Button Padding="8,2" MinHeight="24" Content="打开 log" Margin="0,0,6,0" Command="{Binding Data.OpenNoticeCardEventsCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" />
                                             <ui:Button Padding="8,2" MinHeight="24" Content="舍弃" Margin="0,0,6,0" Command="{Binding Data.ResolveNoticeCardCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" Visibility="{Binding CanResolve, Converter={StaticResource BoolVisibility}, Mode=OneWay}" />
                                             <ui:Button Padding="8,2" MinHeight="24" Content="归档" Margin="0,0,6,0" Command="{Binding Data.ArchiveNoticeCardCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" Visibility="{Binding CanArchive, Converter={StaticResource BoolVisibility}, Mode=OneWay}" />
-                                            <ui:Button Padding="8,2" MinHeight="24" Content="批量归档" Command="{Binding Data.ArchiveNoticeCardBatchCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" Visibility="{Binding CanBatchArchive, Converter={StaticResource BoolVisibility}, Mode=OneWay}" ToolTip="归档本账户中未受阻的同类完成事件。" />
+                                            <ui:Button Padding="8,2" MinHeight="24" Content="批量归档" Command="{Binding Data.ArchiveNoticeCardBatchCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" Visibility="{Binding CanBatchArchive, Converter={StaticResource BoolVisibility}, Mode=OneWay}" ToolTip="归档本账号中未受阻的同类完成事件。" />
                                             </WrapPanel>
                                         </Grid>
                                     </StackPanel>

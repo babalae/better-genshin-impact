@@ -8,18 +8,18 @@ using BetterGenshinImpact.Pulonia.Models;
 namespace BetterGenshinImpact.Pulonia.Services;
 
 /// <summary>
-/// 地图追踪路线 CD 的判定、成功结算与运行预览。完成记录属于运行账户的进度，经账户服务读写；
+/// 地图追踪路线 CD 的判定、成功结算与运行预览。完成记录属于运行账号的进度，经账号服务读写；
 /// 节点结果与本次完成的路线写入本实例的运行状态。
 /// </summary>
 public sealed partial class PuloniaTaskService
 {
     /// <summary>
-    /// 按运行账户的完成记录判定路线 CD：判定前由账户服务比较文件修改时间，其他实例写入或清除后会重新读取。
+    /// 按运行账号的完成记录判定路线 CD：判定前由账号服务比较文件修改时间，其他实例写入或清除后会重新读取。
     /// </summary>
     /// <param name="state">本次运行。</param>
     /// <param name="rule">节点固定的刷新规则。</param>
     /// <param name="ct">运行取消令牌。</param>
-    /// <exception cref="InvalidOperationException">本次运行没有确定运行账户。</exception>
+    /// <exception cref="InvalidOperationException">本次运行没有确定运行账号。</exception>
     private async Task<PuloniaRouteCooldownStatus> GetRouteCooldownStatusAsync(RunState state, PuloniaRouteRefreshRule rule,
         CancellationToken ct)
     {
@@ -29,14 +29,14 @@ public sealed partial class PuloniaTaskService
     }
 
     /// <summary>
-    /// 路线 CD 使用的运行账户。地图追踪节点需要游戏，含它的运行在开始时一定已确定运行账户；没有时说明流程出错，不能继续。
+    /// 路线 CD 使用的运行账号。地图追踪节点需要游戏，含它的运行在开始时一定已确定运行账号；没有时说明流程出错，不能继续。
     /// </summary>
     /// <param name="state">本次运行。</param>
     private static string GetRouteAccountId(RunState state)
-        => state.AccountId ?? throw new InvalidOperationException("地图追踪节点需要按运行账户判定和记录路线 CD，但本次运行没有确定运行账户。");
+        => state.AccountId ?? throw new InvalidOperationException("地图追踪节点需要按运行账号判定和记录路线 CD，但本次运行没有确定运行账号。");
 
     /// <summary>
-    /// 整份路线成功后按固定顺序提交：先写运行账户的完成记录（耐久），再把节点结果和本次完成的路线写入本实例的运行状态。
+    /// 整份路线成功后按固定顺序提交：先写运行账号的完成记录（耐久），再把节点结果和本次完成的路线写入本实例的运行状态。
     /// 两步之间崩溃时完成记录已经存在，下次运行按 CD 跳过；任一步写盘失败都熔断，成功不能被当作可重试的普通节点失败。
     /// </summary>
     /// <param name="state">本次运行。</param>
@@ -62,7 +62,7 @@ public sealed partial class PuloniaTaskService
         };
         // 一旦开始写盘，使用独立时限把整次结算完成，不复用可能随时取消的节点令牌。
         using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        // 2. 第 1 步：在写锁内读改写运行账户的完成记录；同一运行、节点、尝试重复写入时幂等
+        // 2. 第 1 步：在写锁内读改写运行账号的完成记录；同一运行、节点、尝试重复写入时幂等
         try
         {
             await _accounts.RecordRouteCompletionAsync(accountId, completion, cleanup.Token).ConfigureAwait(false);
@@ -119,11 +119,13 @@ public sealed partial class PuloniaTaskService
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposeStarted) != 0, this);
         await _initialization.WaitAsync(ct).ConfigureAwait(false);
-        // 1. 与提交相同地固定快照：运行账户设置、引用与目录展开都按当前配置
+        // 1. 与提交相同地固定快照：运行账号设置、引用与目录展开都按当前配置
         var fixedRequest = CloneAndValidateRequest(request, PuloniaServerTime.GetUtcOffsetMinutes());
-        var prepared = await PrepareRunAsync(fixedRequest, ct).ConfigureAwait(false);
-        // 2. 选账户：调用方指定 → 计划指定 → 本实例最近一次运行的账户 → 列表第一个
-        var (account, notice) = await ResolvePreviewAccountAsync(prepared.Snapshot, accountId, ct).ConfigureAwait(false);
+        var prepared = await PrepareRunAsync(fixedRequest, ct, accountId: accountId).ConfigureAwait(false);
+        // 2. 按快照固定的账号判定；只有一个账号时快照不固定账号，就是它
+        var account = prepared.Snapshot.GenshinAccountJson is { } json
+            ? PuloniaTaskJson.Read<PuloniaGenshinAccountProfile>(json)
+            : (await _accounts.LoadAccountsAsync(ct).ConfigureAwait(false)).Accounts[0];
         var offset = PuloniaServerTime.GetUtcOffsetMinutes(account.ServerTimeZone);
         var index = await _accounts.GetRouteCompletionIndexAsync(account.Id, ct).ConfigureAwait(false);
         var now = DateTimeOffset.UtcNow;
@@ -163,34 +165,6 @@ public sealed partial class PuloniaTaskService
                 RepeatedTaskName = outcome == PuloniaTaskPreviewOutcome.RepeatedInRun ? executed[route] : null
             });
         }
-        return new PuloniaTaskRunPreview(prepared.Plan.Name, account.Id, account.Name, notice, offset, now, items);
-    }
-
-    /// <summary>
-    /// 运行预览读取哪个账户的完成记录：调用方指定的账户；否则计划指定的账户；
-    /// 都没有时先按本实例最近一次运行的账户预测，没有运行过时按列表第一个。实际运行以运行开始时游戏里的 UID 为准。
-    /// </summary>
-    /// <param name="snapshot">预览准备的快照。</param>
-    /// <param name="accountId">调用方要查看的账户 ID；为空时按上面的顺序选择。</param>
-    /// <param name="ct">取消令牌。</param>
-    /// <returns>预览账户与说明（账户已确定或目录只有一个账户时为空）。</returns>
-    private async Task<(PuloniaGenshinAccountProfile Account, string? Notice)> ResolvePreviewAccountAsync(
-        PuloniaTaskSnapshot snapshot, string? accountId, CancellationToken ct)
-    {
-        var accounts = (await _accounts.LoadAccountsAsync(ct).ConfigureAwait(false)).Accounts;
-        // 1. 界面临时切换查看的账户
-        if (accountId is not null)
-            return (accounts.FirstOrDefault(account => account.Id == accountId)
-                    ?? throw new PuloniaTaskValidationException("preview/account_id", "要查看的账户已不存在，请重新选择。"), null);
-        // 2. 计划指定账户：优先用目录中的最新资料（名称、服务器），已被删除时用快照固定的资料
-        if (snapshot.GenshinAccountJson is { } accountJson)
-        {
-            var specified = PuloniaTaskJson.Read<PuloniaGenshinAccountProfile>(accountJson);
-            return (accounts.FirstOrDefault(account => account.Id == specified.Id) ?? specified, null);
-        }
-        // 3. 没有指定账户：开始前不知道会为谁执行，用本实例最近一次运行的账户预测
-        var latestId = await GetLatestRunAccountIdAsync(ct).ConfigureAwait(false);
-        var likely = accounts.FirstOrDefault(account => account.Id == latestId) ?? accounts[0];
-        return (likely, accounts.Count == 1 ? null : $"按账户“{likely.Name}”预测；实际为游戏里登录的账户执行。");
+        return new PuloniaTaskRunPreview(prepared.Plan.Name, account.Id, account.Name, prepared.Snapshot.Notices, offset, now, items);
     }
 }

@@ -11,8 +11,8 @@ using System.Threading.Tasks;
 namespace BetterGenshinImpact.Service.Agent;
 
 /// <summary>
-/// 发送给模型之前去掉个人信息：UID 和账户名换成代号，Windows 用户名、用户目录和密钥换成固定文字。
-/// 代号在显示和执行操作时换回原来的内容，所以用户照常说账户名即可。
+/// 发送给模型之前去掉个人信息：UID 和账号名换成代号，Windows 用户名、用户目录和密钥换成固定文字。
+/// 代号在显示和执行操作时换回原来的内容，所以用户照常说账号名即可。
 /// </summary>
 public sealed partial class AgentPrivacyFilter(IPuloniaAccountService accounts, AllConfig config, AgentConnectionService connection)
 {
@@ -35,7 +35,7 @@ public sealed partial class AgentPrivacyFilter(IPuloniaAccountService accounts, 
     /// <param name="Original">换回时使用的原文；不需要换回时为 null。</param>
     private sealed record Rule(Regex Pattern, string Replacement, string? Original = null);
 
-    /// <summary>按当前的账户和密钥更新规则，每次发送前调用。</summary>
+    /// <summary>按当前的账号和密钥更新规则，每次发送前调用。</summary>
     public async Task RefreshAsync(CancellationToken ct)
     {
         var profiles = (await accounts.LoadAccountsAsync(ct).ConfigureAwait(false)).Accounts;
@@ -45,7 +45,7 @@ public sealed partial class AgentPrivacyFilter(IPuloniaAccountService accounts, 
     }
 
     /// <summary>建立规则。</summary>
-    /// <param name="profiles">账户名和 UID。</param>
+    /// <param name="profiles">账号名和 UID。</param>
     /// <param name="secrets">密钥。</param>
     /// <param name="userDirectory">用户目录。</param>
     /// <param name="userName">Windows 用户名。</param>
@@ -58,7 +58,7 @@ public sealed partial class AgentPrivacyFilter(IPuloniaAccountService accounts, 
             select new Rule(new Regex(Regex.Escape(secret.Trim())), "[密钥]"));
         rules.Add(new Rule(SecretPattern(), "[密钥]"));
 
-        // 2. 账户，代号按账户顺序编号
+        // 2. 账号，代号按账号顺序编号
         foreach (var (index, profile) in profiles.Index())
         {
             if (!string.IsNullOrWhiteSpace(profile.Uid))
@@ -68,7 +68,7 @@ public sealed partial class AgentPrivacyFilter(IPuloniaAccountService accounts, 
 
             if (IsIdentifying(profile.Name))
             {
-                rules.Add(new Rule(CreateWordPattern(profile.Name), $"[账户{index + 1}]", profile.Name));
+                rules.Add(new Rule(CreateWordPattern(profile.Name), $"[账号{index + 1}]", profile.Name));
             }
         }
 
@@ -93,9 +93,9 @@ public sealed partial class AgentPrivacyFilter(IPuloniaAccountService accounts, 
     public string Restore(string text) => _rules.Where(rule => rule.Original is not null)
         .Aggregate(text, (current, rule) => current.Replace(rule.Replacement, rule.Original));
 
-    /// <summary>账户名是否能说明用户是谁；默认名称和过短的名称不替换，否则会误伤大量无关文字。</summary>
+    /// <summary>账号名是否能说明用户是谁；默认名称和过短的名称不替换，否则会误伤大量无关文字。</summary>
     private static bool IsIdentifying(string name)
-        => name.Length >= (name.All(char.IsAscii) ? 4 : 2) && name is not (PuloniaGenshinAccountProfile.MyAccountName or "新账户");
+        => name.Length >= (name.All(char.IsAscii) ? 4 : 2) && name is not (PuloniaGenshinAccountProfile.MyAccountName or "新账号" or "我的账户" or "新账户");
 
     /// <summary>匹配一个名称；英文名称要求前后不是字母和数字，避免替换单词的一部分。</summary>
     private static Regex CreateWordPattern(string name)

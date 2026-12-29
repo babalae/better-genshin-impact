@@ -56,7 +56,7 @@ public class ExternalLogTests
     {
         Publish("webview-a", 1);
         var log = JsonSerializer.SerializeToNode(_hub.GetRecent(new ExternalLogFilter(LogEventLevel.Debug)), ExternalAccessJson.WriteOptions)![0]!;
-        Assert.Equal(("webview-a", "Information"), ((string?)log["instanceId"], (string?)log["level"]));
+        Assert.Equal(("webview-a", "Information"), ((string?)log["account"], (string?)log["level"]));
         Assert.Null(log["levelValue"]);
     }
 
