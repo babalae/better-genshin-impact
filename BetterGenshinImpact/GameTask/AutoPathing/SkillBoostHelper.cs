@@ -515,6 +515,13 @@ public partial class PathExecutor
                         InputHub.Foreground.SimulateAction(GIActions.Jump);
                     }
                     _jumpFlySafetyPending = false;
+                    if (landingDue && !mwkShouldApproach)
+                    {
+                        // 此轮不再移动，但要释放此前 Run 路段可能按住的冲刺键。
+                        if (PartyConfig.MwkDisableSprintEnabled && (justBoarded || GetMavikaIconState() == 3))
+                            InputHub.Foreground.SimulateAction(GIActions.SprintMouse, KeyType.KeyUp);
+                        return true;
+                    }
                 }
 
                 if (mwkShouldApproach && state.PendingApproach)
