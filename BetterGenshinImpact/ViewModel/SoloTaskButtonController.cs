@@ -1,29 +1,29 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
-using System.Windows;
 using BetterGenshinImpact.GameTask.SoloTask;
 using BetterGenshinImpact.GameTask.SoloTask.Execution;
 using BetterGenshinImpact.Helpers;
-using BetterGenshinImpact.Service.Instance;
+using BetterGenshinImpact.Service.ExternalAccess.Operations;
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.Service.Interface;
-using BetterGenshinImpact.View.Windows;
+using BetterGenshinImpact.ViewModel.Games;
 using Newtonsoft.Json.Linq;
-using Wpf.Ui.Violeta.Controls;
 
 namespace BetterGenshinImpact.ViewModel;
 
 /// <summary>
 /// 独立任务按钮（<see cref="BetterGenshinImpact.View.Controls.SoloTaskButton"/>）的行为：
-/// 按实例状态刷新按钮，单实例时直接启动或停止，多实例时打开实例管理窗口。独立任务页与一条龙页共用
+/// 为界面选择的账号启动或停止任务，并按它正在做的事刷新按钮。独立任务页与一条龙页共用
 /// </summary>
 public sealed class SoloTaskButtonController
 {
     /// <summary>
-    /// 多实例连接与独立任务操作服务
+    /// 各账号的游戏
     /// </summary>
-    private readonly InstanceService _instanceService;
+    private readonly AccountGameActions _games;
 
     /// <summary>
     /// 独立任务注册表，提供显示名与参数序列化
@@ -31,7 +31,7 @@ public sealed class SoloTaskButtonController
     private readonly SoloTaskRegistry _registry;
 
     /// <summary>
-    /// 配置服务，生成启动定义前把配置落盘，供目标实例读取
+    /// 配置服务，生成启动定义前把配置落盘，任务从文件读取其余配置
     /// </summary>
     private readonly IConfigService _configService;
 
@@ -41,9 +41,9 @@ public sealed class SoloTaskButtonController
     private readonly IReadOnlyList<SoloTaskButtonState> _states;
 
     /// <summary>
-    /// 本控制器发出的启动或停止请求是否仍在等待目标实例确认；为 true 时所有按钮统一禁用
+    /// 本控制器发出的、还没有完成的请求所属的任务；没有时为 null
     /// </summary>
-    private bool _operationPending;
+    private string? _pendingTaskId;
 
     /// <summary>
     /// 按钮状态刷新完成后在 UI 线程触发
@@ -51,52 +51,44 @@ public sealed class SoloTaskButtonController
     public event EventHandler? Refreshed;
 
     /// <summary>
-    /// 创建按钮控制器，订阅实例连接与任务状态变化并立即刷新一次
+    /// 创建按钮控制器，订阅游戏状态和账号变化并立即刷新一次
     /// </summary>
-    /// <param name="instanceService">多实例连接与独立任务操作服务</param>
+    /// <param name="games">各账号的游戏</param>
     /// <param name="registry">独立任务注册表</param>
     /// <param name="configService">配置服务</param>
     /// <param name="states">由本控制器刷新的按钮状态</param>
-    public SoloTaskButtonController(
-        InstanceService instanceService,
-        SoloTaskRegistry registry,
-        IConfigService configService,
+    public SoloTaskButtonController(AccountGameActions games, SoloTaskRegistry registry, IConfigService configService,
         IEnumerable<SoloTaskButtonState> states)
     {
-        _instanceService = instanceService;
+        _games = games;
         _registry = registry;
         _configService = configService;
         _states = states.ToList();
-        _instanceService.ConnectedInstancesChanged += OnInstancesChanged;
-        _instanceService.SoloTaskStatusesChanged += OnInstancesChanged;
+        _games.Changed += () => UIDispatcherHelper.BeginInvoke(Refresh);
+        _configService.Get().AccountChanged += _ => Refresh();
         Refresh();
     }
 
     /// <summary>
-    /// 根据当前可管理实例数量和真实任务状态刷新全部按钮
+    /// 根据当前账号正在做的事刷新全部按钮
     /// </summary>
     public void Refresh()
     {
-        var targets = _instanceService.GetSoloTaskTargets();
-        var statuses = targets.Select(_instanceService.GetSoloTaskStatus).ToArray();
+        var activity = _games.Find(_games.CurrentAccountId)?.Report.Activity;
         foreach (var state in _states)
         {
-            var taskId = state.TaskId;
-            var activeRunCount = statuses.Count(status => status.IsActive && status.TaskId == taskId);
-            var singleState = targets.Length == 1 && statuses[0].TaskId == taskId
-                ? statuses[0].State
-                : SoloTaskRunState.Idle;
-            var isBlockedByOtherTask = targets.Length == 1
-                                       && statuses[0].IsActive
-                                       && statuses[0].TaskId != taskId;
-            state.Update(targets.Length, activeRunCount, singleState, isBlockedByOtherTask, _operationPending);
+            state.IsRunning = activity?.SoloTaskId == state.TaskId;
+            state.IsPending = _pendingTaskId == state.TaskId;
+            state.BlockedReason = activity is not null && !state.IsRunning
+                ? string.Format(I18nService.Instance.Translate("正在做 {0}"), activity.Name ?? I18nService.Instance.Translate("任务"))
+                : null;
         }
 
         Refreshed?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
-    /// 按参数对象生成启动定义。生成前把配置落盘：子实例从同一份配置文件读取任务用到的其余配置
+    /// 按参数对象生成启动定义。生成前把配置落盘：任务从文件读取用到的其余配置
     /// </summary>
     /// <param name="taskId">任务标识</param>
     /// <param name="param">参数对象，类型必须是该任务的参数类型</param>
@@ -113,96 +105,44 @@ public sealed class SoloTaskButtonController
     }
 
     /// <summary>
-    /// 处理按钮点击：多实例时打开实例管理窗口；单实例时运行中则停止，空闲则启动
+    /// 处理按钮点击：正在做这个任务时停止，否则启动
     /// </summary>
     /// <param name="taskId">任务标识</param>
     /// <param name="definitionFactory">启动前生成启动定义；返回 null 表示校验失败或用户取消</param>
-    public async Task ManageAsync(string taskId, Func<Task<SoloTaskStartDefinition?>> definitionFactory)
+    public async Task ToggleAsync(string taskId, Func<Task<SoloTaskStartDefinition?>> definitionFactory)
     {
-        var targets = _instanceService.GetSoloTaskTargets();
-        if (targets.Length > 1)
+        if (_pendingTaskId is not null)
         {
-            var window = new SoloTaskInstanceWindow(_instanceService, _registry, taskId, definitionFactory)
-            {
-                Owner = Application.Current.MainWindow
-            };
-            window.ShowDialog();
-            Refresh();
             return;
         }
 
-        var target = targets.Single();
-        var status = _instanceService.GetSoloTaskStatus(target);
-        if (status.IsActive && status.TaskId != taskId)
-        {
-            Toast.Warning($"当前实例正在运行“{_registry.GetDisplayName(status.TaskId)}”，请先等待该任务结束或使用其停止入口。");
-            return;
-        }
-
-        _operationPending = true;
+        _pendingTaskId = taskId;
         Refresh();
         try
         {
-            SoloTaskOperationResponse response;
-            if (status.IsActive && status.RunId is Guid runId)
+            if (_games.Find(_games.CurrentAccountId)?.Report.Activity is { } activity && activity.SoloTaskId == taskId)
             {
-                response = await _instanceService.StopSoloTaskAsync(target, runId);
+                await _games.ExecuteAsync(_games.CurrentAccountId, GameActionKind.StopActivity);
             }
-            else
+            else if (await definitionFactory() is { } definition)
             {
-                var definition = await definitionFactory();
-                if (definition is null)
-                {
-                    return;
-                }
-
-                response = await _instanceService.StartSoloTaskAsync(target, definition.CreateRequest());
+                await StartAsync(definition);
             }
-
-            if (!response.Accepted)
-            {
-                Toast.Warning(response.ErrorMessage ?? "目标实例拒绝了本次操作。");
-            }
-        }
-        catch (TimeoutException ex)
-        {
-            try
-            {
-                await _instanceService.RefreshSoloTaskStatusAsync(target);
-            }
-            catch
-            {
-                // 查询失败时保留原始超时提示，连接状态事件会继续校正按钮。
-            }
-
-            await ThemedMessageBox.WarningAsync($"独立任务操作等待确认超时：{ex.Message}", "独立任务");
-        }
-        catch (Exception ex)
-        {
-            await ThemedMessageBox.ErrorAsync($"独立任务操作失败：{ex.Message}", "独立任务");
         }
         finally
         {
-            _operationPending = false;
+            _pendingTaskId = null;
             Refresh();
         }
     }
 
     /// <summary>
-    /// 在当前实例启动任务，不打开实例管理窗口。用于命令行等只针对本实例的入口
+    /// 为界面选择的账号启动任务
     /// </summary>
     /// <param name="definition">启动定义</param>
-    /// <returns>当前实例的启动结果</returns>
-    public Task<SoloTaskOperationResponse> StartOnCurrentInstanceAsync(SoloTaskStartDefinition definition)
-    {
-        return _instanceService.StartSoloTaskAsync(_instanceService.Context.ToEndpoint(), definition.CreateRequest());
-    }
-
-    /// <summary>
-    /// 实例连接或任务状态变化后切回 UI 线程刷新
-    /// </summary>
-    private void OnInstancesChanged(object? sender, EventArgs e)
-    {
-        UIDispatcherHelper.BeginInvoke(Refresh);
-    }
+    private Task StartAsync(SoloTaskStartDefinition definition)
+        => _games.StartAsync(_games.CurrentAccountId, _registry.GetDisplayName(definition.TaskId), "soloRuns.start",
+            new StartSoloRunRequest(definition.TaskId, definition.Parameters is { } parameters
+                ? JsonNode.Parse(parameters.ToString())!.AsObject()
+                : null));
 }

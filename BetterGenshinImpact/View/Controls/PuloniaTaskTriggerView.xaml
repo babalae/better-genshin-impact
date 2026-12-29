@@ -188,12 +188,13 @@
                                                  OffContent=""
                                                  OnContent=""
                                                  ToolTip="{i18n:T 启用 / 停用（立即保存）}" />
-                                <TextBlock Grid.Row="1"
-                                           Grid.Column="1"
-                                           Grid.ColumnSpan="2"
-                                           Margin="0,4,0,0"
-                                           Style="{StaticResource OptionalText}"
-                                           Text="{Binding RuntimeText, Mode=OneWay}" />
+                                <StackPanel Grid.Row="1"
+                                            Grid.Column="1"
+                                            Grid.ColumnSpan="2"
+                                            Margin="0,4,0,0">
+                                    <TextBlock Style="{StaticResource OptionalText}" Text="{Binding AccountsText, Mode=OneWay}" />
+                                    <TextBlock Style="{StaticResource OptionalText}" Text="{Binding RuntimeText, Mode=OneWay}" />
+                                </StackPanel>
                             </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
@@ -375,51 +376,61 @@
                                     </ItemsControl.ItemsPanel>
                                 </ItemsControl>
                             </Border>
+                            <!--  会怎么运行：谁先开始、在哪里、都做完后做什么  -->
+                            <Border>
+                                <Border.Style>
+                                    <Style TargetType="Border" BasedOn="{StaticResource SettingBody}">
+                                        <Setter Property="Padding" Value="16,8,16,8" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Steps.Count, Mode=OneWay}" Value="0">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <controls:AccountRunStepsView DataContext="{Binding Steps, Mode=OneWay}" />
+                            </Border>
+                            <!--  定时打开桌面分身时不能自动登录 Windows 的提醒  -->
+                            <Border DataContext="{Binding Data, Source={StaticResource TriggerPageProxy}, Mode=OneWay}">
+                                <Border.Style>
+                                    <Style TargetType="Border" BasedOn="{StaticResource SettingBody}">
+                                        <Setter Property="Padding" Value="16,10,16,10" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding DesktopHint, Mode=OneWay}" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <DockPanel>
+                                    <ui:SymbolIcon Margin="0,0,12,0"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="20"
+                                                   Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                                   Symbol="Warning24" />
+                                    <ui:Button Margin="12,0,0,0"
+                                               Command="{Binding SaveDesktopPasswordCommand, Mode=OneWay}"
+                                               Content="{i18n:T 保存登录密码}"
+                                               DockPanel.Dock="Right"
+                                               Visibility="{Binding CanSaveDesktopPassword, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+                                    <TextBlock VerticalAlignment="Center"
+                                               Text="{Binding DesktopHint, Mode=OneWay}"
+                                               TextWrapping="Wrap" />
+                                </DockPanel>
+                            </Border>
                         </StackPanel>
                     </Border>
 
-                    <!--  定时：执行时间与执行实例  -->
+                    <!--  定时：执行时间  -->
                     <StackPanel Visibility="{Binding IsSchedule, Mode=OneWay, Converter={StaticResource BoolVisibility}}">
                         <!--  定时触发只保存控件输出的一份 Cron：简单设置与 Cron 模式只是两种编辑方式，不建立额外日程状态  -->
                         <controls:PuloniaScheduleEditor />
-                        <!--
-                            执行实例（统筹设计 9.5）：列出主实例、桌面分身与已建立的云原神实例，不要求在线。
-                            计划没有指定账户时可多选，指定账户时只能选一个（单选按钮，互斥由视图模型处理）。
-                        -->
-                        <HeaderedContentControl Style="{StaticResource SettingSection}"
-                                                Header="{i18n:T 执行实例}"
-                                                Content="{Binding InstanceHint, Mode=OneWay}" />
-                        <Border Padding="16,10,4,10" Style="{StaticResource SettingCard}">
-                            <ItemsControl AutomationProperties.Name="{i18n:T 执行实例}"
-                                          Focusable="False"
-                                          ItemsSource="{Binding InstanceOptions, Mode=OneWay}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <WrapPanel />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Grid Margin="0,0,24,0">
-                                            <CheckBox Content="{Binding InstanceName, Mode=OneWay}"
-                                                      IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                                      Style="{StaticResource SettingCheck}"
-                                                      Visibility="{Binding IsMultiSelect, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
-                                            <RadioButton Content="{Binding InstanceName, Mode=OneWay}"
-                                                         IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                                         Visibility="{Binding IsMultiSelect, Mode=OneWay, Converter={StaticResource BoolVisibilityRevert}}" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </Border>
                     </StackPanel>
 
-                    <!--  快捷键：没有执行实例，计划热键只在主实例注册和执行  -->
+                    <!--  快捷键  -->
                     <StackPanel Visibility="{Binding IsHotkey, Mode=OneWay, Converter={StaticResource BoolVisibility}}">
                         <HeaderedContentControl Style="{StaticResource SettingSection}"
-                                                Header="{i18n:T 快捷键}"
-                                                Content="{Binding InstanceHint, Mode=OneWay}" />
+                                                Header="{i18n:T 快捷键}" />
                         <Border Style="{StaticResource SettingCard}">
                             <StackPanel Margin="16,12,4,0">
                                 <UniformGrid Style="{StaticResource SettingFields}">
@@ -447,10 +458,24 @@
                         </Border>
                     </StackPanel>
 
-                    <!--  运行规则；触发器不再选择账户：运行账户由计划的运行账户设置和游戏里的 UID 决定  -->
+                    <!--  为谁运行：只有一个账号时不需要选择  -->
+                    <StackPanel Visibility="{Binding Accounts.HasMultipleAccounts, Mode=OneWay, Converter={StaticResource BoolVisibility}}">
+                        <HeaderedContentControl Style="{StaticResource SettingSection}" Header="{i18n:T 为谁运行}" />
+                        <Border Padding="16,14,16,4" Style="{StaticResource SettingCard}">
+                            <StackPanel>
+                                <controls:AccountRunSelectionView DataContext="{Binding Accounts, Mode=OneWay}" />
+                                <TextBlock Margin="0,0,0,10"
+                                           Style="{StaticResource OptionalText}"
+                                           Text="{i18n:T 不选择时，为眼前的游戏运行}"
+                                           Visibility="{Binding IsHotkey, Mode=OneWay, Converter={StaticResource BoolVisibility}}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!--  运行规则  -->
                     <HeaderedContentControl Style="{StaticResource SettingSection}"
                                             Header="{i18n:T 运行规则}"
-                                            Content="{i18n:T 不同计划自动排队依次执行，不会同时操作游戏。选择“停止当前任务”时，保存或启用前会再次确认。}" />
+                                            Content="{i18n:T 同一个地方的计划自动排队，依次执行。选择“停止当前任务”时，保存或启用前会再次确认。}" />
                     <Border Style="{StaticResource SettingCard}">
                         <StackPanel Margin="16,12,4,0">
                             <UniformGrid Style="{StaticResource SettingFields}">

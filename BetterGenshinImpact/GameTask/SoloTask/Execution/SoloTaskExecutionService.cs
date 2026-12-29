@@ -127,7 +127,7 @@ public sealed class SoloTaskExecutionService
 
                 return Task.FromResult(Reject(
                     active.Status,
-                    $"当前实例正在运行“{GetDisplayName(active.Request.TaskId)}”"));
+                    $"正在运行“{GetDisplayName(active.Request.TaskId)}”"));
             }
 
             if (request.RunId == Guid.Empty)
@@ -169,7 +169,7 @@ public sealed class SoloTaskExecutionService
 
             if (_activeRun.Request.RunId != request.RunId)
             {
-                return Task.FromResult(Reject(_activeRun.Status, "目标运行已经发生变化，请刷新实例状态"));
+                return Task.FromResult(Reject(_activeRun.Status, "目标运行已经发生变化，请刷新状态"));
             }
 
             if (_activeRun.Status.State == SoloTaskRunState.Stopping)
@@ -202,7 +202,7 @@ public sealed class SoloTaskExecutionService
         }
         catch (Exception exception)
         {
-            _logger.LogError(exception, "多实例独立任务运行协调器发生未处理异常");
+            _logger.LogError(exception, "独立任务运行协调器发生未处理异常");
             result = new SoloTaskRunResult
             {
                 Outcome = SoloTaskRunOutcome.Faulted,

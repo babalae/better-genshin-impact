@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -41,7 +42,7 @@ public partial class ResinUsageEditorViewModel : ObservableObject, IResinSetting
     {
         _capability = capability;
         _confirm = confirm;
-        Title = $"树脂使用 · {taskName}";
+        Title = string.Format(I18nService.Instance.Translate("树脂使用 · {0}"), taskName);
         _mode = current.Mode;
         _runCount = current.RunCount;
         _initialTier = current.OriginalTier;

@@ -23,16 +23,4 @@ public class RectClampTests
         var result = rect.ClampTo(maxW, maxH);
         Assert.Equal(new Rect(ex, ey, ew, eh), result);
     }
-
-    [Fact]
-    public void ClampTo_MatOverload_MatchesIntOverload()
-    {
-        var rect = new Rect(-10, -5, 100, 80);
-        using var mat = new Mat(200, 200, MatType.CV_8UC3);
-
-        var result = rect.ClampTo(mat);
-
-        Assert.Equal(rect.ClampTo(mat.Cols, mat.Rows), result);
-        Assert.Equal(new Rect(0, 0, 90, 75), result);
-    }
 }

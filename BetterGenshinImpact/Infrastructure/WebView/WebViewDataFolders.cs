@@ -6,7 +6,7 @@ using BetterGenshinImpact.Infrastructure.Storage;
 namespace BetterGenshinImpact.Infrastructure.WebView;
 
 /// <summary>
-/// WebView2 数据目录的布局：云原神实例目录，以及 Profile 目录下可以安全删除的缓存子目录。
+/// WebView2 数据目录的布局：各账号的云原神目录，以及 Profile 目录下可以安全删除的缓存子目录。
 /// 登录状态（Network/Cookies）和网页存储（Local Storage、IndexedDB）不在其中
 /// </summary>
 public static class WebViewDataFolders
@@ -24,14 +24,14 @@ public static class WebViewDataFolders
         ProfileCacheFolderNames.Select(name => Path.Combine(profileFolder, name)).ToList();
 
     /// <summary>
-    /// 云原神实例的用户数据目录
+    /// 账号的云原神用户数据目录，各账号的登录状态互相独立
     /// </summary>
-    public static string GetCloudGameFolder(string instanceName) =>
-        Path.Combine(AppPaths.WebViewCloudGame, instanceName.Trim());
+    public static string GetCloudGameFolder(string accountId) =>
+        Path.Combine(AppPaths.WebViewCloudGame, accountId);
 
     /// <summary>
-    /// 云原神实例的默认 Profile 目录，缓存和登录状态都在这里
+    /// 账号的云原神默认 Profile 目录，缓存和登录状态都在这里
     /// </summary>
-    public static string GetCloudGameProfileFolder(string instanceName) =>
-        Path.Combine(GetCloudGameFolder(instanceName), "EBWebView", WebViewProfile.DefaultProfileName);
+    public static string GetCloudGameProfileFolder(string accountId) =>
+        Path.Combine(GetCloudGameFolder(accountId), "EBWebView", WebViewProfile.DefaultProfileName);
 }

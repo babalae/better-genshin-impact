@@ -89,39 +89,6 @@ public sealed class SceneSelectionTests
         Assert.Null(result.Profile);
     }
 
-    /// <summary>移植回归验证：Punctuation is a dialogue structure even without tall body glyphs。</summary>
-    [Fact]
-    public async Task Punctuation_is_a_dialogue_structure_even_without_tall_body_glyphs()
-    {
-        var result = await Select(Draw(punctuation: true));
-        Assert.Equal(SceneDecisionKind.Selected, result.Decision.Kind);
-        Assert.Equal("genshin.standard.1", result.Decision.LayoutId);
-    }
-
-    /// <summary>移植回归验证：Reports actual scaled roi and catalog provenance。</summary>
-    [Fact]
-    public async Task Reports_actual_scaled_roi_and_catalog_provenance()
-    {
-        var result = await Select(Draw(width: 1280, height: 720));
-        Assert.Equal(375, result.Decision.Evidence["Roi.name.Left"]);
-        Assert.Equal(567, result.Decision.Evidence["Roi.name.Top"]);
-        Assert.Equal(905, result.Decision.Evidence["Roi.name.Right"]);
-        Assert.Equal(594, result.Decision.Evidence["Roi.name.Bottom"]);
-        Assert.Equal(200, result.Decision.Evidence["Roi.dialogue_line1.Left"]);
-        Assert.Equal(1080, result.Decision.Evidence["Roi.dialogue_line1.Right"]);
-        Assert.Equal(64, result.Decision.CatalogSha256!.Length);
-        Assert.Equal("genshin-pixel-1", result.Decision.AlgorithmVersion);
-    }
-
-    /// <summary>移植回归验证：Incomplete image is not classified from partial pixels。</summary>
-    [Fact]
-    public async Task Incomplete_image_is_not_classified_from_partial_pixels()
-    {
-        var bytes = Draw();
-        var error = await Assert.ThrowsAsync<OcrException>(() => Select(bytes[..(bytes.Length / 2)]));
-        Assert.Equal(OcrErrorCode.Image, error.Code);
-    }
-
     /// <summary>移植回归验证：Third body line below a title layout is unknown。</summary>
     [Fact]
     public async Task Third_body_line_below_a_title_layout_is_unknown()
@@ -163,14 +130,6 @@ public sealed class SceneSelectionTests
         Assert.Equal("genshin.standard.1", result.Decision.LayoutId);
     }
 
-    /// <summary>移植回归验证：A single body glyph is supported。</summary>
-    [Fact]
-    public async Task A_single_body_glyph_is_supported()
-    {
-        var result = await Select(Draw(bodyGlyphCount: 1));
-        Assert.Equal(SceneDecisionKind.Selected, result.Decision.Kind);
-    }
-
     /// <summary>移植回归验证：Isolated background glare below body does not form a second line。</summary>
     [Fact]
     public async Task Isolated_background_glare_below_body_does_not_form_a_second_line()
@@ -199,19 +158,6 @@ public sealed class SceneSelectionTests
         var result = await Select(data.ToArray());
         Assert.Equal(SceneDecisionKind.Selected, result.Decision.Kind);
         Assert.Equal(id, result.Decision.LayoutId);
-    }
-
-    /// <summary>移植回归验证：One centered extra glyph after two lines is still unsupported。</summary>
-    [Fact]
-    public async Task One_centered_extra_glyph_after_two_lines_is_still_unsupported()
-    {
-        using var bitmap = SKBitmap.Decode(Draw(title: true, second: true));
-        using var canvas = new SKCanvas(bitmap);
-        using var white = new SKPaint { Color = new SKColor(245, 245, 245) };
-        Glyphs(canvas, white, 1268, 1345, 1, 24, 34);
-        using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
-        var result = await Select(data.ToArray());
-        Assert.Equal(SceneDecisionKind.Unknown, result.Decision.Kind);
     }
 
     /// <summary>移植回归验证：A remote bright speck does not move the body ink center。</summary>

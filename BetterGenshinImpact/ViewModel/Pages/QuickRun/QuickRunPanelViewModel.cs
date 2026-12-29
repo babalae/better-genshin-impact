@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.IO;
 using System.Threading.Tasks;
@@ -79,7 +80,7 @@ public abstract partial class QuickRunPanelViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            Message = "没有保存：" + ex.Message;
+            Message = I18nService.Instance.Translate("没有保存：") + ex.Message;
         }
     }
 }

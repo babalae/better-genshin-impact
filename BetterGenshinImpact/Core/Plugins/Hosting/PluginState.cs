@@ -36,6 +36,11 @@ public enum PluginState
     Duplicate,
 
     /// <summary>
+    /// 已启用的补丁插件，本次启动因安全模式没有加载。
+    /// </summary>
+    Suspended,
+
+    /// <summary>
     /// 已卸载，文件在下次启动时删除。
     /// </summary>
     Uninstalled,

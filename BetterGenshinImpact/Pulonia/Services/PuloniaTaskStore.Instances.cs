@@ -5,7 +5,7 @@ namespace BetterGenshinImpact.Pulonia.Services;
 
 /// <summary>
 /// 实例目录 <c>instances/&lt;实例目录名&gt;</c> 的路径规则。目录中只有该实例写入的运行状态 <c>state.json</c> 和在线标记，
-/// 不保存设置：实例不记录账户，运行账户在运行开始时由游戏里的 UID 决定。
+/// 不保存设置：实例不记录账号，运行账号在运行开始时由游戏里的 UID 决定。
 /// </summary>
 public sealed partial class PuloniaTaskStore
 {

@@ -6,7 +6,9 @@ using System.Windows.Media;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.Service;
+using Wpf.Ui.Appearance;
 using Wpf.Ui.Controls;
+using Wpf.Ui.Violeta.Appearance;
 using BetterGenshinImpact.Platform.Wine;
 
 namespace BetterGenshinImpact.Helpers.Ui;
@@ -14,6 +16,24 @@ namespace BetterGenshinImpact.Helpers.Ui;
 public class WindowHelper
 {
     private const uint DesktopCompositionDisabledHResult = 0x80263001;
+
+    /// <summary>
+    /// 把深色或浅色应用到当前进程的所有控件和系统菜单。
+    /// 主程序由主窗口调用；后台进程没有主窗口，由云原神窗口调用
+    /// </summary>
+    /// <param name="themeType">主题类型</param>
+    public static void ApplyApplicationTheme(ThemeType themeType)
+    {
+        if (WinePlatformAddon.IsRunningOnWine)
+        {
+            // Wine 平台下不应用主题
+            return;
+        }
+
+        var isDark = themeType is ThemeType.DarkNone or ThemeType.DarkMica or ThemeType.DarkAcrylic;
+        ApplicationThemeManager.Apply(isDark ? ApplicationTheme.Dark : ApplicationTheme.Light);
+        SystemMenuThemeManager.Apply(isDark ? SystemMenuTheme.Dark : SystemMenuTheme.Light);
+    }
 
     public static void TryApplySystemBackdrop(System.Windows.Window window)
     {
@@ -118,7 +138,7 @@ public class WindowHelper
     }
 
     /// <summary>
-    /// 没有指定所有者的弹窗归谁所有：正在使用账户窗口等独立窗口（或从它打开的对话框）时归该窗口，
+    /// 没有指定所有者的弹窗归谁所有：正在使用“管理账号”窗口等独立窗口（或从它打开的对话框）时归该窗口，
     /// 弹窗在它上面居中，也不会把主窗口带到最前；其他情况归主窗口。
     /// </summary>
     /// <returns>弹窗的所有者；主窗口尚未建立时可能为 null。</returns>

@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -53,7 +54,7 @@ public sealed partial class QuickRunSoloSettingsViewModel : QuickRunPanelViewMod
         var taskType = item.Kind == QuickRunItemKind.Boss ? QuickRunPlanBuilder.BossTaskType : QuickRunPlanBuilder.DomainTaskType;
         _defaults = tasks.Definitions.First(definition => definition.TaskType == taskType).DefaultParameters;
         _createSettings = parameters => SoloTaskSettingsFactory.Create(registry, PuloniaSoloTaskExecutor.ToTaskId(taskType), parameters, services)
-                                        ?? throw new InvalidOperationException($"任务 {taskType} 没有设置界面。");
+                                        ?? throw new InvalidOperationException(string.Format(I18nService.Instance.Translate("任务 {0} 没有设置界面。"), taskType));
         Load();
     }
 

@@ -6,7 +6,7 @@ BetterGI 在本机提供 HTTP API、事件流、实时日志和 MCP，供网页�
 
 ### 1. 启用接口
 
-在软件“设置”页的外部访问服务中启用 HTTP API（需要 MCP 或实时日志时一并启用），重启 BetterGI，然后复制访问令牌。
+在软件“设置”页的外部访问服务中启用 HTTP API（需要 MCP 或实时日志时一并启用），立即生效，然后复制访问令牌。
 
 - 默认地址：`http://127.0.0.1:30648/api/v1`，下文的路径都相对这个地址。
 - 接口只监听本机，其他设备不能直接访问。
@@ -17,7 +17,7 @@ BetterGI 在本机提供 HTTP API、事件流、实时日志和 MCP，供网页�
 除跨域预检外，所有请求都要带令牌：
 
 ```bash
-curl -H "Authorization: Bearer <令牌>" http://127.0.0.1:30648/api/v1/status
+curl -H "Authorization: Bearer <令牌>" http://127.0.0.1:30648/api/v1/accounts
 ```
 
 ```bash
@@ -34,22 +34,31 @@ $headers = @{ Authorization = "Bearer <令牌>" }
 Invoke-RestMethod http://127.0.0.1:30648/api/v1/plans -Headers $headers
 ```
 
-### 3. 操作其他实例
+### 3. 选择账号
 
-每个实例只操作自己。云原神实例和桌面分身有各自的地址，从主实例查询：
+BetterGI 只有这一个地址。软件中有多个账号时，用 `account` 参数说明操作哪一个：
 
-```text
-1. GET  主实例/instances                  找到“小号”，state 为 stopped
-2. POST 主实例/instances/{id}/start       启动它
-3. GET  主实例/instances/{id}             等到 state 变为 ready，得到 baseUrl
-   ── 从这里开始只调用小号自己的接口 ──
-4. GET  {baseUrl}/quick-run/items?q=绮良良  搜索能跑什么
-5. POST {baseUrl}/quick-run/runs          开始运行，得到 runId
-6. GET  {baseUrl}/runs/{runId}            查询结果，或用 {baseUrl}/events 等待事件
-7. POST {baseUrl}/system/shutdown         用完后关闭小号
+```bash
+curl -X POST http://127.0.0.1:30648/api/v1/runs \
+  -H "Authorization: Bearer <令牌>" \
+  -H "Content-Type: application/json" \
+  -d '{ "planId": "pln_q8x7nenty5j5ze13", "account": "小号" }'
 ```
 
-把 `baseUrl` 当作整体使用，不要自己拼端口：子实例的端口可能变化。连接失败或返回 `instance_mismatch` 时，回到主实例重新查询。
+- `account` 填账号的名称、UID 或 ID。有多个同名的账号时返回 `invalid_argument`，请改用 UID 或 ID。
+- 省略时使用账号列表中的第一个，与软件窗口正在显示哪个账号无关。只有一个账号时不需要填写。
+- 在 `GET`、`DELETE` 请求中写在查询字符串，在其他请求中写在请求体，在 `/accounts/{account}/…` 中写在路径。
+- 与账号无关的操作（例如读取计划）没有这个参数，传入时返回 `invalid_argument`。
+
+不需要关心账号在本机、桌面分身还是云原神玩，也不需要先打开游戏：
+
+```text
+1. POST /runs                开始运行，游戏没有打开时自动打开，得到 runId
+2. GET  /runs/{runId}        查询结果，或用 /events 等待事件
+3. GET  /accounts            查看各账号现在的状态，例如是否需要登录
+```
+
+直接操作游戏的接口（截图、键鼠、演奏、停止任务等）不会自动打开游戏，没有打开时返回 `runtime_not_running`。需要时先调用 `POST /runtime/start`。
 
 ## 通用约定
 
@@ -66,14 +75,14 @@ Invoke-RestMethod http://127.0.0.1:30648/api/v1/plans -Headers $headers
 - 成功时直接返回数据，没有 `code`、`data` 外壳。
 - `200` 表示完成并返回数据，`204` 表示完成但没有数据。
 - `202` 表示已经开始但没有完成。断开连接不会取消它，用查询接口或事件取得结果。
-- 任务参数、计划、战斗队伍和设置方案的内容与软件保存的文件一致，使用下划线字段名。
+- 任务参数、计划和战斗队伍的内容与软件保存的文件一致，使用下划线字段名。
 
 ### 错误
 
 失败时返回统一格式：
 
 ```json
-{ "code": "busy", "message": "当前实例正在运行“每日采集”。", "details": { "kind": "run", "id": "run_20261227-203000-ab12", "name": "每日采集", "paused": false } }
+{ "code": "busy", "message": "计划“每日采集”还没有跑完。", "details": { "account": "acc_main", "runId": "run_20261227-203000-ab12", "status": "running" } }
 ```
 
 `message` 可以直接展示给用户；程序只应根据 `code` 判断。`details` 的内容因错误而异，没有时为 `null`。
@@ -83,17 +92,23 @@ Invoke-RestMethod http://127.0.0.1:30648/api/v1/plans -Headers $headers
 | `invalid_argument` | 400 | 参数不正确 | 修改请求 |
 | `unauthorized` | 401 | 令牌缺失或错误 | 重新复制令牌；重新生成后旧令牌立即失效 |
 | `forbidden` | 403 | 操作被禁止，例如新增 Shell 任务 | 在软件中操作 |
-| `not_found` | 404 | 计划、运行等不存在，或地址写错 | 重新查询列表 |
-| `not_available` | 404 | 当前实例不提供该操作 | 改为调用主实例 |
-| `instance_mismatch` | 404 | 地址不属于当前实例 | 从主实例重新取得 `baseUrl` |
-| `instance_running` | 409 | 实例正在运行 | 接口就绪时使用 `details.baseUrl` |
-| `busy` | 409 | 已有任务在运行，或同一计划还没跑完 | 等待，或先停止 |
-| `runtime_not_running` | 409 | 截图器没有启动 | 先调用 `POST /runtime/start` |
+| `not_found` | 404 | 账号、计划、运行等不存在，或地址写错 | 重新查询列表 |
+| `busy` | 409 | 已有任务在运行、同一计划还没跑完，或打开游戏时有冲突，见下表 | 等待，或先停止 |
+| `runtime_not_running` | 409 | 游戏没有打开，或还不能截图和操作 | 先调用 `POST /runtime/start` |
 | `needs_input` | 409 | 还缺用户的选择 | 按 `message` 提示用户 |
 | `needs_confirm` | 409 | 需要确认 | 询问用户后带 `confirmed=true` 重试 |
 | `revision_conflict` | 409 | 数据已被别处修改 | 重新读取后再修改 |
 | `operation_failed` | 409 | 当前状态下不能完成 | 把 `message` 告诉用户 |
 | `internal_error` | 500 | 未预期的错误 | 查看软件日志 |
+
+`busy` 的 `details` 说明是什么占用着：
+
+| `details` | 含义 | 怎样让出来 |
+| --- | --- | --- |
+| `account`、`runId`、`status` | 账号还没有跑完同一个计划，可能还在排队 | `POST /runs/{runId}/cancel` |
+| `runId`、`taskId` | 独立任务不能排队，正在运行的是另一个独立任务 | `POST /activity/stop` |
+| `kind`、`id`、`name`、`paused` | 已有任务在运行，不能演奏、运行旧调度器的配置组或操作键鼠 | `POST /activity/stop`；操作键鼠前暂停也可以 |
+| `account`、`place` | 账号正开在别处，或要用的地方正开着别的账号 | 对 `account` 调用 `POST /runtime/close-game` |
 
 ### 级别
 
@@ -101,7 +116,7 @@ Invoke-RestMethod http://127.0.0.1:30648/api/v1/plans -Headers $headers
 
 ## 事件流
 
-`GET /events` 使用 SSE（Server-Sent Events）持续推送当前实例的事件。浏览器的 `EventSource` 不能设置请求头，请改用 `fetch` 读取。
+`GET /events` 使用 SSE（Server-Sent Events）持续推送全部账号的事件，只需要一条连接。浏览器的 `EventSource` 不能设置请求头，请改用 `fetch` 读取。
 
 ```bash
 curl -N -H "Authorization: Bearer <令牌>" http://127.0.0.1:30648/api/v1/events
@@ -111,7 +126,7 @@ curl -N -H "Authorization: Bearer <令牌>" http://127.0.0.1:30648/api/v1/events
 : connected
 
 event: run.changed
-data: {"type":"run.changed","time":"2026-12-27T20:30:01+08:00","instance":"primary","data":{...}}
+data: {"type":"run.changed","time":"2026-12-27T20:30:01+08:00","account":"acc_main","data":{...}}
 
 : ping
 ```
@@ -120,40 +135,47 @@ data: {"type":"run.changed","time":"2026-12-27T20:30:01+08:00","instance":"prima
 
 ```json
 {
-  "type": "activity.changed",
+  "type": "data.changed",
   "time": "2026-12-27T20:30:01.52+08:00",
-  "instance": "primary",
-  "data": { "activity": { "kind": "run", "id": "run_20261227-203000-ab12", "name": "每日采集", "paused": false } }
+  "account": null,
+  "data": { "kind": "plans" }
 }
 ```
 
+`account` 是相关的账号 ID，与账号无关时为 `null`。
+
 | 事件 | 时机 | `data` |
 | --- | --- | --- |
+| `account.changed` | 账号的游戏状态、正在做的任务或排队数量变化；暂停、继续和计划执行到下一个任务也会通知 | [Account](#account) |
 | `run.changed` | 计划运行的状态或当前任务变化 | [Run](#run)，不含各任务的结果 |
 | `soloRun.changed` | 独立任务状态变化，结束时带结果 | [SoloRun](#solorun) |
-| `activity.changed` | 任务开始、结束、暂停、继续，最多延迟约 1 秒 | `{ "activity": ... }`，内容为 [Activity](#activity)，空闲时为 `null` |
-| `runtime.changed` | 截图器启动、停止 | [Runtime](#runtime) |
-| `instance.changed` | 只在主实例：实例新建，或状态、地址变化 | [ExternalInstance](#externalinstance) |
-| `instance.deleted` | 只在主实例：实例被删除 | `{ "id": "webview-7f3a9c21" }` |
+| `data.changed` | 数据变化，约 0.5 秒内的多次变化合并成一条 | [DataChanged](#datachanged)，只说明哪一类数据变了，需要重新查询 |
 
-断线期间的事件不会补发。重新连接后，先查询 `GET /status` 和正在等待的运行。
+断线期间的事件不会补发。重新连接后，先查询 `GET /accounts` 和正在等待的运行。
+
+## 接口描述
+
+`GET /openapi.json` 返回 OpenAPI 3.1 描述，由程序中的接口声明直接生成，始终与当前版本一致，可以导入接口调试工具或用来生成代码。需要令牌，没有对应的 MCP 工具。`x-level` 是级别。有类型为 `string` 的 `account` 参数的操作针对一个账号，类型还可以是 `null` 的是筛选条件。
 
 ## 实时日志
 
-只有主实例提供，需要在设置中启用 WebSocket：
+需要在设置中启用 WebSocket：
 
 ```text
 ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 ```
 
+包括主程序，以及在桌面分身、云原神中操作游戏的后台进程的日志，用 `account` 区分：后台进程的日志带它的账号 ID，主程序的为 `null`。在本机玩的账号由主程序操作，它的日志也是 `null`。
+
 - 令牌放在 `Authorization` 请求头中；浏览器不能设置请求头，可以改用 `&access_token=<令牌>`。只有这个地址接受这种写法。
 - `minimumLevel` 可以是 `Verbose`、`Debug`、`Information`、`Warning`、`Error`、`Fatal`，默认 `Information`。
-- 连接后先发送最近最多 200 条日志，再持续推送新日志，每条是一个 [ExternalLogEvent](#externallogevent)。
+- `account` 填账号的名称、UID 或 ID 时，只接收它在桌面分身或云原神中产生的日志。
+- 连接后先发送最近的日志（主程序和每个后台进程各最多 1000 条），再持续推送新日志，每条是一个 [ExternalLogEvent](#externallogevent)。
 - 接收过慢时会丢弃最旧的日志，并发送 `{ "type": "dropped", "count": 12 }`。
 
 ## MCP
 
-地址为 `http://127.0.0.1:30648/mcp`，子实例为 `http://127.0.0.1:<端口>/i/<实例 ID>/mcp`，使用 Streamable HTTP，令牌与 HTTP 接口相同：
+地址为 `http://127.0.0.1:30648/mcp`，使用 Streamable HTTP，令牌与 HTTP 接口相同：
 
 ```json
 {
@@ -167,38 +189,54 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 }
 ```
 
-工具与 HTTP 接口一一对应，参数相同，工具名见各接口的说明。失败时工具结果的 `isError` 为 `true`，内容是上面的错误 JSON。事件流没有对应的工具，用 `runs_get` 等工具查询。
+工具与 HTTP 接口一一对应，参数相同，工具名见各接口的说明。针对账号的工具有可选的 `account` 参数。失败时工具结果的 `isError` 为 `true`，内容是上面的错误 JSON。事件流没有对应的工具，用 `runs_get` 等工具查询。
 
 ## 接口一览
 
-**实例与日志**
+**账号**
 
 | 接口 | 说明 | 级别 |
 | --- | --- | --- |
-| [`GET /instances`](#get-instances) | 列出全部已知实例 | 只读 |
-| [`GET /instances/{id}`](#get-instancesid) | 取得一个实例的状态和接口地址 | 只读 |
-| [`POST /instances`](#post-instances) | 新建云原神实例 | 管理 |
-| [`POST /instances/{id}/start`](#post-instancesidstart) | 启动云原神实例或桌面分身 | 控制 |
-| [`POST /instances/{id}/stop`](#post-instancesidstop) | 清理启动失败或失去联系的实例 | 控制 |
-| [`DELETE /instances/{id}`](#delete-instancesid) | 删除已停止的云原神实例 | 管理 |
-| [`GET /logs`](#get-logs) | 查询主实例最近的日志 | 只读 |
+| [`GET /accounts`](#get-accounts) | 列出全部账号：在哪里玩、游戏是否打开、正在做什么 | 只读 |
+| [`GET /accounts/{account}/route-completions`](#get-accountsaccountroute-completions) | 列出账号各条路线最近一次完成的时间 | 只读 |
+| [`DELETE /accounts/{account}/route-completions`](#delete-accountsaccountroute-completions) | 清除指定路线的完成记录 | 管理 |
+| [`GET /accounts/{account}/inventory`](#get-accountsaccountinventory) | 取得账号各种物品最近一次记录的数量 | 只读 |
 
-**状态与运行环境**
+**游戏**
 
 | 接口 | 说明 | 级别 |
 | --- | --- | --- |
-| [`GET /health`](#get-health) | 检查实例是否正常运行 | 只读 |
-| [`GET /version`](#get-version) | 取得 BetterGI 版本和接口版本 | 只读 |
-| [`GET /status`](#get-status) | 取得实例的当前状态：截图器是否启动、正在运行什么任务、有多少计划在排队 | 只读 |
-| [`GET /system/update`](#get-systemupdate) | 检查 BetterGI 是否有新的稳定版本 | 只读 |
-| [`POST /system/shutdown`](#post-systemshutdown) | 退出当前实例 | 控制 |
-| [`POST /runtime/start`](#post-runtimestart) | 启动截图器 | 控制 |
-| [`POST /runtime/stop`](#post-runtimestop) | 停止截图器和正在运行的任务 | 控制 |
-| [`POST /runtime/close-game`](#post-runtimeclose-game) | 关闭游戏 | 控制 |
-| [`GET /runtime/screenshot`](#get-runtimescreenshot) | 截取当前游戏画面 | 只读 |
-| [`POST /activity/stop`](#post-activitystop) | 停止正在运行的全部任务 | 控制 |
+| [`POST /runtime/start`](#post-runtimestart) | 打开账号的游戏 | 控制 |
+| [`POST /runtime/stop`](#post-runtimestop) | 停止操作在本机玩的账号，不关闭游戏 | 控制 |
+| [`POST /runtime/close-game`](#post-runtimeclose-game) | 关闭账号的游戏，或取消正在打开 | 控制 |
+| [`POST /runtime/activate-window`](#post-runtimeactivate-window) | 显示账号的游戏画面，例如让用户登录 | 控制 |
+| [`GET /runtime/screenshot`](#get-runtimescreenshot) | 截取当前游戏画面，可以只截取一块区域 | 只读 |
+| [`POST /activity/stop`](#post-activitystop) | 停止账号正在运行的任务 | 控制 |
 | [`POST /activity/pause`](#post-activitypause) | 暂停正在运行的任务 | 控制 |
 | [`POST /activity/resume`](#post-activityresume) | 继续已暂停的任务 | 控制 |
+
+**软件与日志**
+
+| 接口 | 说明 | 级别 |
+| --- | --- | --- |
+| [`GET /health`](#get-health) | 检查 BetterGI 是否正常运行 | 只读 |
+| [`GET /version`](#get-version) | 取得 BetterGI 版本和接口版本 | 只读 |
+| [`GET /system/update`](#get-systemupdate) | 检查 BetterGI 是否有新的稳定版本 | 只读 |
+| [`POST /system/shutdown`](#post-systemshutdown) | 退出 BetterGI | 控制 |
+| [`GET /logs`](#get-logs) | 查询最近的日志 | 只读 |
+
+**看画面和操作键鼠**
+
+| 接口 | 说明 | 级别 |
+| --- | --- | --- |
+| [`GET /screen/state`](#get-screenstate) | 查看游戏窗口和当前界面 | 只读 |
+| [`GET /screen/texts`](#get-screentexts) | 识别画面中的文字及其位置 | 只读 |
+| [`GET /screen/images`](#get-screenimages) | 在画面中查找模板图片 | 只读 |
+| [`GET /screen/templates`](#get-screentemplates) | 列出可以用来找图的模板 | 只读 |
+| [`PUT /screen/templates/{name}`](#put-screentemplatesname) | 保存一张模板图片 | 控制 |
+| [`GET /screen/color`](#get-screencolor) | 取得一个位置的颜色 | 只读 |
+| [`GET /screen/color-blocks`](#get-screencolor-blocks) | 查找颜色相近的部分 | 只读 |
+| [`POST /input`](#post-input) | 依次执行一组键盘和鼠标动作 | 控制 |
 
 **实时触发**
 
@@ -212,7 +250,7 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 | 接口 | 说明 | 级别 |
 | --- | --- | --- |
 | [`GET /quick-run/items`](#get-quick-runitems) | 按名称搜索可以快速运行的内容 | 只读 |
-| [`POST /quick-run/runs`](#post-quick-runruns) | 运行一项内容 | 控制 |
+| [`POST /quick-run/runs`](#post-quick-runruns) | 为账号运行一项内容 | 控制 |
 
 **任务计划与运行**
 
@@ -220,13 +258,17 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 | --- | --- | --- |
 | [`GET /plans`](#get-plans) | 列出已保存的任务计划 | 只读 |
 | [`GET /plans/{planId}`](#get-plansplanid) | 取得一个任务计划的完整内容 | 只读 |
-| [`GET /plans/{planId}/preview`](#get-plansplanidpreview) | 预测运行一次计划时哪些任务会执行、哪些会跳过 | 只读 |
+| [`GET /plans/{planId}/preview`](#get-plansplanidpreview) | 预测为账号运行一次计划时哪些任务会执行、哪些会跳过 | 只读 |
 | [`PATCH /plans/{planId}/triggers/{triggerId}`](#patch-plansplanidtriggerstriggerid) | 启用或停用计划的一个定时或快捷键触发器 | 控制 |
+| [`GET /plan-triggers`](#get-plan-triggers) | 列出全部计划的定时和快捷键触发器：为谁运行，下次什么时候运行，上次是否按时运行 | 只读 |
 | [`POST /plans`](#post-plans) | 新建任务计划 | 管理 |
 | [`PUT /plans/{planId}`](#put-plansplanid) | 用完整内容替换一个任务计划 | 管理 |
 | [`DELETE /plans/{planId}`](#delete-plansplanid) | 删除一个任务计划 | 管理 |
-| [`POST /runs`](#post-runs) | 运行一个已保存的任务计划 | 控制 |
-| [`GET /runs`](#get-runs) | 列出当前实例的计划运行 | 只读 |
+| [`GET /task-types`](#get-task-types) | 列出可以放进计划的任务类型，包括各独立任务、路线、JS 脚本和键鼠脚本 | 只读 |
+| [`GET /task-types/{taskType}`](#get-task-typestasktype) | 取得一种任务的参数和共享设置说明，包括中文名、默认值和可选内容 | 只读 |
+| [`POST /plan-tasks`](#post-plan-tasks) | 按任务类型或脚本生成一个计划任务并返回，不会保存；放进计划内容的 children 后用 plans.create 或 plans.update 保存 | 控制 |
+| [`POST /runs`](#post-runs) | 为一个或多个账号运行一个已保存的任务计划 | 控制 |
+| [`GET /runs`](#get-runs) | 列出全部账号的计划运行 | 只读 |
 | [`GET /runs/{runId}`](#get-runsrunid) | 取得一次计划运行的状态和各任务的结果 | 只读 |
 | [`POST /runs/{runId}/cancel`](#post-runsrunidcancel) | 取消一次计划运行 | 控制 |
 
@@ -237,17 +279,9 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 | [`GET /solo-tasks`](#get-solo-tasks) | 列出自动秘境、自动伐木等可以单独运行的任务 | 只读 |
 | [`GET /solo-tasks/{taskId}`](#get-solo-taskstaskid) | 取得一个独立任务的参数说明 | 只读 |
 | [`POST /solo-runs`](#post-solo-runs) | 启动一个独立任务 | 控制 |
+| [`GET /solo-runs`](#get-solo-runs) | 列出账号正在运行和最近结束的独立任务，包括从软件界面启动的，最近开始的在前 | 只读 |
 | [`GET /solo-runs/{runId}`](#get-solo-runsrunid) | 查询一次独立任务运行的状态和结果 | 只读 |
 | [`POST /solo-runs/{runId}/stop`](#post-solo-runsrunidstop) | 停止一次独立任务运行 | 控制 |
-
-**账户与库存**
-
-| 接口 | 说明 | 级别 |
-| --- | --- | --- |
-| [`GET /accounts`](#get-accounts) | 列出软件中的原神账户 | 只读 |
-| [`GET /accounts/{accountId}/route-completions`](#get-accountsaccountidroute-completions) | 列出账户各条路线最近一次完成的时间 | 只读 |
-| [`DELETE /accounts/{accountId}/route-completions`](#delete-accountsaccountidroute-completions) | 清除指定路线的完成记录 | 管理 |
-| [`GET /accounts/{accountId}/inventory`](#get-accountsaccountidinventory) | 取得账户各种物品最近一次记录的数量 | 只读 |
 
 **脚本与仓库**
 
@@ -256,22 +290,21 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 | [`GET /repositories`](#get-repositories) | 列出脚本仓库 | 只读 |
 | [`POST /repositories/{id}/sync`](#post-repositoriesidsync) | 从网络同步一个脚本仓库 | 控制 |
 | [`GET /scripts`](#get-scripts) | 浏览或搜索路线、JS 脚本和键鼠脚本 | 只读 |
-| [`POST /script-runs`](#post-script-runs) | 直接运行一个脚本或一个路线目录 | 控制 |
+| [`GET /scripts/detail`](#get-scriptsdetail) | 取得一个脚本的说明；JS 脚本还包括 README 和可以填写的设置项 | 只读 |
+| [`POST /script-runs`](#post-script-runs) | 为账号直接运行一个脚本或一个路线目录 | 控制 |
 | [`GET /script-groups`](#get-script-groups) | 列出旧调度器的配置组 | 只读 |
-| [`POST /script-groups/{name}/run`](#post-script-groupsnamerun) | 运行旧调度器的一个配置组 | 控制 |
+| [`POST /script-groups/{name}/run`](#post-script-groupsnamerun) | 为账号运行旧调度器的一个配置组 | 控制 |
 
-**设置、队伍与方案**
+**设置与战斗队伍**
 
 | 接口 | 说明 | 级别 |
 | --- | --- | --- |
 | [`GET /settings`](#get-settings) | 列出可以读取和修改的设置分类 | 只读 |
-| [`GET /settings/{section}`](#get-settingssection) | 读取一个分类的全部设置 | 只读 |
-| [`PATCH /settings/{section}`](#patch-settingssection) | 修改一个分类中的若干设置 | 管理 |
-| [`GET /combat-teams`](#get-combat-teams) | 取得全部战斗队伍和默认队伍 | 只读 |
-| [`PUT /combat-teams`](#put-combat-teams) | 用完整内容替换全部战斗队伍 | 管理 |
-| [`GET /profiles`](#get-profiles) | 列出任务计划可以引用的设置方案 | 只读 |
-| [`PUT /profiles/{profileId}`](#put-profilesprofileid) | 新建或修改一个设置方案 | 管理 |
-| [`DELETE /profiles/{profileId}`](#delete-profilesprofileid) | 删除一个设置方案 | 管理 |
+| [`GET /settings/{section}`](#get-settingssection) | 读取账号在一个分类中的全部设置 | 只读 |
+| [`GET /settings/{section}/schema`](#get-settingssectionschema) | 取得一个分类的全部设置说明：类型、默认值、可选内容、名称和说明 | 只读 |
+| [`PATCH /settings/{section}`](#patch-settingssection) | 修改账号在一个分类中的若干设置 | 管理 |
+| [`GET /combat-teams`](#get-combat-teams) | 取得账号的全部战斗队伍和默认队伍 | 只读 |
+| [`PUT /combat-teams`](#put-combat-teams) | 用完整内容替换账号的全部战斗队伍 | 管理 |
 
 **按键宏**
 
@@ -302,252 +335,332 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 | 接口 | 说明 | 级别 |
 | --- | --- | --- |
 | [`GET /plugins`](#get-plugins) | 列出已安装的插件和状态 | 只读 |
-| [`PATCH /plugins/{id}`](#patch-pluginsid) | 启用或停用一个已安装的插件 | 管理 |
+| [`PATCH /plugins/{id}`](#patch-pluginsid) | 启用或停用一个已安装的插件；补丁插件在重启后生效 | 管理 |
 | [`GET /notifications/channels`](#get-notificationschannels) | 列出通知渠道和是否启用 | 只读 |
 | [`POST /notifications/channels/{id}/test`](#post-notificationschannelsidtest) | 通过一个已启用的渠道发送测试通知 | 控制 |
 | [`GET /downloads`](#get-downloads) | 列出本次启动后的下载任务和进度 | 只读 |
 | [`GET /storage`](#get-storage) | 列出软件各部分占用的磁盘空间 | 只读 |
 | [`POST /storage/{id}/cleanup`](#post-storageidcleanup) | 清理一块磁盘空间 | 管理 |
 
-## 实例与日志
+## 账号
 
-只有主实例提供；在子实例上调用返回 `not_available`。
+### GET /accounts
 
-### GET /instances
+列出全部账号：在哪里玩、游戏是否打开、正在做什么、有多少计划在排队；不包含登录资料。省略 account 参数的操作使用其中第一个账号。
 
-列出全部已知实例，包括没有启动的；状态为 ready 时 baseUrl 是该实例自己的接口地址。
-
-操作 ID `instances.list` · MCP 工具 `instances_list` · 级别：只读
+操作 ID `accounts.list` · MCP 工具 `accounts_list` · 级别：只读
 
 请求：
 
 ```http
-GET /instances
+GET /accounts
 ```
 
-响应：`200 OK`，[ExternalInstance](#externalinstance) 数组
+响应：`200 OK`，[Account](#account) 数组
 
 ```json
 [
   {
-    "id": "primary",
-    "key": "primary",
-    "name": "主实例",
-    "type": "primary",
-    "state": "ready",
-    "baseUrl": "http://127.0.0.1:30648/api/v1",
-    "message": null
+    "id": "acc_main",
+    "name": "大号",
+    "uid": "100000001",
+    "serverTimeZone": "utcPlus8",
+    "place": "local",
+    "state": "busy",
+    "activity": {
+      "kind": "run",
+      "id": "run_20261227-203000-ab12",
+      "name": "每日采集",
+      "paused": false,
+      "startedAt": "2026-12-27T20:30:01+08:00",
+      "taskName": "自动伐木",
+      "index": 1,
+      "total": 12,
+      "loginRequest": null
+    },
+    "queuedRuns": 1,
+    "error": null,
+    "reconnecting": false
   },
   {
-    "id": "webview-7f3a9c21",
-    "key": "webview:小号",
+    "id": "acc_sub",
     "name": "小号",
-    "type": "webView",
-    "state": "stopped",
-    "baseUrl": null,
-    "message": null
+    "uid": null,
+    "serverTimeZone": "utcPlus8",
+    "place": "cloud",
+    "state": "needsLogin",
+    "activity": null,
+    "queuedRuns": 0,
+    "error": null,
+    "reconnecting": false
   }
 ]
 ```
 
-`state` 为 `ready` 时 `baseUrl` 是该实例自己的接口地址，之后的操作直接调用它。
+- 按软件中的顺序排列，第一个就是省略 `account` 时使用的账号。
+- `state` 的含义见 [GameState](#gamestate)。等待登录时，用 `POST /runtime/activate-window` 在电脑上显示登录画面，由用户登录，之后自动继续。
+- `activity.loginRequest` 不为 `null` 时，任务正在等用户在游戏里登录这个账号。
 
-### GET /instances/{id}
+### GET /accounts/{account}/route-completions
 
-取得一个实例的状态和接口地址，可用于等待启动完成。
+列出账号各条路线最近一次完成的时间。
 
-操作 ID `instances.get` · MCP 工具 `instances_get` · 级别：只读
+操作 ID `accounts.listRouteCompletions` · MCP 工具 `accounts_list_route_completions` · 级别：只读
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
-| `id` | 路径 | 字符串 | 是 | 实例 ID，取自 instances.list |
+| `account` | 路径 | 字符串 | 是 | 账号的名称、UID 或 ID，取自 accounts.list |
 
 请求：
 
 ```http
-GET /instances/webview-7f3a9c21
+GET /accounts/acc_main/route-completions
 ```
 
-响应：`200 OK`，[ExternalInstance](#externalinstance)
+响应：`200 OK`，[RouteCompletion](#routecompletion) 数组
 
 ```json
-{
-  "id": "webview-7f3a9c21",
-  "key": "webview:小号",
-  "name": "小号",
-  "type": "webView",
-  "state": "ready",
-  "baseUrl": "http://127.0.0.1:30649/i/webview-7f3a9c21/api/v1",
-  "message": null
-}
+[
+  {
+    "route": "repository:official/pathing/地方特产/蒙德/示例路线.json",
+    "completedAt": "2026-12-27T12:40:00+00:00",
+    "runId": "run_20261227-203000-ab12"
+  }
+]
 ```
 
-启动实例后每 1～2 秒查询一次，直到 `state` 变为 `ready` 或 `unavailable`；也可以订阅 `instance.changed` 事件。
+最近完成的在前。
 
-### POST /instances
+### DELETE /accounts/{account}/route-completions
 
-新建云原神实例，不会自动启动。
+清除指定路线的完成记录，下次运行时会重新执行这些路线。
 
-操作 ID `instances.create` · MCP 工具 `instances_create` · 级别：管理
+操作 ID `accounts.clearRouteCompletions` · MCP 工具 `accounts_clear_route_completions` · 级别：管理
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
-| `name` | 请求体 | 字符串 | 是 | 云原神实例名，1～32 个字符 |
+| `account` | 路径 | 字符串 | 是 | 账号的名称、UID 或 ID，取自 accounts.list |
+| `routes` | 请求体 | 字符串 数组 | 是 | 要清除的路线标识，取自 accounts.listRouteCompletions |
 
 请求：
 
 ```http
-POST /instances
+DELETE /accounts/acc_main/route-completions
 ```
 
 请求体：
 
 ```json
-{"name": "小号"}
+{"routes": ["repository:official/pathing/地方特产/蒙德/示例路线.json"]}
 ```
 
-响应：`200 OK`，[ExternalInstance](#externalinstance)
+响应：`200 OK`，[ClearRouteCompletions](#clearroutecompletions)
 
 ```json
-{
-  "id": "webview-7f3a9c21",
-  "key": "webview:小号",
-  "name": "小号",
-  "type": "webView",
-  "state": "stopped",
-  "baseUrl": null,
-  "message": null
-}
+{"clearedCount": 1}
 ```
 
-只建立实例，不启动。桌面分身不需要新建。
+`DELETE` 请求需要带请求体。
 
-### POST /instances/{id}/start
+### GET /accounts/{account}/inventory
 
-启动云原神实例或桌面分身；立即返回，用 instances.get 等待状态变为 ready。
+取得账号各种物品最近一次记录的数量。
 
-操作 ID `instances.start` · MCP 工具 `instances_start` · 级别：控制
+操作 ID `accounts.getInventory` · MCP 工具 `accounts_get_inventory` · 级别：只读
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
-| `id` | 路径 | 字符串 | 是 | 实例 ID，取自 instances.list |
+| `account` | 路径 | 字符串 | 是 | 账号的名称、UID 或 ID，取自 accounts.list |
 
 请求：
 
 ```http
-POST /instances/webview-7f3a9c21/start
+GET /accounts/acc_main/inventory
 ```
 
-响应：`202 Accepted`，[ExternalInstance](#externalinstance)
+响应：`200 OK`，[Inventory](#inventory)
 
 ```json
 {
-  "id": "webview-7f3a9c21",
-  "key": "webview:小号",
-  "name": "小号",
-  "type": "webView",
-  "state": "starting",
-  "baseUrl": null,
-  "message": null
+  "updatedAt": "2026-12-27T20:52:10+08:00",
+  "items": [{"name": "小灯草", "category": "地方特产", "quantity": 128, "recordedAt": "2026-12-27T20:52:10+08:00"}]
 }
 ```
 
-可以重复调用，不会启动第二个。云原神实例第一次启动后，需要用户在窗口里登录。
+只包含软件记录过的物品；还没有记录时 `updatedAt` 为 `null`。
 
-### POST /instances/{id}/stop
+## 游戏
 
-清理启动失败或失去联系的实例；状态为 ready 的实例请直接调用它自己的 system.shutdown。
+### POST /runtime/start
 
-操作 ID `instances.stop` · MCP 工具 `instances_stop` · 级别：控制
+打开账号的游戏，在它所选的地方（本机、桌面分身或云原神）启动，直到能够截图和操作；已经打开时不做任何事。立即返回，用 accounts.list 查看是否已打开、是否需要登录，失败原因在 error 中。
+
+操作 ID `runtime.start` · MCP 工具 `runtime_start` · 级别：控制
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
-| `id` | 路径 | 字符串 | 是 | 实例 ID，取自 instances.list |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
 ```http
-POST /instances/webview-7f3a9c21/stop
+POST /runtime/start
 ```
 
-响应：`202 Accepted`，[ExternalInstance](#externalinstance)
+响应：`202 Accepted`，没有内容。
 
-```json
-{
-  "id": "webview-7f3a9c21",
-  "key": "webview:小号",
-  "name": "小号",
-  "type": "webView",
-  "state": "stopped",
-  "baseUrl": null,
-  "message": null
-}
-```
+- 开始任务的接口会自动打开游戏，只在想提前打开时调用。已经打开或正在打开时不做任何事。
+- 打开可能持续很久（启动、登录、排队）。用 `GET /accounts` 或 `account.changed` 事件等待 `state` 变为 `ready`。失败时回到 `closed`，原因在 `error` 中。
+- 账号正开在别处，或要用的地方正开着别的账号时返回 `busy`。
 
-只用于没有就绪接口的实例。对 `ready` 的实例返回 `instance_running`，请改为调用该实例自己的 `POST /system/shutdown`。
+### POST /runtime/stop
 
-### DELETE /instances/{id}
+停止截图和正在运行的任务，不关闭游戏；立即返回。只用于在本机玩的账号，在桌面分身和云原神里玩的请用 activity.stop 停止任务，或用 runtime.closeGame 关闭。
 
-删除已停止的云原神实例，登录状态会一并删除且不能恢复。
-
-操作 ID `instances.delete` · MCP 工具 `instances_delete` · 级别：管理
+操作 ID `runtime.stop` · MCP 工具 `runtime_stop` · 级别：控制
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
-| `id` | 路径 | 字符串 | 是 | 实例 ID |
-| `confirmed` | 查询 | 布尔 | 否 | 删除会丢失登录状态，确认后传 true；默认 `false` |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
 ```http
-DELETE /instances/webview-7f3a9c21?confirmed=true
+POST /runtime/stop
+```
+
+响应：`202 Accepted`，没有内容。
+
+账号不在本机玩时返回 `operation_failed`。
+
+### POST /runtime/close-game
+
+关闭账号的游戏，正在运行的任务随之停止，正在打开时取消打开；立即返回。
+
+操作 ID `runtime.closeGame` · MCP 工具 `runtime_close_game` · 级别：控制
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
+
+请求：
+
+```http
+POST /runtime/close-game
+```
+
+响应：`202 Accepted`，没有内容。
+
+游戏没有打开时返回 `runtime_not_running`。在桌面分身里玩的，分身随之注销。
+
+### POST /runtime/activate-window
+
+显示账号的游戏画面：在本机玩的切到前台，在桌面分身和云原神里玩的打开它的窗口。需要登录时，显示后由用户在窗口中登录。操作键鼠前不需要调用。
+
+操作 ID `runtime.activateWindow` · MCP 工具 `runtime_activate_window` · 级别：控制
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
+
+请求：
+
+```http
+POST /runtime/activate-window
 ```
 
 响应：`204 No Content`，没有内容。
 
-只能删除状态为 `stopped` 的云原神实例；没有带 `confirmed=true` 时返回 `needs_confirm`。
+用于让用户登录或自己看画面。`POST /input` 会自动切换到需要的窗口，不需要先调用它。游戏没有打开时返回 `runtime_not_running`。
 
-### GET /logs
+### GET /runtime/screenshot
 
-查询主实例最近的日志，按时间从旧到新。
+截取当前游戏画面，返回 JPEG 图片，UID 会被遮住；可以只截取一块区域，看清小字。
 
-操作 ID `logs.list` · MCP 工具 `logs_list` · 级别：只读
+操作 ID `runtime.screenshot` · MCP 工具 `runtime_screenshot` · 级别：只读
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
-| `minimumLevel` | 查询 | 字符串 | 否 | 最低级别：Debug、Information、Warning、Error，默认 Information |
-| `limit` | 查询 | 整数 | 否 | 最多返回最近多少条，上限 200；默认 `200` |
+| `maxWidth` | 查询 | 整数 | 否 | 图片最大宽度，超过时等比缩小；不填则为原始大小 |
+| `x` | 查询 | 整数 | 否 | 区域左边的横坐标，以 1920×1080 的画面为准；四个区域参数都不填时为整个画面 |
+| `y` | 查询 | 整数 | 否 | 区域上边的纵坐标；不填则从画面上边开始 |
+| `width` | 查询 | 整数 | 否 | 区域宽度；不填则到画面右边 |
+| `height` | 查询 | 整数 | 否 | 区域高度；不填则到画面下边 |
+| `account` | 查询 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
 ```http
-GET /logs?minimumLevel=Warning&limit=50
+GET /runtime/screenshot?maxWidth=1280
 ```
 
-响应：`200 OK`，[ExternalLogEvent](#externallogevent) 数组
+响应：`200 OK`，JPEG 图片。
 
-```json
-[
-  {
-    "type": "log",
-    "sequence": 1024,
-    "timestampUtc": "2026-12-27T12:30:00.123+00:00",
-    "level": "Warning",
-    "source": "BetterGenshinImpact.GameTask.TaskRunner",
-    "message": "示例日志",
-    "exception": null,
-    "instance": "Primary:S1:P12345:T1766838600000"
-  }
-]
+响应是图片本身，`Content-Type` 为 `image/jpeg`。MCP 工具在图片后面附一句说明，写明图片中的位置怎样换算为点击用的坐标。游戏没有打开时返回 `runtime_not_running`，游戏窗口最小化时返回 `operation_failed`。
+
+### POST /activity/stop
+
+停止账号正在运行的任务，与停止快捷键相同；排队的计划用 runs.cancel 取消。
+
+操作 ID `activity.stop` · MCP 工具 `activity_stop` · 级别：控制
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
+
+请求：
+
+```http
+POST /activity/stop
 ```
 
-实时日志见[实时日志](#实时日志)。
+响应：`204 No Content`，没有内容。
 
-## 状态与运行环境
+空闲时调用不会报错。
+
+### POST /activity/pause
+
+暂停正在运行的任务，与暂停快捷键相同。
+
+操作 ID `activity.pause` · MCP 工具 `activity_pause` · 级别：控制
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
+
+请求：
+
+```http
+POST /activity/pause
+```
+
+响应：`204 No Content`，没有内容。
+
+没有正在运行的任务时返回 `operation_failed`。
+
+### POST /activity/resume
+
+继续已暂停的任务。
+
+操作 ID `activity.resume` · MCP 工具 `activity_resume` · 级别：控制
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
+
+请求：
+
+```http
+POST /activity/resume
+```
+
+响应：`204 No Content`，没有内容。
+
+## 软件与日志
 
 ### GET /health
 
-检查实例是否正常运行，返回进程标识和运行时长。
+检查 BetterGI 是否正常运行，返回进程标识和运行时长。
 
 操作 ID `system.health` · MCP 工具 `system_health` · 级别：只读
 
@@ -562,7 +675,6 @@ GET /health
 ```json
 {
   "status": "healthy",
-  "instanceId": "primary",
   "processId": 12345,
   "startedAt": "2026-12-27T18:00:00+08:00",
   "uptimeSeconds": 9000
@@ -587,31 +699,6 @@ GET /version
 {"product": "BetterGI", "version": "1.0.0", "apiVersion": "v1"}
 ```
 
-### GET /status
-
-取得实例的当前状态：截图器是否启动、正在运行什么任务、有多少计划在排队。
-
-操作 ID `system.status` · MCP 工具 `system_status` · 级别：只读
-
-请求：
-
-```http
-GET /status
-```
-
-响应：`200 OK`，[Status](#status)
-
-```json
-{
-  "instance": {"id": "webview-7f3a9c21", "key": "webview:小号", "name": "小号", "type": "webView"},
-  "runtime": {"state": "running"},
-  "activity": {"kind": "run", "id": "run_20261227-203000-ab12", "name": "每日采集", "paused": false},
-  "queuedRuns": 1
-}
-```
-
-空闲时 `activity` 为 `null`。`kind` 为 `other` 表示从界面启动、没有运行 ID 的任务。
-
 ### GET /system/update
 
 检查 BetterGI 是否有新的稳定版本，只查询，不会更新。
@@ -634,13 +721,13 @@ GET /system/update
 
 ### POST /system/shutdown
 
-退出当前实例，正在运行的任务也会停止；桌面分身会一并注销会话。主实例在有子实例运行时拒绝退出。
+退出 BetterGI，全部账号正在运行的任务也会停止，云原神和桌面分身会一并关闭。
 
 操作 ID `system.shutdown` · MCP 工具 `system_shutdown` · 级别：控制
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
-| `confirmed` | 请求体 | 布尔 | 否 | 有未完成的下载或未保存的设置时，传 true 仍然退出；默认 `false` |
+| `confirmed` | 请求体 | 布尔 | 否 | 还有任务在运行、有未完成的下载或未保存的设置时，传 true 仍然退出；默认 `false` |
 
 请求：
 
@@ -656,123 +743,304 @@ POST /system/shutdown
 
 响应：`202 Accepted`，没有内容。
 
-有未完成的下载或未保存的设置时返回 `needs_confirm`。主实例在有子实例运行时返回 `instance_running`。
+还有任务在运行、有未完成的下载或未保存的设置时返回 `needs_confirm`，`message` 说明是哪些。
 
-### POST /runtime/start
+### GET /logs
 
-启动截图器，并按软件设置决定是否同时启动游戏；立即返回，用 system.status 查看是否已启动。
+查询 BetterGI 最近的日志，按时间从旧到新，包括桌面分身和云原神中产生的。
 
-操作 ID `runtime.start` · MCP 工具 `runtime_start` · 级别：控制
-
-请求：
-
-```http
-POST /runtime/start
-```
-
-响应：`202 Accepted`，[Runtime](#runtime)
-
-```json
-{"state": "starting"}
-```
-
-重复调用时返回当前状态。启动失败的原因写在日志中。
-
-### POST /runtime/stop
-
-停止截图器和正在运行的任务，不关闭游戏；立即返回。
-
-操作 ID `runtime.stop` · MCP 工具 `runtime_stop` · 级别：控制
-
-请求：
-
-```http
-POST /runtime/stop
-```
-
-响应：`202 Accepted`，没有内容。
-
-### POST /runtime/close-game
-
-关闭游戏，截图器随后自动停止。
-
-操作 ID `runtime.closeGame` · MCP 工具 `runtime_close_game` · 级别：控制
-
-请求：
-
-```http
-POST /runtime/close-game
-```
-
-响应：`202 Accepted`，没有内容。
-
-截图器没有启动时返回 `runtime_not_running`。
-
-### GET /runtime/screenshot
-
-截取当前游戏画面，返回 JPEG 图片，UID 会被遮住。
-
-操作 ID `runtime.screenshot` · MCP 工具 `runtime_screenshot` · 级别：只读
+操作 ID `logs.list` · MCP 工具 `logs_list` · 级别：只读
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
-| `maxWidth` | 查询 | 整数 | 否 | 图片最大宽度，超过时等比缩小；不填则为原始大小 |
+| `minimumLevel` | 查询 | 字符串 | 否 | 最低级别：Debug、Information、Warning、Error，默认 Information |
+| `limit` | 查询 | 整数 | 否 | 最多返回最近多少条，默认 200；主程序和每个后台进程各保留 1000 条 |
+| `account` | 查询 | 字符串 | 否 | 账号的名称、UID 或 ID，只返回它在桌面分身或云原神中产生的日志；不填则返回全部 |
 
 请求：
 
 ```http
-GET /runtime/screenshot?maxWidth=1280
+GET /logs?minimumLevel=Warning&limit=50
 ```
 
-响应：`200 OK`，JPEG 图片。
+响应：`200 OK`，[ExternalLogEvent](#externallogevent) 数组
 
-响应是图片本身，`Content-Type` 为 `image/jpeg`。截图器没有启动时返回 `runtime_not_running`。
+```json
+[
+  {
+    "type": "log",
+    "sequence": 1024,
+    "timestampUtc": "2026-12-27T12:30:00.123+00:00",
+    "level": "Warning",
+    "source": "BetterGenshinImpact.GameTask.TaskRunner",
+    "message": "示例日志",
+    "exception": null,
+    "account": null,
+    "instance": "Primary:S1:P12345:T1766838600000"
+  }
+]
+```
 
-### POST /activity/stop
+- `account` 只有桌面分身和云原神中产生的日志才有；在本机玩的账号由主程序操作，它的日志与主程序的其他日志在一起。
+- 后台进程的日志由它自己转发到主程序，会晚约 0.2 秒；正文和异常超过 3000 字的部分被截断。
+- 实时日志见[实时日志](#实时日志)。
 
-停止正在运行的全部任务，与停止快捷键相同。
+## 看画面和操作键鼠
 
-操作 ID `activity.stop` · MCP 工具 `activity_stop` · 级别：控制
+用于自己编排操作：先看画面，再按键或点击，然后看画面确认结果。已有现成任务能完成的，优先运行任务。
+
+**坐标**：以 1920×1080 的画面为准，左上角为 (0, 0)，与游戏窗口的实际大小无关。画面不是 16:9 时，宽或高会超过 1920 或 1080，以 [`GET /screen/state`](#get-screenstate) 返回的为准。识别结果中的 `centerX`、`centerY` 可以直接用来点击。
+
+本组接口都要求游戏已打开并能够操作，否则返回 `runtime_not_running`。查看画面的接口在游戏窗口最小化时返回 `operation_failed`；游戏被其他窗口挡住不影响查看。右下角的 UID 会遮住，识别不到。
+
+一个完整的例子，找到“领取”并点击：
+
+```http
+GET /screen/texts?text=领取&waitSeconds=5
+```
+
+```http
+POST /input
+Content-Type: application/json
+
+{"steps": [{"type": "click", "x": 212, "y": 1016}, {"type": "wait", "durationMs": 800}, {"type": "keyPress", "key": "esc"}]}
+```
+
+### GET /screen/state
+
+查看游戏窗口和当前界面：是否在前台、是否最小化、画面大小，以及处于主界面、对话、大地图还是其他界面。
+
+操作 ID `screen.getState` · MCP 工具 `screen_get_state` · 级别：只读
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `account` | 查询 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
 ```http
-POST /activity/stop
+GET /screen/state
+```
+
+响应：`200 OK`，[ScreenState](#screenstate)
+
+```json
+{"foreground": true, "minimized": false, "width": 1920, "height": 1080, "ui": "bigMap", "hasCloseButton": true, "hasDialog": false, "inDomain": false}
+```
+
+最小化时也能查询，此时 `ui` 为 `null`。
+
+### GET /screen/texts
+
+识别游戏画面中的文字及其位置；可以只识别一块区域、只找指定的文字，或等待文字出现。
+
+操作 ID `screen.readText` · MCP 工具 `screen_read_text` · 级别：只读
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `text` | 查询 | 字符串 | 否 | 只返回包含它的文字，忽略空格和大小写；不填则返回全部 |
+| `waitSeconds` | 查询 | 数字 | 否 | 没有结果时继续等待，最多等多少秒，不超过 30；不填则只看一次 |
+| `x` | 查询 | 整数 | 否 | 区域左边的横坐标，以 1920×1080 的画面为准；四个区域参数都不填时为整个画面 |
+| `y` | 查询 | 整数 | 否 | 区域上边的纵坐标；不填则从画面上边开始 |
+| `width` | 查询 | 整数 | 否 | 区域宽度；不填则到画面右边 |
+| `height` | 查询 | 整数 | 否 | 区域高度；不填则到画面下边 |
+| `account` | 查询 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
+
+请求：
+
+```http
+GET /screen/texts?text=圣原&x=960&width=960
+```
+
+响应：`200 OK`，[ScreenText](#screentext) 数组
+
+```json
+[{"text": "慈皑圣原", "score": 1, "area": {"x": 1250, "y": 572, "width": 126, "height": 36, "centerX": 1313, "centerY": 590}}]
+```
+
+没有找到时返回空数组，等待超时也一样。
+
+### GET /screen/images
+
+在游戏画面中查找模板图片，返回相似程度和位置，最相似的在前；可以等待图片出现。
+
+操作 ID `screen.findImage` · MCP 工具 `screen_find_image` · 级别：只读
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `template` | 查询 | 字符串 | 是 | 模板名称，取自 `GET /screen/templates`，或用 `PUT /screen/templates/{name}` 保存 |
+| `threshold` | 查询 | 数字 | 否 | 相似程度要求，0～1；不填则使用模板自带的要求，一般为 0.8 |
+| `maxCount` | 查询 | 整数 | 否 | 最多返回几处，1～100；默认 `10` |
+| `waitSeconds` | 查询 | 数字 | 否 | 没有结果时继续等待，最多等多少秒，不超过 30；不填则只看一次 |
+| `x` | 查询 | 整数 | 否 | 区域左边的横坐标，以 1920×1080 的画面为准；四个区域参数都不填时为整个画面 |
+| `y` | 查询 | 整数 | 否 | 区域上边的纵坐标；不填则从画面上边开始 |
+| `width` | 查询 | 整数 | 否 | 区域宽度；不填则到画面右边 |
+| `height` | 查询 | 整数 | 否 | 区域高度；不填则到画面下边 |
+| `account` | 查询 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
+
+请求：
+
+```http
+GET /screen/images?template=QuickTeleport/MapCloseButton
+```
+
+响应：`200 OK`，[ScreenMatch](#screenmatch) 数组
+
+```json
+[{"score": 0.97, "area": {"x": 1822, "y": 26, "width": 40, "height": 40, "centerX": 1842, "centerY": 46}}]
+```
+
+没有找到时返回空数组。自带模板默认只在它平时出现的位置查找，填写区域后按区域查找。没有这个模板时返回 `not_found`。
+
+### GET /screen/templates
+
+列出可以用来找图的模板：软件自带的界面按钮和图标，以及保存的模板。
+
+操作 ID `screen.listTemplates` · MCP 工具 `screen_list_templates` · 级别：只读
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `query` | 查询 | 字符串 | 否 | 只列出名称包含它的模板，不区分大小写 |
+| `account` | 查询 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
+
+请求：
+
+```http
+GET /screen/templates?query=close
+```
+
+响应：`200 OK`，[ScreenTemplates](#screentemplates)
+
+```json
+{"saved": ["活动关闭按钮"], "builtIn": ["QuickTeleport/MapCloseButton"]}
+```
+
+
+### PUT /screen/templates/{name}
+
+保存一张模板图片，供 `GET /screen/images` 使用；只能用于这个账号，关闭游戏或退出软件后清除。
+
+操作 ID `screen.saveTemplate` · MCP 工具 `screen_save_template` · 级别：控制
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `name` | 路径 | 字符串 | 是 | 模板名称，不能包含 `/`；同名的会被替换 |
+| `image` | 请求体 | 字符串 | 否 | 图片文件的 base64，要从 1920×1080 的画面中截取；不填则从当前画面截取，此时必须填写区域 |
+| `x` | 请求体 | 整数 | 否 | 区域左边的横坐标，以 1920×1080 的画面为准；四个区域参数都不填时为整个画面 |
+| `y` | 请求体 | 整数 | 否 | 区域上边的纵坐标；不填则从画面上边开始 |
+| `width` | 请求体 | 整数 | 否 | 区域宽度；不填则到画面右边 |
+| `height` | 请求体 | 整数 | 否 | 区域高度；不填则到画面下边 |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
+
+请求：
+
+```http
+PUT /screen/templates/活动关闭按钮
+```
+
+请求体：
+
+```json
+{"x": 1820, "y": 24, "width": 44, "height": 44}
 ```
 
 响应：`204 No Content`，没有内容。
 
-空闲时调用不会报错。
+边长要在 6 以上，不能是纯色，最多保存 100 张。
 
-### POST /activity/pause
+### GET /screen/color
 
-暂停正在运行的任务，与暂停快捷键相同。
+取得游戏画面中一个位置的颜色。
 
-操作 ID `activity.pause` · MCP 工具 `activity_pause` · 级别：控制
+操作 ID `screen.getColor` · MCP 工具 `screen_get_color` · 级别：只读
 
-请求：
-
-```http
-POST /activity/pause
-```
-
-响应：`204 No Content`，没有内容。
-
-没有正在运行的任务时返回 `operation_failed`。
-
-### POST /activity/resume
-
-继续已暂停的任务。
-
-操作 ID `activity.resume` · MCP 工具 `activity_resume` · 级别：控制
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `x` | 查询 | 整数 | 是 | 横坐标，以 1920×1080 的画面为准 |
+| `y` | 查询 | 整数 | 是 | 纵坐标 |
+| `account` | 查询 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
 ```http
-POST /activity/resume
+GET /screen/color?x=960&y=540
+```
+
+响应：`200 OK`，[ScreenColor](#screencolor)
+
+```json
+{"color": "#FFCC32"}
+```
+
+### GET /screen/color-blocks
+
+在游戏画面中查找颜色相近的部分，返回所占比例和各块的位置，最大的在前；用来判断按钮是否亮起、进度到哪里。
+
+操作 ID `screen.findColor` · MCP 工具 `screen_find_color` · 级别：只读
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `color` | 查询 | 字符串 | 是 | 颜色，格式为 #RRGGBB；在网址中 # 写成 %23，也可以省略 |
+| `tolerance` | 查询 | 整数 | 否 | 红、绿、蓝各自允许的差值，0～255；默认 `10` |
+| `minSize` | 查询 | 整数 | 否 | 宽和高都小于它的部分视为杂点，不返回；默认 `5` |
+| `maxCount` | 查询 | 整数 | 否 | 最多返回几块，1～100；默认 `10` |
+| `x` | 查询 | 整数 | 否 | 区域左边的横坐标，以 1920×1080 的画面为准；四个区域参数都不填时为整个画面 |
+| `y` | 查询 | 整数 | 否 | 区域上边的纵坐标；不填则从画面上边开始 |
+| `width` | 查询 | 整数 | 否 | 区域宽度；不填则到画面右边 |
+| `height` | 查询 | 整数 | 否 | 区域高度；不填则到画面下边 |
+| `account` | 查询 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
+
+请求：
+
+```http
+GET /screen/color-blocks?color=FFCC32&x=0&y=900&width=960&height=180
+```
+
+响应：`200 OK`，[ScreenColorBlocks](#screencolorblocks)
+
+```json
+{"ratio": 0.0417, "blocks": [{"area": {"x": 120, "y": 960, "width": 120, "height": 60, "centerX": 180, "centerY": 990}, "fill": 1}]}
+```
+
+### POST /input
+
+操作游戏的键盘和鼠标：依次执行一组动作，全部做完才返回。
+
+操作 ID `input.perform` · MCP 工具 `input_perform` · 级别：控制
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `steps` | 请求体 | [GameInputStep](#gameinputstep) 数组 | 是 | 依次执行的动作，最多 100 个，共不超过 60 秒；相邻动作之间自动间隔 50 毫秒 |
+| `background` | 请求体 | 布尔 | 否 | 后台操作，不把游戏切到前台；默认 `false` |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
+
+请求：
+
+```http
+POST /input
+```
+
+请求体（向前跑两秒并跳一下）：
+
+```json
+{"steps": [
+  {"type": "keyDown", "action": "moveForward"},
+  {"type": "wait", "durationMs": 1000},
+  {"type": "keyPress", "action": "jump"},
+  {"type": "wait", "durationMs": 1000},
+  {"type": "keyUp", "action": "moveForward"}
+]}
 ```
 
 响应：`204 No Content`，没有内容。
+
+- 游戏不在前台时先切到前台。执行中游戏离开前台、按下停止快捷键、不再操作游戏或有任务开始运行时，会中途停下并返回 `operation_failed`，`message` 写明停在第几个动作。
+- 结束时按住没有松开的键会自动松开，不会保持到下一次请求。需要连续完成的动作要放在同一次。
+- 有任务正在运行时返回 `busy`；先调用 `POST /activity/pause` 暂停任务后可以操作。
+- 任何一个动作不能执行时返回 `invalid_argument`，此时一个动作也没有执行。
+- 不能按 Windows 键。
+
+后台操作的限制：只支持按键、左右键点击和等待；带坐标的点击会短暂移动鼠标；部分界面在后台没有反应，操作后请查看画面确认。云原神不需要前台，忽略 `background`，但不支持输入文字。
 
 ## 实时触发
 
@@ -781,6 +1049,10 @@ POST /activity/resume
 列出自动拾取、自动剧情等实时触发功能及其开关。
 
 操作 ID `triggers.list` · MCP 工具 `triggers_list` · 级别：只读
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `account` | 查询 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
@@ -812,6 +1084,7 @@ GET /triggers
 | --- | --- | --- | --- | --- |
 | `id` | 路径 | 字符串 | 是 | 功能 ID，取自 triggers.list |
 | `enabled` | 请求体 | 布尔 | 是 | 是否开启 |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
@@ -831,7 +1104,7 @@ PATCH /triggers/auto_pick
 {"id": "auto_pick", "name": "自动拾取", "enabled": true}
 ```
 
-开关保存在各实例共享的配置中，对其他正在运行的实例不会立即生效。
+开关属于账号，立即生效，不影响其他账号。
 
 ## 快速运行
 
@@ -847,6 +1120,7 @@ PATCH /triggers/auto_pick
 | --- | --- | --- | --- | --- |
 | `q` | 查询 | 字符串 | 是 | 材料、角色、武器、秘境、首领或脚本的名称 |
 | `limit` | 查询 | 整数 | 否 | 最多返回多少条，默认 20 |
+| `account` | 查询 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
@@ -883,7 +1157,7 @@ GET /quick-run/items?q=绮良良&limit=5
 
 ### POST /quick-run/runs
 
-运行一项内容，返回运行 ID；之后用 runs.get 查看进度。
+为账号运行一项内容，返回运行 ID；游戏没有打开时自动打开，已有任务时排队，之后用 runs.get 查看进度。
 
 操作 ID `quickRun.start` · MCP 工具 `quick_run_start` · 级别：控制
 
@@ -893,6 +1167,7 @@ GET /quick-run/items?q=绮良良&limit=5
 | `ignoresCooldown` | 请求体 | 布尔 | 否 | 没刷新的路线也跑；默认 `false` |
 | `skipsCharacterRoutes` | 请求体 | 布尔 | 否 | 跳过需要特定角色的路线；默认 `false` |
 | `confirmed` | 请求体 | 布尔 | 否 | 材料没刷新或秘境没开放时，确认后传 true 仍然运行；默认 `false` |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
@@ -1024,10 +1299,10 @@ GET /plans/pln_q8x7nenty5j5ze13
         "window_minutes": 360,
         "catch_up": true,
         "busy_policy": 0,
-        "instances": []
+        "accounts": [],
+        "run_mode": 0
       }
     ],
-    "account_id": null,
     "combat_team_id": null
   }
 }
@@ -1037,13 +1312,14 @@ GET /plans/pln_q8x7nenty5j5ze13
 
 ### GET /plans/{planId}/preview
 
-预测运行一次计划时哪些任务会执行、哪些会跳过，不会实际运行。
+预测为账号运行一次计划时哪些任务会执行、哪些会跳过，不会实际运行。
 
 操作 ID `plans.preview` · MCP 工具 `plans_preview` · 级别：只读
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
 | `planId` | 路径 | 字符串 | 是 | 计划 ID，取自 plans.list |
+| `account` | 查询 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
@@ -1056,7 +1332,7 @@ GET /plans/pln_q8x7nenty5j5ze13/preview
 ```json
 {
   "accountName": "大号",
-  "accountNotice": null,
+  "notices": [],
   "executeCount": 1,
   "skipCount": 0,
   "tasks": [
@@ -1157,16 +1433,53 @@ PATCH /plans/pln_q8x7nenty5j5ze13/triggers/trg_fbbef67w1tj5hy67
         "window_minutes": 360,
         "catch_up": true,
         "busy_policy": 0,
-        "instances": []
+        "accounts": [],
+        "run_mode": 0
       }
     ],
-    "account_id": null,
     "combat_team_id": null
   }
 }
 ```
 
 启用“停止当前任务”类触发器时返回 `needs_confirm`，带 `confirmed: true` 重试。
+
+### GET /plan-triggers
+
+列出全部计划的定时和快捷键触发器：为谁运行，下次什么时候运行，上次是否按时运行。
+
+操作 ID `plans.listTriggers` · MCP 工具 `plans_list_triggers` · 级别：只读
+
+请求：
+
+```http
+GET /plan-triggers
+```
+
+响应：`200 OK`，[PlanTriggerStatus](#plantriggerstatus) 数组
+
+```json
+[
+  {
+    "planId": "pln_q8x7nenty5j5ze13",
+    "planName": "每日采集",
+    "triggerId": "trg_3h8d1mz0q5c7w2xa",
+    "text": "每天 08:00",
+    "kind": "schedule",
+    "enabled": true,
+    "accounts": ["acc_main", "acc_sub"],
+    "runMode": "parallel",
+    "nextAt": "2026-12-28T08:00:00+08:00",
+    "lastOutcome": "submitted",
+    "lastRunId": "run_20261227-080001-c3d4",
+    "lastRunStatus": "succeeded",
+    "lastMessage": "执行完成。"
+  }
+]
+```
+
+- `accounts` 为空时，定时为账号列表中的第一个账号运行，快捷键为眼前的游戏所属的账号运行。
+- `lastRunId` 是最近一次提交的运行；为多个账号运行时是其中一个。
 
 ### POST /plans
 
@@ -1253,7 +1566,6 @@ POST /plans
       "source": null
     },
     "triggers": [],
-    "account_id": null,
     "combat_team_id": null
   }
 }
@@ -1335,10 +1647,10 @@ PUT /plans/pln_q8x7nenty5j5ze13
         "window_minutes": 360,
         "catch_up": true,
         "busy_policy": 0,
-        "instances": []
+        "accounts": [],
+        "run_mode": 0
       }
     ],
-    "account_id": null,
     "combat_team_id": null
   }
 }
@@ -1403,10 +1715,10 @@ PUT /plans/pln_q8x7nenty5j5ze13
         "window_minutes": 360,
         "catch_up": true,
         "busy_policy": 0,
-        "instances": []
+        "accounts": [],
+        "run_mode": 0
       }
     ],
-    "account_id": null,
     "combat_team_id": null
   }
 }
@@ -1437,9 +1749,169 @@ DELETE /plans/pln_q8x7nenty5j5ze13?revision=2
 
 修订号不符时返回 `revision_conflict`；仍被其他计划引用时返回 `invalid_argument`。
 
+### GET /task-types
+
+列出可以放进计划的任务类型，包括各独立任务、路线、JS 脚本和键鼠脚本。
+
+操作 ID `taskTypes.list` · MCP 工具 `task_types_list` · 级别：只读
+
+请求：
+
+```http
+GET /task-types
+```
+
+响应：`200 OK`，[TaskType](#tasktype) 数组
+
+```json
+[
+  {
+    "taskType": "pathing",
+    "name": "地图追踪",
+    "description": "运行一条地图追踪路线。",
+    "group": "",
+    "requiresPath": true
+  },
+  {
+    "taskType": "solo.auto_ley_line_outcrop",
+    "name": "自动地脉花",
+    "description": "自动刷取地脉花。",
+    "group": "树脂与战斗",
+    "requiresPath": false
+  }
+]
+```
+
+`requiresPath` 为 `true` 的类型需要选择脚本。Shell 任务可以执行任意命令，不会列出。
+
+### GET /task-types/{taskType}
+
+取得一种任务的参数和共享设置说明，包括中文名、默认值和可选内容。
+
+操作 ID `taskTypes.get` · MCP 工具 `task_types_get` · 级别：只读
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `taskType` | 路径 | 字符串 | 是 | 任务类型，取自 taskTypes.list |
+
+请求：
+
+```http
+GET /task-types/solo.auto_ley_line_outcrop
+```
+
+响应：`200 OK`，[TaskTypeDetail](#tasktypedetail)
+
+```json
+{
+  "type": {
+    "taskType": "solo.auto_ley_line_outcrop",
+    "name": "自动地脉花",
+    "description": "自动刷取地脉花。",
+    "group": "树脂与战斗",
+    "requiresPath": false
+  },
+  "parameterSchema": {
+    "properties": {
+      "country": {
+        "type": ["string", "null"],
+        "title": "国家",
+        "description": "选择任务前往的国家。",
+        "x-choices": ["蒙德", "璃月", "稻妻", "须弥", "枫丹", "纳塔", "挪德卡莱", "至冬"]
+      },
+      "timeout": {
+        "type": "integer",
+        "title": "战斗超时（秒）",
+        "description": "单次战斗超过这个时间后结束本次战斗。"
+      }
+    },
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "defaultParameters": {"country": "蒙德", "timeout": 120},
+  "settings": [
+    {
+      "key": "party.party_name",
+      "category": "队伍",
+      "name": "队伍名称",
+      "description": "",
+      "schema": {"type": "string"},
+      "default": "",
+      "choices": [],
+      "unit": null,
+      "advanced": false,
+      "visibleWhen": []
+    }
+  ]
+}
+```
+
+示例省略了部分参数和设置。
+
+- `parameterSchema` 是 JSON Schema，`x-choices` 为可选内容，`x-advanced` 为 `true` 的参数通常不需要修改。
+- `settings` 是可以在分组、计划中统一填写的设置，写在任务的 `settings` 中。
+
+### POST /plan-tasks
+
+按任务类型或脚本生成一个计划任务并返回，不会保存；放进计划内容的 children 后用 plans.create 或 plans.update 保存。
+
+操作 ID `plans.createTask` · MCP 工具 `plans_create_task` · 级别：控制
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `taskType` | 请求体 | 字符串 | 是 | 任务类型，取自 taskTypes.list；group 表示空的分组 |
+| `name` | 请求体 | 字符串 | 否 | 任务名称；不填则使用脚本或任务类型的名称 |
+| `path` | 请求体 | 字符串 | 否 | 脚本或目录的路径，取自 scripts.list；不需要脚本的任务不填 |
+| `parameters` | 请求体 | JSON 对象 | 否 | 与默认值不同的任务参数，见 taskTypes.get |
+| `settings` | 请求体 | JSON 对象 | 否 | 要单独设置的共享设置，键为设置项 ID，见 taskTypes.get |
+| `directoryMode` | 请求体 | JSON | 否 | 选择目录时的添加方式：reference 每次运行前重新读取目录，structured 按子目录展开成分组，flat 全部展开到同一个分组；默认 `"reference"` |
+
+请求：
+
+```http
+POST /plan-tasks
+```
+
+请求体：
+
+```json
+{
+  "taskType": "solo.auto_ley_line_outcrop",
+  "name": "璃月地脉花",
+  "parameters": {"country": "璃月"}
+}
+```
+
+响应：`200 OK`
+
+```json
+{
+  "id": "tsk_9g6v0gsdrd7k1rvw",
+  "name": "璃月地脉花",
+  "task_type": "solo.auto_ley_line_outcrop",
+  "path": null,
+  "is_enabled": true,
+  "parameters": {"country": "璃月"},
+  "settings": {},
+  "children": [],
+  "policy": {
+    "timeout_seconds": null,
+    "failure_behavior": null,
+    "max_retries": null,
+    "retry_delay_seconds": null
+  },
+  "source": null
+}
+```
+
+只生成任务，不会保存。把它放进计划的 `root_task.children`，再用 `POST /plans` 或 `PUT /plans/{planId}` 保存。
+
+- `taskType` 填 `group` 时得到空分组。
+- 没有写的参数在运行时使用默认值。
+
 ### POST /runs
 
-运行一个已保存的任务计划，返回运行 ID；已有任务时排队等待。
+为一个或多个账号运行一个已保存的任务计划，返回每个账号的运行 ID；游戏没有打开时自动打开，已有任务时排队等待。
 
 操作 ID `runs.start` · MCP 工具 `runs_start` · 级别：控制
 
@@ -1448,7 +1920,10 @@ DELETE /plans/pln_q8x7nenty5j5ze13?revision=2
 | `planId` | 请求体 | 字符串 | 是 | 计划 ID，取自 plans.list |
 | `targetTaskId` | 请求体 | 字符串 | 否 | 只运行计划中的这个任务或分组 |
 | `startTaskAddress` | 请求体 | 字符串 | 否 | 从计划中的这个任务开始运行 |
-| `allowDuplicate` | 请求体 | 布尔 | 否 | 同一计划还没跑完时是否继续排队，默认拒绝 |
+| `allowDuplicate` | 请求体 | 布尔 | 否 | 账号还没有跑完同一计划时是否继续排队，默认拒绝 |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
+| `accounts` | 请求体 | 字符串 数组 | 否 | 为多个账号运行时使用，填写账号的名称、UID 或 ID，按运行顺序排列；填写后忽略 account |
+| `mode` | 请求体 | [AccountRunMode](#accountrunmode) | 否 | 多个账号的先后关系：parallel 同时运行，同一个地方的仍依次运行；sequential 一次只运行一个账号；默认 `parallel` |
 
 请求：
 
@@ -1459,21 +1934,28 @@ POST /runs
 请求体：
 
 ```json
-{"planId": "pln_q8x7nenty5j5ze13", "targetTaskId": null, "startTaskAddress": null, "allowDuplicate": false}
+{"planId": "pln_q8x7nenty5j5ze13", "accounts": ["大号", "小号"], "mode": "parallel"}
 ```
 
-响应：`202 Accepted`，[RunStarted](#runstarted)
+响应：`202 Accepted`，[RunsStarted](#runsstarted)
 
 ```json
-{"runId": "run_20261227-203000-ab12"}
+{
+  "runs": [
+    {"accountId": "acc_main", "runId": "run_20261227-203000-ab12"},
+    {"accountId": "acc_sub", "runId": "run_20261227-203000-cd34"}
+  ]
+}
 ```
 
-- 同一实例的运行依次排队，成功只表示已经排队。
-- 同一计划还没跑完时返回 `busy`，`details.runId` 是正在进行的运行。
+- 只为一个账号运行时用 `account`，返回的 `runs` 中也只有一项。
+- 同一个地方的运行依次排队，成功只表示已经排队。
+- 其中任何一个账号还没有跑完同一计划时返回 `busy`，全部都不开始；`details.runId` 是正在进行的运行。
+- 需要登录或换账号时不会弹窗，等待和跳过的规则见[设计文档](../design/account-first.md#5-运行与调度)。
 
 ### GET /runs
 
-列出当前实例的计划运行，最近提交的在前。
+列出全部账号的计划运行，最近提交的在前。
 
 操作 ID `runs.list` · MCP 工具 `runs_list` · 级别：只读
 
@@ -1482,6 +1964,7 @@ POST /runs
 | `active` | 查询 | 布尔 | 否 | true 只返回没有结束的，false 只返回已结束的，不填则全部返回 |
 | `limit` | 查询 | 整数 | 否 | 最多返回多少条，默认 20，上限 100 |
 | `before` | 查询 | 字符串 | 否 | 只返回比这个运行 ID 更早的运行，用于翻页 |
+| `account` | 查询 | 字符串 | 否 | 账号的名称、UID 或 ID，只返回它的运行；不填则返回全部账号的 |
 
 请求：
 
@@ -1501,6 +1984,8 @@ GET /runs?active=true&limit=20
     "status": "running",
     "message": "正在执行“自动伐木”（第 1/1 次）。",
     "currentTaskAddress": "pln_q8x7nenty5j5ze13/tsk_ajc5wx8j8ca9cafp/tsk_jd3yg7dd2wf9r869",
+    "progress": {"taskName": "自动伐木", "taskType": "solo.auto_wood", "index": 1, "total": 1},
+    "accountId": "acc_main",
     "submittedAt": "2026-12-27T20:30:00+08:00",
     "startedAt": "2026-12-27T20:30:01+08:00",
     "finishedAt": null,
@@ -1538,6 +2023,8 @@ GET /runs/run_20261227-203000-ab12
   "status": "succeeded",
   "message": "执行完成。",
   "currentTaskAddress": "pln_q8x7nenty5j5ze13/tsk_ajc5wx8j8ca9cafp/tsk_jd3yg7dd2wf9r869",
+  "progress": null,
+  "accountId": "acc_main",
   "submittedAt": "2026-12-27T20:30:00+08:00",
   "startedAt": "2026-12-27T20:30:01+08:00",
   "finishedAt": "2026-12-27T20:52:10+08:00",
@@ -1551,13 +2038,17 @@ GET /runs/run_20261227-203000-ab12
       "message": "执行完成。",
       "startedAt": "2026-12-27T20:30:01+08:00",
       "finishedAt": "2026-12-27T20:52:10+08:00",
+      "gains": [{"name": "竹节", "count": 60}],
+      "highlights": [{"label": "伐木轮数", "value": 10}],
       "data": null
     }
   ]
 }
 ```
 
-`status` 为 `queued`、`running`、`cancelling` 时表示还没结束。
+- `status` 为 `queued`、`running`、`cancelling` 时表示还没结束。
+- `progress` 只有正在执行的运行才有。
+- `gains` 和 `highlights` 与软件的执行记录显示的一致，没有时为空数组。
 
 ### POST /runs/{runId}/cancel
 
@@ -1601,13 +2092,14 @@ GET /solo-tasks
 
 ### GET /solo-tasks/{taskId}
 
-取得一个独立任务的参数说明，以及按软件当前设置生成的参数。
+取得一个独立任务的参数说明，以及按账号当前设置生成的参数；在桌面分身或云原神里玩的账号，打开游戏后才有生成的参数。
 
 操作 ID `soloTasks.get` · MCP 工具 `solo_tasks_get` · 级别：只读
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
 | `taskId` | 路径 | 字符串 | 是 | 任务标识，取自 soloTasks.list |
+| `account` | 查询 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
@@ -1624,7 +2116,10 @@ GET /solo-tasks/auto_wood
   "description": "自动循环伐木",
   "group": "日常",
   "parameterSchema": {
-    "properties": {"wood_round_num": {"type": "integer"}, "wood_daily_max_count": {"type": "integer"}},
+    "properties": {
+      "wood_round_num": {"type": "integer", "title": "伐木循环次数"},
+      "wood_daily_max_count": {"type": "integer", "title": "每日伐木上限"}
+    },
     "additionalProperties": false,
     "type": "object"
   },
@@ -1633,19 +2128,21 @@ GET /solo-tasks/auto_wood
 }
 ```
 
-`requiredInput` 有值时，说明启动前还缺内容，例如没有选择战斗策略。
+- `parameterSchema` 带有中文名、说明和可选内容，写法见 [`GET /task-types/{taskType}`](#get-task-typestasktype)。
+- `requiredInput` 有值时，说明启动前还缺内容，例如没有选择战斗策略。
 
 ### POST /solo-runs
 
-启动一个独立任务，没有写的参数使用软件中的当前设置；已有任务在运行时返回 busy。
+启动一个独立任务，没有写的参数使用账号的当前设置；游戏没有打开时先打开，等到能够操作才返回；已有任务在运行时返回 busy。
 
 操作 ID `soloRuns.start` · MCP 工具 `solo_runs_start` · 级别：控制
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
 | `taskId` | 请求体 | 字符串 | 是 | 任务标识，取自 soloTasks.list |
-| `parameters` | 请求体 | JSON 对象 | 否 | 任务参数，没有写的使用软件中的当前设置；字段见 soloTasks.get |
+| `parameters` | 请求体 | JSON 对象 | 否 | 任务参数，没有写的使用账号的当前设置；字段见 soloTasks.get |
 | `runId` | 请求体 | GUID | 否 | 自己生成的运行 ID（GUID），重复提交时不会重复启动 |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
@@ -1665,25 +2162,65 @@ POST /solo-runs
 {
   "runId": "3f0c9a52-6f0e-4b43-9d0e-7a7e3c1c2b10",
   "taskId": "auto_wood",
+  "taskName": "自动伐木",
   "status": "starting",
+  "startedAt": "2026-12-27T20:30:00+08:00",
+  "finishedAt": null,
   "message": null,
   "result": null
 }
 ```
 
-- 没有写的参数使用软件中的当前设置。
+- 没有写的参数使用账号的当前设置。
+- 游戏没有打开时先打开，等到能够操作才返回，可能需要几分钟；需要用户登录时会更久。
 - 独立任务不排队，已有任务时返回 `busy`；缺少内容时返回 `needs_input`。
 - 自己生成 `runId` 时，任务运行期间重复提交不会重复启动。
 
+### GET /solo-runs
+
+列出账号正在运行和最近结束的独立任务，包括从软件界面启动的，最近开始的在前；关闭桌面分身、云原神或重启软件后不再保留。
+
+操作 ID `soloRuns.list` · MCP 工具 `solo_runs_list` · 级别：只读
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `account` | 查询 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
+
+请求：
+
+```http
+GET /solo-runs
+```
+
+响应：`200 OK`，[SoloRun](#solorun) 数组
+
+```json
+[
+  {
+    "runId": "3f0c9a52-6f0e-4b43-9d0e-7a7e3c1c2b10",
+    "taskId": "auto_wood",
+    "taskName": "自动伐木",
+    "status": "running",
+    "startedAt": "2026-12-27T20:30:00+08:00",
+    "finishedAt": null,
+    "message": null,
+    "result": null
+  }
+]
+```
+
+包括从软件界面启动的独立任务。只保留最近 20 次，关闭桌面分身、云原神或重启软件后清空。游戏没有打开时返回 `runtime_not_running`。
+
 ### GET /solo-runs/{runId}
 
-查询一次独立任务运行的状态和结果；软件重启后不再保留。
+查询一次独立任务运行的状态和结果；关闭桌面分身、云原神或重启软件后不再保留。
 
 操作 ID `soloRuns.get` · MCP 工具 `solo_runs_get` · 级别：只读
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
 | `runId` | 路径 | GUID | 是 | 运行 ID |
+| `account` | 查询 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
@@ -1697,13 +2234,16 @@ GET /solo-runs/3f0c9a52-6f0e-4b43-9d0e-7a7e3c1c2b10
 {
   "runId": "3f0c9a52-6f0e-4b43-9d0e-7a7e3c1c2b10",
   "taskId": "auto_wood",
+  "taskName": "自动伐木",
   "status": "completed",
+  "startedAt": "2026-12-27T20:30:00+08:00",
+  "finishedAt": "2026-12-27T20:52:10+08:00",
   "message": null,
   "result": {"kind": "succeeded", "message": "伐木完成", "reasonCode": null, "data": null}
 }
 ```
 
-`status` 为 `completed` 只表示执行完毕，任务是否成功看 `result.kind`。只保留最近 20 次，软件重启后清空。
+`status` 为 `completed` 只表示执行完毕，任务是否成功看 `result.kind`。只保留最近 20 次，关闭桌面分身、云原神或重启软件后清空。
 
 ### POST /solo-runs/{runId}/stop
 
@@ -1714,6 +2254,7 @@ GET /solo-runs/3f0c9a52-6f0e-4b43-9d0e-7a7e3c1c2b10
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
 | `runId` | 路径 | GUID | 是 | 运行 ID |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
@@ -1722,115 +2263,6 @@ POST /solo-runs/3f0c9a52-6f0e-4b43-9d0e-7a7e3c1c2b10/stop
 ```
 
 响应：`202 Accepted`，没有内容。
-
-## 账户与库存
-
-### GET /accounts
-
-列出软件中的原神账户，不包含登录资料。
-
-操作 ID `accounts.list` · MCP 工具 `accounts_list` · 级别：只读
-
-请求：
-
-```http
-GET /accounts
-```
-
-响应：`200 OK`，[Account](#account) 数组
-
-```json
-[{"id": "acc_7k2m9x4q1w8e5r3t", "name": "大号", "uid": "100000001", "serverTimeZone": "utcPlus8"}]
-```
-
-### GET /accounts/{accountId}/route-completions
-
-列出账户各条路线最近一次完成的时间。
-
-操作 ID `accounts.listRouteCompletions` · MCP 工具 `accounts_list_route_completions` · 级别：只读
-
-| 参数 | 位置 | 类型 | 必填 | 说明 |
-| --- | --- | --- | --- | --- |
-| `accountId` | 路径 | 字符串 | 是 | 账户 ID，取自 accounts.list |
-
-请求：
-
-```http
-GET /accounts/acc_7k2m9x4q1w8e5r3t/route-completions
-```
-
-响应：`200 OK`，[RouteCompletion](#routecompletion) 数组
-
-```json
-[
-  {
-    "route": "repository:official/pathing/地方特产/蒙德/示例路线.json",
-    "completedAt": "2026-12-27T12:40:00+00:00",
-    "runId": "run_20261227-203000-ab12",
-    "instance": "primary"
-  }
-]
-```
-
-最近完成的在前。
-
-### DELETE /accounts/{accountId}/route-completions
-
-清除指定路线的完成记录，下次运行时会重新执行这些路线。
-
-操作 ID `accounts.clearRouteCompletions` · MCP 工具 `accounts_clear_route_completions` · 级别：管理
-
-| 参数 | 位置 | 类型 | 必填 | 说明 |
-| --- | --- | --- | --- | --- |
-| `accountId` | 路径 | 字符串 | 是 | 账户 ID |
-| `routes` | 请求体 | 字符串 数组 | 是 | 要清除的路线标识，取自 accounts.listRouteCompletions |
-
-请求：
-
-```http
-DELETE /accounts/acc_7k2m9x4q1w8e5r3t/route-completions
-```
-
-请求体：
-
-```json
-{"routes": ["repository:official/pathing/地方特产/蒙德/示例路线.json"]}
-```
-
-响应：`200 OK`，[ClearRouteCompletions](#clearroutecompletions)
-
-```json
-{"clearedCount": 1}
-```
-
-`DELETE` 请求需要带请求体。
-
-### GET /accounts/{accountId}/inventory
-
-取得账户各种物品最近一次记录的数量。
-
-操作 ID `accounts.getInventory` · MCP 工具 `accounts_get_inventory` · 级别：只读
-
-| 参数 | 位置 | 类型 | 必填 | 说明 |
-| --- | --- | --- | --- | --- |
-| `accountId` | 路径 | 字符串 | 是 | 账户 ID，取自 accounts.list |
-
-请求：
-
-```http
-GET /accounts/acc_7k2m9x4q1w8e5r3t/inventory
-```
-
-响应：`200 OK`，[Inventory](#inventory)
-
-```json
-{
-  "updatedAt": "2026-12-27T20:52:10+08:00",
-  "items": [{"name": "小灯草", "category": "地方特产", "quantity": 128, "recordedAt": "2026-12-27T20:52:10+08:00"}]
-}
-```
-
-只包含软件记录过的物品；还没有记录时 `updatedAt` 为 `null`。
 
 ## 脚本与仓库
 
@@ -1921,9 +2353,57 @@ GET /scripts?type=pathing&path=official/地方特产
 - 不填 `q` 时只返回 `path` 的下一级；填写后在 `path` 之下全部搜索。
 - 路径的第一段是仓库 ID，不要自己拼接，使用上一次结果中的 `path`。
 
+### GET /scripts/detail
+
+取得一个脚本的说明；JS 脚本还包括 README 和可以填写的设置项。
+
+操作 ID `scripts.get` · MCP 工具 `scripts_get` · 级别：只读
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `type` | 查询 | [ScriptType](#scripttype) | 是 | 脚本种类 |
+| `path` | 查询 | 字符串 | 是 | 脚本或目录的路径，取自 scripts.list |
+
+请求：
+
+```http
+GET /scripts/detail?type=javascript&path=official/AutoHoeingOneDragon
+```
+
+响应：`200 OK`，[ScriptDetail](#scriptdetail)
+
+```json
+{
+  "script": {
+    "path": "official/AutoHoeingOneDragon",
+    "name": "锄地一条龙",
+    "isDirectory": false,
+    "description": "按顺序运行锄地路线",
+    "version": "1.2.0",
+    "authors": ["示例作者"],
+    "tags": []
+  },
+  "readme": "# 锄地一条龙\n\n使用说明……",
+  "settings": [
+    {
+      "name": "partyName",
+      "type": "input-text",
+      "label": "队伍名称",
+      "options": null,
+      "cascadeOptions": null,
+      "default": ""
+    }
+  ],
+  "settingsError": null,
+  "hasSettingsPage": false
+}
+```
+
+运行 JS 脚本时，把填写的内容放进 `parameters.settings`，键为设置项的 `name`。
+
 ### POST /script-runs
 
-直接运行一个脚本或一个路线目录，返回运行 ID；之后用 runs.get 查看进度。
+为账号直接运行一个脚本或一个路线目录，返回运行 ID；游戏没有打开时自动打开，已有任务时排队，之后用 runs.get 查看进度。
 
 操作 ID `scripts.run` · MCP 工具 `scripts_run` · 级别：控制
 
@@ -1931,7 +2411,8 @@ GET /scripts?type=pathing&path=official/地方特产
 | --- | --- | --- | --- | --- |
 | `type` | 请求体 | [ScriptType](#scripttype) | 是 | 脚本种类 |
 | `path` | 请求体 | 字符串 | 是 | 脚本或路线目录的路径，取自 scripts.list |
-| `parameters` | 请求体 | JSON 对象 | 否 | 覆盖默认值的任务参数，通常不需要填写 |
+| `parameters` | 请求体 | JSON 对象 | 否 | 覆盖默认值的任务参数，通常不需要填写；JS 脚本的设置项写在 settings 中，见 scripts.get |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
@@ -1973,13 +2454,14 @@ GET /script-groups
 
 ### POST /script-groups/{name}/run
 
-运行旧调度器的一个配置组；没有运行 ID，用 system.status 查看状态，用 activity.stop 停止。
+为账号运行旧调度器的一个配置组，游戏没有打开时自动打开；没有运行 ID，用 accounts.list 查看状态，用 activity.stop 停止。
 
 操作 ID `scriptGroups.run` · MCP 工具 `script_groups_run` · 级别：控制
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
 | `name` | 路径 | 字符串 | 是 | 配置组名称，取自 scriptGroups.list |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
@@ -1989,9 +2471,9 @@ POST /script-groups/锄地/run
 
 响应：`202 Accepted`，没有内容。
 
-没有运行 ID：用 `GET /status` 查看是否在运行，用 `POST /activity/stop` 停止。已有任务时返回 `busy`。
+没有运行 ID：用 `GET /accounts` 查看是否在运行，用 `POST /activity/stop` 停止。已有任务时返回 `busy`。
 
-## 设置、队伍与方案
+## 设置与战斗队伍
 
 ### GET /settings
 
@@ -2034,13 +2516,14 @@ GET /settings
 
 ### GET /settings/{section}
 
-读取一个分类的全部设置。
+读取账号在一个分类中的全部设置。
 
 操作 ID `settings.get` · MCP 工具 `settings_get` · 级别：只读
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
 | `section` | 路径 | 字符串 | 是 | 分类 ID，取自 settings.list |
+| `account` | 查询 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
@@ -2054,18 +2537,80 @@ GET /settings/quick_teleport
 {"enabled": false, "teleportListClickDelay": 200, "waitTeleportPanelDelay": 50, "hotkeyTpEnabled": false}
 ```
 
-字段与 `config.json` 中该分类的内容一致。
+字段与软件保存的账号设置中该分类的内容一致，各字段的含义见 [`GET /settings/{section}/schema`](#get-settingssectionschema)。
+
+### GET /settings/{section}/schema
+
+取得一个分类的全部设置说明，格式为 JSON Schema，包括类型、默认值、可选内容，以及软件设置页上的名称和说明。
+
+操作 ID `settings.describe` · MCP 工具 `settings_describe` · 级别：只读
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `section` | 路径 | 字符串 | 是 | 分类 ID，取自 settings.list |
+
+请求：
+
+```http
+GET /settings/quick_teleport/schema
+```
+
+响应：`200 OK`
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "enabled": {
+      "type": "boolean",
+      "default": false,
+      "title": "快速传送",
+      "description": "在大地图上点击传送点（或列表中有传送点）时，自动点击传送"
+    },
+    "teleportListClickDelay": {
+      "type": "integer",
+      "default": 200,
+      "title": "点击候选列表传送点的间隔时间（毫秒）",
+      "description": "普通用户请不要修改此配置，需要根据文字识别耗时配置，太低会导致点击失败",
+      "x-group": "快速传送"
+    },
+    "waitTeleportPanelDelay": {
+      "type": "integer",
+      "default": 50,
+      "title": "等待右侧传送弹出界面的时间（毫秒）",
+      "description": "普通用户请不要修改此配置，不建议低于80ms，太低会导致传送按钮识别不到",
+      "x-group": "快速传送"
+    },
+    "hotkeyTpEnabled": {
+      "type": "boolean",
+      "default": false,
+      "title": "启用快捷键传送",
+      "x-group": "快速传送"
+    }
+  }
+}
+```
+
+除标准的 JSON Schema 内容外，还有：
+
+| 名称 | 说明 |
+| --- | --- |
+| `title`、`description` | 软件设置页上的名称和说明。没有出现在设置页上的设置没有 `title` |
+| `x-group` | 所在的卡片 |
+| `x-choices`、`x-choice-labels` | 文字类设置的可选内容和逐项对应的展示文字 |
+| `x-enum-labels` | 与 `enum` 逐项对应的展示文字 |
 
 ### PATCH /settings/{section}
 
-修改一个分类中的若干设置，返回修改后的全部设置；其他正在运行的实例重启后生效。
+修改账号在一个分类中的若干设置，立即生效，返回修改后的全部设置；每个账号各有一份设置。
 
 操作 ID `settings.update` · MCP 工具 `settings_update` · 级别：管理
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
 | `section` | 路径 | 字符串 | 是 | 分类 ID，取自 settings.list |
-| `values` | 请求体 | JSON 对象 | 是 | 只写要修改的设置，名称与 settings.get 返回的一致 |
+| `values` | 请求体 | JSON 对象 | 是 | 只写要修改的设置，名称与 settings.get 返回的一致；含有下级设置的项目也只写要修改的下级设置 |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
@@ -2085,13 +2630,17 @@ PATCH /settings/quick_teleport
 {"enabled": false, "teleportListClickDelay": 300, "waitTeleportPanelDelay": 50, "hotkeyTpEnabled": false}
 ```
 
-只写要修改的设置。有一项名称或类型不正确时全部不修改，返回 `invalid_argument`。
+只写要修改的设置，含有下级设置的项目也是如此，没有写的保持不变。有一项名称或类型不正确时全部不修改，返回 `invalid_argument`。
 
 ### GET /combat-teams
 
-取得全部战斗队伍和默认队伍。
+取得账号的全部战斗队伍和默认队伍。
 
 操作 ID `combatTeams.get` · MCP 工具 `combat_teams_get` · 级别：只读
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `account` | 查询 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
@@ -2128,13 +2677,14 @@ GET /combat-teams
 
 ### PUT /combat-teams
 
-用完整内容替换全部战斗队伍；仍在使用的队伍不能移除。
+用完整内容替换账号的全部战斗队伍；仍在使用的队伍不能移除。
 
 操作 ID `combatTeams.update` · MCP 工具 `combat_teams_update` · 级别：管理
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
 | `document` | 请求体 | JSON 对象 | 是 | 修改后的全部战斗队伍，格式与 combatTeams.get 相同，修订号必须是读取时的修订号 |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
@@ -2195,74 +2745,6 @@ PUT /combat-teams
 ```
 
 整体替换；`revision` 必须是读取时的修订号，不符时返回 `revision_conflict`。仍在使用的队伍不能移除。
-
-### GET /profiles
-
-列出任务计划可以引用的设置方案。
-
-操作 ID `profiles.list` · MCP 工具 `profiles_list` · 级别：只读
-
-请求：
-
-```http
-GET /profiles
-```
-
-响应：`200 OK`
-
-```json
-[{"id": "prf-daily", "name": "日常", "description": null, "revision": 1, "settings": {}}]
-```
-
-### PUT /profiles/{profileId}
-
-新建或修改一个设置方案。
-
-操作 ID `profiles.save` · MCP 工具 `profiles_save` · 级别：管理
-
-| 参数 | 位置 | 类型 | 必填 | 说明 |
-| --- | --- | --- | --- | --- |
-| `profileId` | 路径 | 字符串 | 是 | 方案 ID；不存在时新建 |
-| `document` | 请求体 | JSON 对象 | 是 | 方案内容，格式与 profiles.list 相同；新建时修订号为 0，修改时为读取时的修订号 |
-
-请求：
-
-```http
-PUT /profiles/prf-daily
-```
-
-请求体：
-
-```json
-{"document": {"id": "prf-daily", "name": "日常任务", "description": null, "revision": 1, "settings": {}}}
-```
-
-响应：`200 OK`
-
-```json
-{"id": "prf-daily", "name": "日常任务", "description": null, "revision": 2, "settings": {}}
-```
-
-新建时修订号填 `0`。修订号不符时返回 `revision_conflict`。
-
-### DELETE /profiles/{profileId}
-
-删除一个设置方案；仍被计划引用时拒绝。
-
-操作 ID `profiles.delete` · MCP 工具 `profiles_delete` · 级别：管理
-
-| 参数 | 位置 | 类型 | 必填 | 说明 |
-| --- | --- | --- | --- | --- |
-| `profileId` | 路径 | 字符串 | 是 | 方案 ID |
-| `revision` | 查询 | 整数 | 是 | 读取时的修订号 |
-
-请求：
-
-```http
-DELETE /profiles/prf-daily?revision=2
-```
-
-响应：`204 No Content`，没有内容。
 
 ## 按键宏
 
@@ -2426,6 +2908,7 @@ DELETE /key-macros/重击取消
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
 | `name` | 路径 | 字符串 | 是 | 宏名称，取自 keyMacros.list |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
@@ -2465,6 +2948,10 @@ GET /music/scores
 
 操作 ID `music.getPlayback` · MCP 工具 `music_get_playback` · 级别：只读
 
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `account` | 查询 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
+
 请求：
 
 ```http
@@ -2487,6 +2974,7 @@ GET /music/playback
 | --- | --- | --- | --- | --- |
 | `path` | 请求体 | 字符串 | 是 | 曲谱路径，取自 music.listScores |
 | `mode` | 请求体 | [MusicPlaybackMode](#musicplaybackmode) | 否 | 播放方式：sequential 顺序、singleLoop 单曲循环、shuffle 随机；不填则使用软件设置 |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
@@ -2510,6 +2998,10 @@ POST /music/play
 
 操作 ID `music.pause` · MCP 工具 `music_pause` · 级别：控制
 
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
+
 请求：
 
 ```http
@@ -2526,6 +3018,10 @@ POST /music/pause
 
 操作 ID `music.resume` · MCP 工具 `music_resume` · 级别：控制
 
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
+
 请求：
 
 ```http
@@ -2539,6 +3035,10 @@ POST /music/resume
 切换到下一首。
 
 操作 ID `music.next` · MCP 工具 `music_next` · 级别：控制
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
@@ -2554,6 +3054,10 @@ POST /music/next
 
 操作 ID `music.previous` · MCP 工具 `music_previous` · 级别：控制
 
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
+
 请求：
 
 ```http
@@ -2567,6 +3071,10 @@ POST /music/previous
 停止演奏。
 
 操作 ID `music.stop` · MCP 工具 `music_stop` · 级别：控制
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `account` | 请求体 | 字符串 | 否 | 账号的名称、UID 或 ID，取自 accounts.list；不填则为账号列表中的第一个 |
 
 请求：
 
@@ -2601,7 +3109,9 @@ GET /plugins
     "description": "示例",
     "state": "enabled",
     "error": null,
-    "pendingVersion": null
+    "pendingVersion": null,
+    "patch": false,
+    "restartRequired": false
   }
 ]
 ```
@@ -2610,7 +3120,7 @@ GET /plugins
 
 ### PATCH /plugins/{id}
 
-启用或停用一个已安装的插件。
+启用或停用一个已安装的插件。补丁插件（`patch` 为 `true`）在重启后生效：响应中的 `state` 仍是重启前的状态，`restartRequired` 为 `true`。
 
 操作 ID `plugins.update` · MCP 工具 `plugins_update` · 级别：管理
 
@@ -2641,7 +3151,9 @@ PATCH /plugins/bettergi.example
   "description": "示例",
   "state": "disabled",
   "error": null,
-  "pendingVersion": null
+  "pendingVersion": null,
+  "patch": false,
+  "restartRequired": false
 }
 ```
 
@@ -2785,40 +3297,80 @@ POST /storage/cache:inference/cleanup
 
 名称中的“数组”表示 JSON 数组。
 
-### ExternalInstance
+### Account
 
-对外的实例信息。
+账号和它的游戏现在的状态，不含登录资料。
 
 | 字段 | 类型 | 可为 null | 说明 |
 | --- | --- | --- | --- |
-| `id` | 字符串 |  | 实例 ID。 |
-| `key` | 字符串 |  | 软件内部的实例键。 |
+| `id` | 字符串 |  | 账号 ID。 |
 | `name` | 字符串 |  | 名称。 |
-| `type` | [BetterGiInstanceType](#bettergiinstancetype) |  | 实例类型。 |
-| `state` | [ExternalInstanceState](#externalinstancestate) |  | 状态。 |
-| `baseUrl` | 字符串 | 是 | 接口地址，只在 `ready` 时有值。 |
-| `message` | 字符串 | 是 | 不可用的原因。 |
+| `uid` | 字符串 | 是 | UID，还没有识别到时为 null。 |
+| `serverTimeZone` | [TaskServerTimeZone](#taskservertimezone) |  | 服务器时区。 |
+| `place` | [GamePlace](#gameplace) |  | 在哪里玩。 |
+| `state` | [GameState](#gamestate) |  | 游戏的状态。 |
+| `activity` | [AccountActivity](#accountactivity) | 是 | 正在做的任务，空闲时为 null。 |
+| `queuedRuns` | 整数 |  | 在排队、还没有开始的计划数量。 |
+| `error` | 字符串 | 是 | 最近一次打开失败的原因；重新打开后清除。 |
+| `reconnecting` | 布尔 |  | 是否正在重新连接后台进程；此时游戏和任务可能仍在继续，但不能操作。 |
 
-### BetterGiInstanceType
+### GamePlace
 
-实例类型。
-
-| 值 | 说明 |
-| --- | --- |
-| `primary` | 主实例 |
-| `childSession` | 桌面分身 |
-| `webView` | 云原神实例 |
-
-### ExternalInstanceState
-
-对外的实例状态。
+在哪里玩。
 
 | 值 | 说明 |
 | --- | --- |
-| `stopped` | 没有运行。 |
-| `starting` | 已启动，接口还没有就绪。 |
-| `ready` | 接口可用。 |
-| `unavailable` | 没有可用的接口，需要用户处理或清理。 |
+| `local` | 本机 |
+| `desktop` | 桌面分身 |
+| `cloud` | 云原神 |
+
+### GameState
+
+账号的游戏的状态。
+
+| 值 | 说明 |
+| --- | --- |
+| `closed` | 没有打开。 |
+| `opening` | 正在打开，包括启动游戏、云原神排队。 |
+| `needsLogin` | 需要用户登录，或打开桌面分身时需要输入 Windows 密码；登录后自动继续。 |
+| `ready` | 已进入游戏，没有任务在运行，实时触发正在工作。 |
+| `busy` | 正在做任务，见 `activity`。 |
+| `lost` | 与后台进程的连接断开了，需要重新打开。 |
+
+### AccountActivity
+
+账号正在做的任务。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `kind` | [ActivityKind](#activitykind) |  | 任务种类。 |
+| `id` | 字符串 | 是 | 运行 ID，可用于查询和停止；`other` 没有 ID。 |
+| `name` | 字符串 | 是 | 计划或任务的名称，不知道时为 null。 |
+| `paused` | 布尔 |  | 是否已暂停。 |
+| `startedAt` | 时间 |  | 开始时间。 |
+| `taskName` | 字符串 | 是 | 计划中正在执行的任务；还没有开始第一个任务，或不是计划时为 null。 |
+| `index` | 整数 |  | 计划中的第几个任务，从 1 开始；还没有开始第一个任务，或不是计划时为 0。 |
+| `total` | 整数 |  | 计划的任务总数；不是计划时为 0。 |
+| `loginRequest` | 字符串 | 是 | 正在等用户在游戏里登录这个账号时，给用户的说明。 |
+
+### ActivityKind
+
+正在运行的任务种类。
+
+| 值 | 说明 |
+| --- | --- |
+| `run` | 任务计划运行，包括快速运行和脚本。 |
+| `soloRun` | 独立任务。 |
+| `other` | 从界面启动、没有运行 ID 的任务，例如旧调度器。 |
+
+### AccountRunMode
+
+为多个账号运行时的先后关系。
+
+| 值 | 说明 |
+| --- | --- |
+| `parallel` | 不同地方的账号同时运行，同一个地方的仍依次运行。 |
+| `sequential` | 按顺序，一次只运行一个账号。 |
 
 ### ExternalLogEvent
 
@@ -2833,7 +3385,8 @@ POST /storage/cache:inference/cleanup
 | `source` | 字符串 | 是 | 日志来源上下文。 |
 | `message` | 字符串 |  | 已渲染的日志正文。 |
 | `exception` | 字符串 | 是 | 异常详情；没有异常时为空。 |
-| `instance` | 字符串 |  | 产生该日志的 BetterGI 实例标识。 |
+| `account` | 字符串 | 是 | 在桌面分身或云原神中产生时，那个账号的 ID；主程序的日志为 null。 |
+| `instance` | 字符串 |  | 产生该日志的 BetterGI 进程标识，与日志文件中的一致。 |
 
 ### Health
 
@@ -2842,9 +3395,8 @@ POST /storage/cache:inference/cleanup
 | 字段 | 类型 | 可为 null | 说明 |
 | --- | --- | --- | --- |
 | `status` | 字符串 |  | 固定为 `healthy`。 |
-| `instanceId` | 字符串 |  | 实例 ID。 |
 | `processId` | 整数 |  | 进程标识。 |
-| `startedAt` | 时间 |  | 实例启动时间。 |
+| `startedAt` | 时间 |  | 启动时间。 |
 | `uptimeSeconds` | 整数 |  | 已运行的秒数。 |
 
 ### Version
@@ -2857,66 +3409,154 @@ POST /storage/cache:inference/cleanup
 | `version` | 字符串 |  | 软件版本。 |
 | `apiVersion` | 字符串 |  | 接口版本。 |
 
-### Status
+### ScreenState
 
-实例的当前状态。
-
-| 字段 | 类型 | 可为 null | 说明 |
-| --- | --- | --- | --- |
-| `instance` | [InstanceIdentity](#instanceidentity) |  | 实例身份。 |
-| `runtime` | [Runtime](#runtime) |  | 截图器状态。 |
-| `activity` | [Activity](#activity) | 是 | 正在运行的任务，空闲时为 null。 |
-| `queuedRuns` | 整数 |  | 排队的计划数量。 |
-
-### InstanceIdentity
-
-实例身份。
+游戏窗口和当前界面。
 
 | 字段 | 类型 | 可为 null | 说明 |
 | --- | --- | --- | --- |
-| `id` | 字符串 |  | 实例 ID。 |
-| `key` | 字符串 |  | 软件内部的实例键。 |
-| `name` | 字符串 |  | 名称。 |
-| `type` | [BetterGiInstanceType](#bettergiinstancetype) |  | 实例类型。 |
+| `foreground` | 布尔 |  | 游戏是否在前台。 |
+| `minimized` | 布尔 |  | 是否已最小化。 |
+| `width` | 整数 |  | 画面宽度，也是横坐标的最大值；16:9 时为 1920。 |
+| `height` | 整数 |  | 画面高度，也是纵坐标的最大值；16:9 时为 1080。 |
+| `ui` | [GameUiCategory](#gameuicategory) | 是 | 当前界面；最小化时为 `null`。 |
+| `hasCloseButton` | 布尔 |  | 右上角是否有关闭按钮，此时按 Esc 可以关闭。 |
+| `hasDialog` | 布尔 |  | 是否有提示框或确认框。 |
+| `inDomain` | 布尔 |  | 是否在秘境中。 |
 
-### Runtime
+### GameUiCategory
 
-截图器状态。
-
-| 字段 | 类型 | 可为 null | 说明 |
-| --- | --- | --- | --- |
-| `state` | [RuntimeState](#runtimestate) |  | 状态。 |
-
-### RuntimeState
-
-截图器状态。
+游戏界面。
 
 | 值 | 说明 |
 | --- | --- |
-| `stopped` | 没有启动。 |
-| `starting` | 正在启动，包括启动游戏、等待登录和排队。 |
-| `running` | 正在运行。 |
+| `unknown` | 其他界面，例如菜单、背包和加载中 |
+| `main` | 主界面，即大世界或秘境中可以移动角色的状态 |
+| `talk` | 对话 |
+| `bigMap` | 大地图 |
 
-### Activity
+### ScreenArea
 
-当前正在运行的任务。
+画面中的区域，以 1920×1080 的画面为准。
 
 | 字段 | 类型 | 可为 null | 说明 |
 | --- | --- | --- | --- |
-| `kind` | [ActivityKind](#activitykind) |  | 任务种类。 |
-| `id` | 字符串 | 是 | 运行 ID，可用于查询和停止；`other` 没有 ID。 |
-| `name` | 字符串 | 是 | 任务名称。 |
-| `paused` | 布尔 |  | 是否已暂停。 |
+| `x` | 整数 |  | 左边的横坐标。 |
+| `y` | 整数 |  | 上边的纵坐标。 |
+| `width` | 整数 |  | 宽度。 |
+| `height` | 整数 |  | 高度。 |
+| `centerX` | 整数 |  | 中心的横坐标，用于点击。 |
+| `centerY` | 整数 |  | 中心的纵坐标，用于点击。 |
 
-### ActivityKind
+### ScreenText
 
-正在运行的任务种类。
+识别到的一段文字。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `text` | 字符串 |  | 文字。 |
+| `score` | 数字 |  | 可信程度，0～1。 |
+| `area` | [ScreenArea](#screenarea) |  | 位置。 |
+
+### ScreenMatch
+
+找到的一处图片。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `score` | 数字 |  | 相似程度，0～1。 |
+| `area` | [ScreenArea](#screenarea) |  | 位置。 |
+
+### ScreenTemplates
+
+可以用来找图的模板。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `saved` | 字符串数组 |  | 保存的模板。 |
+| `builtIn` | 字符串数组 |  | 软件自带的模板，格式为“功能目录/名称”。 |
+
+### ScreenColor
+
+一个位置的颜色。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `color` | 字符串 |  | 颜色，格式为 `#RRGGBB`。 |
+
+### ScreenColorBlocks
+
+颜色的查找结果。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `ratio` | 数字 |  | 相近的像素占查找区域的比例，0～1。 |
+| `blocks` | [ScreenColorBlock](#screencolorblock) 数组 |  | 连在一起的各块，最大的在前。 |
+
+### ScreenColorBlock
+
+颜色相近、连在一起的一块。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `area` | [ScreenArea](#screenarea) |  | 位置。 |
+| `fill` | 数字 |  | 相近的像素占这块区域的比例，0～1；越接近 1 越像实心的矩形。 |
+
+### GameInputStep
+
+一个键鼠动作。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `type` | [GameInputStepType](#gameinputsteptype) | 是 | 动作。 |
+| `key` | 字符串 |  | 键盘动作的按键名，例如 `f`、`1`、`space`、`esc`、`enter`、`lshift`、`f1`、`up`；与 `action` 二选一。 |
+| `action` | 字符串 |  | 键盘动作对应的游戏动作，按用户在游戏中的键位换成按键，例如 `moveForward`、`jump`、`pickUpOrInteract`、`openMap`、`openPaimonMenu`、`showCursor`。全部取值见接口描述。 |
+| `button` | 字符串 |  | 鼠标键：`left`、`right`、`middle`、`x1`、`x2`；默认 `left`。 |
+| `x` | 整数 |  | 横坐标，`moveTo` 必填；`click`、`mouseDown`、`mouseUp` 填写时先移到这里，不填则在当前位置。`moveBy` 是横向移动距离，正数向右。 |
+| `y` | 整数 |  | 纵坐标，规则与 `x` 相同；`moveBy` 时正数向下。 |
+| `amount` | 整数 |  | `scroll` 滚动的格数，正数向上，负数向下。 |
+| `durationMs` | 整数 |  | 持续时间（毫秒）：`wait` 等待多久；`keyPress` 和 `click` 按住多久，默认 50；`moveTo` 和 `moveBy` 用多久移动过去，默认立即到达，拖动时填 300 以上。 |
+| `text` | 字符串 |  | `text` 要输入的文字，先点击输入框再输入；会覆盖用户的剪贴板。 |
+
+### GameInputStepType
+
+键鼠动作的种类。
 
 | 值 | 说明 |
 | --- | --- |
-| `run` | 任务计划运行，包括快速运行和脚本。 |
-| `soloRun` | 独立任务。 |
-| `other` | 从界面启动、没有运行 ID 的任务，例如旧调度器。 |
+| `keyPress` | 按一下键 |
+| `keyDown` | 按下键，不松开 |
+| `keyUp` | 松开键 |
+| `click` | 点击鼠标 |
+| `mouseDown` | 按下鼠标键，不松开 |
+| `mouseUp` | 松开鼠标键 |
+| `moveTo` | 移到画面中的位置 |
+| `moveBy` | 相对移动，在大世界中转动视角 |
+| `scroll` | 滚轮 |
+| `wait` | 等待 |
+| `text` | 输入文字 |
+
+### DataChanged
+
+事件 `data.changed` 的内容。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `kind` | [DataKind](#datakind) |  | 哪一类数据变了。 |
+
+### DataKind
+
+会通知变化的数据种类。
+
+| 值 | 说明 |
+| --- | --- |
+| `plans` | 任务计划。 |
+| `accounts` | 账号的增减、名称、顺序和在哪里玩；游戏的状态由 `account.changed` 通知。 |
+| `settings` | 账号或软件的设置，包括实时触发功能的开关。 |
+| `repositories` | 脚本仓库和其中的脚本。 |
+| `downloads` | 下载任务的增减和状态，不含进度。 |
+| `plugins` | 插件。 |
+| `music` | 演奏状态和曲目，不含进度。 |
 
 ### Update
 
@@ -2981,6 +3621,23 @@ POST /storage/cache:inference/cleanup
 | `needsRepository` | 需要先同步脚本仓库。 |
 | `open` | 打开对应页面，不在这里运行。 |
 | `unavailable` | 不能运行。 |
+
+### RunsStarted
+
+为账号新开始的计划运行。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `runs` | [AccountRunStarted](#accountrunstarted) 数组 |  | 每个账号的运行，按填写的账号顺序排列。 |
+
+### AccountRunStarted
+
+一个账号新开始的计划运行。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `accountId` | 字符串 |  | 账号 ID。 |
+| `runId` | 字符串 |  | 运行 ID。 |
 
 ### RunStarted
 
@@ -3058,8 +3715,8 @@ POST /storage/cache:inference/cleanup
 
 | 字段 | 类型 | 可为 null | 说明 |
 | --- | --- | --- | --- |
-| `accountName` | 字符串 |  | 预测使用的账户。 |
-| `accountNotice` | 字符串 | 是 | 没有指定账户时的说明。 |
+| `accountName` | 字符串 |  | 预测使用的账号。 |
+| `notices` | 字符串 数组 |  | 需要留意的内容，例如账号里没有指定的战斗队伍、改用默认队伍。 |
 | `executeCount` | 整数 |  | 会执行的任务数。 |
 | `skipCount` | 整数 |  | 因路线没有刷新而跳过的任务数。 |
 | `tasks` | [PlanPreviewTask](#planpreviewtask) 数组 |  | 按执行顺序排列的任务。 |
@@ -3088,6 +3745,97 @@ POST /storage/cache:inference/cleanup
 | `completed` | 一次性路线已成功执行，跳过。 |
 | `repeatedInRun` | 与本次前面的节点是同一文件，前一项成功后跳过。 |
 
+### PlanTriggerStatus
+
+一个触发器的安排和最近一次处理结果。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `planId` | 字符串 |  | 计划 ID。 |
+| `planName` | 字符串 |  | 计划名称。 |
+| `triggerId` | 字符串 |  | 触发器 ID。 |
+| `text` | 字符串 |  | 触发时间或快捷键的说明。 |
+| `kind` | [TaskTriggerKind](#tasktriggerkind) |  | 触发器种类。 |
+| `enabled` | 布尔 |  | 是否启用。 |
+| `accounts` | 字符串 数组 |  | 为谁运行：账号 ID，按运行顺序排列。为空时，定时为账号列表中的第一个账号运行，快捷键为眼前的游戏所属的账号运行。 |
+| `runMode` | [AccountRunMode](#accountrunmode) |  | 为多个账号运行时，同时还是依次。 |
+| `nextAt` | 时间 | 是 | 下次触发的时间。 |
+| `lastOutcome` | [TaskTriggerOutcome](#tasktriggeroutcome) | 是 | 最近一次的处理结果；`waiting` 表示启用后还没有到过时间。 |
+| `lastMessage` | 字符串 | 是 | 处理结果的说明，例如错过的原因。 |
+| `lastRunId` | 字符串 | 是 | 最近一次提交的运行 ID。 |
+| `lastRunStatus` | [TaskRunStatus](#taskrunstatus) | 是 | 最近一次提交的运行的状态。 |
+
+### TaskTriggerOutcome
+
+定时触发的处理结果。
+
+| 值 | 说明 |
+| --- | --- |
+| `waiting` | 配置已生效，等待下一个日程时刻。 |
+| `submitted` | 已提交运行请求，具体进度见关联运行状态。 |
+| `missed` | 发生时刻已遗漏（超出允许延迟启动时间或未启用补触发），未启动任务。 |
+| `merged` | 同一计划/账号已有请求，按忙碌策略合并本次触发。 |
+| `prepareFailed` | 快照准备或请求提交失败，本次发生时刻不再重试。 |
+
+### TaskType
+
+可以放进计划的一种任务。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `taskType` | 字符串 |  | 任务类型。 |
+| `name` | 字符串 |  | 名称。 |
+| `description` | 字符串 |  | 说明。 |
+| `group` | 字符串 |  | 分组；脚本类任务没有分组。 |
+| `requiresPath` | 布尔 |  | 是否需要选择脚本；需要时路径取自 scripts.list。 |
+
+### TaskTypeDetail
+
+一种任务的参数和设置说明。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `type` | [TaskType](#tasktype) |  | 任务类型。 |
+| `parameterSchema` | JSON |  | 任务参数的 JSON Schema，带中文名、说明和可选内容。 |
+| `defaultParameters` | JSON |  | 任务参数的默认值。 |
+| `settings` | [TaskSetting](#tasksetting) 数组 |  | 可以使用的共享设置。 |
+
+### TaskSetting
+
+任务可以使用的一项共享设置。没有填写时依次沿用上级分组、计划和账号设置中的值。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `key` | 字符串 |  | 设置项 ID，作为任务 settings 的键。 |
+| `category` | 字符串 |  | 分类名称。 |
+| `name` | 字符串 |  | 名称。 |
+| `description` | 字符串 |  | 说明。 |
+| `schema` | JSON |  | 值的 JSON Schema。 |
+| `default` | JSON |  | 默认值。 |
+| `choices` | [TaskSettingChoice](#tasksettingchoice) 数组 |  | 可选内容；为空表示自由填写。 |
+| `unit` | 字符串 | 是 | 单位。 |
+| `advanced` | 布尔 |  | 是否属于通常不需要修改的设置。 |
+| `visibleWhen` | [TaskSettingCondition](#tasksettingcondition) 数组 |  | 全部条件成立时才需要显示。 |
+
+### TaskSettingChoice
+
+共享设置的一个可选项。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `value` | JSON |  | 保存的值。 |
+| `label` | 字符串 |  | 展示的文字。 |
+
+### TaskSettingCondition
+
+共享设置的显示条件：指定设置的值在列表中时显示。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `key` | 字符串 |  | 设置项 ID。 |
+| `values` | JSON 数组 |  | 值列表。 |
+| `negate` | 布尔 |  | 为 true 时相反，值不在列表中才显示。 |
+
 ### Run
 
 一次计划运行。
@@ -3101,10 +3849,23 @@ POST /storage/cache:inference/cleanup
 | `status` | [TaskRunStatus](#taskrunstatus) |  | 状态。 |
 | `message` | 字符串 |  | 状态摘要或结束原因。 |
 | `currentTaskAddress` | 字符串 | 是 | 正在执行或最近结束的任务地址。 |
+| `progress` | [RunProgress](#runprogress) | 是 | 执行进度，只有正在执行的运行才有。 |
+| `accountId` | 字符串 | 是 | 使用的账号 ID；还没有确定，或不需要账号时为 null。 |
 | `submittedAt` | 时间 |  | 提交时间。 |
 | `startedAt` | 时间 | 是 | 开始执行的时间。 |
 | `finishedAt` | 时间 | 是 | 结束时间。 |
 | `results` | [RunTaskResult](#runtaskresult) 数组 | 是 | 已结束任务的结果，只在查询单次运行时返回。 |
+
+### RunProgress
+
+正在执行的任务在本次运行中的位置。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `taskName` | 字符串 | 是 | 任务名称；还没有开始第一个任务时为 null。 |
+| `taskType` | 字符串 | 是 | 任务类型。 |
+| `index` | 整数 |  | 第几个任务，从 1 开始；还没有开始第一个任务时为 0。 |
+| `total` | 整数 |  | 本次运行要依次处理的任务数，不含停用的任务。 |
 
 ### TaskRunStatus
 
@@ -3136,7 +3897,27 @@ Pulonia 请求从排队到完成的运行状态。
 | `message` | 字符串 |  | 说明。 |
 | `startedAt` | 时间 |  | 开始时间。 |
 | `finishedAt` | 时间 |  | 结束时间。 |
-| `data` | JSON | 是 | 任务自己的结果数据。 |
+| `gains` | [RunGain](#rungain) 数组 |  | 识别到的获得物。 |
+| `highlights` | [RunHighlight](#runhighlight) 数组 |  | 整理后的关键结果，与软件的执行记录一致。 |
+| `data` | JSON |  | 任务自己的结果数据。 |
+
+### RunGain
+
+运行识别到的一种获得物。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `name` | 字符串 |  | 名称。 |
+| `count` | 整数 | 是 | 数量，没有识别到时为 null。 |
+
+### RunHighlight
+
+一项可以直接展示的关键结果。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `label` | 字符串 |  | 中文名称。 |
+| `value` | JSON |  | 内容。 |
 
 ### TaskNodeStatus
 
@@ -3182,9 +3963,12 @@ Pulonia 请求从排队到完成的运行状态。
 
 | 字段 | 类型 | 可为 null | 说明 |
 | --- | --- | --- | --- |
-| `runId` | GUID |  | 运行 ID。 |
+| `runId` | 字符串 |  | 运行 ID。 |
 | `taskId` | 字符串 |  | 任务标识。 |
+| `taskName` | 字符串 |  | 任务名称。 |
 | `status` | [SoloRunStatus](#solorunstatus) |  | 状态。 |
+| `startedAt` | 时间 | 是 | 开始时间；对外接口启动之前就在运行的任务为 null。 |
+| `finishedAt` | 时间 | 是 | 结束时间，结束后才有。 |
 | `message` | 字符串 | 是 | 错误说明。 |
 | `result` | [SoloTaskResult](#solotaskresult) | 是 | 任务结果，结束后才有。 |
 
@@ -3200,7 +3984,7 @@ Pulonia 请求从排队到完成的运行状态。
 | `completed` | 执行完毕，任务自己的结果见 `result`。 |
 | `cancelled` | 已取消。 |
 | `faulted` | 发生错误。 |
-| `rejected` | 没有开始执行，例如截图器启动失败。 |
+| `rejected` | 没有开始执行，例如游戏没有打开成功。 |
 
 ### SoloTaskResult
 
@@ -3225,17 +4009,6 @@ Pulonia 请求从排队到完成的运行状态。
 | `failed` | 业务失败，必须带原因码。 |
 | `skipped` | 条件不满足，没有执行。 |
 
-### Account
-
-账户，不含登录资料。
-
-| 字段 | 类型 | 可为 null | 说明 |
-| --- | --- | --- | --- |
-| `id` | 字符串 |  | 账户 ID。 |
-| `name` | 字符串 |  | 名称。 |
-| `uid` | 字符串 | 是 | UID。 |
-| `serverTimeZone` | [TaskServerTimeZone](#taskservertimezone) |  | 服务器时区。 |
-
 ### TaskServerTimeZone
 
 原神各服务器使用的固定时区。
@@ -3255,7 +4028,6 @@ Pulonia 请求从排队到完成的运行状态。
 | `route` | 字符串 |  | 路线标识。 |
 | `completedAt` | 时间 |  | 最近一次完成的时间。 |
 | `runId` | 字符串 |  | 完成它的运行。 |
-| `instance` | 字符串 |  | 执行实例的实例键。 |
 
 ### ClearRouteCompletions
 
@@ -3267,7 +4039,7 @@ Pulonia 请求从排队到完成的运行状态。
 
 ### Inventory
 
-账户库存。
+账号库存。
 
 | 字段 | 类型 | 可为 null | 说明 |
 | --- | --- | --- | --- |
@@ -3321,6 +4093,31 @@ Pulonia 请求从排队到完成的运行状态。
 | `version` | 字符串 |  | 版本，只有 JS 脚本有值。 |
 | `authors` | 字符串 数组 |  | 作者，只有 JS 脚本有值。 |
 | `tags` | 字符串 数组 |  | 标签。 |
+
+### ScriptDetail
+
+一个脚本的说明和设置项。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `script` | [Script](#script) |  | 脚本。 |
+| `readme` | 字符串 | 是 | README 的 Markdown 原文；没有时为 null。 |
+| `settings` | [ScriptSetting](#scriptsetting) 数组 |  | 可以填写的设置项，只有 JS 脚本才有。 |
+| `settingsError` | 字符串 | 是 | 设置项无法读取的原因。 |
+| `hasSettingsPage` | 布尔 |  | 是否另有网页形式的设置页；这种设置页只能在软件中打开。 |
+
+### ScriptSetting
+
+JS 脚本的一个设置项。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `name` | 字符串 |  | 设置名，运行时作为 parameters.settings 的键；分隔线没有名称。 |
+| `type` | 字符串 |  | 控件种类：input-text、select、checkbox、multi-checkbox、cascade-select 或 separator。 |
+| `label` | 字符串 |  | 展示的文字。 |
+| `options` | 字符串 数组 | 是 | 可选内容。 |
+| `cascadeOptions` | JSON 对象 | 是 | 两级可选内容，键为第一级。 |
+| `default` | JSON |  | 默认值。 |
 
 ### ScriptGroup
 
@@ -3430,6 +4227,8 @@ Pulonia 请求从排队到完成的运行状态。
 | `state` | [PluginState](#pluginstate) |  | 状态。 |
 | `error` | 字符串 | 是 | 不可用的原因。 |
 | `pendingVersion` | 字符串 | 是 | 重启后替换的新版本。 |
+| `patch` | 布尔 |  | 是否为补丁插件，启用和停用在重启后生效。 |
+| `restartRequired` | 布尔 |  | 补丁插件的启用或停用是否要重启后才生效；此时状态仍是重启前的。 |
 
 ### PluginState
 
@@ -3443,6 +4242,7 @@ Pulonia 请求从排队到完成的运行状态。
 | `incompatible` | 清单或版本检查未通过，不加载。 |
 | `loadFailed` | 加载、校验失败，或运行时出现二进制不兼容。可以再次尝试启用。 |
 | `duplicate` | 与先扫描到的插件标识相同，不加载。 |
+| `suspended` | 已启用的补丁插件，本次启动因安全模式没有加载。 |
 | `uninstalled` | 已卸载，文件在下次启动时删除。 |
 
 ### NotificationChannel

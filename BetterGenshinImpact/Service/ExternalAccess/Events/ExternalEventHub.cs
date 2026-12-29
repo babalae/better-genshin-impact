@@ -7,13 +7,12 @@ namespace BetterGenshinImpact.Service.ExternalAccess.Events;
 /// <summary>一条对外事件。</summary>
 /// <param name="Type">事件类型，例如 <c>run.changed</c>。</param>
 /// <param name="Time">发生时间。</param>
-/// <param name="Instance">产生事件的实例 ID。</param>
+/// <param name="Account">与事件有关的账号 ID；与账号无关时为 null。</param>
 /// <param name="Data">事件内容。</param>
-public sealed record ExternalEvent(string Type, DateTimeOffset Time, string Instance, object? Data);
+public sealed record ExternalEvent(string Type, DateTimeOffset Time, string? Account, object? Data);
 
 /// <summary>对外事件中心：把事件分发给全部订阅方，与传输方式无关。没有订阅方时事件直接丢弃。</summary>
-/// <param name="instanceId">当前实例 ID。</param>
-public sealed class ExternalEventHub(string instanceId)
+public sealed class ExternalEventHub
 {
     /// <summary>每个订阅方最多积压的事件数；处理过慢时丢弃最旧的事件。</summary>
     private const int QueueCapacity = 256;
@@ -24,9 +23,10 @@ public sealed class ExternalEventHub(string instanceId)
     /// <summary>发布一条事件，不等待订阅方处理。</summary>
     /// <param name="type">事件类型。</param>
     /// <param name="data">事件内容。</param>
-    public void Publish(string type, object? data)
+    /// <param name="accountId">与事件有关的账号；与账号无关时为 null。</param>
+    public void Publish(string type, object? data, string? accountId = null)
     {
-        var item = new ExternalEvent(type, DateTimeOffset.Now, instanceId, data);
+        var item = new ExternalEvent(type, DateTimeOffset.Now, accountId, data);
         foreach (var subscription in _subscriptions)
         {
             subscription.Queue.Writer.TryWrite(item);

@@ -3,9 +3,9 @@ using System;
 namespace BetterGenshinImpact.Pulonia.Models;
 
 /// <summary>
-/// state.json 中的定时触发游标，与排队请求在同一次状态替换提交。
+/// 一个定时触发器处理到了哪里，与它发起的运行在同一次写盘中提交，见 <see cref="PuloniaRunScheduleState"/>。
 /// 只保存防重复与补触发必需的事实；最近结果、下次时间等运行反馈由服务在内存中维护（见 <see cref="PuloniaTaskTriggerStatus"/>）。
-/// 热键入口不写游标。
+/// 快捷键没有进度。
 /// </summary>
 public sealed class PuloniaTaskTriggerState
 {

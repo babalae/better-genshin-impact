@@ -1,5 +1,6 @@
 <ui:FluentWindow x:Class="BetterGenshinImpact.View.Windows.Pulonia.CombatSetupDialog"
                  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:combat="clr-namespace:BetterGenshinImpact.View.Controls.Combat"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
@@ -33,7 +34,7 @@
             <StackPanel Margin="24,8,24,16">
                 <ui:TextBlock Margin="0,0,0,12"
                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                              Text="只用于这个任务。其他任务也要用时，请另存为战斗队伍。"
+                              Text="{i18n:T 只用于这个任务。其他任务也要用时，请另存为战斗队伍。}"
                               TextWrapping="Wrap" />
                 <combat:CombatSetupEditorView DataContext="{Binding Editor, Mode=OneWay}" />
             </StackPanel>
@@ -50,7 +51,7 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <ui:Button Command="{Binding SaveAsTeamCommand, Mode=OneWay}" Content="另存为战斗队伍…" />
+                <ui:Button Command="{Binding SaveAsTeamCommand, Mode=OneWay}" Content="{i18n:T 另存为战斗队伍…}" />
                 <TextBlock Grid.Column="1"
                            Margin="12,0"
                            VerticalAlignment="Center"
@@ -62,10 +63,10 @@
                                Margin="0,0,8,0"
                                Appearance="Primary"
                                Command="{Binding ConfirmCommand, Mode=OneWay}"
-                               Content="确定" />
+                               Content="{i18n:T 确定}" />
                     <ui:Button MinWidth="96"
                                Command="{Binding CancelCommand, Mode=OneWay}"
-                               Content="取消"
+                               Content="{i18n:T 取消}"
                                IsCancel="True" />
                 </StackPanel>
             </Grid>

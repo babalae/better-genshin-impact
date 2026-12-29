@@ -10,7 +10,7 @@ using BetterGenshinImpact.Pulonia.Models;
 namespace BetterGenshinImpact.Pulonia.Services;
 
 /// <summary>
-/// 执行记录跨实例显示（统筹设计 6.5）所需的只读访问：其他实例的 <c>state.json</c>、共享历史目录的修改标记，
+/// 执行记录跨实例显示所需的只读访问：其他实例的 <c>state.json</c>、共享历史目录的修改标记，
 /// 以及按运行 ID 在共享历史中查找运行。全部只读，不等待存储门、不取 <c>.writer.lock</c>：
 /// 写入方以原子替换提交，读取以 <see cref="FileShare.Read"/> | <see cref="FileShare.Delete"/> 打开，读到的总是完整的旧版或新版。
 /// </summary>

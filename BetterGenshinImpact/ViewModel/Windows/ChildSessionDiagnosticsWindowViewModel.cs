@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.ObjectModel;
 using System.Text;
@@ -323,9 +324,9 @@ public partial class ChildSessionDiagnosticsWindowViewModel : ObservableObject
         try
         {
             confirm = ThemedMessageBox.Question(
-                $"即将修复：{item.Title}{Environment.NewLine}{Environment.NewLine}{item.FixHint}"
-                + $"{Environment.NewLine}{Environment.NewLine}是否继续？",
-                "确认修复",
+                string.Format(I18nService.Instance.Translate("即将修复：{0}{1}{2}{3}"), item.Title, Environment.NewLine, Environment.NewLine, item.FixHint)
+                + string.Format(I18nService.Instance.Translate("{0}{1}是否继续？"), Environment.NewLine, Environment.NewLine),
+                I18nService.Instance.Translate("确认修复"),
                 MessageBoxButton.YesNo,
                 MessageBoxResult.No);
         }

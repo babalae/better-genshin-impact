@@ -36,6 +36,13 @@ public partial class PuloniaPlanEditingSession
         }
     }
 
+    /// <summary>换账号后改用新账号的战斗队伍；还没有读取过时不用处理，首次读取会使用当时的账号。</summary>
+    private void OnCurrentAccountChanged(object? sender, EventArgs e)
+    {
+        if (CombatTeams is not null)
+            _ = ReloadCombatTeamsAsync();
+    }
+
     /// <summary>
     /// 保存整个战斗队伍目录并刷新全部文档。移除的队伍仍被打开中的计划（包括未保存的修改）使用时拒绝，
     /// 存储层再检查已保存的计划。
@@ -72,14 +79,12 @@ public partial class PuloniaPlanEditingSession
         return team;
     }
 
-    /// <summary>列出使用指定战斗队伍的计划（包括未保存的修改）和设置方案。</summary>
+    /// <summary>列出使用指定战斗队伍的计划（包括未保存的修改）。</summary>
     /// <param name="teamId">战斗队伍 ID。</param>
-    /// <returns>形如“计划“一条龙””“设置方案“采集””的使用位置。</returns>
+    /// <returns>形如“计划“一条龙””的使用位置。</returns>
     internal IReadOnlyList<string> GetCombatTeamUsages(string teamId)
         => AllDocuments.Where(document => PuloniaCombatTeamResolver.UsesTeam(document.Plan, teamId))
-            .Select(document => "计划“" + document.Name + "”")
-            .Concat(Profiles.Where(profile => PuloniaCombatTeamResolver.UsesTeam(profile.Settings, teamId))
-                .Select(profile => "设置方案“" + profile.Name + "”")).ToArray();
+            .Select(document => "计划“" + document.Name + "”").ToArray();
 
     /// <summary>替换已加载的目录并刷新全部文档的摘要和打开中的设置。</summary>
     private void SetCombatTeams(PuloniaCombatTeamSettings settings)

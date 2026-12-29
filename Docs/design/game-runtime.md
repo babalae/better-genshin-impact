@@ -1,11 +1,20 @@
 # BetterGI 游戏运行环境 GameRuntime 设计
 
-> 状态：P1、P2 已实现（第 7 版） · 2026-10-24 · 前置：[InputHub 设计](input-hub.md)
+> 状态：P1、P2 已实现（第 9 版） · 2026-12-29 · 前置：[InputHub 设计](input-hub.md)
+
+第 9 版变更：
+
+- 网页版允许最小化和隐藏云原神窗口，任务照常运行。以前截图用 WGC，窗口最小化后没有画面，所以任务会自动还原窗口；改用视频流后不再需要（7.3）。
+- 首页入口在窗口已显示时改为“隐藏云原神窗口”（7.6）。
+
+第 8 版变更：
+
+- 网页版默认直接读取页面的视频流截图，不再对窗口截图；WGC 保留为可选项，由只对网页版生效的 `CloudWebCaptureMode` 决定（7.4）。
 
 第 7 版变更：
 
 - 云原神子实例恢复 BetterGI 主界面，标题栏用“云原神 · {实例名}”Tag 标识。
-- 固定 1920×1080 的 WebView2 宿主默认在虚拟屏幕外渲染；运行环境绑定后，首页 Banner 复用画中画的 WGC 最新帧更新链路，点击“进入云原神”可把原始宿主移到屏幕内。
+- 固定 1920×1080 的 WebView2 宿主默认在虚拟屏幕外渲染；用户自己点“启动”时自动显示窗口，任务和对外接口打开的留在后台，断线重连保持原来是否显示。进入游戏后，启动页直接读取视频流显示画面，点击“打开云原神窗口”或实时画面可把原始宿主移到屏幕内。
 - 主界面与网页宿主分离：`Application.MainWindow` 始终是 BetterGI 主窗口，关闭网页宿主仍会退出云原神实例。
 
 第 6 版变更（维护者要求与 feat/yys 的目标对齐，正文已同步，汇总见第 11 节）：
@@ -83,7 +92,7 @@ BetterGI 目前只支持一种运行环境：本机上的一个 Win32 游戏窗�
 
 - 一个进程同时驱动多个游戏。一个进程同一时刻只有一个运行环境，多开靠多进程。
 - 主实例与网页版实例之间的任务下发和状态回传（`task.*` IPC）。
-- 按实例拆分 `User/config.json`。由维护者另行安排，见第 15 节。[实例、账户与路线 CD 统筹设计](instance-account-model.md#7-配置)已决定不按实例或账户拆分。
+- 按实例拆分 `User/config.json`。不在本设计范围内；后来已改为按账号拆分，见[多账号、多开与多配置](account-first.md#4-配置)。
 - 网页版的文字输入适配，见 7.5。
 - 游戏画面没有铺满 WebView 时的子区域裁剪。
 - 静态调用点改为构造注入（P3 渐进进行）。
@@ -271,6 +280,7 @@ public interface IGameWindow : IDisposable
     /// <summary>前台窗口就是 Handle</summary>
     bool IsForeground { get; }
 
+    /// <summary>窗口已最小化，此时无法截图和操作。网页版恒为 false</summary>
     bool IsMinimized { get; }
 
     /// <summary>
@@ -279,7 +289,7 @@ public interface IGameWindow : IDisposable
     /// </summary>
     bool RequiresForeground { get; }
 
-    /// <summary>让窗口进入可操作状态。Win32：还原并置前；网页版：只从最小化还原，不抢前台</summary>
+    /// <summary>让窗口进入可操作状态。Win32：还原并置前；网页版：始终可操作，不改变窗口状态</summary>
     void Activate();
 
     /// <summary>窗口移动或缩放。只做通知，最新值以 Viewport 为准</summary>
@@ -430,21 +440,29 @@ WinEventHook 从 Dispatcher 搬进这里，同时做两处调整：
 
 约束：
 
-- 使用系统标题栏的普通 WPF `Window`，不用自绘标题栏（例如 FluentWindow + ExtendsContentIntoTitleBar）。自绘标题栏属于 Win32 客户区，会被截进画面，坐标也会偏。
-- WebView2 铺满客户区，不留边距，也不放工具栏。
+- 使用与其他窗口一致的 `FluentWindow` 和自绘标题栏，高 32 DIP，与桌面分身窗口相同。
+- 自绘标题栏属于 Win32 客户区，所以**游戏画面不等于客户区**：画面固定在客户区底部，尺寸为 1920×1080，上方是标题栏。
+  - 读取画面区域一律用 `Window.Viewport`；`SystemControl.GetCaptureRect(句柄)` 会把标题栏算进去，不能用于宿主。
+  - WGC 截图由 `GraphicsCapture` 的 `pictureHeight` 参数去掉标题栏；视频流不受影响。
+- 画面区域只有 WebView2，不留边距，也不放工具栏。
+- 后台进程没有主窗口，深浅色由宿主应用（`WindowHelper.ApplyApplicationTheme`），并跟随 `CurrentThemeType` 的变化。
+- `FluentWindow` 设置边框时就会触发 `Loaded`，早于 `SourceInitialized` 事件，所以在重写的 `OnSourceInitialized` 中先取得句柄，否则创建 Controller 时句柄为 0。
 - 页面固定按 100% 渲染，不跟随系统缩放：
   - WebView2 默认按显示器 DPI 设置 `RasterizationScale`。150% 缩放时页面视口只有 1280×720 CSS 像素，页面自己的悬浮菜单、登录框等都会跟着放大，不同机器上的页面布局也不一样。
-  - 宿主关闭 `ShouldDetectMonitorScaleChanges`，把 `RasterizationScale` 固定为 1，`BoundsMode = UseRawPixels`、`Bounds` 为客户区物理像素。页面视口因此始终是 1920×1080 CSS 像素，`devicePixelRatio` 为 1。
+  - 宿主关闭 `ShouldDetectMonitorScaleChanges`，把 `RasterizationScale` 固定为 1，`BoundsMode = UseRawPixels`、`Bounds` 为画面区域的物理像素。页面视口因此始终是 1920×1080 CSS 像素，`devicePixelRatio` 为 1。
   - WPF 的 `WebView2` 控件不公开 `CoreWebView2Controller`，做不到这一点，所以宿主不用该控件，而是用 `CoreWebView2Environment.CreateCoreWebView2ControllerAsync(Handle)` 直接托管在窗口句柄上。宿主自己负责：客户区尺寸变化时更新 `Bounds`、窗口移动时 `NotifyParentWindowPositionChanged`、窗口激活时 `MoveFocus`（否则登录时键盘输入不进页面）、关闭时 `Close`。
-  - 标题栏和边框属于非客户区，仍由系统按 DPI 绘制，不影响截图。
-- 客户区锁定为 1920×1080 物理像素，不随 DPI 缩放，截图和识图直接工作在 1080P 下：
-  - `ResizeMode="CanMinimize"`：不能拖动调整大小，也不能最大化；
-  - `SourceInitialized` 中用 `SetWindowPos` 设置外框尺寸（当前边框 + 1920×1080），不走 DIP 换算，避免舍入误差；首次设置时按 `Screen.FromHandle` 的物理像素工作区居中，工作区放不下时记 warn，窗口会超出屏幕；
+- 画面锁定为 1920×1080 物理像素，不随 DPI 缩放，截图和识图直接工作在 1080P 下；标题栏按 DPI 缩放：
+  - `ResizeMode="CanMinimize"`：不能最大化。WPF-UI 的边框和 `TitleBar` 仍会在边缘返回调整大小的命中结果，需要在 `SetWindowChrome` 和 `WndProcInvoked` 中去掉；
+  - `OnSourceInitialized` 中用 `SetWindowPos` 设置外框尺寸（当前边框 + 标题栏 + 1920×1080），不走 DIP 换算，避免舍入误差；显示时按工作区居中，工作区放不下时记 warn，窗口会超出屏幕；
+  - 系统默认不允许窗口比桌面大，1080P 显示器放不下标题栏加画面，窗口会被压小。处理 `WM_GETMINMAXINFO` 放开上限；
   - `OnDpiChanged`（拖到 DPI 不同的显示器）中重新锁定，因为 WPF 会按 DIP 缩放窗口。
-- 不设 Topmost。现有 WGC 对 Topmost 窗口不做客户区裁剪。
-- 网页宿主不是 `Application.MainWindow`。它启动时保持显示状态但移动到虚拟桌面之外，使 WebView2/WGC 保留稳定的 1080P 渲染表面；用户点击首页 Banner 的“进入云原神”后，宿主移回主窗口所在屏幕并获得焦点。
+- 不设 Topmost。现有 WGC 对 Topmost 窗口不做裁剪。
+- 网页宿主不是 `Application.MainWindow`。它启动时保持显示状态但移动到虚拟桌面之外，使 WebView2/WGC 保留稳定的 1080P 渲染表面；用户点击首页 Banner 的“打开云原神窗口”或实时画面后，宿主移回主窗口所在屏幕并获得焦点。
+- 窗口显示后可以再隐藏或最小化，页面、截图和任务都照常运行，任务不会改变窗口的状态：
+  - 隐藏（`HideToBackground`）：回到虚拟桌面之外，并从任务栏移除，只能从首页重新打开；
+  - 最小化：保留在任务栏。用 WGC 截图时窗口最小化后没有画面，改为隐藏到后台（`IsWindowCaptured`）。
 - 宿主标题为"云原神 · {实例名}"。关闭宿主窗口即退出实例（`Closed` 中 `BeginInvoke(Application.Shutdown)`），`CloseGame` 也会走到这里。
-- 首页 Banner 不再单独调用 WebView2 的页面快照 API。运行环境绑定后，它与画中画一样读取 `GameRuntime.Capture` 中的 WGC 最新帧，跟随 `CompositionTarget.Rendering` 原地更新 `WriteableBitmap`；只是显示缩放，不改变 WebView2 视口和自动化使用的 1920×1080 截图。离开首页或主窗口最小化时不复制预览帧。
+- 启动页的画面由主程序直接读取视频流的共享内存（7.4），不调用 WebView2 的页面快照 API，也不经过后台进程截图；只是显示缩放，不改变 WebView2 视口和自动化使用的 1920×1080 截图。离开启动页或主窗口最小化时不读取。
 
 初始化：
 
@@ -458,13 +476,13 @@ WinEventHook 从 Dispatcher 搬进这里，同时做两处调整：
    - 前两项让宿主在被遮挡时照常渲染，否则 WGC 会一直拿到旧帧（7.4）。
    - 后两项让页面在后台不降低优先级，也不限流定时器。SDK 的 `tapKey` / `click` 用 `setTimeout` 控制按住时长，限流后按键时序会被拉长。
    - 每个实例的数据目录都是独立的，这些参数不会和 HtmlMask 等功能的 WebView2 环境冲突。
-2. `controller = await environment.CreateCoreWebView2ControllerAsync(Handle)`，然后设置（`ConfigureController`）。页面必须按 1:1 铺满 1920×1080 客户区，截图与输入坐标才一致：
+2. `controller = await environment.CreateCoreWebView2ControllerAsync(Handle)`，然后设置（`ConfigureController`）。页面必须按 1:1 铺满 1920×1080 的画面区域，截图与输入坐标才一致：
    - `ShouldDetectMonitorScaleChanges = false`，`RasterizationScale = 1`，`BoundsMode = UseRawPixels`：不跟随系统缩放（见上）；
    - `IsZoomControlEnabled = false`，`ZoomFactor = 1`：禁止 Ctrl + 滚轮 / Ctrl + +/- 缩放（与 feat/yys 一致，下同）；
    - `IsStatusBarEnabled = false`：左下角的链接状态栏会被截进画面；
    - `AreDevToolsEnabled = RuntimeHelper.IsDebug`：开发者工具只在 Debug 下可用；
    - `IsWebMessageEnabled = true`：输入桥依赖 WebMessage，显式开启。
-3. `bridge = await WebView2InputBridge.InstallAsync(core)`：注入 SDK 和分发脚本，然后返回桥（7.5）。
+3. `videoBridge = await WebPageVideoBridge.InstallAsync(core)`：注入视频流取帧脚本（7.4）；`bridge = await WebView2InputBridge.InstallAsync(core)`：注入 SDK 和分发脚本，然后返回桥（7.5）。
 4. 导航到固定地址 `https://ys.mihoyo.com/cloud/?autobegin=1`（常量 `CloudGameUrl`，与 feat/yys 一致）。`autobegin=1` 让页面加载后自动开始游戏，不需要手动点"开始游戏"。不提供配置项：`config.json` 由所有实例共享，没法按实例区分。
 
 就绪检测：
@@ -478,7 +496,7 @@ WinEventHook 从 Dispatcher 搬进这里，同时做两处调整：
 
 ### 7.3 运行环境：WebPageGameWindow 与 WebPageRuntimeProvider
 
-宿主是一个真实的顶层 Win32 窗口，而且 WebView 铺满客户区，所以 `WebPageGameWindow` 继承 `Win32GameWindow`，只覆写三个成员：
+宿主是一个真实的顶层 Win32 窗口，所以 `WebPageGameWindow` 继承 `Win32GameWindow`，只覆写画面区域和与窗口状态有关的成员：
 
 ```csharp
 public sealed class WebPageGameWindow(CloudWebHostWindow host) : Win32GameWindow(host.Handle)
@@ -486,26 +504,26 @@ public sealed class WebPageGameWindow(CloudWebHostWindow host) : Win32GameWindow
     /// <summary>宿主关闭后 IsGameReady 为 false</summary>
     public override bool IsAlive => host.IsGameReady;
 
+    /// <summary>客户区底部的 1920×1080，缩放固定为 1。最小化后没有客户区，沿用最小化之前的区域</summary>
+    public override GameViewport Viewport { get; }
+
+    /// <summary>最小化不影响输入和视频流截图</summary>
+    public override bool IsMinimized => false;
+
     public override bool RequiresForeground => false;
 
-    /// <summary>只从最小化还原，不抢前台</summary>
-    public override void Activate()
-    {
-        if (IsMinimized)
-        {
-            User32.ShowWindow(Handle, ShowWindowCommand.SW_RESTORE);
-        }
-    }
+    /// <summary>不需要激活，窗口的显示和隐藏只由用户决定</summary>
+    public override void Activate() { }
 }
 ```
 
 以下成员直接继承，不需要单独实现：
-- `Viewport`、`IsForeground`、`IsMinimized`、`ProcessId`（即当前进程）；
+- `IsForeground`、`ProcessId`（即当前进程）；
 - `ViewportChanged`：钩子限定到当前进程即可收到宿主事件。
 
 `WebPageGameWindow` 还订阅宿主的 Closing 事件，在其中调用 `InputHub.ReleaseAll()`（input-hub.md 5.7.5 第 5 步）。Closing 在 UI 线程上触发，桥会直接投递 `releaseAll`（7.5），能在页面销毁前送达。
 
-`AcquireAsync` 在就绪后先调用一次 `window.Activate()`：宿主最小化时 WGC 拿不到帧，画面尺寸也不满足 `SystemInfo` 的要求。
+任务读取画面尺寸一律用 `Window.Viewport`，不要用窗口句柄取客户区：客户区包含标题栏，宿主最小化后还会为空。按键前需要焦点时用 `Window.FocusIfRequired()`，不要直接调用 `SystemControl.FocusWindow`，否则会弹出已隐藏或最小化的宿主。
 
 `WebPageRuntimeProvider.AcquireAsync`：
 
@@ -513,8 +531,11 @@ public sealed class WebPageGameWindow(CloudWebHostWindow host) : Win32GameWindow
 1. host = 已有宿主 ?? 新建 CloudWebHostWindow，移到虚拟屏幕外并 Show()   Provider 持有宿主
 2. await host.WaitGameReadyAsync(ct)                           日志：等待云原神就绪（登录 / 排队）
 3. window  = new WebPageGameWindow(host)
-   capture = new GraphicsCapture(); capture.Start(host.Handle, GameCaptureSettings.From(config))
-             与 Win32 路径一样在 UI 线程上创建（帧池用 Direct3D11CaptureFramePool.Create）
+   capture = 按 CloudWebCaptureMode 选择（7.4）
+             视频流：new WebPageVideoCapture(host.VideoBridge, ...)，等待第一帧，5 秒内没有画面时改用 WGC
+             WGC：new GraphicsCapture(pictureHeight: 1080); capture.Start(host.Handle, GameCaptureSettings.From(config))
+                  与 Win32 路径一样在 UI 线程上创建（帧池用 Direct3D11CaptureFramePool.Create）
+   host.IsWindowCaptured = 是否使用 WGC                         WGC 下最小化改为隐藏到后台
    input   = new WebSdkInputBackend(host.Bridge, () => window.Viewport.ScreenRect)
 4. return new GameRuntime(GameRuntimeKind.WebPage, window, capture, input)
 ```
@@ -523,13 +544,42 @@ public sealed class WebPageGameWindow(CloudWebHostWindow host) : Win32GameWindow
 
 ### 7.4 截图
 
-- 固定使用 WGC（`GraphicsCapture`，不是 `GraphicsCaptureV2`），对宿主窗口句柄截图，参数取 `GameCaptureSettings.From(config)`，不读 `CaptureMode`。
-  - 不读 `CaptureMode` 是因为 `config.json` 由所有实例共享，网页版实例改了它会影响 Primary。
-  - 网页版实例虽然显示主界面，但截图模式配置仍属于共享配置，不能由单个云原神实例改写。
-- `Fischless.GameCapture` 不改。现有 WGC 已经会从窗口裁出客户区，而 7.2 的约束保证客户区就是 1920×1080 的游戏画面。
-- 宿主和 BetterGI 同进程，WGC 可以用 `CreateForWindow` 截取本进程的窗口。WebView2 的内容在宿主的子 HWND 中渲染，由 DWM 合成到宿主窗口，需要实测确认能截到（13.2 #3）。
+截图方式由 `AllConfig.CloudWebCaptureMode` 决定，只有网页版实例读取，默认为视频流。不读本地原神的 `CaptureMode`：`config.json` 由所有实例共享，网页版实例改了它会影响 Primary。首页在网页版实例中显示“云原神截图方式”，在其他实例中显示“截图模式”，切换后自动重启截图器。
+
+#### 视频流（默认）
+
+云原神的画面是页面中一条 WebRTC 视频轨道。`ys-video-stream.js` 用 `MediaStreamTrackProcessor` 读取解码后的画面，写入程序分配的共享内存，`WebPageVideoCapture` 从中取帧。
+
+```text
+页面 ys-video-stream.js  →  共享内存 WebPageVideoFrames  →  WebPageVideoCapture（IGameCapture）
+                         分配、交付：WebPageVideoBridge
+```
+
+- 按需取帧：每次 `Capture()` 先在共享内存里写下请求时间，页面收到下一帧时发现有新请求才复制，没有请求的画面直接丢弃。识图返回的画面不早于调用前约一帧，否则等待下一帧（通常 5～20 ms，最长 100 ms）。
+- 双方只通过共享内存交换画面，不发消息：WebView2 的消息都要经过 UI 线程，UI 线程繁忙时会拖慢截图。在 UI 线程上取帧时使用已有画面，不等待。
+- 启动页的预览在主程序中，也读同一块共享内存：后台进程把内存句柄复制给主程序（`WebPageVideoBridge.ShareWith`），由 `WebPageVideoView` 读取，约 30 帧/秒。两个进程共用请求时间，所以计时起点也放在共享内存里，写入时只增不减。截图器重新启动后内存会换一块，1 秒没有新画面就重新打开。预览不遮盖 UID，不能用于对外接口。画面在启动页上显示得比 960 像素宽时读原始大小，否则长宽各缩小一半。
+- 共享内存有 3 个槽位轮流写入。读取前后各检查一次序号，画面被覆盖时重试，不会得到上下两半不同的画面。页面给出的数值先校验再使用。
+- 画面以解码器输出的 NV12 或 I420 传输，由 `VideoFrameConverter` 按 BT.709 有限范围转成 BGR。OpenCV 的转换使用 BT.601，颜色会偏。其他格式由浏览器转成 BGRA，结果正确但更慢。
+- 视频不是 1080P 时缩放到 1920×1080，并在日志中记录分辨率。
+- 视频流卡住时返回最后一帧，与 WGC 一致；断线由宿主的状态轮询发现（7.2）。
+- 5 秒内收不到第一帧（页面改版、WebView2 版本过旧等）时，本次自动改用 WGC，并记录警告。
+
+与 WGC 的对比（2026-12-29，RTX 5070 Ti + 265K，1080P60，两种方式同时截取同一画面）：
+
+| 项目 | 视频流 | WGC |
+| --- | --- | --- |
+| 同一帧到达的先后（中位数） | 基准 | 晚 24～28 ms |
+| 6 秒内得到的不同画面 | 358 帧 | 269～276 帧 |
+| 画面内容 | 只有游戏画面 | 含网页悬浮球和延迟图标 |
+
+#### WGC
+
+- 使用 `GraphicsCapture`（不是 `GraphicsCaptureV2`）对宿主窗口句柄截图，参数取 `GameCaptureSettings.From(config)`。
+- 现有 WGC 会从窗口裁出客户区，再按 `pictureHeight` 去掉客户区顶部的标题栏，得到 1920×1080 的游戏画面。
+- 宿主和 BetterGI 同进程，WGC 可以用 `CreateForWindow` 截取本进程的窗口。WebView2 的内容在宿主的子 HWND 中渲染，由 DWM 合成到宿主窗口。
 - WGC 在没有新帧时会返回缓存帧。如果 Chromium 在宿主被遮挡时停止渲染，任务会拿到旧画面而不自知。因此宿主通过浏览器参数禁用了遮挡降帧（7.2），测试见 13.2 #5。
-- Banner 与自动化复用同一个 WGC `IGameCapture`；Banner 只读缓存最新帧用于 UI 展示，不创建第二条 WebView2 截图链。
+
+使用 WGC 时没有共享内存可读，启动页改为每秒向后台进程要一张截图，与自动化复用同一个 `IGameCapture`，不创建第二条截图链。
 
 ### 7.5 输入：接入与精简
 
@@ -579,9 +629,12 @@ Primary 的首页：截图器启动过程中（`GameRuntimeService.IsStarting`�
 
 网页版实例：
 
-- 显示完整 BetterGI 主界面，标题栏有“云原神 · {实例名}”Tag；隐藏普通 Banner，改用占满内容宽度的 16:9 画框，在进入游戏并绑定 WGC 后显示实时预览。
+- 显示完整 BetterGI 主界面，标题栏有“云原神 · {实例名}”Tag；隐藏普通 Banner，改用占满内容宽度的 16:9 画框，在进入游戏并启动截图器后显示实时预览。
 - 云原神画面不覆盖全局暗色遮罩或块状背景；左下角使用较小标题和状态文字，只给文字本身添加小范围投影。
-- 点击 Banner 的“进入云原神”打开保持 1920×1080 的原始网页宿主，用于登录、排队和直接操作；关闭宿主会结束实例。
+- 打开原始网页宿主（保持 1920×1080，用于登录、排队和直接操作）的入口按连接状态区分，关闭宿主会结束实例：
+  - 未连接时画框为空，正中显示一句说明和“打开云原神窗口”按钮。网页窗口在屏幕外，没有这个入口就无法登录；
+  - 已连接时画面上不放常驻按钮，点击画面任意处打开；指针移入时才显示细描边和右下角的提示；
+  - 窗口已经在桌面上时，两处入口都改为“隐藏云原神窗口”。窗口最小化后仍显示“打开”，点击会还原并移到主窗口所在屏幕。
 - 网页版禁止创建独立 `PictureInPictureWindow`；复用的只是它的截图帧到 `WriteableBitmap` 显示链路。
 - 任务由启动参数决定：默认启动截图器（实时触发器照常工作），一条龙、配置组、任务进度由对应的命令行参数触发。
 - “同时启动原神”等共享配置仍按原有逻辑显示和生效，边界由后续 UI 设计再决定。
@@ -711,7 +764,7 @@ public class TaskContext
 | `SystemControl.IsGenshinImpactActive / Minimized` | 不改，继续按 `TaskContext.GameHandle` 判断。绑定期间与 `Window` 的结果一致；解绑后 `GameHandle` 保留旧值，键鼠监听类热键的行为与改造前相同 | — |
 | `SystemControl.IsGenshinImpactActiveByProcess` | `RequiresForeground == false` 时返回 true，否则保持原逻辑。它的 9 个调用点实际是在问"现在能不能操作游戏" | P1 |
 | `SystemControl.StartFromLocalAsync` / `CloseGameProcesses`（原 `CloseGame` 的实现） | 保留为 L0 函数，由 `Win32RuntimeProvider` 调用 | P1 |
-| `TaskControl.CheckAndActivateGameWindow` | `RequiresForeground == false` 时，只在最小化时调用 `Activate()` | P1 |
+| `TaskControl.CheckAndActivateGameWindow` | `RequiresForeground == false` 时不检查焦点，也不改变窗口状态 | P1 |
 | `CommandLineOptions` / `InstanceContext` / `InstanceBootstrap` | 支持 `--instance-name`，获取实例名互斥体 | P2 |
 | `ConnectionOpenRequest` / `InstanceEndpoint` / `InstanceRequestHandler` / `InstanceService` | 登记与展示实例名，`webview.list` 按实例名排序 | P2 |
 | `KeyMouseMacroPlayer` | 改走 `InputHub.Foreground`，网页版中也能回放（input-hub.md 第 6 版） | P2 |
@@ -723,14 +776,17 @@ public class TaskContext
 | `ApplicationHostService` | 所有实例都创建 MainWindow；网页版额外走 `HandleWebViewActivation`（7.1） | P2 |
 | `HomePage` | Primary 的「云原神网页版」卡片；网页版的 1080P 页面预览 Banner；启动按钮改绑 `IsTriggerButtonChecked`（7.6） | P2 |
 
-以下调用点不用改：
-- `MaskWindow` / `HtmlMaskWindow` 定位；
-- `DpiHelper`、`AssertUtils.CheckGameResolution`、各任务的 `LogScreenResolution`；
+以下调用点原来按句柄取客户区。宿主改用自绘标题栏后客户区不再等于画面，已改为读取 `Window.Viewport`：
+- `MaskWindow` / `HtmlMaskWindow` 定位，遮罩文字的缩放比例；
 - `KeyMouseHook`；
+- 悬浮小窗的 `GuideGameWatcher`。
+
+以下调用点不用改：
+- `DpiHelper`；
 - `GameCaptureRegion` → `DesktopRegion` 点击链路；
 - 画中画定位（仅 Win32 实例；网页版不创建画中画窗口）。
 
-它们只用 GameHandle 做几何计算。网页版的 Handle 也是真实的顶层窗口，并且 WebView 铺满客户区，所以算出来的结果与 Viewport 一致。网页版的坐标换算只是 0~65535 与屏幕像素之间的算术往返，不受多显示器影响。
+它们使用 Handle 所在的显示器或已经算好的截图区域。网页版的坐标换算只是 0~65535 与屏幕像素之间的算术往返，不受多显示器影响。
 
 ## 11. 迁移步骤
 
@@ -810,17 +866,18 @@ P3：渐进收敛。
 | 场景 | 网页版 |
 | --- | --- |
 | 宿主失焦 | 截图和全部触发器照常运行，遮罩隐藏 |
-| 任务中的 Sleep / Delay | 不检查前台，不抢焦点；宿主最小化时自动还原 |
-| `ActivateWindow()` | 只从最小化还原，不置前 |
-| 截图方式 | 固定 WGC（`GraphicsCapture`），忽略截图模式配置 |
-| 画面尺寸 | 客户区固定 1920×1080 物理像素，不能调整大小；页面固定按 100% 渲染，不跟随系统缩放 |
-| 界面 | 完整 BetterGI 主界面；标题 Tag 标识实例，首页 Banner 复用 WGC 最新帧显示预览；不创建画中画小窗；关闭网页宿主即退出实例 |
+| 宿主最小化或隐藏 | 截图和任务照常运行，不会自动弹出；用 WGC 截图时，最小化改为隐藏到后台 |
+| 任务中的 Sleep / Delay | 不检查前台，不抢焦点 |
+| `Window.Activate()` | 不做任何操作 |
+| 截图方式 | 默认读取页面视频流，可选 WGC（`GraphicsCapture`）；由 `CloudWebCaptureMode` 决定，忽略本地原神的截图模式 |
+| 画面尺寸 | 画面固定 1920×1080 物理像素，窗口不能调整大小；页面固定按 100% 渲染，不跟随系统缩放 |
+| 界面 | 完整 BetterGI 主界面；标题 Tag 标识实例，首页 Banner 复用截图器的最新帧显示预览；不创建画中画小窗；关闭网页宿主即退出实例 |
 | 游戏退出判定 | 宿主窗口关闭，或 RTC 通道连续约 3 秒未就绪。之后只停止截图器，不自动刷新页面或重新绑定 |
 | 热键 | 不响应任何热键 |
 | 文字输入 `inputText` | 未适配，写本机剪贴板对云端无效 |
 | 遮罩 FPS 指标 | 不反映游戏帧率，因为页面在 WebView2 自己的进程中渲染 |
 | 本地原神设置检查 | 跳过（亮度、灵敏度、小地图等注册表检查，以及安装目录读取）。网页版的游戏设置保存在云端 |
-| 登录、排队、进入游戏 | 从 Banner 点击“进入云原神”，在原始 1080P 宿主中完成；绑定之后，游戏内流程与 Win32 相同 |
+| 登录、排队、进入游戏 | 从 Banner 点击“打开云原神窗口”，在原始 1080P 宿主中完成；绑定之后，游戏内流程与 Win32 相同 |
 
 ## 13. 手动测试
 
@@ -844,11 +901,13 @@ P3：渐进收敛。
 | # | 场景 | 关注点 |
 | --- | --- | --- |
 | 1 | 新建实例名：非法字符、保留名、与已有名称仅大小写不同 | 都被拒绝，并给出原因 |
-| 2 | 启动实例「A」 | 显示带“云原神 · A”Tag 的主界面；登录/排队期间 Banner 显示等待状态，进入游戏并绑定 WGC 后出现预览；页面视口仍为 1920×1080；数据写入 `WebView2Data/CloudGame/A` |
-| 3 | 100% 与 150% 缩放的显示器，以及在两者之间拖动宿主 | 客户区始终为 1920×1080 物理像素；截图尺寸、遮罩位置与画面一致，截到的是游戏画面而不是黑屏 |
+| 2 | 启动实例「A」 | 显示带“云原神 · A”Tag 的主界面；登录/排队期间 Banner 显示等待状态，进入游戏并启动截图器后出现预览；页面视口仍为 1920×1080；数据写入 `WebView2Data/CloudGame/A` |
+| 3 | 100% 与 150% 缩放的显示器，以及在两者之间拖动宿主 | 画面始终为 1920×1080 物理像素，标题栏随缩放变化；截图尺寸、遮罩位置与画面一致，截到的是游戏画面而不是黑屏 |
 | 4 | 识图后点击、键盘移动、视角转动 | 坐标准确，按键不卡住 |
 | 5 | 宿主失焦、被其他窗口完全遮挡 | 任务继续，截图画面不冻结 |
-| 6 | 宿主最小化 | 任务的下一次 Sleep 自动还原窗口 |
+| 6 | 任务运行中最小化宿主，再从任务栏还原 | 任务继续，首页预览不冻结；宿主不会自动弹出；遮罩隐藏 |
+| 20 | 任务运行中从首页隐藏、重新打开宿主 | 任务继续；隐藏后不在任务栏；首页入口随窗口状态切换 |
+| 21 | 使用 WGC 时最小化宿主 | 窗口隐藏到后台并从任务栏移除，截图不中断 |
 | 7 | 任务运行中关闭宿主窗口 | 没有卡住的按键，实例进程退出 |
 | 8 | 同时运行实例「A」「B」和 Primary | 各自登录不同账号，任务、遮罩、输入互不干扰 |
 | 9 | 实例「A」运行时再次启动「A」 | Primary 禁用启动按钮；手动用命令行启动时提示已在运行 |
@@ -859,6 +918,8 @@ P3：渐进收敛。
 | 14 | 用命令行启动网页版实例并附带一条龙 / 配置组参数 | 进入游戏后自动绑定，并执行对应任务 |
 | 15 | 在宿主中按 Ctrl + 滚轮、Ctrl + +/-、F12 | 页面不缩放；Release 构建打不开开发者工具 |
 | 17 | 100%、150% 缩放下分别打开宿主，并在两块缩放不同的显示器之间拖动；Debug 下在开发者工具里查看 `devicePixelRatio`、`innerWidth` | 始终为 1 和 1920，页面布局与 100% 时相同；登录框能用键盘输入；移动窗口后下拉框位置正确 |
+| 18 | 运行中在首页切换“云原神截图方式” | 截图器自动重启；日志记录视频流分辨率；两种方式下识图结果一致 |
+| 19 | 视频流方式下刷新页面、切换画质 | 恢复后继续取到画面，非 1080P 时坐标仍然准确 |
 | 16 | 网页版中运行含键鼠脚本的配置组、AutoBoss 宏路线 | 输入落到页面，桌面前台窗口收不到按键 |
 
 ## 14. 决策记录
@@ -869,18 +930,19 @@ P3：渐进收敛。
 | 运行环境的粒度 | Win32Window 与 WebPage 两种 | 本地原神与 Windows 云原神的绑定方式相同 |
 | GameRuntime 用类还是接口 | sealed 组合类 | 差异都在 Provider 和 IGameWindow 里 |
 | Provider 的启动接口 | 只保留一个 `AcquireAsync` | "找不到就启动"的策略属于各个环境，编排层不需要按环境分支 |
-| 网页版窗口 | `WebPageGameWindow` 继承 `Win32GameWindow` | 宿主是真实顶层窗口，几何、前台、钩子都可以复用，只覆写三个成员 |
+| 网页版窗口 | `WebPageGameWindow` 继承 `Win32GameWindow` | 宿主是真实顶层窗口，几何、前台、钩子都可以复用，只覆写与窗口状态有关的成员 |
 | WinEventHook | 按游戏进程订阅，去掉 SKIPOWN 标志 | 一套实现同时适用于两种环境，也不再接收全系统的事件 |
 | 启动在哪个线程执行 | 统一切到 UI 线程 | 宿主窗口和 WinEventHook 都依赖消息循环，而 `TaskRunner` 可能从后台线程启动截图器 |
 | 运行环境如何选择 | 由实例类型决定 | 网页版一定运行在独立实例中 |
 | 多实例 | 按实例名运行多个进程，每个进程一个运行环境 | 进程级单例天然隔离；`WebView2InputBridge` 需要和 WebView2 同进程 |
 | 实例名存储 | 每个实例一个目录，不建索引文件 | 数据目录本身就是实例名的唯一来源，不会出现不一致 |
 | 同名互斥 | 命名互斥体，不走 IPC | 不依赖 Primary 是否在线，也不需要改协议 |
-| 截图方式 | 网页版固定 WGC（`GraphicsCapture`），由 Provider 决定 | 维护者指定用 WGC 而不是 V2；截图模式配置由所有实例共享，不能被网页版实例修改 |
-| 宿主尺寸 | 客户区固定 1920×1080 物理像素 | 维护者确认；识图直接工作在 1080P 下，不需要缩放 |
+| 截图方式 | 网页版默认读取视频流，可选 WGC（`GraphicsCapture`），用单独的配置 | 视频流比 WGC 早约 25 ms，不丢帧，也不含网页元素；维护者指定 WGC 而不是 V2；本地原神的截图模式由所有实例共享，不能被网页版实例修改 |
+| 宿主标题栏 | `FluentWindow` 自绘标题栏，与其他窗口一致 | 维护者要求（2026-12-29）；原来为了让客户区等于画面而用系统标题栏，与其他窗口不一致 |
+| 宿主尺寸 | 画面固定 1920×1080 物理像素 | 维护者确认；识图直接工作在 1080P 下，不需要缩放 |
 | 页面缩放 | 固定 `RasterizationScale = 1`，不跟随系统；为此不用 WPF `WebView2` 控件，直接托管 `CoreWebView2Controller` | 维护者要求；WPF 控件不公开 Controller。用 `ZoomFactor = 1/DPI` 抵消也能做到，但缩放比例会有舍入误差，也不影响右键菜单、滚动条等；反射取私有字段则会随 SDK 升级失效 |
 | 网页版界面 | 显示完整主界面和实例 Tag；宿主后台渲染，Banner 显示缩略预览，关闭宿主仍退出实例 | 主界面负责配置与状态，原始 1080P 宿主负责登录、操作、截图和输入 |
-| 画面裁剪 | 不裁剪，约定 WebView 铺满客户区 | 复用现有 WGC 的客户区裁剪，只做几何计算的旧调用点不用改 |
+| 画面裁剪 | 约定画面在客户区底部，高度固定 | 标题栏高度随 DPI 变化，画面高度不变，按底部对齐不需要传递标题栏高度 |
 | 失焦策略 | 由 `IGameWindow.RequiresForeground` 声明 | 是否依赖前台是输入通道的属性，不是任务的属性 |
 | WebSdk 后端 | 后端兼任通道，脚本注入和状态查询收进桥 | 文件从 5 个减到 4 个，宿主只需调用一个方法 |
 | SDK 调用投递 | `BeginInvoke` 非阻塞 | 调用本身就是 fire-and-forget；FIFO 保证顺序，还能避免死锁 |
@@ -894,13 +956,13 @@ P3：渐进收敛。
 | 实例名登记 | 写入根实例的端点，但根不判重 | 名称对 Primary 可见；判重交给互斥体，避免应用内重启时被误拒 |
 | 宏回放 | 走 `InputHub.Foreground`，不区分后端 | 维护者要求；宏回放是对游戏的模拟操作 |
 | 网页版实例的热键 | 全部不响应 | 维护者确认；同时避开全局热键的跨实例冲突 |
-| 遮挡与后台降频 | 通过浏览器参数禁用 | 降频会影响自动化：WGC 会拿到旧帧，SDK 的按键时序会被拉长 |
+| 遮挡与后台降频 | 通过浏览器参数禁用 | 降频会影响自动化：WGC 会拿到旧帧，视频流取帧变慢，SDK 的按键时序会被拉长 |
 | RTC 断线 | 只停止截图器，并在代码注释中写明 | 维护者确认；自动重连涉及页面状态，本期不做 |
 | 文字输入 | 只加注释 | 这个功能不一定会用到 |
 
 ## 15. 遗留事项
 
-第 2 版的待确认事项都已落实，结论见第 14 节。剩下一项由维护者另行安排，本设计不处理：
+第 2 版的待确认事项都已落实，结论见第 14 节。剩下一项不在本设计范围内，后来已解决：
 
-- 配置共享：所有实例读写同一个 `User/config.json`，没有跨进程锁，后写入的会覆盖先写入的。多个网页版实例同时运行时，这种情况更容易发生。
-  - 2026-10-31 [实例、账户与路线 CD 统筹设计第 7 节](instance-account-model.md#7-配置)的结论：通用配置只有一份，保持弱一致，不按实例或账户拆分。需要按账户区分的设置用 Pulonia 计划和设置方案表达；没有按实例保存的设置（原来唯一的例外“实例当前账户”已于 2026-12-18 删除）。
+- 配置共享：当时所有实例读写同一个 `User/config.json`，后写入的会覆盖先写入的。
+  - 现在只有主程序写设置，账号之间需要不同的设置按账号分开保存，见[多账号、多开与多配置第 4 节](account-first.md#4-配置)。

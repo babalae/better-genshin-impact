@@ -28,9 +28,6 @@ public class Waypoint
     {
         public Misidentification Misidentification { get; set; } = new();
         public string Description { get; set; } = "";
-        //normal 小怪,elite 精英,legendary 传奇
-        public string MonsterTag { get; set; }
-        public bool EnableMonsterLootSplit { get; set; } = false;
     }
 
 

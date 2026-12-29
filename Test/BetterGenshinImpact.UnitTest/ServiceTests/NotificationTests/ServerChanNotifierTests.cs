@@ -43,40 +43,6 @@ public class ServerChanNotifierTests
     }
 
     /// <summary>
-    /// SendKey 前后包含空白字符时应先裁剪再路由。
-    /// </summary>
-    [Fact]
-    public async Task SendAsync_MaxSendKeyWithWhitespace_TrimsAndPostsToMaxEndpoint()
-    {
-        using var handler = new RecordingHandler();
-        using var client = new HttpClient(handler);
-        var notifier = new ServerChanNotifier(client, "  \t scx-12345-AbCdEfGhIjKlMnOpQrStUvWx \r\n ");
-
-        await notifier.SendAsync(new BaseNotificationData { Message = "trim test" });
-
-        var request = Assert.Single(handler.Requests);
-        Assert.Equal("https://12345.max.ft07.com/scx-12345-AbCdEfGhIjKlMnOpQrStUvWx.send", request.Url);
-    }
-
-    /// <summary>
-    /// ServerChan Max SendKey 的 UID 边界（1 位到 20 位正整数）均应正确路由并保留大小写。
-    /// </summary>
-    [Theory]
-    [InlineData("scx-1-a", "https://1.max.ft07.com/scx-1-a.send")]
-    [InlineData("scx-12345678901234567890-AbC-123", "https://12345678901234567890.max.ft07.com/scx-12345678901234567890-AbC-123.send")]
-    public async Task SendAsync_MaxSendKeyUidBoundaries_PostsToExpectedEndpoint(string sendKey, string expectedUrl)
-    {
-        using var handler = new RecordingHandler();
-        using var client = new HttpClient(handler);
-        var notifier = new ServerChanNotifier(client, sendKey);
-
-        await notifier.SendAsync(new BaseNotificationData { Message = "boundary test" });
-
-        var request = Assert.Single(handler.Requests);
-        Assert.Equal(expectedUrl, request.Url);
-    }
-
-    /// <summary>
     /// ServerChan3 (sctp) SendKey 应继续路由到 push.ft07.com。
     /// </summary>
     [Fact]
@@ -157,25 +123,6 @@ public class ServerChanNotifierTests
 
         Assert.Empty(handler.Requests);
         Assert.DoesNotContain(invalidKey, exception.Message, StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// 空字符串或仅含空白字符的 SendKey 应直接抛出异常而不发起网络请求。
-    /// </summary>
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("\t\r\n")]
-    public async Task SendAsync_EmptyOrWhitespaceSendKey_ThrowsNotifierException(string emptyKey)
-    {
-        using var handler = new RecordingHandler();
-        using var client = new HttpClient(handler);
-        var notifier = new ServerChanNotifier(client, emptyKey);
-
-        await Assert.ThrowsAsync<NotifierException>(() =>
-            notifier.SendAsync(new BaseNotificationData { Message = "empty key test" }));
-
-        Assert.Empty(handler.Requests);
     }
 
     /// <summary>

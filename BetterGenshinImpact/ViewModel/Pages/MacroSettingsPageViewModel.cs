@@ -23,10 +23,10 @@ public partial class MacroSettingsPageViewModel : ViewModel
     private readonly INavigationService _navigationService;
 
     [ObservableProperty]
-    private string[] _quickFightMacroHotkeyMode = [OneKeyFightTask.HoldOnMode, OneKeyFightTask.HoldFinishMode, OneKeyFightTask.TickMode];
+    private string[] _quickFightMacroHotkeyMode = [.. SettingChoices.CombatMacroHotkeyModes];
 
     [ObservableProperty]
-    private string[] _oneKeyClaimRewardHotkeyMode = [OneKeyClaimRewardTask.ClickOnceMode, OneKeyClaimRewardTask.HoldMode];
+    private string[] _oneKeyClaimRewardHotkeyMode = [.. SettingChoices.ClaimRewardHotkeyModes];
 
     [ObservableProperty]
     private bool _oneKeyClaimRewardScrollOptionEnabled;

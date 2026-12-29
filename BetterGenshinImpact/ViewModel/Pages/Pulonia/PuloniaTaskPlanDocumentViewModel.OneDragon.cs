@@ -39,7 +39,7 @@ public partial class PuloniaTaskPlanDocumentViewModel
                 "directory" => $"{node.Model.Source.TaskType} 目录 · {node.Model.Source.Resource?.RelativePath ?? node.Model.Source.Path} · 执行 {node.RepeatCount} 次",
                 _ => $"{node.Children.Count} 个步骤 · 整组执行 {node.RepeatCount} 次"
             };
-        // 方案缺失的判定与运行准备共用解析器，预览不抛异常，只在摘要中提示。
+        // 与运行准备共用解析器
         var resolution = ResolveParameters(node.Model, GetAncestorModels(node.Parent));
         var values = resolution.Parameters;
         var sharedSettings = DescribeSharedSettingsSummary(node, resolution);
@@ -158,11 +158,10 @@ public partial class PuloniaTaskPlanDocumentViewModel
             detail = values["country"] is JValue { Type: JTokenType.String } country ? country.ToString() : node.Path ?? "";
         }
 
-        // 3. 公共提示：战斗队伍或设置方案已删除、与体力计划争用树脂
+        // 3. 公共提示：当前账号没有所选的战斗队伍、与体力计划争用树脂
         if (GetDefinition(node.Model)?.CombatSetupPaths is { } combatPaths && combatPaths.Any(path =>
-                CombatTeamText.Describe(PuloniaParameterResolver.GetPath(values, path), CombatTeamId, CombatTeams).Contains(CombatTeamText.Missing)))
-            warnings.Add("战斗队伍" + CombatTeamText.Missing);
-        if (resolution.Settings.MissingProfiles.Count > 0) warnings.Add("设置方案缺失");
+                CombatTeamText.IsFallback(PuloniaParameterResolver.GetPath(values, path), CombatTeamId, CombatTeams)))
+            warnings.Add("没有所选的战斗队伍，改用默认队伍");
         if (node.IsEffectivelyEnabled && ResinTaskTypes.Contains(node.Model.TaskType)
             && EnumerateNodes().Any(other => other.IsLeaf && other.IsEffectivelyEnabled && other.Model.TaskType == ResinPlanTaskType))
             warnings.Add("与体力计划共用树脂");
@@ -193,21 +192,12 @@ public partial class PuloniaTaskPlanDocumentViewModel
     }
 
     /// <summary>
-    /// 共享设置摘要：缺失方案优先提示，其次列出所挂方案和本任务覆盖数量；能力不使用共享设置或均未设置时为空。
+    /// 共享设置摘要：本任务覆盖的数量；能力不使用共享设置或没有覆盖时为空。
     /// </summary>
-    private string? DescribeSharedSettingsSummary(PuloniaTaskNodeViewModel node, PuloniaParameterResolution resolution)
-    {
-        if (resolution.Settings.MissingProfiles.Count > 0)
-            return "⚠ 设置方案缺失";
-        if (resolution.BoundSettingKeys.Count == 0)
-            return null;
-        var parts = new List<string>();
-        if (node.Model.ProfileId is { } profileId && FindProfile(profileId) is { } profile)
-            parts.Add("方案：" + profile.Name);
-        if (node.Model.Settings.Count > 0)
-            parts.Add($"共享设置：本任务覆盖 {node.Model.Settings.Count} 项");
-        return parts.Count == 0 ? null : string.Join(" · ", parts);
-    }
+    private static string? DescribeSharedSettingsSummary(PuloniaTaskNodeViewModel node, PuloniaParameterResolution resolution)
+        => resolution.BoundSettingKeys.Count == 0 || node.Model.Settings.Count == 0
+            ? null
+            : $"共享设置：本任务覆盖 {node.Model.Settings.Count} 项";
 
     /// <summary>体力计划的任务类型。</summary>
     private static readonly string ResinPlanTaskType = PuloniaSoloTaskExecutor.ToTaskType(ResinPlanTask.TaskId);
@@ -299,8 +289,7 @@ public partial class PuloniaTaskPlanDocumentViewModel
         var probe = new PuloniaTask
         {
             Id = node.Model.Id, Name = node.Model.Name, TaskType = node.Model.TaskType, Path = node.Model.Path,
-            Resource = node.Model.Resource, ProfileId = node.Model.ProfileId,
-            Settings = (JObject)node.Model.Settings.DeepClone(), Parameters = parameters
+            Resource = node.Model.Resource, Settings = (JObject)node.Model.Settings.DeepClone(), Parameters = parameters
         };
         if (GetDefinition(node.Model) is { } definition)
             PuloniaTaskValidator.ValidateParameters(PreviewEffectiveParameters(probe, node.Parent!),

@@ -1,10 +1,11 @@
 <Window x:Class="BetterGenshinImpact.View.Windows.AutoComboTreeWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
-        Title="自动连招行为树"
+        Title="{i18n:T 自动连招行为树}"
         Width="465"
         Height="550"
         WindowStyle="None"
@@ -29,12 +30,11 @@
                           HorizontalScrollBarVisibility="Auto">
                 <StackPanel>
                     <!--  主树：技能连招  -->
-                    <TextBlock Text="连招树"
+                    <TextBlock Text="{i18n:T 连招树}"
                                FontSize="12"
                                Margin="4,0,0,2"
                                Foreground="#99FFFFFF" />
                     <TextBox x:Name="TreeText"
-                             Text="{Binding LatestTreeAscii, Mode=OneWay, TargetNullValue=等待LLM思考…}"
                              IsReadOnly="True"
                              FontFamily="Cascadia Mono, Consolas, monospace"
                              FontSize="13"
@@ -46,6 +46,16 @@
                              Focusable="False"
                              IsReadOnlyCaretVisible="False"
                              VerticalAlignment="Top">
+                        <TextBox.Style>
+                            <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                                <Setter Property="Text" Value="{Binding LatestTreeAscii, Mode=OneWay}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding LatestTreeAscii, Mode=OneWay}" Value="{x:Null}">
+                                        <Setter Property="Text" Value="{i18n:T 等待LLM思考…}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBox.Style>
                         <TextBox.Effect>
                             <DropShadowEffect Color="Black"
                                               BlurRadius="6"
@@ -55,12 +65,11 @@
                     </TextBox>
 
                     <!--  兜底树：基础攻击  -->
-                    <TextBlock Text="兜底攻击树"
+                    <TextBlock Text="{i18n:T 兜底攻击树}"
                                FontSize="12"
                                Margin="4,6,0,2"
                                Foreground="#99FFFFFF" />
                     <TextBox x:Name="FallbackTreeText"
-                             Text="{Binding LatestFallbackTreeAscii, Mode=OneWay, TargetNullValue=尚未构建…}"
                              IsReadOnly="True"
                              FontFamily="Cascadia Mono, Consolas, monospace"
                              FontSize="12"
@@ -72,6 +81,16 @@
                              Focusable="False"
                              IsReadOnlyCaretVisible="False"
                              VerticalAlignment="Top">
+                        <TextBox.Style>
+                            <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                                <Setter Property="Text" Value="{Binding LatestFallbackTreeAscii, Mode=OneWay}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding LatestFallbackTreeAscii, Mode=OneWay}" Value="{x:Null}">
+                                        <Setter Property="Text" Value="{i18n:T 尚未构建…}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBox.Style>
                         <TextBox.Effect>
                             <DropShadowEffect Color="Black"
                                               BlurRadius="6"

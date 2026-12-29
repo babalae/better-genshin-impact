@@ -11,8 +11,8 @@
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  xmlns:viewModel="clr-namespace:BetterGenshinImpact.ViewModel"
                  xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
-                 Title="{Binding WindowTitle, Mode=OneWay}"
-                 Icon="{Binding InstanceIconSource, Mode=OneWay}"
+                 Title="{i18n:T 'BetterGI · 更好的原神 · {0}', Argument={Binding VersionText, Mode=OneWay}}"
+                 Icon="pack://application:,,,/Resources/Images/logo.png"
                  Width="1050"
                  Height="700"
                  d:Background="#D2D2D2"
@@ -33,25 +33,14 @@
             <ContextMenu.DataContext>
                 <markup:ServiceLocator Type="{x:Type viewModel:NotifyIconViewModel}" />
             </ContextMenu.DataContext>
-            <ui:MenuItem Header="{Binding InstanceDisplayName, Mode=OneWay}"
-                         IsEnabled="False"
-                         Visibility="{Binding IsInstanceIdentityVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <ui:MenuItem.Icon>
-                    <Ellipse Width="12"
-                             Height="12"
-                             Fill="{Binding InstanceAccentBrush, Mode=OneWay}" />
-                </ui:MenuItem.Icon>
-            </ui:MenuItem>
-            <Separator Visibility="{Binding IsInstanceIdentityVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
             <ui:MenuItem Command="{Binding ShowOrHideCommand}"
-                         Header="{i18n:T 显示或隐藏此实例窗口}"
+                         Header="{i18n:T 显示或隐藏主窗口}"
                          Icon="{ui:SymbolIcon Window24}" />
             <Separator />
             <ui:MenuItem Command="{Binding OpenChildSessionWindowCommand}"
                           Header="{i18n:T 桌面分身}"
-                          Icon="{ui:SymbolIcon DesktopCursor24}"
-                          Visibility="{Binding IsPrimaryInstance, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-            <!--  悬浮小窗：只在主实例提供  -->
+                          Icon="{ui:SymbolIcon DesktopCursor24}" />
+            <!--  悬浮小窗  -->
             <ui:MenuItem Header="{i18n:T 悬浮小窗}"
                          Icon="{ui:SymbolIcon VideoClip24}"
                          Visibility="{Binding IsGuideWindowAvailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
@@ -69,14 +58,13 @@
                              Header="{i18n:T 小窗设置}"
                              Icon="{ui:SymbolIcon Settings24}" />
             </ui:MenuItem>
-            <Separator Visibility="{Binding IsPrimaryInstance, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            <Separator />
             <ui:MenuItem Command="{Binding CheckUpdateCommand}"
                          Header="{i18n:T 检查更新}"
-                         Icon="{ui:SymbolIcon ArrowAutofitUp24}"
-                         Visibility="{Binding IsPrimaryInstance, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-            <Separator Visibility="{Binding IsPrimaryInstance, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                         Icon="{ui:SymbolIcon ArrowAutofitUp24}" />
+            <Separator />
             <ui:MenuItem Command="{Binding ExitCommand}"
-                         Header="{Binding ExitMenuText, Mode=OneWay}"
+                         Header="{i18n:T 退出 BetterGI}"
                          Icon="{ui:SymbolIcon Dismiss24}" />
         </ContextMenu>
     </Window.Resources>
@@ -133,6 +121,15 @@
                     </ui:NavigationViewItem.Icon>
                 </ui:NavigationViewItem>
 
+                <!--  AI 助手，见 Docs/design/ai-agent.md  -->
+                <ui:NavigationViewItem Content="{i18n:T AI 助手}"
+                                       NavigationCacheMode="Enabled"
+                                       TargetPageType="{x:Type pages:AgentPage}">
+                    <ui:NavigationViewItem.Icon>
+                        <ui:SymbolIcon Symbol="ChatSparkle24" />
+                    </ui:NavigationViewItem.Icon>
+                </ui:NavigationViewItem>
+
                 <ui:NavigationViewItem Content="{i18n:T 实时触发}"
                                        NavigationCacheMode="Enabled"
                                        TargetPageType="{x:Type pages:TriggerSettingsPage}">
@@ -167,7 +164,7 @@
                 </ui:NavigationViewItem>
 
                 <!-- 新一条龙只是 Pulonia 任务计划的独立界面包装；验收前保留全部旧入口。 -->
-                <ui:NavigationViewItem Content="新一条龙"
+                <ui:NavigationViewItem Content="{i18n:T 新一条龙}"
                                        NavigationCacheMode="Enabled"
                                        TargetPageType="{x:Type pages:PuloniaOneDragonPage}">
                     <ui:NavigationViewItem.Icon>
@@ -177,14 +174,6 @@
 
                 <!--<ui:NavigationViewItemSeparator />-->
 
-                <ui:NavigationViewItem Content="{i18n:T 一条龙}"
-                                       NavigationCacheMode="Enabled"
-                                       TargetPageType="{x:Type pages:OneDragonFlowPage}">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:SymbolIcon Symbol="AnimalTurtle24" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-
                 <ui:NavigationViewItem Content="{i18n:T 全自动}">
                     <ui:NavigationViewItem.Icon>
                         <ui:SymbolIcon Symbol="Bot24" />
@@ -192,6 +181,13 @@
                     <ui:NavigationViewItem.MenuItems>
 
                         <!--<ui:NavigationViewItemSeparator />-->
+                        <ui:NavigationViewItem Content="{i18n:T 一条龙}"
+                                               NavigationCacheMode="Enabled"
+                                               TargetPageType="{x:Type pages:OneDragonFlowPage}">
+                            <ui:NavigationViewItem.Icon>
+                                <ui:SymbolIcon Symbol="AnimalTurtle24" />
+                            </ui:NavigationViewItem.Icon>
+                        </ui:NavigationViewItem>
                         <!--  ConvertRange20  -->
                         <ui:NavigationViewItem Content="{i18n:T 调度器}"
                                                NavigationCacheMode="Enabled"
@@ -216,14 +212,6 @@
                                 <ui:SymbolIcon Symbol="Map24" />
                             </ui:NavigationViewItem.Icon>
                         </ui:NavigationViewItem>
-                        <!--  Script16  -->
-                        <ui:NavigationViewItem Content="{i18n:T 录制回放}"
-                                               NavigationCacheMode="Enabled"
-                                               TargetPageType="{x:Type pages:KeyMouseRecordPage}">
-                            <ui:NavigationViewItem.Icon>
-                                <ui:SymbolIcon Symbol="Record24" />
-                            </ui:NavigationViewItem.Icon>
-                        </ui:NavigationViewItem>
                     </ui:NavigationViewItem.MenuItems>
                 </ui:NavigationViewItem>
 
@@ -246,6 +234,15 @@
                                                TargetPageType="{x:Type pages:KeyMacroPage}">
                             <ui:NavigationViewItem.Icon>
                                 <ui:SymbolIcon Symbol="KeyboardLayoutFloat24" />
+                            </ui:NavigationViewItem.Icon>
+                        </ui:NavigationViewItem>
+
+                        <!--  Script16  -->
+                        <ui:NavigationViewItem Content="{i18n:T 录制回放}"
+                                               NavigationCacheMode="Enabled"
+                                               TargetPageType="{x:Type pages:KeyMouseRecordPage}">
+                            <ui:NavigationViewItem.Icon>
+                                <ui:SymbolIcon Symbol="Record24" />
                             </ui:NavigationViewItem.Icon>
                         </ui:NavigationViewItem>
 
@@ -367,6 +364,11 @@
                             </Border>
                         </Grid>
                     </Border>
+                    <!-- 自动添加了新账号的提示 -->
+                    <controls:AccountDiscoveredView Margin="0,0,0,20"
+                                                    HorizontalAlignment="Center"
+                                                    VerticalAlignment="Bottom"
+                                                    DataContext="{Binding AccountSwitcher, Mode=OneWay}" />
                     <ui:SnackbarPresenter x:Name="SnackbarPresenter" />
                 </Grid>
             </ui:NavigationView.ContentOverlay>
@@ -374,7 +376,7 @@
 
         <ui:TitleBar Grid.Row="0" Grid.Column="0">
             <ui:TitleBar.Icon>
-                <ui:ImageIcon Source="{Binding InstanceIconSource, Mode=OneWay}" />
+                <ui:ImageIcon Source="pack://application:,,,/Resources/Images/logo.png" />
             </ui:TitleBar.Icon>
             <ui:TitleBar.Header>
                 <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
@@ -382,26 +384,13 @@
                         <behavior:WindowDragBehavior />
                     </b:Interaction.Behaviors>
                     <TextBlock VerticalAlignment="Center"
-                               Text="{Binding Title, Mode=OneWay}" />
-                    <Border Height="22"
-                            Margin="8,0,0,0"
-                            Padding="8,0"
-                            VerticalAlignment="Center"
-                            Background="{Binding InstanceAccentBrush, Mode=OneWay}"
-                            CornerRadius="11"
-                            Visibility="{Binding IsInstanceIdentityVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <TextBlock VerticalAlignment="Center"
-                                   FontSize="12"
-                                   FontWeight="SemiBold"
-                                   Foreground="White"
-                                   Text="{Binding InstanceTagText, Mode=OneWay}" />
-                    </Border>
+                               Text="{i18n:T 'BetterGI · 更好的原神 · {0}', Argument={Binding VersionText, Mode=OneWay}}" />
                 </StackPanel>
             </ui:TitleBar.Header>
             <ui:TitleBar.TrailingContent>
                 <StackPanel VerticalAlignment="Top" Orientation="Horizontal">
-                    <!-- 胶囊：每个在线实例正在为哪个账户做什么任务。 -->
-                    <controls:InstanceCapsuleView VerticalAlignment="Top" />
+                    <!-- 账号切换器：有多个账号时显示 -->
+                    <controls:AccountSwitcherView VerticalAlignment="Top" DataContext="{Binding AccountSwitcher, Mode=OneWay}" />
                     <!-- 下载中心：本次运行有下载任务时显示；图标外圈为进行中任务的总进度，有失败任务时显示红点 -->
                     <Grid DataContext="{Binding DownloadCenter, Mode=OneWay}"
                           Visibility="{Binding HasItems, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">

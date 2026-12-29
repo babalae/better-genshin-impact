@@ -105,7 +105,6 @@ public partial class AutoLeyLineOutcropFightConfig : ObservableObject
             PickDropsAfterFightSeconds = 0,
             KazuhaPickupEnabled = false,
             QinDoublePickUp = false,
-            OnlyPickEliteDropsMode = "DisableAutoPickupForNonElite",
             KazuhaPartyName = string.Empty,
             BattleThresholdForLoot = null
         };

@@ -24,7 +24,7 @@ public sealed class AccountRecordsSettings
     public bool SnapshotsEnabled { get; set; } = true;
     /// <summary>保留有快照的日期数量，范围 1～30。</summary>
     public int SnapshotLimit { get; set; } = 7;
-    /// <summary>每个账户的事件保留软上限，范围 1000～50000；未解决事件不自动清理。</summary>
+    /// <summary>每个账号的事件保留软上限，范围 1000～50000；未解决事件不自动清理。</summary>
     public int EventLimit { get; set; } = 5000;
     /// <summary>兼容旧设置；仅反序列化，后续保存统一使用 EventLimit。</summary>
     [JsonProperty("ArchivedEventLimit")]

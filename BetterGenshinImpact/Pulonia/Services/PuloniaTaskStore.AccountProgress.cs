@@ -12,12 +12,12 @@ using Newtonsoft.Json.Linq;
 namespace BetterGenshinImpact.Pulonia.Services;
 
 /// <summary>
-/// 账户进度 <c>accounts/&lt;账户 ID&gt;/</c> 的读写：完成记录 <c>route-completions.json</c> 与首领领奖次数 <c>boss-rewards.json</c>。
+/// 账号进度 <c>accounts/&lt;账号 ID&gt;/</c> 的读写：完成记录 <c>route-completions.json</c> 与首领领奖次数 <c>boss-rewards.json</c>。
 /// 任意实例都可以写：写入在存储门和 <c>.writer.lock</c> 内读改写并原子替换，不丢其他实例的更新；读取不等待写入门。
 /// </summary>
 public sealed partial class PuloniaTaskStore
 {
-    /// <summary>账户进度目录的父目录名，相对于 User/Pulonia。</summary>
+    /// <summary>账号进度目录的父目录名，相对于 User/Pulonia。</summary>
     internal const string AccountProgressDirectoryName = "accounts";
 
     /// <summary>完成记录文件名。</summary>
@@ -26,54 +26,70 @@ public sealed partial class PuloniaTaskStore
     /// <summary>首领领奖次数文件名。</summary>
     internal const string BossRewardsFileName = "boss-rewards.json";
 
-    /// <summary>库存目录名：账户目录内存放该账户的库存，根目录下的同名目录存放各账户共用的库存设置与字典。</summary>
+    /// <summary>库存目录名：账号目录内存放该账号的库存，根目录下的同名目录存放各账号共用的库存设置与字典。</summary>
     internal const string InventoryDirectoryName = "inventory";
 
-    /// <summary>每个账户最多保存的完成记录数。</summary>
+    /// <summary>每个账号最多保存的完成记录数。</summary>
     internal const int MaxRouteCompletions = 100000;
 
-    /// <summary>每个账户最多保存的首领领奖条目数。</summary>
+    /// <summary>每个账号最多保存的首领领奖条目数。</summary>
     internal const int MaxBossRewardEntries = 10000;
 
     /// <summary>
-    /// 一个账户的进度目录 <c>accounts/&lt;账户 ID&gt;</c>；账户 ID 先经格式校验再参与路径计算。
+    /// 一个账号的进度目录 <c>accounts/&lt;账号 ID&gt;</c>；账号 ID 先经格式校验再参与路径计算。
     /// </summary>
     /// <param name="root">Pulonia 根目录</param>
-    /// <param name="accountId">账户 ID</param>
+    /// <param name="accountId">账号 ID</param>
     internal static string GetAccountProgressDirectory(string root, string accountId)
     {
         PuloniaTaskValidator.ValidateId(accountId, "account/id");
         return Path.Combine(root, AccountProgressDirectoryName, accountId);
     }
 
-    /// <summary>一个账户的完成记录文件路径。</summary>
+    /// <summary>
+    /// 当前账号的 ID，由配置服务在启动和切换账号时写入；没有指明账号的队伍和快速运行读写都使用它。
+    /// </summary>
+    internal string? CurrentAccountId { get; set; }
+
+    /// <summary>确定要读写哪个账号的数据：指明的账号，其次当前账号；都没有时为第一个账号。</summary>
+    /// <param name="accountId">指明的账号；为空时使用当前账号</param>
+    /// <param name="ct">取消令牌</param>
+    private async Task<string> ResolveAccountDirectoryAsync(string? accountId, CancellationToken ct)
+        => GetAccountDirectory(accountId ?? CurrentAccountId
+            ?? (await LoadAccountSettingsAsync(ct).ConfigureAwait(false)).Accounts[0].Id);
+
+    /// <summary>一个账号的数据目录 <c>accounts/&lt;账号 ID&gt;</c>：设置、战斗队伍、快速运行、进度和库存都在其中。</summary>
+    /// <param name="accountId">账号 ID</param>
+    internal string GetAccountDirectory(string accountId) => GetAccountProgressDirectory(RootDirectory, accountId);
+
+    /// <summary>一个账号的完成记录文件路径。</summary>
     /// <param name="root">Pulonia 根目录</param>
-    /// <param name="accountId">账户 ID</param>
+    /// <param name="accountId">账号 ID</param>
     internal static string GetRouteCompletionsPath(string root, string accountId)
         => Path.Combine(GetAccountProgressDirectory(root, accountId), RouteCompletionsFileName);
 
-    /// <summary>一个账户的首领领奖次数文件路径。</summary>
+    /// <summary>一个账号的首领领奖次数文件路径。</summary>
     /// <param name="root">Pulonia 根目录</param>
-    /// <param name="accountId">账户 ID</param>
+    /// <param name="accountId">账号 ID</param>
     internal static string GetBossRewardsPath(string root, string accountId)
         => Path.Combine(GetAccountProgressDirectory(root, accountId), BossRewardsFileName);
 
     /// <summary>
-    /// 一个账户的库存目录 <c>accounts/&lt;账户 ID&gt;/inventory</c>，内容由库存模块读写；删除账户时随账户目录一并删除。
+    /// 一个账号的库存目录 <c>accounts/&lt;账号 ID&gt;/inventory</c>，内容由库存模块读写；删除账号时随账号目录一并删除。
     /// </summary>
     /// <param name="root">Pulonia 根目录</param>
-    /// <param name="accountId">账户 ID</param>
+    /// <param name="accountId">账号 ID</param>
     internal static string GetInventoryDirectory(string root, string accountId)
         => Path.Combine(GetAccountProgressDirectory(root, accountId), InventoryDirectoryName);
 
-    /// <summary>账户是否已有库存记录，删除账户前据此列出会一并删除的数据。</summary>
-    /// <param name="accountId">账户 ID</param>
+    /// <summary>账号是否已有库存记录，删除账号前据此列出会一并删除的数据。</summary>
+    /// <param name="accountId">账号 ID</param>
     internal bool HasInventory(string accountId) => Directory.Exists(GetInventoryDirectory(RootDirectory, accountId));
 
     /// <summary>
-    /// 完成记录文件的修改标记（最后写入时间与长度）；文件不存在时为空。账户服务据此判断缓存是否需要重读。
+    /// 完成记录文件的修改标记（最后写入时间与长度）；文件不存在时为空。账号服务据此判断缓存是否需要重读。
     /// </summary>
-    /// <param name="accountId">账户 ID</param>
+    /// <param name="accountId">账号 ID</param>
     public PuloniaFileStamp? GetRouteCompletionsStamp(string accountId)
     {
         var file = new FileInfo(GetRouteCompletionsPath(RootDirectory, accountId));
@@ -81,9 +97,9 @@ public sealed partial class PuloniaTaskStore
     }
 
     /// <summary>
-    /// 读取一个账户的完成记录；文件不存在时为空列表，损坏时报错。不等待写入门，原子替换保证读到完整版本。
+    /// 读取一个账号的完成记录；文件不存在时为空列表，损坏时报错。不等待写入门，原子替换保证读到完整版本。
     /// </summary>
-    /// <param name="accountId">账户 ID</param>
+    /// <param name="accountId">账号 ID</param>
     /// <param name="ct">取消令牌</param>
     public async Task<IReadOnlyList<PuloniaRouteCompletion>> ReadRouteCompletionsAsync(string accountId, CancellationToken ct = default)
         => (await ReadRouteCompletionFileAsync(GetRouteCompletionsPath(RootDirectory, accountId), ct).ConfigureAwait(false))
@@ -94,11 +110,11 @@ public sealed partial class PuloniaTaskStore
     /// 在写锁内读改写并原子替换，返回后已耐久落盘。
     /// </summary>
     /// <remarks>新成功总是刚刚发生，按“后写入即最新”替换，不处理系统时钟回拨造成的时间倒序。</remarks>
-    /// <param name="accountId">运行账户 ID</param>
+    /// <param name="accountId">运行账号 ID</param>
     /// <param name="completion">本次完成的路线</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>是否写入了新记录；幂等重复时为 false</returns>
-    /// <exception cref="InvalidOperationException">超过每个账户的记录上限</exception>
+    /// <exception cref="InvalidOperationException">超过每个账号的记录上限</exception>
     public async Task<bool> PutRouteCompletionAsync(string accountId, PuloniaRouteCompletion completion, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(completion);
@@ -115,7 +131,7 @@ public sealed partial class PuloniaTaskStore
             // 2. 每份路线只保留最新一条
             file.Completions.RemoveAll(item => item.Route == completion.Route);
             if (file.Completions.Count >= MaxRouteCompletions)
-                throw new InvalidOperationException($"账户的完成记录超过 {MaxRouteCompletions} 条上限，请先在账户窗口清除不再需要的记录。");
+                throw new InvalidOperationException($"账号的完成记录超过 {MaxRouteCompletions} 条上限，请先在“管理账号”窗口清除不再需要的记录。");
             file.Completions.Add(completion);
             await WriteAtomicallyAsync(path, PuloniaTaskJson.Write(file), ct).ConfigureAwait(false);
             return true;
@@ -124,9 +140,9 @@ public sealed partial class PuloniaTaskStore
     }
 
     /// <summary>
-    /// 删除一个账户中指定路线的完成记录，在写锁内读改写，不覆盖其他实例刚写入的记录；运行历史不受影响。
+    /// 删除一个账号中指定路线的完成记录，在写锁内读改写，不覆盖其他实例刚写入的记录；运行历史不受影响。
     /// </summary>
-    /// <param name="accountId">账户 ID</param>
+    /// <param name="accountId">账号 ID</param>
     /// <param name="routes">要删除的路线身份</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>删除的条数</returns>
@@ -151,9 +167,9 @@ public sealed partial class PuloniaTaskStore
     }
 
     /// <summary>
-    /// 读取一个账户在一个首领讨伐节点当前重置批次内的累计成功领奖次数；没有记录时为 0。
+    /// 读取一个账号在一个首领讨伐节点当前重置批次内的累计成功领奖次数；没有记录时为 0。
     /// </summary>
-    /// <param name="accountId">账户 ID</param>
+    /// <param name="accountId">账号 ID</param>
     /// <param name="planId">计划 ID</param>
     /// <param name="taskId">节点 ID</param>
     /// <param name="resetId">重置批次</param>
@@ -167,18 +183,18 @@ public sealed partial class PuloniaTaskStore
     }
 
     /// <summary>
-    /// 一个账户记录了首领领奖次数（大于 0）的（计划、节点、重置批次）条目数；文件不存在时为 0。供删除账户前说明会删除的数据。
+    /// 一个账号记录了首领领奖次数（大于 0）的（计划、节点、重置批次）条目数；文件不存在时为 0。供删除账号前说明会删除的数据。
     /// </summary>
-    /// <param name="accountId">账户 ID</param>
+    /// <param name="accountId">账号 ID</param>
     /// <param name="ct">取消令牌</param>
     public async Task<int> CountBossRewardEntriesAsync(string accountId, CancellationToken ct = default)
         => (await ReadBossRewardFileAsync(GetBossRewardsPath(RootDirectory, accountId), ct).ConfigureAwait(false))
             .Rewards.Count(entry => entry.Count > 0);
 
     /// <summary>
-    /// 每次确认领奖成功后立即把运行账户的累计次数加 1 并落盘；在写锁内读改写，失败时阻止任务继续消耗树脂。
+    /// 每次确认领奖成功后立即把运行账号的累计次数加 1 并落盘；在写锁内读改写，失败时阻止任务继续消耗树脂。
     /// </summary>
-    /// <param name="accountId">运行账户 ID</param>
+    /// <param name="accountId">运行账号 ID</param>
     /// <param name="planId">计划 ID</param>
     /// <param name="taskId">节点 ID</param>
     /// <param name="resetId">重置批次</param>
@@ -198,7 +214,7 @@ public sealed partial class PuloniaTaskStore
             if (entry is null)
             {
                 if (file.Rewards.Count >= MaxBossRewardEntries)
-                    throw new InvalidOperationException($"账户的首领领奖记录超过 {MaxBossRewardEntries} 条上限。");
+                    throw new InvalidOperationException($"账号的首领领奖记录超过 {MaxBossRewardEntries} 条上限。");
                 entry = new PuloniaBossRewardEntry { Key = key };
                 file.Rewards.Add(entry);
             }
@@ -306,8 +322,8 @@ public sealed partial class PuloniaTaskStore
     }
 
     /// <summary>
-    /// 账户目录保存成功后，尽力删除被移除账户的进度目录 <c>accounts/&lt;账户 ID&gt;/</c>（完成记录、首领领奖次数、库存等）。
-    /// 删除失败不影响保存结果，遗留目录不会被其他账户读取。
+    /// 账号目录保存成功后，尽力删除被移除账号的进度目录 <c>accounts/&lt;账号 ID&gt;/</c>（完成记录、首领领奖次数、库存等）。
+    /// 删除失败不影响保存结果，遗留目录不会被其他账号读取。
     /// </summary>
     /// <param name="previous">保存前的耐久目录</param>
     /// <param name="saved">刚保存的目录</param>

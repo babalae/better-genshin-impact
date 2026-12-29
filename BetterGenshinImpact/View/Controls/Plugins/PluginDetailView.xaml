@@ -249,6 +249,46 @@
             </StackPanel>
 
             <StackPanel Grid.Column="2">
+                <!--  补丁：只有补丁插件显示，列出它修改的方法  -->
+                <Border Style="{StaticResource PluginDetailPanel}" Visibility="{Binding IsPatch, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource PluginSectionTitle}" Text="{i18n:T 补丁}" />
+                        <TextBlock FontSize="12"
+                                   Style="{StaticResource PluginBodyText}"
+                                   Text="{i18n:T 直接修改 BetterGI 的内部代码，启用和停用都在重启后生效。}" />
+                        <TextBlock Margin="0,6,0,0"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                   Text="{Binding UnverifiedText, Mode=OneWay}"
+                                   TextWrapping="Wrap"
+                                   Visibility="{Binding HasUnverifiedText, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <StackPanel Margin="0,12,0,0" Visibility="{Binding HasPatchedMethods, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <TextBlock FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                       Text="{i18n:T 正在修改的方法}" />
+                            <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl ItemsSource="{Binding PatchedMethods, Mode=OneWay}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type plugins:PatchedMethodItem}">
+                                            <StackPanel Margin="0,6,0,0">
+                                                <TextBlock FontSize="12"
+                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                           Text="{Binding Name, Mode=OneWay}"
+                                                           TextWrapping="Wrap" />
+                                                <TextBlock FontSize="12"
+                                                           Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                                           Text="{Binding ConflictText, Mode=OneWay}"
+                                                           TextWrapping="Wrap"
+                                                           Visibility="{Binding HasConflict, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
                 <!--  功能：由 BetterGI 管理，只列这个插件提供实现的能力；下拉框包含全部可选实现（含内置）  -->
                 <Border Style="{StaticResource PluginDetailPanel}" Visibility="{Binding ShowManagement, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <StackPanel>

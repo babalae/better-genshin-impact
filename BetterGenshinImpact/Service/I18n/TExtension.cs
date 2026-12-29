@@ -23,6 +23,9 @@ public sealed class TExtension : MarkupExtension
     [ConstructorArgument("key")]
     public string Key { get; set; }
 
+    /// <summary>动态文案中 {0} 对应的值，例如任务名称或数量。</summary>
+    public Binding? Argument { get; set; }
+
     public override object ProvideValue(IServiceProvider serviceProvider)
     {
         if (IsInDesignMode(serviceProvider))
@@ -39,7 +42,19 @@ public sealed class TExtension : MarkupExtension
             ConverterParameter = Key,
         };
 
-        return binding.ProvideValue(serviceProvider);
+        if (Argument is null)
+        {
+            return binding.ProvideValue(serviceProvider);
+        }
+
+        // 语言或业务值变化时都重新组合文案，允许译文调整参数位置。
+        var formatted = new MultiBinding
+        {
+            Mode = BindingMode.OneWay,
+            Converter = FormatConverter.Instance,
+            Bindings = { binding, Argument },
+        };
+        return formatted.ProvideValue(serviceProvider);
     }
 
     /// <summary>
@@ -60,9 +75,36 @@ public sealed class TExtension : MarkupExtension
     public static string? ParseKey(string attributeValue)
     {
         const string prefix = "{i18n:T ";
-        return attributeValue.StartsWith(prefix, StringComparison.Ordinal) && attributeValue.EndsWith('}')
-            ? attributeValue[prefix.Length..^1].Trim().Trim('\'')
-            : null;
+        if (!attributeValue.StartsWith(prefix, StringComparison.Ordinal) || !attributeValue.EndsWith('}'))
+            return null;
+
+        var key = attributeValue[prefix.Length..^1].Trim();
+        var end = key.Length > 0 && key[0] == '\'' ? key.IndexOf('\'', 1) : -1;
+        if (end > 0)
+            key = key[1..end];
+        if (key.StartsWith("{}", StringComparison.Ordinal))
+            key = key[2..];
+        return key.Replace(@"\\", @"\");
+    }
+
+    /// <summary>将只读参数填入已翻译的文案，不解析用户输入或译文中的其他花括号。</summary>
+    private sealed class FormatConverter : IMultiValueConverter
+    {
+        /// <summary>所有带参数的文案共用无状态转换器。</summary>
+        public static readonly FormatConverter Instance = new();
+
+        /// <summary>绑定尚未就绪时不显示临时值。</summary>
+        public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+        {
+            if (values[0] is not string format || values[1] == DependencyProperty.UnsetValue)
+                return DependencyProperty.UnsetValue;
+
+            return format.Replace("{0}", values[1]?.ToString());
+        }
+
+        /// <summary>翻译文案仅用于展示。</summary>
+        public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture)
+            => throw new NotSupportedException();
     }
 
     private static bool IsInDesignMode(IServiceProvider serviceProvider)

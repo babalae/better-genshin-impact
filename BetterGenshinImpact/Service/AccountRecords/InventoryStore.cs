@@ -33,9 +33,9 @@ public sealed partial class InventoryStore
             throw new ArgumentException("来源信息不符合要求：来源标识不能为空，标识和显示名称均不能超过 1024 字符。");
         return new AccountRecordSource { Reference = reference, DisplayName = reference == LocalQuantitySource ? "人工编辑" : displayName };
     }
-    /// <summary>Pulonia 数据根目录；各账户的库存位于其中的 <c>accounts/&lt;账户 ID&gt;/inventory</c>。</summary>
+    /// <summary>Pulonia 数据根目录；各账号的库存位于其中的 <c>accounts/&lt;账号 ID&gt;/inventory</c>。</summary>
     private readonly string _dataRoot;
-    /// <summary>各账户共用的设置、字典与提醒规则目录 <c>inventory</c>，不存放任何账户的库存。</summary>
+    /// <summary>各账号共用的设置、字典与提醒规则目录 <c>inventory</c>，不存放任何账号的库存。</summary>
     private readonly string _root;
     /// <summary>共享模型字典。</summary>
     private readonly InventoryCatalog _catalog;
@@ -50,7 +50,7 @@ public sealed partial class InventoryStore
     /// <summary>来源文件版本，用于检测其他进程的更新。</summary>
     private DateTime _sourceStamp;
 
-    /// <summary>与账户目录使用同一个 Pulonia 数据根。</summary>
+    /// <summary>与账号目录使用同一个 Pulonia 数据根。</summary>
     /// <param name="catalog">共享模型字典</param>
     /// <param name="store">Pulonia 存储，只用于取得数据根目录</param>
     public InventoryStore(InventoryCatalog catalog, PuloniaTaskStore store) : this(catalog, store.RootDirectory) { }
@@ -114,8 +114,8 @@ public sealed partial class InventoryStore
     });
 
     /// <summary>
-    /// 把各账户共用的设置、补充字典和提醒规则恢复为预设值，被覆盖的文件保留 .bak。
-    /// 不改动任何账户的库存；来源字典供已有库存显示来源名称，同样保留。
+    /// 把各账号共用的设置、补充字典和提醒规则恢复为预设值，被覆盖的文件保留 .bak。
+    /// 不改动任何账号的库存；来源字典供已有库存显示来源名称，同样保留。
     /// </summary>
     public Task ResetToDefaultsAsync() => Locked(() =>
     {
@@ -130,13 +130,13 @@ public sealed partial class InventoryStore
     public static bool IsValidUid(string uid) => Regex.IsMatch(uid, @"\A[1-9][0-9]{8,9}\z");
 
     /// <summary>
-    /// 一个账户的库存目录 <c>accounts/&lt;账户 ID&gt;/inventory</c>。它在账户目录之内：
-    /// 修改 UID 不影响库存，删除账户时随账户目录一并删除。
+    /// 一个账号的库存目录 <c>accounts/&lt;账号 ID&gt;/inventory</c>。它在账号目录之内：
+    /// 修改 UID 不影响库存，删除账号时随账号目录一并删除。
     /// </summary>
-    /// <param name="accountId">Pulonia 账户 ID</param>
+    /// <param name="accountId">Pulonia 账号 ID</param>
     private string AccountDirectory(string accountId) => PuloniaTaskStore.GetInventoryDirectory(_dataRoot, accountId);
 
-    /// <summary>已有库存目录的账户 ID，用于对所有账户应用保留上限。</summary>
+    /// <summary>已有库存目录的账号 ID，用于对所有账号应用保留上限。</summary>
     private string[] ListAccountIds()
     {
         var accounts = Path.Combine(_dataRoot, PuloniaTaskStore.AccountProgressDirectoryName);
@@ -509,7 +509,7 @@ public sealed partial class InventoryStore
         return true;
     });
 
-    /// <summary>保存共享配置，并对所有账户应用来源记录、归档事件和快照保留上限。</summary>
+    /// <summary>保存共享配置，并对所有账号应用来源记录、归档事件和快照保留上限。</summary>
     public Task ConfigureAsync(AccountRecordsSettings settings) => Locked(() =>
     {
         Configure(settings);
@@ -610,7 +610,7 @@ public sealed partial class InventoryStore
         return true;
     });
 
-    /// <summary>清空一个账户的库存、异常、事件和快照；删除账户时由账户目录整体删除，不经过这里。</summary>
+    /// <summary>清空一个账号的库存、异常、事件和快照；删除账号时由账号目录整体删除，不经过这里。</summary>
     public Task ClearAsync(string accountId) => Locked(() =>
     {
         var directory = AccountDirectory(accountId);
@@ -666,7 +666,7 @@ public sealed partial class InventoryStore
         if (data.SchemaVersion != 1 || data.Items == null || data.Errors == null || data.AccountId == null || data.AccountId.Length > 0 && data.AccountId != accountId ||
             data.Items.Values.Any(records => records == null || records.Any(record => record == null || record.Quantity < 0 || string.IsNullOrEmpty(record.Source))) ||
             data.Errors.Values.Any(error => error == null || error.Incoming == null))
-            throw new InvalidDataException("库存文件的版本、账户或记录结构不符合要求：schemaVersion 须为 1，账户 ID 须与所在目录一致，数量、来源等字段须有效。");
+            throw new InvalidDataException("库存文件的版本、账号或记录结构不符合要求：schemaVersion 须为 1，账号 ID 须与所在目录一致，数量、来源等字段须有效。");
         data.AccountId = accountId;
         if (data.Prior == null || data.Prior.Any(string.IsNullOrWhiteSpace))
             throw new InvalidDataException("库存文件的 Prior 置顶列表为 null 或包含空物品名，无法载入。");

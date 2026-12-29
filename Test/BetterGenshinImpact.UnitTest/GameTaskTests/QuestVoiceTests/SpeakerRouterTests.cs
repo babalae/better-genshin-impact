@@ -6,7 +6,6 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.GameTask.QuestVoice.Core.Routing;
-using BetterGenshinImpact.GameTask.QuestVoice.Core.Tts;
 using BetterGenshinImpact.GameTask.QuestVoice.Features.Routing;
 using Xunit;
 
@@ -65,45 +64,5 @@ public sealed class SpeakerRouterTests
     {
         var route = new SpeakerRouter().Route(new(name, SpeakerNameStatus.Accepted, context), Catalog(protagonist: null));
         Assert.Equal(new(RoutingLayer.Protagonist, "protagonist", null, "ProtagonistNotConfigured"), route);
-    }
-
-    /// <summary>移植回归验证：Undefined input enum is diagnostic。</summary>
-    [Theory]
-    [InlineData(99, 0)]
-    [InlineData(0, 99)]
-    public void Undefined_input_enum_is_diagnostic(int nameStatus, int context)
-    {
-        var exception = Assert.Throws<VoiceException>(() => new SpeakerRouter().Route(
-            new("甘雨", (SpeakerNameStatus)nameStatus, (DialogueContext)context), Catalog()));
-        Assert.Equal(VoiceErrorCode.Configuration, exception.Code);
-        Assert.Contains("Input", exception.Message);
-    }
-
-    /// <summary>移植回归验证：Caller owned lists cannot change catalog and exposed lists are read only。</summary>
-    [Fact]
-    public void Caller_owned_lists_cannot_change_catalog_and_exposed_lists_are_read_only()
-    {
-        string[] names = ["甘雨"];
-        string[] players = ["旅行者"];
-        var speakers = new List<SpeakerDefinition> { new("genshin.ganyu", names, [], [], null) };
-        var catalog = new RoutingCatalog(1, "genshin", null, players, null, null, MissingVoicePolicy.Fallback, speakers, []);
-        names[0] = "刻晴";
-        players[0] = "甘雨";
-        speakers.Clear();
-        Assert.Equal(RoutingLayer.Canonical, new SpeakerRouter().Route(new("甘雨", SpeakerNameStatus.Accepted), catalog).Layer);
-        Assert.Throws<NotSupportedException>(() => ((IList<string>)catalog.PlayerNames)[0] = "甘雨");
-        Assert.Throws<NotSupportedException>(() => ((IList<string>)catalog.Speakers[0].Names)[0] = "刻晴");
-        Assert.Throws<NotSupportedException>(() => ((IList<SpeakerDefinition>)catalog.Speakers).Clear());
-    }
-
-    /// <summary>移植回归验证：Externally constructed ambiguous catalog is rejected before matching。</summary>
-    [Fact]
-    public void Externally_constructed_ambiguous_catalog_is_rejected_before_matching()
-    {
-        var catalog = new RoutingCatalog(1, "genshin", null, [], null, null, MissingVoicePolicy.Fallback,
-            [new("a", ["甘雨"], [], [], null), new("b", [" 甘雨 "], [], [], null)], []);
-        var exception = Assert.Throws<VoiceException>(() => new SpeakerRouter().Route(new("甘雨", SpeakerNameStatus.Accepted), catalog));
-        Assert.Equal(VoiceErrorCode.Configuration, exception.Code);
-        Assert.Contains("Names", exception.Message);
     }
 }

@@ -12,7 +12,12 @@ using SharpDX.D3DCompiler;
 
 namespace Fischless.GameCapture.Graphics;
 
-public class GraphicsCapture(bool captureHdr = false) : IGameCapture
+/// <summary>
+/// 使用 Windows.Graphics.Capture 截取窗口
+/// </summary>
+/// <param name="captureHdr">是否按 HDR 截取</param>
+/// <param name="pictureHeight">游戏画面的高度（物理像素），画面位于客户区底部，用于去掉窗口自绘的标题栏；为 0 时整个客户区都是画面</param>
+public class GraphicsCapture(bool captureHdr = false, int pictureHeight = 0) : IGameCapture
 {
     private nint _hWnd;
 
@@ -133,11 +138,11 @@ public class GraphicsCapture(bool captureHdr = false) : IGameCapture
     }
 
     /// <summary>
-    /// 从 DwmGetWindowAttribute 的矩形 截取出 GetClientRect的矩形（游戏区域）
+    /// 从 DwmGetWindowAttribute 的矩形 截取出 GetClientRect的矩形（游戏区域），并去掉客户区顶部自绘的标题栏
     /// </summary>
     /// <param name="hWnd"></param>
     /// <returns></returns>
-    private static (ResourceRegion? Region, RECT? CaptureRect) GetGameScreenInfo(nint hWnd)
+    private (ResourceRegion? Region, RECT? CaptureRect) GetGameScreenInfo(nint hWnd)
     {
         var exStyle = User32.GetWindowLong(hWnd, User32.WindowLongFlags.GWL_EXSTYLE);
         if ((exStyle & (int)User32.WindowStylesEx.WS_EX_TOPMOST) != 0)
@@ -151,6 +156,11 @@ public class GraphicsCapture(bool captureHdr = false) : IGameCapture
         User32.GetClientRect(hWnd, out var clientRect);
         POINT point = default;
         User32.ClientToScreen(hWnd, ref point);
+
+        // 画面以上的部分是窗口自绘的标题栏
+        var titleBarHeight = pictureHeight > 0 ? Math.Max(0, clientRect.Height - pictureHeight) : 0;
+        clientRect.Bottom -= titleBarHeight;
+        point.Y += titleBarHeight;
 
         region.Left = point.X > windowRect.Left ? point.X - windowRect.Left : 0;
         region.Top = point.Y > windowRect.Top ? point.Y - windowRect.Top : 0;

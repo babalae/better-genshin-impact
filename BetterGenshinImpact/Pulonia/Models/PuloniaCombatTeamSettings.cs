@@ -6,7 +6,7 @@ using Newtonsoft.Json;
 namespace BetterGenshinImpact.Pulonia.Models;
 
 /// <summary>
-/// 战斗队伍目录，保存为 <c>User/Pulonia/combat-teams.json</c>，主实例与子实例共用。
+/// 一个账号的战斗队伍目录，保存为 <c>User/Pulonia/accounts/&lt;账号 ID&gt;/teams.json</c>。
 /// 目录至少有一支队伍，并且始终有且只有一支是全局默认。
 /// </summary>
 public sealed class PuloniaCombatTeamSettings

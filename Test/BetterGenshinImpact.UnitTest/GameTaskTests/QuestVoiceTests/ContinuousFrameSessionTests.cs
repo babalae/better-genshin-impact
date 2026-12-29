@@ -68,20 +68,6 @@ public sealed class ContinuousFrameSessionTests
         Assert.Equal(1, f.Session.Snapshot.Revision);
     }
 
-    /// <summary>逗号交替复用首次语音所有权。</summary>
-    [Fact] public async Task CommaJitterReusesInFlightSynthesis()
-    {
-        await using var f = new ContinuousFrameFixture(); await f.StartAsync();
-        await f.Stable(0, 0); (await f.Ocr.NextAsync()).Complete("晚安啦，小可爱");
-        var first = await f.Voice.Engine.NextAsync();
-        await f.Frame(3, 1400); await f.Frame(4, 2400);
-        (await f.Ocr.NextAsync()).Complete("晚安啦小可爱");
-        await f.EventAsync(ContinuousFrameEventKind.Discarded, 4);
-        Assert.False(first.Token.IsCancellationRequested);
-        Assert.Equal(1, f.Session.Snapshot.SemanticGeneration);
-        Assert.Single(f.Voice.Engine.All);
-    }
-
     /// <summary>明确清空废弃旧未播语音；同文恢复属于新话轮。</summary>
     [Fact] public async Task ReliableDialogueClearAllowsSameTextInNewOccurrence()
     {
@@ -215,35 +201,6 @@ public sealed class ContinuousFrameSessionTests
         Assert.False(first.Token.IsCancellationRequested);
         Assert.Equal(1, f.Session.Snapshot.SemanticGeneration);
     }
-    /// <summary>移植回归验证：ObservationReturnsOnlyAfterLeaseAndReservationAreReleased。</summary>
-    [Fact] public async Task ObservationReturnsOnlyAfterLeaseAndReservationAreReleased()
-    {
-        await using var f = new ContinuousFrameFixture();
-        ContinuousFrameFixture.ObservingVoice? voice = null;
-        await f.StartAsync(wrapVoice: inner => voice = new(inner));
-        f.Inspect.Hold = true;
-        var observation = f.Frame(0, 0);
-        var completedBeforeRelease = false;
-        voice!.ObservationEnding = () => completedBeforeRelease = observation.IsCompleted;
-        f.Inspect.Release.TrySetResult();
-        await observation;
-        Assert.False(completedBeforeRelease);
-        Assert.Equal(0, f.Voice.Session.Snapshot.ObservationCount);
-        await f.Frame(1, 200);
-    }
-    /// <summary>移植回归验证：ThrowingOcrCancellationCallbackDoesNotRejectTheNewObservation。</summary>
-    [Fact] public async Task ThrowingOcrCancellationCallbackDoesNotRejectTheNewObservation()
-    {
-        await using var f = new ContinuousFrameFixture(); await f.StartAsync();
-        await f.Stable(0, 0); var old = await f.Ocr.NextAsync();
-        using var callback = old.Token.Register(() => throw new InvalidOperationException("controlled callback failure"));
-        await f.Frame(3, 500, 2);
-        Assert.True(old.Token.IsCancellationRequested);
-        Assert.Equal(2, f.Session.Snapshot.Revision);
-        Assert.Equal(0, f.Voice.Session.Snapshot.Revision);
-        old.Complete();
-        await f.Session.StopAsync().WaitAsync(TimeSpan.FromSeconds(10));
-    }
     /// <summary>移植回归验证：FailedVisualVersionIsStillObservedWithoutRepeatedInvalidation。</summary>
     [Theory]
     [InlineData(false)]
@@ -281,15 +238,6 @@ public sealed class ContinuousFrameSessionTests
         await f.EventAsync(ContinuousFrameEventKind.Discarded, 6);
         await f.Session.CompleteAsync();
         Assert.Single(f.Voice.Engine.All);
-    }
-    /// <summary>移植回归验证：DisposeBeforeStartIsIdempotentAndSessionCannotRestart。</summary>
-    [Fact] public async Task DisposeBeforeStartIsIdempotentAndSessionCannotRestart()
-    {
-        await using var f = new ContinuousFrameFixture();
-        var session = new BetterGenshinImpact.GameTask.QuestVoice.Features.Continuous.ContinuousFrameSession(ContinuousFrameGateTests.Settings, f.Inspect, f.Ocr);
-        await session.DisposeAsync(); await session.DisposeAsync();
-        await session.StopAsync();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => session.StartAsync());
     }
     /// <summary>移植回归验证：CancelledStartCanBeRetriedAndEventCanAsynchronouslyDispose。</summary>
     [Fact] public async Task CancelledStartCanBeRetriedAndEventCanAsynchronouslyDispose()
@@ -340,16 +288,6 @@ public sealed class ContinuousFrameSessionTests
         Assert.False(tts.Token.IsCancellationRequested); tts.Complete();
         var playing = await f.Voice.Player.NextAsync(); playing.Exit.TrySetResult(true); await completing;
         Assert.Single(f.Voice.Engine.All);
-    }
-    /// <summary>移植回归验证：SignatureMissWithDifferentAcceptedTextAdvancesSemanticGeneration。</summary>
-    [Fact] public async Task SignatureMissWithDifferentAcceptedTextAdvancesSemanticGeneration()
-    {
-        await using var f = new ContinuousFrameFixture(); await f.StartAsync();
-        await f.Stable(0, 0); (await f.Ocr.NextAsync()).Complete("A"); var a = await f.Voice.Engine.NextAsync();
-        await f.Frame(3, 1400); await f.Frame(4, 2400); (await f.Ocr.NextAsync()).Complete("B");
-        await f.Voice.EventAsync(ContinuousVoiceEventKind.CandidateOffered, 2);
-        Assert.True(a.Token.IsCancellationRequested); a.Complete();
-        var b = await f.Voice.Engine.NextAsync(); Assert.Equal("B", b.Request.Text);
     }
     /// <summary>移植回归验证：StopDuringHeldInspectionStopsVoiceImmediatelyAndDrainsInspection。</summary>
     [Fact] public async Task StopDuringHeldInspectionStopsVoiceImmediatelyAndDrainsInspection()

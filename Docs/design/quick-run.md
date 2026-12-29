@@ -143,7 +143,7 @@
 
 | 类型 | 可以改 | 默认 |
 | --- | --- | --- |
-| 采集、怪物路线 | 路线方案、采多少、没刷新的是否也跑、队伍、设置方案（行走与拾取） | 见下方“默认路线”；能采的都采；跳过没刷新的；按用途取队伍（5.5 节）；不使用设置方案 |
+| 采集、怪物路线 | 路线方案、采多少、没刷新的是否也跑、队伍 | 见下方“默认路线”；能采的都采；跳过没刷新的；按用途取队伍（5.5 节） |
 | 秘境 | 队伍、树脂使用、什么时候停 | 全局默认战斗队伍；用完浓缩与原粹；树脂用完 |
 | 首领 | 同上 | 全局默认战斗队伍；只用原粹，用完为止 |
 | 脚本 | 脚本自带的设置、队伍 | 脚本默认值；队伍由脚本自己决定；第一次运行前打开一次让用户确认 |
@@ -337,7 +337,7 @@ CultivationCatalog  现有资源索引与 CD    IPuloniaTaskService
 | `QuickRunPlanBuilder` | 把条目和设置转成不保存的临时计划 |
 | `QuickRunRunSummary` | 把运行状态整理成运行条文字 |
 | `QuickRunService` | 串起以上各项：刷新、运行前检查、提交、停止 |
-| `PuloniaTaskStore.QuickRun.cs` | 读写 `User/Pulonia/quick-run.json` |
+| `PuloniaTaskStore.QuickRun.cs` | 读写 `User/Pulonia/accounts/<账号 ID>/quick-run.json`，每个账号一份 |
 | `QuickRunPageViewModel` 与 `ViewModel/Pages/QuickRun/` | 页面、行、面板和运行条，继承现有基类 |
 
 除存储和 `QuickRunService` 外，`Pulonia/QuickRun` 下都是纯计算，不弹界面，可以直接测试。
@@ -366,7 +366,7 @@ Task<string> EnqueueTransientAsync(PuloniaTaskPlan plan, CancellationToken ct = 
 | --- | --- | --- |
 | 天赋书、武器材料、圣遗物 | `solo.auto_domain` | `domain_name`、`sunday_selected_value`、`combat`、`resin_usage`、`target_items` |
 | 首领材料 | `solo.auto_boss` | `boss_name`、`combat`、`resin_usage`、`target_items` |
-| 特产、怪物掉落、矿物 | `pathing` | 目录引用；队伍与战斗设置；设置方案；`route.cooldown` |
+| 特产、怪物掉落、矿物 | `pathing` | 目录引用；队伍与战斗设置；`route.cooldown` |
 | 脚本 | `javascript` | 脚本引用；`settings` |
 
 目录使用引用而不是展开，作者更新路线后自动跟上。“大约 N 个”和“跳过需要纳西妲的路线”在提交时展开成具体路线节点。
@@ -385,9 +385,9 @@ Task<string> EnqueueTransientAsync(PuloniaTaskPlan plan, CancellationToken ct = 
 
 ### 8.5 保存内容
 
-`quick-run.json` 保存：
+`quick-run.json` 每个账号一份，保存：
 
-- **条目**：唯一键、是否固定、最近运行时间、选用的路线方案、没刷新的是否也跑、单独选的队伍、设置方案，以及秘境、首领或脚本改过的参数。
+- **条目**：唯一键、是否固定、最近运行时间、选用的路线方案、没刷新的是否也跑、单独选的队伍，以及秘境、首领或脚本改过的参数。
 - **各用途的队伍**：采集、打怪路线、纳西妲、挖矿、四种元素各引用一个战斗队伍 ID；另记“打秘境和首领”“采集”是否已经确认。“打秘境和首领”的内容就是全局默认战斗队伍，不另存一份。
 - **角色的选择**：为每个角色选过的武器和圣遗物秘境。步骤 3 的“正在培养”也记在这里。
 

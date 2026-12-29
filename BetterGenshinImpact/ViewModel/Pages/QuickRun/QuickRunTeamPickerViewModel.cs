@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System.Collections.Generic;
 using System.Linq;
 using BetterGenshinImpact.Pulonia.Models;
@@ -55,10 +56,10 @@ public sealed partial class QuickRunTeamPickerViewModel : ObservableObject
         if (inheritText is not null) options.Add(new QuickRunTeamOption(inheritText, null));
         options.AddRange(teams.Teams.Where(team => team.Setup.PartyName.Length > 0 || team.Id == current?.TeamId)
             .Select(team => new QuickRunTeamOption(QuickRunTeamResolver.Describe(team), new QuickRunTeamChoice(QuickRunTeamMode.Team, team.Id))));
-        options.Add(new QuickRunTeamOption("用当前队伍，不切换", new QuickRunTeamChoice(QuickRunTeamMode.Current)));
+        options.Add(new QuickRunTeamOption(I18nService.Instance.Translate("用当前队伍，不切换"), new QuickRunTeamChoice(QuickRunTeamMode.Current)));
         if (allowsCondition)
-            options.Add(new QuickRunTeamOption("按地图追踪条件配置", new QuickRunTeamChoice(QuickRunTeamMode.Condition)));
-        options.Add(new QuickRunTeamOption("填写游戏里的队伍名…", null, IsNewParty: true));
+            options.Add(new QuickRunTeamOption(I18nService.Instance.Translate("按地图追踪条件配置"), new QuickRunTeamChoice(QuickRunTeamMode.Condition)));
+        options.Add(new QuickRunTeamOption(I18nService.Instance.Translate("填写游戏里的队伍名…"), null, IsNewParty: true));
         Options = options;
         // 没有选过时：可以沿用默认就选中它，否则直接让用户填写
         _selected = current is null

@@ -32,13 +32,19 @@ public class DesktopRegion : Region
     {
     }
 
-    public void DesktopRegionClick(int x, int y, int w, int h)
+    /// <summary>
+    /// 点击桌面上指定矩形的中心。所有派生区域的点击最终都到这里，单元测试通过重写它记录点击位置
+    /// </summary>
+    public virtual void DesktopRegionClick(int x, int y, int w, int h)
     {
         Mouse.MoveMouseTo((x + (w * 1d / 2)) * 65535 / Width,
             (y + (h * 1d / 2)) * 65535 / Height).LeftButtonDown().Sleep(50).LeftButtonUp().Sleep(50);
     }
 
-    public void DesktopRegionMove(int x, int y, int w, int h)
+    /// <summary>
+    /// 移动鼠标到桌面上指定矩形的中心。所有派生区域的移动最终都到这里
+    /// </summary>
+    public virtual void DesktopRegionMove(int x, int y, int w, int h)
     {
         Mouse.MoveMouseTo((x + (w * 1d / 2)) * 65535 / Width,
             (y + (h * 1d / 2)) * 65535 / Height);

@@ -1,7 +1,7 @@
 # BetterGI 插件系统设计（含 OCR 模型插件化）
 
 状态：第 2 版，部分实施。可插拔机制、插件宿主、插件页、插件设置界面、OCR 改造、传送改造和拾取文字识别改造已实现，OCR 插件、实验传送插件和 Yap 拾取识别插件在独立仓库 `bettergi-plugins` 中；已编译并通过临时验证测试，待界面与游戏内验收。实施情况与设计的差异见[第 19 节](#19-实施步骤)。  
-相关文档：[基础设施统一](infrastructure-foundation.md)（下载、临时文件、延迟清理） · [配置持久化](config-persistence.md) · [独立任务合同](task-contract.md)（插件任务标识格式） · [三种实例的能力边界](instance-capability-boundaries.md)
+相关文档：[基础设施统一](infrastructure-foundation.md)（下载、临时文件、延迟清理） · [独立任务合同](task-contract.md)（插件任务标识格式） · [多账号、多开与多配置（含设置保存）](account-first.md)
 
 版本说明：第 1 版为每个可插拔能力手写声明、配置字段和设置界面，并为 OCR 单独写了切换代理。第 2 版改为通用机制：可插拔能力就是带特性的接口，实现就是带特性的类，发现、选择、热切换、回退全部由主程序统一完成，新增可插拔能力只需要按[第 7 节](#7-可插拔能力改造配方)的步骤抽接口。OCR 不再迁移旧配置，插件改名为 `ppocr`，插件可以通过 NuGet 发布和安装，并按单文件发布调整了加载方式。第 2 版修订：代码命名由 `ExtensionPoint`、`Extension` 改为 `Pluggable`、`PluggableImpl`，中文术语“扩展点”改为“可插拔能力”，原因见[第 4 节](#4-术语)；代码目录合并为 `Core/Plugins/`，按使用者分层，见[第 6 节](#6-总体思路)。第 2 版实施时的调整：插件在独立仓库 `bettergi-plugins` 中开发；OCR 插件改为每个“版本 + 语言”一个，见 [17.4](#174-ocr-插件)。
 
@@ -30,7 +30,8 @@
 | OCR 插件标识 | `ppocr_<版本>[_<语言>]`，每个插件一个实现，实现标识为 `<插件标识>.model` |
 | 插件开发目录 | 独立仓库 `bettergi-plugins`（远程 `babalae/bettergi-plugins`），与主程序仓库放在同一个目录下 |
 | 可插拔能力方案 | 不针对队伍切换、大地图移动单独设计，提供通用改造方法，二者只作为示例。本次只改造 OCR，队伍切换和地图模块不改 |
-| 发布形式 | 主程序是自包含的单文件发布，发布目录中没有 `BetterGI.dll` |
+| 发布形式 | 主程序是单文件发布，使用程序目录自带的 `dotnet\` 运行时（见 [patch-plugin.md 第 4 节](patch-plugin.md#4-前置条件发布形式)），发布目录中没有 `BetterGI.dll` |
+| 修改没有接口的代码 | 用补丁插件，见 [patch-plugin.md](patch-plugin.md)。有可插拔接口的能力仍写成普通插件 |
 
 ## 3. 范围
 
@@ -93,7 +94,7 @@
 
 ### 5.3 发布形式
 
-`FolderProfile.pubxml` 设置 `SelfContained=true`、`PublishSingleFile=true`。发布目录只有 `BetterGI.exe`，主程序集和依赖都打在单文件包中，没有可供插件编译引用的 `BetterGI.dll`。
+`FolderProfile.pubxml` 设置 `SelfContained=false`、`PublishSingleFile=true`，运行时放在程序目录的 `dotnet\` 中。主程序集和托管依赖都打在 `BetterGI.exe` 单文件包中，没有可供插件编译引用的 `BetterGI.dll`。
 
 ### 5.4 可以复用的基础
 
@@ -447,6 +448,7 @@ pluggables.RegisterProxies(services);
 | `entry` | 是 | 入口程序集，插件目录内的相对路径，不能含 `..` |
 | `sdk_version` | 是 | 编译时使用的开发包版本，即对应的 BetterGI 版本，同时是插件支持的最低 BetterGI 版本 |
 | `max_host_version` | 否 | 支持的最高 BetterGI 版本，空字符串表示不限 |
+| `patch` | 否 | 是否为补丁插件，默认 `false`。为 `true` 时在启动最早期加载，并应用程序集中的 Harmony 补丁，见 [patch-plugin.md](patch-plugin.md) |
 | `package_id` | 否 | 对应的 NuGet 包标识，用于检查更新 |
 | `authors`、`description`、`homepage` | 否 | `homepage` 只接受 http、https 地址 |
 | `icon` | 否 | 插件目录内的相对路径。目前插件页不显示图标，读取时忽略 |
@@ -607,7 +609,7 @@ internal sealed class PluginLoadContext(string pluginId, string entryPath, HostA
 - 单文件发布时，主程序集和依赖在单文件包中，没有对应的磁盘文件。`HostAssemblyResolver.CanResolve` 不依赖文件路径：先查 `AssemblyLoadContext.Default.Assemblies` 中是否已有同名程序集，再尝试 `AssemblyLoadContext.Default.LoadFromAssemblyName`，结果按程序集名称缓存。
 - 主程序能提供的程序集总是使用主程序的版本，保证 `IOcrService`、`Mat`、`ObservableObject` 等类型在插件和主程序之间是同一个类型。插件目录里即使带了同名程序集也不会被加载。
 - 主程序没有的包从插件目录加载，各插件之间互不影响。
-- 主程序是自包含发布，插件使用主程序自带的 .NET 运行时，目标框架必须与主程序一致。
+- 插件使用主程序自带的 .NET 运行时（`dotnet\`），目标框架必须与主程序一致。
 - 使用 `LoadFromAssemblyPath`，调试时能加载 PDB。代价是 DLL 在进程退出前一直被占用，升级、卸载已加载的插件需要重启（[第 14 节](#14-安装升级卸载)）。
 - 插件的 XAML 视图通过 pack URI `/<程序集名>;component/...` 加载，WPF 在已加载的程序集中按名称查找。需要在单文件发布版中实际验证视图的实例化和布局；不可行时改为方案 C。
 
@@ -638,6 +640,7 @@ internal sealed class PluginLoadContext(string pluginId, string entryPath, HostA
 | 不兼容 | [10.2](#102-兼容性检查) 的检查未通过 | 显示原因，开关不可用 |
 | 加载失败 | 加载、校验、`OnEnable` 失败，或运行时二进制不兼容 | 显示异常信息，可以再次尝试启用 |
 | 标识重复 | 与先扫描到的插件标识相同 | 显示冲突的目录，开关不可用 |
+| 安全模式 | 补丁插件因安全模式本次没有加载 | 显示“安全模式，本次没有加载”，可以停用 |
 | 重启后生效 | 有待替换的升级文件，或已登记卸载 | 显示提示 |
 
 ### 11.2 操作
@@ -653,6 +656,8 @@ internal sealed class PluginLoadContext(string pluginId, string entryPath, HostA
 | 卸载未加载过的插件 | 否 | 直接删除目录 |
 | 卸载已加载的插件 | 只推迟删除文件 | 立即停用，目录登记到 `PendingCleanupStore`，下次启动时删除 |
 | 切换可插拔能力的选择 | 否 | 下一次调用生效，旧实例在进行中的调用结束后释放 |
+
+上表是普通插件的规则。补丁插件的启用、停用都在重启后生效，见 [patch-plugin.md 第 8 节](patch-plugin.md#8-启用停用升级)。
 
 租约机制保证任何时候启用、停用、切换都是安全的，因此任务运行期间也不限制这些操作。停用时如果某个调用耗时较长，插件状态会停在“停用中”直到调用结束。
 

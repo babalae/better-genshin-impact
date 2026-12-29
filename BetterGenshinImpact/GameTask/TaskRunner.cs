@@ -18,6 +18,7 @@ using BetterGenshinImpact.GameTask.SoloTask;
 using BetterGenshinImpact.GameTask.SoloTask.Execution;
 using BetterGenshinImpact.GameTask.Common.Job;
 using BetterGenshinImpact.Helpers;
+using BetterGenshinImpact.Service.Interface;
 using Wpf.Ui.Violeta.Controls;
 
 namespace BetterGenshinImpact.GameTask;
@@ -39,6 +40,11 @@ public class TaskRunner
     /// </summary>
     private readonly WindowsNotificationSuppressionService _windowsNotificationSuppressionService =
         App.GetService<WindowsNotificationSuppressionService>()!;
+
+    /// <summary>
+    /// 任务运行期间固定使用同一个账号的设置
+    /// </summary>
+    private readonly IAccountConfigService _accountConfigs = App.GetService<IAccountConfigService>()!;
 
     /// <summary>
     /// 游戏运行环境的编排服务，用于按需启动截图器。TaskRunner 有多处直接 new，暂时从容器获取
@@ -187,7 +193,7 @@ public class TaskRunner
             return new SoloTaskRunResult
             {
                 Outcome = SoloTaskRunOutcome.Rejected,
-                ErrorMessage = "当前实例存在正在运行中的独立任务"
+                ErrorMessage = "已有独立任务正在运行"
             };
         }
 
@@ -198,11 +204,14 @@ public class TaskRunner
         var stopReasonValue = -1;
         IDisposable? stopRegistration = null;
         IDisposable? notificationSuppression = null;
+        IDisposable? accountConfigUse = null;
         var result = new SoloTaskRunResult { Outcome = SoloTaskRunOutcome.Completed };
         // 进入任务模式后才有值，收尾时据此退出任务模式
         GameRuntime? taskRuntime = null;
         try
         {
+            // 运行中切换当前账号不影响任务；由计划启动的任务此时已经固定为计划的账号
+            accountConfigUse = _accountConfigs.UseForRun();
             // 成功取得独立任务锁后再修改系统设置，避免启动请求被拒绝时短暂切换勿扰。
             notificationSuppression = _windowsNotificationSuppressionService.TrySuppressForSoloTask();
             stopRegistration = _taskStopService.Register(reason =>
@@ -308,6 +317,7 @@ public class TaskRunner
                     {
                         stopRegistration?.Dispose();
                         runCancellation.Dispose();
+                        accountConfigUse?.Dispose();
 
                         // 释放锁
                         if (hasLock)

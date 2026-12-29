@@ -52,18 +52,7 @@
                       Text="{i18n:T 边玩边看攻略视频的置顶小窗。在游戏中按住 Alt 把鼠标移到小窗上即可操作，常用操作都可以用快捷键完成，不需要切换窗口。}"
                       TextWrapping="Wrap" />
 
-        <!--  子实例不可用的说明  -->
-        <Border Margin="0,0,0,12"
-                Padding="16,10"
-                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{DynamicResource SystemFillColorCautionBrush}"
-                BorderThickness="1"
-                CornerRadius="{DynamicResource ControlCornerRadius}"
-                Visibility="{Binding IsAvailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
-            <ui:TextBlock Text="{i18n:T 悬浮小窗只能在主实例中使用。}" TextWrapping="Wrap" />
-        </Border>
-
-        <StackPanel IsEnabled="{Binding IsAvailable, Mode=OneWay}">
+        <StackPanel>
             <!--  状态与操作  -->
             <ui:CardControl Margin="0,0,0,12" Icon="{ui:SymbolIcon VideoClip24}">
                 <ui:CardControl.Header>

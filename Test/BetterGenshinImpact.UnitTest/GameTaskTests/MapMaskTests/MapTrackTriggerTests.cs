@@ -36,7 +36,7 @@ public sealed class MapTrackTriggerTests : IDisposable
         config.MapMaskConfig.MiniMapMaskEnabled = false;
         config.MapMaskConfig.PathAutoRecordEnabled = true;
         config.PathingConditionConfig.MapMatchingMethod = "TemplateMatch";
-        using var recorder = new MapTrackRecorder(config.MapMaskConfig, _directory, TimeProvider.System, NullLogger<MapTrackRecorder>.Instance);
+        using var recorder = new MapTrackRecorder(config, _directory, TimeProvider.System, NullLogger<MapTrackRecorder>.Instance);
         var systemInfo = new FakeSystemInfo(new RECT(0, 0, 1920, 1080), 1);
         using var runtime = TestGameRuntime.Create(systemInfo);
         var trigger = new MapMaskTrigger(runtime, config, recorder);

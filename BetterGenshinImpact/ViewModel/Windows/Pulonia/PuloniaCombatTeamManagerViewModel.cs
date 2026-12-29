@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.ObjectModel;
 using System.IO;
@@ -136,7 +137,7 @@ public sealed partial class PuloniaCombatTeamManagerViewModel : ObservableObject
     /// <summary>关闭窗口前确认；有未保存的修改时询问是否放弃。</summary>
     /// <returns>可以关闭时返回 true。</returns>
     public bool ConfirmClose()
-        => !IsDirty || ThemedMessageBox.Question("战斗队伍有未保存的修改，关闭后将丢失。确定关闭吗？", "战斗队伍",
+        => !IsDirty || ThemedMessageBox.Question(I18nService.Instance.Translate("战斗队伍有未保存的修改，关闭后将丢失。确定关闭吗？"), I18nService.Instance.Translate("战斗队伍"),
             MessageBoxButton.YesNo, MessageBoxResult.No) == MessageBoxResult.Yes;
 
     /// <summary>从存储重新读取目录并重建草稿。</summary>

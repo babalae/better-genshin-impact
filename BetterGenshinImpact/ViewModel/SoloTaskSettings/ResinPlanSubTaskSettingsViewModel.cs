@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -48,7 +49,7 @@ public sealed partial class ResinPlanSubTaskSettingsViewModel : ObservableObject
     {
         _schema = schema;
         _original = (JObject)parameters.DeepClone();
-        Title = $"体力计划 · {spec.DisplayName}的队伍与战斗";
+        Title = string.Format(I18nService.Instance.Translate("体力计划 · {0}的队伍与战斗"), spec.DisplayName);
         Description = "体力用在哪里在体力计划页面直接选择，这里只设置战斗队伍等执行细节；未修改的设置保持原值。";
 
         // 1. 只展示用户可以决定的字段

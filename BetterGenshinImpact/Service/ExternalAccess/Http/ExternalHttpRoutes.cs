@@ -14,28 +14,38 @@ public static class ExternalHttpRoutes
     /// <summary>全部路由。</summary>
     public static IReadOnlyList<ExternalHttpRoute> All { get; } =
     [
-        // 实例与日志，只有主实例提供
-        new("GET", "/instances", "instances.list"),
-        new("GET", "/instances/{id}", "instances.get"),
-        new("POST", "/instances", "instances.create"),
-        new("POST", "/instances/{id}/start", "instances.start"),
-        new("POST", "/instances/{id}/stop", "instances.stop"),
-        new("DELETE", "/instances/{id}", "instances.delete"),
-        new("GET", "/logs", "logs.list"),
-
-        // 状态与运行环境
+        // 软件
         new("GET", "/health", "system.health"),
         new("GET", "/version", "system.version"),
-        new("GET", "/status", "system.status"),
+        new("GET", "/logs", "logs.list"),
         new("GET", "/system/update", "system.checkUpdate"),
         new("POST", "/system/shutdown", "system.shutdown"),
+
+        // 账号、路线完成记录与库存
+        new("GET", "/accounts", "accounts.list"),
+        new("GET", "/accounts/{account}/route-completions", "accounts.listRouteCompletions"),
+        new("DELETE", "/accounts/{account}/route-completions", "accounts.clearRouteCompletions"),
+        new("GET", "/accounts/{account}/inventory", "accounts.getInventory"),
+
+        // 打开游戏与正在做的任务
         new("POST", "/runtime/start", "runtime.start"),
         new("POST", "/runtime/stop", "runtime.stop"),
         new("POST", "/runtime/close-game", "runtime.closeGame"),
         new("GET", "/runtime/screenshot", "runtime.screenshot"),
+        new("POST", "/runtime/activate-window", "runtime.activateWindow"),
         new("POST", "/activity/stop", "activity.stop"),
         new("POST", "/activity/pause", "activity.pause"),
         new("POST", "/activity/resume", "activity.resume"),
+
+        // 看画面和操作键鼠
+        new("GET", "/screen/state", "screen.getState"),
+        new("GET", "/screen/texts", "screen.readText"),
+        new("GET", "/screen/images", "screen.findImage"),
+        new("GET", "/screen/templates", "screen.listTemplates"),
+        new("PUT", "/screen/templates/{name}", "screen.saveTemplate"),
+        new("GET", "/screen/color", "screen.getColor"),
+        new("GET", "/screen/color-blocks", "screen.findColor"),
+        new("POST", "/input", "input.perform"),
 
         // 实时触发
         new("GET", "/triggers", "triggers.list"),
@@ -49,10 +59,14 @@ public static class ExternalHttpRoutes
         new("GET", "/plans", "plans.list"),
         new("GET", "/plans/{planId}", "plans.get"),
         new("GET", "/plans/{planId}/preview", "plans.preview"),
+        new("GET", "/plan-triggers", "plans.listTriggers"),
         new("PATCH", "/plans/{planId}/triggers/{triggerId}", "plans.updateTrigger"),
         new("POST", "/plans", "plans.create"),
         new("PUT", "/plans/{planId}", "plans.update"),
         new("DELETE", "/plans/{planId}", "plans.delete"),
+        new("GET", "/task-types", "taskTypes.list"),
+        new("GET", "/task-types/{taskType}", "taskTypes.get"),
+        new("POST", "/plan-tasks", "plans.createTask"),
         new("POST", "/runs", "runs.start"),
         new("GET", "/runs", "runs.list"),
         new("GET", "/runs/{runId}", "runs.get"),
@@ -62,19 +76,15 @@ public static class ExternalHttpRoutes
         new("GET", "/solo-tasks", "soloTasks.list"),
         new("GET", "/solo-tasks/{taskId}", "soloTasks.get"),
         new("POST", "/solo-runs", "soloRuns.start"),
+        new("GET", "/solo-runs", "soloRuns.list"),
         new("GET", "/solo-runs/{runId}", "soloRuns.get"),
         new("POST", "/solo-runs/{runId}/stop", "soloRuns.stop"),
-
-        // 账户与库存
-        new("GET", "/accounts", "accounts.list"),
-        new("GET", "/accounts/{accountId}/route-completions", "accounts.listRouteCompletions"),
-        new("DELETE", "/accounts/{accountId}/route-completions", "accounts.clearRouteCompletions"),
-        new("GET", "/accounts/{accountId}/inventory", "accounts.getInventory"),
 
         // 脚本与仓库
         new("GET", "/repositories", "repositories.list"),
         new("POST", "/repositories/{id}/sync", "repositories.sync"),
         new("GET", "/scripts", "scripts.list"),
+        new("GET", "/scripts/detail", "scripts.get"),
         new("POST", "/script-runs", "scripts.run"),
         new("GET", "/script-groups", "scriptGroups.list"),
         new("POST", "/script-groups/{name}/run", "scriptGroups.run"),
@@ -82,12 +92,10 @@ public static class ExternalHttpRoutes
         // 设置
         new("GET", "/settings", "settings.list"),
         new("GET", "/settings/{section}", "settings.get"),
+        new("GET", "/settings/{section}/schema", "settings.describe"),
         new("PATCH", "/settings/{section}", "settings.update"),
         new("GET", "/combat-teams", "combatTeams.get"),
         new("PUT", "/combat-teams", "combatTeams.update"),
-        new("GET", "/profiles", "profiles.list"),
-        new("PUT", "/profiles/{profileId}", "profiles.save"),
-        new("DELETE", "/profiles/{profileId}", "profiles.delete"),
 
         // 按键宏
         new("GET", "/key-macros", "keyMacros.list"),

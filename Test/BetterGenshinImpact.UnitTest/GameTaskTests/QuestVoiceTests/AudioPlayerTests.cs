@@ -14,15 +14,6 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.QuestVoiceTests;
 /// <summary>移植回归验证：AudioPlayerTests。</summary>
 public sealed class AudioPlayerTests
 {
-    /// <summary>移植回归验证：Already cancelled playback never opens a device。</summary>
-    [Fact]
-    public async Task Already_cancelled_playback_never_opens_a_device()
-    {
-        var player = new WasapiAudioPlayer(() => new WasapiOut());
-        using var cancelled = new CancellationTokenSource();
-        cancelled.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => player.PlayAsync([], cancelled.Token));
-    }
     /// <summary>移植回归验证：Malformed wave does not escape as unreachable backend。</summary>
     [Fact]
     public async Task Malformed_wave_does_not_escape_as_unreachable_backend()

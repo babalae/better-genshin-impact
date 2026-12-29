@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.GameTask.AutoFight.Strategy;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Script;
@@ -26,7 +27,7 @@ using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Service;
 using BetterGenshinImpact.Service.Interface;
-using BetterGenshinImpact.Service.Instance;
+using BetterGenshinImpact.ViewModel.Games;
 using BetterGenshinImpact.View.Pages;
 using BetterGenshinImpact.View.Windows;
 using BetterGenshinImpact.ViewModel.Pages.View;
@@ -72,12 +73,14 @@ public partial class TaskSettingsPageViewModel : ViewModel
     /// <summary>
     /// 自动首领讨伐的材料目标编辑器。
     /// </summary>
-    public TargetItemListEditorViewModel AutoBossTargetItems { get; }
+    [ObservableProperty]
+    private TargetItemListEditorViewModel _autoBossTargetItems = null!;
 
     /// <summary>
     /// 自动秘境的材料目标编辑器。
     /// </summary>
-    public TargetItemListEditorViewModel AutoDomainTargetItems { get; }
+    [ObservableProperty]
+    private TargetItemListEditorViewModel _autoDomainTargetItems = null!;
 
     /// <summary>
     /// 自动秘境的秘境来源：跟随培养计划或指定秘境，读写全局秘境配置的秘境名。
@@ -92,7 +95,8 @@ public partial class TaskSettingsPageViewModel : ViewModel
     /// <summary>
     /// 自动地脉花的材料目标编辑器。
     /// </summary>
-    public TargetItemListEditorViewModel AutoLeyLineTargetItems { get; }
+    [ObservableProperty]
+    private TargetItemListEditorViewModel _autoLeyLineTargetItems = null!;
 
     private readonly INavigationService _navigationService;
 
@@ -187,15 +191,15 @@ public partial class TaskSettingsPageViewModel : ViewModel
 
     public static List<string> AutoBossNameList = [.. AutoBossData.SupportedBossNames];
 
-    public static List<string> AvatarIndexList = ["", "1", "2", "3", "4"];
+    public static List<string> AvatarIndexList = [.. SettingChoices.AvatarIndexes];
     public static List<string> CombatAvatarNameList = [.. AvatarProfiles.GetProfileNames()];
     public static List<string> LeyLineOutcropTypeList = ["启示之花", "藏金之花"];
-    public static List<string> LeyLineOutcropCountryList = ["蒙德", "璃月", "稻妻", "须弥", "枫丹", "纳塔", "挪德卡莱", "至冬"];
+    public static List<string> LeyLineOutcropCountryList = [.. AutoLeyLineOutcropTask.SupportedCountries];
     public static List<string> LeyLineOutcropTypeListWithEmpty = ["", .. LeyLineOutcropTypeList];
     public static List<string> LeyLineOutcropCountryListWithEmpty = ["", .. LeyLineOutcropCountryList];
 
     [ObservableProperty]
-    private List<string> _autoMusicLevelList = ["传说", "大师", "困难", "普通", "所有"];
+    private List<string> _autoMusicLevelList = [.. SettingChoices.MusicLevels];
 
     [ObservableProperty]
     private AutoFightViewModel? _autoFightViewModel;
@@ -266,28 +270,24 @@ public partial class TaskSettingsPageViewModel : ViewModel
     /// <param name="navigationService">导航服务</param>
     /// <param name="taskStopService">任务停止服务</param>
     /// <param name="oneDragonFlowViewModel">一条龙页面 ViewModel（DI 单例注入，避免独立 new 导致状态分裂）</param>
-    /// <param name="instanceService">多实例连接与独立任务运行服务</param>
+    /// <param name="games">各账号的游戏</param>
     /// <param name="soloTaskRegistry">独立任务注册表</param>
     /// <param name="dialogs">公共树脂弹窗服务。</param>
     public TaskSettingsPageViewModel(IConfigService configService, INavigationService navigationService,
         TaskStopService taskStopService,
-        OneDragonFlowViewModel oneDragonFlowViewModel, InstanceService instanceService,
+        OneDragonFlowViewModel oneDragonFlowViewModel, AccountGameActions games,
         SoloTaskRegistry soloTaskRegistry, SoloTaskParamFactory soloTaskParamFactory, IResinSettingsDialogs? dialogs = null)
     {
         Config = configService.Get();
         // 入口只整体替换配置；同配置上的其他页面入口会收到属性通知并刷新摘要。
-        var domainConfig = Config.AutoDomainConfig;
-        DomainResin = ResinUsageConfigBinding.Create("自动秘境", AutoDomainTask.ResinCapability, domainConfig,
-            domainConfig.EnsureResinUsage, value => domainConfig.ResinUsage = value, dialogs);
-        var bossConfig = Config.AutoBossConfig;
-        BossResin = ResinUsageConfigBinding.Create("自动首领讨伐", AutoBossTask.ResinCapability, bossConfig,
-            bossConfig.EnsureResinUsage, value => bossConfig.ResinUsage = value, dialogs);
-        var stygianConfig = Config.AutoStygianOnslaughtConfig;
-        StygianResin = ResinUsageConfigBinding.Create("自动幽境危战", AutoStygianOnslaughtTask.ResinCapability, stygianConfig,
-            stygianConfig.EnsureResinUsage, value => stygianConfig.ResinUsage = value, dialogs);
-        var leyLineConfig = Config.AutoLeyLineOutcropConfig;
-        LeyLineResin = ResinUsageConfigBinding.Create("自动地脉花", AutoLeyLineOutcropTask.ResinCapability, leyLineConfig,
-            leyLineConfig.EnsureResinUsage, value => leyLineConfig.ResinUsage = value, dialogs);
+        DomainResin = ResinUsageConfigBinding.Create("自动秘境", AutoDomainTask.ResinCapability, Config,
+            account => account.AutoDomainConfig, section => section.EnsureResinUsage(), (section, value) => section.ResinUsage = value, dialogs);
+        BossResin = ResinUsageConfigBinding.Create("自动首领讨伐", AutoBossTask.ResinCapability, Config,
+            account => account.AutoBossConfig, section => section.EnsureResinUsage(), (section, value) => section.ResinUsage = value, dialogs);
+        StygianResin = ResinUsageConfigBinding.Create("自动幽境危战", AutoStygianOnslaughtTask.ResinCapability, Config,
+            account => account.AutoStygianOnslaughtConfig, section => section.EnsureResinUsage(), (section, value) => section.ResinUsage = value, dialogs);
+        LeyLineResin = ResinUsageConfigBinding.Create("自动地脉花", AutoLeyLineOutcropTask.ResinCapability, Config,
+            account => account.AutoLeyLineOutcropConfig, section => section.EnsureResinUsage(), (section, value) => section.ResinUsage = value, dialogs);
         _configService = configService;
         _navigationService = navigationService;
         _taskStopService = taskStopService;
@@ -296,25 +296,16 @@ public partial class TaskSettingsPageViewModel : ViewModel
         // 页面按钮按任务标识绑定，清单来自注册表中可单独运行的任务
         SoloTaskStates = soloTaskRegistry.GetByScope(SoloTaskScopes.Standalone)
             .ToDictionary(descriptor => descriptor.TaskId, descriptor => new SoloTaskButtonState(descriptor.TaskId));
-        _soloTaskButtonController = new SoloTaskButtonController(instanceService, soloTaskRegistry, configService,
+        _soloTaskButtonController = new SoloTaskButtonController(games, soloTaskRegistry, configService,
             SoloTaskStates.Values);
-        NormalizeLeyLineOutcropType();
-
-        // 材料目标直接读写各自任务的配置集合，候选物品随首领、秘境与地脉花类型变化
-        AutoBossTargetItems = new TargetItemListEditorViewModel(Config.AutoBossConfig.TargetItems);
-        AutoDomainTargetItems = new TargetItemListEditorViewModel(Config.AutoDomainConfig.TargetItems);
-        AutoLeyLineTargetItems = new TargetItemListEditorViewModel(Config.AutoLeyLineOutcropConfig.TargetItems);
         // 秘境来源只拆分界面选项，跟随培养计划仍保存为 domain_name 的提升指南选项值
         AutoDomainSource = new DomainSourceViewModel(() => Config.AutoDomainConfig.DomainName,
             value => Config.AutoDomainConfig.DomainName = value);
-        RefreshAutoBossTargetItems();
-        RefreshAutoDomainTargetItems();
-        RefreshAutoLeyLineTargetItems();
-        Config.AutoBossConfig.PropertyChanged += OnAutoBossConfigPropertyChanged;
-        Config.AutoDomainConfig.PropertyChanged += OnAutoDomainConfigPropertyChanged;
-        Config.AutoLeyLineOutcropConfig.PropertyChanged += OnAutoLeyLineOutcropConfigPropertyChanged;
-
-        _scanDropsAfterRewardEnabledUi = Config.AutoLeyLineOutcropConfig.ScanDropsAfterRewardEnabled;
+        LoadAccountSettings();
+        Config.AccountChanged += _ => LoadAccountSettings();
+        Config.ObserveAccount(account => account.AutoBossConfig, OnAutoBossConfigPropertyChanged);
+        Config.ObserveAccount(account => account.AutoDomainConfig, OnAutoDomainConfigPropertyChanged);
+        Config.ObserveAccount(account => account.AutoLeyLineOutcropConfig, OnAutoLeyLineOutcropConfigPropertyChanged);
 
         //_strategyList = LoadCustomScript(Global.Absolute(@"User\AutoGeniusInvokation"));
 
@@ -325,6 +316,28 @@ public partial class TaskSettingsPageViewModel : ViewModel
         _oneDragonFlowViewModel = oneDragonFlowViewModel;
         Config.AutoComboBuildConfig.PropertyChanged += OnAutoComboBuildConfigPropertyChanged;
         UpdateAutoComboFishRelief();
+    }
+
+    /// <summary>读取当前账号的设置，建立不能直接绑定到设置的部分；切换账号后重新读取。</summary>
+    private void LoadAccountSettings()
+    {
+        NormalizeLeyLineOutcropType();
+
+        // 材料目标直接读写各自任务的配置集合，候选物品随首领、秘境与地脉花类型变化
+        AutoBossTargetItems = new TargetItemListEditorViewModel(Config.AutoBossConfig.TargetItems);
+        AutoDomainTargetItems = new TargetItemListEditorViewModel(Config.AutoDomainConfig.TargetItems);
+        AutoLeyLineTargetItems = new TargetItemListEditorViewModel(Config.AutoLeyLineOutcropConfig.TargetItems);
+        RefreshAutoBossTargetItems();
+        RefreshAutoDomainTargetItems();
+        RefreshAutoLeyLineTargetItems();
+        AutoDomainSource.Refresh();
+        OnPropertyChanged(nameof(IsTrainingGuideReservePercentEditable));
+
+        // 读取保存的开关时不再次提示风险；上一个账号还没有确认的提示不再生效
+        Interlocked.Increment(ref _scanDropsAfterRewardPromptVersion);
+        _suppressScanDropsAfterRewardPrompt = true;
+        ScanDropsAfterRewardEnabledUi = Config.AutoLeyLineOutcropConfig.ScanDropsAfterRewardEnabled;
+        _suppressScanDropsAfterRewardPrompt = false;
     }
 
     /// <summary>自动连招服务商变更时刷新对应配置项的可见性。</summary>
@@ -364,8 +377,8 @@ public partial class TaskSettingsPageViewModel : ViewModel
     {
         var messageBox = new Wpf.Ui.Controls.MessageBox
         {
-            Title = "风险提示",
-            Content = "开启“领取奖励后扫描掉落物光柱”后，角色会在领奖完成后主动移动拾取。部分地脉花点位或特定配队下，可能因为移动范围较大而卡住。\n\n如果你愿意接受这个风险，请继续开启；否则将保持关闭。",
+            Title = I18nService.Instance.Translate("风险提示"),
+            Content = I18nService.Instance.Translate("开启“领取奖励后扫描掉落物光柱”后，角色会在领奖完成后主动移动拾取。部分地脉花点位或特定配队下，可能因为移动范围较大而卡住。\n\n如果你愿意接受这个风险，请继续开启；否则将保持关闭。"),
             PrimaryButtonText = "接受风险并开启",
             CloseButtonText = "不接受，保持关闭",
             Owner = Application.Current.MainWindow,
@@ -552,16 +565,16 @@ public partial class TaskSettingsPageViewModel : ViewModel
     }
 
     /// <summary>
-    /// 统一处理独立任务按钮和任务专用快捷键发出的启动、停止或管理请求。
+    /// 统一处理独立任务按钮和任务专用快捷键发出的启动或停止请求。
     /// </summary>
     [RelayCommand(AllowConcurrentExecutions = false)]
     public Task ManageSoloTask(string taskId)
     {
-        return _soloTaskButtonController.ManageAsync(taskId, () => BuildSoloTaskDefinitionAsync(taskId));
+        return _soloTaskButtonController.ToggleAsync(taskId, () => BuildSoloTaskDefinitionAsync(taskId));
     }
 
     /// <summary>
-    /// 按页面当前配置生成任务的完整参数并序列化为启动定义；任务内部用到的其余配置仍由目标实例读取共享配置文件。
+    /// 按页面当前配置生成任务的完整参数并序列化为启动定义；任务内部用到的其余配置由执行它的进程从文件读取。
     /// </summary>
     /// <param name="taskId">任务标识</param>
     /// <returns>启动定义；校验失败或用户取消输入时返回 null</returns>
@@ -625,7 +638,7 @@ public partial class TaskSettingsPageViewModel : ViewModel
             AcceptsReturn = true,
             VerticalAlignment = VerticalAlignment.Stretch,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            PlaceholderText = "请在此输入兑换码，每行一条记录"
+            PlaceholderText = I18nService.Instance.Translate("请在此输入兑换码，每行一条记录")
         };
         var dialog = new PromptDialog("输入兑换码", "自动使用兑换码", multilineTextBox, null)
         {
@@ -644,7 +657,7 @@ public partial class TaskSettingsPageViewModel : ViewModel
             .ToList();
         if (codes.Count == 0)
         {
-            Toast.Warning("没有有效的兑换码");
+            Toast.Warning(I18nService.Instance.Translate("没有有效的兑换码"));
             return null;
         }
 
@@ -819,7 +832,7 @@ public partial class TaskSettingsPageViewModel : ViewModel
         // 预检查：未建树时提示用户且不启动任务
         if (AutoComboRuntime.Session == null)
         {
-            UIDispatcherHelper.Invoke(() => { Toast.Warning("尚未构建行为树，请先运行一次自动连招任务完成建树"); });
+            UIDispatcherHelper.Invoke(() => { Toast.Warning(I18nService.Instance.Translate("尚未构建行为树，请先运行一次自动连招任务完成建树")); });
             return;
         }
 
@@ -876,14 +889,14 @@ public partial class TaskSettingsPageViewModel : ViewModel
             }
 
             UIDispatcherHelper.Invoke(() => Toast.Success(autoSelected
-                ? $"已拉取 {models.Count} 个模型，已自动选择 {models[0]}"
-                : $"已拉取 {models.Count} 个模型，可在“LLM模型名”下拉选择"));
+                ? string.Format(I18nService.Instance.Translate("已拉取 {0} 个模型，已自动选择 {1}"), models.Count, models[0])
+                : string.Format(I18nService.Instance.Translate("已拉取 {0} 个模型，可在“LLM模型名”下拉选择"), models.Count)));
         }
         catch (Exception e)
         {
             // 失败详情写日志：Toast 是一次性的，不能作为排查依据
             _logger.LogError(e, "拉取自动连招模型列表失败（服务商：{Provider}）", config.Provider);
-            UIDispatcherHelper.Invoke(() => Toast.Error($"拉取模型列表失败：{e.Message}"));
+            UIDispatcherHelper.Invoke(() => Toast.Error(string.Format(I18nService.Instance.Translate("拉取模型列表失败：{0}"), e.Message)));
         }
         finally
         {
@@ -928,7 +941,7 @@ public partial class TaskSettingsPageViewModel : ViewModel
         var list = ScriptControlViewModel.LoadAllJsScriptProjects();
         var stackPanel = ScriptControlViewModel.CreateJsScriptSelectionPanel(list, typeof(RadioButton));
 
-        var result = PromptDialog.Prompt("请选择需要复制的JS脚本", "请选择需要复制的JS脚本", stackPanel, new Size(500, 600));
+        var result = PromptDialog.Prompt(I18nService.Instance.Translate("请选择需要复制的JS脚本"), I18nService.Instance.Translate("请选择需要复制的JS脚本"), stackPanel, new Size(500, 600));
         if (!string.IsNullOrEmpty(result))
         {
             string? selectedFolderName = null;

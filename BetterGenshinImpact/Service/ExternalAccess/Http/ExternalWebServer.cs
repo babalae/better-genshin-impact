@@ -1,6 +1,5 @@
 using BetterGenshinImpact.Service.ExternalAccess.Core;
 using BetterGenshinImpact.Service.ExternalAccess.Events;
-using BetterGenshinImpact.Service.ExternalAccess.Instances;
 using BetterGenshinImpact.Service.ExternalAccess.Mcp;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -19,63 +18,56 @@ using System.Threading.Tasks;
 
 namespace BetterGenshinImpact.Service.ExternalAccess.Http;
 
-/// <summary>本次启动提供的接入方式。</summary>
+/// <summary>一次监听提供的接入方式。</summary>
 /// <param name="Http">HTTP API。</param>
-/// <param name="LogSocket">实时日志 WebSocket，只在主实例提供。</param>
+/// <param name="LogSocket">实时日志 WebSocket。</param>
 /// <param name="Mcp">MCP。</param>
 public sealed record ExternalAccessFeatures(bool Http, bool LogSocket, bool Mcp)
 {
     /// <summary>是否启用了任意一种接入方式。</summary>
     public bool IsAnyEnabled => Http || LogSocket || Mcp;
+
+    /// <summary>已启用的接入方式名称，用于显示。</summary>
+    public override string ToString() => string.Join("、",
+        new[] { Http ? "HTTP API" : null, LogSocket ? "WebSocket 实时日志" : null, Mcp ? "MCP" : null }.OfType<string>());
 }
 
-/// <summary>建立仅监听 loopback 的 Web 服务，把各接入方式映射到操作注册表。</summary>
+/// <summary>建立仅监听 loopback 的 Web 服务，把各接入方式映射到对外操作。</summary>
 /// <param name="features">要提供的接入方式。</param>
-/// <param name="identity">当前实例身份。</param>
 /// <param name="tokens">访问令牌。</param>
-/// <param name="operations">操作注册表。</param>
+/// <param name="operations">执行操作的入口。</param>
 /// <param name="events">事件中心。</param>
 /// <param name="logSocket">实时日志处理器。</param>
 internal sealed class ExternalWebServer(
     ExternalAccessFeatures features,
-    ExternalInstanceIdentity identity,
     ExternalAccessTokenService tokens,
-    ExternalOperationRegistry operations,
+    IExternalOperationInvoker operations,
     ExternalEventHub events,
     ExternalLogWebSocketHandler logSocket)
 {
-    /// <summary>从候选端口中选用第一个可用的端口并开始监听。</summary>
-    /// <param name="ports">候选端口，按顺序尝试。</param>
+    /// <summary>开始监听。</summary>
+    /// <param name="port">端口。</param>
     /// <param name="ct">取消令牌。</param>
-    /// <returns>已启动的服务和实际监听的端口。</returns>
-    /// <exception cref="InvalidOperationException">候选端口都不可用。</exception>
-    public async Task<(WebApplication Application, int Port)> StartAsync(IReadOnlyList<int> ports, CancellationToken ct)
+    /// <returns>已启动的服务。</returns>
+    /// <exception cref="InvalidOperationException">端口已被占用。</exception>
+    public async Task<WebApplication> StartAsync(int port, CancellationToken ct)
     {
-        Exception? lastError = null;
-        foreach (var port in ports)
+        var app = Build(port);
+        try
         {
-            var app = Build(port);
-            try
-            {
-                await app.StartAsync(ct).ConfigureAwait(false);
-                return (app, port);
-            }
-            catch (Exception exception)
-            {
-                await app.DisposeAsync().ConfigureAwait(false);
-                if (exception is not (IOException or SocketException))
-                {
-                    throw;
-                }
-
-                // 端口被占用，尝试下一个
-                lastError = exception;
-            }
+            await app.StartAsync(ct).ConfigureAwait(false);
+            return app;
         }
+        catch (Exception exception)
+        {
+            await app.DisposeAsync().ConfigureAwait(false);
+            if (exception is IOException or SocketException)
+            {
+                throw new InvalidOperationException($"端口 {port} 已被占用。", exception);
+            }
 
-        throw new InvalidOperationException(ports.Count == 1
-            ? $"端口 {ports[0]} 已被占用。"
-            : $"端口 {ports[0]}～{ports[^1]} 都已被占用。", lastError);
+            throw;
+        }
     }
 
     /// <summary>
@@ -102,7 +94,7 @@ internal sealed class ExternalWebServer(
         }
 
         var app = builder.Build();
-        app.UseExternalAccessChecks(identity, tokens);
+        app.UseExternalAccessChecks(tokens);
         app.UseRouting();
         if (features.Http)
         {

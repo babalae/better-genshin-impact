@@ -31,7 +31,7 @@ internal sealed class TrayIcon : IDisposable
 
     /// <param name="menu">右键托盘图标时打开的菜单</param>
     /// <param name="onLeftDoubleClick">双击托盘图标时的回调</param>
-    /// <param name="icon">托盘图标，多实例下随实例身份变化，之后通过 <see cref="Update"/> 更新</param>
+    /// <param name="icon">托盘图标</param>
     /// <param name="tooltip">托盘提示文本</param>
     public TrayIcon(ContextMenu menu, Action onLeftDoubleClick, ImageSource icon, string tooltip)
     {
@@ -75,29 +75,6 @@ internal sealed class TrayIcon : IDisposable
         {
             ScheduleRegistration();
         }
-    }
-
-    /// <summary>
-    /// 更新托盘图标与提示文本。必须在 UI 线程调用。
-    /// </summary>
-    public void Update(ImageSource icon, string tooltip)
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        var oldIconHandle = _iconHandle;
-        _iconHandle = CreateIconHandle(icon);
-        _iconData.Icon = _iconHandle;
-        _iconData.Tip = TrimTooltip(tooltip);
-        if (!Shell_NotifyIconW(NotifyIconCommand.Modify, in _iconData))
-        {
-            // 任务栏尚未就绪时交给重试逻辑重新注册
-            ScheduleRegistration();
-        }
-
-        DestroyIconHandle(oldIconHandle);
     }
 
     private nint WindowProc(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)

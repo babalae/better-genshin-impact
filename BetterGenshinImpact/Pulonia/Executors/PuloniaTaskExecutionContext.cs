@@ -35,8 +35,8 @@ public sealed class PuloniaTaskExecutionContext
     public GameRuntime? Runtime { get; }
 
     /// <summary>
-    /// 本次运行的运行账户 ID（运行记录的 <c>account_id</c>），运行开始时确定；不含游戏节点或尚未确定时为 null。
-    /// 首领领奖次数等按账户区分的统计使用此 ID。
+    /// 本次运行的运行账号 ID（运行记录的 <c>account_id</c>），运行开始时确定；不含游戏节点或尚未确定时为 null。
+    /// 首领领奖次数等按账号区分的统计使用此 ID。
     /// </summary>
     public string? AccountId { get; }
 

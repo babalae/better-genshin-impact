@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.ObjectModel;
 using System.IO;
@@ -13,8 +14,8 @@ using Newtonsoft.Json.Linq;
 namespace BetterGenshinImpact.ViewModel.Controls;
 
 /// <summary>
-/// 库存导入窗口：选择 JSON 文件、确认字典补充，再局部合并到打开窗口时所选的账户。
-/// 文件中的 UID 与该账户不同时不导入，避免把其他账号的库存记到这里。
+/// 库存导入窗口：选择 JSON 文件、确认字典补充，再局部合并到打开窗口时所选的账号。
+/// 文件中的 UID 与该账号不同时不导入，避免把其他账号的库存记到这里。
 /// </summary>
 public partial class AccountRecordsImportViewModel : ObservableObject
 {
@@ -34,16 +35,16 @@ public partial class AccountRecordsImportViewModel : ObservableObject
     [ObservableProperty] private bool _hasImportErrors;
     /// <summary>库存持久化入口。</summary>
     private readonly InventoryStore _store;
-    /// <summary>导入目标账户，打开窗口时固定。</summary>
+    /// <summary>导入目标账号，打开窗口时固定。</summary>
     private readonly PuloniaGenshinAccountProfile _account;
     /// <summary>预览通过的文件快照，避免导入时文件已被替换。</summary>
     private JObject? _package;
     /// <summary>文件内补充字典的预览行。</summary>
     public ObservableCollection<string> Definitions { get; } = [];
-    /// <summary>目标账户说明，例如“导入到账户“小号”（UID 100000001）”。</summary>
-    public string TargetText => $"导入到账户“{_account.Name}”（{(_account.Uid is { } uid ? "UID " + uid : "未填写 UID")}）";
+    /// <summary>目标账号说明，例如“导入到账号“小号”（UID 100000001）”。</summary>
+    public string TargetText => $"导入到账号“{_account.Name}”（{(_account.Uid is { } uid ? "UID " + uid : "未填写 UID")}）";
     /// <summary>当前文件摘要。</summary>
-    [ObservableProperty] private string _summary = "请选择库存 JSON 文件，内容为一个账户的当前库存总数。";
+    [ObservableProperty] private string _summary = "请选择库存 JSON 文件，内容为一个账号的当前库存总数。";
     /// <summary>导入反馈或读取错误。</summary>
     [ObservableProperty] private string _message = "";
     /// <summary>是否允许用文件中的分类补充本地字典空缺。</summary>
@@ -57,9 +58,9 @@ public partial class AccountRecordsImportViewModel : ObservableObject
     /// <summary>是否进入过写入阶段；导入按批次保存，部分失败时也需要刷新已保存的内容。</summary>
     public bool HasWritten { get; private set; }
 
-    /// <summary>由库存页签提供库存服务和目标账户。</summary>
+    /// <summary>由库存页签提供库存服务和目标账号。</summary>
     /// <param name="store">库存服务</param>
-    /// <param name="account">导入目标，已保存的账户</param>
+    /// <param name="account">导入目标，已保存的账号</param>
     public AccountRecordsImportViewModel(InventoryStore store, PuloniaGenshinAccountProfile account)
     {
         _store = store;
@@ -70,7 +71,7 @@ public partial class AccountRecordsImportViewModel : ObservableObject
     [RelayCommand]
     private async Task ChooseFile()
     {
-        var dialog = new OpenFileDialog { Filter = "库存 JSON|*.json", Title = "选择库存文件", CheckFileExists = true };
+        var dialog = new OpenFileDialog { Filter = "库存 JSON|*.json", Title = I18nService.Instance.Translate("选择库存文件"), CheckFileExists = true };
         if (dialog.ShowDialog() != true) return;
         await LoadFileAsync(dialog.FileName);
     }
@@ -98,7 +99,7 @@ public partial class AccountRecordsImportViewModel : ObservableObject
             if (package["note"]?.Type == JTokenType.String) Summary += "\n" + (string?)package["note"];
             if (_account.Uid is { } uid && uid != account.Name)
             {
-                Message = $"文件属于 UID {account.Name}，当前账户是 UID {uid}，不能导入。请在账户窗口选中对应的账户后再导入。";
+                Message = $"文件属于 UID {account.Name}，当前账号是 UID {uid}，不能导入。请在“管理账号”窗口选中对应的账号后再导入。";
                 return;
             }
             _package = package;

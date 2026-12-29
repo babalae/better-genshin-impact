@@ -115,6 +115,8 @@ SettingPaletteSource → SettingSearchIndex（读 XAML）、SettingSearchMatcher
 
 **新增设置项时**：沿用现有写法即可被搜到，即卡片标题放在 `CardControl` / `CardExpander` 的 Header 里，或者在卡片内用一个 `Grid` 同时放标题文字和控件。新增设置页或含设置项的内嵌视图时，要在项目文件的 `SettingSearch.*` 资源里加上它，设置页还要登记到 `SettingSearchIndex`。
 
+**其他用途**：读取时同时记下每个设置项里的控件绑定了哪些配置属性，对外接口据此给出设置的中文名和说明（`SettingSearchIndex.LoadBindings`）。因此控件要直接绑定 `Config.…`，经由其他属性转一次的设置取不到名称。
+
 **已处理的问题**：
 
 1. 展开动画只移动画面、不改变布局尺寸，因此滚动和高亮前比较的是目标的实际显示位置，连续几次不变才继续，约 0.3～0.4 秒。

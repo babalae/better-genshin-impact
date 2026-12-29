@@ -36,15 +36,15 @@ public static class PuloniaInstanceKey
     }
 
     /// <summary>
-    /// 实例键对应的界面名称：主实例、桌面分身或“云原神 · 小写实例名”；无法识别时原样返回。
+    /// 实例键对应的界面名称：本机、桌面分身或云原神；无法识别时原样返回。为哪个账号运行由调用方另外显示。
     /// </summary>
     /// <param name="instanceKey">实例键</param>
     /// <returns>界面显示名称</returns>
     public static string Describe(string instanceKey) => instanceKey switch
     {
-        Primary => "主实例",
+        Primary => "本机",
         ChildSession => "桌面分身",
-        _ when instanceKey.StartsWith(WebViewPrefix, StringComparison.Ordinal) => "云原神 · " + instanceKey[WebViewPrefix.Length..],
+        _ when instanceKey.StartsWith(WebViewPrefix, StringComparison.Ordinal) => "云原神",
         _ => instanceKey
     };
 
@@ -60,17 +60,12 @@ public static class PuloniaInstanceKey
     }
 
     /// <summary>
-    /// 实例目录名对应的界面名称：主实例、桌面分身或“云原神 · 实例名”；无法识别时原样返回。
+    /// 实例目录名对应的界面名称，与 <see cref="Describe"/> 相同；无法识别时原样返回。
     /// </summary>
     /// <param name="directoryName">实例目录名</param>
     /// <returns>界面显示名称</returns>
-    public static string DescribeDirectory(string directoryName) => directoryName switch
-    {
-        Primary => "主实例",
-        ChildSession => "桌面分身",
-        _ when directoryName.StartsWith("webview-", StringComparison.Ordinal) => "云原神 · " + directoryName["webview-".Length..],
-        _ => directoryName
-    };
+    public static string DescribeDirectory(string directoryName)
+        => TryFromDirectoryName(directoryName) is { } instanceKey ? Describe(instanceKey) : directoryName;
 
     /// <summary>
     /// 实例目录名对应的实例键：<c>primary</c>、<c>child_session</c> 原样，<c>webview-&lt;名称&gt;</c> 为 <c>webview:&lt;名称&gt;</c>。

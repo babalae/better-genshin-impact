@@ -272,10 +272,6 @@ public static class PuloniaSettingCatalog
                 "未检测到精英怪经验值图标时跳过战后拾取。", advanced: true),
             Define(PickupCategory, "battle_threshold", "auto_fight_config.BattleThresholdForLoot", "拾取战斗人次阈值",
                 "战斗人次小于该值时不执行战后拾取，不小于 2 才生效；留空表示不限制。", advanced: true),
-            Define(PickupCategory, "only_elite_mode", "auto_fight_config.OnlyPickEliteDropsMode", "只拾取精英掉落",
-                "需要路线标记了怪物类型；非精英点位按所选方式处理拾取。",
-                choices: [new("Closed", "关闭"), new("AllowAutoPickupForNonElite", "非精英允许自动拾取"),
-                    new("DisableAutoPickupForNonElite", "非精英关闭自动拾取")]),
 
             // 行走
             Define(TravelCategory, "auto_run", "auto_run_enabled", "自动冲刺"),
