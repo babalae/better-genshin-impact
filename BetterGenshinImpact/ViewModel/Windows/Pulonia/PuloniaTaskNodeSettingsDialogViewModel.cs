@@ -157,7 +157,7 @@ public partial class PuloniaTaskNodeSettingsDialogViewModel : ObservableObject
             ? PuloniaTaskSettingsEditorViewModel.Create(_registry, _definition, Document.GetOneDragonParameters(Node))
             : null;
         settings?.SetPlanCombatTeam(Document.CombatTeamId);
-        // 累计次数以本页显示路线 CD 的账号为主（统筹设计 5.6）
+        // 累计次数以本页显示路线 CD 的账号为主
         if (settings?.DedicatedSettings is AutoBossSettingsViewModel boss)
             _ = boss.SetProgressScopeAsync(Document.Id, Node.Id, Session.GetCooldownAccount()?.Id);
         return settings;

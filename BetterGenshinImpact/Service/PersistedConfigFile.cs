@@ -15,7 +15,7 @@ namespace BetterGenshinImpact.Service;
 /// <summary>
 /// 一份配置文件：持有内存中的对象，对象变化后自动写回。软件设置和每个账号的设置各有一份。
 /// <para>
-/// 保存链路（详见 Docs/design/config-persistence.md）：
+/// 保存链路（详见 Docs/design/account-first.md 第 4 节）：
 /// 1. 任意线程修改配置 → <see cref="RequestSave"/> 只登记改动，500ms 窗口内的多次改动合并为一次写盘；
 /// 2. 快照（序列化）在 UI 线程生成，避免与 UI 线程上的集合修改竞争；
 /// 3. 写盘在后台线程完成，先写临时文件再原子替换，避免写一半导致配置损坏。

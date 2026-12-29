@@ -56,7 +56,7 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
     public string PlanName => Run.PlanName;
 
     /// <summary>
-    /// 当前状态的中文显示文本；主实例下发的运行在连接断开期间显示“连接断开，状态未知”（统筹设计 6.3）。
+    /// 当前状态的中文显示文本；主实例下发的运行在连接断开期间显示“连接断开，状态未知”。
     /// </summary>
     public string StatusText => PuloniaTaskHistoryText.Status(Run.Status);
 

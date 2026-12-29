@@ -1,7 +1,7 @@
 # 悬浮小窗（攻略小窗）设计
 
 状态：实施中（第 2 版，2026-10-29）。首版代码已完成并通过编译和视图加载检查，待游戏内验证（第 15 节验收场景、17.3 实测项）。第 2 版的变更见 17.4。  
-相关文档：[基础设施统一（WebView2 见第 8 节）](infrastructure-foundation.md) · [遮罩窗口](mask-window.md) · [实时触发器](realtime-trigger.md) · [独立任务合同](task-contract.md) · [配置持久化](config-persistence.md) · [GameRuntime](game-runtime.md) · [实例能力边界](instance-capability-boundaries.md)  
+相关文档：[基础设施统一（WebView2 见第 8 节）](infrastructure-foundation.md) · [遮罩窗口](mask-window.md) · [实时触发器](realtime-trigger.md) · [独立任务合同](task-contract.md) · [GameRuntime](game-runtime.md) · [多账号、多开与多配置（含设置保存）](account-first.md)  
 参考项目：[随引 GuideMate](https://github.com/vibub/GuideMate)（MIT 许可，Windows 攻略视频跟随工具）。本文参考它的交互和已经验证过的技术路线，不复用代码。
 
 ## 1. 目标

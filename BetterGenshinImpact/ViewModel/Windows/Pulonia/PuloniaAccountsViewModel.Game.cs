@@ -163,7 +163,7 @@ public partial class PuloniaAccountsViewModel
     /// 测试切换：在本实例取得游戏租约，按已保存的登录资料切换到所选账号并核验 UID。云原神实例与没有 UID 的账号不可用。
     /// </summary>
     /// <remarks>
-    /// 切换期间同样取得目标账号的占用（统筹设计 4.5），账号正在别处运行时不切换。
+    /// 切换期间同样取得目标账号的占用，账号正在别处运行时不切换。
     /// </remarks>
     [RelayCommand(CanExecute = nameof(CanTestSwitch))]
     private async Task TestSwitchAsync()

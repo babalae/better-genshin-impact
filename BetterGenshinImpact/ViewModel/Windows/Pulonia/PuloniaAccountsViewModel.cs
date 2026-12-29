@@ -332,7 +332,7 @@ public partial class PuloniaAccountsViewModel : ObservableObject
             var othersDirty = Accounts.Where(item => !ReferenceEquals(item, account)).Any(item => item.IsDirty)
                               || !Accounts.Where(item => !ReferenceEquals(item, account)).Select(item => item.Id)
                                   .SequenceEqual(_saved.Accounts.Select(item => item.Id).Where(id => id != account.Id));
-            // 列出这个账号实际会被删除的数据（统筹设计 4.1）；读取失败时退回类别说明
+            // 列出这个账号实际会被删除的数据；读取失败时退回类别说明
             string dataText;
             try
             {

@@ -1,7 +1,7 @@
 namespace BetterGenshinImpact.Pulonia.Models;
 
 /// <summary>
-/// 账号在哪里玩。每个账号各选一处，见 Docs/design/account-first.md 第 3.2 节。
+/// 账号在哪里玩。每个账号各选一处，见 Docs/design/account-first.md 第 1 节。
 /// </summary>
 public enum GamePlace
 {

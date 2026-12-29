@@ -27,7 +27,7 @@ namespace BetterGenshinImpact.Service.GameHosting;
 /// <summary>
 /// 主程序中各账号的游戏：打开、关闭、重新连接、执行操作，并汇总状态。
 /// 界面、对外接口和 AI 助手都只说“哪个账号做什么”，由这里决定在本机直接执行，还是转给后台进程，
-/// 见 Docs/design/account-first.md 第 5.2 节。
+/// 见 Docs/design/account-first.md 第 3 节。
 /// </summary>
 /// <param name="accounts">账号目录，决定在哪里玩</param>
 /// <param name="configs">当前账号与设置落盘通知</param>

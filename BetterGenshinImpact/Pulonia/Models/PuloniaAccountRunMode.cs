@@ -1,7 +1,7 @@
 namespace BetterGenshinImpact.Pulonia.Models;
 
 /// <summary>
-/// 为多个账号运行同一个计划时的先后关系，见 Docs/design/account-first.md 第 3.5 节。
+/// 为多个账号运行同一个计划时的先后关系，见 Docs/design/account-first.md 第 5 节。
 /// </summary>
 public enum PuloniaAccountRunMode
 {

@@ -12,7 +12,7 @@ namespace BetterGenshinImpact.Service.GameHosting;
 
 /// <summary>
 /// 打开当前进程操作的游戏，并等到真正进入。别的账号正在另一处玩时，进入前先换成目标账号，
-/// 避免带着上次的登录把它顶下线，见 Docs/design/account-first.md 第 3.9 节。
+/// 避免带着上次的登录把它顶下线，见 Docs/design/account-first.md 第 6 节。
 /// </summary>
 /// <param name="runtime">游戏运行环境</param>
 /// <param name="coordinator">换账号时取得键鼠</param>

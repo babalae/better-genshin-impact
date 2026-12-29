@@ -145,7 +145,7 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
             Session.AccountService.CurrentAccountChanged += OnAccountsChanged;
             if (Session.Games is { } games) games.Changed += QueueStatusRefresh;
         }
-        // 首领讨伐的累计次数与“查看路线 CD”按统筹设计 5.6 选账号：先确保会话已读取账号目录与本实例最近一次运行的账号
+        // 首领讨伐的累计次数与“查看路线 CD”使用同一个账号：先确保会话已读取账号目录与本实例最近一次运行的账号
         await Session.EnsureCooldownAccountsAsync();
         await EnsurePageLoadedAsync();
         // “管理账号”窗口请求打开的配置：加载完成后选中；本页显示期间收到新的请求时立即选中

@@ -56,7 +56,7 @@ public partial class AutoBossSettingsViewModel : SoloTaskSettingsViewModel
     private string? _progressPlanId;
     /// <summary>所属节点的稳定 ID。</summary>
     private string? _progressTaskId;
-    /// <summary>按统筹设计 5.6 选出的账号（界面显示路线 CD 的账号）；为空时不区分主次，只列出有记录的账号。</summary>
+    /// <summary>界面显示路线 CD 的账号；为空时不区分主次，只列出有记录的账号。</summary>
     private string? _progressAccountId;
     /// <summary>展示各账号累计次数，读取错误保留在界面上。</summary>
     [ObservableProperty] private string _completedRunCountText = "新任务的累计次数为 0。";
@@ -109,7 +109,7 @@ public partial class AutoBossSettingsViewModel : SoloTaskSettingsViewModel
     /// <summary>宿主提供稳定节点身份与显示账号后异步读取累计；运行统计与设置草稿分别保存。</summary>
     /// <param name="planId">所属计划的稳定 ID。</param>
     /// <param name="taskId">所属节点的稳定 ID。</param>
-    /// <param name="accountId">按统筹设计 5.6 选出的账号 ID（界面显示路线 CD 的账号）；为空时只列出有记录的账号。</param>
+    /// <param name="accountId">界面显示路线 CD 的账号 ID；为空时只列出有记录的账号。</param>
     public Task SetProgressScopeAsync(string planId, string taskId, string? accountId)
     {
         _progressPlanId = planId;

@@ -9,7 +9,7 @@ namespace BetterGenshinImpact.ViewModel.Games;
 
 /// <summary>
 /// “启动停止”“停止任务”“暂停任务”三个快捷键，作用于眼前的游戏：焦点在哪个游戏上就是哪个，都不在时为当前账号。
-/// 桌面分身里的按键只有分身自己的后台进程能收到，直接作用于本进程，见 Docs/design/account-first.md 第 3.8 节。
+/// 桌面分身里的按键只有分身自己的后台进程能收到，直接作用于本进程，见 Docs/design/account-first.md 第 7 节。
 /// </summary>
 /// <param name="bootstrap">当前进程的角色</param>
 /// <param name="runtime">本进程操作的游戏</param>

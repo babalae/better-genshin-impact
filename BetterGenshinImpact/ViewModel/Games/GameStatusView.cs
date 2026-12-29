@@ -27,7 +27,7 @@ public enum GameStatusLevel
 
 /// <summary>
 /// 一个账号的游戏状态在界面上的样子：文字和可以点的按钮。启动页和账号切换器使用同一份，
-/// 见 Docs/design/account-first.md 第 3.6 节。
+/// 见 Docs/design/account-first.md 第 7 节。
 /// </summary>
 /// <param name="Level">轻重</param>
 /// <param name="Title">状态，例如“正在做 每日一条龙”</param>

@@ -17,7 +17,7 @@ using Newtonsoft.Json.Linq;
 namespace BetterGenshinImpact.UnitTest.Pulonia;
 
 /// <summary>
-/// 按账号查看路线 CD 与首领领奖的界面逻辑（统筹设计 5.6、9.3）：路线 CD 记录按现在的规则显示，
+/// 按账号查看路线 CD 与首领领奖的界面逻辑：路线 CD 记录按现在的规则显示，
 /// 以及“管理账号”窗口的“查看路线 CD”请求与“首领领奖”列表。
 /// 只构造视图模型（“管理账号”窗口的内容另在 STA 线程实际实例化并布局），不启动主程序、不显示窗口、不触碰游戏。
 /// </summary>

@@ -316,7 +316,7 @@ public partial class App : Application
                 services.AddSingleton<SoloTaskExecutionService>();
                 // 兑换码动态：兑换码窗口、更新提醒和“领取兑换码与邮件”任务共用
                 services.AddSingleton<RedeemCodeFeedService>();
-                // 主程序与后台进程：主程序管理各账号的游戏，后台进程执行主程序发来的操作，见 Docs/design/account-first.md 第 5 节
+                // 主程序与后台进程：主程序管理各账号的游戏，后台进程执行主程序发来的操作，见 Docs/design/account-first.md 第 3 节
                 AddGameHosting(services, instanceContext);
                 // 对外接口：各接入方式共用同一组操作，只由主程序提供，见 Docs/design/external-api.md
                 services.AddExternalAccess(instanceContext);

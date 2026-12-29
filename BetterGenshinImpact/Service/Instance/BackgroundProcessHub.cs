@@ -18,7 +18,7 @@ namespace BetterGenshinImpact.Service.Instance;
 
 /// <summary>
 /// 主程序端的进程间通信：接受后台进程的连接，转发消息。只负责通信，不判断账号和游戏状态，
-/// 见 Docs/design/account-first.md 第 5.4 节。后台进程中不启动。
+/// 见 Docs/design/account-first.md 第 3 节。后台进程中不启动。
 /// </summary>
 public sealed class BackgroundProcessHub : IHostedService, IAsyncDisposable, IInstanceConnectionOwner
 {

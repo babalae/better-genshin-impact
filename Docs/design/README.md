@@ -7,22 +7,17 @@
 ## 文档列表
 
 - [Pulonia 任务系统概要设计](pulonia/README.md)（用户故事见 [pulonia/requirements.md](pulonia/requirements.md)，进度见 [pulonia/roadmap.md](pulonia/roadmap.md)；旧入口 [automation-system.md](automation-system.md) 保留为跳转页）
-- [三种实例的能力边界与 IPC 规划](instance-capability-boundaries.md)（现状核对与后续规划）
-- [实例、账户、配置与路线 CD 统筹设计](instance-account-model.md)（第 4 版，已实施，待用户验收；账户归入 Pulonia，由游戏画面的 UID 决定；账本改为按账户存放的完成记录；各实例自己协调运行，主实例一步下发；触发器按执行实例触发）
-- [以账号为中心：多账号、多配置与多开的重新设计](account-first.md)（第 2 版，方向已确认，第 1 步“设置按账号保存”已实现待验收；界面只保留“账号”和“计划”，设置跟着账号走，本机、桌面分身、云原神是账号的“在哪里玩”；只有一个主窗口，计划可为多个账号同时或依次运行，对外接口改为单一地址；取代统筹设计、核心概念、能力边界、IPC 和外部接口中冲突的部分；含界面图）
-- [Pulonia 核心概念简化：账户、任务、游戏实例](core-concepts.md)（概要设计第 2 版，已于 2026-12-18 实施，待用户验收；运行开始时由游戏右下角的 UID 决定账户，删除“实例当前账户”及其比对、提示和检查；标题栏账户徽标与子实例图标合并为胶囊；统筹设计已同步为第 4 版）
-- [BetterGI 多实例命名管道协议](multi-instance-ipc.md)
+- [多账号、多开与多配置](account-first.md)（已实现，待真实环境验收；只写宏观设计、原则和易错点：账号与计划两个概念、主程序与后台进程、设置的归属和保存、运行调度、账号识别；合并并取代统筹设计、核心概念简化、三种实例的能力边界、多实例命名管道协议、配置持久化五份文档）
 - [BetterGI 输入层 InputHub 设计](input-hub.md)
 - [键鼠监听与热键重构](input-monitor-hotkey.md)（第 1 版，待确认；全局钩子收归 `GlobalInputMonitor`，热键收归 `HotkeyService`，键鼠监听支持组合键，热键输入控件改造）
 - [遮罩窗口（MaskWindow）统一设计](mask-window.md)
 - [小地图分层 SIFT 与区域分类定位设计](minimap-layered-sift.md)（第 1 版，主程序已实施，待游戏内验收）
 - [地图遮罩支持独立地图设计](map-mask-scenes.md)（第 2 版，已实施，待游戏内验收；含米游社、HoYoLAB、空荧酒馆的接口梳理与 7 张地图的坐标换算参数，大地图用特征匹配识别所属地图，小地图用区域分类模型识别）
-- [配置持久化链路（AllConfig 保存）优化](config-persistence.md)
 - [实时触发器生命周期与启停设计](realtime-trigger.md)
 - [TaskTriggerDispatcher 依赖注入改造设计](task-trigger-dispatcher-di.md)
 - [移除 TaskContext：按生命周期显式传递 GameRuntime](task-context-removal.md)
 - [BetterGI 外部访问服务设计](external-access.md)
-- [外部接口（HTTP / MCP）对接范围](external-api.md)（第 5 版，三批接口均已实现，未在真实环境验收；对接用的[接口文档](../api/external-api.md)含示例 JSON；每个实例各有一套接口，子实例端口自动分配，经主实例发现；主实例可以新建、启动、删除子实例，接口就绪后直接调用子实例；操作与传输方式无关，HTTP、MCP 共用；分三批实现）
+- [外部接口（HTTP / MCP）对接范围](external-api.md)（第 6 版，已实现，未在真实环境验收；对接用的[接口文档](../api/external-api.md)含示例 JSON；只有主程序一个地址，用 `account` 参数区分账号；操作与传输方式无关，HTTP、MCP 共用）
 - [独立任务合同重构：ISoloTask 泛型化](task-contract.md)（核心迁移已完成，统一会话租约待实施；2026-10-24 核对）
 - [自动战斗策略统一：策略模型、键鼠录制实现与策略选择控件](auto-fight-strategy.md)（第 3 版，已确认）
 - [树脂使用设置统一：弹窗界面、参数合同与任务适配](resin-usage-settings.md)（第 3 版，已实施，待界面与游戏内验收）

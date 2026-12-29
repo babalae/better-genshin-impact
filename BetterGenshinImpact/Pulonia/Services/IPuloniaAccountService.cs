@@ -172,7 +172,7 @@ public interface IPuloniaAccountService
     Task DismissDiscoveredAccountAsync(string accountId, CancellationToken ct = default);
 
     /// <summary>
-    /// 尝试取得账号占用（统筹设计 4.5）：同一账号同一时刻只能被一个运行占用，不论在哪个实例；不等待、不排队。
+    /// 尝试取得账号占用：同一账号同一时刻只能被一个运行占用，不论在哪个实例；不等待、不排队。
     /// 占用者为本实例；运行结束或测试切换结束时释放返回的句柄。为运行占用时，触发器和任务在释放前固定使用该账号的设置。
     /// </summary>
     /// <param name="accountId">账号 ID</param>

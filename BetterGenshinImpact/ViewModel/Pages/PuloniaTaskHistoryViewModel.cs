@@ -22,7 +22,7 @@ namespace BetterGenshinImpact.ViewModel.Pages;
 /// <summary>
 /// 执行记录窗口和任务计划页“执行记录”页签共用的视图模型，维护记录列表、详情选择与从指定任务重新执行。
 /// 任务计划页使用单例并固定为当前计划；窗口每次打开新建实例，可以按计划筛选。
-/// 列表显示所有实例的运行（统筹设计 6.5）：本实例的运行实时更新，其他实例的运行与共享历史在视图可见时每 5 秒比较一次修改标记，有变化才重新读取。
+/// 列表显示所有实例的运行：本实例的运行实时更新，其他实例的运行与共享历史在视图可见时每 5 秒比较一次修改标记，有变化才重新读取。
 /// </summary>
 public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
 {

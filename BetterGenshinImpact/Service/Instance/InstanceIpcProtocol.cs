@@ -12,7 +12,7 @@ using Newtonsoft.Json.Serialization;
 namespace BetterGenshinImpact.Service.Instance;
 
 /// <summary>
-/// 主程序与后台进程之间的消息，见 Docs/design/account-first.md 第 5.4 节。
+/// 主程序与后台进程之间的消息，见 Docs/design/account-first.md 第 3 节。
 /// </summary>
 internal static class InstanceOperations
 {

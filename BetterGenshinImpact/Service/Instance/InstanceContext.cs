@@ -5,7 +5,7 @@ using System.Security.Principal;
 namespace BetterGenshinImpact.Service.Instance;
 
 /// <summary>
-/// 当前进程的角色，见 Docs/design/account-first.md 第 5.1 节。
+/// 当前进程的角色，见 Docs/design/account-first.md 第 3 节。
 /// </summary>
 public enum BetterGiInstanceType
 {

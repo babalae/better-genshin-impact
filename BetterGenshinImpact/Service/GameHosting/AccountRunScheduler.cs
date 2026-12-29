@@ -12,7 +12,7 @@ namespace BetterGenshinImpact.Service.GameHosting;
 /// <summary>
 /// 主程序的运行调度：界面、定时、快捷键、命令行和接口发起的计划都从这里开始。
 /// 每个“地方”一条队列，不同的地方同时进行；轮到时打开游戏，把整个计划交给操作这个游戏的进程，做完后关闭自己打开的游戏。
-/// 见 Docs/design/account-first.md 第 3.5、5.3 节。
+/// 见 Docs/design/account-first.md 第 5 节。
 /// </summary>
 public sealed partial class AccountRunScheduler : IAsyncDisposable
 {

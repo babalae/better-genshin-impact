@@ -19,7 +19,7 @@ namespace BetterGenshinImpact.ViewModel;
 
 /// <summary>
 /// 标题栏的账号切换器：有多个账号时显示，一行一个账号，同时是全部账号的总览。
-/// 切换只改变窗口显示哪个账号，不影响正在运行的任务，见 Docs/design/account-first.md 第 3.3 节。
+/// 切换只改变窗口显示哪个账号，不影响正在运行的任务，见 Docs/design/account-first.md 第 1 节。
 /// </summary>
 public sealed partial class AccountSwitcherViewModel : ObservableObject, IDisposable
 {

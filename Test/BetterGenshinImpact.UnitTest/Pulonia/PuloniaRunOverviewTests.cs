@@ -7,7 +7,7 @@ using BetterGenshinImpact.ViewModel.Pages.Pulonia;
 namespace BetterGenshinImpact.UnitTest.Pulonia;
 
 /// <summary>
-/// 执行记录的跨实例运行视图（统筹设计 6.5）：合并本实例运行、其他实例 <c>instances/*/state.json</c> 与共享历史，
+/// 执行记录的跨实例运行视图：合并本实例运行、其他实例 <c>instances/*/state.json</c> 与共享历史，
 /// 同一运行以历史为准；本实例的 state.json 不从磁盘读取；修改标记的变化与按标记缓存；读不出的 state.json 进入失败列表。
 /// 另覆盖本实例续跑其他实例在本实例启动后归档的运行。其他实例用指向同一目录的独立存储对象模拟，不启动主程序、不触碰游戏。
 /// </summary>

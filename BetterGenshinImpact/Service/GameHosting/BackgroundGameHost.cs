@@ -23,7 +23,7 @@ namespace BetterGenshinImpact.Service.GameHosting;
 
 /// <summary>
 /// 后台进程的主体：执行主程序发来的操作，上报游戏状态，跟随主程序更新设置。
-/// 主程序不在时做完手上的计划，等待一段时间后自己退出，见 Docs/design/account-first.md 第 5.3 节。
+/// 主程序不在时做完手上的计划，等待一段时间后自己退出，见 Docs/design/account-first.md 第 3 节。
 /// </summary>
 internal sealed class BackgroundGameHost(RootProcessClient client, GameReporter reporter, GameEntryService entry,
     WebPageRuntimeProvider webPage, IPuloniaTaskService tasks, Lazy<ExternalOperationRegistry> operations, IAccountConfigService configs,

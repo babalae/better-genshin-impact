@@ -13,7 +13,7 @@ public sealed class PuloniaAccountRemovalTests : IDisposable
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "bgi-" + BetterGenshinImpact.Helpers.ShortId.Create(null, 8));
 
     /// <summary>
-    /// 删除前列出实际会删除的数据（统筹设计 4.1）：凭据、不再被引用的图片（含被替换的旧图片）、完成记录、
+    /// 删除前列出实际会删除的数据：凭据、不再被引用的图片（含被替换的旧图片）、完成记录、
     /// 有次数的首领领奖条目与库存记录；没有数据的项不列出，不在目录中的账号没有任何影响。
     /// </summary>
     [Fact] public async Task RemovalImpactListsActualData()

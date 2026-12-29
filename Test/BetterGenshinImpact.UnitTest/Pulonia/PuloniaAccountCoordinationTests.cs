@@ -9,7 +9,7 @@ using Newtonsoft.Json.Linq;
 namespace BetterGenshinImpact.UnitTest.Pulonia;
 
 /// <summary>
-/// 跨实例的账号协调（统筹设计 4.5、4.6）：账号占用、占用阻止删除账号、同一账号不能同时在两个实例运行。每个实例各用一个指向同一目录的存储对象，模拟不同进程；
+/// 跨实例的账号协调：账号占用、占用阻止删除账号、同一账号不能同时在两个实例运行。每个实例各用一个指向同一目录的存储对象，模拟不同进程；
 /// 游戏节点用假的切号器和不触碰游戏的租约。
 /// </summary>
 public sealed class PuloniaAccountCoordinationTests : IDisposable

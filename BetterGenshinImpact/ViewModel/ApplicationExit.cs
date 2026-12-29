@@ -12,7 +12,7 @@ namespace BetterGenshinImpact.ViewModel;
 
 /// <summary>
 /// 退出软件：依次确认正在做的任务、没有保存的草稿和下载，再关闭桌面分身和云原神。
-/// 关闭主窗口、托盘菜单和更新软件共用，见 Docs/design/account-first.md 第 3.6 节。
+/// 关闭主窗口、托盘菜单和更新软件共用，见 Docs/design/account-first.md 第 7 节。
 /// </summary>
 /// <param name="games">各账号的游戏</param>
 /// <param name="scheduler">运行调度，退出前停止排队</param>

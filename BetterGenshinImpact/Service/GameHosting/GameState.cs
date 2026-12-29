@@ -1,7 +1,7 @@
 namespace BetterGenshinImpact.Service.GameHosting;
 
 /// <summary>
-/// 一个账号的游戏的六种状态，启动页、账号切换器、通知和接口都使用它们，见 Docs/design/account-first.md 第 3.6 节。
+/// 一个账号的游戏的六种状态，启动页、账号切换器、通知和接口都使用它们，见 Docs/design/account-first.md 第 7 节。
 /// </summary>
 public enum GameState
 {

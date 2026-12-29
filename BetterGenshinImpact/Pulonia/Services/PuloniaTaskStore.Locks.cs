@@ -6,7 +6,7 @@ using BetterGenshinImpact.Pulonia.Models;
 namespace BetterGenshinImpact.Pulonia.Services;
 
 /// <summary>
-/// 跨实例的占用文件（统筹设计 4.5、4.6）：账号占用 <c>accounts/&lt;账号 ID&gt;/run.lock</c>。
+/// 跨实例的占用文件：账号占用 <c>accounts/&lt;账号 ID&gt;/run.lock</c>。
 /// 持有者以“允许他人读、不允许他人写”的方式打开文件并写入持有者信息，存续期间保持句柄；进程退出时由系统释放，崩溃不会留下占用。
 /// 其他实例尝试以写方式打开失败即视为被占用，读取文件内容得到持有者。不经过 IPC，也不取 <c>.writer.lock</c>。
 /// </summary>

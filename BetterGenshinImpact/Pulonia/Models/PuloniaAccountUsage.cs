@@ -11,7 +11,7 @@ namespace BetterGenshinImpact.Pulonia.Models;
 public sealed record PuloniaAccountPlanUsage(string PlanId, string PlanName, PuloniaTaskPlanPurpose Purpose);
 
 /// <summary>
-/// 删除一个账号时会一并删除的数据（统筹设计 4.1：删除前列出这些数据并确认）。
+/// 删除一个账号时会一并删除的数据（删除前列出这些数据并确认）。
 /// </summary>
 /// <param name="RouteCompletionCount">路线 CD 完成记录条数</param>
 /// <param name="BossRewardEntryCount">记录了首领领奖次数的（计划、节点、重置批次）条目数</param>

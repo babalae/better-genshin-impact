@@ -30,7 +30,7 @@ using System.Windows.Threading;
 namespace BetterGenshinImpact.ViewModel.Pages;
 
 /// <summary>
-/// 启动页：当前账号的游戏状态和画面、“在哪里玩”，以及所选地方的设置，见 Docs/design/account-first.md 第 3.1 节。
+/// 启动页：当前账号的游戏状态和画面、“在哪里玩”，以及所选地方的设置，见 Docs/design/account-first.md 第 1 节。
 /// 启动设置在 HomePageViewModel.Settings.cs，背景图片在 HomePageViewModel.Banner.cs。
 /// </summary>
 public partial class HomePageViewModel : ViewModel, IDisposable
