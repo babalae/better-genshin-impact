@@ -12,12 +12,12 @@ using Vanara.PInvoke;
 namespace BetterGenshinImpact.GameTask.AutoFight;
 
 /// <summary>
-/// 单个 JSON 动作的红箭头输入控制。转向和移动使用同一张图，只有 aimAndMove 接管前进键。
+/// 同一场 JSON 战斗的红箭头输入控制。转向和移动使用同一张图，只有 aimAndMove 接管前进键。
 /// </summary>
 internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, User32.VK backward,
     RunnerContext runner, CancellationToken token, IGameWindow window, bool web = false) : IDisposable
 {
-    // 仅沿本次动作的前台命令传递，含宏和嵌套的角色切换。
+    // 仅沿前台脚本、战斗结束检查和角色切换传递。
     private static readonly AsyncLocal<RedArrowControl?> Current = new();
 
     // 保护本动作的按键归属和脚本交接，不在锁内截图或等待。
@@ -26,13 +26,18 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
     private int _scriptDepth;
     private int _version;
 
+    // 动作只切换模式。前进与视角分开失效，检查期间禁用前进仍能转向。
+    private volatile string _mode = forward == User32.VK.VK_NONAME ? "aim" : "aimAndMove";
+    private volatile int _viewVersion;
+    private TaskCompletionSource<int>? _resume;
+
     // 同一动作的后台检查串行执行。独立保存取图时的暂停版本和前台移动代次。
     private int _checkPauseVersion;
     private int _commandVersion;
     private CancellationTokenSource? _checkStop;
     private Action? _releaseCheck;
 
-    // 当前动作的令牌源只用于中止索敌和附属移动，不能取消前台的恢复流程。
+    // 独立令牌源只用于中止索敌和附属移动，不能取消前台的恢复流程。
     private CancellationTokenSource? _action;
 
     /// <summary>恢复流程已接管，本动作不再转向或移动。</summary>
@@ -51,7 +56,63 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
     internal int Version => Volatile.Read(ref _version);
 
     /// <summary>仅对准或前进未绑定时，不查键、不接管脚本移动。</summary>
-    internal bool CanMove => forward != User32.VK.VK_NONAME;
+    internal bool CanMove => _mode == "aimAndMove" && forward != User32.VK.VK_NONAME;
+
+    /// <summary>关闭后不再开始新的索敌截图或转向。</summary>
+    internal bool Enabled => _mode != "off";
+
+    /// <summary>同模式无操作。退出时先禁用输入、归还前进键，再由战斗循环取消任务。</summary>
+    internal void SetMode(string mode)
+    {
+        lock (_gate)
+        {
+            if (mode == _mode || (mode != "off" && (Recovering || token.IsCancellationRequested))) return;
+            _mode = mode;
+            _version++;
+            if (mode == "off") _viewVersion++;
+            if (!CanMove) ReleaseSafely();
+            if (Enabled && _resume != null)
+            {
+                _resume.TrySetResult(_viewVersion);
+                _resume = null;
+            }
+        }
+    }
+
+    /// <summary>off 时异步休眠，不轮询或取图。跨过 off 的旧图不能驱动新一轮转向。</summary>
+    internal ValueTask<int> BeginFrameAsync()
+    {
+        lock (_gate)
+        {
+            if (Enabled) return new ValueTask<int>(_viewVersion);
+            _resume ??= new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            return new ValueTask<int>(_resume.Task.WaitAsync(token));
+        }
+    }
+
+    /// <summary>清理脚本落下的键。持续前进期间不能用全量松键截断自己的按住状态。</summary>
+    internal void ReleaseActionKeys(IInputBackend backend)
+    {
+        lock (_gate)
+        {
+            if (_held && input is InputChannelBase foreground && ReferenceEquals(input, backend.Foreground))
+            {
+                if (!ReferenceEquals(input, backend.Background)) backend.Background.ReleaseAll();
+                foreground.ReleaseTrackedKeysExcept(forward);
+            }
+            else
+            {
+                backend.ReleaseAll();
+            }
+        }
+    }
+
+    /// <summary>附属移动仅属于当前动作，停止时不打断红箭头循环。</summary>
+    internal Task FinishMovementAsync()
+    {
+        if (!PendingMovement.IsCompleted) InterruptCheck();
+        return PendingMovement;
+    }
 
     /// <summary>仅用本动作绑定的窗口和输入通道；停止解绑通过关联的令牌传递。</summary>
     internal static RedArrowControl Create(string mode, GameRuntime runtime, CancellationToken token)
@@ -60,11 +121,14 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
         static User32.VK Resolve(KeyId key) =>
             key is KeyId.None or KeyId.Unknown ? User32.VK.VK_NONAME : key.ToVK();
 
-        bool move = mode == "aimAndMove";
+        bool move = mode != "off"; // 同一控制器可在两种索敌模式间切换。
         return new RedArrowControl(runtime.Input.Foreground,
             move ? Resolve(GIActions.MoveForward.ToActionKey()) : User32.VK.VK_NONAME,
             move ? Resolve(GIActions.MoveBackward.ToActionKey()) : User32.VK.VK_NONAME,
-            RunnerContext.Instance, token, runtime.Window, runtime.Input.Kind == InputBackendKind.WebSdk);
+            RunnerContext.Instance, token, runtime.Window, runtime.Input.Kind == InputBackendKind.WebSdk)
+        {
+            _mode = mode
+        };
     }
 
     /// <summary>本机输入要求目标窗口位于前台。网页版不抢焦点，最小化时也停止操作。</summary>
@@ -90,17 +154,23 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
     internal bool CanUseFrame => !token.IsCancellationRequested && !runner.IsSuspend &&
         WindowReady(window) && _framePauseVersion == runner.PauseVersion;
 
-    /// <summary>截图失败或跨暂停时先释放本动作的前进键。重试只等待本次索敌令牌。</summary>
-    internal async Task<Mat> CaptureAsync(Func<Mat?> capture)
+    /// <summary>独立取图不跟随视角切换，成功时必有图像。</summary>
+    internal async Task<Mat> CaptureAsync(Func<Mat?> capture) =>
+        (await CaptureFrameAsync(capture, null))!;
+
+    /// <summary>跨 off 的旧取图返回空结果，不再重试，也不占用重新开启后的四次机会。</summary>
+    internal async Task<Mat?> CaptureFrameAsync(Func<Mat?> capture, int? view)
     {
         int failures = 0;
         while (failures < 4)
         {
             token.ThrowIfCancellationRequested();
-            while (!CanControl)
+            if (view.HasValue && view.Value != _viewVersion) return null;
+            if (!CanControl)
             {
                 Release();
                 await Task.Delay(100, token);
+                continue;
             }
 
             int current = runner.PauseVersion;
@@ -112,6 +182,11 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
             }
 
             var image = capture();
+            if (view.HasValue && view.Value != _viewVersion)
+            {
+                image?.Dispose();
+                return null;
+            }
             bool valid;
             try
             {
@@ -137,15 +212,15 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
     internal CancellationTokenRegistration ReleaseOnCancellation() => token.Register(() =>
     {
         // 网页按键经 Dispatcher 排队，取消也从后台投递，避免 UI 同步松键越过排队中的按下。
-        if (web) _ = Task.Run(ReleaseSafely);
-        else ReleaseSafely();
+        if (web) _ = Task.Run(() => SetMode("off"));
+        else SetMode("off");
     });
 
     // 不能让松键异常阻止其他取消回调。退出作用域时仍会重试。
     private void ReleaseSafely()
     {
-        try { Release(); }
-        catch (Exception ex) { Common.TaskControl.Logger.LogWarning(ex, "红箭头索敌取消时释放前进键失败"); }
+        try { ReleaseHeld(); }
+        catch (Exception ex) { Common.TaskControl.Logger.LogWarning(ex, "红箭头索敌释放前进键失败"); }
     }
 
     /// <summary>只按识别到的箭头前进，已按下的外部按键不归本动作所有。</summary>
@@ -154,7 +229,7 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
         if (!CanMove) return;
         lock (_gate)
         {
-            if (!visible || Recovering || token.IsCancellationRequested || _scriptDepth != 0 || version != _version ||
+            if (!CanMove || !visible || Recovering || token.IsCancellationRequested || _scriptDepth != 0 || version != _version ||
                 (backward != User32.VK.VK_NONAME && input.IsKeyDown(backward)))
             {
                 ReleaseHeld();
@@ -197,7 +272,7 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
         lock (owner._gate)
         {
             owner.Recovering = true;
-            owner.ReleaseSafely();
+            owner.SetMode("off");
         }
         // 后台检查可能正在持键，恢复界面接管前一并归还。
         if (!owner.PendingMovement.IsCompleted) owner.InterruptCheck();
@@ -211,11 +286,11 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
     }
 
     /// <summary>恢复流程和转向互斥，无目标时的下压也不能越过恢复边界。</summary>
-    internal bool TryRotate(int dx, int dy)
+    internal bool TryRotate(int dx, int dy, int viewVersion = 0)
     {
         lock (_gate)
         {
-            if (Recovering || !CanUseFrame)
+            if (!Enabled || viewVersion != _viewVersion || Recovering || !CanUseFrame)
             {
                 ReleaseHeld();
                 return false;
@@ -277,7 +352,7 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
     }
 
     // 后台移动与转向环各自取帧，不能用转向环的新截图替代旧的移动依据。
-    private bool CheckFrameReady => !Recovering && CanControl && _checkPauseVersion == runner.PauseVersion;
+    private bool CheckFrameReady => Enabled && !Recovering && CanControl && _checkPauseVersion == runner.PauseVersion;
 
     /// <summary>仅在 check 实际持键时分段等待，失焦或跨暂停后交给原有清理路径松键。</summary>
     internal async Task WaitForCheckMovementAsync(CancellationToken ct)
@@ -417,6 +492,8 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
     private void ReleaseHeld()
     {
         if (!_held) return;
+        // 截图或查键可能先于取消回调观察到停止信号。
+        if (token.IsCancellationRequested) _mode = "off";
         input.Keyboard.KeyUp(forward);
         _held = false;
     }
@@ -424,10 +501,14 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
     /// <summary>取消、暂停、截图重试与收尾共用同一释放路径。</summary>
     internal void Release()
     {
-        if (!CanMove) return;
         lock (_gate) ReleaseHeld();
     }
 
     /// <summary>动作退出时不遗留前进输入。</summary>
-    public void Dispose() => Release();
+    public void Dispose()
+    {
+        // 后台自身出错或取消先于前台收尾时，也必须先禁用后退出。
+        SetMode("off");
+        Release();
+    }
 }

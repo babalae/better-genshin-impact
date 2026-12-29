@@ -252,6 +252,183 @@ public class RedArrowAimTests
         Assert.Equal(new[] { "+VK_W", "-VK_W" }, input.Events);
     }
 
+    /// <summary>取消在取图中途到达时，先关闭转向和前进，随后才抬键。</summary>
+    [Fact]
+    public void CancellationDisablesTrackingBeforeKeyUp()
+    {
+        using var cts = new CancellationTokenSource();
+        var input = new RecordingChannel();
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, new RunnerContext(), cts.Token, new GameWindow());
+        using var registration = move.ReleaseOnCancellation();
+        bool? enabledOnKeyUp = null;
+        input.Deliver = key => { if (key == "-VK_W") enabledOnKeyUp = move.Enabled; };
+        move.Update(true, move.Version);
+        cts.Cancel();
+        Assert.False(enabledOnKeyUp);
+        move.SetMode("aimAndMove");
+        Assert.False(move.Enabled);
+        Assert.False(move.TryRotate(10, 3000));
+    }
+
+    /// <summary>只有自动前进、当前帧命中且不在让键期间这三个条件同时满足时才前进。</summary>
+    [Theory]
+    [InlineData("aimAndMove", true, false, true)]
+    [InlineData("aimAndMove", true, true, false)]
+    [InlineData("aimAndMove", false, false, false)]
+    [InlineData("aimAndMove", false, true, false)]
+    [InlineData("aim", true, false, false)]
+    [InlineData("aim", false, true, false)]
+    [InlineData("off", true, false, false)]
+    public void ForwardNeedsModeVisibleAndAllowed(string mode, bool seen, bool blocked, bool expected)
+    {
+        var input = new RecordingChannel();
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, new RunnerContext(), default, new GameWindow());
+        move.SetMode(mode);
+        using var tracked = move.TrackCommands();
+        using var checking = blocked ? RedArrowControl.YieldToMovement() : null;
+        move.Update(seen, move.Version);
+        Assert.Equal(expected, input.IsKeyDown(VK.VK_W));
+        Assert.Equal(mode != "off", move.TryRotate(0, 3000));
+    }
+
+    /// <summary>动作结束保留自动前进键并清理其他按键。手动前进键仍按脚本规则收回。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SameModePreservesOnlyOwnedForward(bool shared)
+    {
+        var input = new RecordingChannel();
+        var background = shared ? input : new RecordingChannel();
+        using var backend = new RecordingBackend(input, background);
+        using var move = new RedArrowControl(input, VK.VK_UP, VK.VK_DOWN, new RunnerContext(), default, new GameWindow());
+        int version = move.Version;
+        move.Update(true, version);
+        input.KeyDown(VK.VK_E);
+        background.KeyDown(VK.VK_A);
+        move.ReleaseActionKeys(backend);
+        move.SetMode("aimAndMove");
+        move.Update(true, version);
+        move.ReleaseActionKeys(backend);
+        Assert.Equal(version, move.Version);
+        Assert.True(input.IsKeyDown(VK.VK_UP));
+        Assert.False(input.IsKeyDown(VK.VK_E));
+        Assert.False(background.IsKeyDown(VK.VK_A));
+        Assert.Equal(new[] { "+VK_UP" }, input.Events.Where(e => e.EndsWith("VK_UP")));
+        move.SetMode("aim");
+        Assert.False(input.IsKeyDown(VK.VK_UP));
+        input.KeyDown(VK.VK_UP);
+        move.ReleaseActionKeys(backend);
+        Assert.False(input.IsKeyDown(VK.VK_UP));
+    }
+
+    /// <summary>检查期间保持转向，恢复后拒绝检查前和检查中的截图，失标时立即松键。</summary>
+    [Fact]
+    public void CheckYieldsForwardButKeepsTheView()
+    {
+        var input = new RecordingChannel();
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, new RunnerContext(), default, new GameWindow());
+        using var tracked = move.TrackCommands();
+        int before = move.Version, during;
+        move.Update(true, before);
+        using (RedArrowControl.YieldToMovement())
+        {
+            during = move.Version;
+            move.Update(true, during);
+            Assert.True(move.TryRotate(27, 3000));
+        }
+        move.Update(true, before);
+        move.Update(true, during);
+        Assert.Equal(new[] { "+VK_W", "-VK_W", "27,3000" }, input.Events);
+        move.Update(true, move.Version);
+        move.Update(false, move.Version);
+        Assert.Equal(new[] { "+VK_W", "-VK_W", "27,3000", "+VK_W", "-VK_W" }, input.Events);
+    }
+
+    /// <summary>先 off 再结束，未完成的识别不能越过关闭时机，重开和取消均能唤醒休眠。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OffRejectsInFlightFramesAndWaitsWithoutPolling(bool resume)
+    {
+        using var cts = new CancellationTokenSource();
+        var input = new RecordingChannel();
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, new RunnerContext(), cts.Token, new GameWindow());
+        int oldView = await move.BeginFrameAsync();
+        int oldForward = move.Version;
+        move.Update(true, oldForward);
+        move.SetMode("off");
+        move.Update(true, oldForward);
+        Assert.False(move.TryRotate(23, 3000, oldView));
+        var waiting = move.BeginFrameAsync().AsTask();
+        Assert.False(waiting.IsCompleted);
+        Assert.Equal(new[] { "+VK_W", "-VK_W" }, input.Events);
+        if (resume)
+        {
+            move.SetMode("aim");
+            int view = await waiting.WaitAsync(TimeSpan.FromSeconds(2));
+            move.SetMode("aimAndMove");
+            move.Update(true, oldForward);
+            Assert.False(input.IsKeyDown(VK.VK_W));
+            Assert.False(move.TryRotate(30, 3000, oldView));
+            Assert.True(move.TryRotate(0, 3000, view));
+            move.Update(true, move.Version);
+            Assert.True(input.IsKeyDown(VK.VK_W));
+        }
+        else
+        {
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(2)));
+        }
+    }
+
+    /// <summary>旧图即使晚于重新启用才返回，也不占新一轮的空图重试次数。</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task SwitchingOffDiscardsPendingCapture(bool resumeEarly, bool lateHit)
+    {
+        var input = new RecordingChannel();
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, new RunnerContext(), default, new GameWindow());
+        int view = await move.BeginFrameAsync();
+        int attempts = 0;
+        var previous = lateHit ? new Mat(1, 1, MatType.CV_8UC1) : null;
+        var discarded = await move.CaptureFrameAsync(() =>
+        {
+            attempts++;
+            move.SetMode("off");
+            if (resumeEarly) move.SetMode("aimAndMove");
+            return previous;
+        }, view);
+        Assert.Null(discarded);
+        Assert.Equal(1, attempts);
+        if (previous != null) Assert.True(previous.IsDisposed);
+
+        move.SetMode("aimAndMove");
+        int fresh = 0;
+        using var frame = await move.CaptureFrameAsync(() =>
+            ++fresh < 4 ? null : new Mat(1, 1, MatType.CV_8UC1), await move.BeginFrameAsync());
+        Assert.NotNull(frame);
+        Assert.Equal(4, fresh);
+        Assert.Empty(input.Events);
+    }
+
+    /// <summary>模拟共用和独立的前后台通道，不调用系统输入。</summary>
+    private sealed class RecordingBackend(IInputChannel foreground, IInputChannel background) : IInputBackend
+    {
+        public IInputChannel Foreground => foreground;
+        public IInputChannel Background => background;
+        public InputBackendKind Kind => InputBackendKind.Win32;
+
+        public void ReleaseAll()
+        {
+            if (!ReferenceEquals(background, foreground)) background.ReleaseAll();
+            foreground.ReleaseAll();
+        }
+
+        public void Dispose() { }
+    }
+
     /// <summary>仅对准模式既不发键也不接管移动。</summary>
     [Fact]
     public void AimOnlyDoesNotReadOrClaimMovement()

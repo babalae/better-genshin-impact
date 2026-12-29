@@ -73,12 +73,11 @@ public class JsonAction
     public bool EnsureCast { get; set; } = false;
 
     /// <summary>
-    /// 红箭头索敌：off 禁用，aim 持续对准，aimAndMove 额外在红箭头可见时按住前进键。
-    /// 兼容旧布尔值 false/true，分别映射为 off/aim。开启时动作开始前用 moveby 单次大位移将视角拉到最低俯视，
-    /// 动作执行期间启动异步任务持续用 moveby 左右旋转视角（每次附带向下下压保持最低），
-    /// 使最接近屏幕正上方的红色箭头尽量对准屏幕正上方；动作期间持续索敌循环被排他关闭。
-    /// 该动作结束后，若下一动作未开启本字段，则在下一动作开始时点按一次鼠标中键回正视角；
-    /// 战斗结束（最后执行的动作仍开启本字段）时同样回正一次。
+    /// 红箭头索敌：off 禁用，aim 持续对准，aimAndMove 在当前画面有箭头且允许移动时额外按住前进键。
+    /// 兼容旧布尔值 false/true，分别映射为 off/aim。连续启用的动作共用战斗中的索敌循环和视角独占。
+    /// 每个有效步进都下压，有箭头时同时转向最接近屏幕正上方的箭头。持续视觉索敌在此期间让出视角。
+    /// 战斗结束检查期间让出前进键，检查后根据新画面决定是否恢复前进。
+    /// 切回 off 时暂停索敌并回正视角。战斗结束时先切到 off，再停止循环，按战后流程回正。
     /// </summary>
     [JsonConverter(typeof(RedArrowAimConverter))]
     public string RedArrowAim
