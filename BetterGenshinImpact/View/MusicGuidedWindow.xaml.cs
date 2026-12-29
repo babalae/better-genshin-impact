@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -16,25 +17,26 @@ using BetterGenshinImpact.GameTask.Music.Model;
 using BetterGenshinImpact.GameTask.Music.Service;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.DpiAwareness;
+using BetterGenshinImpact.View.Controls;
 using Vanara.PInvoke;
 
 namespace BetterGenshinImpact.View;
 
 /// <summary>
-/// 引导式跟弹的置顶覆盖窗口。
+/// 练习模式的置顶覆盖窗口。
 ///
-/// 窗口贴在游戏画面上、本身点击穿透（不抢游戏鼠标与焦点），只在画面上画引导圈：
+/// 窗口贴在游戏画面上、本身点击穿透（不抢游戏鼠标与焦点），只在画面上画提示圈：
 /// 本段要按的琴键上套一个高饱和亮色的圈（锚圈停在琴键边缘不动、一圈涟漪往外扩散提示「该按了」）——
 /// 圈的位置直接照原神演奏界面的真实琴键算（见 <see cref="MusicKeyLayout"/>），
 /// 不再自己画一块提示板（用户明确要求「在原神的演奏按键上面加提示」）。
 /// 判定由 <see cref="MusicGuidedSession"/> 直接读真实键盘事件完成，本窗口只负责显示。
 ///
 /// 覆盖层拿不到键盘焦点，所以所有「按键」都用异步键状态轮询：Esc 退出，
-/// Ctrl + 方向键等现场微调引导圈位置（微调结果自动写回配置）。
+/// Ctrl + 方向键等现场微调提示圈位置（微调结果自动写回配置）。
 /// </summary>
 public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
 {
-    /// <summary>引导圈涟漪从贴住琴键到扩散消失一轮的时间</summary>
+    /// <summary>提示圈涟漪从贴住琴键到扩散消失一轮的时间</summary>
     private static readonly TimeSpan ContractionPeriod = TimeSpan.FromMilliseconds(1500);
 
     /// <summary>按错时的红闪时间</summary>
@@ -86,7 +88,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     /// <summary>按错时闪的红色</summary>
     private static readonly Brush ErrorRingBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0x3B, 0x30));
 
-    /// <summary>引导圈底下的深色描边：亮色圈压在米白琴键或天空亮处也不会糊掉</summary>
+    /// <summary>提示圈底下的深色描边：亮色圈压在米白琴键或天空亮处也不会糊掉</summary>
     private static readonly Brush RingHaloBrush = new SolidColorBrush(Color.FromArgb(0xCC, 0x00, 0x1B, 0x2E));
 
     private static readonly Brush ChipPendingBrush = new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
@@ -95,15 +97,45 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     private static readonly Brush ChipTextPendingBrush = new SolidColorBrush(Color.FromArgb(0xF2, 0xFF, 0xFF, 0xFF));
     private static readonly Brush ChipTextSatisfiedBrush = new SolidColorBrush(Color.FromRgb(0xD8, 0xFF, 0xE4));
     private static readonly Brush ChipTextErrorBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0xE0, 0xDD));
+    private static readonly Brush ChipPreviewBackgroundBrush = new SolidColorBrush(Color.FromArgb(0x12, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush ChipPreviewBorderBrush = new SolidColorBrush(Color.FromArgb(0x3D, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush ChipPreviewTextBrush = new SolidColorBrush(Color.FromArgb(0x80, 0xFF, 0xFF, 0xFF));
 
     private readonly Dictionary<char, KeyVisual> _keys = [];
     private readonly ObservableCollection<ChipVisual> _chips = [];
+    private readonly TranslateTransform _chipsTransform = new();
+    private readonly List<SlideTrack> _slideTracks = [];
+    private int _slideVersion;
+    private bool _isRendering;
+    private readonly HashSet<int> _satisfiedGlobal = [];
     private readonly HashSet<int> _downKeys = [];
     private readonly DispatcherTimer _renderTimer;
     private readonly DispatcherTimer _followTimer;
     private DispatcherTimer? _hintTimer;
+    private DispatcherTimer? _notationErrorTimer;
+    private const double BaseSlideDurationMs = 420d;
+    private const double MinSlideDurationMs = 80d;
 
+    private MusicGuidedPress[] _historyPresses = [];
     private MusicGuidedPress[] _segmentPresses = [];
+    private MusicGuidedPress[] _previewPresses = [];
+    private IReadOnlyList<MusicGuidedNotationNote> _notationNotes = [];
+    private int _segmentFirstPressIndex;
+    private int _activePressIndex = -1;
+    private int _historySize;
+    private int _visiblePreviewCount;
+    private int _chipsStartPressIndex = -1;
+    private int _chipsLoadedEndExclusive = -1;
+    private int? _chipsLastMeasureIndex;
+    private double _chipsFallbackEndX;
+    private EntryAnimation? _entryAnimation;
+    private int _errorPressStart;
+    private int _errorPressEndExclusive;
+    private bool _hasSegment;
+    private long _slideStartedAt;
+    private double _slideDurationMs = 1d;
+    private long _lastCompletedPressAt;
+    private double _lastPressSlideDurationMs = BaseSlideDurationMs;
     private nint _gameHandle;
     private double _dpiScaleX = 1;
     private double _dpiScaleY = 1;
@@ -131,6 +163,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
 
         DpiAwarenessExtension.InitializeDpiAwareness(this);
         KeyChips.ItemsSource = _chips;
+        KeyChips.RenderTransform = _chipsTransform;
 
         _renderTimer = new DispatcherTimer(DispatcherPriority.Render)
         {
@@ -152,7 +185,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     public event Action? ExitRequested;
 
     /// <summary>
-    /// 关联的引导会话：窗口尺寸变化时由渲染帧驱动会话重新换算键位位置。
+    /// 关联的练习会话：窗口尺寸变化时由渲染帧驱动会话重新换算键位位置。
     /// </summary>
     public MusicGuidedSession? Session
     {
@@ -161,10 +194,16 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     }
 
     /// <summary>
-    /// 键位参数（与引导会话共用同一个配置实例）。
+    /// 键位参数（与练习会话共用同一个配置实例）。
     /// 现场微调改的就是这份配置，改完立刻让会话按新参数重画，并自动写回配置文件。
     /// </summary>
     public MusicGuidedKeyLayoutConfig? KeyLayout { get; set; }
+
+    /// <summary>覆盖层是否显示简谱/五线谱（由配置 MusicConfig.GuidedNotationMode 映射而来）</summary>
+    public MusicNotationMode NotationMode { get; set; } = MusicNotationMode.None;
+
+    /// <summary>当前乐器的键位 -> MIDI 音高映射，用于把按键换算成简谱数字/五线谱音位</summary>
+    public IReadOnlyDictionary<char, int> KeyMidiNotes { get; set; } = new Dictionary<char, int>();
 
     /// <summary>
     /// 已经贴住游戏窗口（Show() 之后 IsLoaded 不会同步变 true，所以只看句柄）。
@@ -174,7 +213,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     public (double Width, double Height) CanvasSize
         => (Math.Max(1, OverlayCanvas.ActualWidth), Math.Max(1, OverlayCanvas.ActualHeight));
 
-    /// <summary>画面高度相对 1080P 的缩放比（引导圈参数都是 1080P 基准）</summary>
+    /// <summary>画面高度相对 1080P 的缩放比（提示圈参数都是 1080P 基准）</summary>
     private double LayoutScale
     {
         get
@@ -211,7 +250,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     }
 
     /// <summary>
-    /// 引导会话在键盘钩子线程 / 启动线程上回调，这些方法会碰 WPF 元素，统一转到 UI 线程。
+    /// 练习会话回调统一异步转到 UI 线程，避免在渲染定时器 / 动画回调中途重入修改窗口状态。
     /// </summary>
     private void OnUiThread(Action action)
     {
@@ -221,7 +260,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         }
 
         var dispatcher = Dispatcher;
-        if (dispatcher == null || dispatcher.CheckAccess())
+        if (dispatcher == null)
         {
             action();
             return;
@@ -239,88 +278,221 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     {
         _renderTimer.Stop();
         _followTimer.Stop();
+        _notationErrorTimer?.Stop();
+        _errorPressStart = 0;
+        _errorPressEndExclusive = 0;
+        StopSlideAnimation();
+        FinishEntryAnimation();
         ClearRings();
         _chips.Clear();
-        KeyChips.Items.Refresh();
+        _chipsTransform.X = 0;
+        NotationView.Clear();
+        NotationView.ScrollOffsetX = 0;
+        NotationView.Visibility = Visibility.Collapsed;
+        NotationHost.Visibility = Visibility.Collapsed;
+        _historyPresses = [];
+        _previewPresses = [];
+        _notationNotes = [];
+        _historySize = 0;
+        _visiblePreviewCount = 0;
+        _chipsStartPressIndex = -1;
+        _chipsLoadedEndExclusive = -1;
+        _chipsLastMeasureIndex = null;
+        _chipsFallbackEndX = 0d;
+        _lastCompletedPressAt = 0;
+        _lastPressSlideDurationMs = BaseSlideDurationMs;
+        _satisfiedGlobal.Clear();
+        _activePressIndex = -1;
+        _hasSegment = false;
     }
 
-    public void UpdateSegment(int index, int total, IReadOnlyList<MusicGuidedPress> presses,
-        IReadOnlyDictionary<char, GuidedKeyPosition> positions, string trackName,
-        IReadOnlyList<int> satisfiedPressIndices)
+    public void UpdateSegment(MusicGuidedSegmentUpdate update)
     {
-        OnUiThread(() => UpdateSegmentCore(index, total, presses, positions, trackName, satisfiedPressIndices));
+        OnUiThread(() => UpdateSegmentCore(update));
     }
 
-    private void UpdateSegmentCore(int index, int total, IReadOnlyList<MusicGuidedPress> presses,
-        IReadOnlyDictionary<char, GuidedKeyPosition> positions, string trackName,
-        IReadOnlyList<int> satisfiedPressIndices)
+    private void UpdateSegmentCore(MusicGuidedSegmentUpdate update)
     {
         if (_isClosing)
         {
             return;
         }
 
-        _segmentPresses = presses.ToArray();
-        RebuildRings(positions);
+        var newStart = update.FirstPressIndex - update.HistoryPresses.Count;
+        var newEnd = update.FirstPressIndex
+                     + update.Presses.Count
+                     + Math.Max(0, update.VisiblePreviewCount);
+        var canContinueStream = _hasSegment
+                                && _chips.Count > 0
+                                && newStart >= _chipsStartPressIndex
+                                && newStart < _chipsLoadedEndExclusive;
+        var isFirstLoad = !canContinueStream;
+
+        StopSlideAnimation();
+        FinishEntryAnimation();
+
+        _segmentFirstPressIndex = update.FirstPressIndex;
+        _segmentPresses = update.Presses.ToArray();
+        _historyPresses = update.HistoryPresses.ToArray();
+        _previewPresses = update.PreviewPresses.ToArray();
+        _notationNotes = update.NotationNotes;
+        _historySize = Math.Max(0, update.HistorySize);
+        _visiblePreviewCount = Math.Max(0, update.VisiblePreviewCount);
+        _notationErrorTimer?.Stop();
+        _errorPressStart = 0;
+        _errorPressEndExclusive = 0;
+        _satisfiedGlobal.Clear();
+        _activePressIndex = -1;
+        _hasSegment = true;
+
+        RebuildRings(update.Positions);
         _contractionStart = Environment.TickCount64;
 
         var missing = new List<char>();
         foreach (var key in _segmentPresses.SelectMany(p => p.Keys).Distinct())
         {
-            if (!positions.ContainsKey(key))
+            if (!update.Positions.ContainsKey(key))
             {
                 missing.Add(key);
             }
         }
 
-        SegmentText.Text = total <= 0
+        var previewSuffix = _visiblePreviewCount == 0 ? string.Empty : $" · 预览 {_visiblePreviewCount} 次";
+        SegmentText.Text = update.Total <= 0
             ? "本段键位"
-            : $"第 {index + 1} / {total} 段 · 本段 {presses.Count} 次按键";
-        TrackText.Text = trackName;
+            : $"第 {update.Index + 1} / {update.Total} 段 · 本段 {_segmentPresses.Length} 次按键{previewSuffix}";
+        TrackText.Text = update.TrackName;
         UnmappedText.Text = missing.Count == 0
             ? string.Empty
             : $"当前乐器没有这些键：{string.Join(' ', missing)}";
         UnmappedText.Visibility = missing.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
 
-        RefreshChips(_segmentPresses);
+        var newChipEntries = new List<ChipVisual>();
+        var fallbackEntryOffset = SyncChips(newStart, newEnd, isFirstLoad, newChipEntries);
+
         HintText.Foreground = HintBrush;
         HintText.Text = DefaultHint;
 
-        ApplyProgress(satisfiedPressIndices, []);
+        ApplyProgress(update.SatisfiedPressIndices, [], animatePress: false);
+
+        UpdateChipLayout();
+        ComputeScrollTarget(_satisfiedGlobal.Count, out var chipTarget, out var notationTarget);
+        if (isFirstLoad)
+        {
+            _chipsTransform.X = chipTarget;
+            NotationView.ScrollOffsetX = notationTarget;
+            NotationView.NewNotesEntryOffsetX = 0d;
+            foreach (var chip in newChipEntries)
+            {
+                chip.EntryTransform.X = 0d;
+            }
+
+            return;
+        }
+
+        var duration = ResolveTransitionDuration();
+        StartSlideAnimation(chipTarget, notationTarget, duration);
+        var notationEntryOffset = NotationMode != MusicNotationMode.None && _notationNotes.Count > 0
+            ? NotationView.NewNotesEntryOffsetX
+            : 0d;
+        var entryOffset = NotationMode != MusicNotationMode.None && _notationNotes.Count > 0
+            ? notationEntryOffset
+            : fallbackEntryOffset;
+        foreach (var chip in newChipEntries)
+        {
+            chip.EntryTransform.X = entryOffset;
+        }
+
+        StartEntryAnimation(newChipEntries, entryOffset, duration);
     }
 
     public void UpdateProgress(IReadOnlyList<int> satisfiedPressIndices, IReadOnlyList<char> heldKeys)
     {
-        OnUiThread(() => ApplyProgress(satisfiedPressIndices, heldKeys));
+        OnUiThread(() => ApplyProgress(satisfiedPressIndices, heldKeys, animatePress: true));
     }
 
     /// <summary>
-    /// 段内进度变化：状态面板给已弹完的按键打勾，画面上的引导圈换成
+    /// 段内进度变化：状态面板给已弹完的按键打勾，画面上的提示圈换成
     /// 「已弹完（绿、缩小变淡）／已按下（亮金、停在琴键上呼吸）／待按（青色锚圈 + 往外扩散的涟漪）」。
     /// 每次都按当前状态整体重算，所以按错清空本段之后也能正确回到「待按」。
     /// </summary>
-    private void ApplyProgress(IReadOnlyList<int> satisfiedPressIndices, IReadOnlyList<char> heldKeys)
+    private void ApplyProgress(IReadOnlyList<int> satisfiedPressIndices, IReadOnlyList<char> heldKeys, bool animatePress = false)
     {
         if (_isClosing)
         {
             return;
         }
 
+        var previousSatisfiedCount = _satisfiedGlobal.Count;
+        var hadErrorFlash = _errorPressStart < _errorPressEndExclusive;
+        _errorPressStart = 0;
+        _errorPressEndExclusive = 0;
+        _notationErrorTimer?.Stop();
+
         var satisfied = new HashSet<int>(satisfiedPressIndices);
         var held = heldKeys.Count == 0 ? null : new HashSet<char>(heldKeys);
 
-        for (var i = 0; i < _chips.Count; i++)
+        foreach (var chip in _chips)
         {
-            var done = satisfied.Contains(i);
-            var chip = _chips[i];
+            if (chip.Kind != ChipKind.Press || chip.IsPreview || chip.IsHistory)
+            {
+                continue;
+            }
+
+            var done = satisfied.Contains(chip.LocalIndex);
             chip.Background = done ? ChipSatisfiedBrush : ChipPendingBrush;
             chip.BorderBrush = done ? SatisfiedBrush : PendingRingBrush;
             chip.Foreground = done ? ChipTextSatisfiedBrush : ChipTextPendingBrush;
         }
 
-        if (_chips.Count > 0)
+        var activeLocal = -1;
+        for (var i = 0; i < _segmentPresses.Length; i++)
         {
-            KeyChips.Items.Refresh();
+            if (!satisfied.Contains(i))
+            {
+                activeLocal = i;
+                break;
+            }
+        }
+
+        _activePressIndex = activeLocal >= 0 ? _segmentFirstPressIndex + activeLocal : -1;
+        _satisfiedGlobal.Clear();
+        foreach (var local in satisfied)
+        {
+            _satisfiedGlobal.Add(_segmentFirstPressIndex + local);
+        }
+
+        if (hadErrorFlash)
+        {
+            RestoreCurrentChipColors();
+        }
+
+        RefreshNotation();
+
+        if (animatePress && _hasSegment)
+        {
+            var completedNow = satisfied.Count > previousSatisfiedCount;
+            var regressed = satisfied.Count < previousSatisfiedCount;
+            if (completedNow || regressed)
+            {
+                var now = Environment.TickCount64;
+                double duration;
+                if (completedNow)
+                {
+                    var interval = _lastCompletedPressAt > 0 ? now - _lastCompletedPressAt : long.MaxValue;
+                    duration = ComputePressSlideDuration(interval);
+                    _lastCompletedPressAt = now;
+                    _lastPressSlideDurationMs = duration;
+                }
+                else
+                {
+                    _lastCompletedPressAt = 0;
+                    duration = BaseSlideDurationMs;
+                }
+
+                ComputeScrollTarget(satisfied.Count, out var chipTarget, out var notationTarget);
+                StartSlideAnimation(chipTarget, notationTarget, duration);
+            }
         }
 
         foreach (var visual in _keys.Values)
@@ -342,42 +514,77 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         }
     }
 
-    public void UpdateError(string wrongKeys)
+    public void UpdateError(string wrongKeys, string rollbackHint, int errorPressStart, int errorPressEndExclusive)
     {
-        OnUiThread(() => UpdateErrorCore(wrongKeys));
+        OnUiThread(() => UpdateErrorCore(wrongKeys, rollbackHint, errorPressStart, errorPressEndExclusive));
     }
 
-    private void UpdateErrorCore(string wrongKeys)
+    private void UpdateErrorCore(string wrongKeys, string rollbackHint, int errorPressStart, int errorPressEndExclusive)
     {
         if (_isClosing)
         {
             return;
         }
 
+        _errorPressStart = errorPressStart;
+        _errorPressEndExclusive = Math.Max(errorPressStart, errorPressEndExclusive);
+
+        var action = string.IsNullOrEmpty(rollbackHint) ? "本段重新来一次" : rollbackHint;
         HintText.Foreground = ErrorBrush;
         HintText.Text = string.IsNullOrEmpty(wrongKeys)
-            ? "按错了，本段重新来一次"
-            : $"按错（{wrongKeys}），本段重新来一次";
+            ? $"按错了，{action}"
+            : $"按错（{wrongKeys}），{action}";
 
-        foreach (var chip in _chips)
+        if (_errorPressStart < _errorPressEndExclusive)
         {
-            chip.Background = ChipErrorBrush;
-            chip.BorderBrush = ErrorBrush;
-            chip.Foreground = ChipTextErrorBrush;
+            foreach (var chip in _chips)
+            {
+                if (chip.Kind != ChipKind.Press || chip.IsHistory)
+                {
+                    continue;
+                }
+
+                if (chip.GlobalIndex < _errorPressStart || chip.GlobalIndex >= _errorPressEndExclusive)
+                {
+                    continue;
+                }
+
+                chip.Background = ChipErrorBrush;
+                chip.BorderBrush = ErrorBrush;
+                chip.Foreground = ChipTextErrorBrush;
+            }
         }
 
-        KeyChips.Items.Refresh();
+        RefreshNotation();
+        _notationErrorTimer ??= CreateNotationErrorTimer();
+        _notationErrorTimer.Stop();
+        _notationErrorTimer.Start();
 
         var now = Environment.TickCount64;
         foreach (var visual in _keys.Values)
         {
-            if (visual.IsActive)
+            if (visual.IsActive && IsKeyInErrorPresses(visual.Key))
             {
                 visual.FlashError(now);
             }
         }
 
         ScheduleHintRestore();
+    }
+
+    private bool IsKeyInErrorPresses(char key)
+    {
+        var localStart = Math.Max(0, _errorPressStart - _segmentFirstPressIndex);
+        var localEnd = Math.Min(_segmentPresses.Length, _errorPressEndExclusive - _segmentFirstPressIndex);
+        for (var i = localStart; i < localEnd; i++)
+        {
+            if (_segmentPresses[i].Keys.Contains(key))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>玩家抢拍（段内顺序不对）：不清段、不报错，只提示当前该按的是哪一次按键</summary>
@@ -447,8 +654,31 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         }
 
         HintText.Foreground = HintBrush;
-        HintText.Text = string.IsNullOrEmpty(reason) ? "引导式跟弹已结束" : $"引导式跟弹已结束：{reason}";
+        HintText.Text = string.IsNullOrEmpty(reason) ? "练习模式已结束" : $"练习模式已结束：{reason}";
 
+        _notationErrorTimer?.Stop();
+        _errorPressStart = 0;
+        _errorPressEndExclusive = 0;
+        StopSlideAnimation();
+        FinishEntryAnimation();
+        _chipsTransform.X = 0;
+        _historyPresses = [];
+        _previewPresses = [];
+        _notationNotes = [];
+        _historySize = 0;
+        _visiblePreviewCount = 0;
+        _chipsStartPressIndex = -1;
+        _chipsLoadedEndExclusive = -1;
+        _chipsLastMeasureIndex = null;
+        _chipsFallbackEndX = 0d;
+        _lastCompletedPressAt = 0;
+        _lastPressSlideDurationMs = BaseSlideDurationMs;
+        _satisfiedGlobal.Clear();
+        _activePressIndex = -1;
+        _hasSegment = false;
+        NotationView.Clear();
+        NotationView.Visibility = Visibility.Collapsed;
+        NotationHost.Visibility = Visibility.Collapsed;
         ClearRings();
     }
 
@@ -463,6 +693,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         _renderTimer.Stop();
         _followTimer.Stop();
         _hintTimer?.Stop();
+        _notationErrorTimer?.Stop();
     }
 
     private void OnExitClick(object sender, RoutedEventArgs e)
@@ -497,7 +728,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     }
 
     /// <summary>
-    /// 按当前段落（以及现场微调后的位置）重建引导圈：本段要按的每个键一个圈。
+    /// 按当前段落（以及现场微调后的位置）重建提示圈：本段要按的每个键一个圈。
     /// </summary>
     private void RebuildRings(IReadOnlyDictionary<char, GuidedKeyPosition> positions)
     {
@@ -542,6 +773,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         Top = rect.Top / _dpiScaleY;
         Width = rect.Width / _dpiScaleX;
         Height = rect.Height / _dpiScaleY;
+        FitStatusPanel();
     }
 
     /// <summary>
@@ -610,18 +842,584 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     /// </summary>
     private void FitStatusPanel()
     {
-        StatusPanel.MaxWidth = Math.Max(240, Width - 80);
+        var maxPanelWidth = Math.Max(240, Width - 80);
+        StatusPanel.MaxWidth = maxPanelWidth;
+        var contentWidth = Math.Clamp(maxPanelWidth - 38, 240, 960);
+        ChipViewport.Width = contentWidth;
+        KeyChips.Width = contentWidth;
+        KeyChips.Height = ChipViewport.Height;
+        NotationHost.Width = contentWidth;
+        NotationView.Width = contentWidth;
     }
 
-    private void RefreshChips(IReadOnlyList<MusicGuidedPress> presses)
+    private void ResetChipStream(int startPressIndex)
     {
         _chips.Clear();
-        foreach (var press in presses)
+        _chipsTransform.X = 0d;
+        _chipsFallbackEndX = 0d;
+        _chipsStartPressIndex = startPressIndex;
+        _chipsLoadedEndExclusive = startPressIndex;
+        _chipsLastMeasureIndex = null;
+    }
+
+    private void TrimChipStream(int newStart)
+    {
+        if (_chips.Count == 0)
         {
-            _chips.Add(new ChipVisual(press.Display));
+            _chipsStartPressIndex = newStart;
+            _chipsLoadedEndExclusive = Math.Max(_chipsLoadedEndExclusive, newStart);
+            return;
         }
 
-        KeyChips.Items.Refresh();
+        if (newStart <= _chipsStartPressIndex)
+        {
+            return;
+        }
+
+        var removedAny = false;
+        while (_chips.Count > 0)
+        {
+            var first = _chips[0];
+            if (first.Kind == ChipKind.Press && first.GlobalIndex >= newStart)
+            {
+                break;
+            }
+
+            _chips.RemoveAt(0);
+            removedAny = true;
+        }
+
+        if (removedAny)
+        {
+            _chipsStartPressIndex = newStart;
+        }
+
+        if (_chips.Count == 0)
+        {
+            _chipsTransform.X = 0d;
+            _chipsFallbackEndX = 0d;
+            _chipsStartPressIndex = newStart;
+            _chipsLoadedEndExclusive = Math.Max(_chipsLoadedEndExclusive, newStart);
+            _chipsLastMeasureIndex = null;
+        }
+    }
+
+    private double SyncChips(int newStart, int newEndExclusive, bool reset, List<ChipVisual> newEntries)
+    {
+        if (reset)
+        {
+            ResetChipStream(newStart);
+        }
+        else
+        {
+            TrimChipStream(newStart);
+        }
+
+        UpdateExistingChipRoles();
+
+        var hasExisting = _chips.Count > 0;
+        var existingRightVisual = _chipsFallbackEndX + _chipsTransform.X;
+        var pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        var loadedEnd = _chipsLoadedEndExclusive;
+        var segmentEnd = _segmentFirstPressIndex + _segmentPresses.Length;
+        var availableEnd = segmentEnd + _previewPresses.Length;
+        var maxEnd = Math.Min(newEndExclusive, availableEnd);
+
+        for (var index = loadedEnd; index < maxEnd; index++)
+        {
+            if (!TryGetLoadedPress(index, out var press))
+            {
+                break;
+            }
+
+            var isHistory = index < _segmentFirstPressIndex;
+            var isCurrent = !isHistory && index < segmentEnd;
+            var isPreview = !isHistory && !isCurrent;
+            AppendMeasureBarIfNeeded(press.MeasureIndex, newEntries);
+
+            var chip = ChipVisual.CreatePress(
+                press.Display,
+                pixelsPerDip,
+                isCurrent ? index - _segmentFirstPressIndex : -1,
+                isPreview,
+                index,
+                isHistory);
+            chip.FallbackX = _chipsFallbackEndX;
+            _chipsFallbackEndX += chip.VisualWidth;
+            _chips.Add(chip);
+            newEntries.Add(chip);
+            _chipsLoadedEndExclusive = index + 1;
+        }
+
+        if (!hasExisting || newEntries.Count == 0)
+        {
+            return 0d;
+        }
+
+        var viewportWidth = ResolveChipViewportWidth();
+        return viewportWidth > 0d ? Math.Max(0d, viewportWidth - existingRightVisual) : 0d;
+    }
+
+    private bool TryGetLoadedPress(int index, out MusicGuidedPress press)
+    {
+        var historyStart = _segmentFirstPressIndex - _historyPresses.Length;
+        if (index >= historyStart && index < _segmentFirstPressIndex)
+        {
+            press = _historyPresses[index - historyStart];
+            return true;
+        }
+
+        var segmentEnd = _segmentFirstPressIndex + _segmentPresses.Length;
+        if (index >= _segmentFirstPressIndex && index < segmentEnd)
+        {
+            press = _segmentPresses[index - _segmentFirstPressIndex];
+            return true;
+        }
+
+        if (index >= segmentEnd && index < segmentEnd + _previewPresses.Length)
+        {
+            press = _previewPresses[index - segmentEnd];
+            return true;
+        }
+
+        press = null!;
+        return false;
+    }
+
+    private void UpdateExistingChipRoles()
+    {
+        var segmentEnd = _segmentFirstPressIndex + _segmentPresses.Length;
+        foreach (var chip in _chips)
+        {
+            if (chip.Kind != ChipKind.Press || chip.GlobalIndex < 0)
+            {
+                continue;
+            }
+
+            var isHistory = chip.GlobalIndex < _segmentFirstPressIndex;
+            var isCurrent = !isHistory && chip.GlobalIndex < segmentEnd;
+            var isPreview = !isHistory && !isCurrent;
+            var localIndex = isCurrent ? chip.GlobalIndex - _segmentFirstPressIndex : -1;
+            chip.SetRole(localIndex, isPreview, isHistory);
+        }
+    }
+
+    private void AppendMeasureBarIfNeeded(int measureIndex, List<ChipVisual> newEntries)
+    {
+        if (measureIndex < 0)
+        {
+            return;
+        }
+
+        if (_chipsLastMeasureIndex.HasValue && _chipsLastMeasureIndex.Value != measureIndex)
+        {
+            var bar = ChipVisual.CreateMeasureBar(measureIndex);
+            bar.FallbackX = _chipsFallbackEndX;
+            _chipsFallbackEndX += bar.VisualWidth;
+            _chips.Add(bar);
+            newEntries.Add(bar);
+        }
+
+        _chipsLastMeasureIndex = measureIndex;
+    }
+
+    private double ResolveChipViewportWidth()
+    {
+        if (!double.IsNaN(ChipViewport.Width) && ChipViewport.Width > 0d)
+        {
+            return ChipViewport.Width;
+        }
+
+        return ChipViewport.ActualWidth > 0d ? ChipViewport.ActualWidth : 0d;
+    }
+
+    private void ComputeScrollTarget(int satisfiedCount, out double chipTarget, out double notationTarget)
+    {
+        chipTarget = 0d;
+        notationTarget = 0d;
+        if (_segmentPresses.Length == 0 && _previewPresses.Length == 0)
+        {
+            return;
+        }
+
+        var baseStart = Math.Max(0, _segmentFirstPressIndex - _historyPresses.Length);
+        var desiredStart = Math.Max(0, _segmentFirstPressIndex + satisfiedCount - _historySize);
+        var targetStart = Math.Max(baseStart, desiredStart);
+
+        if (_chipsLoadedEndExclusive > baseStart)
+        {
+            targetStart = Math.Min(targetStart, _chipsLoadedEndExclusive - 1);
+        }
+
+        if (NotationMode != MusicNotationMode.None
+            && _notationNotes.Count > 0
+            && NotationView.TryGetPressScrollOffsetX(targetStart, out var scrollOffset))
+        {
+            chipTarget = scrollOffset;
+            notationTarget = scrollOffset;
+            return;
+        }
+
+        if (TryGetChipFallbackX(_chips, targetStart, out var fallbackX))
+        {
+            chipTarget = -fallbackX;
+            notationTarget = chipTarget;
+        }
+    }
+
+    private static double ComputePressSlideDuration(long intervalMs)
+    {
+        if (intervalMs <= 0 || intervalMs >= 2000)
+        {
+            return BaseSlideDurationMs;
+        }
+
+        return Math.Clamp(intervalMs, MinSlideDurationMs, BaseSlideDurationMs);
+    }
+
+    private double ResolveTransitionDuration()
+    {
+        if (_lastCompletedPressAt <= 0)
+        {
+            return BaseSlideDurationMs;
+        }
+
+        var elapsed = Environment.TickCount64 - _lastCompletedPressAt;
+        if (elapsed < 0 || elapsed > 250)
+        {
+            return BaseSlideDurationMs;
+        }
+
+        return Math.Max(MinSlideDurationMs, _lastPressSlideDurationMs - elapsed);
+    }
+
+    private void StartSlideAnimation(double chipTarget, double notationTarget, double durationMs)
+    {
+        _slideVersion++;
+        _slideTracks.Clear();
+
+        if (!_renderTimer.IsEnabled)
+        {
+            _chipsTransform.X = chipTarget;
+            if (NotationMode != MusicNotationMode.None && _notationNotes.Count > 0)
+            {
+                NotationView.ScrollOffsetX = notationTarget;
+            }
+
+            return;
+        }
+
+        AddSlideTrack(_slideTracks, _chipsTransform.X, chipTarget, value => _chipsTransform.X = value);
+        if (NotationMode != MusicNotationMode.None && _notationNotes.Count > 0)
+        {
+            AddSlideTrack(_slideTracks, NotationView.ScrollOffsetX, notationTarget, value => NotationView.ScrollOffsetX = value);
+        }
+
+        if (_slideTracks.Count == 0)
+        {
+            FinishSlideAnimation();
+            return;
+        }
+
+        _slideStartedAt = Environment.TickCount64;
+        _slideDurationMs = Math.Max(1d, durationMs);
+    }
+
+    private static void AddSlideTrack(List<SlideTrack> tracks, double from, double to, Action<double> apply)
+    {
+        if (Math.Abs(to - from) <= 0.01d)
+        {
+            return;
+        }
+
+        tracks.Add(new SlideTrack(apply, from, to));
+    }
+
+    private void StopSlideAnimation()
+    {
+        _slideVersion++;
+        _slideTracks.Clear();
+    }
+
+    private void FinishSlideAnimation()
+    {
+        var version = ++_slideVersion;
+        if (_slideTracks.Count == 0)
+        {
+            return;
+        }
+
+        var tracks = _slideTracks.ToArray();
+        _slideTracks.Clear();
+        foreach (var track in tracks)
+        {
+            if (_slideVersion != version)
+            {
+                return;
+            }
+
+            track.Apply(track.To);
+        }
+    }
+
+    private void StartEntryAnimation(IReadOnlyList<ChipVisual> newEntries, double notationEntryOffset, double durationMs)
+    {
+        var transforms = new List<EntryTransformTrack>();
+        if (newEntries.Count > 0)
+        {
+            var chipEntryOffset = newEntries[0].EntryTransform.X;
+            if (chipEntryOffset > 0.5d)
+            {
+                foreach (var chip in newEntries)
+                {
+                    transforms.Add(new EntryTransformTrack(chip.EntryTransform, chipEntryOffset));
+                }
+            }
+            else
+            {
+                foreach (var chip in newEntries)
+                {
+                    chip.EntryTransform.X = 0d;
+                }
+            }
+        }
+
+        var hasNotationEntry = notationEntryOffset > 0.5d
+                               && NotationMode != MusicNotationMode.None
+                               && _notationNotes.Count > 0;
+        if (NotationMode != MusicNotationMode.None && _notationNotes.Count > 0)
+        {
+            NotationView.NewNotesEntryOffsetX = hasNotationEntry ? notationEntryOffset : 0d;
+        }
+
+        if (transforms.Count == 0 && !hasNotationEntry)
+        {
+            return;
+        }
+
+        if (!_renderTimer.IsEnabled)
+        {
+            foreach (var track in transforms)
+            {
+                track.Transform.X = 0d;
+            }
+
+            if (hasNotationEntry)
+            {
+                NotationView.NewNotesEntryOffsetX = 0d;
+            }
+
+            return;
+        }
+
+        _entryAnimation = new EntryAnimation(
+            Environment.TickCount64,
+            Math.Max(1d, durationMs),
+            transforms,
+            hasNotationEntry ? notationEntryOffset : 0d);
+    }
+
+    private void FinishEntryAnimation()
+    {
+        var animation = _entryAnimation;
+        if (animation == null)
+        {
+            return;
+        }
+
+        _entryAnimation = null;
+        foreach (var track in animation.Transforms)
+        {
+            if (_entryAnimation != null)
+            {
+                return;
+            }
+
+            track.Transform.X = 0d;
+        }
+
+        if (animation.NotationFrom > 0d)
+        {
+            NotationView.NewNotesEntryOffsetX = 0d;
+        }
+    }
+
+    private void UpdateChipLayout()
+    {
+        var useNotation = NotationMode != MusicNotationMode.None && _notationNotes.Count > 0;
+        foreach (var chip in _chips)
+        {
+            var left = chip.FallbackX;
+            if (useNotation)
+            {
+                if (chip.Kind == ChipKind.Press)
+                {
+                    if (NotationView.TryGetPressCenterX(chip.GlobalIndex, out var centerX))
+                    {
+                        left = centerX - chip.VisualWidth / 2d;
+                    }
+                }
+                else if (chip.MeasureIndex >= 0
+                         && NotationView.TryGetMeasureBarCenterX(chip.MeasureIndex, out var barX))
+                {
+                    left = barX - chip.VisualWidth / 2d;
+                }
+            }
+
+            chip.CanvasLeft = left;
+        }
+    }
+
+    private static bool TryGetChipFallbackX(IReadOnlyList<ChipVisual> chips, int globalIndex, out double x)
+    {
+        foreach (var chip in chips)
+        {
+            if (chip.Kind == ChipKind.Press && chip.GlobalIndex == globalIndex)
+            {
+                x = chip.FallbackX;
+                return true;
+            }
+        }
+
+        x = 0d;
+        return false;
+    }
+
+    private void UpdateSlideAnimations(long now)
+    {
+        if (_slideTracks.Count > 0)
+        {
+            var version = _slideVersion;
+            var tracks = _slideTracks.ToArray();
+            var elapsed = Math.Max(0, now - _slideStartedAt);
+            var t = Math.Clamp(elapsed / Math.Max(1d, _slideDurationMs), 0d, 1d);
+            var eased = 1d - Math.Pow(1d - t, 3d);
+            foreach (var track in tracks)
+            {
+                if (_slideVersion != version)
+                {
+                    break;
+                }
+
+                track.Apply(track.From + (track.To - track.From) * eased);
+            }
+
+            if (t >= 1d && _slideVersion == version)
+            {
+                FinishSlideAnimation();
+            }
+        }
+
+        UpdateEntryAnimation(now);
+    }
+
+    private void UpdateEntryAnimation(long now)
+    {
+        var animation = _entryAnimation;
+        if (animation == null)
+        {
+            return;
+        }
+
+        var elapsed = Math.Max(0, now - animation.StartedAt);
+        var t = Math.Clamp(elapsed / Math.Max(1d, animation.DurationMs), 0d, 1d);
+        var remaining = (1d - t) * (1d - t) * (1d - t);
+        foreach (var track in animation.Transforms)
+        {
+            if (!ReferenceEquals(_entryAnimation, animation))
+            {
+                return;
+            }
+
+            track.Transform.X = track.From * remaining;
+        }
+
+        if (!ReferenceEquals(_entryAnimation, animation))
+        {
+            return;
+        }
+
+        if (animation.NotationFrom > 0d)
+        {
+            NotationView.NewNotesEntryOffsetX = animation.NotationFrom * remaining;
+            if (!ReferenceEquals(_entryAnimation, animation))
+            {
+                return;
+            }
+        }
+
+        if (t >= 1d)
+        {
+            FinishEntryAnimation();
+        }
+    }
+
+    private void RefreshNotation()
+    {
+        if (NotationMode == MusicNotationMode.None || _notationNotes.Count == 0)
+        {
+            NotationHost.Visibility = Visibility.Collapsed;
+            NotationView.Visibility = Visibility.Collapsed;
+            NotationView.Clear();
+            return;
+        }
+
+        var keyNotes = KeyMidiNotes ?? new Dictionary<char, int>();
+        NotationHost.Visibility = Visibility.Visible;
+        NotationView.Visibility = Visibility.Visible;
+        NotationView.SetState(
+            NotationMode,
+            _notationNotes,
+            keyNotes,
+            _segmentFirstPressIndex,
+            _segmentPresses.Length,
+            _satisfiedGlobal,
+            _activePressIndex,
+            _errorPressStart,
+            _errorPressEndExclusive);
+    }
+
+    private DispatcherTimer CreateNotationErrorTimer()
+    {
+        var timer = new DispatcherTimer { Interval = ErrorFlashDuration };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (!_isClosing)
+            {
+                _errorPressStart = 0;
+                _errorPressEndExclusive = 0;
+                RestoreCurrentChipColors();
+                RefreshNotation();
+            }
+        };
+        return timer;
+    }
+
+    private void RestoreCurrentChipColors()
+    {
+        var segmentEnd = _segmentFirstPressIndex + _segmentPresses.Length;
+        foreach (var chip in _chips)
+        {
+            if (chip.Kind != ChipKind.Press)
+            {
+                continue;
+            }
+
+            var isHistory = chip.GlobalIndex < _segmentFirstPressIndex;
+            var isCurrent = !isHistory && chip.GlobalIndex < segmentEnd;
+            var isPreview = !isHistory && !isCurrent;
+            if (!isCurrent)
+            {
+                chip.SetRole(-1, isPreview, isHistory);
+                continue;
+            }
+
+            var done = _satisfiedGlobal.Contains(chip.GlobalIndex);
+            chip.Background = done ? ChipSatisfiedBrush : ChipPendingBrush;
+            chip.BorderBrush = done ? SatisfiedBrush : PendingRingBrush;
+            chip.Foreground = done ? ChipTextSatisfiedBrush : ChipTextPendingBrush;
+        }
     }
 
     private void ScheduleHintRestore()
@@ -642,7 +1440,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     /// 游戏是否在前台（结果缓存 <see cref="GameActiveCheckInterval"/> 毫秒，避免每帧查一次进程名）。
     ///
     /// 覆盖层是置顶且点击穿透的，玩家随时可能切到别的程序；这时按下的 Esc / Ctrl 组合键都不该
-    /// 作用到引导会话上，否则在别处关个对话框就把整个跟弹会话退掉了。
+    /// 作用到练习会话上，否则在别处关个对话框就把整个练习会话退掉了。
     /// </summary>
     private bool IsGameActive()
     {
@@ -662,13 +1460,26 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     /// </summary>
     private void RenderFrame()
     {
-        if (_isClosing)
+        if (_isClosing || _isRendering)
         {
             return;
         }
 
+        _isRendering = true;
+        try
+        {
+            RenderFrameCore();
+        }
+        finally
+        {
+            _isRendering = false;
+        }
+    }
+
+    private void RenderFrameCore()
+    {
         // 窗口是点击穿透的、拿不到键盘焦点，所以用异步键状态检测来支持 Esc 退出与现场微调。
-        // 只在游戏处于前台时才认这些热键：切到别的程序后按 Esc / Ctrl 不该影响引导会话。
+        // 只在游戏处于前台时才认这些热键：切到别的程序后按 Esc / Ctrl 不该影响练习会话。
         var gameActive = IsGameActive();
         if (gameActive && IsKeyDown((int)User32.VK.VK_ESCAPE))
         {
@@ -676,6 +1487,10 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
             {
                 _escapeHeld = true;
                 ExitRequested?.Invoke();
+                if (_isClosing)
+                {
+                    return;
+                }
             }
         }
         else
@@ -684,16 +1499,26 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         }
 
         PollCalibration(gameActive);
+        if (_isClosing)
+        {
+            return;
+        }
 
         // 游戏窗口在会话进行中被移动 / 缩放时，让会话把键位重新算一遍。
         PumpSession();
+        if (_isClosing)
+        {
+            return;
+        }
+
+        var now = Environment.TickCount64;
+        UpdateSlideAnimations(now);
 
         if (_keys.Count == 0)
         {
             return;
         }
 
-        var now = Environment.TickCount64;
         var period = Math.Max(200, ContractionPeriod.TotalMilliseconds);
         var phase = (now - _contractionStart) / period;
 
@@ -725,7 +1550,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     }
 
     /// <summary>
-    /// 现场微调引导圈位置：按住 Ctrl 再按方向键 / [ ] / , . / PgUp PgDn。
+    /// 现场微调提示圈位置：按住 Ctrl 再按方向键 / [ ] / , . / PgUp PgDn。
     /// 只有「游戏在前台 + 按住 Ctrl」才响应，避免正常弹奏或切到别的程序时误触把键位改跑。
     /// </summary>
     private void PollCalibration(bool gameActive)
@@ -839,7 +1664,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     }
 
     /// <summary>
-    /// 重新识别键位：会话会先把覆盖层从屏幕上撤下来（免得把引导圈自己截进去），
+    /// 重新识别键位：会话会先把覆盖层从屏幕上撤下来（免得把提示圈自己截进去），
     /// 抓一帧游戏画面重新量，量到就写回键位参数并立刻重画。
     ///
     /// 抓帧与识别在会话里被放到后台线程（见 <see cref="MusicGuidedSession.RedetectKeysAsync"/>）：
@@ -884,7 +1709,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
             return;
         }
 
-        // 记下「这套数字是玩家自己调的」：下次开始引导就不要再自动识别把它们覆盖掉
+        // 记下「这套数字是玩家自己调的」：下次开始练习就不要再自动识别把它们覆盖掉
         // （用户要求：手动微调保存后，下次打开还是上次调好的位置）。
         if (KeyLayout != null)
         {
@@ -958,7 +1783,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         return _downKeys.Add(virtualKey);
     }
 
-    /// <summary>引导圈的四种状态</summary>
+    /// <summary>提示圈的四种状态</summary>
     private enum KeyState
     {
         /// <summary>不在本段里</summary>
@@ -975,7 +1800,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     }
 
     /// <summary>
-    /// 一个引导圈 = 套在琴键边缘上的「锚圈」+ 一圈向外扩散的涟漪。
+    /// 一个提示圈 = 套在琴键边缘上的「锚圈」+ 一圈向外扩散的涟漪。
     ///
     /// 锚圈不做收缩动画：它就停在琴键边缘上（半径 = 实测的琴键按钮半径），随时都能看出有没有套准，
     /// 不会出现「圈缩到一半、看不出到底该套哪」的情况；「该按了」由从锚圈往外扩散淡出的涟漪表达。
@@ -1238,23 +2063,190 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     /// <summary>
     /// 状态面板上的键位方块。宽度自适应：和弦的文本是 "E + T" 这种，比单键长得多，
     /// 字号按文本长度降一档，保证整段的键位都能完整显示出来。
+    /// 同一集合里还混排小节线，靠 Kind 控制模板里哪一部分显示。
     /// </summary>
-    private sealed class ChipVisual(string text)
+    private sealed class ChipVisual : INotifyPropertyChanged
     {
-        public string Text { get; set; } = text;
+        private Brush _background = ChipPendingBrush;
+        private Brush _borderBrush = PendingRingBrush;
+        private Brush _foreground = ChipTextPendingBrush;
+        private double _canvasLeft;
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public ChipKind Kind { get; init; }
+
+        public string Text { get; init; } = string.Empty;
+
+        public bool IsPreview { get; private set; }
+
+        public bool IsHistory { get; private set; }
+
+        /// <summary>该按键在整首曲目中的全局序号，用于对齐流式滚动窗口</summary>
+        public int GlobalIndex { get; init; } = -1;
+
+        public int LocalIndex { get; private set; } = -1;
+
+        public int MeasureIndex { get; init; } = -1;
 
         /// <summary>单键 19，两三个键的和弦 15，更长的和弦 13</summary>
-        public double FontSize { get; } = text.Length switch
+        public double FontSize { get; init; } = 19;
+
+        public double VisualWidth { get; init; } = MusicChipMetrics.MeasureBarWidth;
+
+        public double FallbackX { get; set; }
+
+        public double CanvasLeft
         {
-            <= 2 => 19,
-            <= 5 => 15,
-            _ => 13
-        };
+            get => _canvasLeft;
+            set
+            {
+                if (Math.Abs(_canvasLeft - value) < 0.001d)
+                {
+                    return;
+                }
 
-        public Brush Background { get; set; } = ChipPendingBrush;
+                _canvasLeft = value;
+                OnPropertyChanged(nameof(CanvasLeft));
+            }
+        }
 
-        public Brush BorderBrush { get; set; } = PendingRingBrush;
+        public TranslateTransform EntryTransform { get; } = new();
 
-        public Brush Foreground { get; set; } = ChipTextPendingBrush;
+        public Brush Background
+        {
+            get => _background;
+            set
+            {
+                if (ReferenceEquals(_background, value))
+                {
+                    return;
+                }
+
+                _background = value;
+                OnPropertyChanged(nameof(Background));
+            }
+        }
+
+        public Brush BorderBrush
+        {
+            get => _borderBrush;
+            set
+            {
+                if (ReferenceEquals(_borderBrush, value))
+                {
+                    return;
+                }
+
+                _borderBrush = value;
+                OnPropertyChanged(nameof(BorderBrush));
+            }
+        }
+
+        public Brush Foreground
+        {
+            get => _foreground;
+            set
+            {
+                if (ReferenceEquals(_foreground, value))
+                {
+                    return;
+                }
+
+                _foreground = value;
+                OnPropertyChanged(nameof(Foreground));
+            }
+        }
+
+        public Visibility ChipVisibility => Kind == ChipKind.Press ? Visibility.Visible : Visibility.Collapsed;
+
+        public Visibility BarVisibility => Kind == ChipKind.MeasureBar ? Visibility.Visible : Visibility.Collapsed;
+
+        public void SetRole(int localIndex, bool isPreview, bool isHistory)
+        {
+            LocalIndex = localIndex;
+            IsPreview = isPreview;
+            IsHistory = isHistory;
+            if (isHistory)
+            {
+                Background = ChipSatisfiedBrush;
+                BorderBrush = SatisfiedBrush;
+                Foreground = ChipTextSatisfiedBrush;
+            }
+            else if (isPreview)
+            {
+                Background = ChipPreviewBackgroundBrush;
+                BorderBrush = ChipPreviewBorderBrush;
+                Foreground = ChipPreviewTextBrush;
+            }
+            else
+            {
+                Background = ChipPendingBrush;
+                BorderBrush = PendingRingBrush;
+                Foreground = ChipTextPendingBrush;
+            }
+        }
+
+        public static ChipVisual CreatePress(
+            string text,
+            double pixelsPerDip,
+            int localIndex,
+            bool isPreview,
+            int globalIndex = -1,
+            bool isHistory = false)
+        {
+            var chip = new ChipVisual
+            {
+                Kind = ChipKind.Press,
+                Text = text,
+                GlobalIndex = globalIndex,
+                FontSize = MusicChipMetrics.GetPressFontSize(text),
+                VisualWidth = MusicChipMetrics.MeasurePressWidth(text, pixelsPerDip)
+            };
+            chip.SetRole(localIndex, isPreview, isHistory);
+            return chip;
+        }
+
+        public static ChipVisual CreateMeasureBar(int measureIndex)
+        {
+            return new ChipVisual
+            {
+                Kind = ChipKind.MeasureBar,
+                MeasureIndex = measureIndex,
+                VisualWidth = MusicChipMetrics.MeasureBarWidth
+            };
+        }
+
+        private void OnPropertyChanged(string propertyName)
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+        }
+    }
+
+    private enum ChipKind
+    {
+        Press,
+        MeasureBar
+    }
+
+    private sealed class EntryAnimation(
+        long startedAt,
+        double durationMs,
+        List<EntryTransformTrack> transforms,
+        double notationFrom)
+    {
+        public long StartedAt { get; } = startedAt;
+        public double DurationMs { get; } = durationMs;
+        public List<EntryTransformTrack> Transforms { get; } = transforms;
+        public double NotationFrom { get; } = notationFrom;
+    }
+
+    private sealed record EntryTransformTrack(TranslateTransform Transform, double From);
+
+    private sealed class SlideTrack(Action<double> apply, double from, double to)
+    {
+        public Action<double> Apply { get; } = apply;
+        public double From { get; } = from;
+        public double To { get; } = to;
     }
 }

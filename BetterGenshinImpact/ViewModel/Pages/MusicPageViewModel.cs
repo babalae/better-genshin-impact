@@ -3,8 +3,10 @@ using BetterGenshinImpact.Core.Script;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.Music.Model;
 using BetterGenshinImpact.GameTask.Music.Service;
+using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.View;
+using BetterGenshinImpact.View.Controls;
 using BetterGenshinImpact.View.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -38,6 +40,7 @@ public partial class MusicPageViewModel : ViewModel
     private readonly IMusicTimelineBuilder _timelineBuilder;
     private readonly IMusicStateStore _stateStore;
     private readonly ISnackbarService _snackbarService;
+    private readonly GameRuntimeService _gameRuntimeService;
     private readonly ILogger<MusicPageViewModel> _logger = App.GetLogger<MusicPageViewModel>();
     private CancellationTokenSource? _refreshCancellationTokenSource;
     private CancellationTokenSource? _coverLoadCancellationTokenSource;
@@ -51,6 +54,9 @@ public partial class MusicPageViewModel : ViewModel
     private bool _isInitialized;
     private string _lastSavedPlaybackPath = string.Empty;
     private long _lastSavedPlaybackSecond = -1;
+    private int _autoPickSuppressionCount;
+    private bool _autoPickOriginalEnabled;
+    private bool _guidedAutoPickSuppressed;
 
     public MusicPageViewModel(
         IMusicLibraryService libraryService,
@@ -60,7 +66,8 @@ public partial class MusicPageViewModel : ViewModel
         IMusicTimelineBuilder timelineBuilder,
         IMusicStateStore stateStore,
         IConfigService configService,
-        ISnackbarService snackbarService)
+        ISnackbarService snackbarService,
+        GameRuntimeService gameRuntimeService)
     {
         _libraryService = libraryService;
         _coverService = coverService;
@@ -69,6 +76,7 @@ public partial class MusicPageViewModel : ViewModel
         _timelineBuilder = timelineBuilder;
         _stateStore = stateStore;
         _snackbarService = snackbarService;
+        _gameRuntimeService = gameRuntimeService;
         Config = configService.Get();
         MusicFolderDisplayText = string.IsNullOrWhiteSpace(Config.MusicConfig.MusicFolder)
             ? "尚未选择曲谱目录"
@@ -104,6 +112,35 @@ public partial class MusicPageViewModel : ViewModel
         _libraryService.FilesChanged += OnLibraryFilesChanged;
         _libraryService.ScoreParseFailed += OnScoreParseFailed;
         _playbackService.SnapshotChanged += OnPlaybackSnapshotChanged;
+        _gameRuntimeService.Stopped += OnGameRuntimeStopped;
+        if (Application.Current != null)
+        {
+            Application.Current.Exit += OnApplicationExit;
+        }
+    }
+
+    private void OnApplicationExit(object? sender, ExitEventArgs e)
+    {
+        StopGuidedSession("应用退出");
+        _playbackService.Stop();
+        RestoreAutoPickSuppressionImmediately();
+    }
+
+    private void OnGameRuntimeStopped(object? sender, EventArgs e)
+    {
+        if (_guidedSession == null && _guidedWindow == null && !IsGuidedPlaying)
+        {
+            return;
+        }
+
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher != null && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(() => StopGuidedSession("截图器已停止"));
+            return;
+        }
+
+        StopGuidedSession("截图器已停止");
     }
 
     public AllConfig Config { get; }
@@ -148,20 +185,20 @@ public partial class MusicPageViewModel : ViewModel
     [NotifyPropertyChangedFor(nameof(InputModeToolTip))]
     private bool _useBackgroundInput = true;
 
-    /// <summary>true = 引导式跟弹，false = 自动演奏</summary>
+    /// <summary>true = 练习模式，false = 自动演奏</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PlayModeDisplayText))]
     private bool _isGuidedPlayMode;
 
-    /// <summary>引导式跟弹进行中（用于界面上显示进度）</summary>
+    /// <summary>练习模式进行中（用于界面上显示进度）</summary>
     [ObservableProperty]
     private bool _isGuidedPlaying;
 
-    /// <summary>引导进度文本，例如「第 2 / 12 段」</summary>
+    /// <summary>练习进度文本，例如「第 2 / 12 段」</summary>
     [ObservableProperty]
     private string _guidedStatusText = string.Empty;
 
-    public string PlayModeDisplayText => IsGuidedPlayMode ? "引导式跟弹" : "自动演奏";
+    public string PlayModeDisplayText => IsGuidedPlayMode ? "练习模式" : "自动演奏";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PlaybackModeSymbol))]
@@ -238,7 +275,7 @@ public partial class MusicPageViewModel : ViewModel
 
     public override void OnNavigatedFrom()
     {
-        // 离开音乐页时不要留下置顶的引导层和键盘钩子。
+        // 离开音乐页时不要留下置顶的覆盖层和键盘钩子。
         StopGuidedSession("已离开音乐页面");
     }
 
@@ -347,7 +384,7 @@ public partial class MusicPageViewModel : ViewModel
     {
         Config.MusicConfig.PlayMode = value ? MusicPlayModeNames.Guided : MusicPlayModeNames.Auto;
 
-        // 切模式时把另一条通路停下来，避免「自动演奏」和「引导式跟弹」同时跑。
+        // 切模式时把另一条通路停下来，避免「自动演奏」和「练习模式」同时跑。
         if (value)
         {
             _playbackService.Stop();
@@ -713,7 +750,7 @@ public partial class MusicPageViewModel : ViewModel
         {
             if (IsGuidedPlaying)
             {
-                StopGuidedSession("已停止引导式跟弹");
+                StopGuidedSession("已停止练习模式");
                 return;
             }
 
@@ -777,7 +814,7 @@ public partial class MusicPageViewModel : ViewModel
     {
         if (IsGuidedPlaying)
         {
-            StopGuidedSession("已停止引导式跟弹");
+            StopGuidedSession("已停止练习模式");
         }
 
         _playbackService.Stop();
@@ -1036,13 +1073,74 @@ public partial class MusicPageViewModel : ViewModel
         };
 
         _activePlaybackQueue = queue;
-        _sessionTask = new TaskRunner().RunThreadAsync(
-            () => _playbackService.RunPlaylistAsync(
-                queue,
-                startIndex,
-                options,
-                CancellationContext.Instance.Cts.Token));
+        AcquireAutoPickSuppression();
+        _sessionTask = RunPlaybackSessionAsync(queue, startIndex, options);
         _ = ObserveSessionAsync(_sessionTask);
+    }
+
+    private async Task RunPlaybackSessionAsync(
+        IReadOnlyList<PerformanceScore> queue,
+        int startIndex,
+        MusicPlaybackOptions options)
+    {
+        try
+        {
+            await new TaskRunner().RunThreadAsync(
+                () => _playbackService.RunPlaylistAsync(
+                    queue,
+                    startIndex,
+                    options,
+                    CancellationContext.Instance.Cts.Token));
+        }
+        finally
+        {
+            ReleaseAutoPickSuppression();
+        }
+    }
+
+    private void AcquireAutoPickSuppression()
+    {
+        if (_autoPickSuppressionCount == 0)
+        {
+            _autoPickOriginalEnabled = Config.AutoPickConfig.Enabled;
+            if (Config.AutoPickConfig.Enabled)
+            {
+                Config.AutoPickConfig.Enabled = false;
+                _logger.LogInformation("开始自动演奏或练习模式，暂时关闭自动拾取。");
+            }
+        }
+
+        _autoPickSuppressionCount++;
+    }
+
+    private void ReleaseAutoPickSuppression()
+    {
+        if (_autoPickSuppressionCount <= 0)
+        {
+            return;
+        }
+
+        _autoPickSuppressionCount--;
+        if (_autoPickSuppressionCount == 0 && Config.AutoPickConfig.Enabled != _autoPickOriginalEnabled)
+        {
+            Config.AutoPickConfig.Enabled = _autoPickOriginalEnabled;
+            _logger.LogInformation("自动演奏或练习模式结束，恢复自动拾取设置：{Enabled}", _autoPickOriginalEnabled);
+        }
+    }
+
+    private void RestoreAutoPickSuppressionImmediately()
+    {
+        _guidedAutoPickSuppressed = false;
+        if (_autoPickSuppressionCount <= 0)
+        {
+            return;
+        }
+
+        _autoPickSuppressionCount = 0;
+        if (Config.AutoPickConfig.Enabled != _autoPickOriginalEnabled)
+        {
+            Config.AutoPickConfig.Enabled = _autoPickOriginalEnabled;
+        }
     }
 
     private async Task ObserveSessionAsync(Task sessionTask)
@@ -1058,14 +1156,14 @@ public partial class MusicPageViewModel : ViewModel
     }
 
     /// <summary>
-    /// 开始引导式跟弹：不再自动按键，只在游戏画面上显示每一段的引导圈。
+    /// 开始练习模式：不再自动按键，只在游戏画面上显示每一段的提示圈。
     /// </summary>
     private void StartGuidedSessionAsync(PerformanceScore? musicItem)
     {
         if (musicItem is not { IsValid: true })
         {
             _snackbarService.Show(
-                "无法引导",
+                "无法开始练习",
                 musicItem?.Error ?? "请选择一首有效曲谱。",
                 ControlAppearance.Danger,
                 null,
@@ -1080,13 +1178,15 @@ public partial class MusicPageViewModel : ViewModel
 
         var profile = _profileService.Find(musicItem.OutputProfileName);
         musicItem.OutputProfileName = profile.Name;
+        var sourceProfile = _profileService.Find(musicItem.Instrument);
 
         var timeline = _timelineBuilder.Build(musicItem, profile, Transpose);
-        var presses = MusicGuidedSegmentBuilder.Build(timeline);
+        var chart = MusicGuidedSegmentBuilder.Build(musicItem, timeline, profile, sourceProfile, Transpose);
+        var presses = chart.Presses;
         if (presses.Count == 0)
         {
             _snackbarService.Show(
-                "无法引导",
+                "无法开始练习",
                 "这首曲谱在当前乐器下没有任何可弹奏的按键。",
                 ControlAppearance.Danger,
                 null,
@@ -1099,11 +1199,29 @@ public partial class MusicPageViewModel : ViewModel
         // 覆盖层与会话共用同一份键位参数：这样在覆盖层上现场微调（按住 Ctrl + 方向键）
         // 时，窗口改的就是会话正在用的那份配置，改完立刻重画。
         _guidedWindow.KeyLayout = layoutConfig;
+        _guidedWindow.NotationMode = Config.MusicConfig.GuidedNotationMode switch
+        {
+            MusicGuidedNotationModes.Numbered => MusicNotationMode.Numbered,
+            MusicGuidedNotationModes.Staff => MusicNotationMode.Staff,
+            _ => MusicNotationMode.None
+        };
+        var keyMidiNotes = new Dictionary<char, int>();
+        foreach (var mapping in profile.Mappings)
+        {
+            if (mapping.Key.Length == 1)
+            {
+                keyMidiNotes[char.ToUpperInvariant(mapping.Key[0])] = mapping.MidiNote;
+            }
+        }
+
+        _guidedWindow.KeyMidiNotes = keyMidiNotes;
         _guidedWindow.ExitRequested += OnGuidedExitRequested;
 
         var options = new MusicGuidedSessionOptions
         {
             SegmentSize = Math.Max(1, Config.MusicConfig.GuidedSegmentSize),
+            PreviewSize = Math.Max(0, Config.MusicConfig.GuidedPreviewSize),
+            NotationNotes = chart.NotationNotes,
             OverlayEnabled = Config.MusicConfig.GuidedOverlayEnabled,
             ErrorFlashMilliseconds = Config.MusicConfig.GuidedErrorFlashMilliseconds,
             TrackName = musicItem.DisplayTitle,
@@ -1114,17 +1232,24 @@ public partial class MusicPageViewModel : ViewModel
             AutoDetectKeys = Config.MusicConfig.GuidedAutoDetectKeys,
             // 段内必须按从左往右的顺序弹（默认开；关掉则段内任意顺序都算对）
             StrictOrder = Config.MusicConfig.GuidedStrictOrder,
+            RollbackMode = Config.MusicConfig.GuidedRollbackMode,
+            RollbackNoteCount = Math.Max(1, Config.MusicConfig.GuidedRollbackNoteCount),
+            RollbackMeasureCount = Math.Max(1, Config.MusicConfig.GuidedRollbackMeasureCount),
             Overlay = _guidedWindow,
-            // 用「按进程判断前台」而不是按窗口句柄：引导模式不要求截图器已经绑定游戏窗口，
+            // 用「按进程判断前台」而不是按窗口句柄：练习模式不要求截图器已经绑定游戏窗口，
             // 玩家切出游戏去聊天时也不会把聊天按键误判成琴键。
             IsGameActive = SystemControl.IsGenshinImpactActiveByProcess,
             Logger = message => _logger.LogInformation("{Message}", message),
-            OnSegmentChanged = OnGuidedSegmentChanged
+            OnSegmentChanged = OnGuidedSegmentChanged,
+            OnCompleted = OnGuidedCompleted
         };
+
+        AcquireAutoPickSuppression();
+        _guidedAutoPickSuppressed = true;
 
         // 自动识别琴键位置要截到「演奏界面」，所以先把游戏窗口切到前台再开始：
         // 识别发生在 session.Start() 内部、且在贴覆盖层之前截图（覆盖层也画在游戏画面上，
-        // 先贴上去再截图就可能把引导圈一起截进去）。
+        // 先贴上去再截图就可能把提示圈一起截进去）。
         // 手动校准过的参数不会再去识别，也就不用为了截图切前台。
         if (Config.MusicConfig.GuidedAutoDetectKeys && !layoutConfig.ManualCalibrated)
         {
@@ -1137,9 +1262,9 @@ public partial class MusicPageViewModel : ViewModel
             if (!session.Start())
             {
                 session.Dispose();
-                StopGuidedSession("引导启动失败");
+                StopGuidedSession("练习启动失败");
                 _snackbarService.Show(
-                    "无法引导",
+                    "无法开始练习",
                     "启动键盘监听失败，请检查是否有其他程序占用了输入。",
                     ControlAppearance.Danger,
                     null,
@@ -1150,6 +1275,7 @@ public partial class MusicPageViewModel : ViewModel
             _guidedSession = session;
             _guidedWindow.Session = session;
             IsGuidedPlaying = true;
+            GuidedStatusText = $"第 1 / {session.SegmentCount} 段";
 
             // 玩家是在 BetterGI 界面上双击曲谱的，不把前台还给游戏，
             // 接下来敲的琴键就全落在 BetterGI 自己的窗口上（游戏收不到，判定却会当成按错）。
@@ -1158,19 +1284,20 @@ public partial class MusicPageViewModel : ViewModel
             CurrentPositionMilliseconds = 0;
             CurrentTrackName = musicItem.DisplayTitle;
             CurrentMusicItem = musicItem;
+            var previewNote = options.PreviewSize > 0 ? $"，后续预览 {options.PreviewSize} 次" : string.Empty;
             _snackbarService.Show(
-                "引导式跟弹已开始",
-                $"共 {session.SegmentCount} 段，每段 {options.SegmentSize} 次按键；按 Esc 退出。",
+                "练习模式已开始",
+                $"共 {session.SegmentCount} 段，每段 {options.SegmentSize} 次按键{previewNote}；按 Esc 退出。",
                 ControlAppearance.Success,
                 null,
                 TimeSpan.FromSeconds(4));
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "启动引导式跟弹失败：{TrackName}", musicItem.DisplayTitle);
-            StopGuidedSession("引导启动失败");
+            _logger.LogError(ex, "启动练习模式失败：{TrackName}", musicItem.DisplayTitle);
+            StopGuidedSession("练习启动失败");
             _snackbarService.Show(
-                "无法引导",
+                "无法开始练习",
                 ex.Message,
                 ControlAppearance.Danger,
                 null,
@@ -1179,7 +1306,7 @@ public partial class MusicPageViewModel : ViewModel
     }
 
     /// <summary>
-    /// 引导开始后把前台交还给游戏窗口（覆盖层自己是 WS_EX_NOACTIVATE + 点击穿透的，不会再抢走焦点）。
+    /// 练习开始后把前台交还给游戏窗口（覆盖层自己是 WS_EX_NOACTIVATE + 点击穿透的，不会再抢走焦点）。
     /// </summary>
     private void FocusGameWindow()
     {
@@ -1197,29 +1324,23 @@ public partial class MusicPageViewModel : ViewModel
                 return;
             }
 
-            _logger.LogWarning("引导式跟弹：没有找到原神窗口，无法自动切回游戏，请手动点击游戏窗口。");
+            _logger.LogWarning("练习模式：没有找到原神窗口，无法自动切回游戏，请手动点击游戏窗口。");
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "引导式跟弹：切回游戏窗口失败。");
+            _logger.LogWarning(ex, "练习模式：切回游戏窗口失败。");
         }
     }
 
     /// <summary>
-    /// 引导过程中切换段落：0 表示整首已经弹完，自动收尾。
+    /// 练习过程中切换段落：回退或前进时同步主界面上的段号。
     /// </summary>
     private void OnGuidedSegmentChanged(int segmentIndex, int totalSegments)
     {
         void Update()
         {
-            if (segmentIndex <= 0)
+            if (!IsGuidedPlaying)
             {
-                if (IsGuidedPlaying)
-                {
-                    _logger.LogInformation("引导式跟弹：整首曲目已弹完。");
-                    StopGuidedSession("整首曲目已弹完");
-                }
-
                 return;
             }
 
@@ -1238,16 +1359,40 @@ public partial class MusicPageViewModel : ViewModel
         }
     }
 
+    private void OnGuidedCompleted()
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher == null || dispatcher.CheckAccess())
+        {
+            ReleaseGuidedAutoPickSuppression();
+        }
+        else
+        {
+            dispatcher.BeginInvoke(ReleaseGuidedAutoPickSuppression);
+        }
+    }
+
+    private void ReleaseGuidedAutoPickSuppression()
+    {
+        if (!_guidedAutoPickSuppressed)
+        {
+            return;
+        }
+
+        _guidedAutoPickSuppressed = false;
+        ReleaseAutoPickSuppression();
+    }
+
     private void OnGuidedExitRequested()
     {
         var dispatcher = Application.Current?.Dispatcher;
         if (dispatcher == null || dispatcher.CheckAccess())
         {
-            StopGuidedSession("已退出引导式跟弹");
+            StopGuidedSession("已退出练习模式");
         }
         else
         {
-            dispatcher.BeginInvoke(() => StopGuidedSession("已退出引导式跟弹"));
+            dispatcher.BeginInvoke(() => StopGuidedSession("已退出练习模式"));
         }
     }
 
@@ -1268,6 +1413,8 @@ public partial class MusicPageViewModel : ViewModel
             _guidedWindow.Close();
             _guidedWindow = null;
         }
+
+        ReleaseGuidedAutoPickSuppression();
 
         IsGuidedPlaying = false;
         GuidedStatusText = string.Empty;

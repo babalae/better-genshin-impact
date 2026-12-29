@@ -12,7 +12,7 @@ using OpenCvSharp;
 namespace BetterGenshinImpact.GameTask.Music.Service;
 
 /// <summary>
-/// 引导式跟弹的可视化覆盖层。View 层实现（WPF 置顶窗口），
+/// 练习模式的可视化覆盖层。View 层实现（WPF 置顶窗口），
 /// 服务层只依赖这个抽象，方便以后换实现或做无界面测试。
 /// </summary>
 public interface IMusicGuidedOverlay
@@ -29,12 +29,8 @@ public interface IMusicGuidedOverlay
     /// <summary>隐藏覆盖层</summary>
     void UpdateDetach();
 
-    /// <summary>刷新要显示的段落。index 为段序号（0 起），total 为总段数；
-    /// satisfiedPressIndices 为本段内已经弹完的按键序号（段内序号，允许不连续）；
-    /// presses 里的每一个元素都是「一次按键」（同时按下的和弦算一次）。</summary>
-    void UpdateSegment(int index, int total, IReadOnlyList<MusicGuidedPress> presses,
-        IReadOnlyDictionary<char, GuidedKeyPosition> positions, string trackName,
-        IReadOnlyList<int> satisfiedPressIndices);
+    /// <summary>刷新要显示的段落（包含当前段、后续预览与简谱/五线谱数据）。</summary>
+    void UpdateSegment(MusicGuidedSegmentUpdate update);
 
     /// <summary>本段进度变化。satisfiedPressIndices 为本段内已弹完的按键序号，
     /// heldKeys 为当前按住（但这次按键还没按全）的键。</summary>
@@ -43,8 +39,9 @@ public interface IMusicGuidedOverlay
     /// <summary>玩家在覆盖层上要求退出（例如按了 Esc 或点了右上角的 ✕）</summary>
     event Action? ExitRequested;
 
-    /// <summary>玩家按错了：当前段被清空重来</summary>
-    void UpdateError(string wrongKeys);
+    /// <summary>玩家按错了：rollbackHint 说明回退结果；errorPressStart/errorPressEndExclusive
+    /// 为本次被回退掉的按键全局序号区间（无回退时为空区间），用于只把实际回退的按键标红</summary>
+    void UpdateError(string wrongKeys, string rollbackHint, int errorPressStart, int errorPressEndExclusive);
 
     /// <summary>催促玩家按顺序弹：expectedKeys 是当前该弹的那一次按键（如 "E + T"）。
     /// 用于「段内必须从左往右」时提前按了后面的键——不算按错、不清段，只提示一下。</summary>
@@ -61,7 +58,7 @@ public interface IMusicGuidedOverlay
 }
 
 /// <summary>
-/// 引导式跟弹服务：监听玩家的真实按键，按「每 N 次按键为一段」逐段解锁引导圈。
+/// 练习模式服务：监听玩家的真实按键，按「每 N 次按键为一段」逐段显示提示圈。
 ///
 /// 判定方式（用户反馈后明确）：**直接判定键盘是否按下**——所有判定都来自
 /// <see cref="MusicPlayerInputHook"/> 的真实 KeyDown 事件，不做画面识别、不依赖覆盖层，
@@ -69,11 +66,11 @@ public interface IMusicGuidedOverlay
 /// 提前按了后面的键不算数、只提示该先按哪个；关掉严格顺序就退回「段内任意顺序」。
 ///
 /// 设计约束（与用户确认过的行为）：
-/// - 只显示引导、绝不代按：本服务不会向游戏发送任何按键；
+/// - 只显示按键提示、绝不代按：本服务不会向游戏发送任何按键；
 /// - 完全按原谱键位，没有节奏限制，玩家弹得快慢都行；
 /// - 和弦（同一时刻的多个键）合并算「一次按键」，每个键各画一个圈、同时收缩，和弦内部的几个键不分先后；
 /// - 按错只把当前段清空、重按本段，已完成的段落保留；
-/// - 只有当前段全部弹对，才显示下一段的键位引导。
+/// - 只有当前段全部弹对，才显示下一段的键位提示。
 /// </summary>
 public sealed class MusicGuidedSession : IDisposable
 {
@@ -81,6 +78,7 @@ public sealed class MusicGuidedSession : IDisposable
     private readonly IReadOnlyList<MusicGuidedPress> _presses;
     private readonly HashSet<char> _keySet;
     private readonly MusicGuidedSessionOptions _options;
+    private readonly bool _hasMeasureInfo;
 
     private MusicPlayerInputHook? _hook;
     private int _segmentIndex;
@@ -95,11 +93,14 @@ public sealed class MusicGuidedSession : IDisposable
     /// <summary>本段内已经弹完的按键序号（段内序号，允许不连续）</summary>
     private readonly List<int> _satisfiedPresses = [];
 
-    /// <summary>每个还没弹完的按键上已经按下的键（和弦用）</summary>
-    private readonly Dictionary<int, HashSet<char>> _pendingChords = [];
+    /// <summary>每个还没弹完的和弦按键当前正在尝试的同时按键集合与起始时刻</summary>
+    private readonly Dictionary<int, ChordAttemptState> _pendingChords = [];
 
     /// <summary>当前按住、且属于本段待完成按键的键（仅用于界面高亮）</summary>
     private readonly HashSet<char> _heldKeys = [];
+
+    /// <summary>和弦所有键的按下间隔上限，超过则本次尝试作废</summary>
+    private static readonly TimeSpan ChordSimultaneousWindow = TimeSpan.FromMilliseconds(150);
 
     private DateTime _errorCooldownUntil;
     private IReadOnlyDictionary<char, GuidedKeyPosition> _positions = new Dictionary<char, GuidedKeyPosition>();
@@ -137,6 +138,7 @@ public sealed class MusicGuidedSession : IDisposable
         _presses = presses;
         _options = options;
         _keySet = new HashSet<char>(presses.SelectMany(p => p.Keys));
+        _hasMeasureInfo = presses.Any(p => p.MeasureIndex >= 0);
     }
 
     /// <summary>总段落数</summary>
@@ -161,7 +163,7 @@ public sealed class MusicGuidedSession : IDisposable
     public bool IsRunning => !IsFinished;
 
     /// <summary>
-    /// 启动引导：安装键盘钩子、显示覆盖层、显示第 1 段。
+    /// 启动练习：安装键盘钩子、显示覆盖层、显示第 1 段。
     /// </summary>
     public bool Start()
     {
@@ -174,7 +176,7 @@ public sealed class MusicGuidedSession : IDisposable
         SegmentCount = (_presses.Count + _options.SegmentSize - 1) / _options.SegmentSize;
 
         // 先量琴键位置、再贴覆盖层：覆盖层自己也是画在游戏画面上的，
-        // 等它显示出来再截图就有可能把引导圈一起截进去（用 BitBlt 截图时会截到）。
+        // 等它显示出来再截图就有可能把提示圈一起截进去（用 BitBlt 截图时会截到）。
         DetectKeysOnStart();
 
         var overlay = _options.Overlay;
@@ -184,7 +186,7 @@ public sealed class MusicGuidedSession : IDisposable
             var handle = ResolveGameHandle();
             if (handle == 0 || !overlay.Attach(handle))
             {
-                // 覆盖层不显示也允许继续：状态面板缺失时仍然可以靠主界面的进度提示跟弹。
+                // 覆盖层不显示也允许继续：状态面板缺失时仍然可以靠主界面的进度提示完成练习。
                 overlay = null;
             }
         }
@@ -208,7 +210,7 @@ public sealed class MusicGuidedSession : IDisposable
             _hook.Dispose();
             _hook = null;
             overlay?.UpdateDetach();
-            _options.Logger?.Invoke("引导式跟弹启动失败：无法安装键盘钩子。");
+            _options.Logger?.Invoke("练习模式启动失败：无法安装键盘钩子。");
             return false;
         }
 
@@ -216,7 +218,7 @@ public sealed class MusicGuidedSession : IDisposable
         Pump();
         PushSegment();
         _options.Overlay?.UpdateDetection(_detectionText);
-        _options.Logger?.Invoke($"引导式跟弹开始：共 {SegmentCount} 段，每段 {_options.SegmentSize} 次按键。");
+        _options.Logger?.Invoke($"练习模式开始：共 {SegmentCount} 段，每段 {_options.SegmentSize} 次按键。");
         return true;
     }
 
@@ -360,7 +362,7 @@ public sealed class MusicGuidedSession : IDisposable
         _detectionText = grid.Describe();
     }
 
-    /// <summary>抓一帧游戏画面并量出琴键位置；任何一步不成立都返回 null（绝不把异常抛给引导流程）</summary>
+    /// <summary>抓一帧游戏画面并量出琴键位置；任何一步不成立都返回 null（绝不把异常抛给练习流程）</summary>
     private MusicDetectedKeyGrid? TryDetectKeys()
     {
         // 先用配置里的参数当先验——玩家可能用 Ctrl 微调过，那最接近他屏幕上的真实位置。
@@ -555,7 +557,7 @@ public sealed class MusicGuidedSession : IDisposable
         }
 
         _options.Overlay?.UpdateStopped(reason);
-        _options.Logger?.Invoke($"引导式跟弹结束：{reason}");
+        _options.Logger?.Invoke($"练习模式结束：{reason}");
     }
 
     /// <summary>
@@ -614,25 +616,25 @@ public sealed class MusicGuidedSession : IDisposable
             return;
         }
 
-        MusicGuidedPress[]? segment = null;
+        MusicGuidedSegmentUpdate? update = null;
         int[] satisfied = [];
         char[] held = [];
         lock (_sync)
         {
             if (_segmentIndex < SegmentCount)
             {
-                segment = _segmentPresses.ToArray();
+                update = BuildSegmentUpdateLocked();
                 satisfied = _satisfiedPresses.ToArray();
                 held = _heldKeys.ToArray();
             }
         }
 
-        if (segment == null)
+        if (update == null)
         {
             return;
         }
 
-        overlay.UpdateSegment(_segmentIndex, SegmentCount, segment, _positions, _options.TrackName, satisfied);
+        overlay.UpdateSegment(update);
         overlay.UpdateProgress(satisfied, held);
     }
 
@@ -707,6 +709,7 @@ public sealed class MusicGuidedSession : IDisposable
 
         var value = pianoKey.Value;
         var advance = false;
+        var wrong = default(WrongKeyOutcome);
         lock (_sync)
         {
             if (IsFinished || _redetecting || _options.IsGameActive?.Invoke() == false)
@@ -717,11 +720,18 @@ public sealed class MusicGuidedSession : IDisposable
             if (!_keySet.Contains(value))
             {
                 // 整首曲子里都没有这个键：按错。
-                HandleWrongKeyLocked(value.ToString());
-                return;
+                wrong = HandleWrongKeyLocked(value.ToString());
             }
+            else
+            {
+                advance = HandleCorrectKeyLocked(value, out wrong);
+            }
+        }
 
-            advance = HandleCorrectKeyLocked(value);
+        if (wrong.WrongKeys != null)
+        {
+            PresentWrongKey(wrong);
+            return;
         }
 
         if (advance)
@@ -745,41 +755,252 @@ public sealed class MusicGuidedSession : IDisposable
             // 或者正在重新识别，也不能把已经松开的键留在 _heldKeys 里，否则覆盖层会一直显示它被按住。
             // 没记过的键（比如 Ctrl+R 里的 R）自然删不掉，直接返回即可。
             var removed = _heldKeys.Remove(value);
-            if (IsFinished || _redetecting || !removed)
+            var cancelled = CancelChordAttemptsContainingLocked(value);
+            if (IsFinished || _redetecting || (!removed && !cancelled))
             {
                 return;
             }
 
-            // 松手只影响「已按下」高亮，不影响完成判定（完成在按下那一刻就定了）。
+            // 和弦键一旦抬起，本次同时按键尝试即作废；松手只影响高亮，不影响已经完成的判定。
             _options.Overlay?.UpdateProgress(_satisfiedPresses, _heldKeys.ToArray());
         }
     }
 
-    private void HandleWrongKeyLocked(string wrongKeys)
+    private WrongKeyOutcome HandleWrongKeyLocked(string wrongKeys)
     {
         var now = DateTime.UtcNow;
         if (now < _errorCooldownUntil)
         {
-            return;
+            return default;
         }
 
         _errorCooldownUntil = now.AddMilliseconds(Math.Max(250, _options.SegmentSize * 120));
         ErrorCount++;
 
-        // 需求：按错只把当前段清空、重按本段，已完成段落保留。
-        _unplayedPresses.Clear();
-        for (var i = 0; i < _segmentPresses.Length; i++)
+        _pendingChords.Clear();
+        _heldKeys.Clear();
+
+        var mode = NormalizeRollbackMode(_options.RollbackMode);
+        if (mode == MusicGuidedRollbackModes.None)
         {
-            _unplayedPresses.Add(i);
+            return CreateWrongKeyOutcome(wrongKeys, null, "进度保持不变", 0, 0);
+        }
+
+        if (_presses.Count == 0)
+        {
+            return CreateWrongKeyOutcome(wrongKeys, null, "进度保持不变", 0, 0);
+        }
+
+        var segmentStart = _segmentIndex * _options.SegmentSize;
+        var completedBefore = GetCompletedPressCountLocked();
+        int targetPressIndex;
+        switch (mode)
+        {
+            case MusicGuidedRollbackModes.Notes:
+                targetPressIndex = ComputeNoteRollbackTargetLocked();
+                break;
+            case MusicGuidedRollbackModes.Measures:
+                targetPressIndex = ComputeMeasureRollbackTargetLocked();
+                break;
+            default:
+                targetPressIndex = segmentStart;
+                break;
+        }
+
+        var clampedTarget = Math.Clamp(targetPressIndex, 0, _presses.Count - 1);
+        var rollbackEnd = Math.Clamp(completedBefore, 0, _presses.Count);
+        var rollbackStart = Math.Min(clampedTarget, rollbackEnd);
+        var rolledBackCount = rollbackEnd - rollbackStart;
+        var rollbackHint = mode switch
+        {
+            MusicGuidedRollbackModes.Notes => rolledBackCount > 0
+                ? $"已回退 {rolledBackCount} 个音"
+                : "进度保持不变",
+            MusicGuidedRollbackModes.Measures => _hasMeasureInfo
+                ? (rolledBackCount > 0
+                    ? $"已回退 {Math.Max(1, CountMeasuresInRange(rollbackStart, rollbackEnd))} 个小节"
+                    : "进度保持不变")
+                : "本段重新来一次",
+            _ => "本段重新来一次"
+        };
+
+        var segmentUpdate = ApplyRollbackLocked(targetPressIndex);
+        return CreateWrongKeyOutcome(wrongKeys, segmentUpdate, rollbackHint, rollbackStart, rollbackEnd);
+    }
+
+    private int CountMeasuresInRange(int startPressIndex, int endPressIndexExclusive)
+    {
+        var count = 0;
+        var lastMeasure = int.MinValue;
+        var end = Math.Min(endPressIndexExclusive, _presses.Count);
+        for (var i = Math.Max(0, startPressIndex); i < end; i++)
+        {
+            var measure = _presses[i].MeasureIndex;
+            if (measure != lastMeasure)
+            {
+                count++;
+                lastMeasure = measure;
+            }
+        }
+
+        return count;
+    }
+
+    private WrongKeyOutcome CreateWrongKeyOutcome(
+        string wrongKeys,
+        MusicGuidedSegmentUpdate? segmentUpdate,
+        string rollbackHint,
+        int errorPressStart,
+        int errorPressEndExclusive)
+    {
+        return new WrongKeyOutcome(
+            wrongKeys,
+            rollbackHint,
+            segmentUpdate,
+            _segmentIndex,
+            _satisfiedPresses.ToArray(),
+            _heldKeys.ToArray(),
+            errorPressStart,
+            errorPressEndExclusive);
+    }
+
+    private void PresentWrongKey(WrongKeyOutcome outcome)
+    {
+        if (outcome.SegmentUpdate != null)
+        {
+            _options.Overlay?.UpdateSegment(outcome.SegmentUpdate);
+            _options.OnSegmentChanged?.Invoke(outcome.SegmentIndex, SegmentCount);
+        }
+
+        _options.Overlay?.UpdateProgress(outcome.Satisfied, outcome.Held);
+        _options.Overlay?.UpdateError(
+            outcome.WrongKeys!,
+            outcome.RollbackHint,
+            outcome.ErrorPressStart,
+            outcome.ErrorPressEndExclusive);
+    }
+
+    private int ComputeNoteRollbackTargetLocked()
+    {
+        var completed = GetCompletedPressCountLocked();
+        if (completed <= 0)
+        {
+            return 0;
+        }
+
+        var rollbackCount = Math.Max(1, _options.RollbackNoteCount);
+        return Math.Max(0, completed - rollbackCount);
+    }
+
+    private int ComputeMeasureRollbackTargetLocked()
+    {
+        var segmentStart = _segmentIndex * _options.SegmentSize;
+        if (!_hasMeasureInfo)
+        {
+            // 曲谱没有小节信息（例如非 yuanqin/MIDI 格式）时退化为回退到当前段开头。
+            return segmentStart;
+        }
+
+        var completed = GetCompletedPressCountLocked();
+        if (completed <= 0)
+        {
+            return 0;
+        }
+
+        var lastCompleted = GetLastCompletedPressIndexLocked();
+        if (lastCompleted < 0 || lastCompleted >= _presses.Count)
+        {
+            return 0;
+        }
+
+        var lastMeasure = _presses[lastCompleted].MeasureIndex;
+        if (lastMeasure < 0)
+        {
+            return segmentStart;
+        }
+
+        var rollbackMeasures = Math.Max(1, _options.RollbackMeasureCount);
+        var targetMeasure = lastMeasure - rollbackMeasures + 1;
+        if (targetMeasure <= 0)
+        {
+            return 0;
+        }
+
+        for (var i = 0; i < _presses.Count; i++)
+        {
+            if (_presses[i].MeasureIndex >= targetMeasure)
+            {
+                return i;
+            }
+        }
+
+        return 0;
+    }
+
+    private int GetCompletedPressCountLocked()
+    {
+        var segmentStart = _segmentIndex * _options.SegmentSize;
+        return Math.Min(_presses.Count, segmentStart + _satisfiedPresses.Count);
+    }
+
+    private int GetLastCompletedPressIndexLocked()
+    {
+        var segmentStart = _segmentIndex * _options.SegmentSize;
+        if (_satisfiedPresses.Count > 0)
+        {
+            return segmentStart + _satisfiedPresses.Max();
+        }
+
+        return segmentStart > 0 ? Math.Min(_presses.Count, segmentStart) - 1 : -1;
+    }
+
+    private MusicGuidedSegmentUpdate? ApplyRollbackLocked(int targetPressIndex)
+    {
+        if (_presses.Count == 0)
+        {
+            return null;
+        }
+
+        var segmentSize = _options.SegmentSize;
+        var target = Math.Clamp(targetPressIndex, 0, _presses.Count - 1);
+        var targetSegment = target / segmentSize;
+        var targetLocal = target - targetSegment * segmentSize;
+        var segmentChanged = targetSegment != _segmentIndex;
+        if (segmentChanged)
+        {
+            _segmentIndex = targetSegment;
+            _segmentPresses = GetSegment(targetSegment).ToArray();
         }
 
         _satisfiedPresses.Clear();
+        _unplayedPresses.Clear();
         _pendingChords.Clear();
         _heldKeys.Clear();
-        _pressIndex = 0;
+        for (var i = 0; i < _segmentPresses.Length; i++)
+        {
+            if (i < targetLocal)
+            {
+                _satisfiedPresses.Add(i);
+            }
+            else
+            {
+                _unplayedPresses.Add(i);
+            }
+        }
 
-        _options.Overlay?.UpdateProgress(_satisfiedPresses, _heldKeys.ToArray());
-        _options.Overlay?.UpdateError(wrongKeys);
+        _pressIndex = _satisfiedPresses.Count;
+        return segmentChanged ? BuildSegmentUpdateLocked() : null;
+    }
+
+    private static string NormalizeRollbackMode(string? mode)
+    {
+        return mode switch
+        {
+            MusicGuidedRollbackModes.Notes => MusicGuidedRollbackModes.Notes,
+            MusicGuidedRollbackModes.Measures => MusicGuidedRollbackModes.Measures,
+            MusicGuidedRollbackModes.None => MusicGuidedRollbackModes.None,
+            _ => MusicGuidedRollbackModes.Segment
+        };
     }
 
     /// <summary>
@@ -792,8 +1013,9 @@ public sealed class MusicGuidedSession : IDisposable
     /// - 关闭：段内任意顺序，按下的键只要属于本段某一个还没弹完的按键就先记到它头上。
     /// 两种情况都要求「这个键属于本段」，否则才算真按错。
     /// </summary>
-    private bool HandleCorrectKeyLocked(char key)
+    private bool HandleCorrectKeyLocked(char key, out WrongKeyOutcome wrongOutcome)
     {
+        wrongOutcome = default;
         // 严格顺序下唯一合法的目标就是第一个还没弹完的按键（_unplayedPresses 在严格模式下始终保持有序）。
         var required = _options.StrictOrder && _unplayedPresses.Count > 0 ? _unplayedPresses[0] : -1;
 
@@ -809,8 +1031,8 @@ public sealed class MusicGuidedSession : IDisposable
 
         if (target < 0)
         {
-            // 这个键属于后面的段落：算按错，当前段重来。
-            HandleWrongKeyLocked(key.ToString());
+            // 这个键属于后面的段落：算按错，按照配置回退。
+            wrongOutcome = HandleWrongKeyLocked(key.ToString());
             return false;
         }
 
@@ -821,13 +1043,21 @@ public sealed class MusicGuidedSession : IDisposable
             return false;
         }
 
-        if (!_pendingChords.TryGetValue(target, out var pending))
+        var now = DateTime.UtcNow;
+        if (_pendingChords.TryGetValue(target, out var attempt)
+            && now - attempt.StartedAt > ChordSimultaneousWindow)
         {
-            pending = [];
-            _pendingChords[target] = pending;
+            CancelChordAttemptLocked(target);
+            attempt = null;
         }
 
-        if (!pending.Add(key))
+        if (attempt == null)
+        {
+            attempt = new ChordAttemptState { StartedAt = now };
+            _pendingChords[target] = attempt;
+        }
+
+        if (!attempt.Keys.Add(key))
         {
             // 系统自动重复（长按）送进来的同一个键：不重复计数。
             return false;
@@ -835,8 +1065,8 @@ public sealed class MusicGuidedSession : IDisposable
 
         _heldKeys.Add(key);
 
-        // 界面先把这次按对的键标出来；和弦要等所有键都齐了才算完成。
-        if (!_segmentPresses[target].Keys.All(pending.Contains))
+        // 界面先把这次按对的键标出来；和弦必须所有键都在时间窗口内同时按住才算完成。
+        if (!_segmentPresses[target].Keys.All(attempt.Keys.Contains))
         {
             _options.Overlay?.UpdateProgress(_satisfiedPresses, _heldKeys.ToArray());
             return false;
@@ -851,6 +1081,46 @@ public sealed class MusicGuidedSession : IDisposable
         // 这一次按键算完成了：让覆盖层把对应的圈收掉、状态面板打勾。
         _options.Overlay?.UpdateProgress(_satisfiedPresses, _heldKeys.ToArray());
         return _unplayedPresses.Count == 0;
+    }
+
+    private bool CancelChordAttemptsContainingLocked(char key)
+    {
+        List<int>? targets = null;
+        foreach (var pair in _pendingChords)
+        {
+            if (pair.Value.Keys.Contains(key))
+            {
+                (targets ??= []).Add(pair.Key);
+            }
+        }
+
+        if (targets == null)
+        {
+            return false;
+        }
+
+        foreach (var target in targets)
+        {
+            CancelChordAttemptLocked(target);
+        }
+
+        return true;
+    }
+
+    private void CancelChordAttemptLocked(int target)
+    {
+        if (!_pendingChords.Remove(target, out var attempt))
+        {
+            return;
+        }
+
+        foreach (var key in attempt.Keys)
+        {
+            if (!_pendingChords.Values.Any(other => other.Keys.Contains(key)))
+            {
+                _heldKeys.Remove(key);
+            }
+        }
     }
 
     private void LoadSegmentLocked(int segmentIndex)
@@ -870,9 +1140,7 @@ public sealed class MusicGuidedSession : IDisposable
 
     private void AdvanceLocked()
     {
-        MusicGuidedPress[]? nextSegment = null;
-        var segmentIndex = -1;
-        var totalSegments = 0;
+        MusicGuidedSegmentUpdate? nextUpdate = null;
         string? completedTrack = null;
         var finished = false;
 
@@ -893,9 +1161,7 @@ public sealed class MusicGuidedSession : IDisposable
             else
             {
                 LoadSegmentLocked(_segmentIndex);
-                nextSegment = _segmentPresses.ToArray();
-                segmentIndex = _segmentIndex;
-                totalSegments = SegmentCount;
+                nextUpdate = BuildSegmentUpdateLocked();
             }
         }
 
@@ -908,31 +1174,121 @@ public sealed class MusicGuidedSession : IDisposable
             }
 
             _options.Overlay?.UpdateCompleted(completedTrack ?? "当前曲目");
-            _options.Logger?.Invoke("引导式跟弹：整首曲目已全部弹对。");
+            _options.Logger?.Invoke("练习模式：整首曲目已全部弹对。");
+            _options.OnCompleted?.Invoke();
             return;
         }
 
-        _options.Overlay?.UpdateSegment(segmentIndex, totalSegments, nextSegment!, _positions,
-            _options.TrackName, []);
-        _options.OnSegmentChanged?.Invoke(segmentIndex, totalSegments);
+        _options.Overlay?.UpdateSegment(nextUpdate!);
+        _options.OnSegmentChanged?.Invoke(nextUpdate!.Index, nextUpdate.Total);
     }
 
     private void PushSegment()
     {
-        MusicGuidedPress[] segment;
-        int index;
-        int total;
-        int[] satisfied;
+        MusicGuidedSegmentUpdate update;
         lock (_sync)
         {
-            segment = _segmentPresses.ToArray();
-            index = _segmentIndex;
-            total = SegmentCount;
-            satisfied = _satisfiedPresses.ToArray();
+            update = BuildSegmentUpdateLocked();
         }
 
-        _options.Overlay?.UpdateSegment(index, total, segment, _positions, _options.TrackName, satisfied);
-        _options.OnSegmentChanged?.Invoke(index, total);
+        _options.Overlay?.UpdateSegment(update);
+        _options.OnSegmentChanged?.Invoke(update.Index, update.Total);
+    }
+
+    private MusicGuidedSegmentUpdate BuildSegmentUpdateLocked()
+    {
+        var start = _segmentIndex * _options.SegmentSize;
+        var previewSize = Math.Max(0, _options.PreviewSize);
+        var previewStart = start + _segmentPresses.Length;
+        var visiblePreviewEnd = Math.Min(_presses.Count, previewStart + previewSize);
+        var visiblePreviewCount = Math.Max(0, visiblePreviewEnd - previewStart);
+        var previewEnd = visiblePreviewEnd;
+        var preview = new List<MusicGuidedPress>(Math.Max(0, previewEnd - previewStart));
+        for (var i = previewStart; i < previewEnd; i++)
+        {
+            preview.Add(_presses[i]);
+        }
+
+        var historySize = Math.Max(0, _options.HistorySize);
+        var historyStart = Math.Max(0, start - historySize);
+        var history = new List<MusicGuidedPress>(start - historyStart);
+        for (var i = historyStart; i < start; i++)
+        {
+            history.Add(_presses[i]);
+        }
+
+        return new MusicGuidedSegmentUpdate
+        {
+            Index = _segmentIndex,
+            Total = SegmentCount,
+            Presses = _segmentPresses.ToArray(),
+            HistoryPresses = history,
+            PreviewPresses = preview,
+            NotationNotes = SliceNotation(historyStart, previewEnd),
+            FirstPressIndex = start,
+            HistorySize = historySize,
+            VisiblePreviewCount = visiblePreviewCount,
+            Positions = _positions,
+            TrackName = _options.TrackName,
+            SatisfiedPressIndices = _satisfiedPresses.ToArray()
+        };
+    }
+
+    private IReadOnlyList<MusicGuidedNotationNote> SliceNotation(int visibleStart, int visibleEnd)
+    {
+        var notes = _options.NotationNotes;
+        if (notes.Count == 0 || visibleEnd <= visibleStart)
+        {
+            return [];
+        }
+
+        var first = -1;
+        var last = -1;
+        for (var i = 0; i < notes.Count; i++)
+        {
+            var pressIndex = notes[i].PressIndex;
+            if (pressIndex < visibleStart || pressIndex >= visibleEnd)
+            {
+                continue;
+            }
+
+            if (first < 0)
+            {
+                first = i;
+            }
+
+            last = i;
+        }
+
+        if (first < 0)
+        {
+            return [];
+        }
+
+        // 把同一小节里紧挨着的休止符也带上，小节线两侧的节奏才完整。
+        while (first > 0
+               && notes[first - 1].IsRest
+               && notes[first].MeasureIndex >= 0
+               && notes[first - 1].MeasureIndex == notes[first].MeasureIndex)
+        {
+            first--;
+        }
+
+        while (last + 1 < notes.Count
+               && notes[last + 1].IsRest
+               && notes[last].MeasureIndex >= 0
+               && notes[last + 1].MeasureIndex == notes[last].MeasureIndex)
+        {
+            last++;
+        }
+
+        var result = new MusicGuidedNotationNote[last - first + 1];
+        for (var i = first; i <= last; i++)
+        {
+            result[i - first] = notes[i];
+        }
+
+        return result;
     }
 
     private IReadOnlyList<MusicGuidedPress> GetSegment(int segmentIndex)
@@ -970,15 +1326,41 @@ public sealed class MusicGuidedSession : IDisposable
             throw new ObjectDisposedException(nameof(MusicGuidedSession));
         }
     }
+
+    private sealed class ChordAttemptState
+    {
+        public DateTime StartedAt { get; init; }
+
+        public HashSet<char> Keys { get; } = [];
+    }
+
+    private readonly record struct WrongKeyOutcome(
+        string? WrongKeys,
+        string RollbackHint,
+        MusicGuidedSegmentUpdate? SegmentUpdate,
+        int SegmentIndex,
+        int[] Satisfied,
+        char[] Held,
+        int ErrorPressStart,
+        int ErrorPressEndExclusive);
 }
 
 /// <summary>
-/// 引导式跟弹会话的构造参数。
+/// 练习模式会话的构造参数。
 /// </summary>
 public sealed class MusicGuidedSessionOptions
 {
     /// <summary>每段包含的按键次数（和弦算一次）</summary>
     public int SegmentSize { get; init; } = 5;
+
+    /// <summary>当前段之前保留的历史按键数（只显示、不参与判定；用于平滑滑动时保留已弹过的音）</summary>
+    public int HistorySize { get; init; } = 3;
+
+    /// <summary>当前段之后预先展示的按键数（只展示、不参与判定；0 表示不预览）</summary>
+    public int PreviewSize { get; init; } = 10;
+
+    /// <summary>简谱/五线谱序列（与 Presses 的全局序号对应；为空表示不显示乐谱）</summary>
+    public IReadOnlyList<MusicGuidedNotationNote> NotationNotes { get; init; } = [];
 
     /// <summary>是否显示置顶覆盖层</summary>
     public bool OverlayEnabled { get; init; } = true;
@@ -1004,6 +1386,15 @@ public sealed class MusicGuidedSessionOptions
     /// <summary>段内是否必须按从左往右的顺序弹（默认开；关掉则段内任意顺序都算对）</summary>
     public bool StrictOrder { get; init; } = true;
 
+    /// <summary>弹错回退方式（Segment / Notes / Measures / None）</summary>
+    public string RollbackMode { get; init; } = MusicGuidedRollbackModes.Segment;
+
+    /// <summary>按音符数回退时撤销的已弹对按键数</summary>
+    public int RollbackNoteCount { get; init; } = 5;
+
+    /// <summary>按小节数回退时回退的小节数</summary>
+    public int RollbackMeasureCount { get; init; } = 1;
+
     /// <summary>覆盖层实现</summary>
     public IMusicGuidedOverlay? Overlay { get; init; }
 
@@ -1015,4 +1406,7 @@ public sealed class MusicGuidedSessionOptions
 
     /// <summary>段落切换回调（段序号从 0 起）</summary>
     public Action<int, int>? OnSegmentChanged { get; init; }
+
+    /// <summary>整首曲目弹完回调</summary>
+    public Action? OnCompleted { get; init; }
 }

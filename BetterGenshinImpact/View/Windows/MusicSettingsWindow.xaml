@@ -161,6 +161,141 @@
 
                 <Border Margin="0,0,0,12"
                         Style="{StaticResource MusicSettingsCardStyle}">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource SettingsSectionIconStyle}">
+                                <ui:SymbolIcon Symbol="MusicNote224" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock FontWeight="SemiBold" Text="{i18n:T 练习模式}" />
+                                <TextBlock Margin="0,3,0,0"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                           TextWrapping="Wrap"
+                                           Text="{i18n:T 设置当前段与后续预览的按键数量；可选择在覆盖层显示简谱或五线谱（yuanqin 格式带完整小节与时值信息）}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <StackPanel Margin="0,14,0,0">
+                            <TextBlock Margin="1,0,0,6"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="{i18n:T 乐谱显示}" />
+                            <ComboBox SelectedValuePath="Tag"
+                                      SelectedValue="{Binding Config.MusicConfig.GuidedNotationMode, Mode=TwoWay}">
+                                <ComboBoxItem Content="{i18n:T 不显示乐谱}" Tag="None" />
+                                <ComboBoxItem Content="{i18n:T 简谱}" Tag="Numbered" />
+                                <ComboBoxItem Content="{i18n:T 五线谱}" Tag="Staff" />
+                            </ComboBox>
+                        </StackPanel>
+
+                        <Grid Margin="0,14,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Margin="1,0,0,6"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           Text="{i18n:T 当前段按键数}" />
+                                <ui:NumberBox Maximum="20"
+                                              Minimum="1"
+                                              SmallChange="1"
+                                              SpinButtonPlacementMode="Inline"
+                                              ValidationMode="InvalidInputOverwritten"
+                                              Value="{Binding Config.MusicConfig.GuidedSegmentSize, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Margin="1,0,0,6"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           Text="{i18n:T 后续预览按键数}" />
+                                <ui:NumberBox Maximum="50"
+                                              Minimum="0"
+                                              SmallChange="1"
+                                              SpinButtonPlacementMode="Inline"
+                                              ValidationMode="InvalidInputOverwritten"
+                                              Value="{Binding Config.MusicConfig.GuidedPreviewSize, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Separator Margin="0,14" />
+
+                        <StackPanel>
+                            <TextBlock Margin="1,0,0,6"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="{i18n:T 弹错回退方式}" />
+                            <ComboBox SelectedValuePath="Tag"
+                                      SelectedValue="{Binding Config.MusicConfig.GuidedRollbackMode, Mode=TwoWay}">
+                                <ComboBoxItem Content="{i18n:T 回退当前段}" Tag="Segment" />
+                                <ComboBoxItem Content="{i18n:T 按音符数回退}" Tag="Notes" />
+                                <ComboBoxItem Content="{i18n:T 按小节数回退}" Tag="Measures" />
+                                <ComboBoxItem Content="{i18n:T 不回退（仅提示按错）}" Tag="None" />
+                            </ComboBox>
+                            <TextBlock Margin="1,6,0,0"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       TextWrapping="Wrap"
+                                       Text="{i18n:T 按错时如何回退已完成的进度；按小节回退仅对带小节信息的曲谱生效，其余曲谱回退到当前段开头。}" />
+                        </StackPanel>
+
+                        <Grid Margin="0,14,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Config.MusicConfig.GuidedRollbackMode}" Value="Notes">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <TextBlock Margin="1,0,0,6"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           Text="{i18n:T 回退音符数}" />
+                                <ui:NumberBox Maximum="50"
+                                              Minimum="1"
+                                              SmallChange="1"
+                                              SpinButtonPlacementMode="Inline"
+                                              ValidationMode="InvalidInputOverwritten"
+                                              Value="{Binding Config.MusicConfig.GuidedRollbackNoteCount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Config.MusicConfig.GuidedRollbackMode}" Value="Measures">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <TextBlock Margin="1,0,0,6"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           Text="{i18n:T 回退小节数}" />
+                                <ui:NumberBox Maximum="16"
+                                              Minimum="1"
+                                              SmallChange="1"
+                                              SpinButtonPlacementMode="Inline"
+                                              ValidationMode="InvalidInputOverwritten"
+                                              Value="{Binding Config.MusicConfig.GuidedRollbackMeasureCount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Border Margin="0,0,0,12"
+                        Style="{StaticResource MusicSettingsCardStyle}">
                     <Expander>
                         <Expander.Header>
                             <StackPanel Orientation="Horizontal">

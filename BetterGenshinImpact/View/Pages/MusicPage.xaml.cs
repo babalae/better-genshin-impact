@@ -12,5 +12,11 @@ public partial class MusicPage : UserControl
         ViewModel = viewModel;
         DataContext = this;
         InitializeComponent();
+        Unloaded += OnUnloaded;
+    }
+
+    private void OnUnloaded(object sender, System.Windows.RoutedEventArgs e)
+    {
+        ViewModel.OnNavigatedFrom();
     }
 }
