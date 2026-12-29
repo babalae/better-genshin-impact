@@ -17,6 +17,11 @@ public sealed record AccountGame(string AccountId, GamePlace Place, GameReport R
     public bool IsReconnecting { get; init; }
 
     /// <summary>
+    /// 这次打开的开始时间；主程序重新启动前就在后台打开着的为默认值。
+    /// </summary>
+    public DateTimeOffset OpenedAt { get; init; }
+
+    /// <summary>
     /// 正在关闭。
     /// </summary>
     public bool IsClosing { get; init; }

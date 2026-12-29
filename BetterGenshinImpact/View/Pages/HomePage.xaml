@@ -362,9 +362,10 @@
                 </ProgressBar>
             </StackPanel>
 
-            <!--  画框在浅色主题下也是深色，因此图标颜色不跟随主题  -->
+            <!--  画框与画面一样保持 16:9，居中，不留黑边；在浅色主题下也是深色，因此图标颜色不跟随主题  -->
             <Border Grid.Row="1"
                     Margin="0,0,0,8"
+                    HorizontalAlignment="Center"
                     Background="#FF10151D"
                     CornerRadius="6"
                     Visibility="{Binding Preview.IsAvailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
@@ -414,7 +415,7 @@
                 </controls:AspectRatioBox>
             </Border>
 
-            <!--  日志：桌面分身和云原神，正在打开时已经有  -->
+            <!--  日志：只在桌面分身和云原神开着时显示，从正在打开时开始  -->
             <controls:GameLogView Grid.Row="2"
                                   DataContext="{Binding GameLog, Mode=OneWay}"
                                   Visibility="{Binding HasItems, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />

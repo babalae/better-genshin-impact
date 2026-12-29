@@ -93,9 +93,7 @@ public sealed class LogTextView : RichTextBox
                 Document.Blocks.Remove(Document.Blocks.FirstBlock);
                 break;
             default:
-                // 重新打开了游戏，从头跟随
                 Rebuild();
-                SetCurrentValue(IsFollowingProperty, true);
                 break;
         }
     }

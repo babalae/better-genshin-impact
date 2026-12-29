@@ -1208,7 +1208,13 @@ public sealed class AccountGameService(IPuloniaAccountService accounts, IAccount
         {
             Opening = CancellationTokenSource.CreateLinkedTokenSource(ct);
             IsExiting = false;
-            Snapshot = Snapshot with { Report = GameReport.Closed with { IsStarting = true }, IsClosing = false };
+            Snapshot = Snapshot with
+            {
+                Report = GameReport.Closed with { IsStarting = true },
+                IsClosing = false,
+                // 失去连接后在原来的进程里重新进入，仍算同一次打开，之前的日志要保留
+                OpenedAt = Endpoint is null ? DateTimeOffset.UtcNow : Snapshot.OpenedAt
+            };
         }
 
         /// <summary>

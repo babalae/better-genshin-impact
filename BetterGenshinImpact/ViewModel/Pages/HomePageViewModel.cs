@@ -292,8 +292,8 @@ public partial class HomePageViewModel : ViewModel, IDisposable
         Preview.Refresh();
         if (_statusTimer.IsEnabled)
         {
-            // 游戏还开在原来的地方时，看的是那里的日志
-            GameLog.Show((game is { IsOpen: true } ? game.Place : Place) == GamePlace.Local ? null : _games.CurrentAccountId);
+            // 只在桌面分身或云原神开着时显示，关闭后收起
+            GameLog.Show(game is { IsOpen: true, Place: not GamePlace.Local } ? game : null);
         }
 
         PlaceHint = game is { IsOpen: true } && game.Place != Place

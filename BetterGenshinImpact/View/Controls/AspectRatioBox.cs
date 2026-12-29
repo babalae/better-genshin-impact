@@ -6,7 +6,7 @@ using System.Windows.Media;
 namespace BetterGenshinImpact.View.Controls;
 
 /// <summary>
-/// 让内容保持 16:9，在可用的宽度和高度内尽量大，多余的空间留在两侧
+/// 让内容保持 16:9，在可用的宽度和高度内尽量大。自身大小与内容相同，外层不要拉伸，否则两侧会留空
 /// </summary>
 public sealed class AspectRatioBox : Decorator
 {

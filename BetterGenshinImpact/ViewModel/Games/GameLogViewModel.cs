@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
@@ -5,6 +6,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Service.GameHosting;
 using BetterGenshinImpact.Service.Logging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -14,7 +16,7 @@ namespace BetterGenshinImpact.ViewModel.Games;
 
 /// <summary>
 /// 一个账号在桌面分身或云原神中的日志，内容与遮罩上的相同。遮罩在游戏失去焦点或收起时看不到，因此在主窗口里也显示一份。
-/// 只显示最近一次打开游戏以来的日志，游戏关闭后保留到下次打开，方便查原因。方法都在 UI 线程上调用
+/// 只显示这次打开游戏以来的日志，游戏关闭后清空。方法都在 UI 线程上调用
 /// </summary>
 /// <param name="logHub">全部进程的日志</param>
 /// <param name="config">记住是否展开</param>
@@ -41,9 +43,9 @@ public sealed partial class GameLogViewModel(LogHub logHub, CommonConfig config)
     private string? _accountId;
 
     /// <summary>
-    /// 显示的日志来自哪个后台进程；每次打开游戏都是新的进程。
+    /// 只显示这个时间之后的日志，即这次打开游戏的时间。
     /// </summary>
-    private string? _process;
+    private DateTimeOffset _since;
 
     /// <summary>
     /// 日志，从旧到新。
@@ -61,19 +63,21 @@ public sealed partial class GameLogViewModel(LogHub logHub, CommonConfig config)
     public CommonConfig Config { get; } = config;
 
     /// <summary>
-    /// 显示一个账号的日志，已经在显示时不做任何事。
+    /// 显示这次打开游戏以来的日志，已经在显示时不做任何事。
     /// </summary>
-    /// <param name="accountId">账号 ID；为 null 时清空，用于在本机玩的账号</param>
-    public void Show(string? accountId)
+    /// <param name="game">在桌面分身或云原神中打开着的游戏；没有时为 null，清空日志</param>
+    public void Show(AccountGame? game)
     {
-        if (accountId is not null && _subscription is not null && _accountId == accountId)
+        var accountId = game?.AccountId;
+        var since = game?.OpenedAt ?? default;
+        if (_accountId == accountId && _since == since && (accountId is null || _subscription is not null))
         {
             return;
         }
 
         Stop();
         _accountId = accountId;
-        _process = null;
+        _since = since;
         var items = new ObservableCollection<GameLogItem>();
         if (accountId is not null)
         {
@@ -118,16 +122,15 @@ public sealed partial class GameLogViewModel(LogHub logHub, CommonConfig config)
     }
 
     /// <summary>
-    /// 加入新日志；来自新的后台进程时，说明游戏重新打开过，先清空。
+    /// 加入新日志，跳过以前打开时留下的。
     /// </summary>
     private void Append(ObservableCollection<GameLogItem> items, IReadOnlyList<ExternalLogEvent> logs)
     {
         foreach (var log in logs)
         {
-            if (_process != log.Instance)
+            if (log.TimestampUtc < _since)
             {
-                _process = log.Instance;
-                items.Clear();
+                continue;
             }
 
             if (items.Count == MaxCount)
