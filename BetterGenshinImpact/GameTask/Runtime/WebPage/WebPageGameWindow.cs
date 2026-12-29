@@ -9,8 +9,9 @@ namespace BetterGenshinImpact.GameTask.Runtime.WebPage;
 /// <summary>
 /// 云原神网页版的游戏窗口，即宿主窗口。
 /// <para>
-/// 宿主是真实的顶层 Win32 窗口，且 WebView 铺满客户区，所以几何、前台和窗口移动监听都直接复用 Win32 实现。
-/// 输入经 RTC 发往云端，截图来自视频流，都不依赖窗口的状态，因此覆写存活判断、画面区域、最小化、是否依赖前台和激活方式。
+/// 宿主是真实的顶层 Win32 窗口，所以前台判断和窗口移动监听都直接复用 Win32 实现。
+/// 画面只占客户区的下面部分（上方是自绘标题栏），输入经 RTC 发往云端，截图来自视频流，都不依赖窗口的状态，
+/// 因此覆写存活判断、画面区域、最小化、是否依赖前台和激活方式。
 /// 必须在 UI 线程创建和释放。
 /// </para>
 /// </summary>
@@ -22,7 +23,7 @@ public sealed class WebPageGameWindow : Win32GameWindow
     private readonly object _screenRectLock = new();
 
     /// <summary>最近一次有效的画面区域，窗口最小化期间沿用。尺寸固定，一开始就最小化时位置没有意义</summary>
-    private RECT _screenRect = new(0, 0, CloudWebHostWindow.ClientWidth, CloudWebHostWindow.ClientHeight);
+    private RECT _screenRect = new(0, 0, CloudWebHostWindow.PictureWidth, CloudWebHostWindow.PictureHeight);
 
     public WebPageGameWindow(CloudWebHostWindow host) : base(host.Handle)
     {
@@ -45,12 +46,16 @@ public sealed class WebPageGameWindow : Win32GameWindow
     {
         get
         {
-            var rect = SystemControl.GetCaptureRect(Handle);
+            // 画面尺寸固定，位于客户区底部，与 WebView 的位置一致
+            var hasClient = User32.GetClientRect(Handle, out var client) && client.Height > 0;
+            var origin = new POINT(0, client.Height - CloudWebHostWindow.PictureHeight);
+            var isValid = hasClient && User32.ClientToScreen(Handle, ref origin) && !User32.IsIconic(Handle);
             lock (_screenRectLock)
             {
-                if (rect.Width > 0 && rect.Height > 0 && !User32.IsIconic(Handle))
+                if (isValid)
                 {
-                    _screenRect = rect;
+                    _screenRect = new RECT(origin.X, origin.Y,
+                        origin.X + CloudWebHostWindow.PictureWidth, origin.Y + CloudWebHostWindow.PictureHeight);
                 }
 
                 return new GameViewport(_screenRect, 1f);

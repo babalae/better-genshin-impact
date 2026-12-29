@@ -54,12 +54,11 @@ public sealed class GameCompanionService(GameRuntimeService runtime, IMaskWindow
     private void OnRuntimeStarted(object? sender, EventArgs e)
     {
         var current = runtime.Current!;
-        var handle = current.Window.Handle;
-        maskWindowHost.Attach(handle);
+        maskWindowHost.Attach(current.Window.Viewport.ScreenRect);
         customHtmlMaskService.ShowIfEnabled();
         if (runtime.Kind != GameRuntimeKind.WebPage)
         {
-            _mouseKeyMonitor.Subscribe(handle);
+            _mouseKeyMonitor.Subscribe(current.Window.Handle);
         }
 
         PrintSystemInfo(current);

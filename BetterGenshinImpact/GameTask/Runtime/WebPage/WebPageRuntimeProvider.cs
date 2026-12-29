@@ -109,7 +109,7 @@ public sealed class WebPageRuntimeProvider(
             if (capture == null)
             {
                 // WGC 使用 GraphicsCapture。与 Win32 路径一样在 UI 线程上创建（帧池用 Direct3D11CaptureFramePool.Create）
-                capture = new GraphicsCapture();
+                capture = new GraphicsCapture(pictureHeight: CloudWebHostWindow.PictureHeight);
                 capture.Start(host.Handle, GameCaptureSettings.From(configService.Get()));
             }
 
@@ -237,7 +237,7 @@ public sealed class WebPageRuntimeProvider(
         host.NeedsLoginChanged += (_, e) => NeedsLoginChanged?.Invoke(this, e);
         _host = host;
 
-        // 宿主保留完整 1920x1080 客户区并在虚拟屏幕外渲染；主程序直接读取视频流显示预览。
+        // 宿主保留完整 1920x1080 画面并在虚拟屏幕外渲染；主程序直接读取视频流显示预览。
         host.ShowAsBackgroundHost();
         if (isVisible)
         {
