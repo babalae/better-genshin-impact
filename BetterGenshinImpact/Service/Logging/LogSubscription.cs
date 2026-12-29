@@ -4,15 +4,15 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace BetterGenshinImpact.Service.ExternalAccess.Logging;
+namespace BetterGenshinImpact.Service.Logging;
 
 /// <summary>
-/// 一个 WebSocket 日志客户端的有界、非阻塞订阅。
+/// 一个订阅方的有界、非阻塞日志订阅。
 /// </summary>
-public sealed class ExternalLogSubscription
+public sealed class LogSubscription
 {
     /// <summary>
-    /// 单客户端实时日志队列容量。
+    /// 实时日志队列容量。
     /// </summary>
     private const int QueueCapacity = 512;
 
@@ -32,7 +32,7 @@ public sealed class ExternalLogSubscription
     private readonly SemaphoreSlim _available = new(0);
 
     /// <summary>
-    /// 自上次通知以来被丢弃的日志数量。
+    /// 自上次取走以来被丢弃的日志数量。
     /// </summary>
     private long _droppedCount;
 
@@ -42,12 +42,12 @@ public sealed class ExternalLogSubscription
     private bool _completed;
 
     /// <summary>
-    /// 创建一个日志客户端订阅。
+    /// 创建一个订阅。
     /// </summary>
     /// <param name="id">订阅唯一标识。</param>
-    /// <param name="filter">客户端要求的范围。</param>
+    /// <param name="filter">要求的范围。</param>
     /// <param name="snapshot">订阅建立时的历史日志快照。</param>
-    internal ExternalLogSubscription(Guid id, ExternalLogFilter filter, IReadOnlyList<ExternalLogEvent> snapshot)
+    internal LogSubscription(Guid id, LogFilter filter, IReadOnlyList<ExternalLogEvent> snapshot)
     {
         Id = id;
         Filter = filter;
@@ -60,9 +60,9 @@ public sealed class ExternalLogSubscription
     public Guid Id { get; }
 
     /// <summary>
-    /// 客户端要求的范围。
+    /// 要求的范围。
     /// </summary>
-    public ExternalLogFilter Filter { get; }
+    public LogFilter Filter { get; }
 
     /// <summary>
     /// 建立订阅时需要首先发送的历史日志快照。
@@ -154,7 +154,7 @@ public sealed class ExternalLogSubscription
     }
 
     /// <summary>
-    /// 读取并清零尚未通知客户端的丢弃数量。
+    /// 读取并清零丢弃的日志数量。
     /// </summary>
     /// <returns>累计丢弃数量。</returns>
     public long TakeDroppedCount()

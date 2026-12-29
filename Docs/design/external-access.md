@@ -12,7 +12,7 @@
 
 1. 操作类和 `ExternalOperationRegistry` 定义与传输无关的能力，统一错误码。
 2. HTTP 与 MCP 适配层把各自的请求转换为“操作 ID + JSON 参数”，不重复实现业务逻辑。
-3. `ExternalLogHub`、`ExternalLogSink` 和 `ExternalLogWebSocketHandler` 负责日志采集、回放与实时传输。
+3. `ExternalLogWebSocketHandler` 把日志发给客户端。日志的采集、汇总和回放由公共的 `LogHub`、`LogHubSink`（`Service/Logging`）负责，启动页的日志也用它们。
 4. `ExternalWebServer` 建立独立的 `WebApplication`，负责 loopback 监听、路由与中间件；`ExternalAccessHost` 管理它的生命周期。
 
 ## 配置与生命周期
@@ -58,7 +58,7 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 
 桌面分身和云原神的日志由后台进程经命名管道转发，正文和异常各保留前 3000 字。
 
-连接建立后先按时间顺序回放满足条件的最近日志（每个进程各保留 200 条），再持续推送实时日志。每个客户端拥有容量 512 的独立有界队列；队列满时丢弃最旧消息，不阻塞日志与业务线程，并在下一次发送前推送累计丢弃通知。
+连接建立后先按时间顺序回放满足条件的最近日志（每个进程各保留 1000 条），再持续推送实时日志。每个客户端拥有容量 512 的独立有界队列；队列满时丢弃最旧消息，不阻塞日志与业务线程，并在下一次发送前推送累计丢弃通知。
 
 日志消息字段如下：
 

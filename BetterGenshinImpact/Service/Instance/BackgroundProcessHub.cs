@@ -11,6 +11,7 @@ using BetterGenshinImpact.Core.Monitor;
 using BetterGenshinImpact.Service.GameHosting;
 using BetterGenshinImpact.Service.Instance.MessageHandlers;
 using BetterGenshinImpact.Service.Interface;
+using BetterGenshinImpact.Service.Logging;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -36,6 +37,11 @@ public sealed class BackgroundProcessHub : IHostedService, IAsyncDisposable, IIn
     /// 日志。
     /// </summary>
     private readonly ILogger<BackgroundProcessHub> _logger;
+
+    /// <summary>
+    /// 汇总全部进程的日志。
+    /// </summary>
+    private readonly LogHub _logHub;
 
     /// <summary>
     /// 桌面分身的相对鼠标转发。
@@ -74,11 +80,13 @@ public sealed class BackgroundProcessHub : IHostedService, IAsyncDisposable, IIn
     /// <param name="serviceProvider">相对鼠标使用时才取得桌面分身服务，避免互相依赖</param>
     /// <param name="rawInputMonitor">相对鼠标采集</param>
     /// <param name="configService">读取桌面分身的鼠标模式</param>
+    /// <param name="logHub">汇总全部进程的日志</param>
     /// <param name="logger">日志</param>
     public BackgroundProcessHub(InstanceBootstrap bootstrap, IServiceProvider serviceProvider, RawInputMonitor rawInputMonitor,
-        IConfigService configService, ILogger<BackgroundProcessHub> logger)
+        IConfigService configService, LogHub logHub, ILogger<BackgroundProcessHub> logger)
     {
         _bootstrap = bootstrap;
+        _logHub = logHub;
         _logger = logger;
         _relativeMouse = new RelativeMouseMessageHandler(Context, serviceProvider, rawInputMonitor, _ => false, logger);
         if (Context.IsRoot)
@@ -106,11 +114,6 @@ public sealed class BackgroundProcessHub : IHostedService, IAsyncDisposable, IIn
     /// 桌面分身里按快捷键切换了一项设置，参数为快捷键设置的属性名和切换后的值。
     /// </summary>
     public event Action<InstanceEndpoint, string, bool>? HotkeyReceived;
-
-    /// <summary>
-    /// 后台进程转发了日志。
-    /// </summary>
-    public event Action<InstanceEndpoint, IReadOnlyList<InstanceLogEntry>>? LogsReceived;
 
     /// <summary>
     /// 用户再次双击程序，或在命令行再次启动；参数为完整的命令行。
@@ -327,7 +330,11 @@ public sealed class BackgroundProcessHub : IHostedService, IAsyncDisposable, IIn
                 HotkeyReceived?.Invoke(endpoint, hotkey.Name, hotkey.IsEnabled);
                 break;
             case InstanceOperations.Log:
-                LogsReceived?.Invoke(endpoint, request.Read<InstanceLogBatch>().Entries);
+                foreach (var entry in request.Read<InstanceLogBatch>().Entries)
+                {
+                    _logHub.Publish(entry, endpoint.AccountId);
+                }
+
                 break;
             case InstanceOperations.RelativeMouseSubscribe:
                 return _relativeMouse.HandleSubscribe(connection, request);

@@ -170,7 +170,7 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 - 令牌放在 `Authorization` 请求头中；浏览器不能设置请求头，可以改用 `&access_token=<令牌>`。只有这个地址接受这种写法。
 - `minimumLevel` 可以是 `Verbose`、`Debug`、`Information`、`Warning`、`Error`、`Fatal`，默认 `Information`。
 - `account` 填账号的名称、UID 或 ID 时，只接收它在桌面分身或云原神中产生的日志。
-- 连接后先发送最近的日志（主程序和每个后台进程各最多 200 条），再持续推送新日志，每条是一个 [ExternalLogEvent](#externallogevent)。
+- 连接后先发送最近的日志（主程序和每个后台进程各最多 1000 条），再持续推送新日志，每条是一个 [ExternalLogEvent](#externallogevent)。
 - 接收过慢时会丢弃最旧的日志，并发送 `{ "type": "dropped", "count": 12 }`。
 
 ## MCP
@@ -754,7 +754,7 @@ POST /system/shutdown
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
 | `minimumLevel` | 查询 | 字符串 | 否 | 最低级别：Debug、Information、Warning、Error，默认 Information |
-| `limit` | 查询 | 整数 | 否 | 最多返回最近多少条，默认 200；主程序和每个后台进程各保留 200 条 |
+| `limit` | 查询 | 整数 | 否 | 最多返回最近多少条，默认 200；主程序和每个后台进程各保留 1000 条 |
 | `account` | 查询 | 字符串 | 否 | 账号的名称、UID 或 ID，只返回它在桌面分身或云原神中产生的日志；不填则返回全部 |
 
 请求：

@@ -4,17 +4,18 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 
-namespace BetterGenshinImpact.Service.ExternalAccess.Logging;
+namespace BetterGenshinImpact.Service.Logging;
 
 /// <summary>
-/// 保存有限历史日志并向多个 WebSocket 客户端分发实时日志。
+/// 保存有限历史日志，并向多个订阅方（启动页的日志、WebSocket 客户端）分发实时日志。
+/// 后台进程的日志由它们转发过来，因此主程序中有全部进程的日志。
 /// </summary>
-public sealed class ExternalLogHub
+public sealed class LogHub
 {
     /// <summary>
-    /// 每个进程保留的历史日志数量，新连接时全部回放。
+    /// 每个进程保留的历史日志数量，新的订阅方先收到这些。
     /// </summary>
-    private const int ReplayCapacity = 200;
+    internal const int ReplayCapacity = 1000;
 
     /// <summary>
     /// 保护历史日志和订阅集合。
@@ -27,9 +28,9 @@ public sealed class ExternalLogHub
     private readonly Dictionary<string, Queue<ExternalLogEvent>> _replayBuffers = new();
 
     /// <summary>
-    /// 当前活动的客户端订阅。
+    /// 当前活动的订阅。
     /// </summary>
-    private readonly Dictionary<Guid, ExternalLogSubscription> _subscriptions = new();
+    private readonly Dictionary<Guid, LogSubscription> _subscriptions = new();
 
     /// <summary>
     /// 进程内日志序号。
@@ -37,7 +38,7 @@ public sealed class ExternalLogHub
     private long _sequence;
 
     /// <summary>
-    /// 将日志写入回放缓冲并非阻塞地投递给所有客户端。
+    /// 将日志写入回放缓冲并非阻塞地投递给所有订阅方。
     /// </summary>
     /// <param name="entry">日志内容。</param>
     /// <param name="accountId">产生日志的后台进程所属的账号；主程序为 null。</param>
@@ -54,7 +55,8 @@ public sealed class ExternalLogHub
             Message = entry.Message,
             Exception = entry.Exception,
             Account = accountId,
-            Instance = entry.Process
+            Instance = entry.Process,
+            IsUserVisible = entry.IsUserVisible
         };
 
         lock (_locker)
@@ -81,16 +83,16 @@ public sealed class ExternalLogHub
     }
 
     /// <summary>
-    /// 建立客户端订阅，并在同一临界区内取得历史快照，避免遗漏边界日志。
+    /// 建立订阅，并在同一临界区内取得历史快照，避免遗漏边界日志。
     /// </summary>
-    /// <param name="filter">客户端要求的范围。</param>
+    /// <param name="filter">要求的范围。</param>
     /// <returns>包含历史快照的实时日志订阅。</returns>
-    public ExternalLogSubscription Subscribe(ExternalLogFilter filter)
+    public LogSubscription Subscribe(LogFilter filter)
     {
         lock (_locker)
         {
             var id = Guid.NewGuid();
-            var subscription = new ExternalLogSubscription(id, filter, ReadReplay(filter));
+            var subscription = new LogSubscription(id, filter, ReadReplay(filter));
             _subscriptions.Add(id, subscription);
             return subscription;
         }
@@ -100,7 +102,7 @@ public sealed class ExternalLogHub
     /// 取得最近的日志，按时间从旧到新。
     /// </summary>
     /// <param name="filter">要求的范围。</param>
-    public IReadOnlyList<ExternalLogEvent> GetRecent(ExternalLogFilter filter)
+    public IReadOnlyList<ExternalLogEvent> GetRecent(LogFilter filter)
     {
         lock (_locker)
         {
@@ -112,17 +114,17 @@ public sealed class ExternalLogHub
     /// 合并各进程的历史日志，按时间从旧到新。后台进程的日志稍后才到，不能按序号排列。调用方必须持有锁。
     /// </summary>
     /// <param name="filter">要求的范围。</param>
-    private ExternalLogEvent[] ReadReplay(ExternalLogFilter filter)
+    private ExternalLogEvent[] ReadReplay(LogFilter filter)
         => _replayBuffers.Values.SelectMany(buffer => buffer).Where(filter.Matches)
             .OrderBy(item => item.TimestampUtc).ThenBy(item => item.Sequence).ToArray();
 
     /// <summary>
-    /// 移除并完成指定客户端订阅。
+    /// 移除并完成指定订阅。
     /// </summary>
     /// <param name="subscriptionId">订阅唯一标识。</param>
     public void Unsubscribe(Guid subscriptionId)
     {
-        ExternalLogSubscription? subscription;
+        LogSubscription? subscription;
         lock (_locker)
         {
             if (!_subscriptions.Remove(subscriptionId, out subscription))

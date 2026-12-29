@@ -1,6 +1,5 @@
 using BetterGenshinImpact.Service.ExternalAccess.Core;
 using BetterGenshinImpact.Service.ExternalAccess.Events;
-using BetterGenshinImpact.Service.ExternalAccess.Logging;
 using BetterGenshinImpact.Service.ExternalAccess.Operations;
 using BetterGenshinImpact.Service.GameHosting;
 using BetterGenshinImpact.Service.Instance;
@@ -28,7 +27,6 @@ public static class ExternalAccessServiceCollectionExtensions
         services.AddSingleton<ExternalEventPublisher>();
         services.AddSingleton<ExternalDataChanges>();
         services.AddSingleton<ExternalDataChangeWatcher>();
-        services.AddSingleton<ExternalLogForwarder>();
         services.AddSingleton<ActivityReader>();
         services.AddSingleton<AccountReader>();
         services.AddSingleton<ExternalAccountFinder>();

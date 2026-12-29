@@ -189,7 +189,7 @@ public sealed class RuntimeOperations(...) : IExternalOperations
 | `system.health` | `GET /health` | read | 检查软件是否正常运行 |
 | `system.version` | `GET /version` | read | 版本 |
 | `system.shutdown` | `POST /system/shutdown` | control | 退出软件，全部账号的游戏一起停止；还有任务在运行时返回 `needs_confirm` |
-| `logs.list` | `GET /logs` | read | 主程序和后台进程最近的日志，每个进程最多保留 200 条 |
+| `logs.list` | `GET /logs` | read | 主程序和后台进程最近的日志，每个进程最多保留 1000 条 |
 | 不是操作 | `WS /ws/v1/logs` | read | 实时日志 |
 
 ### 4.3 实时触发

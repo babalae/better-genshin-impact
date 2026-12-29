@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Service.GameHosting;
 using BetterGenshinImpact.Service.I18n;
@@ -37,6 +38,9 @@ public sealed record GameStatusView(GameStatusLevel Level, string Title, string 
 {
     /// <summary>正在做的任务已经用了多久；没有任务时为空。</summary>
     public string ElapsedText { get; init; } = "";
+
+    /// <summary>标题之外的内容合成一行，例如“自动秘境 · 5/9 · 已用 12 分钟”；没有时为空。</summary>
+    public string Summary => string.Join(" · ", new[] { Detail, ElapsedText }.Where(text => text.Length > 0));
 
     /// <summary>计划的进度，0 到 1；不知道时为 null。</summary>
     public double? Progress { get; init; }

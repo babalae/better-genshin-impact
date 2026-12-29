@@ -2,7 +2,6 @@ using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
 using BetterGenshinImpact.Service.ExternalAccess.Events;
 using BetterGenshinImpact.Service.ExternalAccess.Http;
-using BetterGenshinImpact.Service.ExternalAccess.Logging;
 using BetterGenshinImpact.Service.Interface;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,7 +23,6 @@ public sealed class ExternalAccessHost(
     IConfigService configService,
     ExternalAccessState state,
     ExternalAccessTokenService tokenService,
-    ExternalLogForwarder logForwarder,
     IServiceProvider serviceProvider,
     ILogger<ExternalAccessHost> logger) : IHostedLifecycleService
 {
@@ -45,7 +43,7 @@ public sealed class ExternalAccessHost(
     /// <summary>正在运行的服务使用的接入方式和设置端口；没有运行时为 null。</summary>
     private (ExternalAccessFeatures Features, int Port)? _applied;
 
-    /// <summary>事件发布和日志汇总是否已经开始。</summary>
+    /// <summary>事件发布是否已经开始。</summary>
     private bool _isBackgroundStarted;
 
     /// <summary>软件退出时取消切换和后台工作。</summary>
@@ -210,7 +208,7 @@ public sealed class ExternalAccessHost(
     }
 
     /// <summary>
-    /// 开始发布事件和汇总日志。首次监听成功后才开始，从未启用时没有后台工作；
+    /// 开始发布事件。首次监听成功后才开始，从未启用时没有后台工作；
     /// 之后关闭服务也不停止，没有订阅方时事件直接丢弃，重新启用时不会重复监听。
     /// </summary>
     private void StartBackgroundWork()
@@ -223,6 +221,5 @@ public sealed class ExternalAccessHost(
         _isBackgroundStarted = true;
         serviceProvider.GetRequiredService<ExternalEventPublisher>().Start(_lifetime.Token);
         serviceProvider.GetRequiredService<ExternalDataChangeWatcher>().Start(_lifetime.Token);
-        logForwarder.Receive();
     }
 }

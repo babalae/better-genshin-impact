@@ -126,7 +126,7 @@ public partial class MainWindow : FluentWindow, INavigationWindow
                       ?? Mouse.DirectlyOver as DependencyObject;
         while (current != null)
         {
-            if (current is ScrollViewer scrollViewer && scrollViewer.ScrollableHeight > 0)
+            if (current is ScrollViewer scrollViewer && scrollViewer.ScrollableHeight > 0 && !ShouldScrollOuter(scrollViewer, e.Delta))
             {
                 return scrollViewer;
             }
@@ -146,6 +146,13 @@ public partial class MainWindow : FluentWindow, INavigationWindow
 
         return null;
     }
+
+    /// <summary>
+    /// 选择了 <see cref="ScrollChaining"/> 的区域已经滚到头，应当滚动外层页面
+    /// </summary>
+    private static bool ShouldScrollOuter(ScrollViewer scrollViewer, int delta)
+        => ScrollChaining.GetIsEnabled(scrollViewer)
+           && (delta > 0 ? scrollViewer.VerticalOffset <= 0 : scrollViewer.VerticalOffset >= scrollViewer.ScrollableHeight - 1);
 
     private static DependencyObject? GetParent(DependencyObject child)
     {

@@ -1,11 +1,12 @@
+using BetterGenshinImpact.Service.Instance;
 using Serilog.Events;
 using System;
 using System.Text.Json.Serialization;
 
-namespace BetterGenshinImpact.Service.ExternalAccess.Logging;
+namespace BetterGenshinImpact.Service.Logging;
 
 /// <summary>
-/// 通过 WebSocket 对外传输的一条结构化日志事件。
+/// 一条结构化日志，在软件内分发，也原样通过 WebSocket 对外传输；类名和字段是对外接口的一部分，不要随意改名。
 /// </summary>
 public sealed class ExternalLogEvent
 {
@@ -59,4 +60,10 @@ public sealed class ExternalLogEvent
     /// </summary>
     [JsonIgnore]
     public LogEventLevel LevelValue { get; init; }
+
+    /// <summary>
+    /// 是否给用户看，见 <see cref="InstanceLogEntry.IsUserVisible"/>；不写入外部 JSON。
+    /// </summary>
+    [JsonIgnore]
+    public bool IsUserVisible { get; init; }
 }

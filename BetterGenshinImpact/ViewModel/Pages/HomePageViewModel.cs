@@ -9,6 +9,7 @@ using BetterGenshinImpact.Service.ChildSession;
 using BetterGenshinImpact.Service.GameHosting;
 using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.Service.Interface;
+using BetterGenshinImpact.Service.Logging;
 using BetterGenshinImpact.View.Windows;
 using BetterGenshinImpact.ViewModel.Games;
 using BetterGenshinImpact.ViewModel.Pages.Pulonia;
@@ -78,6 +79,11 @@ public partial class HomePageViewModel : ViewModel, IDisposable
     public GamePreviewViewModel Preview { get; }
 
     /// <summary>
+    /// 当前账号在桌面分身或云原神中的日志；在本机玩时没有，游戏上的遮罩已经能看到。
+    /// </summary>
+    public GameLogViewModel GameLog { get; }
+
+    /// <summary>
     /// 当前账号所选的地方。
     /// </summary>
     [ObservableProperty]
@@ -122,7 +128,8 @@ public partial class HomePageViewModel : ViewModel, IDisposable
         ChildSessionService childSessionService,
         IBannerImageService bannerImageService,
         InferenceRuntimeService inferenceRuntime,
-        HardwareAccelerationViewModelFactory hardwareAccelerationFactory)
+        HardwareAccelerationViewModelFactory hardwareAccelerationFactory,
+        LogHub logHub)
     {
         _games = games;
         _accounts = accounts;
@@ -134,6 +141,7 @@ public partial class HomePageViewModel : ViewModel, IDisposable
         _bannerImageService = bannerImageService;
         Preview = new GamePreviewViewModel(games, childSessionService, _logger);
         Config = configService.Get();
+        GameLog = new GameLogViewModel(logHub, Config.CommonConfig);
         _appliedCaptureModes = (Config.CaptureMode, Config.CloudWebCaptureMode);
         RefreshGenshinStartArgsSummary();
         ReadGameInstallPath();
@@ -181,6 +189,7 @@ public partial class HomePageViewModel : ViewModel, IDisposable
         _disposed = true;
         _statusTimer.Stop();
         Preview.Stop();
+        GameLog.Stop();
         _games.Changed -= _refresh.Request;
         _accounts.AccountsChanged -= OnAccountsChanged;
         _accounts.CurrentAccountChanged -= OnAccountsChanged;
@@ -200,13 +209,14 @@ public partial class HomePageViewModel : ViewModel, IDisposable
     }
 
     /// <summary>
-    /// 离开首页后停止更新画面。
+    /// 离开首页后停止更新画面和日志。
     /// </summary>
     [RelayCommand]
     private void OnUnloaded()
     {
         _statusTimer.Stop();
         Preview.Stop();
+        GameLog.Stop();
     }
 
     /// <summary>
@@ -268,7 +278,7 @@ public partial class HomePageViewModel : ViewModel, IDisposable
     }
 
     /// <summary>
-    /// 更新状态文字和按钮。
+    /// 更新状态文字、按钮，以及显示谁的画面和日志。
     /// </summary>
     private void UpdateStatus()
     {
@@ -280,6 +290,12 @@ public partial class HomePageViewModel : ViewModel, IDisposable
         }
 
         Preview.Refresh();
+        if (_statusTimer.IsEnabled)
+        {
+            // 游戏还开在原来的地方时，看的是那里的日志
+            GameLog.Show((game is { IsOpen: true } ? game.Place : Place) == GamePlace.Local ? null : _games.CurrentAccountId);
+        }
+
         PlaceHint = game is { IsOpen: true } && game.Place != Place
             ? string.Format(T("现在还在{0}玩，下次启动时改到{1}。"), GamePlaceText.GetName(game.Place), GamePlaceText.GetName(Place))
             : "";

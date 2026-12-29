@@ -1,4 +1,4 @@
-namespace BetterGenshinImpact.Service.ExternalAccess.Logging;
+namespace BetterGenshinImpact.Service.ExternalAccess;
 
 /// <summary>
 /// 通知 WebSocket 客户端其消费过慢而被丢弃的日志数量。

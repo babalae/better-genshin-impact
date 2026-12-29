@@ -6,13 +6,13 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace BetterGenshinImpact.Service.ExternalAccess.Logging;
+namespace BetterGenshinImpact.Service.Logging;
 
 /// <summary>
-/// 把后台进程的日志汇总到主程序。后台进程分批转发，主程序收到后与自己的日志一起提供。
+/// 在后台进程中运行，把日志分批转发给主程序；主程序由 <see cref="BackgroundProcessHub"/> 接收，与自己的日志一起提供。
 /// 转发失败时不写日志，否则失败的记录又会被转发。
 /// </summary>
-public sealed class ExternalLogForwarder(ExternalLogHub logHub, BackgroundProcessHub processes, RootProcessClient rootProcess)
+public sealed class LogForwarder(LogHub logHub, RootProcessClient rootProcess)
 {
     /// <summary>两批之间的间隔，用于合并短时间内的多条日志。</summary>
     private static readonly TimeSpan BatchInterval = TimeSpan.FromMilliseconds(200);
@@ -26,20 +26,11 @@ public sealed class ExternalLogForwarder(ExternalLogHub logHub, BackgroundProces
     /// <summary>每段文字最多转发的字数，与 <see cref="BatchSize"/> 一起控制每条消息的大小。</summary>
     internal const int MaxTextLength = 3000;
 
-    /// <summary>主程序开始接收后台进程的日志。</summary>
-    public void Receive() => processes.LogsReceived += (endpoint, entries) =>
-    {
-        foreach (var entry in entries)
-        {
-            logHub.Publish(entry, endpoint.AccountId);
-        }
-    };
-
     /// <summary>后台进程持续转发日志，直到取消。</summary>
     /// <param name="ct">取消令牌。</param>
     public async Task ForwardAsync(CancellationToken ct)
     {
-        var subscription = logHub.Subscribe(new ExternalLogFilter(LogEventLevel.Debug));
+        var subscription = logHub.Subscribe(new LogFilter(LogEventLevel.Debug));
         try
         {
             // 1. 开始之前的日志，包括启动过程
@@ -76,7 +67,7 @@ public sealed class ExternalLogForwarder(ExternalLogHub logHub, BackgroundProces
         try
         {
             await rootProcess.ForwardLogsAsync(new InstanceLogBatch(logs.Select(log => new InstanceLogEntry(log.TimestampUtc, log.LevelValue,
-                log.Source, Truncate(log.Message)!, Truncate(log.Exception), log.Instance)).ToArray())).ConfigureAwait(false);
+                log.Source, Truncate(log.Message)!, Truncate(log.Exception), log.Instance, log.IsUserVisible)).ToArray())).ConfigureAwait(false);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {

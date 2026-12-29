@@ -8,7 +8,7 @@ using BetterGenshinImpact.Service.ExternalAccess;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
 using BetterGenshinImpact.Service.ExternalAccess.Events;
 using BetterGenshinImpact.Service.ExternalAccess.Http;
-using BetterGenshinImpact.Service.ExternalAccess.Logging;
+using BetterGenshinImpact.Service.Logging;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -231,7 +231,7 @@ public sealed class ExternalWebServerTests : IDisposable
     private ExternalWebServer CreateServer(ExternalAccessFeatures? features = null) => new(
         features ?? new ExternalAccessFeatures(true, true, true), _tokens,
         new ExternalOperationRegistry([new FakeOperations()], NullLogger<ExternalOperationRegistry>.Instance),
-        _events, new ExternalLogWebSocketHandler(new ExternalLogHub(), FakeAccountCatalog.CreateFinder()));
+        _events, new ExternalLogWebSocketHandler(new LogHub(), FakeAccountCatalog.CreateFinder()));
 
     /// <summary>启动服务并建立带令牌的客户端。</summary>
     private async Task<TestServer> StartAsync()

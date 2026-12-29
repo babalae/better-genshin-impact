@@ -32,9 +32,9 @@ namespace BetterGenshinImpact.ViewModel.Games;
 public sealed partial class GamePreviewViewModel(AccountGameActions games, ChildSessionService childSession, ILogger logger) : ObservableObject
 {
     /// <summary>
-    /// 截图的宽度，按页面上的实际大小留出高分屏的余量。
+    /// 截图的最小宽度，还不知道显示多大时使用。
     /// </summary>
-    private const int ScreenshotWidth = 800;
+    private const int MinScreenshotWidth = 800;
 
     /// <summary>
     /// 视频流两帧之间的最短间隔。略小于 1/30 秒，跟随 60 Hz 屏幕时每两次刷新取一帧。
@@ -80,6 +80,11 @@ public sealed partial class GamePreviewViewModel(AccountGameActions games, Child
     /// 上次开始读取视频流和上次得到新画面的时刻。
     /// </summary>
     private long _readAt, _frameAt;
+
+    /// <summary>
+    /// 画面在页面上的宽度，单位为屏幕像素，由界面写入，据此选择清晰度；还没有显示时为 0。
+    /// </summary>
+    public int DisplayWidth { get; set; }
 
     /// <summary>
     /// 是否可以显示画面。
@@ -190,7 +195,8 @@ public sealed partial class GamePreviewViewModel(AccountGameActions games, Child
             }
 
             // 截图和解码都不占用 UI 线程
-            var image = await Task.Run(async () => await games.CaptureAsync(accountId, ScreenshotWidth) is { } bytes ? Decode(bytes) : null);
+            var width = Math.Max(DisplayWidth, MinScreenshotWidth);
+            var image = await Task.Run(async () => await games.CaptureAsync(accountId, width) is { } bytes ? Decode(bytes) : null);
             if (image is not null && CanShow(accountId))
             {
                 Image = image;
@@ -272,7 +278,8 @@ public sealed partial class GamePreviewViewModel(AccountGameActions games, Child
         try
         {
             // 转换颜色和缩小不占用 UI 线程
-            if (!await Task.Run(() => video.Read(_frame)) || video != _video)
+            var width = DisplayWidth;
+            if (!await Task.Run(() => video.Read(_frame, width)) || video != _video)
             {
                 return;
             }

@@ -137,7 +137,7 @@ internal readonly record struct RelativeMouseResult(
 internal static class InstanceIpcProtocol
 {
     /// <summary>协议版本，两端不一致时拒绝连接。</summary>
-    internal const int Version = 3;
+    internal const int Version = 4;
 
     /// <summary>单帧上限；经 invoke 返回的原始大小截图以 Base64 传输，可能有几 MB。</summary>
     internal const int MaxPayloadLength = 32 * 1024 * 1024;

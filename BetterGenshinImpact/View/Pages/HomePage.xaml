@@ -4,6 +4,7 @@
       xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior"
       xmlns:b="http://schemas.microsoft.com/xaml/behaviors"
       xmlns:childSession="clr-namespace:BetterGenshinImpact.View.Controls.ChildSession"
+      xmlns:controls="clr-namespace:BetterGenshinImpact.View.Controls"
       xmlns:converters="clr-namespace:BetterGenshinImpact.View.Converters"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:games="clr-namespace:BetterGenshinImpact.ViewModel.Games"
@@ -27,8 +28,8 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/BetterGI;component/View/Controls/Style/SettingCardStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
-            <converters:AspectRatioHeightConverter x:Key="AspectRatioHeightConverter" />
             <converters:EmptyToCollapsedConverter x:Key="EmptyToCollapsedConverter" />
+            <converters:ViewportMaxHeightConverter x:Key="ViewportMaxHeightConverter" />
 
             <!--  设置项标题。WPF-UI 没有为 ui:TextBlock 提供按类型索引的默认样式，这里不使用 BasedOn  -->
             <Style x:Key="SettingTitle" TargetType="ui:TextBlock">
@@ -89,6 +90,13 @@
             <Style x:Key="StatusActions" TargetType="ItemsControl">
                 <Setter Property="Focusable" Value="False" />
                 <Setter Property="ItemsSource" Value="{Binding Actions, Mode=OneWay}" />
+                <Setter Property="ItemContainerStyle">
+                    <Setter.Value>
+                        <Style TargetType="ContentPresenter">
+                            <Setter Property="Height" Value="36" />
+                        </Style>
+                    </Setter.Value>
+                </Setter>
                 <Setter Property="ItemsPanel">
                     <Setter.Value>
                         <ItemsPanelTemplate>
@@ -99,8 +107,8 @@
                 <Setter Property="ItemTemplate">
                     <Setter.Value>
                         <DataTemplate DataType="{x:Type games:GameActionItem}">
-                            <ui:Button Height="36"
-                                       Margin="0,0,8,0"
+                            <ui:Button Margin="0,0,8,0"
+                                       VerticalAlignment="Stretch"
                                        Padding="14,0"
                                        Command="{Binding DataContext.ExecuteActionCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                        CommandParameter="{Binding Mode=OneWay}"
@@ -123,6 +131,17 @@
                                 </StackPanel>
                             </ui:Button>
                         </DataTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!--  进入游戏后与状态文字排在一行，按钮小一些  -->
+            <Style x:Key="CompactStatusActions" BasedOn="{StaticResource StatusActions}" TargetType="ItemsControl">
+                <Setter Property="ItemContainerStyle">
+                    <Setter.Value>
+                        <Style TargetType="ContentPresenter">
+                            <Setter Property="Height" Value="30" />
+                        </Style>
                     </Setter.Value>
                 </Setter>
             </Style>
@@ -285,20 +304,71 @@
             </DockPanel>
         </Border>
 
-        <!--  状态：进入游戏后左侧为画面  -->
-        <Border Padding="16"
-                Style="{StaticResource SettingCard}"
-                Visibility="{Binding Preview.IsAvailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <!--  画框在浅色主题下也是深色，因此图标颜色不跟随主题  -->
-                <Border x:Name="PreviewFrame"
-                        Height="{Binding ActualWidth, ElementName=PreviewFrame, Mode=OneWay, Converter={StaticResource AspectRatioHeightConverter}, ConverterParameter=1.7777777777777777}"
-                        Background="#FF10151D"
-                        CornerRadius="6">
+        <!--
+            打开游戏后，状态、画面和日志不用滚动就能看全：总高度不超过页面的可见高度，画面占用剩下的部分，
+            日志收起后画面随之变大。设置在下面，执行期间不需要调整。
+        -->
+        <Grid MaxHeight="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}, Mode=OneWay, Converter={StaticResource ViewportMaxHeightConverter}, ConverterParameter='28,440'}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!--  状态：一行  -->
+            <StackPanel Margin="4,0,0,10" Visibility="{Binding Preview.IsAvailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <DockPanel>
+                    <ItemsControl Margin="16,0,-8,0"
+                                  VerticalAlignment="Center"
+                                  DockPanel.Dock="Right"
+                                  Style="{StaticResource CompactStatusActions}" />
+                    <Control DockPanel.Dock="Left" Style="{StaticResource StatusMark}" />
+                    <TextBlock VerticalAlignment="Center" FontSize="14">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                <Style.Triggers>
+                                    <!--  需要用户处理的说明要看全  -->
+                                    <DataTrigger Binding="{Binding Status.NeedsAttention, Mode=OneWay}" Value="True">
+                                        <Setter Property="TextTrimming" Value="None" />
+                                        <Setter Property="TextWrapping" Value="Wrap" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                        <TextBlock.ToolTip>
+                            <TextBlock TextWrapping="Wrap">
+                                <Run Text="{Binding Status.Title, Mode=OneWay}" />
+                                <LineBreak />
+                                <Run Text="{Binding Status.Summary, Mode=OneWay}" />
+                            </TextBlock>
+                        </TextBlock.ToolTip>
+                        <Run FontWeight="SemiBold" Text="{Binding Status.Title, Mode=OneWay}" /><Run Text="   " /><Run Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding Status.Summary, Mode=OneWay}" />
+                    </TextBlock>
+                </DockPanel>
+                <ProgressBar Height="3"
+                             Margin="0,8,0,0"
+                             Maximum="1"
+                             Value="{Binding Status.Progress, Mode=OneWay, TargetNullValue=0}">
+                    <ProgressBar.Style>
+                        <Style BasedOn="{StaticResource {x:Type ProgressBar}}" TargetType="ProgressBar">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Status.Progress, Mode=OneWay}" Value="{x:Null}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ProgressBar.Style>
+                </ProgressBar>
+            </StackPanel>
+
+            <!--  画框在浅色主题下也是深色，因此图标颜色不跟随主题  -->
+            <Border Grid.Row="1"
+                    Margin="0,0,0,8"
+                    Background="#FF10151D"
+                    CornerRadius="6"
+                    Visibility="{Binding Preview.IsAvailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <controls:AspectRatioBox PixelWidth="{Binding Preview.DisplayWidth, Mode=OneWayToSource}">
                     <Grid>
                         <ui:SymbolIcon HorizontalAlignment="Center"
                                        VerticalAlignment="Center"
@@ -341,45 +411,14 @@
                                 Style="{StaticResource PreviewButton}"
                                 ToolTip="{i18n:T 点击显示游戏窗口}" />
                     </Grid>
-                </Border>
-                <DockPanel Grid.Column="1" Margin="20,4,0,0" LastChildFill="False">
-                    <DockPanel DockPanel.Dock="Top">
-                        <Control DockPanel.Dock="Left" Style="{StaticResource StatusMark}" />
-                        <TextBlock FontSize="16"
-                                   FontWeight="SemiBold"
-                                   Text="{Binding Status.Title, Mode=OneWay}"
-                                   TextTrimming="CharacterEllipsis"
-                                   ToolTip="{Binding Status.Title, Mode=OneWay}" />
-                    </DockPanel>
-                    <TextBlock Margin="0,12,0,0"
-                               DockPanel.Dock="Top"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="{Binding Status.Detail, Mode=OneWay}"
-                               TextWrapping="Wrap"
-                               Visibility="{Binding Status.Detail, Mode=OneWay, Converter={StaticResource EmptyToCollapsedConverter}}" />
-                    <TextBlock Margin="0,4,0,0"
-                               DockPanel.Dock="Top"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="{Binding Status.ElapsedText, Mode=OneWay}"
-                               Visibility="{Binding Status.ElapsedText, Mode=OneWay, Converter={StaticResource EmptyToCollapsedConverter}}" />
-                    <ProgressBar Margin="0,14,0,0"
-                                 DockPanel.Dock="Top"
-                                 Maximum="1"
-                                 Value="{Binding Status.Progress, Mode=OneWay, TargetNullValue=0}">
-                        <ProgressBar.Style>
-                            <Style BasedOn="{StaticResource {x:Type ProgressBar}}" TargetType="ProgressBar">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Status.Progress, Mode=OneWay}" Value="{x:Null}">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </ProgressBar.Style>
-                    </ProgressBar>
-                    <ItemsControl DockPanel.Dock="Bottom" Style="{StaticResource StatusActions}" />
-                </DockPanel>
-            </Grid>
-        </Border>
+                </controls:AspectRatioBox>
+            </Border>
+
+            <!--  日志：桌面分身和云原神，正在打开时已经有  -->
+            <controls:GameLogView Grid.Row="2"
+                                  DataContext="{Binding GameLog, Mode=OneWay}"
+                                  Visibility="{Binding HasItems, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+        </Grid>
 
         <!--  在哪里玩  -->
         <HeaderedContentControl Header="{i18n:T 在哪里玩}" Style="{StaticResource SettingSection}" />

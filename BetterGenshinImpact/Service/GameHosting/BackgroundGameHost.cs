@@ -10,10 +10,10 @@ using BetterGenshinImpact.GameTask.Runtime.WebPage;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
-using BetterGenshinImpact.Service.ExternalAccess.Logging;
 using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.Service.Instance.MessageHandlers;
 using BetterGenshinImpact.Service.Interface;
+using BetterGenshinImpact.Service.Logging;
 using BetterGenshinImpact.ViewModel.Pages;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -27,7 +27,7 @@ namespace BetterGenshinImpact.Service.GameHosting;
 /// </summary>
 internal sealed class BackgroundGameHost(RootProcessClient client, GameReporter reporter, GameEntryService entry,
     WebPageRuntimeProvider webPage, IPuloniaTaskService tasks, Lazy<ExternalOperationRegistry> operations, IAccountConfigService configs,
-    ExternalLogForwarder logs, InstanceBootstrap bootstrap, IServiceProvider services, ILogger<BackgroundGameHost> logger) : BackgroundService, IBackgroundRequestHandler
+    LogForwarder logs, InstanceBootstrap bootstrap, IServiceProvider services, ILogger<BackgroundGameHost> logger) : BackgroundService, IBackgroundRequestHandler
 {
     /// <summary>
     /// 打开游戏并等到进入，参数为进入前要换成的账号 ID，不需要换时为 null；只供主程序使用，不属于对外操作。

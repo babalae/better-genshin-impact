@@ -50,11 +50,12 @@ public sealed class WebPageVideoView : IDisposable
     }
 
     /// <summary>
-    /// 读取上次之后的新画面，长宽各缩小一半，可在任意线程调用
+    /// 读取上次之后的新画面，可在任意线程调用
     /// </summary>
-    /// <param name="image">写入 BGR 画面</param>
+    /// <param name="image">写入 BGR 画面：显示得小时长宽各缩小一半，否则为原始大小</param>
+    /// <param name="displayWidth">显示的宽度，单位为屏幕像素</param>
     /// <returns>没有新画面时为 false，<paramref name="image"/> 不变</returns>
-    public bool Read(Mat image)
+    public bool Read(Mat image, int displayWidth)
     {
         lock (_lock)
         {
@@ -63,8 +64,16 @@ public sealed class WebPageVideoView : IDisposable
                 return false;
             }
 
-            // 正好缩小一半时最快，不到 1 ms；预览只有几百像素宽，仍然清晰
-            Cv2.Resize(_frame, image, new Size(_frame.Width / 2, _frame.Height / 2), 0, 0, InterpolationFlags.Area);
+            // 只用这两种大小：正好缩小一半不到 1 ms，其他比例慢得多，交给显示时缩放
+            if (displayWidth > _frame.Width / 2)
+            {
+                _frame.CopyTo(image);
+            }
+            else
+            {
+                Cv2.Resize(_frame, image, new Size(_frame.Width / 2, _frame.Height / 2), 0, 0, InterpolationFlags.Area);
+            }
+
             return true;
         }
     }
