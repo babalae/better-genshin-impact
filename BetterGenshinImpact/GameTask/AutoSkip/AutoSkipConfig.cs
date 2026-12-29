@@ -20,6 +20,10 @@ public partial class AutoSkipConfig : ObservableObject
     [ObservableProperty]
     private bool _enabled = true;
 
+    /// 仅关闭从大世界直接打开的阅读页。
+    [ObservableProperty]
+    private bool _closeWorldReadingEnabled;
+
     /// <summary>
     /// 快速跳过对话
     /// </summary>

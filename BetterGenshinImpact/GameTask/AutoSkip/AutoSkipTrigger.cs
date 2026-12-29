@@ -47,7 +47,12 @@ public partial class AutoSkipTrigger : ITaskTrigger
     public int Priority => 20;
     public bool IsExclusive => false;
     
-    public bool SupportsGameUiCategory(GameUiCategory category) => category == GameUiCategory.Talk;
+    /// 大世界与阅读页在实时触发器分类中都属于 Unknown。
+    public bool SupportsGameUiCategory(GameUiCategory category) => category == GameUiCategory.Talk
+        || (_config.CloseWorldReadingEnabled && category == GameUiCategory.Unknown);
+
+    /// 记录从大世界进入阅读页的短暂过渡。
+    private readonly WorldReadingDetector _reading = new();
 
     /// <summary>
     /// 实时读取当前生效的配置（全局配置或脚本传入的配置）
@@ -150,6 +155,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
     {
         var customConfig = options as AutoSkipConfig;
         _config = customConfig ?? _defaultConfig;
+        _reading.Reset();
         // IsUseInteractionKey = _config.SelectChatOptionType == SelectChatOptionTypes.UseInteractionKey;
 
         _prevPlayingTime = DateTime.MinValue;
@@ -181,6 +187,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
 
     public void OnDisabled()
     {
+        _reading.Reset();
         ReleaseChooseOptionWait("触发器关闭");
         ResetPageCloseRecognition();
         _synopsisDisplayer?.OffShow();
@@ -255,6 +262,19 @@ public partial class AutoSkipTrigger : ITaskTrigger
 
     public void OnCapture(CaptureContent content)
     {
+        if (!_config.CloseWorldReadingEnabled || content.CurrentGameUiCategory != GameUiCategory.Unknown
+            || !SystemControl.IsGameForeground(_runtime.Window))
+        {
+            _reading.Reset();
+        }
+        else if (_reading.ShouldClose(content.CaptureRectArea, Environment.TickCount64))
+        {
+            ResetPageCloseRecognition();
+            InputHub.Background.Keyboard.KeyPress(User32.VK.VK_ESCAPE);
+            AutoSkipLog("关闭大世界阅读界面");
+            return;
+        }
+
         var captureStartedAt = DateTime.Now;
         if (_config.SynopsisEnabled)
         {
