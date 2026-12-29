@@ -887,6 +887,7 @@ public partial class PathExecutor
                 throw new RetryException("路径点执行超时，放弃整条路径");
             }
 
+            hurryOnState.FrameSuspendVersion = RunnerContext.Instance.SuspendVersion;
             bool waitingForLanding = _pendingLanding.HasValue;
             bool landingDue = _pendingLanding is { } pending && Environment.TickCount64 >= pending.DueAt;
             using var screen = _runtime.CaptureToRectArea();
