@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -146,7 +147,7 @@ public sealed partial class QuickRunPageViewModel
         }
         catch (Exception ex) when (IsExpected(ex) || ex is KeyNotFoundException)
         {
-            Message = "没有停止：" + ex.Message;
+            Message = I18nService.Instance.Translate("没有停止：") + ex.Message;
         }
     }
 
@@ -258,7 +259,7 @@ public sealed partial class QuickRunPageViewModel
         }
         catch (Exception ex) when (IsExpected(ex))
         {
-            Message = "没有保存：" + ex.Message;
+            Message = I18nService.Instance.Translate("没有保存：") + ex.Message;
         }
     }
 
@@ -300,19 +301,19 @@ public sealed partial class QuickRunPageViewModel
                 if (isHandled && saved is null)
                 {
                     if (!isFirstRun) return true;
-                    if (ThemedMessageBox.Question("设置页没有保存设置，仍然运行吗？", title, MessageBoxButton.YesNo) != MessageBoxResult.Yes) return false;
+                    if (ThemedMessageBox.Question(I18nService.Instance.Translate("设置页没有保存设置，仍然运行吗？"), title, MessageBoxButton.YesNo) != MessageBoxResult.Yes) return false;
                 }
                 else if (!isHandled)
                 {
-                    if (preview.JavaScriptSettingItems.Count == 0) throw new InvalidOperationException("无法打开脚本设置页面：" + reason);
-                    ThemedMessageBox.Warning($"无法打开脚本设置页面：{reason}\n将改用基础设置表单。", title);
+                    if (preview.JavaScriptSettingItems.Count == 0) throw new InvalidOperationException(I18nService.Instance.Translate("无法打开脚本设置页面：") + reason);
+                    ThemedMessageBox.Warning(string.Format(I18nService.Instance.Translate("无法打开脚本设置页面：{0}\n将改用基础设置表单。"), reason), title);
                 }
             }
 
             // 2. 基础表单
             if (!isHandled)
             {
-                if (preview.JavaScriptSettingsError is { } error) throw new InvalidOperationException("无法读取脚本设置：" + error);
+                if (preview.JavaScriptSettingsError is { } error) throw new InvalidOperationException(I18nService.Instance.Translate("无法读取脚本设置：") + error);
                 if (preview.JavaScriptSettingItems.Count > 0)
                 {
                     saved = _dialogs.EditJavaScriptSettings(new PuloniaJsScriptSettingsDialogViewModel(item.Name,
@@ -321,7 +322,7 @@ public sealed partial class QuickRunPageViewModel
                 }
                 else if (!isFirstRun)
                 {
-                    ThemedMessageBox.Information("此脚本没有可以修改的设置。", title);
+                    ThemedMessageBox.Information(I18nService.Instance.Translate("此脚本没有可以修改的设置。"), title);
                     return true;
                 }
             }

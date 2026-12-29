@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -111,7 +112,7 @@ public sealed partial class PuloniaDefaultCombatTeamViewModel : ObservableObject
                 Header = team.Name, IsSelected = team.Id == selectedId, Command = new RelayCommand(() => Select(team.Id))
             });
         options.Add(CombatTeamOptionViewModel.Separator());
-        options.Add(new CombatTeamOptionViewModel { Header = "管理战斗队伍…", Command = ManageCommand });
+        options.Add(new CombatTeamOptionViewModel { Header = I18nService.Instance.Translate("管理战斗队伍…"), Command = ManageCommand });
         return options;
     }
 

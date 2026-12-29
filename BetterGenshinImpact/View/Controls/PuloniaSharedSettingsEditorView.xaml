@@ -1,5 +1,6 @@
 <UserControl x:Class="BetterGenshinImpact.View.Controls.PuloniaSharedSettingsEditorView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:combat="clr-namespace:BetterGenshinImpact.View.Controls.CombatStrategy"
              xmlns:pulonia="clr-namespace:BetterGenshinImpact.ViewModel.Windows.Pulonia"
@@ -62,7 +63,7 @@
                                       Visibility="{Binding HasWarning, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                         <ui:TextBlock Margin="0,2,0,0"
                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                      Text="与继承值相同，可以恢复继承"
+                                      Text="{i18n:T 与继承值相同，可以恢复继承}"
                                       Visibility="{Binding IsSameAsInherited, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                     </StackPanel>
 
@@ -98,7 +99,7 @@
                                           VerticalAlignment="Center"
                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                           Text="{Binding ValueText, Mode=OneWay}" />
-                            <ui:Button Command="{Binding EditRouteCooldownCommand, Mode=OneWay}" Content="配置…" />
+                            <ui:Button Command="{Binding EditRouteCooldownCommand, Mode=OneWay}" Content="{i18n:T 配置…}" />
                         </StackPanel>
                         <ui:TextBlock Margin="6,0,0,0"
                                       VerticalAlignment="Center"
@@ -192,7 +193,7 @@
                          Margin="6,0,0,0"
                          VerticalAlignment="Center"
                          Fill="{DynamicResource AccentFillColorDefaultBrush}"
-                         ToolTip="{Binding OverrideCount, Mode=OneWay, StringFormat=有 {0} 项修改}"
+                         ToolTip="{i18n:T '有 {0} 项修改', Argument={Binding OverrideCount, Mode=OneWay}}"
                          Visibility="{Binding HasOverrides, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
             </Grid>
         </DataTemplate>
@@ -218,17 +219,17 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <ui:TextBox Icon="{ui:SymbolIcon Search24}"
-                            PlaceholderText="搜索设置，例如“万叶”“赶路”"
+                            PlaceholderText="{i18n:T 搜索设置，例如“万叶”“赶路”}"
                             Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                 <CheckBox Grid.Column="1"
                           Margin="12,0,0,0"
                           VerticalAlignment="Center"
-                          Content="只看本节点修改"
+                          Content="{i18n:T 只看本节点修改}"
                           IsChecked="{Binding ShowOnlyOverridden, Mode=TwoWay}" />
                 <CheckBox Grid.Column="2"
                           Margin="12,0,0,0"
                           VerticalAlignment="Center"
-                          Content="显示高级设置"
+                          Content="{i18n:T 显示高级设置}"
                           IsChecked="{Binding ShowAdvanced, Mode=TwoWay}" />
             </Grid>
         </StackPanel>
@@ -240,7 +241,7 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <Border Grid.Column="0" Margin="0,0,12,0" Style="{StaticResource SidebarPanel}">
-                <ListBox AutomationProperties.Name="设置类别"
+                <ListBox AutomationProperties.Name="{i18n:T 设置类别}"
                          ItemContainerStyle="{StaticResource SidebarCompactListItem}"
                          ItemTemplate="{StaticResource SharedSettingCategoryTemplate}"
                          ItemsSource="{Binding Categories, Mode=OneWay}"
@@ -289,10 +290,10 @@
             <StackPanel Grid.Column="1" Orientation="Horizontal">
                 <ui:Button Margin="0,0,8,0"
                            Command="{Binding RemoveRedundantCommand, Mode=OneWay}"
-                           Content="清除与继承值相同的修改"
+                           Content="{i18n:T 清除与继承值相同的修改}"
                            IsEnabled="{Binding IsEditable, Mode=OneWay}" />
                 <ui:Button Command="{Binding ResetAllCommand, Mode=OneWay}"
-                           Content="全部恢复继承"
+                           Content="{i18n:T 全部恢复继承}"
                            IsEnabled="{Binding IsEditable, Mode=OneWay}" />
             </StackPanel>
         </Grid>

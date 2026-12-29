@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using BetterGenshinImpact.GameTask.AutoFight.Strategy;
@@ -198,8 +199,8 @@ public sealed partial class CombatTeamEntryViewModel : ObservableObject
             });
         }
         options.Add(CombatTeamOptionViewModel.Separator());
-        options.Add(new CombatTeamOptionViewModel { Header = "单独设置…", IsSelected = IsCustom, Command = EditCommand });
-        options.Add(new CombatTeamOptionViewModel { Header = "管理战斗队伍…", Command = ManageCommand });
+        options.Add(new CombatTeamOptionViewModel { Header = I18nService.Instance.Translate("单独设置…"), IsSelected = IsCustom, Command = EditCommand });
+        options.Add(new CombatTeamOptionViewModel { Header = I18nService.Instance.Translate("管理战斗队伍…"), Command = ManageCommand });
         return options;
     }
 

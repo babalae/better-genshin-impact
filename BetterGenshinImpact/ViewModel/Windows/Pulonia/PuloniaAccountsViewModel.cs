@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -176,7 +177,7 @@ public partial class PuloniaAccountsViewModel : ObservableObject
             // 正在保存时先不关闭，避免丢掉还没写完的草稿；保存很快完成
             if (IsBusy && !IsGameOperationRunning)
                 return false;
-            if (ThemedMessageBox.Question("有未保存的修改，关闭后将丢失。确定关闭吗？", "账号",
+            if (ThemedMessageBox.Question(I18nService.Instance.Translate("有未保存的修改，关闭后将丢失。确定关闭吗？"), I18nService.Instance.Translate("账号"),
                     MessageBoxButton.YesNo, MessageBoxResult.No) != MessageBoxResult.Yes)
                 return false;
             ApplyDirectory(_saved);
@@ -324,7 +325,7 @@ public partial class PuloniaAccountsViewModel : ObservableObject
             if (await _accounts.CheckAccountRemovalAsync(account.Id) is { } blocker)
             {
                 Message = "不能删除账号：" + blocker;
-                await ThemedMessageBox.WarningAsync(blocker, "不能删除账号");
+                await ThemedMessageBox.WarningAsync(blocker, I18nService.Instance.Translate("不能删除账号"));
                 return;
             }
             // 3. 确认后从草稿移除并立即保存整个目录；保存失败时恢复原位置
@@ -347,7 +348,7 @@ public partial class PuloniaAccountsViewModel : ObservableObject
             }
             var confirm = $"删除账号“{account.Name}”？\n\n{dataText}\n\n删除后不能撤销。"
                           + (othersDirty ? "\n其他未保存的修改会一并保存。" : "");
-            if (await ThemedMessageBox.ShowAsync(confirm, "删除账号", MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning,
+            if (await ThemedMessageBox.ShowAsync(confirm, I18nService.Instance.Translate("删除账号"), MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning,
                     MessageBoxResult.No) != MessageBoxResult.Yes)
                 return;
             var index = Accounts.IndexOf(account);
@@ -445,8 +446,8 @@ public partial class PuloniaAccountsViewModel : ObservableObject
             }
             // 修订冲突：其他实例已保存账号目录，这里的草稿基于旧内容，不能覆盖
             Message = "未保存：账号已在其他地方修改。";
-            if (await ThemedMessageBox.ShowAsync("账号已在其他地方修改，现在的修改不能直接保存。\n\n要重新读取最新的账号吗？未保存的修改会丢失。",
-                    "账号已变更", MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
+            if (await ThemedMessageBox.ShowAsync(I18nService.Instance.Translate("账号已在其他地方修改，现在的修改不能直接保存。\n\n要重新读取最新的账号吗？未保存的修改会丢失。"),
+                    I18nService.Instance.Translate("账号已变更"), MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
             {
                 await LoadCoreAsync(force: true);
                 Message = "已重新读取最新的账号，请重新修改后保存。";
@@ -469,7 +470,7 @@ public partial class PuloniaAccountsViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanDiscardChanges))]
     private async Task DiscardChangesAsync()
     {
-        if (await ThemedMessageBox.QuestionAsync("放弃全部未保存的修改？", "放弃修改") != MessageBoxResult.Yes)
+        if (await ThemedMessageBox.QuestionAsync(I18nService.Instance.Translate("放弃全部未保存的修改？"), I18nService.Instance.Translate("放弃修改")) != MessageBoxResult.Yes)
             return;
         await LoadAsync(force: true);
         Message = "";

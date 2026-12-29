@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.GameTask.KeyMacro.Script;
 using CommunityToolkit.Mvvm.ComponentModel;
 using System;
@@ -15,31 +16,31 @@ public partial class KeyMacroStepViewModel : ObservableObject
     /// <summary>
     /// 步骤类型选项
     /// </summary>
-    public static IReadOnlyList<KeyMacroOption<KeyMacroCommandKind>> KindOptions { get; } =
+    public static IReadOnlyList<KeyMacroOption<KeyMacroCommandKind>> KindOptions =>
     [
-        new(KeyMacroCommandKind.KeyPress, "按键"),
-        new(KeyMacroCommandKind.KeyDown, "按下键"),
-        new(KeyMacroCommandKind.KeyUp, "松开键"),
-        new(KeyMacroCommandKind.Click, "鼠标点击"),
-        new(KeyMacroCommandKind.MouseDown, "鼠标按下"),
-        new(KeyMacroCommandKind.MouseUp, "鼠标松开"),
-        new(KeyMacroCommandKind.MoveBy, "相对移动"),
-        new(KeyMacroCommandKind.MoveTo, "绝对移动"),
-        new(KeyMacroCommandKind.Scroll, "滚轮"),
-        new(KeyMacroCommandKind.Wait, "等待"),
-        new(KeyMacroCommandKind.Comment, "注释")
+        new(KeyMacroCommandKind.KeyPress, I18nService.Instance.Translate("按键")),
+        new(KeyMacroCommandKind.KeyDown, I18nService.Instance.Translate("按下键")),
+        new(KeyMacroCommandKind.KeyUp, I18nService.Instance.Translate("松开键")),
+        new(KeyMacroCommandKind.Click, I18nService.Instance.Translate("鼠标点击")),
+        new(KeyMacroCommandKind.MouseDown, I18nService.Instance.Translate("鼠标按下")),
+        new(KeyMacroCommandKind.MouseUp, I18nService.Instance.Translate("鼠标松开")),
+        new(KeyMacroCommandKind.MoveBy, I18nService.Instance.Translate("相对移动")),
+        new(KeyMacroCommandKind.MoveTo, I18nService.Instance.Translate("绝对移动")),
+        new(KeyMacroCommandKind.Scroll, I18nService.Instance.Translate("滚轮")),
+        new(KeyMacroCommandKind.Wait, I18nService.Instance.Translate("等待")),
+        new(KeyMacroCommandKind.Comment, I18nService.Instance.Translate("注释"))
     ];
 
     /// <summary>
     /// 鼠标键选项
     /// </summary>
-    public static IReadOnlyList<KeyMacroOption<KeyMacroMouseButton>> ButtonOptions { get; } =
+    public static IReadOnlyList<KeyMacroOption<KeyMacroMouseButton>> ButtonOptions =>
     [
-        new(KeyMacroMouseButton.Left, KeyMacroKeys.GetButtonDisplayName(KeyMacroMouseButton.Left)),
-        new(KeyMacroMouseButton.Right, KeyMacroKeys.GetButtonDisplayName(KeyMacroMouseButton.Right)),
-        new(KeyMacroMouseButton.Middle, KeyMacroKeys.GetButtonDisplayName(KeyMacroMouseButton.Middle)),
-        new(KeyMacroMouseButton.X1, KeyMacroKeys.GetButtonDisplayName(KeyMacroMouseButton.X1)),
-        new(KeyMacroMouseButton.X2, KeyMacroKeys.GetButtonDisplayName(KeyMacroMouseButton.X2))
+        new(KeyMacroMouseButton.Left, I18nService.Instance.Translate("左键")),
+        new(KeyMacroMouseButton.Right, I18nService.Instance.Translate("右键")),
+        new(KeyMacroMouseButton.Middle, I18nService.Instance.Translate("中键")),
+        new(KeyMacroMouseButton.X1, I18nService.Instance.Translate("侧键 1")),
+        new(KeyMacroMouseButton.X2, I18nService.Instance.Translate("侧键 2"))
     ];
 
     /// <summary>

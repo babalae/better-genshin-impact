@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -231,7 +232,7 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
         var defaultName = baseName;
         while (Documents.Any(document => document.Name == defaultName))
             defaultName = baseName + " " + ++suffix;
-        var name = PromptDialog.Prompt("请输入计划名称。", "新建任务计划", defaultName).Trim();
+        var name = PromptDialog.Prompt(I18nService.Instance.Translate("请输入计划名称。"), I18nService.Instance.Translate("新建任务计划"), defaultName).Trim();
         if (string.IsNullOrWhiteSpace(name))
             return;
         SelectedDocument = Session.CreatePlanDocument(name);
@@ -246,7 +247,7 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
     {
         if (document is null)
             return;
-        var name = PromptDialog.Prompt("请输入新的计划名称。", "重命名任务计划", document.Name).Trim();
+        var name = PromptDialog.Prompt(I18nService.Instance.Translate("请输入新的计划名称。"), I18nService.Instance.Translate("重命名任务计划"), document.Name).Trim();
         if (string.IsNullOrWhiteSpace(name) || name == document.Name)
             return;
         SelectedDocument = document;
@@ -272,7 +273,7 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
     {
         if (!TryGetInsertionPoint(targetNode, out var document, out var parent, out var index))
             return;
-        var name = PromptDialog.Prompt("请先填写分组名称；取消不会创建占位节点。", "添加分组", "新分组").Trim();
+        var name = PromptDialog.Prompt(I18nService.Instance.Translate("请先填写分组名称；取消不会创建占位节点。"), I18nService.Instance.Translate("添加分组"), "新分组").Trim();
         if (string.IsNullOrWhiteSpace(name))
             return;
         document.InsertNode(new PuloniaTask { Name = name, TaskType = "group" }, parent, index);
@@ -454,7 +455,7 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
         if (Session.WouldCreatePlanReferenceCycle(sourceDocument, referencePlan))
         {
             StatusMessage = $"不能引用“{referencePlan.Name}”：两个计划会互相引用。";
-            await ThemedMessageBox.ErrorAsync(StatusMessage, "无法引用任务计划");
+            await ThemedMessageBox.ErrorAsync(StatusMessage, I18nService.Instance.Translate("无法引用任务计划"));
             return;
         }
 
@@ -490,10 +491,10 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
         if (document.HasPasteInheritanceDifference(source, pasted, effectiveParameters, parent))
         {
             var result = await ThemedMessageBox.ShowAsync(
-                $"复制内容来自“{clipboard.SourcePlanName}”，目标位置继承的共享设置会改变部分有效设置。\n\n" +
-                "选择“是”：保留复制时的有效设置，不同的项写在粘贴的节点上。\n" +
-                "选择“否”：使用目标位置的继承结果。\n选择“取消”：不粘贴。",
-                "粘贴时发现设置差异", MessageBoxButton.YesNoCancel,
+                string.Format(I18nService.Instance.Translate("复制内容来自“{0}”，目标位置继承的共享设置会改变部分有效设置。\n\n"), clipboard.SourcePlanName) +
+                I18nService.Instance.Translate("选择“是”：保留复制时的有效设置，不同的项写在粘贴的节点上。\n") +
+                I18nService.Instance.Translate("选择“否”：使用目标位置的继承结果。\n选择“取消”：不粘贴。"),
+                I18nService.Instance.Translate("粘贴时发现设置差异"), MessageBoxButton.YesNoCancel,
                 ThemedMessageBox.MessageBoxIcon.Question, MessageBoxResult.Cancel);
             if (result == MessageBoxResult.Cancel)
                 return;

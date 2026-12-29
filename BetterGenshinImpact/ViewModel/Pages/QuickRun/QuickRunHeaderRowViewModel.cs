@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.GameTask.Cultivation;
 
 namespace BetterGenshinImpact.ViewModel.Pages.QuickRun;
@@ -35,7 +36,7 @@ public sealed class QuickRunHeaderRowViewModel : QuickRunRowViewModel
     {
         Character = character;
         Description = Describe(character);
-        ActionText = "全部素材";
+        ActionText = I18nService.Instance.Translate("全部素材");
     }
 
     /// <summary>建立武器标题。</summary>
@@ -44,13 +45,13 @@ public sealed class QuickRunHeaderRowViewModel : QuickRunRowViewModel
     public QuickRunHeaderRowViewModel(CultivationWeapon weapon, bool isExpanded)
     {
         Weapon = weapon;
-        Description = $"{weapon.Rarity} 星 · {weapon.WeaponType}";
-        ActionText = isExpanded ? "" : "看材料";
+        Description = string.Format(I18nService.Instance.Translate("{0} 星 · {1}"), weapon.Rarity, weapon.WeaponType);
+        ActionText = isExpanded ? "" : I18nService.Instance.Translate("看材料");
     }
 
     /// <summary>角色的资料说明。</summary>
     /// <param name="character">角色。</param>
     /// <returns>说明。</returns>
     public static string Describe(CultivationCharacter character)
-        => $"{character.Rarity} 星 · {character.Element} · {character.WeaponType}";
+        => string.Format(I18nService.Instance.Translate("{0} 星 · {1} · {2}"), character.Rarity, character.Element, character.WeaponType);
 }

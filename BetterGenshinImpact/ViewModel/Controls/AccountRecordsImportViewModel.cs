@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.ObjectModel;
 using System.IO;
@@ -70,7 +71,7 @@ public partial class AccountRecordsImportViewModel : ObservableObject
     [RelayCommand]
     private async Task ChooseFile()
     {
-        var dialog = new OpenFileDialog { Filter = "库存 JSON|*.json", Title = "选择库存文件", CheckFileExists = true };
+        var dialog = new OpenFileDialog { Filter = "库存 JSON|*.json", Title = I18nService.Instance.Translate("选择库存文件"), CheckFileExists = true };
         if (dialog.ShowDialog() != true) return;
         await LoadFileAsync(dialog.FileName);
     }

@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.Infrastructure.WebView;
 using Microsoft.Extensions.Logging;
 using Microsoft.Web.WebView2.Core;
@@ -259,7 +260,7 @@ public class WebpagePanel : UserControl
         panel.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) });
         if (reload != null)
         {
-            var button = new Button { Content = "重新加载", HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(16, 4, 16, 4) };
+            var button = new Button { Content = I18nService.Instance.Translate("重新加载"), HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(16, 4, 16, 4) };
             button.Click += (_, _) => reload();
             panel.Children.Add(button);
         }
@@ -303,7 +304,7 @@ public class WebpagePanel : UserControl
     {
         var button = new Button
         {
-            Content = "查看需要安装 Microsoft Edge WebView2 点击这里开始下载",
+            Content = I18nService.Instance.Translate("查看需要安装 Microsoft Edge WebView2 点击这里开始下载"),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             Padding = new Thickness(20, 6, 20, 6)

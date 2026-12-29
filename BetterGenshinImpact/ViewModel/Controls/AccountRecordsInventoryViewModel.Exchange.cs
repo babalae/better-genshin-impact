@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.IO;
 using System.Text;
@@ -43,12 +44,12 @@ public partial class AccountRecordsInventoryViewModel
         if (_account is not { } account || AccountId != account.Id) return;
         if (account.Uid is not { } uid || !InventoryStore.IsValidUid(uid))
         {
-            await ThemedMessageBox.ShowAsync("导出文件按 UID 标识账号，请先在“资料”中填写这个账号的 UID 并保存。", "导出库存", MessageBoxButton.OK);
+            await ThemedMessageBox.ShowAsync(I18nService.Instance.Translate("导出文件按 UID 标识账号，请先在“资料”中填写这个账号的 UID 并保存。"), I18nService.Instance.Translate("导出库存"), MessageBoxButton.OK);
             return;
         }
         var dialog = new SaveFileDialog
         {
-            Title = "导出当前库存", Filter = "库存 JSON|*.json", DefaultExt = ".json", AddExtension = true,
+            Title = I18nService.Instance.Translate("导出当前库存"), Filter = "库存 JSON|*.json", DefaultExt = ".json", AddExtension = true,
             FileName = $"Inventory-{uid}-{DateTime.Now:yyyyMMdd-HHmmss}.json"
         };
         if (dialog.ShowDialog() != true) return;
@@ -59,9 +60,9 @@ public partial class AccountRecordsInventoryViewModel
             temporary = dialog.FileName + "." + Guid.NewGuid().ToString("N") + ".tmp";
             await File.WriteAllTextAsync(temporary, package.ToString(Formatting.Indented), new UTF8Encoding(false));
             File.Move(temporary, dialog.FileName, true);
-            await ThemedMessageBox.ShowAsync("当前库存已导出。文件保留原记录时间与来源，不包含异常、快照或图标。", "导出完成", MessageBoxButton.OK);
+            await ThemedMessageBox.ShowAsync(I18nService.Instance.Translate("当前库存已导出。文件保留原记录时间与来源，不包含异常、快照或图标。"), I18nService.Instance.Translate("导出完成"), MessageBoxButton.OK);
         }
-        catch (Exception ex) { await ThemedMessageBox.ShowAsync(AccountRecordsErrorMessages.Describe(ex), "导出失败", MessageBoxButton.OK); }
+        catch (Exception ex) { await ThemedMessageBox.ShowAsync(AccountRecordsErrorMessages.Describe(ex), I18nService.Instance.Translate("导出失败"), MessageBoxButton.OK); }
         finally { if (temporary != null && File.Exists(temporary)) File.Delete(temporary); }
     }
 
@@ -70,22 +71,22 @@ public partial class AccountRecordsInventoryViewModel
     private async Task Clear()
     {
         if (_account is not { } account || AccountId != account.Id) return;
-        if (await ThemedMessageBox.ShowAsync($"确定清空账号“{account.Name}”的库存、异常、事件和库存快照？此操作不可撤销。", "清空库存记录",
+        if (await ThemedMessageBox.ShowAsync(string.Format(I18nService.Instance.Translate("确定清空账号“{0}”的库存、异常、事件和库存快照？此操作不可撤销。"), account.Name), I18nService.Instance.Translate("清空库存记录"),
                 MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         try
         {
             await AccountRecordsInteractionGate.Instance.ExecuteManualAsync(() => _store.ClearAsync(account.Id));
             if (AccountId == account.Id) await SelectAccountAsync(account.Id);
         }
-        catch (Exception ex) { await ThemedMessageBox.ShowAsync(AccountRecordsErrorMessages.Describe(ex), "清空库存记录失败", MessageBoxButton.OK); }
+        catch (Exception ex) { await ThemedMessageBox.ShowAsync(AccountRecordsErrorMessages.Describe(ex), I18nService.Instance.Translate("清空库存记录失败"), MessageBoxButton.OK); }
     }
 
     /// <summary>确认后把各账号共用的设置、补充字典和提醒规则恢复为预设值，不改动任何账号的库存。</summary>
     [RelayCommand]
     private async Task ResetToDefaults()
     {
-        if (await ThemedMessageBox.ShowAsync("将库存设置、补充字典和提醒规则恢复为预设值？\n这些内容由所有账号共用，原文件保存为 .bak 备份。各账号的库存不受影响；保留数量变小时，会清理超出上限的旧记录。",
-                "恢复预设值", MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        if (await ThemedMessageBox.ShowAsync(I18nService.Instance.Translate("将库存设置、补充字典和提醒规则恢复为预设值？\n这些内容由所有账号共用，原文件保存为 .bak 备份。各账号的库存不受影响；保留数量变小时，会清理超出上限的旧记录。"),
+                I18nService.Instance.Translate("恢复预设值"), MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         try
         {
             await AccountRecordsInteractionGate.Instance.ExecuteManualAsync(() => _store.ResetToDefaultsAsync());
@@ -93,6 +94,6 @@ public partial class AccountRecordsInventoryViewModel
             await LoadPreferencesAsync();
             await SelectAccountAsync(AccountId);
         }
-        catch (Exception ex) { await ThemedMessageBox.ShowAsync(AccountRecordsErrorMessages.Describe(ex), "恢复预设值失败", MessageBoxButton.OK, ThemedMessageBox.MessageBoxIcon.Error); }
+        catch (Exception ex) { await ThemedMessageBox.ShowAsync(AccountRecordsErrorMessages.Describe(ex), I18nService.Instance.Translate("恢复预设值失败"), MessageBoxButton.OK, ThemedMessageBox.MessageBoxIcon.Error); }
     }
 }

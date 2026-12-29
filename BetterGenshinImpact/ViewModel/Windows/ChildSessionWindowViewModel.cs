@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -278,7 +279,7 @@ public partial class ChildSessionWindowViewModel : ViewModel
     [RelayCommand]
     private async Task CloseSessionAsync()
     {
-        if (await ThemedMessageBox.ConfirmAsync("其中运行的软件都会关闭，没有保存的数据会丢失。", "关闭桌面分身", "关闭"))
+        if (await ThemedMessageBox.ConfirmAsync(I18nService.Instance.Translate("其中运行的软件都会关闭，没有保存的数据会丢失。"), I18nService.Instance.Translate("关闭桌面分身"), I18nService.Instance.Translate("关闭")))
         {
             await LogoffAndHideAsync();
         }
@@ -348,10 +349,10 @@ public partial class ChildSessionWindowViewModel : ViewModel
             UpdateConnectionStatus();
 
             ShowNotification(
-                reconnectStarted ? "正在应用设置" : "设置已保存",
+                reconnectStarted ? I18nService.Instance.Translate("正在应用设置") : I18nService.Instance.Translate("设置已保存"),
                 reconnectStarted
-                    ? "RDP 正在自动重新连接，连接完成后系统组合键设置生效。"
-                    : "当前没有桌面分身会话，系统组合键设置将在下次连接时生效。",
+                    ? I18nService.Instance.Translate("RDP 正在自动重新连接，连接完成后系统组合键设置生效。")
+                    : I18nService.Instance.Translate("当前没有桌面分身会话，系统组合键设置将在下次连接时生效。"),
                 InfoBarSeverity.Informational);
         }
         catch (Exception exception)
@@ -359,7 +360,7 @@ public partial class ChildSessionWindowViewModel : ViewModel
             IsSystemShortcutsReconnectPending = false;
             SendSystemShortcutsToRemote = _childSessionService.SendSystemShortcutsToRemote;
             ShowNotification(
-                "设置切换失败",
+                I18nService.Instance.Translate("设置切换失败"),
                 exception.GetBaseException().Message,
                 InfoBarSeverity.Error,
                 TimeSpan.FromSeconds(8));
@@ -384,10 +385,10 @@ public partial class ChildSessionWindowViewModel : ViewModel
 
         IsGameMouseModeEnabled = _childSessionService.IsGameMouseModeEnabled;
         ShowNotification(
-            enabled ? "游戏鼠标已开启" : "普通鼠标已开启",
+            enabled ? I18nService.Instance.Translate("游戏鼠标已开启") : I18nService.Instance.Translate("普通鼠标已开启"),
             enabled
-                ? "桌面分身内的 BetterGI 打开时生效。当前窗口处于焦点时，鼠标将会被锁定在窗口内，按住 Alt 临时释放鼠标。"
-                : "BetterGI 不再向桌面分身转发相对鼠标信息。",
+                ? I18nService.Instance.Translate("桌面分身内的 BetterGI 打开时生效。当前窗口处于焦点时，鼠标将会被锁定在窗口内，按住 Alt 临时释放鼠标。")
+                : I18nService.Instance.Translate("BetterGI 不再向桌面分身转发相对鼠标信息。"),
             enabled ? InfoBarSeverity.Informational : InfoBarSeverity.Success);
     }
 
@@ -403,10 +404,10 @@ public partial class ChildSessionWindowViewModel : ViewModel
 
         IsWatchModeEnabled = _childSessionService.WatchModeEnabled;
         ShowNotification(
-            enabled ? "观看模式已开启" : "观看模式已关闭",
+            enabled ? I18nService.Instance.Translate("观看模式已开启") : I18nService.Instance.Translate("观看模式已关闭"),
             enabled
-                ? "本机键鼠不会对分身生效，但控制中心的组合键仍然生效。"
-                : "本机键鼠恢复操作桌面分身。",
+                ? I18nService.Instance.Translate("本机键鼠不会对分身生效，但控制中心的组合键仍然生效。")
+                : I18nService.Instance.Translate("本机键鼠恢复操作桌面分身。"),
             enabled ? InfoBarSeverity.Informational : InfoBarSeverity.Success);
     }
 
@@ -421,12 +422,12 @@ public partial class ChildSessionWindowViewModel : ViewModel
             UpdateConnectionStatus();
 
             ShowNotification(
-                reconnectStarted ? "正在应用音频设置" : "音频设置已保存",
+                reconnectStarted ? I18nService.Instance.Translate("正在应用音频设置") : I18nService.Instance.Translate("音频设置已保存"),
                 reconnectStarted
-                    ? "RDP 正在自动重新连接，连接完成后音频设置生效。"
+                    ? I18nService.Instance.Translate("RDP 正在自动重新连接，连接完成后音频设置生效。")
                     : IsAudioMuted
-                        ? "桌面分身将在下次连接时保持静音。"
-                        : "桌面分身将在下次连接时播放声音。",
+                        ? I18nService.Instance.Translate("桌面分身将在下次连接时保持静音。")
+                        : I18nService.Instance.Translate("桌面分身将在下次连接时播放声音。"),
                 InfoBarSeverity.Informational);
         }
         catch (Exception exception)
@@ -434,7 +435,7 @@ public partial class ChildSessionWindowViewModel : ViewModel
             IsAudioReconnectPending = false;
             IsAudioMuted = _childSessionService.AudioMuted;
             ShowNotification(
-                "音频设置切换失败",
+                I18nService.Instance.Translate("音频设置切换失败"),
                 exception.GetBaseException().Message,
                 InfoBarSeverity.Error,
                 TimeSpan.FromSeconds(8));
@@ -464,7 +465,7 @@ public partial class ChildSessionWindowViewModel : ViewModel
     {
         var fileDialog = new OpenFileDialog
         {
-            Title = "选择要在 BetterGI 桌面分身中以管理员权限启动的程序",
+            Title = I18nService.Instance.Translate("选择要在 BetterGI 桌面分身中以管理员权限启动的程序"),
             Filter = "Windows 程序 (*.exe)|*.exe",
             CheckFileExists = true,
             CheckPathExists = true,
@@ -498,10 +499,10 @@ public partial class ChildSessionWindowViewModel : ViewModel
             }
 
             ShowNotification(
-                "登录密码已保存",
+                I18nService.Instance.Translate("登录密码已保存"),
                 IsRdpConnected
-                    ? "下次连接桌面分身时将自动登录，无需再输入密码。"
-                    : "连接桌面分身时将自动登录，无需再输入密码。",
+                    ? I18nService.Instance.Translate("下次连接桌面分身时将自动登录，无需再输入密码。")
+                    : I18nService.Instance.Translate("连接桌面分身时将自动登录，无需再输入密码。"),
                 InfoBarSeverity.Success);
         }
         catch (Exception exception)
@@ -521,8 +522,8 @@ public partial class ChildSessionWindowViewModel : ViewModel
         if (Execute(_childSessionService.ClearSavedCredential))
         {
             ShowNotification(
-                "已清除登录密码",
-                "之后连接桌面分身将使用系统默认的登录方式。",
+                I18nService.Instance.Translate("已清除登录密码"),
+                I18nService.Instance.Translate("之后连接桌面分身将使用系统默认的登录方式。"),
                 InfoBarSeverity.Informational);
         }
 
@@ -656,7 +657,7 @@ public partial class ChildSessionWindowViewModel : ViewModel
                 IsAudioReconnectPending = false;
                 UpdateConnectionStatus();
                 ShowNotification(
-                    "RDP 连接失败",
+                    I18nService.Instance.Translate("RDP 连接失败"),
                     e.Message,
                     InfoBarSeverity.Error,
                     TimeSpan.FromSeconds(10),
@@ -677,10 +678,10 @@ public partial class ChildSessionWindowViewModel : ViewModel
                 IsSystemShortcutsReconnectPending = false;
                 UpdateConnectionStatus();
                 ShowNotification(
-                    "设置已生效",
+                    I18nService.Instance.Translate("设置已生效"),
                     SendSystemShortcutsToRemote
-                        ? "系统组合键现在会发送到桌面分身。"
-                        : "系统组合键现在会在本机生效。",
+                        ? I18nService.Instance.Translate("系统组合键现在会发送到桌面分身。")
+                        : I18nService.Instance.Translate("系统组合键现在会在本机生效。"),
                     InfoBarSeverity.Success);
             }));
     }
@@ -695,10 +696,10 @@ public partial class ChildSessionWindowViewModel : ViewModel
                 IsAudioMuted = _childSessionService.AudioMuted;
                 UpdateConnectionStatus();
                 ShowNotification(
-                    IsAudioMuted ? "桌面分身已静音" : "桌面分身声音已开启",
+                    IsAudioMuted ? I18nService.Instance.Translate("桌面分身已静音") : I18nService.Instance.Translate("桌面分身声音已开启"),
                     IsAudioMuted
-                        ? "仅桌面分身的声音已关闭，主桌面其他程序不受影响。"
-                        : "桌面分身的声音已恢复。",
+                        ? I18nService.Instance.Translate("仅桌面分身的声音已关闭，主桌面其他程序不受影响。")
+                        : I18nService.Instance.Translate("桌面分身的声音已恢复。"),
                     InfoBarSeverity.Success);
             }));
     }
@@ -803,6 +804,6 @@ public partial class ChildSessionWindowViewModel : ViewModel
 
         ThemedMessageBox.Error(
             $"{actualException.Message}{suggestion}",
-            "BetterGI 桌面分身");
+            I18nService.Instance.Translate("BetterGI 桌面分身"));
     }
 }

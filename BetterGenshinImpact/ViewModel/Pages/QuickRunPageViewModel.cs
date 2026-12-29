@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -97,9 +98,9 @@ public sealed partial class QuickRunPageViewModel : ViewModel
     /// <summary>浏览分类。</summary>
     public IReadOnlyList<QuickRunCategoryViewModel> Categories { get; } =
     [
-        new(QuickRunCategory.Characters, "角色"), new(QuickRunCategory.Weapons, "武器"), new(QuickRunCategory.Domains, "秘境"),
-        new(QuickRunCategory.Artifacts, "圣遗物"), new(QuickRunCategory.Bosses, "首领"), new(QuickRunCategory.Specialties, "地方特产"),
-        new(QuickRunCategory.Monsters, "怪物掉落"), new(QuickRunCategory.MineralsAndFood, "矿物与食材"), new(QuickRunCategory.Scripts, "脚本")
+        new(QuickRunCategory.Characters, I18nService.Instance.Translate("角色")), new(QuickRunCategory.Weapons, I18nService.Instance.Translate("武器")), new(QuickRunCategory.Domains, I18nService.Instance.Translate("秘境")),
+        new(QuickRunCategory.Artifacts, I18nService.Instance.Translate("圣遗物")), new(QuickRunCategory.Bosses, I18nService.Instance.Translate("首领")), new(QuickRunCategory.Specialties, I18nService.Instance.Translate("地方特产")),
+        new(QuickRunCategory.Monsters, I18nService.Instance.Translate("怪物掉落")), new(QuickRunCategory.MineralsAndFood, I18nService.Instance.Translate("矿物与食材")), new(QuickRunCategory.Scripts, I18nService.Instance.Translate("脚本"))
     ];
 
     /// <summary>打开的角色页；没有打开时为 null。</summary>
@@ -211,7 +212,7 @@ public sealed partial class QuickRunPageViewModel : ViewModel
         }
         catch (Exception ex) when (IsExpected(ex))
         {
-            Message = "读取失败：" + ex.Message;
+            Message = I18nService.Instance.Translate("读取失败：") + ex.Message;
         }
     }
 
@@ -235,7 +236,7 @@ public sealed partial class QuickRunPageViewModel : ViewModel
         }
         catch (Exception ex) when (IsExpected(ex))
         {
-            Message = "读取失败：" + ex.Message;
+            Message = I18nService.Instance.Translate("读取失败：") + ex.Message;
         }
     }
 
@@ -288,8 +289,8 @@ public sealed partial class QuickRunPageViewModel : ViewModel
         foreach (var row in RecentRows.Concat(Results.OfType<QuickRunItemRowViewModel>()).Concat(Character?.Rows ?? []))
             RefreshRow(row);
         var resolver = _service.TeamResolver;
-        CombatTeamText = resolver.IsCombatReady ? resolver.Describe(QuickRunTeamChoice.Default) : "还没选";
-        CollectTeamText = resolver.Collect is { } collect ? resolver.Describe(collect) : "还没选";
+        CombatTeamText = resolver.IsCombatReady ? resolver.Describe(QuickRunTeamChoice.Default) : I18nService.Instance.Translate("还没选");
+        CollectTeamText = resolver.Collect is { } collect ? resolver.Describe(collect) : I18nService.Instance.Translate("还没选");
         IsTeamSetupVisible = IsReady && (!resolver.IsCombatReady || resolver.Collect is null);
         TodayText = QuickRunText.DescribeToday(ServerTimeHelper.GetServerTimeNow());
     }
@@ -339,8 +340,8 @@ public sealed partial class QuickRunPageViewModel : ViewModel
         if (IsShowingResults)
             ReplaceRows(Results, query.Length > 0 ? CreateSearchRows(query) : CreateBrowseRows(_service.Index.Browse(category!.Category)));
         EmptyText = !IsShowingResults || Results.Count > 0 ? string.Empty
-            : !_service.Index.HasRepository ? "没有找到。采集路线和脚本来自脚本仓库，请先同步一次。"
-            : query.Length > 0 ? $"没有找到“{query}”。可以换个说法，或者按分类浏览。" : "这个分类还没有内容。";
+            : !_service.Index.HasRepository ? I18nService.Instance.Translate("没有找到。采集路线和脚本来自脚本仓库，请先同步一次。")
+            : query.Length > 0 ? string.Format(I18nService.Instance.Translate("没有找到“{0}”。可以换个说法，或者按分类浏览。"), query) : I18nService.Instance.Translate("这个分类还没有内容。");
         RefreshRows();
 
         // 搜索后默认选中第一行；搜武器时选中第一个现在能跑的材料，按 Enter 就能运行。浏览分类时不选，避免误按 Enter 运行
@@ -449,7 +450,7 @@ public sealed partial class QuickRunPageViewModel : ViewModel
         }
         catch (Exception ex) when (IsExpected(ex))
         {
-            Message = "没有记住选择：" + ex.Message;
+            Message = I18nService.Instance.Translate("没有记住选择：") + ex.Message;
         }
     }
 
@@ -468,7 +469,7 @@ public sealed partial class QuickRunPageViewModel : ViewModel
         }
         catch (Exception ex) when (IsExpected(ex))
         {
-            Message = "没有保存：" + ex.Message;
+            Message = I18nService.Instance.Translate("没有保存：") + ex.Message;
             return;
         }
 
@@ -491,7 +492,7 @@ public sealed partial class QuickRunPageViewModel : ViewModel
         }
         catch (Exception ex) when (IsExpected(ex))
         {
-            Message = "没有保存：" + ex.Message;
+            Message = I18nService.Instance.Translate("没有保存：") + ex.Message;
             return;
         }
 

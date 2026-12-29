@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -107,7 +108,7 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
     /// <summary>
     /// 任务列表标题右侧的说明；没有未启用任务时为空。
     /// </summary>
-    public string? DisabledTaskText => DisabledTaskCount > 0 ? $"另有 {DisabledTaskCount} 项任务未启用" : null;
+    public string? DisabledTaskText => DisabledTaskCount > 0 ? string.Format(I18nService.Instance.Translate("另有 {0} 项任务未启用"), DisabledTaskCount) : null;
 
     /// <summary>
     /// 列表中的一行结果：状态，加上最值得注意的一项——失败数、待核对数或用时，例如“已失败 · 1 项失败”“已完成 · 用时 48 分 2 秒”。
@@ -123,11 +124,11 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
                 var failed = statuses.Count(status => status.Category == PuloniaTaskRunStatusCategory.Failed);
                 var attention = statuses.Count(status => status.Category == PuloniaTaskRunStatusCategory.Attention);
                 if (failed > 0)
-                    parts.Add($"{failed} 项失败");
+                    parts.Add(string.Format(I18nService.Instance.Translate("{0} 项失败"), failed));
                 if (attention > 0)
-                    parts.Add($"{attention} 项待核对");
+                    parts.Add(string.Format(I18nService.Instance.Translate("{0} 项待核对"), attention));
                 if (parts.Count == 1 && Run is { StartedAt: { } started, FinishedAt: { } finished })
-                    parts.Add("用时 " + PuloniaTaskHistoryText.Duration(finished - started));
+                    parts.Add(I18nService.Instance.Translate("用时 ") + PuloniaTaskHistoryText.Duration(finished - started));
             }
             return string.Join(" · ", parts);
         }
@@ -136,7 +137,7 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
     /// <summary>
     /// 本次运行识别到的全部获得物，同名合并数量，例如“共获得 原石 ×60、大英雄的经验 ×12”；没有识别到时为空。
     /// </summary>
-    public string? GainText => PuloniaTaskHistoryText.Gains("共获得 ", NodeResults.SelectMany(PuloniaTaskResultInterpreter.ReadGains));
+    public string? GainText => PuloniaTaskHistoryText.Gains(I18nService.Instance.Translate("共获得 "), NodeResults.SelectMany(PuloniaTaskResultInterpreter.ReadGains));
 
     /// <summary>
     /// 结果摘要：按每个任务最后一次尝试归类计数，重试不会被重复计为不同任务，例如“成功 5 · 失败 1 · 重试 2 次”。
@@ -151,12 +152,19 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
             var parts = finals
                 .GroupBy(item => PuloniaTaskHistoryText.AttemptStatus(item).Bucket)
                 .OrderBy(group => Array.IndexOf(PuloniaTaskHistoryText.BucketOrder, group.Key) is var index and >= 0 ? index : int.MaxValue)
-                .Select(group => $"{group.Key} {group.Count()}")
+                .Select(group =>
+                {
+                    // 分类仍按原始键汇总，只有路线冷却的汇总名与行内状态不同。
+                    var label = group.Key == "路线 CD 跳过"
+                        ? I18nService.Instance.Translate("路线 CD 跳过")
+                        : I18nService.Instance.Translate(group.Key);
+                    return $"{label} {group.Count()}";
+                })
                 .ToList();
             // 只有实际执行过的尝试才算重试；跳过的结果没有尝试次数
             var retries = NodeResults.Count(item => item.Attempt > 1);
             if (retries > 0)
-                parts.Add($"重试 {retries} 次");
+                parts.Add(string.Format(I18nService.Instance.Translate("重试 {0} 次"), retries));
             return string.Join(" · ", parts);
         }
     }
@@ -172,18 +180,18 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
             var parts = new List<string>();
             if (Run.StartedAt is { } started)
             {
-                parts.Add(PuloniaTaskHistoryText.ShortTime(started) + " 开始");
+                parts.Add(PuloniaTaskHistoryText.ShortTime(started) + I18nService.Instance.Translate(" 开始"));
                 if (Run.FinishedAt is { } finished)
-                    parts.Add("用时 " + PuloniaTaskHistoryText.Duration(finished - started));
+                    parts.Add(I18nService.Instance.Translate("用时 ") + PuloniaTaskHistoryText.Duration(finished - started));
             }
             else
-                parts.Add(PuloniaTaskHistoryText.ShortTime(Run.SubmittedAt) + " 提交");
+                parts.Add(PuloniaTaskHistoryText.ShortTime(Run.SubmittedAt) + I18nService.Instance.Translate(" 提交"));
             parts.Add(PuloniaTaskHistoryText.Source(Run.Source));
             // 2. 只执行了计划的一部分时说明范围
             if (Run.TargetTaskId is { } target)
-                parts.Add($"只执行“{FindTaskName(task => task.TaskId == target || task.SourceTaskId == target) ?? "部分任务"}”");
+                parts.Add(string.Format(I18nService.Instance.Translate("只执行“{0}”"), FindTaskName(task => task.TaskId == target || task.SourceTaskId == target) ?? I18nService.Instance.Translate("部分任务")));
             if (Run.StartTaskAddress is { } start)
-                parts.Add($"从“{(_snapshotTasks.Value.TryGetValue(start, out var task) ? task.Name : "中间的任务")}”开始");
+                parts.Add(string.Format(I18nService.Instance.Translate("从“{0}”开始"), (_snapshotTasks.Value.TryGetValue(start, out var task) ? task.Name : I18nService.Instance.Translate("中间的任务"))));
             // 3. 为谁、在哪里执行
             if (AccountText is { } account)
                 parts.Add(account);
@@ -217,8 +225,8 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
     /// “停止”按钮的说明；不可停止时说明原因。
     /// </summary>
     public string StopToolTip => _canStop
-        ? "停止这次运行"
-        : $"{InstanceText}现在没有连接，无法停止";
+        ? I18nService.Instance.Translate("停止这次运行")
+        : string.Format(I18nService.Instance.Translate("{0}现在没有连接，无法停止"), InstanceText);
 
     /// <summary>
     /// 当前条目是否已经写入不可变历史。
@@ -284,7 +292,7 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
         {
             // 账号资料无法读取时显示账号 ID，不影响其他运行信息。
         }
-        return "账号 " + accountId;
+        return I18nService.Instance.Translate("账号 ") + accountId;
     }
 
     /// <summary>
@@ -325,7 +333,7 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
     private IReadOnlyList<PuloniaTaskNodeResultViewModel> CreateNodeDetails()
         => NodeResults.Where(result => !IsDisabled(result)).Select(result => new PuloniaTaskNodeResultViewModel(result,
             _snapshotTasks.Value.GetValueOrDefault(result.TaskAddress),
-            result.TaskType == "genshin.account.prepare" ? "切换账号" : _typeNames?.GetValueOrDefault(result.TaskType) ?? result.TaskType,
+            result.TaskType == "genshin.account.prepare" ? I18nService.Instance.Translate("切换账号") : _typeNames?.GetValueOrDefault(result.TaskType) ?? result.TaskType,
             Run.IsHistorical)).ToArray();
 
     /// <summary>

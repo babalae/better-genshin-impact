@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -70,7 +71,7 @@ public partial class PuloniaLocalRepositoryDialogViewModel : ViewModel
     {
         var dialog = new OpenFileDialog
         {
-            Title = "选择脚本仓库 ZIP 压缩包", Filter = "ZIP 压缩包 (*.zip)|*.zip",
+            Title = I18nService.Instance.Translate("选择脚本仓库 ZIP 压缩包"), Filter = "ZIP 压缩包 (*.zip)|*.zip",
             Multiselect = false, CheckFileExists = true
         };
         var owner = Application.Current.Windows.OfType<Window>().FirstOrDefault(window => window.IsActive);

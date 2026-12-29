@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.GameTask.AutoFight.Strategy;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Script;
@@ -376,8 +377,8 @@ public partial class TaskSettingsPageViewModel : ViewModel
     {
         var messageBox = new Wpf.Ui.Controls.MessageBox
         {
-            Title = "风险提示",
-            Content = "开启“领取奖励后扫描掉落物光柱”后，角色会在领奖完成后主动移动拾取。部分地脉花点位或特定配队下，可能因为移动范围较大而卡住。\n\n如果你愿意接受这个风险，请继续开启；否则将保持关闭。",
+            Title = I18nService.Instance.Translate("风险提示"),
+            Content = I18nService.Instance.Translate("开启“领取奖励后扫描掉落物光柱”后，角色会在领奖完成后主动移动拾取。部分地脉花点位或特定配队下，可能因为移动范围较大而卡住。\n\n如果你愿意接受这个风险，请继续开启；否则将保持关闭。"),
             PrimaryButtonText = "接受风险并开启",
             CloseButtonText = "不接受，保持关闭",
             Owner = Application.Current.MainWindow,
@@ -637,7 +638,7 @@ public partial class TaskSettingsPageViewModel : ViewModel
             AcceptsReturn = true,
             VerticalAlignment = VerticalAlignment.Stretch,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            PlaceholderText = "请在此输入兑换码，每行一条记录"
+            PlaceholderText = I18nService.Instance.Translate("请在此输入兑换码，每行一条记录")
         };
         var dialog = new PromptDialog("输入兑换码", "自动使用兑换码", multilineTextBox, null)
         {
@@ -656,7 +657,7 @@ public partial class TaskSettingsPageViewModel : ViewModel
             .ToList();
         if (codes.Count == 0)
         {
-            Toast.Warning("没有有效的兑换码");
+            Toast.Warning(I18nService.Instance.Translate("没有有效的兑换码"));
             return null;
         }
 
@@ -831,7 +832,7 @@ public partial class TaskSettingsPageViewModel : ViewModel
         // 预检查：未建树时提示用户且不启动任务
         if (AutoComboRuntime.Session == null)
         {
-            UIDispatcherHelper.Invoke(() => { Toast.Warning("尚未构建行为树，请先运行一次自动连招任务完成建树"); });
+            UIDispatcherHelper.Invoke(() => { Toast.Warning(I18nService.Instance.Translate("尚未构建行为树，请先运行一次自动连招任务完成建树")); });
             return;
         }
 
@@ -888,14 +889,14 @@ public partial class TaskSettingsPageViewModel : ViewModel
             }
 
             UIDispatcherHelper.Invoke(() => Toast.Success(autoSelected
-                ? $"已拉取 {models.Count} 个模型，已自动选择 {models[0]}"
-                : $"已拉取 {models.Count} 个模型，可在“LLM模型名”下拉选择"));
+                ? string.Format(I18nService.Instance.Translate("已拉取 {0} 个模型，已自动选择 {1}"), models.Count, models[0])
+                : string.Format(I18nService.Instance.Translate("已拉取 {0} 个模型，可在“LLM模型名”下拉选择"), models.Count)));
         }
         catch (Exception e)
         {
             // 失败详情写日志：Toast 是一次性的，不能作为排查依据
             _logger.LogError(e, "拉取自动连招模型列表失败（服务商：{Provider}）", config.Provider);
-            UIDispatcherHelper.Invoke(() => Toast.Error($"拉取模型列表失败：{e.Message}"));
+            UIDispatcherHelper.Invoke(() => Toast.Error(string.Format(I18nService.Instance.Translate("拉取模型列表失败：{0}"), e.Message)));
         }
         finally
         {
@@ -940,7 +941,7 @@ public partial class TaskSettingsPageViewModel : ViewModel
         var list = ScriptControlViewModel.LoadAllJsScriptProjects();
         var stackPanel = ScriptControlViewModel.CreateJsScriptSelectionPanel(list, typeof(RadioButton));
 
-        var result = PromptDialog.Prompt("请选择需要复制的JS脚本", "请选择需要复制的JS脚本", stackPanel, new Size(500, 600));
+        var result = PromptDialog.Prompt(I18nService.Instance.Translate("请选择需要复制的JS脚本"), I18nService.Instance.Translate("请选择需要复制的JS脚本"), stackPanel, new Size(500, 600));
         if (!string.IsNullOrEmpty(result))
         {
             string? selectedFolderName = null;

@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -87,7 +88,7 @@ public sealed class PuloniaRouteCooldownEntryViewModel
             PuloniaRouteCooldownState.NotChecked or PuloniaRouteCooldownState.Unmatched => "记录时不限制",
             _ => "可执行"
         };
-        ToolTip = $"刷新规则：{RuleText}\n位置：{path}\n"
+        ToolTip = string.Format(I18nService.Instance.Translate("刷新规则：{0}\n位置：{1}\n"), RuleText, path)
                   + $"在{PuloniaInstanceKey.DescribeDirectory(completion.Instance.Replace(':', '-'))}完成";
     }
 

@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Script;
 using BetterGenshinImpact.GameTask;
@@ -405,8 +406,8 @@ public partial class MusicPageViewModel : ViewModel
         if (!Directory.Exists(folder))
         {
             _snackbarService.Show(
-                "曲谱目录不可用",
-                "该历史目录不存在或当前无法访问。",
+                I18nService.Instance.Translate("曲谱目录不可用"),
+                I18nService.Instance.Translate("该历史目录不存在或当前无法访问。"),
                 ControlAppearance.Caution,
                 null,
                 TimeSpan.FromSeconds(3));
@@ -485,8 +486,8 @@ public partial class MusicPageViewModel : ViewModel
         if (!Directory.Exists(Config.MusicConfig.MusicFolder))
         {
             _snackbarService.Show(
-                "曲谱目录不可用",
-                "请先选择一个有效的曲谱目录。",
+                I18nService.Instance.Translate("曲谱目录不可用"),
+                I18nService.Instance.Translate("请先选择一个有效的曲谱目录。"),
                 ControlAppearance.Caution,
                 null,
                 TimeSpan.FromSeconds(3));
@@ -553,8 +554,8 @@ public partial class MusicPageViewModel : ViewModel
         if (musicItem is not { IsValid: true })
         {
             _snackbarService.Show(
-                "无法播放",
-                musicItem?.Error ?? "请选择一首有效曲谱。",
+                I18nService.Instance.Translate("无法播放"),
+                musicItem?.Error ?? I18nService.Instance.Translate("请选择一首有效曲谱。"),
                 ControlAppearance.Danger,
                 null,
                 TimeSpan.FromSeconds(4));
@@ -672,8 +673,8 @@ public partial class MusicPageViewModel : ViewModel
         _profileService.Save();
         RefreshMapping();
         _snackbarService.Show(
-            "乐器档案已保存",
-            "新的音高映射将在下次开始曲目时生效。",
+            I18nService.Instance.Translate("乐器档案已保存"),
+            I18nService.Instance.Translate("新的音高映射将在下次开始曲目时生效。"),
             ControlAppearance.Success,
             null,
             TimeSpan.FromSeconds(2));
@@ -741,7 +742,7 @@ public partial class MusicPageViewModel : ViewModel
             _logger.LogError(e, "刷新曲库失败：{MusicFolder}", Config.MusicConfig.MusicFolder);
             LibraryStatusText = "刷新失败，请检查曲谱目录";
             _snackbarService.Show(
-                "刷新曲库失败",
+                I18nService.Instance.Translate("刷新曲库失败"),
                 e.Message,
                 ControlAppearance.Danger,
                 null,
@@ -814,8 +815,8 @@ public partial class MusicPageViewModel : ViewModel
         if (SelectedMusicItem is not { IsValid: true })
         {
             _snackbarService.Show(
-                "无法播放",
-                SelectedMusicItem?.Error ?? "请选择一首有效曲谱。",
+                I18nService.Instance.Translate("无法播放"),
+                SelectedMusicItem?.Error ?? I18nService.Instance.Translate("请选择一首有效曲谱。"),
                 ControlAppearance.Danger,
                 null,
                 TimeSpan.FromSeconds(4));
@@ -876,8 +877,8 @@ public partial class MusicPageViewModel : ViewModel
         if (musicItem is not { IsValid: true })
         {
             _snackbarService.Show(
-                "无法引导",
-                musicItem?.Error ?? "请选择一首有效曲谱。",
+                I18nService.Instance.Translate("无法引导"),
+                musicItem?.Error ?? I18nService.Instance.Translate("请选择一首有效曲谱。"),
                 ControlAppearance.Danger,
                 null,
                 TimeSpan.FromSeconds(4));
@@ -897,8 +898,8 @@ public partial class MusicPageViewModel : ViewModel
         if (presses.Count == 0)
         {
             _snackbarService.Show(
-                "无法引导",
-                "这首曲谱在当前乐器下没有任何可弹奏的按键。",
+                I18nService.Instance.Translate("无法引导"),
+                I18nService.Instance.Translate("这首曲谱在当前乐器下没有任何可弹奏的按键。"),
                 ControlAppearance.Danger,
                 null,
                 TimeSpan.FromSeconds(4));
@@ -953,8 +954,8 @@ public partial class MusicPageViewModel : ViewModel
                 session.Dispose();
                 StopGuidedSession("引导启动失败");
                 _snackbarService.Show(
-                    "无法引导",
-                    "启动键盘监听失败，请检查是否有其他程序占用了输入。",
+                    I18nService.Instance.Translate("无法引导"),
+                    I18nService.Instance.Translate("启动键盘监听失败，请检查是否有其他程序占用了输入。"),
                     ControlAppearance.Danger,
                     null,
                     TimeSpan.FromSeconds(4));
@@ -973,8 +974,8 @@ public partial class MusicPageViewModel : ViewModel
             CurrentTrackName = musicItem.DisplayTitle;
             CurrentMusicItem = musicItem;
             _snackbarService.Show(
-                "引导式跟弹已开始",
-                $"共 {session.SegmentCount} 段，每段 {options.SegmentSize} 次按键；按 Esc 退出。",
+                I18nService.Instance.Translate("引导式跟弹已开始"),
+                string.Format(I18nService.Instance.Translate("共 {0} 段，每段 {1} 次按键；按 Esc 退出。"), session.SegmentCount, options.SegmentSize),
                 ControlAppearance.Success,
                 null,
                 TimeSpan.FromSeconds(4));
@@ -984,7 +985,7 @@ public partial class MusicPageViewModel : ViewModel
             _logger.LogError(ex, "启动引导式跟弹失败：{TrackName}", musicItem.DisplayTitle);
             StopGuidedSession("引导启动失败");
             _snackbarService.Show(
-                "无法引导",
+                I18nService.Instance.Translate("无法引导"),
                 ex.Message,
                 ControlAppearance.Danger,
                 null,
@@ -1291,8 +1292,8 @@ public partial class MusicPageViewModel : ViewModel
         _ = Application.Current.Dispatcher.BeginInvoke(() =>
         {
             _snackbarService.Show(
-                "曲谱解析失败",
-                $"已跳过 {Path.GetFileName(e.FilePath)}：{e.ErrorMessage}",
+                I18nService.Instance.Translate("曲谱解析失败"),
+                string.Format(I18nService.Instance.Translate("已跳过 {0}：{1}"), Path.GetFileName(e.FilePath), e.ErrorMessage),
                 ControlAppearance.Caution,
                 null,
                 TimeSpan.FromSeconds(5));

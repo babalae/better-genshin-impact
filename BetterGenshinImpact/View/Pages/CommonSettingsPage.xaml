@@ -141,11 +141,11 @@
                     </Grid.RowDefinitions>
                     <ui:TextBlock Grid.Row="0"
                                   FontTypography="Body"
-                                  Text="本机外部访问服务"
+                                  Text="{i18n:T 本机外部访问服务}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="仅本机可以访问；开关和端口修改后立即生效"
+                                  Text="{i18n:T 仅本机可以访问；开关和端口修改后立即生效}"
                                   TextWrapping="Wrap" />
                 </Grid>
             </ui:CardExpander.Header>
@@ -162,7 +162,7 @@
                     <ui:TextBlock Grid.Row="0" FontTypography="Body" Text="HTTP API" />
                     <ui:TextBlock Grid.Row="1"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="供网页、机器人等程序查看状态和执行任务"
+                                  Text="{i18n:T 供网页、机器人等程序查看状态和执行任务}"
                                   TextWrapping="Wrap" />
                     <ui:ToggleSwitch Grid.Row="0"
                                      Grid.RowSpan="2"
@@ -180,10 +180,10 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <ui:TextBlock Grid.Row="0" FontTypography="Body" Text="WebSocket 实时日志" />
+                    <ui:TextBlock Grid.Row="0" FontTypography="Body" Text="{i18n:T WebSocket 实时日志}" />
                     <ui:TextBlock Grid.Row="1"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="推送所有账号的日志，连接时需要访问令牌"
+                                  Text="{i18n:T 推送所有账号的日志，连接时需要访问令牌}"
                                   TextWrapping="Wrap" />
                     <ui:ToggleSwitch Grid.Row="0"
                                      Grid.RowSpan="2"
@@ -204,7 +204,7 @@
                     <ui:TextBlock Grid.Row="0" FontTypography="Body" Text="MCP Streamable HTTP" />
                     <ui:TextBlock Grid.Row="1"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="在 /mcp 暴露与 HTTP API 相同的共享能力"
+                                  Text="{i18n:T 在 /mcp 暴露与 HTTP API 相同的共享能力}"
                                   TextWrapping="Wrap" />
                     <ui:ToggleSwitch Grid.Row="0"
                                      Grid.RowSpan="2"
@@ -219,9 +219,9 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0">
-                        <ui:TextBlock FontTypography="Body" Text="监听端口" />
+                        <ui:TextBlock FontTypography="Body" Text="{i18n:T 监听端口}" />
                         <ui:TextBlock Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                      Text="有效范围 1024～65535"
+                                      Text="{i18n:T 有效范围 1024～65535}"
                                       TextWrapping="Wrap" />
                     </StackPanel>
                     <ui:TextBox Grid.Column="1"
@@ -237,9 +237,9 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0">
-                        <ui:TextBlock FontTypography="Body" Text="访问令牌" />
+                        <ui:TextBlock FontTypography="Body" Text="{i18n:T 访问令牌}" />
                         <ui:TextBlock Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                      Text="HTTP API、MCP 和实时日志共用；令牌等于本机 BetterGI 的控制权，请勿泄露"
+                                      Text="{i18n:T HTTP API、MCP 和实时日志共用；令牌等于本机 BetterGI 的控制权，请勿泄露}"
                                       TextWrapping="Wrap" />
                         <ui:TextBlock Margin="0,4,0,0"
                                       FontFamily="Consolas"
@@ -251,9 +251,9 @@
                                 Orientation="Horizontal">
                         <ui:Button Margin="0,0,8,0"
                                    Command="{Binding CopyExternalAccessTokenCommand}"
-                                   Content="复制" />
+                                   Content="{i18n:T 复制}" />
                         <ui:Button Command="{Binding RegenerateExternalAccessTokenCommand}"
-                                   Content="重新生成" />
+                                   Content="{i18n:T 重新生成}" />
                     </StackPanel>
                 </Grid>
                 <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
@@ -267,7 +267,7 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <ui:TextBlock Grid.Row="0" Grid.Column="0" Margin="0,0,12,0" FontTypography="Body" Text="状态" />
+                    <ui:TextBlock Grid.Row="0" Grid.Column="0" Margin="0,0,12,0" FontTypography="Body" Text="{i18n:T 状态}" />
                     <ui:TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ExternalAccessState.StatusText}" />
                     <ui:TextBlock Grid.Row="1" Grid.Column="1"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
@@ -276,7 +276,7 @@
                     <ui:TextBlock Grid.Row="2" Grid.Column="0"
                                   Margin="0,0,12,0"
                                   FontTypography="Body"
-                                  Text="访问地址" />
+                                  Text="{i18n:T 访问地址}" />
                     <ui:TextBlock Grid.Row="2" Grid.Column="1"
                                   FontFamily="Consolas"
                                   Text="{Binding ExternalAccessState.Address}"

@@ -78,7 +78,7 @@ public sealed partial class AgentPageViewModel : ViewModel
 
     /// <summary>已连接的服务和模型能否看图。</summary>
     public string ServiceDescription => string.Join(I18nService.Instance.Translate("，"),
-        new[] { ServiceName, I18nService.Instance.Translate(Settings.SupportsImages ? "能看图" : "不能看图，或连接时没有测试过") }.Where(text => text.Length > 0));
+        new[] { ServiceName, Settings.SupportsImages ? I18nService.Instance.Translate("能看图") : I18nService.Instance.Translate("不能看图，或连接时没有测试过") }.Where(text => text.Length > 0));
 
     /// <summary>已连接的服务，显示域名。</summary>
     private string ServiceName => Uri.TryCreate(Settings.Endpoint, UriKind.Absolute, out var uri) ? uri.Host
@@ -150,7 +150,7 @@ public sealed partial class AgentPageViewModel : ViewModel
             return;
         }
 
-        ThemedMessageBox.Warning(I18nService.Instance.Translate(_service.IsBusy ? "正在回复，请先停止再打开其他对话。" : "这个对话已损坏，不能打开。"));
+        ThemedMessageBox.Warning(_service.IsBusy ? I18nService.Instance.Translate("正在回复，请先停止再打开其他对话。") : I18nService.Instance.Translate("这个对话已损坏，不能打开。"));
     }
 
     /// <summary>删除历史对话。</summary>
@@ -168,10 +168,10 @@ public sealed partial class AgentPageViewModel : ViewModel
 
     /// <summary>建立确认方式的选项。</summary>
     private static AgentApprovalOption[] CreateOptions(params AgentApprovalMode[] modes) => Array.ConvertAll(modes, mode => new AgentApprovalOption(mode,
-        I18nService.Instance.Translate(mode switch
+        mode switch
         {
-            AgentApprovalMode.Direct => "直接执行",
-            AgentApprovalMode.OncePerConversation => "每个对话问一次",
-            _ => "每次都问"
-        })));
+            AgentApprovalMode.Direct => I18nService.Instance.Translate("直接执行"),
+            AgentApprovalMode.OncePerConversation => I18nService.Instance.Translate("每个对话问一次"),
+            _ => I18nService.Instance.Translate("每次都问")
+        }));
 }

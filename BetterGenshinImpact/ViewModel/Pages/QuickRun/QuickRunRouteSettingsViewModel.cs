@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -105,8 +106,8 @@ public sealed partial class QuickRunRouteSettingsViewModel : QuickRunPanelViewMo
         var entry = _service.GetEntry(_item);
         var needs = _service.GetRouteOption(_item)?.Needs ?? QuickRunNeeds.None;
         var shared = _service.TeamResolver.ResolveRoute(null, needs);
-        var inherit = shared.Choice is { } choice ? $"默认（{_service.TeamResolver.Describe(choice)}）"
-            : shared.Gap == QuickRunTeamGap.Characters ? $"默认（需要{shared.MissingCharacters.DescribeCharacters()}，还没选）" : "默认（还没选）";
+        var inherit = shared.Choice is { } choice ? string.Format(I18nService.Instance.Translate("默认（{0}）"), _service.TeamResolver.Describe(choice))
+            : shared.Gap == QuickRunTeamGap.Characters ? string.Format(I18nService.Instance.Translate("默认（需要{0}，还没选）"), shared.MissingCharacters.DescribeCharacters()) : I18nService.Instance.Translate("默认（还没选）");
         Team = new QuickRunTeamPickerViewModel(_service.Teams, entry.Team, inherit, _service.HasPartyConditions);
         Team.PropertyChanged += (_, e) =>
         {
@@ -149,8 +150,8 @@ public sealed partial class QuickRunRouteSettingsViewModel : QuickRunPanelViewMo
     /// <summary>说明一套方案，例如“6 条，约 41 个 · 需要纳西妲”。</summary>
     private static string Describe(QuickRunRouteOption option)
     {
-        var text = $"{option.Routes.Count} 条" + (option.Count is { } count ? $"，约 {count} 个" : "");
-        if (option.Needs.GetCharacters().Count > 0) text += " · 需要" + option.Needs.DescribeCharacters();
-        return option.Needs.HasFlag(QuickRunNeeds.Fight) ? text + " · 途中战斗" : text;
+        var text = string.Format(I18nService.Instance.Translate("{0} 条"), option.Routes.Count) + (option.Count is { } count ? string.Format(I18nService.Instance.Translate("，约 {0} 个"), count) : "");
+        if (option.Needs.GetCharacters().Count > 0) text += I18nService.Instance.Translate(" · 需要") + option.Needs.DescribeCharacters();
+        return option.Needs.HasFlag(QuickRunNeeds.Fight) ? text + I18nService.Instance.Translate(" · 途中战斗") : text;
     }
 }

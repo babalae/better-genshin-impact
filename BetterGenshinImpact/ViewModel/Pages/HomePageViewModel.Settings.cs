@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.Core.Recognition.ONNX;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.GameTask.Runtime.WebPage;
@@ -219,7 +220,7 @@ public partial class HomePageViewModel
             }
             else
             {
-                ThemedMessageBox.Error("选择的窗体句柄为空");
+                ThemedMessageBox.Error(I18nService.Instance.Translate("选择的窗体句柄为空"));
             }
         }
     }
@@ -240,7 +241,7 @@ public partial class HomePageViewModel
             }
             else
             {
-                ThemedMessageBox.Error("选择的窗体句柄为空！");
+                ThemedMessageBox.Error(I18nService.Instance.Translate("选择的窗体句柄为空！"));
             }
         }
     }
@@ -370,7 +371,7 @@ public partial class HomePageViewModel
         var viewModel = _hardwareAccelerationFactory.Create();
         var dialogWindow = new FluentWindow
         {
-            Title = "推理引擎设置",
+            Title = I18nService.Instance.Translate("推理引擎设置"),
             Content = new HardwareAccelerationView(viewModel),
             // 引擎卡片一行两张（卡片 300 + 间距 12），额外留出一些横向空间，避免卡片内容显得拥挤。
             Width = 1000,

@@ -47,10 +47,10 @@ public sealed partial class PuloniaPlanCompletionViewModel : ObservableObject
         get
         {
             var parts = new List<string>();
-            if (Current.CheckRewards) parts.Add(Text("检查每日奖励"));
-            if (Current.Notify) parts.Add(Text("发送通知"));
+            if (Current.CheckRewards) parts.Add(T("检查每日奖励"));
+            if (Current.Notify) parts.Add(T("发送通知"));
             parts.AddRange(Actions.Where(option => Current.Action.HasFlag(option.Action)).Select(option => option.Name));
-            return parts.Count == 0 ? Text("不做其他操作") : string.Join("、", parts);
+            return parts.Count == 0 ? T("不做其他操作") : string.Join("、", parts);
         }
     }
 
@@ -61,9 +61,9 @@ public sealed partial class PuloniaPlanCompletionViewModel : ObservableObject
         {
             var hints = new List<string>();
             if (Current.Action.HasFlag(PuloniaCompletionAction.Shutdown))
-                hints.Add(Text("60 秒后关机，需要取消时按 Win + R，运行 shutdown /a。其他账号还在运行时，会等它们结束。"));
+                hints.Add(T("60 秒后关机，需要取消时按 Win + R，运行 shutdown /a。其他账号还在运行时，会等它们结束。"));
             if (Current.Action.HasFlag(PuloniaCompletionAction.CloseApp))
-                hints.Add(Text("BetterGI 关闭后，之后的定时任务不会运行。"));
+                hints.Add(T("BetterGI 关闭后，之后的定时任务不会运行。"));
             return string.Join(Environment.NewLine, hints);
         }
     }
@@ -74,9 +74,9 @@ public sealed partial class PuloniaPlanCompletionViewModel : ObservableObject
     /// <summary>建立“完成后”设置。</summary>
     public PuloniaPlanCompletionViewModel() => Actions =
     [
-        CreateOption(PuloniaCompletionAction.CloseGame, "关闭游戏"),
-        CreateOption(PuloniaCompletionAction.Shutdown, "关机"),
-        CreateOption(PuloniaCompletionAction.CloseApp, "关闭 BetterGI")
+        CreateOption(PuloniaCompletionAction.CloseGame, T("关闭游戏")),
+        CreateOption(PuloniaCompletionAction.Shutdown, T("关机")),
+        CreateOption(PuloniaCompletionAction.CloseApp, T("关闭 BetterGI"))
     ];
 
     /// <summary>切换到另一份计划，并随它的内容刷新。</summary>
@@ -114,7 +114,7 @@ public sealed partial class PuloniaPlanCompletionViewModel : ObservableObject
 
     /// <summary>建立一个操作选项，勾选变化后写入计划，不影响其他选项。</summary>
     private PuloniaCompletionActionOptionViewModel CreateOption(PuloniaCompletionAction action, string name)
-        => new(action, Text(name), (value, isSelected) => Update(Current with
+        => new(action, name, (value, isSelected) => Update(Current with
         {
             Action = isSelected ? Current.Action | value : Current.Action & ~value
         }));
@@ -139,5 +139,5 @@ public sealed partial class PuloniaPlanCompletionViewModel : ObservableObject
     }
 
     /// <summary>取界面语言的文字。</summary>
-    private static string Text(string key) => I18nService.Instance.Translate(key);
+    private static string T(string key) => I18nService.Instance.Translate(key);
 }

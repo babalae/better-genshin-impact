@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -230,7 +231,7 @@ public partial class TriggerSettingsPageViewModel : ViewModel
         }
         catch (Exception e)
         {
-            Toast.Error($"无法打开目录：{e.Message}");
+            Toast.Error(string.Format(I18nService.Instance.Translate("无法打开目录：{0}"), e.Message));
         }
     }
 

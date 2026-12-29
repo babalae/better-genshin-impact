@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -378,9 +379,9 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
             return;
         // 起点之后已经成功的任务也会重复执行，始终需要确认；结果不确定时提示先到游戏中核对
         var result = await ThemedMessageBox.ShowAsync(
-            $"将按“{selected.PlanName}”现在的内容，从“{node.TaskName}”开始执行，它和之后的任务都会再执行一次。"
-            + (selected.NeedsVerification ? "\n这次运行有结果无法确认的任务，请先在游戏中核对。" : "")
-            + "\n是否继续？", "从这里重新执行", MessageBoxButton.YesNo,
+            string.Format(I18nService.Instance.Translate("将按“{0}”现在的内容，从“{1}”开始执行，它和之后的任务都会再执行一次。"), selected.PlanName, node.TaskName)
+            + (selected.NeedsVerification ? I18nService.Instance.Translate("\n这次运行有结果无法确认的任务，请先在游戏中核对。") : "")
+            + I18nService.Instance.Translate("\n是否继续？"), I18nService.Instance.Translate("从这里重新执行"), MessageBoxButton.YesNo,
             ThemedMessageBox.MessageBoxIcon.Warning, MessageBoxResult.No);
         if (result != MessageBoxResult.Yes)
             return;
@@ -625,7 +626,7 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     private async Task ShowOperationErrorAsync(string prefix, Exception ex)
     {
         StatusMessage = prefix + ex.Message;
-        await ThemedMessageBox.ErrorAsync(StatusMessage, "执行记录操作失败");
+        await ThemedMessageBox.ErrorAsync(StatusMessage, I18nService.Instance.Translate("执行记录操作失败"));
     }
 
     /// <summary>

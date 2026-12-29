@@ -253,8 +253,8 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
             trigger.ActivatedAtUtc = DateTimeOffset.UtcNow;
             if (trigger.Enabled && trigger.BusyPolicy == PuloniaTaskBusyPolicy.StopCurrent)
             {
-                var answer = await ThemedMessageBox.ShowAsync("该触发器会停止当前任务，并在清理完成后执行新请求。确认启用？",
-                    "停止当前任务策略", MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning, MessageBoxResult.No);
+                var answer = await ThemedMessageBox.ShowAsync(I18nService.Instance.Translate("该触发器会停止当前任务，并在清理完成后执行新请求。确认启用？"),
+                    I18nService.Instance.Translate("停止当前任务策略"), MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning, MessageBoxResult.No);
                 if (answer != MessageBoxResult.Yes) return;
             }
             // 使用已保存字段构建候选；即使当前编辑草稿无效，也不会被开关操作带入计划。
@@ -269,7 +269,7 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
                 Message = $"触发器“{trigger.DisplayText}”已{(trigger.Enabled ? "启用" : "停用")}。右侧未保存的修改仍保留。";
             Refresh();
         }
-        catch (Exception ex) { await ThemedMessageBox.ErrorAsync(ex.Message, "无法切换触发器状态"); }
+        catch (Exception ex) { await ThemedMessageBox.ErrorAsync(ex.Message, I18nService.Instance.Translate("无法切换触发器状态")); }
         finally
         {
             _preserveTriggerDraft = false;
@@ -290,8 +290,8 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
             var trigger = editor.CreateTrigger();
             if (trigger.BusyPolicy == PuloniaTaskBusyPolicy.StopCurrent && trigger.Enabled)
             {
-                var answer = await ThemedMessageBox.ShowAsync("该触发器到点会停止当前任务，并在清理完成后执行新请求。确认启用此策略？",
-                    "停止当前任务策略", MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning, MessageBoxResult.No);
+                var answer = await ThemedMessageBox.ShowAsync(I18nService.Instance.Translate("该触发器到点会停止当前任务，并在清理完成后执行新请求。确认启用此策略？"),
+                    I18nService.Instance.Translate("停止当前任务策略"), MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning, MessageBoxResult.No);
                 if (answer != MessageBoxResult.Yes) return;
             }
             IsBusy = true;
@@ -312,7 +312,7 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
                 Message = trigger.Enabled ? "已保存，稍后开始生效。" : "已保存，打开左侧开关后开始生效。";
             }
         }
-        catch (Exception ex) { await ThemedMessageBox.ErrorAsync(ex.Message, "触发配置无效"); }
+        catch (Exception ex) { await ThemedMessageBox.ErrorAsync(ex.Message, I18nService.Instance.Translate("触发配置无效")); }
         finally { IsBusy = false; }
     }
 
@@ -326,8 +326,8 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
         var target = item is null ? SelectedTrigger : Triggers.Contains(item) ? item : null;
         var trigger = target?.Trigger;
         if (document is null || trigger is null || IsBusy || _session.IsBusy) return;
-        var answer = await ThemedMessageBox.ShowAsync($"删除触发器“{trigger.DisplayText}”？已保存的执行记录不会删除。",
-            "删除触发器", MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning, MessageBoxResult.No);
+        var answer = await ThemedMessageBox.ShowAsync(string.Format(I18nService.Instance.Translate("删除触发器“{0}”？已保存的执行记录不会删除。"), trigger.DisplayText),
+            I18nService.Instance.Translate("删除触发器"), MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning, MessageBoxResult.No);
         if (answer != MessageBoxResult.Yes) return;
         document.ApplyMutation(() => document.Plan.Triggers.RemoveAll(saved => saved.Id == trigger.Id), document.SelectedNode);
         if (await _session.SaveDocumentAsync(document))

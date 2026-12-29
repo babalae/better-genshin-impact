@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -122,7 +123,7 @@ public partial class PuloniaAccountsViewModel
     {
         if (SelectedAccount is not { } account || IsBusy)
             return;
-        var picker = new OpenFileDialog { Filter = "账号图片|*.png;*.jpg;*.jpeg", Title = "选择 1080p 登录列表中的账号标识裁剪图" };
+        var picker = new OpenFileDialog { Filter = "账号图片|*.png;*.jpg;*.jpeg", Title = I18nService.Instance.Translate("选择 1080p 登录列表中的账号标识裁剪图") };
         if (picker.ShowDialog() != true)
             return;
         IsBusy = true;
@@ -146,8 +147,8 @@ public partial class PuloniaAccountsViewModel
     {
         if (SelectedAccount is not { } account)
             return;
-        if (await ThemedMessageBox.ShowAsync("将从当前已登录的账号识别 UID，退出到登录界面采集账号标识，再返回游戏。请确认当前登录的是要保存的账号。",
-                "采集账号图片", MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+        if (await ThemedMessageBox.ShowAsync(I18nService.Instance.Translate("将从当前已登录的账号识别 UID，退出到登录界面采集账号标识，再返回游戏。请确认当前登录的是要保存的账号。"),
+                I18nService.Instance.Translate("采集账号图片"), MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;
         await RunGameOperationAsync("正在采集账号图片…", "采集未完成：", async (lease, ct) =>
         {
@@ -176,8 +177,8 @@ public partial class PuloniaAccountsViewModel
             return;
         }
         // 2. 切换会登出游戏中现在的账号，先确认
-        if (await ThemedMessageBox.ShowAsync($"将在本机的游戏中切换到账号“{saved.Name}”（UID {saved.Uid}）并核验 UID，当前登录的账号会被登出。如果另一处正登录着“{saved.Name}”，那里会被挤下线。\n\n确定继续吗？",
-                "测试切换", MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+        if (await ThemedMessageBox.ShowAsync(string.Format(I18nService.Instance.Translate("将在本机的游戏中切换到账号“{0}”（UID {1}）并核验 UID，当前登录的账号会被登出。如果另一处正登录着“{2}”，那里会被挤下线。\n\n确定继续吗？"), saved.Name, saved.Uid, saved.Name),
+                I18nService.Instance.Translate("测试切换"), MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;
         // 3. 取得目标账号的占用：账号正在别处运行时不切换，避免两处同时使用同一账号
         IDisposable? occupancy;

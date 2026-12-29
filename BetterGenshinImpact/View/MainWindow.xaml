@@ -11,7 +11,7 @@
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  xmlns:viewModel="clr-namespace:BetterGenshinImpact.ViewModel"
                  xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
-                 Title="{Binding Title, Mode=OneWay}"
+                 Title="{i18n:T 'BetterGI · 更好的原神 · {0}', Argument={Binding VersionText, Mode=OneWay}}"
                  Icon="pack://application:,,,/Resources/Images/logo.png"
                  Width="1050"
                  Height="700"
@@ -164,7 +164,7 @@
                 </ui:NavigationViewItem>
 
                 <!-- 新一条龙只是 Pulonia 任务计划的独立界面包装；验收前保留全部旧入口。 -->
-                <ui:NavigationViewItem Content="新一条龙"
+                <ui:NavigationViewItem Content="{i18n:T 新一条龙}"
                                        NavigationCacheMode="Enabled"
                                        TargetPageType="{x:Type pages:PuloniaOneDragonPage}">
                     <ui:NavigationViewItem.Icon>
@@ -384,7 +384,7 @@
                         <behavior:WindowDragBehavior />
                     </b:Interaction.Behaviors>
                     <TextBlock VerticalAlignment="Center"
-                               Text="{Binding Title, Mode=OneWay}" />
+                               Text="{i18n:T 'BetterGI · 更好的原神 · {0}', Argument={Binding VersionText, Mode=OneWay}}" />
                 </StackPanel>
             </ui:TitleBar.Header>
             <ui:TitleBar.TrailingContent>

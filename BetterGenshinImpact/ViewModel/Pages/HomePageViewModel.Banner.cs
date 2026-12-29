@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.View.Windows;
@@ -107,7 +108,7 @@ public partial class HomePageViewModel
             _logger.LogError(ex, "下载自定义背景图片url失败，使用现有背景图片");
             if (showErrorToast)
             {
-                Toast.Error($"下载自定义背景图片url失败：{ex.Message}");
+                Toast.Error(string.Format(I18nService.Instance.Translate("下载自定义背景图片url失败：{0}"), ex.Message));
             }
 
             LoadFallbackBannerImage();
@@ -151,7 +152,7 @@ public partial class HomePageViewModel
         {
             var openFileDialog = new OpenFileDialog
             {
-                Title = "选择背景图片",
+                Title = I18nService.Instance.Translate("选择背景图片"),
                 Filter = "图片文件|*.jpg;*.jpeg;*.png;*.bmp;*.gif|所有文件|*.*",
                 Multiselect = false
             };
@@ -180,13 +181,13 @@ public partial class HomePageViewModel
                 bitmap.CreateOptions = BitmapCreateOptions.IgnoreImageCache; 
                 bitmap.EndInit();
                 BannerImageSource = bitmap;
-                Toast.Success("背景图片更换成功！");
+                Toast.Success(I18nService.Instance.Translate("背景图片更换成功！"));
             }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "更换背景图片失败");
-            Toast.Error($"更换背景图片失败: {ex.Message}");
+            Toast.Error(string.Format(I18nService.Instance.Translate("更换背景图片失败: {0}"), ex.Message));
         }
     }
 
@@ -213,7 +214,7 @@ public partial class HomePageViewModel
         catch (Exception ex)
         {
             _logger.LogError(ex, "更换背景图片失败");
-            Toast.Error($"更换背景图片失败: {ex.Message}");
+            Toast.Error(string.Format(I18nService.Instance.Translate("更换背景图片失败: {0}"), ex.Message));
         }
     }
 
@@ -238,7 +239,7 @@ public partial class HomePageViewModel
         catch (Exception ex)
         {
             _logger.LogError(ex, "刷新背景图片失败");
-            Toast.Error($"刷新背景图片失败: {ex.Message}");
+            Toast.Error(string.Format(I18nService.Instance.Translate("刷新背景图片失败: {0}"), ex.Message));
         }
     }
 
@@ -267,12 +268,12 @@ public partial class HomePageViewModel
             }
             _bannerImageService.ResetNetworkImage();
             IsCustomNetworkBanner = false;
-            Toast.Success("已恢复为默认背景图片！");
+            Toast.Success(I18nService.Instance.Translate("已恢复为默认背景图片！"));
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "恢复默认背景图片失败");
-            Toast.Warning("已恢复为默认背景图片！但清除自定义图片失败，请手动删除文件。");
+            Toast.Warning(I18nService.Instance.Translate("已恢复为默认背景图片！但清除自定义图片失败，请手动删除文件。"));
         }
     }
 }

@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -21,12 +22,12 @@ public partial class QuestVoiceManagementViewModel
         RequireEditable();
             if (string.IsNullOrWhiteSpace(voiceId) || string.IsNullOrWhiteSpace(displayName)) throw new InvalidOperationException("请先填写声音与显示名称。");
             var existing = Profiles.FirstOrDefault(x => x.ProviderId == providerId && x.InstanceId == instanceId && x.ProviderVoiceId == voiceId);
-            if (existing is not null) { EditStatus = "此声音已经是声线：" + existing.Name; return; }
+            if (existing is not null) { EditStatus = I18nService.Instance.Translate("此声音已经是声线：") + existing.Name; return; }
             var id = UniqueId("voice", Profiles.SelectMany(x => new[] { x.Id, x.OriginalId }));
             var item = new QuestVoiceManagementProfile(new(id, displayName.Trim(), "", "", "", "", ProviderId: providerId,
                 InstanceId: Optional(instanceId), ProviderVoiceId: voiceId.Trim()));
             AddProfileItem(item); MarkDraftChanged(); NotifyLists();
-            EditStatus = "已添加为声线，可在“角色”页选择。";
+            EditStatus = I18nService.Instance.Translate("已添加为声线，可在“角色”页选择。");
     }
     /// <summary>远程资源只接受服务器路径，浏览入口仅对本机可用。</summary>
     public bool CanBrowseSelectedProfileAssets => SelectedProfile is { } item && item.InstanceId != "remote"
