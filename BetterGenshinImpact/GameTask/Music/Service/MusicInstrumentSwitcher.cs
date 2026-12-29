@@ -13,12 +13,24 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Vanara.PInvoke;
 using static BetterGenshinImpact.GameTask.Common.TaskControl;
 
 namespace BetterGenshinImpact.GameTask.Music.Service;
 
 public sealed class MusicInstrumentSwitcher : IMusicInstrumentSwitcher
 {
+    private const int InstrumentSwitchCooldownMilliseconds = 5000;
+    private const int PerformanceUiOpenRetryCount = 3;
+    private const int PerformanceUiOpenWaitMilliseconds = 2000;
+    private const int PerformanceUiRetryIntervalMilliseconds = 1000;
+    private const int PerformanceUiReadyMilliseconds = 3000;
+    private const int SettingsPanelOpenRetryCount = 10;
+    private const int SettingsPanelPollMilliseconds = 200;
+    private const int CurrentInstrumentOcrRetryCount = 30;
+    private const int CurrentInstrumentOcrIntervalMilliseconds = 300;
+    private const double PerformanceSettingsThreshold = 0.8;
+
     private readonly ILogger<MusicInstrumentSwitcher> _logger = App.GetLogger<MusicInstrumentSwitcher>();
 
     public async Task<bool> SwitchToAsync(string instrumentName, CancellationToken cancellationToken)
@@ -36,7 +48,22 @@ public sealed class MusicInstrumentSwitcher : IMusicInstrumentSwitcher
             using var instrumentTemplate = GameTaskManager.LoadAssetImage(
                 "Music",
                 Path.Combine("Instruments", $"{instrumentName}.png"));
+            using var settingTemplate = GameTaskManager.LoadAssetImage("Music", "setting.png");
+            using var settingGreyTemplate = new Mat();
+            Cv2.CvtColor(settingTemplate, settingGreyTemplate, ColorConversionCodes.BGR2GRAY);
+            var performanceSettingsRo = CreatePerformanceSettingsRecognition(settingTemplate, settingGreyTemplate);
             uiInteractionStarted = true;
+
+            var currentInstrument = await InspectCurrentPerformanceInstrumentAsync(
+                instrumentName,
+                performanceSettingsRo,
+                cancellationToken);
+            if (currentInstrument == PerformanceInstrumentCheck.Matches)
+            {
+                keepInstrumentUiOpen = true;
+                return true;
+            }
+
             await new ReturnMainUiTask().Start(cancellationToken);
             await AutoArtifactSalvageTask.OpenInventory(
                 GridScreenName.Gadget,
@@ -75,10 +102,16 @@ public sealed class MusicInstrumentSwitcher : IMusicInstrumentSwitcher
             }
 
             await new ReturnMainUiTask().Start(cancellationToken);
-            _logger.LogInformation("乐器已就绪：{InstrumentName}，即将开始演奏", instrumentName);
-            await Delay(1000, cancellationToken);
-            InputHub.Foreground.SimulateAction(GIActions.QuickUseGadget);
-            await Delay(2000, cancellationToken);
+            _logger.LogInformation("乐器已就绪：{InstrumentName}，等待切换完成后打开演奏界面", instrumentName);
+            await Delay(InstrumentSwitchCooldownMilliseconds, cancellationToken);
+
+            if (!await OpenPerformanceUiAsync(performanceSettingsRo, cancellationToken))
+            {
+                _logger.LogError("已装备乐器 {InstrumentName}，但未能打开演奏界面", instrumentName);
+                return false;
+            }
+
+            _logger.LogInformation("乐器已就绪并已进入演奏界面：{InstrumentName}，即将开始演奏", instrumentName);
             keepInstrumentUiOpen = true;
             return true;
         }
@@ -96,6 +129,176 @@ public sealed class MusicInstrumentSwitcher : IMusicInstrumentSwitcher
                 await new ReturnMainUiTask().Start(cancellationToken);
             }
         }
+    }
+
+    private async Task<PerformanceInstrumentCheck> InspectCurrentPerformanceInstrumentAsync(
+        string instrumentName,
+        RecognitionObject performanceSettingsRo,
+        CancellationToken cancellationToken)
+    {
+        if (!IsInPerformanceUi(performanceSettingsRo))
+        {
+            return PerformanceInstrumentCheck.NotInPerformanceUi;
+        }
+
+        _logger.LogInformation("检测到当前处于演奏界面，正在确认当前乐器...");
+        ClickPerformanceSettingsButton(performanceSettingsRo);
+        if (!await WaitForPerformanceSettingsPanelAsync(performanceSettingsRo, cancellationToken))
+        {
+            _logger.LogWarning("未检测到演奏设置面板打开，将继续执行乐器切换");
+            return PerformanceInstrumentCheck.Unknown;
+        }
+
+        var currentInstrument = await ReadCurrentInstrumentNameAsync(cancellationToken);
+        if (string.IsNullOrWhiteSpace(currentInstrument))
+        {
+            _logger.LogWarning("未识别到当前乐器名称，将继续执行乐器切换");
+            return PerformanceInstrumentCheck.Unknown;
+        }
+
+        if (MatchesInstrumentName(currentInstrument, instrumentName))
+        {
+            _logger.LogInformation(
+                "当前乐器：{CurrentInstrument}（期望：{TargetInstrument}），无需切换",
+                currentInstrument,
+                instrumentName);
+            InputHub.Foreground.Keyboard.KeyPress(User32.VK.VK_ESCAPE);
+            await Delay(PerformanceUiReadyMilliseconds, cancellationToken);
+            return PerformanceInstrumentCheck.Matches;
+        }
+
+        _logger.LogInformation(
+            "当前乐器：{CurrentInstrument}（期望：{TargetInstrument}），准备切换",
+            currentInstrument,
+            instrumentName);
+        return PerformanceInstrumentCheck.Mismatches;
+    }
+
+    private async Task<bool> OpenPerformanceUiAsync(
+        RecognitionObject performanceSettingsRo,
+        CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; attempt <= PerformanceUiOpenRetryCount; attempt++)
+        {
+            if (attempt > 1 && IsInPerformanceUi(performanceSettingsRo))
+            {
+                return true;
+            }
+
+            InputHub.Foreground.SimulateAction(GIActions.QuickUseGadget);
+            await Delay(PerformanceUiOpenWaitMilliseconds, cancellationToken);
+            if (IsInPerformanceUi(performanceSettingsRo))
+            {
+                return true;
+            }
+
+            _logger.LogDebug(
+                "按下 Z 后尚未检测到演奏界面（第 {Attempt}/{MaxAttempt} 次）",
+                attempt,
+                PerformanceUiOpenRetryCount);
+            if (attempt < PerformanceUiOpenRetryCount)
+            {
+                await Delay(PerformanceUiRetryIntervalMilliseconds, cancellationToken);
+            }
+        }
+
+        return false;
+    }
+
+    private async Task<bool> WaitForPerformanceSettingsPanelAsync(
+        RecognitionObject performanceSettingsRo,
+        CancellationToken cancellationToken)
+    {
+        for (var i = 0; i < SettingsPanelOpenRetryCount; i++)
+        {
+            await Delay(SettingsPanelPollMilliseconds, cancellationToken);
+            if (!IsInPerformanceUi(performanceSettingsRo))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsInPerformanceUi(RecognitionObject performanceSettingsRo)
+    {
+        using var capture = CaptureToRectArea(forceNew: true);
+        using var result = capture.Find(performanceSettingsRo);
+        return result.IsExist();
+    }
+
+    private static void ClickPerformanceSettingsButton(RecognitionObject performanceSettingsRo)
+    {
+        using var capture = CaptureToRectArea(forceNew: true);
+        using var result = capture.Find(performanceSettingsRo);
+        if (result.IsExist())
+        {
+            result.Click();
+            return;
+        }
+
+        using var buttonRegion = capture.DeriveCrop(GetPerformanceSettingsButtonRect());
+        buttonRegion.Click();
+    }
+
+    private static async Task<string> ReadCurrentInstrumentNameAsync(CancellationToken cancellationToken)
+    {
+        for (var i = 0; i < CurrentInstrumentOcrRetryCount; i++)
+        {
+            using var capture = CaptureToRectArea(forceNew: true);
+            using var region = capture.DeriveCrop(GetCurrentInstrumentNameRect());
+            var text = NormalizeOcrText(OcrFactory.Paddle.Ocr(region.SrcMat));
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                return text;
+            }
+
+            await Delay(CurrentInstrumentOcrIntervalMilliseconds, cancellationToken);
+        }
+
+        return string.Empty;
+    }
+
+    private static RecognitionObject CreatePerformanceSettingsRecognition(
+        Mat settingTemplate,
+        Mat settingGreyTemplate)
+    {
+        return new RecognitionObject
+        {
+            Name = "MusicPerformanceSettings",
+            RecognitionType = RecognitionTypes.TemplateMatch,
+            TemplateImageMat = settingTemplate,
+            TemplateImageGreyMat = settingGreyTemplate,
+            RegionOfInterest = GetPerformanceSettingsButtonRect(),
+            Threshold = PerformanceSettingsThreshold,
+            DrawOnWindow = false
+        };
+    }
+
+    private static bool MatchesInstrumentName(string currentInstrument, string targetInstrument)
+    {
+        return NormalizeOcrText(currentInstrument)
+            .Contains(NormalizeOcrText(targetInstrument), StringComparison.Ordinal);
+    }
+
+    private static string NormalizeOcrText(string? text)
+    {
+        return string.IsNullOrWhiteSpace(text)
+            ? string.Empty
+            : string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
+    }
+
+    private static Rect GetPerformanceSettingsButtonRect()
+    {
+        var scale = TaskContext.Instance().SystemInfo.AssetScale;
+        return new Rect(1578, 10, 80, 80).Multiply(scale);
+    }
+
+    private static Rect GetCurrentInstrumentNameRect()
+    {
+        var scale = TaskContext.Instance().SystemInfo.AssetScale;
+        return new Rect(1035, 166, 254, 109).Multiply(scale);
     }
 
     private async Task<bool> SelectInstrumentAsync(
@@ -161,5 +364,13 @@ public sealed class MusicInstrumentSwitcher : IMusicInstrumentSwitcher
         return instrumentName
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .FirstOrDefault() ?? string.Empty;
+    }
+
+    private enum PerformanceInstrumentCheck
+    {
+        NotInPerformanceUi,
+        Matches,
+        Mismatches,
+        Unknown
     }
 }
