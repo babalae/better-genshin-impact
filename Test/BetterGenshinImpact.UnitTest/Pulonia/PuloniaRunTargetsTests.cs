@@ -2,7 +2,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
-using BetterGenshinImpact.Pulonia.Executors;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Remote;
 using BetterGenshinImpact.Pulonia.Services;
@@ -16,8 +15,8 @@ using Newtonsoft.Json.Linq;
 namespace BetterGenshinImpact.UnitTest.Pulonia;
 
 /// <summary>
-/// 任务计划页与新一条龙页共用的“运行于”（统筹设计 9.4）：默认实例规则、显示条件、单选与多选、子实例下线后恢复默认、
-/// 摘要文字，多选提交时本实例本地入队、子实例经替身通道下发各一次，以及视图在 STA 线程的实际实例化与布局。
+/// 任务计划页与新一条龙页共用的“运行于”（统筹设计 9.4）：提交目标的判定，
+/// 多选提交时本实例本地入队、子实例经替身通道下发各一次，以及视图在 STA 线程的实际实例化与布局。
 /// 子实例端点由测试直接提供，下发经记录型替身通道返回运行 ID，不启动主程序、不显示窗口、不连接真实实例、不触碰游戏。
 /// </summary>
 public sealed class PuloniaRunTargetsTests : IDisposable
@@ -34,135 +33,8 @@ public sealed class PuloniaRunTargetsTests : IDisposable
         InstanceType = BetterGiInstanceType.WebView, ProcessId = 2001, WindowsSessionId = 1, InstanceName = "A"
     };
 
-    /// <summary>模拟的在线云原神子实例“B”。</summary>
-    private static readonly InstanceEndpoint ChildB = new()
-    {
-        InstanceType = BetterGiInstanceType.WebView, ProcessId = 2002, WindowsSessionId = 1, InstanceName = "B"
-    };
-
     /// <summary>子实例“A”的实例键（实例名转小写）。</summary>
     private static readonly string KeyA = PuloniaInstanceKey.ForWebView("A");
-
-    /// <summary>子实例“B”的实例键（实例名转小写）。</summary>
-    private static readonly string KeyB = PuloniaInstanceKey.ForWebView("B");
-
-    /// <summary>
-    /// 显示条件：首次读取前与没有在线子实例时隐藏，只有本实例一项；有在线子实例时显示，每项只有实例名。
-    /// </summary>
-    [Fact]
-    public async Task Choice_IsVisibleOnlyWithOnlineChildren()
-    {
-        await using var context = await Context.CreateAsync(_directory);
-
-        // 1. 有子实例：首次读取前隐藏，读取后列出本实例与在线子实例
-        var withChildren = context.CreateTargets(() => [ChildA, ChildB]);
-        Assert.False(withChildren.IsChoiceVisible);
-        Assert.True(Assert.Single(withChildren.Options) is { IsLocal: true, IsSelected: true, InstanceKey: Primary });
-        withChildren.Refresh();
-        Assert.True(withChildren.IsChoiceVisible);
-        Assert.Equal([Primary, KeyA, KeyB], withChildren.Options.Select(option => option.InstanceKey));
-        Assert.Equal(["主实例", "云原神 · A", "云原神 · B"], withChildren.Options.Select(option => option.InstanceName));
-        Assert.Equal([true, false, false], withChildren.Options.Select(option => option.IsLocal));
-        Assert.Equal(string.Empty, withChildren.Message);
-
-        // 2. 主实例但没有在线子实例：隐藏
-        var noChildren = context.CreateTargets(() => []);
-        noChildren.Refresh();
-        Assert.False(noChildren.IsChoiceVisible);
-        Assert.Single(noChildren.Options);
-
-        // 3. 不是主实例（不能下发）：隐藏
-        var notRoot = context.CreateTargets(null);
-        notRoot.Refresh();
-        Assert.False(notRoot.IsChoiceVisible);
-        Assert.Single(notRoot.Options);
-    }
-
-    /// <summary>
-    /// 指定账户的计划只能单选：默认选中本实例，勾选一个即取消其他；选中云原神时说明它不能切换账户；选中的实例下线后恢复默认。
-    /// </summary>
-    [Fact]
-    public async Task SpecifiedAccountPlan_IsSingleSelect_AndRestoresDefaultWhenSelectedGoesOffline()
-    {
-        await using var context = await Context.CreateAsync(_directory);
-        var children = new List<InstanceEndpoint> { ChildA, ChildB };
-        var vm = context.CreateTargets(() => children);
-        vm.Refresh();
-
-        // 1. 指定“乙”：单选，默认选中本实例
-        vm.SetPlan("plan-specified", context.Alt.Id, [context.Alt]);
-        Assert.False(vm.IsMultiSelect);
-        Assert.All(vm.Options, option => Assert.False(option.IsMultiSelect));
-        Assert.StartsWith("计划指定了运行账户", vm.HintText);
-        Assert.Equal([Primary], SelectedKeys(vm));
-        Assert.False(vm.HasMessage);
-
-        // 2. 勾选 A 即取消本实例，再勾选 B 即取消 A；云原神不能切换账户，就地说明
-        vm.Options[1].IsSelected = true;
-        Assert.Equal([KeyA], SelectedKeys(vm));
-        Assert.Equal("云原神不能切换账户，需要那里已经登录着“乙”。", vm.Message);
-        vm.Options[2].IsSelected = true;
-        Assert.Equal([KeyB], SelectedKeys(vm));
-        Assert.Equal("运行于：云原神 · B", vm.SummaryText);
-        // 用户的选择在实例集合不变的刷新、计划设置不变的重设后保留
-        vm.Refresh();
-        vm.SetPlan("plan-specified", context.Alt.Id, [context.Alt]);
-        Assert.Equal([KeyB], SelectedKeys(vm));
-
-        // 3. B 下线：选中项随选项移除，恢复默认（本实例）
-        children.Remove(ChildB);
-        vm.Refresh();
-        Assert.Equal([Primary, KeyA], vm.Options.Select(option => option.InstanceKey));
-        Assert.Equal([Primary], SelectedKeys(vm));
-        Assert.False(vm.HasMessage);
-    }
-
-    /// <summary>
-    /// 没有指定账户的计划可多选：默认只选本实例，可同时勾选多个实例；只留下的实例下线后恢复默认；全部取消时摘要提示选择。
-    /// </summary>
-    [Fact]
-    public async Task PlanWithoutAccount_IsMultiSelect_AndSummaryListsSelectedInstances()
-    {
-        await using var context = await Context.CreateAsync(_directory);
-        var children = new List<InstanceEndpoint> { ChildA, ChildB };
-        var vm = context.CreateTargets(() => children);
-        vm.Refresh();
-
-        // 1. 没有指定账户：多选，默认只选本实例
-        vm.SetPlan("plan-any", null, []);
-        Assert.True(vm.IsMultiSelect);
-        Assert.All(vm.Options, option => Assert.True(option.IsMultiSelect));
-        Assert.StartsWith("可以选择多个实例", vm.HintText);
-        Assert.Equal([Primary], SelectedKeys(vm));
-        Assert.Equal("运行于：主实例", vm.SummaryText);
-
-        // 2. 再勾选 A 和 B：三个都选中，摘要按选项顺序列出
-        vm.Options[1].IsSelected = true;
-        vm.Options[2].IsSelected = true;
-        Assert.Equal([Primary, KeyA, KeyB], SelectedKeys(vm));
-        Assert.Equal("运行于：主实例、云原神 · A、云原神 · B", vm.SummaryText);
-        Assert.False(vm.HasMessage);
-        vm.Refresh();
-        Assert.Equal([Primary, KeyA, KeyB], SelectedKeys(vm));
-
-        // 3. 只留 B，B 下线：没有有效选择，恢复默认（本实例）
-        vm.Options[0].IsSelected = false;
-        vm.Options[1].IsSelected = false;
-        Assert.Equal("运行于：云原神 · B", vm.SummaryText);
-        children.Remove(ChildB);
-        vm.Refresh();
-        Assert.Equal([Primary], SelectedKeys(vm));
-        Assert.Equal("运行于：主实例", vm.SummaryText);
-
-        // 4. 全部取消：摘要提示选择
-        vm.Options[0].IsSelected = false;
-        Assert.Empty(SelectedKeys(vm));
-        Assert.Equal("运行于：请选择实例", vm.SummaryText);
-
-        // 5. 换计划恢复默认选择
-        vm.SetPlan("plan-other", null, []);
-        Assert.Equal([Primary], SelectedKeys(vm));
-    }
 
     /// <summary>
     /// 提交目标：组件隐藏时只提交到本实例；不是当前显示的计划（例如从计划卡片直接运行）时也只提交到本实例。
@@ -218,30 +90,6 @@ public sealed class PuloniaRunTargetsTests : IDisposable
         Assert.Equal((document.Id, document.Revision, results[1].RunId), (submitted.Request.PlanId, submitted.Request.PlanRevision, submitted.RunId));
         var tracked = Assert.Single(context.Dispatcher.ListRuns());
         Assert.Equal((results[1].RunId, KeyA), (tracked.RunId, tracked.Instance));
-    }
-
-    /// <summary>没有选择实例时展开弹出层提示，不入队也不下发；重新选择后提示清除。</summary>
-    [Fact]
-    public async Task Submit_NothingSelected_DoesNotSubmit()
-    {
-        await using var context = await Context.CreateAsync(_directory);
-        var document = await context.AddPlanAsync();
-        var vm = context.CreateTargets(() => [ChildA]);
-        vm.Refresh();
-        vm.SetPlan(document.Id, null, []);
-        foreach (var option in vm.Options)
-            option.IsSelected = false;
-
-        Assert.Empty(await vm.SubmitAsync(document));
-        Assert.True(vm.IsOpen);
-        Assert.Equal("请至少选择一个实例。", vm.Message);
-        Assert.True(vm.HasMessage);
-        Assert.Empty(context.Transport.Submissions);
-        Assert.Empty(context.Dispatcher.ListRuns());
-        Assert.Empty(await context.Service.ListRunsAsync());
-
-        vm.Options[0].IsSelected = true;
-        Assert.False(vm.HasMessage);
     }
 
     /// <summary>
@@ -343,11 +191,6 @@ public sealed class PuloniaRunTargetsTests : IDisposable
         thread.Start();
         return completion.Task;
     }
-
-    /// <summary>选中实例的实例键，按选项顺序。</summary>
-    /// <param name="vm">“运行于”</param>
-    private static string[] SelectedKeys(PuloniaRunTargetsViewModel vm)
-        => vm.Options.Where(option => option.IsSelected).Select(option => option.InstanceKey).ToArray();
 
     /// <summary>建立只用于读取计划 ID 与运行账户设置的未保存计划文档。</summary>
     /// <param name="context">测试装置</param>

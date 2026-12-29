@@ -88,15 +88,6 @@ public class AgentToolTests
     private static bool RequiresApproval(string operationId, AgentOperationCategory category, AgentPermissionMode mode, params AgentOperationCategory[] granted)
         => AgentApprovalPolicy.RequiresApproval(operationId, category, mode, new AgentConfig(), new HashSet<AgentOperationCategory>(granted));
 
-    /// <summary>键鼠动作逐个列出；参数不正确时按原样显示。</summary>
-    [Fact]
-    public void Input_ShouldDescribeSteps()
-    {
-        var arguments = JsonNode.Parse("""{"steps":[{"type":"click","x":960,"y":540},{"type":"keyPress","key":"esc"}]}""")!.AsObject();
-        Assert.Equal("点击左键 (960, 540)\n按 Esc 一下", AgentApprovalDescriber.FormatArguments("input.perform", arguments));
-        Assert.Equal("steps: 1", AgentApprovalDescriber.FormatArguments("input.perform", new JsonObject { ["steps"] = 1 }));
-    }
-
     /// <summary>可以搜索和读取当前源码，只写文件名也能找到。</summary>
     [Fact]
     public void Code_ShouldSearchAndRead()

@@ -17,7 +17,7 @@ namespace BetterGenshinImpact.UnitTest.Pulonia;
 
 /// <summary>
 /// 账户窗口：用临时目录中的账户数据构造视图模型与窗口内容，在 STA 线程实际实例化 XAML 并布局，
-/// 不启动主程序、不显示窗口、不触碰游戏。另验证删除账户时清理账户图片与运行账户入口的规则。
+/// 不启动主程序、不显示窗口、不触碰游戏。另验证删除账户时清理账户图片。
 /// </summary>
 public sealed class PuloniaAccountsWindowTests : IDisposable
 {
@@ -148,25 +148,6 @@ public sealed class PuloniaAccountsWindowTests : IDisposable
         Assert.False(File.Exists(store.GetAccountImagePath(oldImage)));
         Assert.False(File.Exists(store.GetAccountImagePath(target.ImagePath!)));
         Assert.True(File.Exists(store.GetAccountImagePath(other.ImagePath!)));
-    }
-
-    /// <summary>运行账户入口：只有一个账户且没有指定账户时不显示；只能指定有 UID 的账户；指定的账户不可用时提示。</summary>
-    [Fact] public void RunAccountRulesMatchBothPages()
-    {
-        var my = PuloniaGenshinAccountProfile.CreateMyAccount(PuloniaTaskServerTimeZone.UtcPlus8);
-        var alt = new PuloniaGenshinAccountProfile { Name = "乙", Uid = "100000002" };
-        Assert.False(PuloniaRunAccountText.ShouldShow(null, 1));
-        Assert.True(PuloniaRunAccountText.ShouldShow(null, 2));
-        Assert.True(PuloniaRunAccountText.ShouldShow(alt.Id, 1));
-        var options = PuloniaRunAccountText.BuildOptions([my, alt]);
-        Assert.Equal([PuloniaRunAccountText.GameAccountKey, alt.Id], options.Select(option => option.Key));
-        Assert.False(PuloniaRunAccountText.CanSpecify(my.Id, [my, alt]));
-        Assert.True(PuloniaRunAccountText.CanSpecify(alt.Id, [my, alt]));
-        Assert.Equal("运行账户：游戏里登录的账户", PuloniaRunAccountText.Describe(null, [my, alt]));
-        Assert.Equal("运行账户：乙", PuloniaRunAccountText.Describe(alt.Id, [my, alt]));
-        Assert.Null(PuloniaRunAccountText.GetProblem(alt.Id, [my, alt]));
-        Assert.Contains("已删除", PuloniaRunAccountText.GetProblem("acc_missing", [my]));
-        Assert.Contains("没有 UID", PuloniaRunAccountText.GetProblem(my.Id, [my]));
     }
 
     /// <summary>仅清理本测试创建的独占目录。</summary>

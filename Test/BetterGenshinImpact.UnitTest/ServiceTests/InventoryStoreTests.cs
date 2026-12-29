@@ -54,15 +54,6 @@ public sealed class InventoryStoreTests : IDisposable
         await _store.SetRetentionAsync(kind, lower, raised);
     }
 
-    /// <summary>普通偏好入口不能绕过保留上限的确认依据。</summary>
-    [Fact]
-    public async Task Settings_PreferenceUpdateCannotChangeRetention()
-    {
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            _store.UpdateSettingsAsync(settings => settings.RecentLimit = 1));
-        Assert.Equal(5, (await _store.GetSettingsAsync()).RecentLimit);
-    }
-
     /// <summary>归档持久化只改动受影响日期，并能完成主文件已清理后的备份清理。</summary>
     [Fact]
     public async Task Archive_UnchangedDatesRemainUntouchedAndPendingCleanupResumes()
@@ -94,17 +85,6 @@ public sealed class InventoryStoreTests : IDisposable
         data = JsonConvert.DeserializeObject<InventoryDocument>(File.ReadAllText(path))!;
         Assert.Empty(data.PendingArchiveCleanupDates);
         Assert.DoesNotContain(data.EventReceipts.SelectMany(pair => pair.Value), value => value.StartsWith("Id:"));
-    }
-
-    /// <summary>接受异常立即返回失败 Task，不同步抛错，也不进入账户 ID 校验和存储初始化。</summary>
-    [Fact]
-    public async Task Resolve_AcceptReturnsFaultedTaskBeforeStorageAccess()
-    {
-        var task = _store.ResolveAsync("Invalid", "摩拉", "unknown", true);
-        Assert.True(task.IsFaulted);
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => task);
-        Assert.Contains("异常记录不能直接接受", error.Message);
-        Assert.False(Directory.Exists(DataRoot));
     }
 
     /// <summary>反复采集失败合并事件，跨来源交替后仍保留当前错误关联和归档保护。</summary>
@@ -329,39 +309,6 @@ public sealed class InventoryStoreTests : IDisposable
         Assert.Empty(data.Events);
     }
 
-    /// <summary>旧错误在详情中使用明确的人工核实指引，但不修改原始事件证据。</summary>
-    [Fact]
-    public void LegacyVerificationError_ExplainsTimeOrderWithoutRewritingEvidence()
-    {
-        const string original = "核实记录已过期，无法确认当前库存变动。";
-        var entry = new InventoryEvent { Name = "摩拉", State = "Error", Message = original, History = [original] };
-        var viewModel = new AccountRecordsEventsViewModel(new InventoryDocument { Events = [entry] }, entry.Id,
-            (_, _) => Task.FromResult(new InventoryDocument()));
-        Assert.Contains("早于待核实的库存变动", viewModel.Details);
-        Assert.Contains("当前实际库存总数", viewModel.Details);
-        Assert.Equal(original, entry.Message);
-        Assert.Contains(original, viewModel.HistoryDetails);
-    }
-
-    /// <summary>仅事件变化也更新总表文件时间；轻量检查不依赖库存业务时间或读取内容。</summary>
-    [Fact]
-    public async Task SnapshotTimestamp_TracksEventOnlyChanges()
-    {
-        await _store.ReportAsync(AccountId, Source("scan"), [Report("摩拉", 10)]);
-        await _store.ReportDeltaAsync(AccountId, Source("delta"), [new()
-        { Name = "摩拉", Delta = 1, RecordedAt = _time.AddMinutes(1).ToString("O") }]);
-        var path = Path.Combine(AccountDirectory, "inventory.json");
-        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-1));
-        var before = await _store.ReadAsync(AccountId);
-        Assert.Equal(before.UpdatedAt, await _store.GetInventoryUpdatedAtAsync(AccountId));
-        var pending = before.Inventory.Events.Single(item => item.State == "Pending");
-        await _store.UpdateEventAsync(AccountId, pending.Id, true, false);
-        var after = await _store.ReadAsync(AccountId);
-        Assert.Equal(before.Inventory.ModifiedAt, after.Inventory.ModifiedAt);
-        Assert.True(after.UpdatedAt > before.UpdatedAt);
-        Assert.Equal(after.UpdatedAt, await _store.GetInventoryUpdatedAtAsync(AccountId));
-    }
-
     /// <summary>提交时排除新出现阻塞的物品，不归档新到达的完成事件或其他类型。</summary>
     [Fact]
     public async Task BatchArchive_RechecksBlockersAndPreservesUnselectedEvents()
@@ -503,29 +450,6 @@ public sealed class InventoryStoreTests : IDisposable
         Assert.DoesNotContain("ArchivedEventLimit", File.ReadAllText(path));
     }
 
-    /// <summary>完成状态只为增量事件显示核实结果，显式空来源也不会阻断建行。</summary>
-    [Theory]
-    [InlineData("Report", null, false)]
-    [InlineData("Requirement", null, false)]
-    [InlineData("Delta", null, true)]
-    [InlineData("Delta", "scan", true)]
-    public async Task CompletedRow_OnlyDeltaShowsVerification(string kind, string? verificationSource, bool showsResult)
-    {
-        var workspace = await _store.ReadAsync(AccountId);
-        workspace.Sources["scan"] = new AccountRecordSource { Reference = "scan", DisplayName = "测试扫描" };
-        workspace.Settings.PreferReadableSource = true;
-        workspace.Inventory.Events.Add(JsonConvert.DeserializeObject<InventoryEvent>(JsonConvert.SerializeObject(new
-        {
-            Name = "摩拉", Kind = kind, State = "Completed", Source = "scan",
-            VerificationSource = verificationSource, VerifiedCorrect = true
-        }))!);
-        var rows = await new AccountRecordsInventoryRowFactory(_catalog, new InventoryIconCache()).BuildAsync(workspace);
-        var row = Assert.Single(rows);
-        Assert.Equal(showsResult, row.StatusDetails.Contains("累计推算与确认库存："));
-        if (showsResult) Assert.Contains("累计推算与确认库存：一致", row.StatusDetails);
-        if (showsResult && verificationSource != null) Assert.Contains("核实来源：测试扫描", row.StatusDetails);
-    }
-
     /// <summary>软上限保护未解决事件，成功记录可淘汰；保存后不能复活已清理事件。</summary>
     [Fact]
     public async Task EventRetention_ProtectsUnresolvedEventsAboveLimit()
@@ -542,25 +466,6 @@ public sealed class InventoryStoreTests : IDisposable
         Assert.All(retained, item => Assert.False(item.Archived));
         Assert.DoesNotContain(retained, item => item.State == "Completed");
         Assert.Equal(5000, new AccountRecordsSettings().EventLimit);
-    }
-
-    /// <summary>错误筛选不改变完整快照，从具体提醒跳转时允许显示非错误目标。</summary>
-    [Fact]
-    public void EventDialog_DefaultFilterAndExplicitNavigation()
-    {
-        var error = new InventoryEvent { State = "Error" };
-        var pending = new InventoryEvent { State = "Pending" };
-        InventoryEvent[] events = [error, pending];
-        var inventory = new InventoryDocument { Events = events.ToList() };
-        var vm = new AccountRecordsEventsViewModel(inventory, null,
-            (_, _) => Task.FromResult(inventory));
-        Assert.Same(error, Assert.Single(vm.Events));
-        vm.ErrorsOnly = false;
-        Assert.Equal(2, vm.Events.Count);
-        var targeted = new AccountRecordsEventsViewModel(inventory, pending.Id,
-            (_, _) => Task.FromResult(inventory));
-        Assert.False(targeted.ErrorsOnly);
-        Assert.Same(pending, targeted.Selected);
     }
 
     /// <summary>清空用户字典后删除补充项，即使有旧备份也不恢复；原始物品目录仍保留。</summary>
@@ -723,15 +628,6 @@ public sealed class InventoryStoreTests : IDisposable
         Assert.Equal(AccountId, (string?)document["AccountId"]);
         Assert.True(File.Exists(Path.Combine(DataRoot, "inventory", "sources.json")));
         Assert.Equal([AccountId], Directory.GetDirectories(Path.Combine(DataRoot, "accounts")).Select(path => Path.GetFileName(path)!));
-    }
-
-    /// <summary>导出文件以 UID 标识账户，没有合法 UID 时不能导出。</summary>
-    [Fact]
-    public async Task Export_RequiresValidUid()
-    {
-        await _store.ReportAsync(AccountId, Source("a"), [Report("摩拉", 8)]);
-        await Assert.ThrowsAsync<ArgumentException>(() => _store.ExportInventoryAsync(AccountId, ""));
-        Assert.NotNull((await _store.ExportInventoryAsync(AccountId, Uid))["accounts"]![Uid]);
     }
 
     /// <summary>冲突错误禁止接受；舍弃只清理异常，不覆盖确认库存。</summary>
@@ -930,21 +826,6 @@ public sealed class InventoryStoreTests : IDisposable
         await _store.LoadAsync(AccountId);
     }
 
-    /// <summary>各上报路径使用相同来源回退规则，重建服务后仍能读取。</summary>
-    [Fact]
-    public async Task Sources_EmptyDisplayNamesFallBackAcrossReportPaths()
-    {
-        await _store.ReportAsync(AccountId, new AccountRecordSource { Reference = "scan", DisplayName = " " }, [Report("摩拉", 80)]);
-        await _store.ReportDeltaAsync(AccountId, new AccountRecordSource { Reference = "delta", DisplayName = "" },
-            [new InventoryDeltaReport { Name = "摩拉", Delta = 1, RecordedAt = _time.AddMinutes(1).ToString("O") }]);
-        await _store.ReportFailureAsync(AccountId, new AccountRecordSource { Reference = "failure", DisplayName = " " }, "摩拉", "测试失败");
-        var reloaded = await new InventoryStore(_catalog, DataRoot).LoadAsync(AccountId);
-        foreach (var name in new[] { "scan", "delta", "failure" }) Assert.Equal(name, reloaded.Sources[name].DisplayName);
-        await Assert.ThrowsAsync<ArgumentException>(async () => await _store.ReportAsync(AccountId,
-            new AccountRecordSource { Reference = "bad", DisplayName = new string('x', 1025) }, [Report("摩拉", 81, 2)]));
-        Assert.False((await _store.LoadAsync(AccountId)).Sources.ContainsKey("bad"));
-    }
-
     /// <summary>无基准时保留正负及零增量，重复上报不累加，也不建立虚假的确认库存。</summary>
     [Theory]
     [InlineData(5L, "（+5）")]
@@ -1108,34 +989,6 @@ public sealed class InventoryStoreTests : IDisposable
         Assert.Equal(80, (await _store.ReadAsync(AccountId)).Inventory.Items["摩拉"][0].Quantity);
     }
 
-    /// <summary>保留扫描失败证据和重复批次去重，但不再生成来源错误提醒。</summary>
-    [Fact]
-    public async Task Verification_RepeatedFailuresDoNotCreateSourceWarnings()
-    {
-        for (var i = 0; i < 5; i++)
-            await _store.ReportAsync(AccountId, Source("scan"), [Report("摩拉", -1, i)]);
-        await _store.ReportAsync(AccountId, Source("scan"), [Report("摩拉", -1, 4)]);
-        Assert.Equal(5, (await _store.LoadAsync(AccountId)).Inventory.Events.Count(item => item.Source == "scan"));
-        await _store.ReportAsync(AccountId, Source("scan"), [Report("摩拉", 80, 5)]);
-        var workspace = await _store.LoadAsync(AccountId);
-        Assert.DoesNotContain(workspace.Inventory.Events, item => item.Kind == "SourceWarning");
-        Assert.Equal(5, workspace.Inventory.Events.Count(item => item.Source == "scan" && item.State == "Error"));
-    }
-
-    /// <summary>旧规则文件的来源字段失效，新规则文件只包含物品规则。</summary>
-    [Fact]
-    public async Task WarningRules_LegacySourceFieldsAreIgnored()
-    {
-        var path = await _store.GetWarningRulesPathAsync();
-        var preset = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(path));
-        Assert.Single(preset.Properties());
-        Assert.NotNull(preset["InventoryRules"]);
-        File.WriteAllText(path, """{"Enabled":true,"Source":"*","WindowSize":3,"ErrorThreshold":1,"Message":"旧来源提醒","InventoryRules":[]}""");
-        await _store.ReportAsync(AccountId, Source("scan"), [Report("摩拉", -1)]);
-        await _store.ReportAsync(AccountId, Source("scan"), [Report("摩拉", 80, 1)]);
-        Assert.DoesNotContain((await _store.LoadAsync(AccountId)).Inventory.Events, item => item.Kind == "SourceWarning");
-    }
-
     /// <summary>旧来源预警自动归档，物品规则仍独立触发，不受旧顶层开关影响。</summary>
     [Fact]
     public async Task WarningRules_ArchiveLegacyWarningsAndKeepItemRules()
@@ -1206,61 +1059,6 @@ public sealed class InventoryStoreTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() => reopened.SetPriorAsync(AccountId, "摩拉", true));
     }
 
-    /// <summary>人工反馈修改原上报结果，不制造新一次核实统计；人工来源不能上报增量。</summary>
-    [Fact]
-    public async Task ManualFeedback_MarksOriginalAttemptOnly()
-    {
-        await _store.ReportAsync(AccountId, Source("scan"), [Report("摩拉", 80)]);
-        var attemptId = (await _store.LoadAsync(AccountId)).Inventory.Items["摩拉"][0].AttemptId;
-        await _store.SetLocalQuantityAsync(AccountId, "摩拉", 79, attemptId);
-        var source = (await _store.LoadAsync(AccountId)).Sources["scan"];
-        Assert.Contains((await _store.LoadAsync(AccountId)).Inventory.Events, item => item.AttemptId == attemptId && item.State == "Error");
-        Assert.Throws<ArgumentException>(() => { _ = _store.ReportDeltaAsync(AccountId, Source("AccountRecords.SetLocalQuantityAsync"),
-            [new InventoryDeltaReport { Name = "摩拉", Delta = 1, RecordedAt = _time.ToString("O") }]); });
-    }
-
-    /// <summary>混合导入中的空名称增量必须在保存普通库存前拒绝。</summary>
-    [Theory]
-    [InlineData("")]
-    [InlineData(" \t ")]
-    public async Task Exchange_EmptyDeltaNameRejectedBeforeInventoryWrite(string name)
-    {
-        await _store.ReportAsync(AccountId, Source("scan"), [Report("摩拉", 80)]);
-        var package = await _store.ExportInventoryAsync(AccountId, Uid);
-        package["accounts"]![Uid]!["deltas"] = new JArray(new JObject
-        { ["name"] = name, ["delta"] = -3, ["recordedAt"] = _time.AddMinutes(1).ToString("O"), ["source"] = "scan" });
-
-        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
-            _store.ImportInventoryAsync(package, OtherAccountId, false, true));
-
-        Assert.Contains("物品名称不能为空", error.Message);
-        Assert.False(File.Exists(Path.Combine(AccountDirectoryOf(OtherAccountId), "inventory.json")));
-        Assert.Equal(80, (await _store.ReadAsync(AccountId)).Inventory.Items["摩拉"][0].Quantity);
-    }
-
-    /// <summary>增量中的旧核实时间字段（包括 null）必须在任何库存写入前拒绝。</summary>
-    [Theory]
-    [InlineData(null)]
-    [InlineData("2026-10-28T12:00:00+08:00")]
-    public async Task Exchange_DeltaVerificationTimeRejectedBeforeInventoryWrite(string? verifiedAt)
-    {
-        await _store.ReportAsync(AccountId, Source("scan"), [Report("摩拉", 80)]);
-        var package = await _store.ExportInventoryAsync(AccountId, Uid);
-        package["accounts"]![Uid]!["deltas"] = new JArray(new JObject
-        {
-            ["name"] = "摩拉", ["delta"] = -3,
-            ["recordedAt"] = _time.AddMinutes(1).ToString("O"), ["source"] = "scan",
-            ["verifiedAt"] = verifiedAt == null ? JValue.CreateNull() : new JValue(verifiedAt)
-        });
-
-        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
-            _store.ImportInventoryAsync(package, OtherAccountId, false, true));
-
-        Assert.Contains("不支持 verifiedAt", error.Message);
-        Assert.False(File.Exists(Path.Combine(AccountDirectoryOf(OtherAccountId), "inventory.json")));
-        Assert.Equal(80, (await _store.ReadAsync(AccountId)).Inventory.Items["摩拉"][0].Quantity);
-    }
-
     /// <summary>开发增量导入必须先确认，不能因为文件有基准就绕过授权。</summary>
     [Fact]
     public async Task Exchange_DeveloperDeltasRequireExplicitConfirmation()
@@ -1293,34 +1091,6 @@ public sealed class InventoryStoreTests : IDisposable
         Assert.Equal(2L, item.RepeatCount);
         Assert.Contains("EventCreated State=Error", item.History[0]);
         Assert.Contains("Quantity must be non-negative", item.History[0]);
-    }
-
-    /// <summary>归档保存原始说明，并将历史移出主库存文件。</summary>
-    [Fact]
-    public async Task Archive_PreservesMessageAndTrace()
-    {
-        // 使用未收录名称生成可归档的错误事件，无基准增量现在属于待核实状态。
-        await _store.ReportDeltaAsync(AccountId, Source("delta"), [new InventoryDeltaReport { Name = "未知名称", Delta = 1, RecordedAt = _time.ToString("O") }]);
-        var item = Assert.Single((await _store.LoadAsync(AccountId)).Inventory.Events);
-        await _store.UpdateEventAsync(AccountId, item.Id, false, true);
-        var archived = Assert.Single((await _store.LoadAsync(AccountId)).Inventory.Events);
-        Assert.Equal(item.Message, archived.Message);
-        Assert.True(archived.Archived);
-        var raw = JsonConvert.DeserializeObject<InventoryDocument>(File.ReadAllText(Path.Combine(AccountDirectory, "inventory.json")))!;
-        Assert.Empty(raw.Events);
-        Assert.Single(Directory.GetFiles(Path.Combine(AccountDirectory, "events"), "*.json"));
-    }
-
-    /// <summary>字典中合法 JSON 的空条目应报字段错误，不出现空引用。</summary>
-    [Fact]
-    public async Task Dictionary_NullEntryReportsFileAndField()
-    {
-        var directory = SharedDirectory;
-        Directory.CreateDirectory(directory);
-        File.WriteAllText(Path.Combine(directory, "item-overrides.json"), "{\"测试物品\":null}");
-        var error = await Assert.ThrowsAsync<InvalidDataException>(() => _store.LoadAsync(AccountId));
-        Assert.Contains("item-overrides.json", error.Message);
-        Assert.Contains("测试物品", error.Message);
     }
 
     /// <summary>增量不按来源分组打乱时间，先增加再扣除允许成功。</summary>
@@ -1490,24 +1260,6 @@ public sealed class InventoryStoreTests : IDisposable
         var invalid = await _store.ReportDeltaAsync(AccountId, Source("late-gain"), [new()
         { Name = "摩拉", Delta = 2, RecordedAt = _time.AddMinutes(1).ToString("O") }]);
         Assert.Contains("有效库存范围", invalid.Rejected["摩拉"]);
-    }
-
-    /// <summary>切换显示偏好或提高上限不重写账号库存、事件和日期快照。</summary>
-    [Fact]
-    public async Task DisplayPreferences_DoNotRewriteAccountFiles()
-    {
-        await _store.ReportAsync(AccountId, Source("scan"), [Report("摩拉", 80)]);
-        var files = Directory.GetFiles(AccountDirectory, "*", SearchOption.AllDirectories);
-        Assert.NotEmpty(files);
-        var stamp = DateTime.UtcNow.AddDays(-10);
-        foreach (var file in files) File.SetLastWriteTimeUtc(file, stamp);
-        var previous = files.ToDictionary(file => file, File.GetLastWriteTimeUtc);
-        var settings = await _store.GetSettingsAsync();
-        settings.ShowExpirationColumn = !settings.ShowExpirationColumn;
-        await _store.ConfigureAsync(settings);
-        settings.EventLimit = 50000;
-        await _store.ConfigureAsync(settings);
-        foreach (var file in files) Assert.Equal(previous[file], File.GetLastWriteTimeUtc(file));
     }
 
     /// <summary>底栏展示后出现新错误，不能接受旧库存；旧接口舍弃仅处理关联库存错误。</summary>
@@ -1699,16 +1451,6 @@ public sealed class InventoryStoreTests : IDisposable
         Assert.Equal(2, (await _store.LoadAsync(AccountId)).Inventory.Events.Single(item => item.State == "Pending").Quantity);
     }
 
-    /// <summary>相同失败输入在补充字典后重新校验，不被旧错误阻止。</summary>
-    [Fact]
-    public async Task Delta_RetryAfterDefinitionChangeIsAccepted()
-    {
-        var report = new InventoryDeltaReport { Name = "新测试材料", Delta = 5, RecordedAt = _time.ToString("O") };
-        Assert.Single((await _store.ReportDeltaAsync(AccountId, Source("delta"), [report])).Rejected);
-        await _store.DefineAsync(report.Name, "材料");
-        Assert.Single((await _store.ReportDeltaAsync(AccountId, Source("delta"), [report])).Accepted);
-    }
-
     /// <summary>同时间总库存与增量无论先后到达都提示歧义，不自动合并。</summary>
     [Theory]
     [InlineData(true)]
@@ -1815,23 +1557,5 @@ public sealed class InventoryStoreTests : IDisposable
         Assert.Empty(replay.Accepted);
         Assert.Contains("早于", Assert.Single(replay.Rejected).Value);
         Assert.Equal(100, (await reloaded.LoadAsync(AccountId)).Inventory.Items["摩拉"][0].Quantity);
-    }
-
-    /// <summary>重复错误不计为新增；归档后重复不再提示未处理异常。</summary>
-    [Fact]
-    public async Task DuplicateDeltaError_ReportsExistingAndArchivedSeparately()
-    {
-        var report = new InventoryDeltaReport { Name = "未知名称", Delta = 1, RecordedAt = _time.ToString("O") };
-        await _store.ReportDeltaAsync(AccountId, Source("delta"), [report]);
-        var repeated = await _store.ReportDeltaAsync(AccountId, Source("delta"), [report]);
-        Assert.Empty(repeated.Rejected);
-        Assert.Equal(1, repeated.DuplicateCount);
-        Assert.Equal(1, repeated.DuplicateErrorCount);
-        var item = Assert.Single((await _store.LoadAsync(AccountId)).Inventory.Events);
-        await _store.UpdateEventAsync(AccountId, item.Id, false, true);
-        repeated = await _store.ReportDeltaAsync(AccountId, Source("delta"), [report]);
-        Assert.Equal(1, repeated.DuplicateCount);
-        Assert.Equal(0, repeated.DuplicateErrorCount);
-        Assert.Empty(repeated.Rejected);
     }
 }

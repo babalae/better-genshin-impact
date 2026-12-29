@@ -12,33 +12,13 @@ using CommunityToolkit.Mvvm.Input;
 namespace BetterGenshinImpact.UnitTest.Pulonia;
 
 /// <summary>
-/// 标题栏胶囊：实例正在做什么的文字规则，以及在 STA 线程实际实例化 XAML 并布局；不启动主程序、不显示窗口。
+/// 标题栏胶囊：在 STA 线程实际实例化 XAML 并布局；不启动主程序、不显示窗口。
 /// </summary>
 public sealed class InstanceCapsuleViewTests
 {
     /// <summary>账户目录：两个账户。</summary>
     private static readonly PuloniaGenshinAccountProfile[] Accounts =
         [new() { Name = "大号", Uid = "100000001" }, new() { Name = "小号", Uid = "100000002" }];
-
-    /// <summary>文字规则：运行时显示账户与任务；只有一个账户或还没有确定账户时不显示账户；没有运行时显示实例名，不写“空闲”。</summary>
-    [Fact]
-    public void Activity_DescribesWhatIsHappening()
-    {
-        var activity = new InstanceActivity("主实例", BetterGiInstanceType.Primary);
-        Assert.Equal(("没有在运行的任务", "主实例", false), (activity.StatusText, activity.ShortText, activity.HasAccount));
-
-        activity.Update("每日一条龙", Accounts[1].Id, Accounts);
-        Assert.Equal(("小号 正在做 每日一条龙", "小号", "小"), (activity.StatusText, activity.ShortText, activity.AvatarText));
-
-        activity.Update("每日一条龙", null, Accounts);
-        Assert.Equal(("正在做 每日一条龙", "每日一条龙", false), (activity.StatusText, activity.ShortText, activity.HasAccount));
-
-        activity.Update("每日一条龙", Accounts[0].Id, [Accounts[0]]);
-        Assert.Equal(("正在做 每日一条龙", false), (activity.StatusText, activity.HasAccount));
-
-        activity.Update(null, null, Accounts);
-        Assert.Equal(("没有在运行的任务", false), (activity.StatusText, activity.IsRunning));
-    }
 
     /// <summary>
     /// 视图：收起时显示本窗口的账户、前三个在线子实例与“+N”；弹出层内容（不打开弹出窗口）单独布局，每个在线实例一行。

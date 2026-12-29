@@ -73,6 +73,46 @@ public sealed class InferenceRuntimeServiceTests
         Assert.Equal(InferenceValidationState.PendingRestart, config.ValidationState);
     }
 
+    /// <summary>后端意图与 ncnn 子配置必须在同一次 Apply 内落盘。</summary>
+    [Fact]
+    public void Apply_PersistsNcnnBackendSettings()
+    {
+        var config = new HardwareAccelerationConfig();
+        using var service = new InferenceRuntimeService(new ConfigurationService(config), new Runtime(InferenceDeviceType.Cpu),
+            new Devices(), new Diagnostics(), NullLogger<BgiOnnxFactory>.Instance);
+        var ncnn = new NcnnBackendSettings(true, true, NcnnComputeMode.Cpu, 1,
+            NcnnTuningSettings.CreateDefault(), NcnnTuningSettings.CreateDefault(), NcnnTuningSettings.CreateDefault());
+
+        service.Apply(InferenceDeviceType.Cpu, config.Cpu, true, 0, null, ncnn, InferenceBackend.Ncnn);
+
+        Assert.Equal(InferenceBackend.Ncnn, config.PreferredBackend);
+        Assert.True(config.Ncnn.UseOcr);
+        Assert.True(config.Ncnn.UseYolo);
+        Assert.Equal(NcnnComputeMode.Cpu, config.Ncnn.ComputeMode);
+        Assert.Equal(1, config.Ncnn.GpuIndex);
+        Assert.Equal(InferenceValidationState.PendingRestart, config.ValidationState);
+    }
+
+    /// <summary>OpenVINO 是 ONNX Runtime 的执行提供程序：启动准备不得改写引擎，也不产生迁移提示。</summary>
+    [Fact]
+    public void PrepareStartup_KeepsOpenVinoEngineSelectable()
+    {
+        var config = new HardwareAccelerationConfig
+        {
+            FormatVersion = 1,
+            InferenceDevice = InferenceDeviceType.OpenVINO,
+            OpenVINO = new() { DeviceId = "GPU.0", EnableModelCache = true },
+            CpuOcr = false,
+            ValidationState = InferenceValidationState.None,
+        };
+        var status = InferenceRuntimeService.PrepareStartup(config);
+
+        Assert.Equal(InferenceDeviceType.OpenVINO, config.InferenceDevice);
+        Assert.Equal(InferenceBackend.Onnx, config.PreferredBackend);
+        Assert.Equal("GPU.0", config.OpenVINO.DeviceId);
+        Assert.DoesNotContain("推理引擎已停止提供", status.FallbackMessage);
+    }
+
     private static HardwareAccelerationConfig Configuration() => new()
     {
         FormatVersion = 1,

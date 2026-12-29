@@ -759,7 +759,7 @@ Pulonia 分组只有任务计划和新一条龙两个页面，所有实例都显
 
 - 9.5 触发设置中其他执行实例的状态每 10 秒读取一次（在线标记与 `state.json` 中的游标），不是实时。
 
-单元测试在 `Test/BetterGenshinImpact.UnitTest/Pulonia/`。第 6、7 步的测试：`PuloniaAccountCoordinationTests`（账户占用与在线标记、占用阻止删除、同一账户不能同时在两个实例运行）与 `PuloniaTriggerInstanceTests`（定时的执行实例、热键限制、各实例游标、实例目录名转换）。第 8 步的测试：`PuloniaRunAccountTests`（4.4 的规则）、`InstanceCapsuleViewTests`（胶囊的文字规则与布局）。
+单元测试在 `Test/BetterGenshinImpact.UnitTest/Pulonia/`。第 6、7 步的测试：`PuloniaAccountCoordinationTests`（账户占用与在线标记、占用阻止删除、同一账户不能同时在两个实例运行）与 `PuloniaTriggerInstanceTests`（定时的执行实例、热键限制、各实例游标、实例目录名转换）。第 8 步的测试：`PuloniaRunAccountTests`（4.4 的规则）、`InstanceCapsuleViewTests`（胶囊的实例化与布局）。
 
 遗留问题：
 

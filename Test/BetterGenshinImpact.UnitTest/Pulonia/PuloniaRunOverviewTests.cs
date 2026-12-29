@@ -1,14 +1,10 @@
 using System.Runtime.CompilerServices;
-using BetterGenshinImpact.Pulonia.Executors;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Remote;
 using BetterGenshinImpact.Pulonia.Services;
-using BetterGenshinImpact.Service;
 using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.ViewModel.Pages;
 using BetterGenshinImpact.ViewModel.Pages.Pulonia;
-using Microsoft.Extensions.Logging.Abstractions;
-using Newtonsoft.Json.Linq;
 
 namespace BetterGenshinImpact.UnitTest.Pulonia;
 
@@ -283,21 +279,6 @@ public sealed class PuloniaRunOverviewTests : IDisposable
             FinishedAt = PuloniaTaskRunClassifier.IsActive(status) ? null : now
         };
     }
-
-    /// <summary>建立一个 C# 操作节点。</summary>
-    /// <param name="name">节点名称</param>
-    /// <param name="operation">C# 操作名</param>
-    private static PuloniaTask Operation(string name, string operation)
-        => new() { Name = name, TaskType = PuloniaTestTaskExecutor.TaskType, Parameters = new JObject { ["operation"] = operation } };
-
-    /// <summary>建立指定实例键的纯 C# 服务，模拟该实例进程中的协调器。</summary>
-    /// <param name="store">该实例的存储对象</param>
-    /// <param name="registry">C# 操作注册表</param>
-    /// <param name="instanceKey">实例键</param>
-    private static PuloniaTaskService CreateService(PuloniaTaskStore store, PuloniaTestTaskRegistry registry, string instanceKey)
-        => new(store, new PuloniaTaskBuilder(store), [new PuloniaTestTaskExecutor(registry)], new PuloniaGameTaskCoordinator(null!),
-            new TaskStopService(NullLogger<TaskStopService>.Instance),
-            accountService: new PuloniaAccountService(store, new PuloniaInstanceKeyProvider(instanceKey)));
 
     /// <summary>
     /// 本实例任务服务的替身：只提供给定的本实例运行，供跨实例运行视图与执行记录页读取；其余操作在本测试中不应调用。

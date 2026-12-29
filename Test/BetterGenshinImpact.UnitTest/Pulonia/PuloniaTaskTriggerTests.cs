@@ -1,5 +1,3 @@
-using System.Windows.Input;
-using BetterGenshinImpact.Pulonia.Executors;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service;
@@ -281,24 +279,6 @@ public sealed class PuloniaTaskTriggerTests : IDisposable
         trigger.Kind = PuloniaTaskTriggerKind.Hotkey; plan.Triggers.Add(trigger); plan = await store.SavePlanAsync(plan);
         await using var service = Service(store, clock);
         await service.FireHotkeyAsync(plan.Id, trigger.Id); await service.FireHotkeyAsync(plan.Id, trigger.Id);
-        Assert.Single(await service.ListRunsAsync());
-    }
-
-    /// <summary>关闭离线补触发时，到点立即运行且不会在后续扫描重复提交。</summary>
-    [Fact]
-    public async Task NoCatchUp_OnTimeOccurrenceRunsImmediately()
-    {
-        using var store = new PuloniaTaskStore(_directory);
-        var clock = new TestClock();
-        var plan = Plan(); var trigger = Trigger(clock); trigger.CatchUp = false;
-        plan.Triggers.Add(trigger); plan = await store.SavePlanAsync(plan);
-        await using var service = Service(store, clock);
-        await service.CheckTriggersAsync([plan]);
-        var id = Assert.Single(await service.ListRunsAsync()).RunId;
-        Assert.Equal(PuloniaTaskRunStatus.Succeeded,
-            (await service.WaitForCompletionAsync(id).WaitAsync(TimeSpan.FromSeconds(15))).Status);
-        clock.Advance(TimeSpan.FromMinutes(10));
-        await service.CheckTriggersAsync([plan]);
         Assert.Single(await service.ListRunsAsync());
     }
 

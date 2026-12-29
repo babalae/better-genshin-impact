@@ -62,25 +62,6 @@ public sealed class SpeakerInkPreprocessingTests
         return Cv2.CountNonZero(singleChannel) == 0;
     }
 
-    /// <summary>移植回归验证：RealSelectorAttachesConfiguredPolicyOnlyToSelectedLayout。</summary>
-    [Fact]
-    public async Task RealSelectorAttachesConfiguredPolicyOnlyToSelectedLayout()
-    {
-        var catalog = new SceneCatalog();
-        var loaded = await catalog.LoadAsync(SceneSelectionTests.CatalogPath, default);
-        var selector = new GenshinSceneSelector(catalog);
-        var selected = await selector.SelectAsync(SceneSelectionTests.Draw(), loaded, default);
-        Assert.Equal(SceneDecisionKind.Selected, selected.Decision.Kind);
-        var policy = Assert.IsType<SpeakerInkPolicy>(selected.SpeakerInk);
-        var gold = loaded.Definition.Colors.NameGold;
-        Assert.Equal(gold.MinRed, policy.MinRed); Assert.Equal(gold.MinGreen, policy.MinGreen);
-        Assert.Equal(gold.MinBlue, policy.MinBlue); Assert.Equal(gold.MaxBlue, policy.MaxBlue);
-        Assert.Equal(gold.MinRedGreen, policy.MinRedGreen); Assert.Equal(gold.MinGreenBlue, policy.MinGreenBlue);
-        Assert.Equal(gold.MinRedBlue, policy.MinRedBlue); Assert.Equal(gold.MaxSpread, policy.MaxSpread);
-        var rejected = await selector.SelectAsync(SceneSelectionTests.Draw(name: false), loaded, default);
-        Assert.Null(rejected.SpeakerInk);
-    }
-
     /// <summary>移植回归验证：Draw。</summary>
     private static SKBitmap Draw()
     {

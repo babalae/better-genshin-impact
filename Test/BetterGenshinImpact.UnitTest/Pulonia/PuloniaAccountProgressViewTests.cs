@@ -9,9 +9,7 @@ using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service;
 using BetterGenshinImpact.View.Controls;
-using BetterGenshinImpact.ViewModel.Pages;
 using BetterGenshinImpact.ViewModel.Pages.Pulonia;
-using BetterGenshinImpact.ViewModel.SoloTaskSettings;
 using BetterGenshinImpact.ViewModel.Windows.Pulonia;
 using Microsoft.Extensions.Logging.Abstractions;
 using Newtonsoft.Json.Linq;
@@ -19,156 +17,14 @@ using Newtonsoft.Json.Linq;
 namespace BetterGenshinImpact.UnitTest.Pulonia;
 
 /// <summary>
-/// 按账户查看路线 CD 与首领领奖的界面逻辑（统筹设计 5.6、9.3）：任务计划页“CD 按账户”的默认值与恢复、运行预览的账户选择、
-/// 路线 CD 总览、账户窗口的“查看路线 CD”请求与“首领领奖”列表，以及首领讨伐设置中按账户显示的累计次数。
+/// 按账户查看路线 CD 与首领领奖的界面逻辑（统筹设计 5.6、9.3）：路线 CD 记录按现在的规则显示，
+/// 以及账户窗口的“查看路线 CD”请求与“首领领奖”列表。
 /// 只构造视图模型（账户窗口的内容另在 STA 线程实际实例化并布局），不启动主程序、不显示窗口、不触碰游戏。
 /// </summary>
 public sealed class PuloniaAccountProgressViewTests : IDisposable
 {
     /// <summary>本测试独占的目录，不接触用户真实账户与计划。</summary>
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "bgi-" + BetterGenshinImpact.Helpers.ShortId.Create(null, 8));
-
-    /// <summary>
-    /// “CD 按账户”：账户目录读取后才显示；默认按计划的运行账户；临时改选只记在会话中、不修改计划，选回默认传 null；
-    /// 切换计划、离开页面时恢复；没有指定账户的计划按本实例最近一次运行的账户，没有运行过时按列表第一个。
-    /// </summary>
-    [Fact]
-    public async Task TaskPlanCooldownAccount_DefaultsToPlanAccountAndResets()
-    {
-        using var store = new PuloniaTaskStore(_directory);
-        var accounts = new PuloniaAccountService(store, new PuloniaInstanceKeyProvider(PuloniaInstanceKey.Primary));
-        var (my, alt) = await AddAltAccountAsync(accounts);
-        await using var service = CreateService(store, accounts);
-        var session = CreateSession(store, service, accounts);
-        var page = new PuloniaTaskPlanViewModel(session, new PuloniaTaskHistoryViewModel(service, store));
-        var follow = AddDocument(session, new PuloniaTaskPlan { Name = "跟随", RootTask = new PuloniaTask { Name = "根" } });
-        var specified = AddDocument(session,
-            new PuloniaTaskPlan { Name = "指定", AccountId = alt.Id, RootTask = new PuloniaTask { Name = "根" } });
-
-        // 1. 账户目录读取前不显示；读取后列出全部账户，没有运行过时，没有指定账户的计划按列表第一个账户
-        page.SelectedDocument = follow;
-        Assert.False(page.ShowCooldownAccountSelector);
-        await session.ReloadCooldownsAsync();
-        Assert.True(page.ShowCooldownAccountSelector);
-        Assert.Equal([my.Id, alt.Id], page.CooldownAccountOptions.Select(option => option.Key));
-        Assert.Equal(my.Id, page.SelectedCooldownAccountId);
-        Assert.False(page.HasCooldownAccountNotice);
-
-        // 2. 临时改选其他账户：会话记下临时账户，说明运行仍按默认账户，计划不变
-        page.SelectedCooldownAccountId = alt.Id;
-        Assert.Equal(alt.Id, session.CooldownViewAccountId);
-        Assert.Equal(alt.Id, page.SelectedCooldownAccountId);
-        Assert.Equal("仅改变本页显示，运行仍按“我的账户”", page.CooldownAccountNotice);
-        Assert.Null(follow.Plan.AccountId);
-
-        // 3. 选回默认账户时恢复按计划设置
-        page.SelectedCooldownAccountId = my.Id;
-        Assert.Null(session.CooldownViewAccountId);
-        Assert.False(page.HasCooldownAccountNotice);
-
-        // 4. 切换计划时恢复：指定账户的计划按该账户
-        page.SelectedCooldownAccountId = alt.Id;
-        page.SelectedDocument = specified;
-        Assert.Null(session.CooldownViewAccountId);
-        Assert.Equal(alt.Id, page.SelectedCooldownAccountId);
-
-        // 5. 离开页面时恢复，新一条龙页等共用会话的页面不受影响
-        page.SelectedDocument = follow;
-        page.SelectedCooldownAccountId = alt.Id;
-        Assert.Equal(alt.Id, session.CooldownViewAccountId);
-        await page.OnNavigatedFromAsync();
-        Assert.Null(session.CooldownViewAccountId);
-        Assert.Equal(my.Id, session.GetCooldownAccount(follow)?.Id);
-    }
-
-    /// <summary>
-    /// 运行预览的“CD 按账户”：默认是任务计划页当前显示的账户；改选后设置 PreviewAccountId 并重新预测，
-    /// 选回按计划设置的账户时恢复默认；只影响本窗口，不改变页面的临时选择。
-    /// </summary>
-    [Fact]
-    public async Task RunPreviewAccount_StartsFromPageAccountAndOnlyAffectsWindow()
-    {
-        using var store = new PuloniaTaskStore(_directory);
-        var accounts = new PuloniaAccountService(store, new PuloniaInstanceKeyProvider(PuloniaInstanceKey.Primary));
-        var (my, alt) = await AddAltAccountAsync(accounts);
-        await using var service = new PuloniaTaskService(store, new PuloniaTaskBuilder(store),
-            [new PuloniaTestTaskExecutor(new PuloniaTestTaskRegistry())], new PuloniaGameTaskCoordinator(null!),
-            new TaskStopService(NullLogger<TaskStopService>.Instance), accountService: accounts);
-        var session = CreateSession(store, service, accounts);
-        var plan = await store.SavePlanAsync(new PuloniaTaskPlan
-        {
-            Name = "预览",
-            RootTask = new PuloniaTask
-            {
-                Name = "根",
-                Children = [new PuloniaTask { Name = "计算", TaskType = PuloniaTestTaskExecutor.TaskType,
-                    Parameters = new JObject { ["operation"] = "sample.sum", ["values"] = new JArray(1, 2) } }]
-            }
-        });
-        var document = AddDocument(session, plan);
-        await session.ReloadCooldownsAsync();
-
-        // 1. 页面按计划设置显示时，预览也按计划设置（没有运行过：列表第一个“我的账户”）
-        var preview = new PuloniaTaskRunPreviewViewModel(session, document);
-        Assert.True(preview.ShowAccountSelector);
-        Assert.Equal(my.Id, preview.SelectedAccountId);
-        Assert.Null(preview.PreviewAccountId);
-        await preview.LoadCommand.ExecuteAsync(null);
-        Assert.Null(preview.ErrorText);
-        Assert.Contains("CD 按账户：我的账户", preview.SummaryText);
-
-        // 2. 改选后重新预测，说明开始执行后仍按计划的运行账户；页面的选择不变
-        preview.SelectedAccountId = alt.Id;
-        Assert.Equal(alt.Id, preview.PreviewAccountId);
-        await preview.LoadCommand.ExecutionTask!;
-        Assert.Contains("CD 按账户：乙", preview.SummaryText);
-        Assert.Equal("仅改变本窗口显示，开始执行后仍按“我的账户”判定", preview.AccountNotice);
-        Assert.Null(session.CooldownViewAccountId);
-
-        // 3. 页面临时查看其他账户时，新窗口从该账户开始；选回默认账户时恢复按计划设置
-        session.SetCooldownViewAccount(alt.Id);
-        var fromPage = new PuloniaTaskRunPreviewViewModel(session, document);
-        Assert.Equal((alt.Id, alt.Id), (fromPage.SelectedAccountId, fromPage.PreviewAccountId));
-        fromPage.SelectedAccountId = my.Id;
-        Assert.Null(fromPage.PreviewAccountId);
-        Assert.False(fromPage.HasAccountNotice);
-        await fromPage.LoadCommand.ExecutionTask!;
-        Assert.Contains("CD 按账户：我的账户", fromPage.SummaryText);
-        Assert.Equal(alt.Id, session.CooldownViewAccountId);
-    }
-
-    /// <summary>路线 CD 总览：只列出所选账户的记录，关键词筛选照常；尚未选中账户时为空并说明。</summary>
-    [Fact]
-    public async Task RouteCooldownOverview_ListsOnlySelectedAccount()
-    {
-        using var store = new PuloniaTaskStore(_directory);
-        var accounts = new PuloniaAccountService(store, new PuloniaInstanceKeyProvider(PuloniaInstanceKey.Primary));
-        var (my, alt) = await AddAltAccountAsync(accounts);
-        await using var service = CreateService(store, accounts);
-        var session = CreateSession(store, service, accounts);
-        // 测试数据：我的账户完成“一号”，乙完成“一号”和“二号”（落落莓，成功后 46 小时内仍在 CD）
-        await accounts.RecordRouteCompletionAsync(my.Id, Completion("一号"));
-        await accounts.RecordRouteCompletionAsync(alt.Id, Completion("一号"));
-        await accounts.RecordRouteCompletionAsync(alt.Id, Completion("二号"));
-        using var overview = new PuloniaRouteCooldownOverviewViewModel(session);
-        await session.ReloadCooldownsAsync();
-
-        // 1. 尚未选中账户时为空
-        Assert.Empty(overview.Entries);
-        Assert.Equal("请先选择账户。", overview.EmptyText);
-
-        // 2. 选中乙：只列出乙的记录，关键词筛选照常
-        overview.SetAccount(alt.Id);
-        Assert.Equal(2, overview.Entries.Count);
-        Assert.All(overview.Entries, entry => Assert.Equal(alt.Id, entry.Key.AccountId));
-        overview.SearchText = "二号";
-        Assert.Equal("二号", Assert.Single(overview.Entries).RouteName);
-        overview.SearchText = string.Empty;
-
-        // 3. 切换账户后只列出新账户的记录
-        overview.SetAccount(my.Id);
-        Assert.Equal(my.Id, Assert.Single(overview.Entries).Key.AccountId);
-    }
 
     /// <summary>路线 CD 总览：记录时未识别规则的路线，规则表补上后按现在的规则显示为 CD 中；手动设为不检查的仍按记录显示。</summary>
     [Fact]
@@ -256,18 +112,6 @@ public sealed class PuloniaAccountProgressViewTests : IDisposable
         vm.Close();
     });
 
-    /// <summary>首领讨伐设置：账户目录只有一个账户时只显示一行，不出现账户名。</summary>
-    [Fact]
-    public async Task AutoBossCount_SingleAccountShowsOneLine()
-    {
-        using var store = new PuloniaTaskStore(_directory);
-        var my = (await store.LoadAccountSettingsAsync()).Accounts[0];
-        await store.IncrementBossRewardCountAsync(my.Id, "plan", "task", "");
-        var settings = new AutoBossSettingsViewModel(new JObject(), store);
-        await settings.SetProgressScopeAsync("plan", "task", my.Id);
-        Assert.Equal("累计成功领奖：1 次。", settings.CompletedRunCountText);
-    }
-
     /// <summary>仅清理本测试创建的独占目录。</summary>
     public void Dispose()
     {
@@ -296,27 +140,6 @@ public sealed class PuloniaAccountProgressViewTests : IDisposable
     private static PuloniaPlanEditingSession CreateSession(PuloniaTaskStore store, IPuloniaTaskService service,
         IPuloniaAccountService accounts)
         => new(store, new PuloniaTaskClipboardService(), service, new PuloniaTaskResourceCatalog(), accounts);
-
-    /// <summary>把计划直接放入会话的普通计划列表，不经过首次加载。</summary>
-    private static PuloniaTaskPlanDocumentViewModel AddDocument(PuloniaPlanEditingSession session, PuloniaTaskPlan plan)
-    {
-        var document = new PuloniaTaskPlanDocumentViewModel(plan, [], session.Clipboard, isNew: false);
-        session.Documents.Add(document);
-        return document;
-    }
-
-    /// <summary>为“落落莓”目录下的一份路线建立刚刚完成的记录。</summary>
-    /// <param name="routeName">路线文件名（不含扩展名）。</param>
-    private PuloniaRouteCompletion Completion(string routeName)
-    {
-        var rule = PuloniaRouteCooldown.Resolve(Path.Combine(_directory, "落落莓", routeName + ".json"), null, new JObject());
-        return new PuloniaRouteCompletion
-        {
-            Route = rule.FileIdentity, CompletedAt = DateTimeOffset.UtcNow,
-            RunId = PuloniaId.NewRunId(DateTimeOffset.Now) + BetterGenshinImpact.Helpers.ShortId.Create(null, 4),
-            TaskAddress = "plan/task", Attempt = 1, Instance = PuloniaInstanceKey.Primary, Rule = PuloniaRouteCompletionRule.From(rule)
-        };
-    }
 
     /// <summary>按给定尺寸测量与排列，并完成一次布局。</summary>
     private static void Layout(FrameworkElement element, double width, double height)

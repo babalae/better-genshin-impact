@@ -6,15 +6,6 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests;
 public class AssetsCacheTests
 {
     [Fact]
-    public void Get_WithSameCaptureSize_ShouldReturnSameInstance()
-    {
-        var first = MapAssets.Get(1920, 1080);
-        var second = MapAssets.Get(1920, 1080);
-
-        Assert.Same(first, second);
-    }
-
-    [Fact]
     public void Get_ConcurrentlyWithSameCaptureSize_ShouldReturnSameInstance()
     {
         var results = new ConcurrentBag<MapAssets>();

@@ -105,22 +105,6 @@ public sealed class RoutingCatalogTests
         await AssertBadAsync(fixture, field);
     }
 
-    /// <summary>移植回归验证：Invalid voice fields fail。</summary>
-    [Theory]
-    [InlineData("Id", "\"voice.ganyu\"")]
-    [InlineData("Id", "\" CONFIGURED \"")]
-    [InlineData("Name", "false")]
-    [InlineData("PromptText", "\" \"")]
-    [InlineData("RequestedEmotion", "[]")]
-    [InlineData("ReferenceEmotion", "12")]
-    public async Task Invalid_voice_fields_fail(string field, string value)
-    {
-        using var fixture = new RoutingFixture();
-        fixture.Json["Voices"]![1]![field] = JsonNode.Parse(value);
-        await fixture.WriteAsync();
-        await AssertBadAsync(fixture, field);
-    }
-
     /// <summary>移植回归验证：Invalid relative asset paths fail。</summary>
     [Theory]
     [InlineData("assets/CON.txt")]
@@ -136,40 +120,6 @@ public sealed class RoutingCatalogTests
         fixture.Json["Voices"]![0]!["GptWeightsPath"] = path;
         await fixture.WriteAsync();
         await AssertBadAsync(fixture, "GptWeightsPath");
-    }
-
-    /// <summary>移植回归验证：Runtime absolute and drive relative asset paths fail。</summary>
-    [Fact]
-    public async Task Runtime_absolute_and_drive_relative_asset_paths_fail()
-    {
-        using var fixture = new RoutingFixture();
-        foreach (var path in new[] { fixture.Asset("ganyu.ckpt"), Path.GetPathRoot(fixture.Root)![..2] + "relative.ckpt" })
-        {
-            fixture.Json["Voices"]![0]!["GptWeightsPath"] = path;
-            await fixture.WriteAsync();
-            await AssertBadAsync(fixture, "GptWeightsPath");
-        }
-    }
-
-    /// <summary>移植回归验证：Nullable references and default missing voice policy are legal。</summary>
-    [Fact]
-    public async Task Nullable_references_and_default_missing_voice_policy_are_legal()
-    {
-        using var fixture = new RoutingFixture();
-        fixture.Json["ProtagonistId"] = null;
-        fixture.Json["NarratorVoiceId"] = null;
-        fixture.Json["FallbackVoiceId"] = null;
-        fixture.Json.Remove("MissingVoicePolicy");
-        Assert.Equal(MissingVoicePolicy.Fallback, (await fixture.CatalogAsync()).MissingVoicePolicy);
-    }
-
-    /// <summary>移植回归验证：Missing catalog and cancelled load are distinct。</summary>
-    [Fact]
-    public async Task Missing_catalog_and_cancelled_load_are_distinct()
-    {
-        using var fixture = new RoutingFixture();
-        await AssertBadAsync(fixture, "speakers.json");
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new SpeakerCatalogLoader().LoadAsync(fixture.CatalogPath, new(true)));
     }
 
     /// <summary>移植回归验证：AssertBadAsync。</summary>

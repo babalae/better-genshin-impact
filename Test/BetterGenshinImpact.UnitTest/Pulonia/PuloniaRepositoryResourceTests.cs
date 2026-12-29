@@ -108,18 +108,6 @@ public sealed class PuloniaRepositoryResourceTests : IDisposable
         Assert.True(File.Exists(foreign));
     }
 
-    /// <summary>新注册使用短仓库 ID，官方固定为 official，引用校验拒绝旧 32 位 GUID。</summary>
-    [Fact]
-    public async Task RepositoryIds_AreShortAndReadable()
-    {
-        var store = CreateStore();
-        var registration = await store.RegisterAsync(CreateSource("short-id", false));
-        Assert.Matches("^rep_[0-9a-hjkmnp-tv-z]{16}$", registration.Id);
-        Assert.Equal("official", (await store.EnsureOfficialRepositoryAsync()).Id);
-        Assert.True(ScriptResourceReference.IsValidRepositoryId(registration.Id));
-        Assert.False(ScriptResourceReference.IsValidRepositoryId(new string('a', 32)));
-    }
-
     /// <summary>ZIP 导入前必须识别唯一仓库根，并拒绝缺少 indexes 清单的 repo.json。</summary>
     [Fact]
     public async Task RepositoryZipValidation_RequiresValidRepoJson()

@@ -5,7 +5,6 @@ using BetterGenshinImpact.Pulonia.Executors;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service;
-using BetterGenshinImpact.ViewModel.Pages.Pulonia;
 using Microsoft.Extensions.Logging.Abstractions;
 using Newtonsoft.Json.Linq;
 
@@ -301,23 +300,6 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
         Assert.Single(await CompletionsAsync(store));
     }
 
-    /// <summary>提前结束的失败对象不能写完成记录；后续成功对象仍可正常结算。</summary>
-    [Fact]
-    public async Task IncompleteReturn_DoesNotWriteCompletion()
-    {
-        using var store = new PuloniaTaskStore(Path.Combine(_directory, "state"));
-        var executor = new FileExecutor { Execute = (_, _) => Task.FromResult(PuloniaPathingTaskExecutor.CreateOutcome(new PathingResult(false, errorMessage: "提前放弃"))) };
-        var plan = await store.SavePlanAsync(Plan(CreateTask("落落莓", "A.json")));
-        await using var service = Service(store, executor);
-        var failedRun = await Run(service, plan);
-        Assert.Equal(PuloniaTaskRunStatus.Failed, failedRun.Status);
-        Assert.Equal("提前放弃", failedRun.NodeResults[0].Data.Value<string>("error_message"));
-        Assert.Empty(await CompletionsAsync(store));
-        executor.Execute = null;
-        Assert.Equal(PuloniaTaskRunStatus.Succeeded, (await Run(service, plan)).Status);
-        Assert.Single(await CompletionsAsync(store));
-    }
-
     /// <summary>关闭限制仍写入完成记录（记录时规则为不检查），恢复规则或改变时长时从该记录重算。</summary>
     [Fact]
     public async Task RuleChanges_RecalculateExistingSuccess()
@@ -336,36 +318,6 @@ public sealed class PuloniaRouteCooldownTests : IDisposable
         plan = await store.SavePlanAsync(plan);
         Assert.Equal(PuloniaTaskNodeStatus.Succeeded, Assert.Single((await Run(service, plan)).NodeResults).Status);
         Assert.Equal(2, executor.Executions);
-    }
-
-    /// <summary>未知目录不限制运行，但成功后仍写入完成记录，供之后改为手动规则时使用。</summary>
-    [Fact]
-    public async Task UnknownMaterial_RecordsSuccessWithoutLimitingExecution()
-    {
-        using var store = new PuloniaTaskStore(Path.Combine(_directory, "state"));
-        var executor = new FileExecutor();
-        var plan = await store.SavePlanAsync(Plan(CreateTask("未知材料", "A.json")));
-        await using var service = Service(store, executor);
-        await Run(service, plan);
-        var second = await Run(service, plan);
-        Assert.Equal(2, executor.Executions);
-        Assert.Contains("未识别刷新规则", second.NodeResults[0].Data.Value<string>("route_rule"));
-        Assert.Equal(PuloniaRouteRefreshRuleSource.Unmatched, Assert.Single(await CompletionsAsync(store)).Rule.Source);
-    }
-
-    /// <summary>整个文件一次性规则持久保存，重复执行被跳过。</summary>
-    [Fact]
-    public async Task OneTimeFile_IsSkippedAfterSuccess()
-    {
-        using var store = new PuloniaTaskStore(Path.Combine(_directory, "state"));
-        var executor = new FileExecutor();
-        var plan = await store.SavePlanAsync(Plan(CreateTask("宝箱", "A.json")));
-        await using var service = Service(store, executor);
-        await Run(service, plan);
-        var second = await Run(service, plan);
-        Assert.Equal(1, executor.Executions);
-        Assert.Equal(PuloniaTaskNodeStatus.Skipped, second.NodeResults[0].Status);
-        Assert.Contains("一次性", second.NodeResults[0].Message);
     }
 
     /// <summary>

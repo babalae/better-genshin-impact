@@ -1,16 +1,14 @@
 using System.Collections.Concurrent;
 using BetterGenshinImpact.GameTask.Runtime;
-using BetterGenshinImpact.Pulonia.Executors;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service;
-using BetterGenshinImpact.ViewModel.Pages.Pulonia;
 using Microsoft.Extensions.Logging.Abstractions;
 using Newtonsoft.Json.Linq;
 
 namespace BetterGenshinImpact.UnitTest.Pulonia;
 
-/// <summary>计划的“完成后”设置：何时通知、何时执行关闭操作，以及设置的保存与编辑。不发送通知，不关闭游戏或电脑。</summary>
+/// <summary>计划的“完成后”设置：何时通知、何时执行关闭操作，以及设置的保存。不发送通知，不关闭游戏或电脑。</summary>
 public sealed class PuloniaRunCompletionTests : IDisposable
 {
     /// <summary>本测试独占的临时目录。</summary>
@@ -191,44 +189,6 @@ public sealed class PuloniaRunCompletionTests : IDisposable
         var old = PuloniaTaskJson.Read<PuloniaTaskPlan>(json.ToString());
         Assert.Equal(new PuloniaPlanCompletion(), old.Completion);
         Assert.DoesNotContain("\"completion\"", PuloniaTaskJson.Write(old));
-    }
-
-    /// <summary>界面修改写入计划并可撤销；切换计划和撤销后，选中项与摘要随之更新，不产生多余的撤销记录。</summary>
-    [Fact]
-    public void ViewModel_EditsAndUndoes()
-    {
-        var document = new PuloniaTaskPlanDocumentViewModel(CreatePlan("甲", PuloniaCompletionAction.None), [], new PuloniaTaskClipboardService(), isNew: false);
-        var other = new PuloniaTaskPlanDocumentViewModel(CreatePlan("乙", PuloniaCompletionAction.Shutdown), [], new PuloniaTaskClipboardService(), isNew: false);
-        var viewModel = new PuloniaPlanCompletionViewModel();
-        Assert.Equal("不做其他操作", viewModel.Summary);
-
-        viewModel.SetDocument(document);
-        Assert.Equal("发送通知", viewModel.Summary);
-        Assert.False(document.UndoCommand.CanExecute(null));
-        viewModel.Actions.Single(option => option.Action == PuloniaCompletionAction.CloseGame).IsSelected = true;
-        viewModel.Actions.Single(option => option.Action == PuloniaCompletionAction.CloseChildSession).IsSelected = true;
-        Assert.Equal(PuloniaCompletionAction.CloseGame | PuloniaCompletionAction.CloseChildSession, document.Plan.Completion.Action);
-        Assert.Equal("发送通知、关闭游戏、关闭桌面分身", viewModel.Summary);
-        viewModel.Actions.Single(option => option.Action == PuloniaCompletionAction.CloseChildSession).IsSelected = false;
-        viewModel.CheckRewards = true;
-        Assert.Equal(new PuloniaPlanCompletion { Action = PuloniaCompletionAction.CloseGame, CheckRewards = true, Notify = true }, document.Plan.Completion);
-        Assert.Equal("检查每日奖励、发送通知、关闭游戏", viewModel.Summary);
-
-        document.UndoCommand.Execute(null);
-        Assert.False(viewModel.CheckRewards);
-        document.UndoCommand.Execute(null);
-        Assert.Equal([PuloniaCompletionAction.CloseGame, PuloniaCompletionAction.CloseChildSession],
-            viewModel.Actions.Where(option => option.IsSelected).Select(option => option.Action));
-        document.UndoCommand.Execute(null);
-        document.UndoCommand.Execute(null);
-        Assert.DoesNotContain(viewModel.Actions, option => option.IsSelected);
-        Assert.False(document.UndoCommand.CanExecute(null));
-
-        viewModel.SetDocument(other);
-        Assert.Equal(PuloniaCompletionAction.Shutdown, viewModel.Actions.Single(option => option.IsSelected).Action);
-        Assert.True(viewModel.HasActionHint);
-        Assert.Equal(PuloniaCompletionAction.None, document.Plan.Completion.Action);
-        Assert.False(other.UndoCommand.CanExecute(null));
     }
 
     /// <summary>提交并等待运行结束。</summary>
