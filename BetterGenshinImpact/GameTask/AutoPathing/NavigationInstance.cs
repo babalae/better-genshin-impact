@@ -15,6 +15,12 @@ public class NavigationInstance
     /// <summary>上一次成功的定位结果，包含坐标和命中的层，没有时为 null。地图实例由多个调用方共享，因此保存在这里。</summary>
     private MiniMapMatchResult? _previousMatch;
     private DateTime _captureTime = DateTime.MinValue;
+
+    // 按原消息类型发送，地图查看器仍可直接读取 NewValue 中的图像坐标。
+    internal static void PublishPosition(string mapName, Point2f position, DateTime capturedAt)
+        => WeakReferenceMessenger.Default.Send<PropertyChangedMessage<object>>(
+            new NavigationPositionMessage(mapName, position, capturedAt));
+
     public void Reset()
     {
         _previousMatch = null;
@@ -34,8 +40,7 @@ public class NavigationInstance
         var result = MatchPosition(sceneMap, colorMat, GetPreviousMatch(sceneMap.Type), 2, true);
         var p = result?.ImagePosition ?? default;
         SavePosition(result, captureTime);
-        WeakReferenceMessenger.Default.Send(new PropertyChangedMessage<object>(typeof(Navigation),
-            "SendCurrentPosition", new object(), p));
+        PublishPosition(mapName, p, captureTime);
         return p;
     }
 
@@ -84,8 +89,7 @@ public class NavigationInstance
         var p = matchResult?.ImagePosition ?? default;
         SavePosition(matchResult, captureTime);
 
-        WeakReferenceMessenger.Default.Send(new PropertyChangedMessage<object>(typeof(Navigation),
-            "SendCurrentPosition", new object(), p));
+        PublishPosition(mapName, p, captureTime);
         return p;
     }
 
@@ -156,4 +160,11 @@ public class NavigationInstance
 
         return GetPositionStable(imageRegion, mapName, mapMatchingMethod);
     }
+}
+
+internal sealed class NavigationPositionMessage(string mapName, Point2f position, DateTime capturedAt)
+    : PropertyChangedMessage<object>(typeof(Navigation), "SendCurrentPosition", new object(), position)
+{
+    internal string MapName { get; } = mapName;
+    internal DateTime CapturedAt { get; } = capturedAt;
 }

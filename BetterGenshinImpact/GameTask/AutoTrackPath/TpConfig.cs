@@ -153,4 +153,7 @@ public partial class TpConfig : ObservableValidator
     [ObservableProperty]
     [property: JsonIgnore]
     private double _precisionThreshold = 0.05;
+
+    /// <summary>基米传送专用参数（启用「基米传送」可插拔实现时生效，与标准传送配置隔离）。</summary>
+    public GeminiTeleportConfig Gemini { get; set; } = new();
 }
