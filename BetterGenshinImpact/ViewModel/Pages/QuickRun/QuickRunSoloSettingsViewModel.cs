@@ -14,12 +14,12 @@ using Newtonsoft.Json.Linq;
 namespace BetterGenshinImpact.ViewModel.Pages.QuickRun;
 
 /// <summary>
-/// 秘境和首领的单项设置：队伍、树脂和领奖后的处理，与独立任务使用同一组设置；去哪个秘境由条目决定，不在这里修改。
+/// 秘境、首领和地脉花的单项设置：队伍、树脂和领奖后的处理，与独立任务使用同一组设置；去哪个秘境由条目决定，不在这里修改。
 /// </summary>
 public sealed partial class QuickRunSoloSettingsViewModel : QuickRunPanelViewModel
 {
     /// <summary>由条目决定、不保存为用户设置的参数。</summary>
-    private static readonly string[] TargetParameterNames = ["domain_name", "sunday_selected_value", "boss_name"];
+    private static readonly string[] TargetParameterNames = ["domain_name", "sunday_selected_value", "boss_name", "ley_line_outcrop_type"];
 
     /// <summary>快速运行服务。</summary>
     private readonly QuickRunService _service;
@@ -39,7 +39,7 @@ public sealed partial class QuickRunSoloSettingsViewModel : QuickRunPanelViewMod
     /// <summary>是否为圣遗物秘境，显示“结束后分解圣遗物”。</summary>
     public bool IsArtifactDomain => _item.Kind == QuickRunItemKind.Artifact;
 
-    /// <summary>建立秘境或首领条目的设置。</summary>
+    /// <summary>建立秘境、首领或地脉花条目的设置。</summary>
     /// <param name="item">条目。</param>
     /// <param name="service">快速运行服务。</param>
     /// <param name="tasks">任务服务，提供默认参数。</param>
@@ -47,11 +47,11 @@ public sealed partial class QuickRunSoloSettingsViewModel : QuickRunPanelViewMod
     /// <param name="services">创建设置所用的服务容器；为空时使用应用容器。</param>
     /// <param name="run">运行按钮的处理方法。</param>
     public QuickRunSoloSettingsViewModel(QuickRunItem item, QuickRunService service, IPuloniaTaskService tasks,
-        SoloTaskRegistry registry, IServiceProvider? services, Func<Task> run) : base(item, run)
+        SoloTaskRegistry registry, IServiceProvider? services, Func<Task> run) : base(item, run, service.Index.GetUsers(item))
     {
         _item = item;
         _service = service;
-        var taskType = item.Kind == QuickRunItemKind.Boss ? QuickRunPlanBuilder.BossTaskType : QuickRunPlanBuilder.DomainTaskType;
+        var taskType = QuickRunPlanBuilder.GetSoloTaskType(item.Kind);
         _defaults = tasks.Definitions.First(definition => definition.TaskType == taskType).DefaultParameters;
         _createSettings = parameters => SoloTaskSettingsFactory.Create(registry, PuloniaSoloTaskExecutor.ToTaskId(taskType), parameters, services)
                                         ?? throw new InvalidOperationException(string.Format(I18nService.Instance.Translate("任务 {0} 没有设置界面。"), taskType));

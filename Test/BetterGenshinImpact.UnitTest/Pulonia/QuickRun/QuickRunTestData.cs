@@ -32,7 +32,8 @@ internal static class QuickRunTestData
             Script("NoDescription", "", new DateTime(2025, 1, 1)),
             Script("AutoFish", "自动钓鱼助手~|~到点就钓\n第二行", new DateTime(2026, 1, 1), "钓鱼")
         ],
-        ArtifactDomains = [("缘觉塔", ["深林的记忆", "饰金之梦"])],
+        ArtifactDomains = [("缘觉塔", ["深林的记忆", "饰金之梦"]), ("新秘境", [])],
+        Regions = new Dictionary<string, string> { ["缘觉塔"] = "须弥", ["千年珍珠骏麟"] = "枫丹", ["急冻树"] = "蒙德" },
         SupportedBosses = ["千年珍珠骏麟", "急冻树"],
         CharacterAliases = new Dictionary<string, IReadOnlyList<string>> { ["那维莱特"] = ["水龙", "水龙王"] },
         SoloTasks = [new PuloniaTaskDefinition { TaskType = "solo.auto_fishing", DisplayName = "自动钓鱼" }]

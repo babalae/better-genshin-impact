@@ -29,11 +29,16 @@ public sealed partial class QuickRunPageViewModel
     /// <summary>运行条正在显示的运行；关闭后为 null。</summary>
     private string? _shownRunId;
 
+    /// <summary>是否正在开始一次运行；等待设置窗口、冲突询问或游戏打开时不能再开始另一次。</summary>
+    private bool _isStarting;
+
     /// <summary>右侧面板；没有打开时保留上一次内容，供收起动画使用。</summary>
     [ObservableProperty] private QuickRunPanelViewModel? _panel;
 
     /// <summary>右侧面板是否打开。</summary>
-    [ObservableProperty] private bool _isPanelOpen;
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(GoBackCommand))]
+    private bool _isPanelOpen;
 
     /// <summary>运行条；没有运行时为 null。</summary>
     [ObservableProperty]
@@ -43,49 +48,66 @@ public sealed partial class QuickRunPageViewModel
     /// <summary>是否显示运行条。</summary>
     public bool HasRunBar => RunBar is not null;
 
-    /// <summary>面板关闭后，设置可能已经修改，刷新各行。</summary>
+    /// <summary>面板关闭后，设置可能已经修改，刷新各张卡片。</summary>
     partial void OnIsPanelOpenChanged(bool value)
     {
-        if (!value) RefreshRows();
+        if (!value) RefreshCards();
     }
 
-    /// <summary>执行一行的主要动作。</summary>
-    [RelayCommand]
-    private async Task ActivateRowAsync(QuickRunRowViewModel row)
+    /// <summary>
+    /// 执行一张卡片的动作：角色和武器打开素材页，选项进入选择页或选中，条目按现在的状态运行、确认或停止。
+    /// 开始运行可能要等游戏打开，期间其他卡片仍然可用，重复运行由 <see cref="RunItemAsync"/> 忽略。
+    /// </summary>
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private async Task ActivateCardAsync(QuickRunCardViewModel card)
     {
-        if (row is QuickRunHeaderRowViewModel header)
+        // 同一时间只有一张卡片等待确认
+        foreach (var other in AllCards.OfType<QuickRunItemCardViewModel>().Where(other => other != card)) other.SetConfirming(false);
+        switch (card)
         {
-            OpenHeader(header);
-            return;
+            case QuickRunTargetCardViewModel { Character: { } character }:
+                OpenCharacter(character);
+                break;
+            case QuickRunTargetCardViewModel { Weapon: { } weapon }:
+                OpenWeapon(weapon);
+                break;
+            case QuickRunOptionCardViewModel { Value: null } option:
+                OpenChooser(option.Kind);
+                break;
+            case QuickRunOptionCardViewModel option:
+                await ChooseAsync(option);
+                break;
+            case QuickRunItemCardViewModel { Item: { } item } itemCard:
+                await ActivateItemAsync(itemCard, item);
+                break;
         }
+    }
 
-        if (row is not QuickRunItemRowViewModel { Item: { } item } itemRow) return;
-        switch (itemRow.Action)
+    /// <summary>执行条目的动作。确认后运行时，路线忽略刷新，秘境照常进入。</summary>
+    private async Task ActivateItemAsync(QuickRunItemCardViewModel card, QuickRunItem item)
+    {
+        switch (card.Action)
         {
-            case QuickRunRowAction.Run:
+            case QuickRunItemAction.Run:
                 await RunItemAsync(item, new QuickRunOptions());
                 break;
-            case QuickRunRowAction.Confirm or QuickRunRowAction.CancelConfirm:
-                itemRow.SetConfirming(itemRow.Action == QuickRunRowAction.Confirm);
+            case QuickRunItemAction.AskConfirm:
+                card.SetConfirming(true);
                 break;
-            case QuickRunRowAction.Stop:
-                await StopAsync(itemRow.RunId!);
+            case QuickRunItemAction.ConfirmRun:
+                card.SetConfirming(false);
+                await RunItemAsync(item, new QuickRunOptions(IgnoresCooldown: item.IsRoute));
                 break;
-            case QuickRunRowAction.SyncRepository:
+            case QuickRunItemAction.Stop:
+                await StopAsync(card.RunId!);
+                break;
+            case QuickRunItemAction.SyncRepository:
                 await SyncRepositoryAsync();
                 break;
-            case QuickRunRowAction.Open:
+            case QuickRunItemAction.Open:
                 OpenItemPage();
                 break;
         }
-    }
-
-    /// <summary>行内确认后运行：路线忽略刷新，秘境照常进入。</summary>
-    [RelayCommand]
-    private async Task ConfirmRunAsync(QuickRunItemRowViewModel row)
-    {
-        row.SetConfirming(false);
-        if (row.Item is { } item) await RunItemAsync(item, new QuickRunOptions(IgnoresCooldown: item.IsRoute));
     }
 
     /// <summary>
@@ -95,6 +117,8 @@ public sealed partial class QuickRunPageViewModel
     /// <param name="options">这一次的临时选择。</param>
     private async Task RunItemAsync(QuickRunItem item, QuickRunOptions options)
     {
+        if (_isStarting) return;
+        _isStarting = true;
         Message = string.Empty;
         try
         {
@@ -118,8 +142,12 @@ public sealed partial class QuickRunPageViewModel
             else Message = ex.Message;
             return;
         }
+        finally
+        {
+            _isStarting = false;
+        }
 
-        RebuildRecent();
+        if (IsHome) UpdateResults();
         await RefreshRunsAsync();
     }
 
@@ -157,7 +185,7 @@ public sealed partial class QuickRunPageViewModel
     /// <summary>运行状态变化可能来自任意线程，合并后在界面线程刷新。</summary>
     private void OnRunChanged(object? sender, PuloniaTaskRunChangedEventArgs e) => _runRefresh.Request();
 
-    /// <summary>读取进行中的运行，更新运行条和各行；一次运行结束后重新读取路线完成记录。</summary>
+    /// <summary>读取进行中的运行，更新运行条和各张卡片；一次运行结束后重新读取路线完成记录。</summary>
     internal async Task RefreshRunsAsync()
     {
         _allRuns = (await _overview.ListAsync()).Runs;
@@ -184,7 +212,7 @@ public sealed partial class QuickRunPageViewModel
 
         // 2. 路线完成记录和最近运行时间已经变化
         if (hasFinished) await _service.RefreshStateAsync();
-        RefreshRows();
+        RefreshCards();
     }
 
     /// <summary>停止运行条显示的运行。</summary>
@@ -207,11 +235,11 @@ public sealed partial class QuickRunPageViewModel
     [RelayCommand]
     private Task EditShownRunAsync() => RunBar?.Run.Item is { } item ? EditSettingsAsync(item) : Task.CompletedTask;
 
-    /// <summary>打开一行的设置。</summary>
+    /// <summary>打开条目的设置。参数是卡片的基类：各种卡片共用一个模板，按钮隐藏时也会检查命令，类型不符会抛出异常。</summary>
     [RelayCommand]
-    private Task OpenSettingsAsync(QuickRunItemRowViewModel row) => row.Item is { } item ? EditSettingsAsync(item) : Task.CompletedTask;
+    private Task OpenSettingsAsync(QuickRunCardViewModel card) => card is QuickRunItemCardViewModel { Item: { } item } ? EditSettingsAsync(item) : Task.CompletedTask;
 
-    /// <summary>按条目种类打开设置：路线、秘境和首领在右侧面板，脚本使用它自己的设置窗口。</summary>
+    /// <summary>按条目种类打开设置：路线、秘境、首领和地脉花在右侧面板，脚本使用它自己的设置窗口。</summary>
     private async Task EditSettingsAsync(QuickRunItem item)
     {
         Message = string.Empty;
@@ -241,7 +269,7 @@ public sealed partial class QuickRunPageViewModel
         _combatTeams?.ManageTeams();
         await _service.RefreshStateAsync();
         if (Panel is QuickRunTeamOverviewViewModel overview) overview.Reload();
-        RefreshRows();
+        RefreshCards();
     }
 
     /// <summary>两种用途都使用游戏里当前的队伍，用于只有一支队伍或暂时不想设置的用户。</summary>
@@ -255,7 +283,7 @@ public sealed partial class QuickRunPageViewModel
                 settings.Teams.IsCombatConfirmed = true;
                 settings.Teams.Collect ??= new QuickRunTeamChoice(QuickRunTeamMode.Current);
             });
-            RefreshRows();
+            RefreshCards();
         }
         catch (Exception ex) when (IsExpected(ex))
         {

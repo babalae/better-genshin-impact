@@ -18,6 +18,9 @@ public sealed record QuickRunIndexSource
     /// <summary>圣遗物秘境与其掉落的套装。</summary>
     public IReadOnlyList<(string Domain, IReadOnlyList<string> Sets)> ArtifactDomains { get; init; } = [];
 
+    /// <summary>秘境、首领和周本材料所在的地区，以名称索引。</summary>
+    public IReadOnlyDictionary<string, string> Regions { get; init; } = new Dictionary<string, string>();
+
     /// <summary>自动首领讨伐支持的首领。</summary>
     public IReadOnlyList<string> SupportedBosses { get; init; } = [];
 

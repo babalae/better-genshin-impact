@@ -18,9 +18,11 @@ namespace BetterGenshinImpact.GameTask.Cultivation;
 /// <param name="ReleaseDate">首次祈愿的日期；程序发布后才上线的角色为 null，按 <paramref name="Order"/> 排在最前。</param>
 /// <param name="Order">词条编号，后上线的更大。</param>
 /// <param name="Icon">头像地址。</param>
+/// <param name="Region">所属地区，取自 <see cref="CultivationData.Regions"/>；资料没有填写时为空字符串。</param>
+/// <param name="Banner">横幅图片地址；没有收录时为 null。</param>
 public sealed record CultivationCharacter(string Name, int Rarity, string Element, string WeaponType, string? TalentSeries,
     string? WeeklyMaterial, IReadOnlyList<string> MonsterSeries, string? Specialty, string? BossMaterial,
-    DateOnly? ReleaseDate, int Order, string? Icon);
+    DateOnly? ReleaseDate, int Order, string? Icon, string Region = "", string? Banner = null);
 
 /// <summary>
 /// 一把武器的突破材料来源。

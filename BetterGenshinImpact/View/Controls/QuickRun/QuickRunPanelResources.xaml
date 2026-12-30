@@ -85,7 +85,7 @@
         </StackPanel>
     </DataTemplate>
 
-    <!--  秘境和首领：与独立任务使用同一组设置，不含由条目决定的目标  -->
+    <!--  秘境、首领和地脉花：与独立任务使用同一组设置，不含由条目决定的目标  -->
     <DataTemplate DataType="{x:Type quickRun:QuickRunSoloSettingsViewModel}">
         <StackPanel>
             <ContentControl HorizontalContentAlignment="Stretch"
@@ -141,6 +141,27 @@
                                     <ui:ToggleSwitch IsChecked="{Binding AutoArtifactSalvage, Mode=TwoWay}" />
                                 </StackPanel>
                             </ui:CardControl>
+                        </StackPanel>
+                    </DataTemplate>
+                    <DataTemplate DataType="{x:Type settings:AutoLeyLineOutcropSettingsViewModel}">
+                        <StackPanel>
+                            <ui:CardControl Style="{StaticResource SoloCard}">
+                                <ui:CardControl.Header>
+                                    <StackPanel Margin="0,0,16,0">
+                                        <ui:TextBlock FontTypography="Body" Text="{i18n:T 国家}" />
+                                        <TextBlock Style="{StaticResource SoloDescription}" Text="{i18n:T 在所选国家寻找对应的地脉花。}" />
+                                    </StackPanel>
+                                </ui:CardControl.Header>
+                                <ComboBox Width="130"
+                                          AutomationProperties.Name="{i18n:T 国家}"
+                                          ItemTemplate="{StaticResource TaskRegionTemplate}"
+                                          ItemsSource="{x:Static settings:AutoLeyLineOutcropSettingsViewModel.CountryChoices}"
+                                          SelectedItem="{Binding Country, Mode=TwoWay}" />
+                            </ui:CardControl>
+                            <ContentControl HorizontalContentAlignment="Stretch"
+                                            Content="{Binding Resin, Mode=OneWay}"
+                                            ContentTemplate="{StaticResource QuickRunResinCard}"
+                                            Focusable="False" />
                         </StackPanel>
                     </DataTemplate>
                     <DataTemplate DataType="{x:Type settings:AutoBossSettingsViewModel}">

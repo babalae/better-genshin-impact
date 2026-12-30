@@ -128,6 +128,8 @@ public sealed class CultivationDataTests
         Assert.True(data.GetOrder(["幽光星星"]) > data.GetOrder(["琉璃袋"]));
         Assert.Equal(data.GetOrder(["琉璃袋"]), data.GetOrder(["不存在", "幽光星星", "琉璃袋"]));
         Assert.Equal(0, data.GetOrder(["不存在"]));
+        Assert.Equal((3, 4, 0), (data.FindRarity(["摩拉"]), data.FindRarity(["不存在", "大英雄的经验"]), data.FindRarity(["不存在"])));
+        Assert.Equal(("枫丹", "枫丹", ""), (data.GetRegion("那维莱特"), data.GetRegion("幽光星星"), data.GetRegion("摩拉")));
         Assert.Equal("漆黑陨铁", CultivationData.GetSeriesName(["漆黑陨铁的一粒", "漆黑陨铁的一片", "漆黑陨铁的一角", "漆黑陨铁的一块"]));
         Assert.Equal("今昔剧画", CultivationData.GetSeriesName(["今昔剧画之恶尉", "今昔剧画之虎啮", "今昔剧画之一角", "今昔剧画之鬼人"]));
     }
@@ -151,7 +153,10 @@ public sealed class CultivationDataTests
         Assert.StartsWith("https://example.com/aino.png", data.Characters["爱诺"].Icon);
         Assert.Equal((old.Order, old.ReleaseDate, old.TalentSeries, old.Element), (data.Characters["爱诺"].Order, data.Characters["爱诺"].ReleaseDate,
             data.Characters["爱诺"].TalentSeries, data.Characters["爱诺"].Element));
-        Assert.Equal("新角色", new QuickRunIndex(new QuickRunIndexSource { Cultivation = data }).Browse(QuickRunCategory.Characters)[0].Character!.Name);
+        // 浏览角色时在所属地区中排在最前
+        var group = new QuickRunIndex(new QuickRunIndexSource { Cultivation = data }).Browse(QuickRunCategory.Characters)
+            .Single(item => item.Results.Any(result => result.Character == added));
+        Assert.Equal(added, group.Results[0].Character);
     }
 
     /// <summary>错误页面、空结果和断网时沿用内置资料。</summary>

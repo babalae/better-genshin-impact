@@ -23,6 +23,9 @@ public sealed partial class CultivationData
     /// <summary>延迟读取的内置资料。</summary>
     private static readonly Lazy<CultivationData> LazyBuiltIn = new(LoadBuiltIn);
 
+    /// <summary>全部地区，后开放的在前；各处按地区分组时使用这个顺序。</summary>
+    public static IReadOnlyList<string> Regions { get; } = ["至冬", "挪德卡莱", "纳塔", "枫丹", "须弥", "稻妻", "璃月", "蒙德"];
+
     /// <summary>随程序发布的资料，没有网络时使用。</summary>
     public static CultivationData BuiltIn => LazyBuiltIn.Value;
 
@@ -64,6 +67,7 @@ public sealed partial class CultivationData
                 _entries.TryAdd(name, entry);
         foreach (var (name, entry) in GetEntries(WikiSection.Enemies))
             _entries.TryAdd(name.Split(' ', '·')[0], entry);
+        _entries.TryAdd("摩拉", MihoyoWiki.Mora);
 
         // 2. 整理出角色、武器和材料来源；没有有用内容的词条忽略
         Characters = GetEntries(WikiSection.Characters).Select(item => CreateCharacter(item.Key, item.Value)).OfType<CultivationCharacter>()
@@ -85,7 +89,23 @@ public sealed partial class CultivationData
     /// <param name="names">名称，最合适的在前。</param>
     /// <returns>小图地址；没有收录时为 null。</returns>
     public string? FindIcon(IEnumerable<string> names)
-        => names.Select(name => _entries.TryGetValue(name, out var entry) ? GetIcon(entry) : null).FirstOrDefault(icon => icon is not null);
+        => FindWithIcon(names) is { } entry ? GetIcon(entry) : null;
+
+    /// <summary>与 <see cref="FindIcon"/> 同一个词条的稀有度。</summary>
+    /// <param name="names">名称，最合适的在前。</param>
+    /// <returns>1 到 5；没有收录或没有稀有度时为 0。</returns>
+    public int FindRarity(IEnumerable<string> names) => FindWithIcon(names) is { } entry ? ReadRarity(entry) : 0;
+
+    /// <summary>材料所在的地区，例如特产“幽光星星”是枫丹。</summary>
+    /// <param name="name">材料名称。</param>
+    /// <returns>取自 <see cref="Regions"/>；没有收录或不分地区时为空字符串。</returns>
+    public string GetRegion(string name) => _entries.TryGetValue(name, out var entry) ? ReadRegion(entry) : "";
+
+    /// <summary>材料是否只由精英敌人掉落。</summary>
+    /// <param name="name">材料名称。</param>
+    /// <returns>普通敌人也掉落，或没有收录时为 false。</returns>
+    public bool IsEliteDrop(string name) => _entries.TryGetValue(name, out var entry)
+        && entry.Tags.Contains("获取方式/精英敌人掉落") && !entry.Tags.Contains("获取方式/普通敌人掉落");
 
     /// <summary>各档材料的系列名，也就是共同的开头，例如“今昔剧画之恶尉”等四种材料的“今昔剧画”。</summary>
     /// <param name="items">同一系列的材料名称。</param>
@@ -112,7 +132,7 @@ public sealed partial class CultivationData
             merged[name] = merged.TryGetValue(name, out var current)
                 ? current with
                 {
-                    Icon = entry.Icon ?? current.Icon, Tags = entry.Tags.Count > 0 ? entry.Tags : current.Tags,
+                    Icon = entry.Icon ?? current.Icon, Banner = entry.Banner ?? current.Banner, Tags = entry.Tags.Count > 0 ? entry.Tags : current.Tags,
                     Materials = entry.Materials.Count > 0 ? entry.Materials : current.Materials, Source = entry.Source ?? current.Source
                 }
                 : entry;
@@ -140,7 +160,8 @@ public sealed partial class CultivationData
         var boss = FindByTag(MihoyoWiki.BossTag);
         if (talent is null && specialty is null && boss is null) return null;
         return new CultivationCharacter(name, ReadRarity(entry), ReadTag(entry, "元素/"), ReadTag(entry, "武器/"), talent,
-            FindByTag(MihoyoWiki.WeeklyTag), FindMonsterSeries(entry), specialty, boss, entry.Release, entry.Id, GetIcon(entry));
+            FindByTag(MihoyoWiki.WeeklyTag), FindMonsterSeries(entry), specialty, boss, entry.Release, entry.Id, GetIcon(entry),
+            ReadRegion(entry), string.IsNullOrEmpty(entry.Banner) ? null : MihoyoWiki.GetBannerUrl(entry.Banner));
 
         // 怪物掉落和晶石也可能带有首领或采集标签，先排除
         string? FindByTag(string tag) => entry.Materials.FirstOrDefault(item => !_seriesByItem.ContainsKey(item)
@@ -164,6 +185,10 @@ public sealed partial class CultivationData
     private static bool IsBossMaterial(WikiEntry entry) => entry.Tags.Contains("道具类型/角色培养素材")
         && (entry.Tags.Contains(MihoyoWiki.BossTag) || entry.Tags.Contains(MihoyoWiki.WeeklyTag));
 
+    /// <summary>依次按名称查找，返回第一个有图标的词条。</summary>
+    private WikiEntry? FindWithIcon(IEnumerable<string> names)
+        => names.Select(name => _entries.GetValueOrDefault(name)).FirstOrDefault(entry => !string.IsNullOrEmpty(entry?.Icon));
+
     /// <summary>小图地址；词条没有图标时为 null。</summary>
     private static string? GetIcon(WikiEntry entry) => string.IsNullOrEmpty(entry.Icon) ? null : MihoyoWiki.GetThumbnailUrl(entry.Icon);
 
@@ -171,9 +196,13 @@ public sealed partial class CultivationData
     private static string ReadTag(WikiEntry entry, string prefix)
         => entry.Tags.FirstOrDefault(tag => tag.StartsWith(prefix, StringComparison.Ordinal))?[prefix.Length..] ?? "";
 
-    /// <summary>读取稀有度；角色写作“星级/五星”，武器写作“武器星级/五星”。</summary>
+    /// <summary>读取稀有度；角色写作“星级/五星”，武器写作“武器星级/五星”，圣遗物有几个时取最高的，“星级/无”为 0。</summary>
     private static int ReadRarity(WikiEntry entry)
-        => entry.Tags.FirstOrDefault(tag => tag.Contains("星级/")) is { Length: > 1 } tag ? "一二三四五".IndexOf(tag[^2]) + 1 : 0;
+        => entry.Tags.Where(tag => tag.Contains("星级/")).Select(tag => "一二三四五".IndexOf(tag[^2]) + 1).DefaultIfEmpty().Max();
+
+    /// <summary>读取地区；角色写作“地区/枫丹廷”，特产写作“道具类型/枫丹地区特产”，都以地区名开头。</summary>
+    private static string ReadRegion(WikiEntry entry) => Regions.FirstOrDefault(region => entry.Tags.Any(tag =>
+        tag.StartsWith("地区/" + region, StringComparison.Ordinal) || tag.StartsWith("道具类型/" + region, StringComparison.Ordinal))) ?? "";
 
     /// <summary>读取内置资料与对照表。</summary>
     private static CultivationData LoadBuiltIn()

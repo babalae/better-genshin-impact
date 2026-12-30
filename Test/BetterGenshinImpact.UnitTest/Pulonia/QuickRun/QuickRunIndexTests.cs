@@ -22,12 +22,15 @@ public sealed class QuickRunIndexTests
         var materials = Index.GetMaterials(neuvillette);
         Assert.Equal(["talent:公平", "monster:异海"], materials.Talents.Take(2).Select(item => item.Key));
         Assert.Equal(QuickRunItemKind.WeeklyBoss, materials.Talents[^1].Kind);
-        Assert.Equal(["specialty:幽光星星", "boss:千年珍珠骏麟"], materials.Ascension.Select(item => item.Key));
+        Assert.Equal(["specialty:幽光星星", "boss:千年珍珠骏麟", "leyline:启示之花", "leyline:藏金之花"], materials.Ascension.Select(item => item.Key));
+        // 经验书和摩拉每个角色都需要，不反查，也不在搜索角色时带出
+        Assert.Empty(Index.GetUsers(Index.Find("leyline:藏金之花")!));
+        Assert.DoesNotContain(Index.GetHighlights(neuvillette), item => item.Kind == QuickRunItemKind.LeyLine);
         Assert.Contains("那维莱特", Index.GetUsers(Index.Find("specialty:幽光星星")!));
         Assert.All(Index.GetWeapons(neuvillette), weapon => Assert.Equal("法器", weapon.WeaponType));
 
         // 自动首领讨伐还不支持的首领仍然列出，说明来源
-        var jean = Index.GetMaterials(Index.Cultivation.Characters["琴"]).Ascension[^1];
+        var jean = Index.GetMaterials(Index.Cultivation.Characters["琴"]).Ascension.Single(item => item.Kind == QuickRunItemKind.Boss);
         Assert.Equal(("boss:无相之风", false), (jean.Key, jean.IsSupported));
     }
 
@@ -45,7 +48,8 @@ public sealed class QuickRunIndexTests
     [InlineData("水龙", "那维莱特")]
     [InlineData("雾切", "雾切之回光")]
     [InlineData("渔获", "「渔获」")]
-    [InlineData("饰金之梦", "artifact:缘觉塔")]
+    [InlineData("饰金之梦", "artifact:饰金之梦")]
+    [InlineData("摩拉", "leyline:藏金之花")]
     [InlineData("公平的哲学", "talent:公平")]
     [InlineData("异色结晶石", "monster:异海")]
     [InlineData("千年珍珠骏麟", "boss:千年珍珠骏麟")]
@@ -66,30 +70,38 @@ public sealed class QuickRunIndexTests
         Assert.Empty(Index.Search(" 「」", _ => false));
     }
 
-    /// <summary>所有列表都是后出现的在前：角色按首次祈愿日期，秘境、特产和武器按上线先后，脚本按更新时间。</summary>
+    /// <summary>分组按固定顺序，组内后出现的在前：角色按首次祈愿日期，秘境、特产和武器按上线先后，脚本按更新时间。</summary>
     [Fact]
     public void Browse_OrdersNewestFirst()
     {
-        var characters = Index.Browse(QuickRunCategory.Characters).Select(result => result.Character!).ToArray();
-        Assert.Equal(characters.Select(item => item.ReleaseDate).OrderDescending(), characters.Select(item => item.ReleaseDate));
-        AssertBefore(characters.Select(item => item.Name), "菲林斯", "菈乌玛", "芙宁娜", "夏洛蒂", "可莉", "温迪", "琴");
+        var characters = Index.Browse(QuickRunCategory.Characters);
+        AssertBefore(characters.Select(group => group.Name), "至冬", "纳塔", "枫丹", "须弥", "稻妻", "璃月", "蒙德");
+        Assert.All(characters, group => Assert.Equal(group.Results.Select(item => item.Character!.ReleaseDate).OrderDescending(),
+            group.Results.Select(item => item.Character!.ReleaseDate)));
+        AssertBefore(characters.SelectMany(group => group.Results).Select(item => item.Character!.Name), "芙宁娜", "夏洛蒂", "可莉", "温迪", "琴");
         AssertBefore(Index.GetUsers(Index.Find("specialty:琉璃袋")!), "白术", "七七");
 
-        var weapons = Index.Browse(QuickRunCategory.Weapons).Select(result => result.Weapon!).ToArray();
-        Assert.Equal(weapons.Select(item => item.Order).OrderDescending(), weapons.Select(item => item.Order));
+        var weapons = Index.Browse(QuickRunCategory.Weapons);
+        Assert.Equal(["单手剑", "双手剑", "长柄武器", "弓", "法器"], weapons.Select(group => group.Name));
+        Assert.All(weapons, group => Assert.Equal(group.Results.Select(item => item.Weapon!.Order).OrderDescending(), group.Results.Select(item => item.Weapon!.Order)));
         AssertBefore(Index.GetWeapons(Index.Cultivation.Characters["那维莱特"]).Select(item => item.Name), "万世流涌大典", "神乐之真意", "天空之卷");
 
         // 同一国家的秘境排在一起，同一秘境的三组保持开放顺序；1.0 版本的璃月晚于蒙德
-        AssertBefore(Keys(QuickRunCategory.Domains), "talent:慈爱", "talent:月光", "talent:公平", "talent:正义", "talent:秩序", "talent:诤言",
+        AssertBefore(Keys(QuickRunCategory.TalentDomains), "talent:慈爱", "talent:月光", "talent:公平", "talent:正义", "talent:秩序", "talent:诤言",
             "talent:浮世", "talent:繁荣", "talent:自由");
-        AssertBefore(Keys(QuickRunCategory.Domains), "weapon:苍星军势", "weapon:悠古弦音", "weapon:远海夷地", "weapon:漆黑陨铁");
+        AssertBefore(Keys(QuickRunCategory.WeaponDomains), "weapon:苍星军势", "weapon:悠古弦音", "weapon:远海夷地", "weapon:漆黑陨铁");
         AssertBefore(Keys(QuickRunCategory.Specialties), "specialty:植绒草", "specialty:幽光星星", "specialty:琉璃袋", "specialty:风车菊");
         AssertBefore(Keys(QuickRunCategory.Bosses), "boss:千年珍珠骏麟", "boss:急冻树");
         AssertBefore(Keys(QuickRunCategory.Monsters), "monster:幻造", "monster:异海", "monster:刀镡", "enemy:飞萤");
         Assert.Equal(["js:official/js/AutoFish", "js:official/js/NoDescription"], Keys(QuickRunCategory.Scripts));
+
+        // 圣遗物每个套装一个条目；没有收录套装的新秘境用秘境名称，不知道地区时归到最后的“其他”。只有一组时没有组名
+        Assert.Equal([("须弥", "artifact:深林的记忆"), ("须弥", "artifact:饰金之梦"), ("其他", "artifact:新秘境")],
+            Index.Browse(QuickRunCategory.Artifacts).SelectMany(group => group.Results.Select(result => (group.Name, result.Item!.Key))));
+        Assert.Equal("", Assert.Single(Index.Browse(QuickRunCategory.Scripts)).Name);
         return;
 
-        static IEnumerable<string> Keys(QuickRunCategory category) => Index.Browse(category).Select(result => result.Item!.Key);
+        static IEnumerable<string> Keys(QuickRunCategory category) => Index.Browse(category).SelectMany(group => group.Results).Select(result => result.Item!.Key);
 
         static void AssertBefore(IEnumerable<string> actual, params string[] expected) => Assert.Equal(expected, actual.Where(expected.Contains));
     }
@@ -100,7 +112,7 @@ public sealed class QuickRunIndexTests
     {
         Assert.All(new[]
         {
-            "talent:公平", "weapon:悠古弦音", "artifact:缘觉塔", "boss:千年珍珠骏麟", "boss:无相之风", "specialty:幽光星星", "monster:异海",
+            "talent:公平", "weapon:悠古弦音", "artifact:饰金之梦", "boss:千年珍珠骏麟", "boss:无相之风", "leyline:启示之花", "leyline:藏金之花", "specialty:幽光星星", "monster:异海",
             "mineral:水晶块", "food:甜甜花", "weekly:北风之尾"
         }, key => Assert.NotNull(Index.Find(key)!.Icon));
         Assert.Equal(Index.Cultivation.FindIcon(["「公平」的哲学"]), Index.Find("talent:公平")!.Icon);
@@ -208,7 +220,7 @@ public sealed class QuickRunIndexTests
         Assert.Equal((QuickRunAvailability.NeedsConfirm, "明天开放"), Status("talent:正义", Thursday));
         Assert.Equal((QuickRunAvailability.NeedsConfirm, "后天开放"), Status("talent:秩序", Thursday));
         Assert.Equal((QuickRunAvailability.Ready, "今天开放"), Status("talent:秩序", Thursday.AddDays(3)));
-        Assert.Equal(QuickRunAvailability.Ready, Status("artifact:缘觉塔", Thursday).Availability);
+        Assert.Equal(QuickRunAvailability.Ready, Status("artifact:饰金之梦", Thursday).Availability);
         Assert.Equal(QuickRunAvailability.Unavailable, Status("boss:无相之风", Thursday).Availability);
         Assert.Equal(QuickRunAvailability.Open, Status("solo:solo.auto_fishing", Thursday).Availability);
         var context = new QuickRunStatusContext(Thursday, Thursday, 480, PuloniaRouteCompletionIndex.Empty);
@@ -256,6 +268,10 @@ public sealed class QuickRunIndexTests
         Assert.Equal((PuloniaId.QuickRunPlanId, "solo.auto_domain", "苍白的遗荣", "2", true), (domain.Id, task.TaskType, (string?)task.Parameters["domain_name"],
             (string?)task.Parameters["sunday_selected_value"], (bool)task.Parameters["reward_recognition_enabled"]!));
         Assert.Equal(task.Id, QuickRunPlanBuilder.Build(Index.Find("talent:正义")!, new QuickRunEntry(), null).RootTask.Children[0].Id);
+
+        task = QuickRunPlanBuilder.Build(Index.Find("leyline:藏金之花")!, new QuickRunEntry { Parameters = new JObject { ["country"] = "枫丹" } }, null).RootTask.Children[0];
+        Assert.Equal(("solo.auto_ley_line_outcrop", "藏金之花", "枫丹"),
+            (task.TaskType, (string?)task.Parameters["ley_line_outcrop_type"], (string?)task.Parameters["country"]));
 
         var star = Index.Find("specialty:幽光星星")!;
         var option = star.Routes.Single(route => route.Name == "幽光星星@甲");

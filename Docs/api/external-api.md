@@ -3602,6 +3602,7 @@ POST /storage/cache:inference/cleanup
 | `weaponMaterial` | 武器秘境材料：自动秘境。 |
 | `artifact` | 圣遗物：自动秘境。 |
 | `boss` | 首领材料：自动首领讨伐。 |
+| `leyLine` | 经验书和摩拉：自动地脉花。 |
 | `specialty` | 地方特产：采集路线。 |
 | `monster` | 怪物掉落：打怪路线。 |
 | `mineral` | 矿物：采集路线。 |

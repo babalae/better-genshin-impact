@@ -34,6 +34,10 @@ internal sealed record WikiEntry
     [JsonProperty("icon")]
     public string? Icon { get; init; }
 
+    /// <summary>角色词条顶部的横幅图片地址，只有角色有；来自词条页。</summary>
+    [JsonProperty("banner")]
+    public string? Banner { get; init; }
+
     /// <summary>首次祈愿的日期，只有内置的角色资料有；观测枢没有这项文字资料，由生成脚本补充。</summary>
     [JsonProperty("release")]
     public DateOnly? Release { get; init; }

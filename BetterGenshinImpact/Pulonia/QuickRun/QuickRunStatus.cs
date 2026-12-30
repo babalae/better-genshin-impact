@@ -29,7 +29,8 @@ public enum QuickRunAvailability
 /// <param name="Availability">能不能运行。</param>
 /// <param name="Text">状态说明，例如“今天开放”“可跑 4/6 条，约 30 个”。</param>
 /// <param name="ConfirmText">仍要运行时的确认说明；不需要确认时为 null。</param>
-public sealed record QuickRunStatus(QuickRunAvailability Availability, string Text, string? ConfirmText = null);
+/// <param name="Badge">卡片角标上的几个字，例如“明天”“约 30 个”；没有必要说明时为空字符串。</param>
+public sealed record QuickRunStatus(QuickRunAvailability Availability, string Text, string? ConfirmText = null, string Badge = "");
 
 /// <summary>计算条目状态所需的当前情况。</summary>
 /// <param name="ServerTime">服务器时间，决定秘境开放日。</param>
@@ -59,6 +60,7 @@ public static class QuickRunStatusEvaluator
             QuickRunItemKind.Boss => item.IsSupported
                 ? new QuickRunStatus(QuickRunAvailability.Ready, "可以讨伐")
                 : new QuickRunStatus(QuickRunAvailability.Unavailable, "自动首领讨伐还不支持"),
+            QuickRunItemKind.LeyLine => new QuickRunStatus(QuickRunAvailability.Ready, "可以挑战"),
             QuickRunItemKind.SoloTask => new QuickRunStatus(QuickRunAvailability.Open, "在独立任务页打开"),
             QuickRunItemKind.Script => new QuickRunStatus(QuickRunAvailability.Ready, string.Empty),
             QuickRunItemKind.Artifact => new QuickRunStatus(QuickRunAvailability.Ready, "每天开放"),
@@ -81,11 +83,11 @@ public static class QuickRunStatusEvaluator
     private static QuickRunStatus EvaluateDomain(QuickRunItem item, QuickRunIndex index, DateTimeOffset serverTime)
     {
         if (item.DropGroup is not { } group) return new QuickRunStatus(QuickRunAvailability.Ready, "可以挑战");
-        if (group.IsOpen(serverTime)) return new QuickRunStatus(QuickRunAvailability.Ready, "今天开放");
-        var opens = group.GetDaysUntilOpen(serverTime) == 1 ? "明天开放" : "后天开放";
+        if (group.IsOpen(serverTime)) return new QuickRunStatus(QuickRunAvailability.Ready, "今天开放", Badge: "开放");
+        var day = group.GetDaysUntilOpen(serverTime) == 1 ? "明天" : "后天";
         // 限时全开由游戏活动决定，进入秘境前无法得知，所以仍允许运行
-        return new QuickRunStatus(QuickRunAvailability.NeedsConfirm, opens,
-            $"今天这里掉落“{index.FindOpenGroup(group, serverTime)?.Items[^1]}”等，不是你要的材料。秘境限时全开时才需要继续。");
+        return new QuickRunStatus(QuickRunAvailability.NeedsConfirm, day + "开放",
+            $"今天这里掉落“{index.FindOpenGroup(group, serverTime)?.Items[^1]}”等，不是你要的材料。秘境限时全开时才需要继续。", day);
     }
 
     /// <summary>路线：按完成记录统计现在能跑几条、大约多少个。</summary>
@@ -101,15 +103,16 @@ public static class QuickRunStatusEvaluator
         var unit = item.Kind == QuickRunItemKind.Monster ? "只" : "个";
         if (ready.Length > 0)
         {
-            var count = QuickRunRouteOption.SumCount(ready) is { } total ? $"，约 {total} {unit}" : "";
+            var count = QuickRunRouteOption.SumCount(ready) is { } total ? $"约 {total} {unit}" : "";
             var routes = ready.Length == statuses.Count ? $"{ready.Length}" : $"{ready.Length}/{statuses.Count}";
-            return new QuickRunStatus(QuickRunAvailability.Ready, $"可跑 {routes} 条{count}");
+            return new QuickRunStatus(QuickRunAvailability.Ready, $"可跑 {routes} 条" + (count.Length > 0 ? "，" + count : ""),
+                Badge: count.Length > 0 ? count : $"{ready.Length} 条");
         }
 
         var next = statuses.Select(route => route.Status.NextEligibleAt).OfType<DateTimeOffset>().DefaultIfEmpty().Min();
         return new QuickRunStatus(QuickRunAvailability.NeedsConfirm,
             next == default ? "已经全部跑过" : $"{FormatTime(next, context.Now)} 起刷新",
-            "材料大多还没刷新，会重新走一遍全部路线。");
+            "材料大多还没刷新，会重新走一遍全部路线。", "未刷新");
     }
 
     /// <summary>下次刷新时间的简短写法，按本机时区。</summary>

@@ -32,6 +32,14 @@ public sealed class QuickRunSettings
     [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
     public Dictionary<string, QuickRunCharacterChoice> Characters { get; set; } = [];
 
+    /// <summary>收藏的角色名称，后收藏的在前。</summary>
+    [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+    public List<string> FavoriteCharacters { get; set; } = [];
+
+    /// <summary>收藏的武器名称，后收藏的在前。</summary>
+    [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+    public List<string> FavoriteWeapons { get; set; } = [];
+
     /// <summary>取得条目的设置；没有时新建并加入。</summary>
     /// <param name="key">条目唯一键。</param>
     /// <returns>条目设置。</returns>
@@ -80,12 +88,12 @@ public sealed class QuickRunEntry
     }
 }
 
-/// <summary>为一个角色选过的武器和圣遗物秘境。</summary>
+/// <summary>为一个角色选过的武器和圣遗物。</summary>
 public sealed class QuickRunCharacterChoice
 {
     /// <summary>武器名称；没有选过时为 null。</summary>
     public string? Weapon { get; set; }
 
-    /// <summary>圣遗物秘境名称；没有选过时为 null。</summary>
-    public string? ArtifactDomain { get; set; }
+    /// <summary>圣遗物套装名称；没有选过时为 null。</summary>
+    public string? Artifact { get; set; }
 }

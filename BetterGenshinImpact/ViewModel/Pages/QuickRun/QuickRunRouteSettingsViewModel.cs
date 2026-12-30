@@ -53,7 +53,7 @@ public sealed partial class QuickRunRouteSettingsViewModel : QuickRunPanelViewMo
     /// <param name="teamSaver">保存队伍选择。</param>
     /// <param name="run">运行按钮的处理方法。</param>
     public QuickRunRouteSettingsViewModel(QuickRunItem item, QuickRunService service, QuickRunTeamSaver teamSaver, Func<Task> run)
-        : base(item, run)
+        : base(item, run, service.Index.GetUsers(item))
     {
         _item = item;
         _service = service;

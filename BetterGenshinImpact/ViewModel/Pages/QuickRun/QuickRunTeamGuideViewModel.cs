@@ -71,7 +71,7 @@ public sealed partial class QuickRunTeamGuideViewModel : QuickRunPanelViewModel
     /// <param name="teamSaver">保存队伍选择。</param>
     /// <param name="continueRun">继续运行的方法。</param>
     public QuickRunTeamGuideViewModel(QuickRunPreparation preparation, QuickRunOptions options, QuickRunService service,
-        QuickRunTeamSaver teamSaver, Func<QuickRunOptions, Task> continueRun) : base(preparation.Item, () => Task.CompletedTask)
+        QuickRunTeamSaver teamSaver, Func<QuickRunOptions, Task> continueRun) : base(preparation.Item, () => Task.CompletedTask, [])
     {
         _preparation = preparation;
         _options = options;

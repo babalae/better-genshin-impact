@@ -95,12 +95,27 @@ public sealed class QuickRunService(PuloniaTaskStore store, IPuloniaTaskService 
             Scripts = scripts.Resources,
             ArtifactDomains = MapLazyAssets.Get().DomainPositionMap.Values.Where(item => item.Type == "BlessDomain")
                 .Select(item => (item.Name!, (IReadOnlyList<string>)item.Rewards)).ToArray(),
+            Regions = GetRegions(),
             SupportedBosses = AutoBossRouteCatalog.SupportedBossNames,
             CharacterAliases = DefaultAutoFightConfig.CombatAvatarMap.ToDictionary(item => item.Key,
                 item => (IReadOnlyList<string>)item.Value.Alias, StringComparer.Ordinal),
-            // 秘境和首领已经按材料列出，其余独立任务搜到后跳转到独立任务页
+            // 秘境、首领和地脉花已经按材料列出，其余独立任务搜到后跳转到独立任务页
             SoloTasks = tasks.Definitions.Where(item => item.IsSoloTask).ToArray()
         }), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>秘境、周本材料和首领所在的地区。</summary>
+    private static Dictionary<string, string> GetRegions()
+    {
+        var regions = new Dictionary<string, string>(StringComparer.Ordinal);
+        // 征讨领域不在 DomainPositionMap 中，从全部传送点里读取
+        foreach (var domain in MapLazyAssets.Get().ScenesDic.Values.SelectMany(scene => scene.Points)
+                     .Where(item => item is { Name: not null, Country: not null } && item.Type?.EndsWith("Domain", StringComparison.Ordinal) == true))
+            foreach (var name in domain.Type == "TrounceDomain" ? domain.Rewards.Prepend(domain.Name!) : [domain.Name!])
+                regions.TryAdd(name, domain.Country!);
+        foreach (var (country, bosses) in AutoBossRouteCatalog.CountryToBosses)
+            foreach (var boss in bosses) regions.TryAdd(boss, country);
+        return regions;
     }
 
     /// <summary>修改并保存用户的选择。</summary>
@@ -129,6 +144,12 @@ public sealed class QuickRunService(PuloniaTaskStore store, IPuloniaTaskService 
         return QuickRunStatusEvaluator.Evaluate(item, GetRouteOption(item), entry.IgnoresCooldown, Index, CreateStatusContext());
     }
 
+    /// <summary>地脉花条目去哪个国家找：用户选过的，或者自动地脉花的默认国家。</summary>
+    /// <param name="item">地脉花条目。</param>
+    /// <returns>国家名称。</returns>
+    public string GetLeyLineCountry(QuickRunItem item) => GetEntry(item).Parameters?.Value<string?>("country")
+        ?? tasks.Definitions.FirstOrDefault(definition => definition.TaskType == QuickRunPlanBuilder.LeyLineTaskType)?.DefaultParameters.Value<string?>("country") ?? "";
+
     /// <summary>说明条目会用哪支队伍；路线按仓库标签预估，准确结果在运行前检查时得到。</summary>
     /// <param name="item">条目。</param>
     /// <returns>队伍说明，例如“采集队”“还没选队伍”；不使用队伍的条目返回 null。</returns>
@@ -145,7 +166,7 @@ public sealed class QuickRunService(PuloniaTaskStore store, IPuloniaTaskService 
                 : "还没选队伍";
         }
 
-        if (!item.IsDomain && item.Kind != QuickRunItemKind.Boss || !item.IsSupported) return null;
+        if (!item.IsCombat || !item.IsSupported) return null;
         if (entry.Parameters?["combat"] is JObject combat)
             return combat.Value<string?>(PuloniaCombatTeamResolver.TeamIdField) is { } teamId
                 ? Teams.Find(teamId) is { } team ? QuickRunTeamResolver.Describe(team) : "战斗队伍已不存在"
