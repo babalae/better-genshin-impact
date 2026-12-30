@@ -354,7 +354,7 @@ public sealed class AccountGameService(IPuloniaAccountService accounts, IAccount
         {
             if (runtime.IsRunning)
             {
-                await ExternalDispatch.OnUiAsync(runtime.CloseGame).ConfigureAwait(false);
+                await ExternalDispatch.OnUiAsync(() => runtime.CloseGameAsync()).ConfigureAwait(false);
             }
 
             await StopLocalAsync().ConfigureAwait(false);

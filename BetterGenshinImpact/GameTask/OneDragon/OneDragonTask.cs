@@ -164,7 +164,7 @@ public class OneDragonTask : ISoloTask<OneDragonParam, NoData>
         _logger.LogInformation("一条龙和配置组任务结束");
 
         // 5. 完成后操作
-        RunCompletionAction(flowConfig.CompletionAction);
+        await RunCompletionActionAsync(flowConfig.CompletionAction);
         return SoloTaskResult.Success();
     }
 
@@ -244,24 +244,42 @@ public class OneDragonTask : ISoloTask<OneDragonParam, NoData>
     /// 执行一条龙结束后的操作
     /// </summary>
     /// <param name="completionAction">配置中的完成后操作</param>
-    private static void RunCompletionAction(string completionAction)
+    private async Task RunCompletionActionAsync(string completionAction)
     {
         switch (completionAction)
         {
             case "关闭游戏":
-                SystemControl.CloseGame();
+                await SystemControl.CloseGameAsync();
                 break;
             case "关闭软件":
-                Application.Current.Dispatcher.Invoke(() => { Application.Current.Shutdown(); });
+                // 云原神开在本进程里，会随软件一起关闭，同样要先退出
+                if (_runtime.Kind == GameRuntimeKind.WebPage)
+                {
+                    await SystemControl.CloseGameAsync();
+                }
+
+                ShutdownApplication();
                 break;
             case "关闭游戏和软件":
-                SystemControl.CloseGame();
-                Application.Current.Dispatcher.Invoke(() => { Application.Current.Shutdown(); });
+                await SystemControl.CloseGameAsync();
+                ShutdownApplication();
                 break;
             case "关机":
-                SystemControl.CloseGame();
+                // 云原神关闭后本进程随之退出，所以先发出关机命令，Windows 会倒计时 60 秒
                 SystemControl.Shutdown();
+                await SystemControl.CloseGameAsync();
                 break;
+        }
+    }
+
+    /// <summary>
+    /// 退出软件，不等待。云原神关闭后本进程已经在退出，此时不起作用
+    /// </summary>
+    private static void ShutdownApplication()
+    {
+        if (Application.Current is { } application)
+        {
+            _ = application.Dispatcher.BeginInvoke(new Action(application.Shutdown));
         }
     }
 }

@@ -196,7 +196,7 @@ public sealed class RootProcessClient : IHostedService, IAsyncDisposable, IInsta
             {
                 // 主程序拒绝了本进程，重试不会有不同的结果
                 _logger.LogError(exception, "BetterGI 主程序拒绝了连接，本进程退出");
-                ShutdownApplication();
+                await _serviceProvider.GetRequiredService<IBackgroundRequestHandler>().ExitAsync().ConfigureAwait(false);
                 return;
             }
             finally
@@ -285,6 +285,10 @@ public sealed class RootProcessClient : IHostedService, IAsyncDisposable, IInsta
     }
 
     /// <inheritdoc />
+    void IInstanceConnectionOwner.OnExitAccepted()
+        => ExternalDispatch.RunInBackground(_logger, "退出后台进程", _serviceProvider.GetRequiredService<IBackgroundRequestHandler>().ExitAsync);
+
+    /// <inheritdoc />
     bool IInstanceConnectionOwner.ReceiveRelativeMouseBatch(InstanceConnection connection, ulong firstSequence,
         IReadOnlyList<RelativeMouseSample> samples) => _relativeMouse.HandleBatch(connection, firstSequence, samples);
 
@@ -304,7 +308,7 @@ public sealed class RootProcessClient : IHostedService, IAsyncDisposable, IInsta
     }
 
     /// <summary>
-    /// 正常退出本进程。
+    /// 立即正常退出本进程。云原神还开着时要先退出它，见 <see cref="IBackgroundRequestHandler.ExitAsync"/>。
     /// </summary>
     internal static void ShutdownApplication()
     {

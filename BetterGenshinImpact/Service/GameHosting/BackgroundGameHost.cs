@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Core.Recognition.ONNX;
 using BetterGenshinImpact.Core.Script.Group;
+using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.GameTask.Runtime.WebPage;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
@@ -26,7 +27,7 @@ namespace BetterGenshinImpact.Service.GameHosting;
 /// 主程序不在时做完手上的计划，等待一段时间后自己退出，见 Docs/design/account-first.md 第 3 节。
 /// </summary>
 internal sealed class BackgroundGameHost(RootProcessClient client, GameReporter reporter, GameEntryService entry,
-    WebPageRuntimeProvider webPage, IPuloniaTaskService tasks, Lazy<ExternalOperationRegistry> operations, IAccountConfigService configs,
+    GameRuntimeService runtime, WebPageRuntimeProvider webPage, IPuloniaTaskService tasks, Lazy<ExternalOperationRegistry> operations, IAccountConfigService configs,
     LogForwarder logs, InstanceBootstrap bootstrap, IServiceProvider services, ILogger<BackgroundGameHost> logger) : BackgroundService, IBackgroundRequestHandler
 {
     /// <summary>
@@ -105,7 +106,7 @@ internal sealed class BackgroundGameHost(RootProcessClient client, GameReporter 
                 else if (DateTimeOffset.UtcNow - orphanedSince >= OrphanTimeout)
                 {
                     logger.LogInformation("BetterGI 主程序没有运行，后台进程退出");
-                    RootProcessClient.ShutdownApplication();
+                    await ExitAsync().ConfigureAwait(false);
                     return;
                 }
             }
@@ -234,6 +235,19 @@ internal sealed class BackgroundGameHost(RootProcessClient client, GameReporter 
         Interlocked.Exchange(ref _isReloadPending, 1);
         ReloadWhenIdle();
     }
+
+    /// <inheritdoc />
+    public Task ExitAsync() => ExternalDispatch.OnUiAsync(async () =>
+    {
+        // 桌面分身里的游戏不在这里关闭，由主程序注销分身时一并结束
+        if (bootstrap.Context.IsWebView)
+        {
+            await runtime.CloseGameAsync();
+        }
+
+        // 没有打开云原神时由这里结束进程；关闭云原神时进程已经开始退出，重复调用不起作用
+        RootProcessClient.ShutdownApplication();
+    });
 
     /// <summary>
     /// 连接主程序后立即上报一次；重新连接时补读设置。

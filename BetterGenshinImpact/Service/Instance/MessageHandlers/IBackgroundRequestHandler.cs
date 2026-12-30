@@ -26,4 +26,9 @@ internal interface IBackgroundRequestHandler
     /// 软件设置或账号设置已由主程序更新。
     /// </summary>
     void OnSettingsChanged();
+
+    /// <summary>
+    /// 退出云原神，然后结束本进程。
+    /// </summary>
+    Task ExitAsync();
 }

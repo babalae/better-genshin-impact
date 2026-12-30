@@ -275,7 +275,7 @@ internal sealed class InstanceConnection : IAsyncDisposable
             if (request.Operation == InstanceOperations.Exit && response.Success == true)
             {
                 // 必须先完整写回成功响应再退出，避免主程序把正常结束误判为断开
-                RootProcessClient.ShutdownApplication();
+                _owner.OnExitAccepted();
             }
         }
         catch (Exception exception) when (exception is IOException or OperationCanceledException or ObjectDisposedException)

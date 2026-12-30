@@ -23,7 +23,7 @@ namespace BetterGenshinImpact.GameTask.Runtime.WebPage;
 /// </para>
 /// <para>
 /// 固定 1080P 的宿主窗口默认在后台渲染，由用户在主程序决定是否显示。用户关闭窗口只是收起；
-/// 关闭游戏（<see cref="CloseGame"/>）才真正关闭窗口，后台进程随之退出。
+/// 关闭游戏（<see cref="CloseGameAsync"/>）才真正关闭窗口，后台进程随之退出。
 /// </para>
 /// </summary>
 public sealed class WebPageRuntimeProvider(
@@ -165,20 +165,18 @@ public sealed class WebPageRuntimeProvider(
     }
 
     /// <summary>
-    /// 关闭云原神，后台进程随之退出（见 <see cref="OnHostClosed"/>）
+    /// 退出并关闭云原神，后台进程随之退出（见 <see cref="OnHostClosed"/>）。没有打开时不做任何事
     /// </summary>
-    public void CloseGame(GameRuntime? current)
+    public Task CloseGameAsync(GameRuntime? current)
     {
         var dispatcher = Application.Current.Dispatcher;
-        if (dispatcher.CheckAccess())
-        {
-            _host?.CloseGame();
-        }
-        else
-        {
-            dispatcher.Invoke(() => _host?.CloseGame());
-        }
+        return dispatcher.CheckAccess() ? CloseHostAsync() : dispatcher.InvokeAsync(CloseHostAsync).Task.Unwrap();
     }
+
+    /// <summary>
+    /// 关闭宿主窗口。在 UI 线程上调用
+    /// </summary>
+    private Task CloseHostAsync() => _host?.CloseGameAsync() ?? Task.CompletedTask;
 
     /// <summary>
     /// 将后台 1080P 网页宿主移到鼠标所在的屏幕并激活，供用户完成登录或直接操作页面。
@@ -214,9 +212,10 @@ public sealed class WebPageRuntimeProvider(
     private CloudWebHostWindow EnsureHost()
     {
         var isVisible = false;
-        if (_host is { IsClosed: false } existing)
+        if (_host is { } existing)
         {
-            if (!existing.IsBroken)
+            // 正在关闭的也直接返回，由调用方按已关闭处理：进程随后就会退出，不能再打开新窗口
+            if (existing.IsClosed || !existing.IsBroken)
             {
                 return existing;
             }
@@ -226,7 +225,7 @@ public sealed class WebPageRuntimeProvider(
             _host = null;
             // 截图器已经随断开停止；这里正处于新的启动过程中，不能再请求停止
             existing.StopCaptureBeforeCloseAsync = null;
-            existing.CloseGame();
+            _ = existing.CloseGameAsync();
         }
 
         var host = hostFactory();

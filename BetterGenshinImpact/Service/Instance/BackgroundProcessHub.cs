@@ -411,6 +411,12 @@ public sealed class BackgroundProcessHub : IHostedService, IAsyncDisposable, IIn
     }
 
     /// <inheritdoc />
+    void IInstanceConnectionOwner.OnExitAccepted()
+    {
+        // 主程序不接受退出请求
+    }
+
+    /// <inheritdoc />
     bool IInstanceConnectionOwner.ReceiveRelativeMouseBatch(InstanceConnection connection, ulong firstSequence,
         IReadOnlyList<RelativeMouseSample> samples) => false;
 
