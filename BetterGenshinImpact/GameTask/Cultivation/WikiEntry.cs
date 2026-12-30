@@ -30,7 +30,7 @@ internal sealed record WikiEntry
     [JsonProperty("id")]
     public int Id { get; init; }
 
-    /// <summary>图标地址。</summary>
+    /// <summary>图标地址。角色、武器、圣遗物和养成材料取自养成计算器，没有收录时为 null；其余取自观测枢。</summary>
     [JsonProperty("icon")]
     public string? Icon { get; init; }
 

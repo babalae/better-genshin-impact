@@ -11,7 +11,7 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.CultivationTests;
 /// <summary>养成资料：内置内容、来源解析、联网更新，以及秘境材料的开放日。</summary>
 public sealed class CultivationDataTests
 {
-    /// <summary>观测枢的响应，以地址中的频道或词条编号索引：一个新角色、它用到的新首领材料和新周本材料，以及图标改变的旧角色。</summary>
+    /// <summary>观测枢和养成计算器的响应，以地址的结尾索引：一个新角色、它用到的新首领材料和新周本材料，以及已经收录的旧角色。</summary>
     private static readonly Dictionary<string, string> WikiResponses = new()
     {
         ["channel_id=25"] = """
@@ -40,6 +40,20 @@ public sealed class CultivationDataTests
             """,
         ["entry_page_id=999012"] = """
             {"retcode":0,"data":{"page":{"modules":[{"components":[{"component_id":"material_base_info","data":"{\"materials\":{\"value\":\"<p>【新秘境】追忆：示例Ⅱ/Ⅲ/Ⅳ</p>\"}}"}]}]}}}
+            """,
+        ["avatar/list"] = """
+            {"retcode":0,"data":{"list":[
+              {"id":10009999,"name":"新角色","icon":"https://example.com/calculator-new.png","element_attr_id":3,"max_level":90,
+               "skill_list":[{"group_id":1,"max_level":10},{"group_id":2,"max_level":1}]},
+              {"id":10000120,"name":"爱诺","icon":"https://example.com/calculator-aino.png","element_attr_id":3,"max_level":90,"skill_list":[]}
+            ]}}
+            """,
+        ["batch_compute"] = """
+            {"retcode":0,"data":{"overall_consume":[
+              {"id":1,"name":"新首领材料","icon":"https://example.com/calculator-boss.png"},
+              {"id":2,"name":"幽光星星","icon":"https://example.com/calculator-other.png"},
+              {"id":3,"name":"没有收录","icon":"https://example.com/calculator-unknown.png"}
+            ]}}
             """
     };
 
@@ -62,8 +76,11 @@ public sealed class CultivationDataTests
         Assert.True(data.Weapons.Count >= 255);
         Assert.All(data.Characters.Values, item => Assert.True(item is { Rarity: 4 or 5, Element.Length: 1, WeaponType.Length: > 0, TalentSeries: not null, ReleaseDate: not null, Icon: not null }, item.Name));
         Assert.All(data.Weapons.Values, item => Assert.True(item is { Rarity: > 0, WeaponType.Length: > 0, MonsterSeries.Count: 2 }, item.Name));
-        // 观测枢还没有建词条的新武器暂时没有图标
-        Assert.InRange(data.Weapons.Values.Count(item => item.Icon is null), 0, 3);
+        // 角色、武器和它们的材料都已经有养成计算器的图标，运行时不需要再请求
+        Assert.All(new[] { WikiSection.Characters, WikiSection.Weapons }, section => Assert.Empty(data.GetNamesWithoutIcon(section)));
+        Assert.All(data.Characters.Values.SelectMany(item => new[] { item.Icon, data.FindIcon([item.Specialty!]), data.FindIcon([item.BossMaterial!]), data.FindIcon([item.WeeklyMaterial!]) })
+            .Concat(data.Weapons.Values.Select(item => item.Icon)).Append(data.FindIcon(["摩拉"])).Append(data.FindIcon(["逐影猎人"])),
+            icon => Assert.Contains("/e20200928calculate/", icon));
 
         Assert.Equal("北风狼", data.MaterialSources["北风之尾"]);
         Assert.Equal("实验性场力发生装置", data.MaterialSources["「图比昂装置」"]);
@@ -134,7 +151,7 @@ public sealed class CultivationDataTests
         Assert.Equal("今昔剧画", CultivationData.GetSeriesName(["今昔剧画之恶尉", "今昔剧画之虎啮", "今昔剧画之一角", "今昔剧画之鬼人"]));
     }
 
-    /// <summary>联网结果补充新角色和新材料，排在最前；已有角色只更新图标，材料和日期保留。</summary>
+    /// <summary>联网结果补充新角色和新材料，排在最前，图标取自养成计算器；已有角色的图标、材料和日期保留。</summary>
     [Fact]
     public async Task Catalog_UpdatesFromWiki()
     {
@@ -145,14 +162,18 @@ public sealed class CultivationDataTests
             (added.Rarity, added.Element, added.WeaponType, added.TalentSeries, added.WeeklyMaterial, added.Specialty, added.BossMaterial));
         Assert.Equal(["异海"], added.MonsterSeries);
         Assert.Equal(("新首领", "新秘境"), (data.MaterialSources["新首领材料"], data.MaterialSources["新周本材料"]));
-        Assert.StartsWith("https://example.com/new.png", added.Icon);
+        Assert.StartsWith("https://example.com/calculator-new.png", added.Icon);
+        Assert.StartsWith("https://example.com/calculator-boss.png", data.FindIcon(["新首领材料"]));
+        // 计算器没有返回的不使用观测枢的图标；已经有图标的不改变
+        Assert.Null(data.FindIcon(["新周本材料"]));
+        Assert.Equal(CultivationData.BuiltIn.FindIcon(["幽光星星"]), data.FindIcon(["幽光星星"]));
+        Assert.Equal(0, data.GetOrder(["没有收录"]));
         Assert.Equal(0, data.GetOrder(["任务道具"]));
         Assert.DoesNotContain("旅行者·水", data.Characters.Keys);
 
         var old = CultivationData.BuiltIn.Characters["爱诺"];
-        Assert.StartsWith("https://example.com/aino.png", data.Characters["爱诺"].Icon);
-        Assert.Equal((old.Order, old.ReleaseDate, old.TalentSeries, old.Element), (data.Characters["爱诺"].Order, data.Characters["爱诺"].ReleaseDate,
-            data.Characters["爱诺"].TalentSeries, data.Characters["爱诺"].Element));
+        Assert.Equal((old.Icon, old.Order, old.ReleaseDate, old.TalentSeries, old.Element), (data.Characters["爱诺"].Icon, data.Characters["爱诺"].Order,
+            data.Characters["爱诺"].ReleaseDate, data.Characters["爱诺"].TalentSeries, data.Characters["爱诺"].Element));
         // 浏览角色时在所属地区中排在最前
         var group = new QuickRunIndex(new QuickRunIndexSource { Cultivation = data }).Browse(QuickRunCategory.Characters)
             .Single(item => item.Results.Any(result => result.Character == added));
@@ -191,8 +212,13 @@ public sealed class CultivationDataTests
 
         /// <inheritdoc />
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => respond(request.RequestUri!.AbsoluteUri) is { } content
+        {
+            // 养成计算器没有来源页时返回 403
+            if (request.RequestUri!.AbsoluteUri.Contains("e20200928calculate", StringComparison.Ordinal) && request.Headers.Referrer is null)
+                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden));
+            return respond(request.RequestUri.AbsoluteUri) is { } content
                 ? Task.FromResult(new HttpResponseMessage { Content = new StringContent(content) })
                 : throw new HttpRequestException("断网");
+        }
     }
 }
