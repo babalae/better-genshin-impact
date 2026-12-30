@@ -22,7 +22,7 @@ internal class QuickTeleportTrigger : ITaskTrigger
     public int Priority => 21;
     public bool IsExclusive { get; set; }
 
-    public GameUiCategory SupportedGameUiCategory => GameUiCategory.BigMap;
+    public bool SupportsGameUiCategory(GameUiCategory category) => category == GameUiCategory.BigMap;
 
     private QuickTeleportAssets? _assets;
 

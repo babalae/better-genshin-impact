@@ -26,12 +26,7 @@ public class BitBltCapture : IGameCapture
 
     public void Start(nint hWnd, Dictionary<string, object>? settings = null)
     {
-        if (settings == null || !settings.TryGetValue("autoFixWin11BitBlt", out var value)) return;
-        if (value is true)
-        {
-            BitBltRegistryHelper.SetDirectXUserGlobalSettings();
-        }
-
+        // Win11 下需要关闭窗口化优化才能使用 BitBlt，由调用方在游戏启动前处理
         _lockSlim.EnterWriteLock();
         try
         {

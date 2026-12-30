@@ -34,10 +34,6 @@ public class SkillCdTrigger : ITaskTrigger
 
     public int Priority => 10;
     public bool IsExclusive => false;
-    /// <summary>
-    /// 在所有UI场景下都运行（包括大地图），确保遮罩层能处理消失
-    /// </summary>
-    public GameUiCategory SupportedGameUiCategory => GameUiCategory.Unknown;
 
     private readonly double[] _cds = new double[4];
     private readonly bool[] _prevKeys = new bool[4];
@@ -153,7 +149,7 @@ public class SkillCdTrigger : ITaskTrigger
     }
 
     /// <summary>
-    /// 截图回调处理
+    /// 截图回调处理。持续检查归类为 Unknown 的界面，在切换到其他界面时利用调度宽限期清理遮罩。
     /// </summary>
     public void OnCapture(CaptureContent content)
     {

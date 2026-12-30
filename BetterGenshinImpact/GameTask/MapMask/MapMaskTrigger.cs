@@ -29,7 +29,8 @@ public class MapMaskTrigger : ITaskTrigger
     public int Priority => 1; // 低优先级
     public bool IsExclusive => false;
 
-    public GameUiCategory SupportedGameUiCategory => GameUiCategory.Unknown;
+    public bool SupportsGameUiCategory(GameUiCategory category) =>
+        category is GameUiCategory.BigMap or GameUiCategory.Unknown;
 
     private readonly MapMaskConfig _config = TaskContext.Instance().Config.MapMaskConfig;
     private readonly string _mapMatchingMethod = TaskContext.Instance().Config.PathingConditionConfig.MapMatchingMethod;

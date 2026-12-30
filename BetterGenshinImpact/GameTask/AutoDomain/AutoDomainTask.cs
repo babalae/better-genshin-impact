@@ -13,10 +13,12 @@ using BetterGenshinImpact.GameTask.Common.Map;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Service.Notification;
+using BetterGenshinImpact.Service.Notification.Model;
 using BetterGenshinImpact.Core.Mask;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -31,7 +33,7 @@ using BetterGenshinImpact.Service.Notification.Model.Enum;
 using static BetterGenshinImpact.GameTask.Common.TaskControl;
 using static Vanara.PInvoke.Kernel32;
 using static Vanara.PInvoke.User32;
-using Microsoft.Extensions.Localization;
+using BetterGenshinImpact.GameTask.I18n;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using BetterGenshinImpact.GameTask.AutoArtifactSalvage;
@@ -118,25 +120,22 @@ public partial class AutoDomainTask : ISoloTask<Dictionary<string, int>>
 
         _resinPriorityListWhenSpecifyUse = ResinUseRecord.BuildFromDomainParam(taskParam);
 
-        IStringLocalizer<AutoDomainTask> stringLocalizer =
-            App.GetService<IStringLocalizer<AutoDomainTask>>() ?? throw new NullReferenceException();
-        CultureInfo cultureInfo = new CultureInfo(TaskContext.Instance().Config.OtherConfig.GameCultureInfoName);
-        this.challengeCompletedLocalizedString = stringLocalizer.WithCultureGet(cultureInfo, "挑战达成");
-        this.autoLeavingLocalizedString = stringLocalizer.WithCultureGet(cultureInfo, "自动退出");
-        this.skipLocalizedString = stringLocalizer.WithCultureGet(cultureInfo, "跳过");
-        this.leyLineDisorderLocalizedString = stringLocalizer.WithCultureGet(cultureInfo, "地脉异常");
-        this.clickanywheretocloseLocalizedString = stringLocalizer.WithCultureGet(cultureInfo, "点击任意位置关闭");
-        this.matchingChallengeString = stringLocalizer.WithCultureGet(cultureInfo, "匹配挑战");
-        this.rapidformationString = stringLocalizer.WithCultureGet(cultureInfo, "快速编队");
-        this.limitedFullyString = stringLocalizer.WithCultureGet(cultureInfo, "限时全部开放");
-        this.limitedFullyAllString = stringLocalizer.WithCultureGet(cultureInfo, "限时开放");
-        this.singlePlayerChallengeString = stringLocalizer.WithCultureGet(cultureInfo, "单人挑战");
-        this.startChallengeString = stringLocalizer.WithCultureGet(cultureInfo, "开始挑战");
-        this.retryDomainPromptPattern = stringLocalizer.WithCultureGet(cultureInfo, "是否仍要.*挑战.*秘境");
-        this.petrifiedTreeString = stringLocalizer.WithCultureGet(cultureInfo, "石化古树");
-        this.insufficientCountString = stringLocalizer.WithCultureGet(cultureInfo, "数量不足");
-        this.replenishResinString = stringLocalizer.WithCultureGet(cultureInfo, "补充原粹树脂");
-        this.cancelButtonString = stringLocalizer.WithCultureGet(cultureInfo, "取消");
+        this.challengeCompletedLocalizedString = GameTextService.Instance.Get(GameTextKeys.Domain.ChallengeCompleted);
+        this.autoLeavingLocalizedString = GameTextService.Instance.Get(GameTextKeys.Domain.AutoLeaving);
+        this.skipLocalizedString = GameTextService.Instance.Get(GameTextKeys.Common.Skip);
+        this.leyLineDisorderLocalizedString = GameTextService.Instance.Get(GameTextKeys.Domain.LeyLineDisorder);
+        this.clickanywheretocloseLocalizedString = GameTextService.Instance.Get(GameTextKeys.Common.ClickAnywhereToClose);
+        this.matchingChallengeString = GameTextService.Instance.Get(GameTextKeys.Domain.MatchingChallenge);
+        this.rapidformationString = GameTextService.Instance.Get(GameTextKeys.Domain.QuickSetup);
+        this.limitedFullyString = GameTextService.Instance.Get(GameTextKeys.Domain.LimitedTimeFullyOpen);
+        this.limitedFullyAllString = GameTextService.Instance.Get(GameTextKeys.Domain.LimitedTimeOpen);
+        this.singlePlayerChallengeString = GameTextService.Instance.Get(GameTextKeys.Domain.SinglePlayerChallenge);
+        this.startChallengeString = GameTextService.Instance.Get(GameTextKeys.Domain.StartChallenge);
+        this.retryDomainPromptPattern = GameTextService.Instance.Get(GameTextKeys.Domain.RetryPrompt);
+        this.petrifiedTreeString = GameTextService.Instance.Get(GameTextKeys.Domain.PetrifiedTree);
+        this.insufficientCountString = GameTextService.Instance.Get(GameTextKeys.Resin.Insufficient);
+        this.replenishResinString = GameTextService.Instance.Get(GameTextKeys.Resin.ReplenishOriginal);
+        this.cancelButtonString = GameTextService.Instance.Get(GameTextKeys.Common.Cancel);
     }
 
     /// <summary>
@@ -145,24 +144,30 @@ public partial class AutoDomainTask : ISoloTask<Dictionary<string, int>>
     /// </summary>
     private static string ResolveUseButtonPattern()
     {
-        IStringLocalizer<AutoDomainTask> stringLocalizer =
-            App.GetService<IStringLocalizer<AutoDomainTask>>() ?? throw new NullReferenceException();
-        CultureInfo cultureInfo = new CultureInfo(TaskContext.Instance().Config.OtherConfig.GameCultureInfoName);
-        return stringLocalizer.WithCultureGet(cultureInfo, "使用");
+        return GameTextService.Instance.Get(GameTextKeys.Common.Use);
     }
+
+    /// <summary>
+    /// 树脂中文名（配置与调用方内部使用）→ 游戏文本 key
+    /// </summary>
+    private static readonly FrozenDictionary<string, string> ResinNameGameTextKeys = new Dictionary<string, string>
+    {
+        ["原粹树脂"] = GameTextKeys.Resin.Original,
+        ["浓缩树脂"] = GameTextKeys.Resin.Condensed,
+        ["须臾树脂"] = GameTextKeys.Resin.Transient,
+        ["脆弱树脂"] = GameTextKeys.Resin.Fragile,
+    }.ToFrozenDictionary();
 
     /// <summary>
     /// 解析树脂名称的本地化匹配串，同一个 idiom 用于 <see cref="PressUseResin(List{Region}, string, string)"/>。
     /// <paramref name="resinName"/> 是内部使用的中文 key（20/40 原粹树脂已在调用前折叠为"原粹树脂"）；
-    /// 若资源里没有对应条目（如 zh-Hans，或调用方已经传入本地化后的值），本地化器会原样回退返回入参本身，
-    /// 因此对已本地化的调用方（future PR-B）是无操作的、向后兼容的。
+    /// 未登记的名称（例如调用方已经传入本地化后的值）原样返回，因此对已本地化的调用方是无操作的、向后兼容的。
     /// </summary>
     private static string ResolveResinNamePattern(string resinName)
     {
-        IStringLocalizer<AutoDomainTask> stringLocalizer =
-            App.GetService<IStringLocalizer<AutoDomainTask>>() ?? throw new NullReferenceException();
-        CultureInfo cultureInfo = new CultureInfo(TaskContext.Instance().Config.OtherConfig.GameCultureInfoName);
-        return stringLocalizer.WithCultureGet(cultureInfo, resinName);
+        return ResinNameGameTextKeys.TryGetValue(resinName, out var key)
+            ? GameTextService.Instance.Get(key)
+            : resinName;
     }
 
     private static RecognitionObject GetConfirmRa(params string[] targetText)
@@ -255,7 +260,7 @@ public partial class AutoDomainTask : ISoloTask<Dictionary<string, int>>
             await Delay(2000, ct);
 
             await ArtifactSalvage();
-            Notify.Event(NotificationEvent.DomainEnd).Success("自动秘境结束");
+            DomainNotificationData.CreateSuccess(NotificationEvent.DomainEnd, "自动秘境结束", _rewardSummary).Send();
             return new Dictionary<string, int>(_rewardSummary);
         }
         finally
@@ -1570,10 +1575,9 @@ public partial class AutoDomainTask : ISoloTask<Dictionary<string, int>>
             // 继续向下执行
         }
         
-        Notify.Event(NotificationEvent.DomainReward).Success("自动秘境奖励领取");
-
         Sleep(1000, _ct);
-        await TryRecognizeRewardResult();
+        var rewards = await TryRecognizeRewardResult();
+        DomainNotificationData.CreateSuccess(NotificationEvent.DomainReward, "自动秘境奖励领取", rewards).Send();
         if (_guidePlanning && UpdateGuideAfterReward(isLastTurn)) isLastTurn = true;
 
         for (var i = 0; i < 30; i++)
@@ -1641,11 +1645,15 @@ public partial class AutoDomainTask : ISoloTask<Dictionary<string, int>>
         throw new NormalEndException("未检测到秘境结束，可能是背包物品已满。");
     }
 
-    private async Task TryRecognizeRewardResult()
+    /// <summary>
+    /// 识别本轮奖励并计入累计汇总。未启用识别、结果页未就绪或识别失败时返回 null，取消和正常结束异常继续向上抛出。
+    /// </summary>
+    /// <returns>本轮奖励；识别结果可能为空字典，未完成识别时为 null。</returns>
+    private async Task<Dictionary<string, int>?> TryRecognizeRewardResult()
     {
         if (!_taskParam.ShouldRecognizeRewards() || (_guideRewardResolutionUnsupported && !_taskParam.RewardRecognitionEnabled))
         {
-            return;
+            return null;
         }
 
         try
@@ -1653,7 +1661,7 @@ public partial class AutoDomainTask : ISoloTask<Dictionary<string, int>>
             if (!await WaitForRewardResultReady())
             {
                 Logger.LogWarning("自动秘境：奖励结果页未检测到退出按钮，已跳过本轮奖励识别");
-                return;
+                return null;
             }
 
             // 使用多页识别（自动检测是否需要翻页）
@@ -1676,11 +1684,15 @@ public partial class AutoDomainTask : ISoloTask<Dictionary<string, int>>
             {
                 Logger.LogWarning("自动秘境：本轮奖励识别结果为空");
             }
+
+            return rewards;
         }
         catch (Exception e) when (e is not OperationCanceledException and not NormalEndException)
         {
             Logger.LogWarning(e, "自动秘境：奖励识别失败，已跳过本轮奖励汇总");
         }
+
+        return null;
     }
 
     private async Task<bool> WaitForRewardResultReady()

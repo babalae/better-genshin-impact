@@ -1,4 +1,4 @@
-﻿using BetterGenshinImpact.GameTask.Common.BgiVision;
+using BetterGenshinImpact.GameTask.Common.BgiVision;
 using System;
 using System.Threading;
 using System.Threading.Tasks;

@@ -35,6 +35,9 @@
   "IsEnableUninstallDelayUntilReboot": true,
   "IsEnvironmentVariable": false,
   "OverlayInstallRemoveExt": "exe,dll,pdb",
+  "OverlayInstallRemovePatterns": [
+    "!Plugins/**"
+  ],
   "UnpackingPassword": null,
   "MessageOfPage1": null,
   "MessageOfPage2": null,

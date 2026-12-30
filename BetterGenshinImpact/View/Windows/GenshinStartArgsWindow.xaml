@@ -1,0 +1,502 @@
+<ui:FluentWindow x:Class="BetterGenshinImpact.View.Windows.GenshinStartArgsWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+                 xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
+                 xmlns:vm="clr-namespace:BetterGenshinImpact.ViewModel.Windows"
+                 Title="{i18n:T 启动参数设置}"
+                 Width="780"
+                 Height="840"
+                 MinWidth="640"
+                 MinHeight="560"
+                 d:DataContext="{d:DesignInstance Type=vm:GenshinStartArgsViewModel}"
+                 d:DesignHeight="840"
+                 d:DesignWidth="780"
+                 ExtendsContentIntoTitleBar="True"
+                 FontFamily="{StaticResource TextThemeFontFamily}"
+                 Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                 WindowBackdropType="Mica"
+                 WindowCornerPreference="Round"
+                 WindowStartupLocation="CenterOwner"
+                 mc:Ignorable="d">
+    <ui:FluentWindow.Resources>
+        <Style x:Key="SectionCardStyle" TargetType="Border">
+            <Setter Property="Padding" Value="18" />
+            <Setter Property="Margin" Value="0,0,0,12" />
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="12" />
+        </Style>
+
+        <Style x:Key="SectionIconStyle" TargetType="Border">
+            <Setter Property="Width" Value="38" />
+            <Setter Property="Height" Value="38" />
+            <Setter Property="Margin" Value="0,0,12,0" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Setter Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+            <Setter Property="CornerRadius" Value="10" />
+        </Style>
+
+        <Style x:Key="SectionTitleStyle" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+        <Style x:Key="DescriptionStyle" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,3,0,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+        <Style x:Key="ArgumentTagStyle" TargetType="Border">
+            <Setter Property="Margin" Value="8,0,0,0" />
+            <Setter Property="Padding" Value="6,1" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+            <Setter Property="CornerRadius" Value="4" />
+        </Style>
+
+        <Style x:Key="SettingRowSeparatorStyle" TargetType="Separator">
+            <Setter Property="Margin" Value="0,14" />
+            <Setter Property="BorderThickness" Value="0,1,0,0" />
+        </Style>
+
+        <Style x:Key="PresetButtonStyle"
+               BasedOn="{StaticResource {x:Type ui:Button}}"
+               TargetType="ui:Button">
+            <Setter Property="Padding" Value="14,12" />
+            <Setter Property="Margin" Value="0,0,8,0" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Top" />
+            <Setter Property="Command" Value="{Binding ApplyPresetCommand}" />
+        </Style>
+
+        <Style x:Key="PresetActiveBorderStyle" TargetType="Border">
+            <Setter Property="Margin" Value="0,0,8,0" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+        </Style>
+
+        <Style x:Key="RecommendBadgeStyle" TargetType="Border">
+            <Setter Property="Padding" Value="6,1" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+            <Setter Property="CornerRadius" Value="4" />
+        </Style>
+
+        <DataTemplate x:Key="DisplayModeItemTemplate" DataType="{x:Type vm:GenshinDisplayModeOption}">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock VerticalAlignment="Center" Text="{Binding Title}" />
+                <Border Style="{StaticResource ArgumentTagStyle}" Visibility="{Binding HasArgument, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <TextBlock FontFamily="Consolas"
+                               FontSize="11"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               Text="{Binding Argument}" />
+                </Border>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate x:Key="ResolutionItemTemplate" DataType="{x:Type vm:GenshinResolutionOption}">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock VerticalAlignment="Center" Text="{Binding Title}" />
+                <TextBlock Margin="8,0,0,0"
+                           VerticalAlignment="Center"
+                           FontSize="12"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                           Text="{Binding Hint}"
+                           Visibility="{Binding HasHint, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            </StackPanel>
+        </DataTemplate>
+    </ui:FluentWindow.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ui:TitleBar Title="{i18n:T 启动参数设置}">
+            <ui:TitleBar.Icon>
+                <ui:SymbolIcon Symbol="Play24" />
+            </ui:TitleBar.Icon>
+        </ui:TitleBar>
+
+        <ScrollViewer Grid.Row="1"
+                      Margin="24,8,24,0"
+                      HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="0,0,0,12">
+                <ui:InfoBar Margin="0,0,0,12"
+                            IsClosable="False"
+                            IsOpen="{Binding IsChildSession, Mode=OneWay}"
+                            Message="{i18n:T 当前是子会话实例，启动游戏时会强制使用 1920 × 1080 无边框窗口，这里的显示模式和分辨率不会生效。}"
+                            Severity="Informational" />
+
+                <!--  快速配置  -->
+                <Border Style="{StaticResource SectionCardStyle}">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource SectionIconStyle}">
+                                <ui:SymbolIcon Symbol="Flash24" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource SectionTitleStyle}" Text="{i18n:T 快速配置}" />
+                                <TextBlock Style="{StaticResource DescriptionStyle}" Text="{i18n:T 一键套用常用配置，套用后仍可在下方继续调整}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid Margin="0,14,-8,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <ui:Button Grid.Column="0"
+                                       CommandParameter="{x:Static vm:GenshinStartArgsViewModel.PresetBorderless1080}"
+                                       Style="{StaticResource PresetButtonStyle}">
+                                <StackPanel>
+                                    <Grid>
+                                        <ui:SymbolIcon HorizontalAlignment="Left"
+                                                       FontSize="22"
+                                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                                       Symbol="FullScreenMaximize24" />
+                                        <Border Style="{StaticResource RecommendBadgeStyle}" Visibility="{Binding IsPresetBorderless1080Recommended, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                            <TextBlock FontSize="11"
+                                                       Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"
+                                                       Text="{i18n:T 推荐}" />
+                                        </Border>
+                                    </Grid>
+                                    <TextBlock Margin="0,10,0,0"
+                                               FontWeight="SemiBold"
+                                               Text="{i18n:T 1080P 无边框窗口}"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Style="{StaticResource DescriptionStyle}" Text="{i18n:T 1920 × 1080 · BetterGI 识别效果最好}" />
+                                </StackPanel>
+                            </ui:Button>
+                            <Border Grid.Column="0"
+                                    Style="{StaticResource PresetActiveBorderStyle}"
+                                    Visibility="{Binding IsPresetBorderless1080Active, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
+                            <ui:Button Grid.Column="1"
+                                       CommandParameter="{x:Static vm:GenshinStartArgsViewModel.PresetWindowed1080}"
+                                       Style="{StaticResource PresetButtonStyle}">
+                                <StackPanel>
+                                    <Grid>
+                                        <ui:SymbolIcon HorizontalAlignment="Left"
+                                                       FontSize="22"
+                                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                                       Symbol="Window24" />
+                                        <Border Style="{StaticResource RecommendBadgeStyle}" Visibility="{Binding IsPresetWindowed1080Recommended, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                            <TextBlock FontSize="11"
+                                                       Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"
+                                                       Text="{i18n:T 推荐}" />
+                                        </Border>
+                                    </Grid>
+                                    <TextBlock Margin="0,10,0,0"
+                                               FontWeight="SemiBold"
+                                               Text="{i18n:T 1080P 窗口}"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Style="{StaticResource DescriptionStyle}" Text="{i18n:T 1920 × 1080 · 带标题栏，可拖动位置}" />
+                                </StackPanel>
+                            </ui:Button>
+                            <Border Grid.Column="1"
+                                    Style="{StaticResource PresetActiveBorderStyle}"
+                                    Visibility="{Binding IsPresetWindowed1080Active, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
+                            <ui:Button Grid.Column="2"
+                                       CommandParameter="{x:Static vm:GenshinStartArgsViewModel.PresetBorderlessNative}"
+                                       Style="{StaticResource PresetButtonStyle}">
+                                <StackPanel>
+                                    <ui:SymbolIcon HorizontalAlignment="Left"
+                                                   FontSize="22"
+                                                   Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                                   Symbol="Desktop24" />
+                                    <TextBlock Margin="0,10,0,0"
+                                               FontWeight="SemiBold"
+                                               Text="{i18n:T 当前分辨率无边框窗口}"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Style="{StaticResource DescriptionStyle}">
+                                        <Run Text="{Binding NativeResolutionText, Mode=OneWay}" /><Run Text=" · " /><Run Text="{i18n:T 铺满屏幕，效果接近全屏}" />
+                                    </TextBlock>
+                                </StackPanel>
+                            </ui:Button>
+                            <Border Grid.Column="2"
+                                    Style="{StaticResource PresetActiveBorderStyle}"
+                                    Visibility="{Binding IsPresetBorderlessNativeActive, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!--  详细设置  -->
+                <Border Style="{StaticResource SectionCardStyle}">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource SectionIconStyle}">
+                                <ui:SymbolIcon Symbol="Options24" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource SectionTitleStyle}" Text="{i18n:T 详细设置}" />
+                                <TextBlock Style="{StaticResource DescriptionStyle}" Text="{i18n:T 每一项都可以单独设置，选择“不指定”时沿用游戏内的设置}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!--  显示模式  -->
+                        <Grid Margin="0,16,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="260" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,16,0">
+                                <TextBlock Text="{i18n:T 显示模式}" />
+                                <TextBlock Style="{StaticResource DescriptionStyle}" Text="{Binding SelectedDisplayMode.Description}" />
+                            </StackPanel>
+                            <ComboBox Grid.Column="1"
+                                      VerticalAlignment="Top"
+                                      ItemTemplate="{StaticResource DisplayModeItemTemplate}"
+                                      ItemsSource="{Binding DisplayModes}"
+                                      SelectedItem="{Binding SelectedDisplayMode, Mode=TwoWay}" />
+                        </Grid>
+
+                        <Separator Style="{StaticResource SettingRowSeparatorStyle}" />
+
+                        <!--  分辨率  -->
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="260" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,16,0">
+                                <TextBlock Text="{i18n:T 分辨率}" />
+                                <TextBlock Style="{StaticResource DescriptionStyle}" Text="{i18n:T 游戏画面的宽 × 高（像素）。BetterGI 推荐 16:9 的分辨率，1920 × 1080 识别效果最好}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1">
+                                <ComboBox ItemTemplate="{StaticResource ResolutionItemTemplate}"
+                                          ItemsSource="{Binding Resolutions}"
+                                          MaxDropDownHeight="420"
+                                          SelectedItem="{Binding SelectedResolution, Mode=TwoWay}" />
+                                <Grid Margin="0,8,0,0" Visibility="{Binding IsCustomResolution, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:NumberBox Grid.Column="0"
+                                                  ClearButtonEnabled="False"
+                                                  MaxDecimalPlaces="0"
+                                                  Maximum="15360"
+                                                  Minimum="320"
+                                                  PlaceholderText="{i18n:T 宽}"
+                                                  SpinButtonPlacementMode="Hidden"
+                                                  Value="{Binding CustomWidth, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBlock Grid.Column="1"
+                                               Margin="8,0"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                               Text="×" />
+                                    <ui:NumberBox Grid.Column="2"
+                                                  ClearButtonEnabled="False"
+                                                  MaxDecimalPlaces="0"
+                                                  Maximum="8640"
+                                                  Minimum="240"
+                                                  PlaceholderText="{i18n:T 高}"
+                                                  SpinButtonPlacementMode="Hidden"
+                                                  Value="{Binding CustomHeight, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                </Grid>
+                            </StackPanel>
+                        </Grid>
+
+                        <!--  分辨率提醒 + 一键修正  -->
+                        <Border Margin="0,12,0,0"
+                                Padding="14,10"
+                                Background="{DynamicResource InfoBarWarningSeverityBackgroundBrush}"
+                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Visibility="{Binding HasResolutionWarning, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:SymbolIcon Margin="0,0,10,0"
+                                               VerticalAlignment="Center"
+                                               FontSize="18"
+                                               Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                               Filled="True"
+                                               Symbol="Warning24" />
+                                <TextBlock Grid.Column="1"
+                                           VerticalAlignment="Center"
+                                           FontSize="12"
+                                           Text="{Binding ResolutionWarning}"
+                                           TextWrapping="Wrap" />
+                                <ui:Button Grid.Column="2"
+                                           Margin="12,0,0,0"
+                                           VerticalAlignment="Center"
+                                           Command="{Binding FixResolutionCommand}"
+                                           Content="{Binding ResolutionFixText}"
+                                           Icon="{ui:SymbolIcon Wrench24}" />
+                            </Grid>
+                        </Border>
+
+                        <Separator Style="{StaticResource SettingRowSeparatorStyle}" />
+
+                        <!--  显示器  -->
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="260" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,16,0">
+                                <TextBlock Text="{i18n:T 显示器}" />
+                                <TextBlock Style="{StaticResource DescriptionStyle}" Text="{i18n:T 有多块屏幕时，指定游戏在哪块屏幕上打开}" />
+                            </StackPanel>
+                            <ComboBox Grid.Column="1"
+                                      VerticalAlignment="Top"
+                                      DisplayMemberPath="Title"
+                                      ItemsSource="{Binding Monitors}"
+                                      SelectedItem="{Binding SelectedMonitor, Mode=TwoWay}" />
+                        </Grid>
+
+                        <Separator Style="{StaticResource SettingRowSeparatorStyle}" />
+
+                        <!--  其他参数  -->
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="260" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,16,0">
+                                <TextBlock>
+                                    <Run Text="{i18n:T 其他参数}" />
+                                    <Run Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="{i18n:T （高级）}" />
+                                </TextBlock>
+                                <TextBlock Style="{StaticResource DescriptionStyle}" Text="{i18n:T 上面没有提供的参数，会原样追加到最后。不了解请留空}" />
+                            </StackPanel>
+                            <ui:TextBox Grid.Column="1"
+                                        VerticalAlignment="Top"
+                                        FontFamily="Consolas"
+                                        PlaceholderText="{i18n:T 留空}"
+                                        Text="{Binding ExtraArguments, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!--  最终启动参数  -->
+                <Border Style="{StaticResource SectionCardStyle}">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource SectionIconStyle}">
+                                <ui:SymbolIcon Symbol="Code24" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource SectionTitleStyle}" Text="{i18n:T 最终启动参数}" />
+                                <TextBlock Style="{StaticResource DescriptionStyle}" Text="{i18n:T 启动游戏时实际传入的参数，由上面的选项自动生成}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2"
+                                        VerticalAlignment="Center"
+                                        Orientation="Horizontal">
+                                <TextBlock Margin="0,0,8,0"
+                                           VerticalAlignment="Center"
+                                           Text="{i18n:T 手动编辑}" />
+                                <ui:ToggleSwitch IsChecked="{Binding IsManualEditEnabled, Mode=TwoWay}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <ui:TextBox Margin="0,14,0,0"
+                                    MinHeight="56"
+                                    AcceptsReturn="False"
+                                    ClearButtonEnabled="False"
+                                    FontFamily="Consolas"
+                                    IsReadOnly="{Binding IsManualEditEnabled, Converter={StaticResource InverseBooleanConverter}}"
+                                    PlaceholderText="{i18n:T （空）不使用任何启动参数}"
+                                    Text="{Binding FinalArguments, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                    TextWrapping="Wrap" />
+
+                        <TextBlock Style="{StaticResource DescriptionStyle}"
+                                   Margin="0,8,0,0"
+                                   Text="{i18n:T 手动修改后，上面的选项会自动同步；无法识别的参数会放到“其他参数”中}"
+                                   Visibility="{Binding IsManualEditEnabled, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    </StackPanel>
+                </Border>
+
+                <!--  还原设置  -->
+                <Border Style="{StaticResource SectionCardStyle}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Style="{StaticResource SectionIconStyle}">
+                            <ui:SymbolIcon Symbol="ArrowUndo24" />
+                        </Border>
+                        <StackPanel Grid.Column="1"
+                                    Margin="0,0,16,0"
+                                    VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource SectionTitleStyle}" Text="{i18n:T 启动后还原游戏原来的分辨率设置}" />
+                            <TextBlock Style="{StaticResource DescriptionStyle}" Text="{i18n:T 用参数指定分辨率或显示模式启动后，游戏会把它们保存为自己的设置，之后不通过 BetterGI 启动游戏也会沿用。开启后，BetterGI 会在游戏窗口出现后把这些设置还原为启动前的值。}" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="2"
+                                         VerticalAlignment="Center"
+                                         IsChecked="{Binding RestoreDisplaySettingsAfterLaunch, Mode=TwoWay}" />
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!--  底部按钮  -->
+        <Border Grid.Row="2"
+                Padding="24,14"
+                Background="{DynamicResource LayerFillColorAltBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                BorderThickness="0,1,0,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ui:Button Grid.Column="0"
+                           Command="{Binding ResetCommand}"
+                           Content="{i18n:T 清空参数}"
+                           Icon="{ui:SymbolIcon Delete24}" />
+                <ui:Button Grid.Column="2"
+                           MinWidth="96"
+                           Margin="0,0,8,0"
+                           Command="{Binding CancelCommand}"
+                           Content="{i18n:T 取消}" />
+                <ui:Button Grid.Column="3"
+                           MinWidth="96"
+                           Appearance="Primary"
+                           Command="{Binding SaveCommand}"
+                           Content="{i18n:T 保存}" />
+            </Grid>
+        </Border>
+    </Grid>
+</ui:FluentWindow>

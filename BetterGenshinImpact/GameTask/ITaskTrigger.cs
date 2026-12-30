@@ -1,4 +1,4 @@
-﻿using BetterGenshinImpact.GameTask.Common.BgiVision;
+using BetterGenshinImpact.GameTask.Common.BgiVision;
 
 namespace BetterGenshinImpact.GameTask;
 
@@ -42,7 +42,10 @@ public interface ITaskTrigger
     /// </summary>
     bool IsBackgroundRunning => false;
 
-    GameUiCategory SupportedGameUiCategory => GameUiCategory.Unknown;
+    /// <summary>
+    /// 当前界面类别保持不变超过调度宽限期时，是否仍需接收该类别的截图。默认匹配 Unknown。
+    /// </summary>
+    bool SupportsGameUiCategory(GameUiCategory category) => category == GameUiCategory.Unknown;
 
     /// <summary>
     /// 停用 → 启用时调用，用于重置运行状态、加载派生数据

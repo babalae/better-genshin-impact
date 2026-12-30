@@ -49,7 +49,7 @@ public partial class ChildSessionWindow : FluentWindow
             return;
         }
 
-        if (!_viewModel.HasChildSession)
+        if (!_viewModel.HasActiveOwnedChildSession())
         {
             Hide();
             return;

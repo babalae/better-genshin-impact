@@ -53,8 +53,6 @@ public sealed class BgiOnnxSessionFactory
         _logger = logger;
         _runtime = runtime;
         _providerTypes = GetProviderType(runtime.Engine);
-        _logger.LogInformation("[ONNX]当前引擎 {Engine}，设备 {Device}，OCR 强制 CPU：{CpuOcr}",
-            runtime.Engine, runtime.Device.Name, runtime.CpuOcr);
     }
 
     public ResolvedInferenceRuntime Runtime => _runtime;
@@ -245,7 +243,7 @@ public sealed class BgiOnnxSessionFactory
         if (!detection && !model.Name.StartsWith("PpOcrRec", StringComparison.Ordinal)) return;
         if (Runtime.PaddleOcrCpu.Mode == PaddleOcrCpuMode.RuntimeAuto)
         {
-            _logger.LogInformation("[ONNX]OCR CPU 线程策略，模型 {Model}，使用 ONNX Runtime 自动调度", model.Name);
+            _logger.LogDebug("[ONNX]OCR CPU 线程策略，模型 {Model}，使用 ONNX Runtime 自动调度", model.Name);
             return;
         }
         var options = Runtime.PaddleOcrCpu.Resolve(detection);
@@ -255,7 +253,7 @@ public sealed class BgiOnnxSessionFactory
         sessionOptions.ExecutionMode = options.ParallelExecution ? ExecutionMode.ORT_PARALLEL : ExecutionMode.ORT_SEQUENTIAL;
         sessionOptions.AddSessionConfigEntry("session.intra_op.allow_spinning", options.AllowSpinning ? "1" : "0");
         sessionOptions.AddSessionConfigEntry("session.inter_op.allow_spinning", options.AllowSpinning ? "1" : "0");
-        _logger.LogInformation("[ONNX]OCR CPU 线程策略，模型 {Model}，算子内线程 {IntraOp}，算子间线程 {InterOp}，并行 {Parallel}，自旋 {Spinning}",
+        _logger.LogDebug("[ONNX]OCR CPU 线程策略，模型 {Model}，算子内线程 {IntraOp}，算子间线程 {InterOp}，并行 {Parallel}，自旋 {Spinning}",
             model.Name, options.IntraOpThreads, options.InterOpThreads, options.ParallelExecution, options.AllowSpinning);
     }
 

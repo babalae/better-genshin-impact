@@ -6,6 +6,7 @@ using BetterGenshinImpact.View.Windows;
 using Fischless.GameCapture;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -43,7 +44,21 @@ public sealed class Win32RuntimeProvider(
                     return null;
                 }
 
+                // 两个设置都只在游戏启动时读取，必须在启动前改
+                WindowedOptimizationRegistryHelper.DisableIfEnabled(config, logger, startConfig.InstallPath);
+                var autoHdrDisabled = DisableWindowsAutoHdrIfNeeded(config);
+                // 启动参数指定分辨率时游戏会改写自己的注册表，启动前备份，窗口出现后写回
+                var displayRegistryGuard = startConfig.RestoreDisplaySettingsAfterLaunch
+                    ? GenshinDisplayRegistryGuard.TryBackup(startConfig.InstallPath, SystemControl.GetGenshinStartArguments(), logger)
+                    : null;
                 hWnd = await SystemControl.StartFromLocalAsync(startConfig.InstallPath);
+                if (autoHdrDisabled)
+                {
+                    RestoreWindowsAutoHdrAfterGameExit(hWnd);
+                }
+
+                displayRegistryGuard?.RestoreAfterLaunch(hWnd);
+
                 if (hWnd == IntPtr.Zero)
                 {
                     // 启动失败的提示已由 StartFromLocalAsync 给出
@@ -80,6 +95,7 @@ public sealed class Win32RuntimeProvider(
             }
 
             var config = configService.Get();
+            DisableWindowedOptimizationForRunningGame(config, hWnd);
             capture = GameCaptureFactory.Create(GetCaptureMode(config));
             capture.Start(hWnd, GameCaptureSettings.From(config));
             var runtime = new GameRuntime(Kind, window, capture, new Win32InputBackend(hWnd),
@@ -112,6 +128,24 @@ public sealed class Win32RuntimeProvider(
         }
     }
 
+    /// <summary>
+    /// 游戏已经在运行时改窗口化优化，只对下次启动生效；这次改到了正在运行的 exe 就提示重启
+    /// </summary>
+    private void DisableWindowedOptimizationForRunningGame(AllConfig config, nint hWnd)
+    {
+        if (!WindowedOptimizationRegistryHelper.IsEnabled(config))
+        {
+            return;
+        }
+
+        var runningExePath = SystemControl.GetProcessImagePath(hWnd);
+        var changed = WindowedOptimizationRegistryHelper.DisableIfEnabled(config, logger, runningExePath, config.GenshinStartConfig.InstallPath);
+        if (runningExePath != null && changed.Contains(runningExePath, StringComparer.OrdinalIgnoreCase))
+        {
+            logger.LogWarning("已关闭原神的 Windows 窗口化优化，当前 BitBlt 截图可能异常，请重启游戏后生效");
+        }
+    }
+
     private void DisableGenshinHdrIfNeeded(AllConfig config)
     {
         if (!config.GenshinStartConfig.AutoDisableGenshinHdrEnabled)
@@ -126,5 +160,67 @@ public sealed class Win32RuntimeProvider(
 
         // 这行日志可能看不到
         logger.LogWarning("检测到原神 HDR 已开启并已自动关闭。如游戏已在运行，请重启游戏后生效。");
+    }
+
+    /// <summary>
+    /// 由 BetterGI 启动游戏前，临时关闭 Windows 对游戏 exe 的“自动 HDR”。
+    /// 游戏内 HDR 关闭时，系统的自动 HDR 仍会把画面转成 HDR，导致截图偏色、识别失败
+    /// </summary>
+    private bool DisableWindowsAutoHdrIfNeeded(AllConfig config)
+    {
+        if (!config.GenshinStartConfig.AutoDisableGenshinHdrEnabled)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (!WindowsAutoHdrRegistryHelper.TryDisableForLaunch(config.GenshinStartConfig.InstallPath, out var message))
+            {
+                return false;
+            }
+
+            logger.LogInformation("启动游戏前临时关闭 Windows 自动 HDR（{Message}），游戏退出后恢复", message);
+            return true;
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning(e, "关闭 Windows 自动 HDR 失败");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 系统只在游戏启动时读取自动 HDR 设置，游戏进程退出后再写回原值。
+    /// 没找到游戏窗口时直接写回；BetterGI 先于游戏退出时由 App.OnExit 写回
+    /// </summary>
+    private void RestoreWindowsAutoHdrAfterGameExit(nint hWnd)
+    {
+        var process = hWnd == IntPtr.Zero ? null : SystemControl.GetProcessByHandle(hWnd);
+        if (process == null)
+        {
+            WindowsAutoHdrRegistryHelper.Restore();
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using (process)
+                {
+                    await process.WaitForExitAsync();
+                }
+            }
+            catch (Exception e)
+            {
+                logger.LogDebug(e, "等待游戏进程退出失败");
+            }
+
+            if (WindowsAutoHdrRegistryHelper.Restore())
+            {
+                logger.LogInformation("游戏已退出，已恢复 Windows 自动 HDR 设置");
+            }
+        });
     }
 }

@@ -17,7 +17,6 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DeviceId;
 using Fischless.GameCapture;
-using Fischless.GameCapture.BitBlt;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 using System;
@@ -74,6 +73,8 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel
     private string? _redeemCodeGlobalUpdateNewVersion;
 
     private CancellationTokenSource? _redeemCodeDismissCts;
+
+    private FeedWindow? _feedWindow;
 
     private bool HasPendingRedeemCodeUpdate => _redeemCodeCnUpdateNewVersion != null || _redeemCodeGlobalUpdateNewVersion != null;
 
@@ -323,7 +324,7 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel
     [RelayCommand]
     private void OnClosing(CancelEventArgs e)
     {
-        if (_childSessionService.HasActiveChildSession())
+        if (_childSessionService.HasActiveOwnedChildSession())
         {
             e.Cancel = true;
             ThemedMessageBox.Warning(
@@ -363,8 +364,20 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel
         // 关闭通知卡片
         IsRedeemCodeInfoBarOpen = false;
 
-        var feedWindow = new FeedWindow(new FeedWindowViewModel());
-        feedWindow.Show();
+        // 复用已打开的兑换码窗口，关闭后再创建新实例。
+        if (_feedWindow == null)
+        {
+            _feedWindow = new FeedWindow(new FeedWindowViewModel());
+            _feedWindow.Closed += (_, _) => _feedWindow = null;
+        }
+
+        _feedWindow.Show();
+        if (_feedWindow.WindowState == WindowState.Minimized)
+        {
+            _feedWindow.WindowState = WindowState.Normal;
+        }
+
+        _feedWindow.Activate();
     }
 
     [RelayCommand]
@@ -459,13 +472,8 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel
         // 检查兑换码更新
         await CheckRedeemCodeFeedsUpdateAsync();
 
-        //  Win11下 BitBlt截图方式不可用，需要关闭窗口优化功能
-        if (OsVersionHelper.IsWindows11_OrGreater
-            && Config.AutoFixWin11BitBlt
-            && Config.CaptureMode == nameof(CaptureModes.BitBlt))
-        {
-            BitBltRegistryHelper.SetDirectXUserGlobalSettings();
-        }
+        //  Win11下 BitBlt截图方式不可用，需要关闭原神的窗口化优化
+        WindowedOptimizationRegistryHelper.DisableIfEnabled(Config, _logger, Config.GenshinStartConfig.InstallPath);
 
         // 更新仓库
         // ScriptRepoUpdater.Instance.AutoUpdate();
