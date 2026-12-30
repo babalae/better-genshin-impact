@@ -274,7 +274,7 @@ public sealed record SoloTaskResult(SoloTaskResultKind Kind, string Message, str
 
 - 奖励统一为 `RewardSummary { Items: [{ Name, Count }] }`。
 - 秘境、首领、幽境危战、地脉花四个领奖任务的 `TData` 统一为 `ResinClaimData { Rewards, Resin }`：`Rewards` 是奖励汇总，`Resin` 是树脂使用报告（领奖次数、各类用量、结束原因）。Pulonia 结果 `Data` 中对应 `rewards.items` 与 `resin`，JS 入口把 `Rewards` 转换回原来的字典返回形状。合成浓缩树脂返回 `CraftCondensedResinData { CraftedCount }`。详见[树脂使用设置统一](resin-usage-settings.md)第 6 节。
-- 奖励是本次观测到的产出，不等于 Pulonia 账户进度中的完成记录（原“账本”，见[统筹设计 5.2](instance-account-model.md#52-完成记录)）。首领累计领奖次数由独立的内部回调逐次保存，不能从奖励物品数量推算。
+- 奖励是本次观测到的产出，不等于 Pulonia 账户进度中的完成记录（原“账本”，见[术语表](../../CONTEXT.md)）。首领累计领奖次数由独立的内部回调逐次保存，不能从奖励物品数量推算。
 - JS 专用任务 `AutoEatTask`、`CountInventoryItem` 分别返回 `AutoEatData`、`InventoryCountData`；其他任务使用 `NoData`。
 
 ### 5.5 异常约定
@@ -546,7 +546,7 @@ public sealed class SoloTaskRunResult
 - **IPC：** `task.start` 载荷改为 `{runId, taskId, parameters}`，状态快照中的任务字段也改为字符串 Id。
   - 主实例和子实例本来就要求版本相同，所以不做兼容。
   - 已不再按枚举序号传输，避免调整枚举顺序造成任务类型错乱。
-- **文档：** 跨实例协议与当前独立任务下发约定见 `multi-instance-ipc.md`。
+- **文档：** 进程之间的分工见[多账号、多开与多配置第 3 节](account-first.md#3-进程与通信)。
 
 ### 7.2 JS Dispatcher
 
@@ -677,7 +677,7 @@ public sealed class SoloTaskRunResult
 
 - `AutoFightTask`（TXT）、`AutoFightJsonTask`、`AutoFightKeyMouseTask`：`AutoFightEntryTask` 分派到的具体实现。`ICombatTaskFactory` 返回 `ISoloTask<AutoFightParam, NoData>`。
 - `AutoComboRunTask`：构造函数接收行为树会话。
-- `ClaimMailRewardsTask`：领取邮件，由 `ClaimRedeemCodeAndMailTask` 和 JS 的 `genshin.claimMailRewards()` 使用；出现“获得”弹窗时返回 `Succeeded`，否则返回 `Unverified`。
+- `ClaimMailRewardsTask`：领取邮件，由 `ClaimRedeemCodeAndMailTask` 和 JS 的 `genshin.claimMailRewards()` 使用；领取到附件或没有可领取的附件时都返回 `Succeeded`，由 `Claimed` 区分；邮件页中找不到“全部领取”按钮时返回 `Unverified`。
 - `AutoEatTask`、`CountInventoryItem`：目前只有 JS 使用，数据分别包装为 `AutoEatData`、`InventoryCountData`。
 - `AutoOpenChestTask`、`ShellTask`。
 

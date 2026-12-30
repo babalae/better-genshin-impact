@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -66,13 +67,13 @@ public partial class PuloniaPlanEditingSession
             var summary = $"已同步 {repositories.Length - failures.Count} 个仓库，{failures.Count} 个失败；失败的仓库继续使用本机已有内容。";
             ReportStatus(summary);
             await ThemedMessageBox.WarningAsync(summary + "\n\n"
-                + string.Join("\n", failures.Select(item => "• " + item)), "部分仓库未同步");
+                + string.Join("\n", failures.Select(item => "• " + item)), I18nService.Instance.Translate("部分仓库未同步"));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Newtonsoft.Json.JsonException)
         {
             var message = "同步仓库失败：" + ex.Message;
             ReportStatus(message);
-            await ThemedMessageBox.ErrorAsync(message, "无法同步仓库");
+            await ThemedMessageBox.ErrorAsync(message, I18nService.Instance.Translate("无法同步仓库"));
         }
         finally
         {

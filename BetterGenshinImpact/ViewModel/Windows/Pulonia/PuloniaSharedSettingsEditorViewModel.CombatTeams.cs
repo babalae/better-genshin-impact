@@ -16,14 +16,14 @@ public partial class PuloniaSharedSettingsEditorViewModel
     /// <summary>战斗队伍目录；未加载时为 null。</summary>
     private readonly PuloniaCombatTeamSettings? _combatTeams;
 
-    /// <summary>计划默认战斗队伍；编辑方案或计划没有设置时为 null。</summary>
-    private string? PlanTeamId => (_target as PuloniaNodeSharedSettingsTarget)?.Document.CombatTeamId;
+    /// <summary>计划默认战斗队伍；计划没有设置时为 null。</summary>
+    private string? PlanTeamId => _target.Document.CombatTeamId;
 
     /// <summary>生成“战斗队伍”一项的选项：默认队伍和目录中的每一支队伍。</summary>
     private IReadOnlyList<PuloniaSettingChoice> BuildCombatTeamChoices()
     {
         var defaultName = _combatTeams is null ? null
-            : PuloniaCombatTeamResolver.ResolveHostTeam(null, PlanTeamId, _combatTeams).Team?.Name ?? CombatTeamText.Missing;
+            : PuloniaCombatTeamResolver.ResolveHostTeam(null, PlanTeamId, _combatTeams).Team?.Name;
         var choices = new List<PuloniaSettingChoice> { new(string.Empty, defaultName is null ? "默认" : $"默认（{defaultName}）") };
         choices.AddRange((_combatTeams?.Teams ?? []).Select(team => new PuloniaSettingChoice(team.Id, team.Name)));
         return choices;

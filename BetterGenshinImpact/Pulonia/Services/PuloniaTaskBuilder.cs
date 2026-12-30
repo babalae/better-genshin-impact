@@ -17,7 +17,7 @@ namespace BetterGenshinImpact.Pulonia.Services;
 public sealed class PuloniaTaskBuilder
 {
     /// <summary>
-    /// 读取引用计划和设置方案的同一存储入口。
+    /// 读取引用计划和战斗队伍的同一存储入口。
     /// </summary>
     private readonly PuloniaTaskStore _store;
 
@@ -60,8 +60,8 @@ public sealed class PuloniaTaskBuilder
             var context = new BuildContext(fixedOptions, ct);
             // 能力说明来自执行器代码，合法性由 PuloniaTaskValidator.ValidateDefinitions 在单元测试（或注册时）保证，
             // 不在每次准备时复验全部说明。
-            // 计划指定了账户时先固定账户资料：账户必须存在且填写了 UID，因为切换和核验都按 UID 找到目标。
-            var account = await ResolveSpecifiedAccountAsync(fixedPlan, ct).ConfigureAwait(false);
+            // 先确定为哪个账号运行，战斗队伍取自这个账号
+            var account = context.Account = await ResolveAccountAsync(fixedOptions.AccountId, ct).ConfigureAwait(false);
             var planGraph = await PuloniaTaskValidator.ValidatePlanReferencesAsync(fixedPlan,
                 _store.LoadPlanAsync, ct).ConfigureAwait(false);
             foreach (var referencedPlan in planGraph.Values)
@@ -69,29 +69,24 @@ public sealed class PuloniaTaskBuilder
             var root = await BuildTaskAsync(context, fixedPlan, fixedPlan.RootTask, fixedPlan.Id,
                 true, new PuloniaTaskPolicy(), [], fixedPlan.CombatTeamId, new HashSet<string> { fixedPlan.Id }, 0).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
-            return new PuloniaTaskSnapshot(fixedPlan, account, root, context.PlanJson, context.ProfileJson);
+            return new PuloniaTaskSnapshot(fixedPlan, account, root, context.PlanJson, context.Notices);
         }, ct);
     }
 
     /// <summary>
-    /// 读取计划指定的账户资料并复制一份，排队期间修改账户目录或计划不影响本次运行；没有指定账户时返回 null。
-    /// 账户图片每次采集或导入都新建、不覆盖，快照记录图片路径即可固定内容。
+    /// 确定为哪个账号运行：指明的账号，没有指明时为当前账号。返回资料副本，排队期间修改账号或切换当前账号不影响本次运行。
+    /// 只有一个账号时返回 null：用户没有选择过账号，游戏里登录的是谁就为谁运行。
+    /// 账号图片每次采集或导入都新建、不覆盖，快照记录图片路径即可固定内容。
     /// </summary>
-    /// <param name="plan">已固定的计划副本</param>
+    /// <param name="requestedId">指明的账号 ID；没有指明时为空</param>
     /// <param name="ct">取消令牌</param>
-    /// <returns>账户资料副本；没有指定账户时为 null</returns>
-    /// <exception cref="PuloniaTaskValidationException">指定的账户不存在或没有 UID</exception>
-    private async Task<PuloniaGenshinAccountProfile?> ResolveSpecifiedAccountAsync(PuloniaTaskPlan plan, CancellationToken ct)
+    /// <exception cref="PuloniaTaskValidationException">指明的账号不存在</exception>
+    private async Task<PuloniaGenshinAccountProfile?> ResolveAccountAsync(string? requestedId, CancellationToken ct)
     {
-        if (plan.AccountId is not { } accountId)
-            return null;
-        var accounts = await _store.LoadAccountSettingsAsync(ct).ConfigureAwait(false);
-        var account = accounts.Accounts.SingleOrDefault(item => item.Id == accountId)
-                      ?? throw new PuloniaTaskValidationException(plan.Id + "/account_id", "计划指定的账户不存在，请重新选择运行账户。");
-        if (string.IsNullOrEmpty(account.Uid))
-            throw new PuloniaTaskValidationException(plan.Id + "/account_id",
-                $"计划指定的账户“{account.Name}”没有填写 UID，不能按 UID 切换和核验；请先填写 UID，或改为“游戏里登录的账户”。");
-        return PuloniaTaskJson.Read<PuloniaGenshinAccountProfile>(PuloniaTaskJson.Write(account));
+        var accounts = (await _store.LoadAccountSettingsAsync(ct).ConfigureAwait(false)).Accounts;
+        if (requestedId is not null && accounts.All(item => item.Id != requestedId))
+            throw new PuloniaTaskValidationException(requestedId, "要运行的账号不存在，可能已被删除，请重新选择。");
+        return accounts.Count == 1 ? null : accounts.Find(item => item.Id == (requestedId ?? _store.CurrentAccountId)) ?? accounts[0];
     }
 
     /// <summary>只允许目标子树及其祖先参与准备；范围外节点保留但不会读取资源。</summary>
@@ -137,7 +132,7 @@ public sealed class PuloniaTaskBuilder
 
         if (!enabled)
         {
-            // 保留禁用结构和有效开关，不读取资源/方案，也不展开已校验过的引用计划。
+            // 保留禁用结构和有效开关，不读取资源，也不展开已校验过的引用计划。
             parameters = (JObject)task.Parameters.DeepClone();
             foreach (var child in task.Children)
                 children.Add(await BuildTaskAsync(context, plan, child, address, false, policy,
@@ -152,7 +147,7 @@ public sealed class PuloniaTaskBuilder
             var nextStack = new HashSet<string>(planStack, StringComparer.Ordinal) { targetId };
 
             // 共享设置跨越引用继续传播：外部祖先 → 被引用计划根 → 引用节点 → 被引用计划内部节点。
-            var referenceSettings = await CreateLevelAsync(context, task, address).ConfigureAwait(false);
+            var referenceSettings = new PuloniaSettingLevel(task, address);
             var repeatCount = task.RepeatCount ?? 1;
             for (var iteration = 1; iteration <= repeatCount; iteration++)
             {
@@ -167,7 +162,7 @@ public sealed class PuloniaTaskBuilder
         {
             var repeatCount = task.RepeatCount ?? 1;
             // 本组设置作为最内一层追加；被引用计划的根之后紧跟引用节点的设置层。
-            var ownLevel = await CreateLevelAsync(context, task, address).ConfigureAwait(false);
+            var ownLevel = new PuloniaSettingLevel(task, address);
             IReadOnlyList<PuloniaSettingLevel> nestedChain = referenceLevel is null
                 ? [.. chain, ownLevel]
                 : [.. chain, ownLevel, referenceLevel];
@@ -230,9 +225,8 @@ public sealed class PuloniaTaskBuilder
             var definition = PuloniaParameterResolver.FindDefinition(context.Options.Definitions, task)
                              ?? throw new PuloniaTaskValidationException(address, $"未注册能力或资源 {task.TaskType}/{task.Path}。");
 
-            // 1. 设置链加上任务自身一层；方案在本次准备内只读取一次，缺失时已在建立层级时报错
-            var ownLevel = await CreateLevelAsync(context, task, address).ConfigureAwait(false);
-            IReadOnlyList<PuloniaSettingLevel> leafChain = [.. chain, ownLevel];
+            // 1. 设置链加上任务自身一层
+            IReadOnlyList<PuloniaSettingLevel> leafChain = [.. chain, new PuloniaSettingLevel(task, address)];
 
             // 2. 与界面预览共用同一套层级解析，再按运行准备的要求把共享设置冲突报为错误
             var resolution = PuloniaParameterResolver.Resolve(task, definition, leafChain);
@@ -253,17 +247,21 @@ public sealed class PuloniaTaskBuilder
             // 4. 战斗队伍展开为具体的队伍、策略和打法，之后修改战斗队伍不影响本次运行
             if (definition.CombatSetupPaths.Count > 0)
             {
-                context.CombatTeams ??= await _store.LoadCombatTeamsAsync(context.Cancellation).ConfigureAwait(false);
-                foreach (var (combatPath, source) in PuloniaCombatTeamResolver.Expand(parameters, definition.CombatSetupPaths,
+                context.CombatTeams ??= await _store.LoadCombatTeamsAsync(context.Cancellation, context.Account?.Id).ConfigureAwait(false);
+                foreach (var (combatPath, team) in PuloniaCombatTeamResolver.Expand(parameters, definition.CombatSetupPaths,
                              combatTeamId, context.CombatTeams, address))
-                    sources[combatPath] = source;
+                {
+                    sources[combatPath] = team.SourceText;
+                    if (enabled) context.AddTeamNotice(task, team);
+                }
             }
             // 地图追踪和 JS 的共享设置也可以使用战斗队伍，同样换成具体值
             if (PuloniaCombatTeamResolver.UsesHostTeam(parameters))
             {
-                context.CombatTeams ??= await _store.LoadCombatTeamsAsync(context.Cancellation).ConfigureAwait(false);
-                sources["party_name"] = PuloniaCombatTeamResolver.ExpandHostSettings(parameters, combatTeamId,
-                    context.CombatTeams, address)!;
+                context.CombatTeams ??= await _store.LoadCombatTeamsAsync(context.Cancellation, context.Account?.Id).ConfigureAwait(false);
+                var team = PuloniaCombatTeamResolver.ExpandHostSettings(parameters, combatTeamId, context.CombatTeams)!;
+                sources["party_name"] = team.SourceText;
+                if (enabled) context.AddTeamNotice(task, team);
             }
             PuloniaTaskValidator.ValidateParameters(parameters, definition.ParameterSchema, address + "/parameters");
             // 5. 只解析本地资源的绝对路径；仓库资源没有本机路径，由执行器按 resource 读取
@@ -304,23 +302,6 @@ public sealed class PuloniaTaskBuilder
     }
 
     /// <summary>
-    /// 建立节点的设置层并固定其方案；同一方案在本次准备内只读取一次，缺失时直接报错，请求不入队。
-    /// </summary>
-    private async Task<PuloniaSettingLevel> CreateLevelAsync(BuildContext context, PuloniaTask task, string address)
-    {
-        if (task.ProfileId is not { } profileId)
-            return new PuloniaSettingLevel(task, address, null);
-        if (!context.Profiles.TryGetValue(profileId, out var profile))
-        {
-            profile = await _store.LoadProfileAsync(profileId, context.Cancellation).ConfigureAwait(false)
-                      ?? throw new PuloniaTaskValidationException(address, $"设置方案 {profileId} 不存在。");
-            context.Profiles.Add(profileId, profile);
-            context.ProfileJson.Add(profileId, PuloniaTaskJson.WriteProfile(profile));
-        }
-        return new PuloniaSettingLevel(task, address, profile);
-    }
-
-    /// <summary>
     /// 生成写入运行快照的顶层参数来源文本：默认值带类型，共享设置记为 settings，节点参数指向运行地址。
     /// </summary>
     private static string DescribeSource(PuloniaParameterLayer layer, PuloniaTask task, string address) => layer switch
@@ -332,13 +313,12 @@ public sealed class PuloniaTaskBuilder
     };
 
     /// <summary>
-    /// 生成写入运行快照的共享设置来源文本：default、node/&lt;地址&gt; 或 profile/&lt;方案 ID&gt;@&lt;地址&gt;。
+    /// 生成写入运行快照的共享设置来源文本：default 或 node/&lt;地址&gt;。
     /// </summary>
     private static string DescribeSettingSource(PuloniaSettingSource source) => source.Kind switch
     {
         PuloniaSettingSourceKind.Default => "default",
         PuloniaSettingSourceKind.Node => "node/" + source.Level!.Location,
-        PuloniaSettingSourceKind.Profile => "profile/" + source.Level!.Node.ProfileId + "@" + source.Level.Location,
         _ => throw new ArgumentOutOfRangeException(nameof(source), source.Kind, "未知的共享设置来源。")
     };
 
@@ -475,17 +455,17 @@ public sealed class PuloniaTaskBuilder
         /// </summary>
         public Dictionary<string, string> PlanJson { get; } = new(StringComparer.Ordinal);
         /// <summary>
-        /// 本次固定的设置方案。
+        /// 为哪个账号准备；只有一个账号时为空。
         /// </summary>
-        public Dictionary<string, PuloniaSettingsProfile> Profiles { get; } = new(StringComparer.Ordinal);
+        public PuloniaGenshinAccountProfile? Account { get; set; }
         /// <summary>
-        /// 序列化的设置方案副本。
-        /// </summary>
-        public Dictionary<string, string> ProfileJson { get; } = new(StringComparer.Ordinal);
-        /// <summary>
-        /// 本次固定的战斗队伍目录；没有战斗任务时不读取。
+        /// 本次固定的战斗队伍目录，取自 <see cref="Account"/>；没有战斗任务时不读取。
         /// </summary>
         public PuloniaCombatTeamSettings? CombatTeams { get; set; }
+        /// <summary>
+        /// 开始前需要用户知道的事，按任务顺序，内容相同的只留一条。
+        /// </summary>
+        public List<string> Notices { get; } = [];
         /// <summary>
         /// 本次列出的仓库目录清单，按仓库、目录和是否包含子目录索引。
         /// </summary>
@@ -502,6 +482,21 @@ public sealed class PuloniaTaskBuilder
         {
             Options = options;
             Cancellation = cancellation;
+        }
+
+        /// <summary>
+        /// 账号没有任务所选的战斗队伍、改用默认队伍时记下说明。
+        /// </summary>
+        /// <param name="task">使用队伍的任务</param>
+        /// <param name="team">取值结果</param>
+        public void AddTeamNotice(PuloniaTask task, PuloniaCombatTeamResolution team)
+        {
+            if (!team.IsFallback)
+                return;
+            var owner = Account is null ? "没有" : $"账号“{Account.Name}”没有";
+            var notice = $"{owner}“{task.Name}”选择的战斗队伍，改用默认队伍“{team.Team!.Name}”。";
+            if (!Notices.Contains(notice))
+                Notices.Add(notice);
         }
     }
 }

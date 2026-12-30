@@ -7,7 +7,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.GameTask.QuestVoice.Core.Continuous;
 using BetterGenshinImpact.GameTask.QuestVoice.Core.Tts;
-using BetterGenshinImpact.GameTask.QuestVoice.Features.Continuous;
 using Xunit;
 
 namespace BetterGenshinImpact.UnitTest.GameTaskTests.QuestVoiceTests;
@@ -50,19 +49,6 @@ public sealed class ContinuousVoiceBoundaryTests
         await f.EventAsync(ContinuousVoiceEventKind.CandidateFailed, 2);
         Assert.False(a.Token.IsCancellationRequested); Assert.Equal(0, f.Player.StopCount); Assert.Single(f.Player.All);
         a.Exit.SetResult(true); await f.Session.CompleteAsync();
-    }
-
-    /// <summary>移植回归验证：Started callback can dispose before either pump runs。</summary>
-    [Fact]
-    public async Task Started_callback_can_dispose_before_either_pump_runs()
-    {
-        await using var f = new ContinuousVoiceFixture();
-        await using var session = new ContinuousVoiceSession(f.Settings, f.Engine, new SwitchableValidator(), f.Artifacts, f.Player);
-        Task? disposing = null;
-        session.Event += e => { if (e.Kind == ContinuousVoiceEventKind.Started) disposing = session.DisposeAsync().AsTask(); };
-        await session.StartAsync(); Assert.NotNull(disposing); await disposing!.WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.True(session.Snapshot.Completed); Assert.Empty(f.Engine.All);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => session.StartAsync());
     }
 
     /// <summary>移植回归验证：Stale epoch and repeated revision do not enqueue and revision must increase。</summary>

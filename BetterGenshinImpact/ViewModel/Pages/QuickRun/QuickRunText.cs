@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Globalization;
 using BetterGenshinImpact.Pulonia.QuickRun;
@@ -12,12 +13,12 @@ public static class QuickRunText
     /// <returns>来源说明。</returns>
     public static string DescribeSource(QuickRunItem item) => item.Kind switch
     {
-        QuickRunItemKind.Talent or QuickRunItemKind.WeaponMaterial => $"秘境 {item.Source} · {DescribeOpenDays(item)}",
-        QuickRunItemKind.Artifact => item.Name == item.Source ? "圣遗物秘境" : $"圣遗物秘境 {item.Source}",
-        QuickRunItemKind.Boss => item.Source == "首领" ? "首领" : $"首领 · {item.Source}",
-        QuickRunItemKind.Specialty => item.Source == "地方特产" ? "地方特产" : $"{item.Source}特产",
-        QuickRunItemKind.Monster => item.Source == "怪物" ? "怪物掉落" : $"怪物 {item.Source}",
-        QuickRunItemKind.Script => item.Source == "脚本" ? "JS 脚本" : $"JS 脚本 · {item.Source}",
+        QuickRunItemKind.Talent or QuickRunItemKind.WeaponMaterial => string.Format(I18nService.Instance.Translate("秘境 {0} · {1}"), item.Source, DescribeOpenDays(item)),
+        QuickRunItemKind.Artifact => item.Name == item.Source ? I18nService.Instance.Translate("圣遗物秘境") : string.Format(I18nService.Instance.Translate("圣遗物秘境 {0}"), item.Source),
+        QuickRunItemKind.Boss => item.Source == "首领" ? I18nService.Instance.Translate("首领") : string.Format(I18nService.Instance.Translate("首领 · {0}"), item.Source),
+        QuickRunItemKind.Specialty => item.Source == "地方特产" ? I18nService.Instance.Translate("地方特产") : string.Format(I18nService.Instance.Translate("{0}特产"), item.Source),
+        QuickRunItemKind.Monster => item.Source == "怪物" ? I18nService.Instance.Translate("怪物掉落") : string.Format(I18nService.Instance.Translate("怪物 {0}"), item.Source),
+        QuickRunItemKind.Script => item.Source == "脚本" ? I18nService.Instance.Translate("JS 脚本") : string.Format(I18nService.Instance.Translate("JS 脚本 · {0}"), item.Source),
         _ => item.Source
     };
 
@@ -50,7 +51,7 @@ public static class QuickRunText
     /// <summary>服务器时间对应的游戏日期，例如“今天 周四”；每天凌晨 4 点换日。</summary>
     /// <param name="serverTime">服务器时间。</param>
     /// <returns>日期说明。</returns>
-    public static string DescribeToday(DateTimeOffset serverTime) => "今天 " + GetWeekday(serverTime.AddHours(-4).DayOfWeek);
+    public static string DescribeToday(DateTimeOffset serverTime) => I18nService.Instance.Translate("今天 ") + GetWeekday(serverTime.AddHours(-4).DayOfWeek);
 
     /// <summary>上次运行时间，例如“昨天 19:40 运行过”。</summary>
     /// <param name="time">上次运行时间。</param>
@@ -62,23 +63,33 @@ public static class QuickRunText
         var days = (now.ToLocalTime().Date - local.Date).Days;
         var day = days switch
         {
-            <= 0 => "今天",
-            1 => "昨天",
+            <= 0 => I18nService.Instance.Translate("今天"),
+            1 => I18nService.Instance.Translate("昨天"),
             < 7 => GetWeekday(local.DayOfWeek),
-            _ => $"{local:M 月 d 日}"
+            _ => string.Format(I18nService.Instance.Translate("{0} 月 {1} 日"), local.Month, local.Day)
         };
-        return $"{day} {local:HH:mm} 运行过";
+        return string.Format(I18nService.Instance.Translate("{0} {1:HH:mm} 运行过"), day, local);
     }
 
     /// <summary>轮换秘境的开放日。</summary>
     private static string DescribeOpenDays(QuickRunItem item) => item.DropGroup?.Group switch
     {
-        1 => "周一、四、日开放",
-        2 => "周二、五、日开放",
-        3 => "周三、六、日开放",
-        _ => "每天开放"
+        1 => I18nService.Instance.Translate("周一、四、日开放"),
+        2 => I18nService.Instance.Translate("周二、五、日开放"),
+        3 => I18nService.Instance.Translate("周三、六、日开放"),
+        _ => I18nService.Instance.Translate("每天开放")
     };
 
-    /// <summary>星期的中文写法。</summary>
-    private static string GetWeekday(DayOfWeek day) => "周" + "日一二三四五六"[(int)day];
+    /// <summary>星期的本地化简称。</summary>
+    private static string GetWeekday(DayOfWeek day) => day switch
+    {
+        DayOfWeek.Sunday => I18nService.Instance.Translate("周日"),
+        DayOfWeek.Monday => I18nService.Instance.Translate("周一"),
+        DayOfWeek.Tuesday => I18nService.Instance.Translate("周二"),
+        DayOfWeek.Wednesday => I18nService.Instance.Translate("周三"),
+        DayOfWeek.Thursday => I18nService.Instance.Translate("周四"),
+        DayOfWeek.Friday => I18nService.Instance.Translate("周五"),
+        DayOfWeek.Saturday => I18nService.Instance.Translate("周六"),
+        _ => day.ToString()
+    };
 }

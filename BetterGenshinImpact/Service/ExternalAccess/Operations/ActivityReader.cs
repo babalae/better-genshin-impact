@@ -31,7 +31,7 @@ public enum ActivityKind
 /// <param name="Paused">是否已暂停。</param>
 public sealed record ActivityDto(ActivityKind Kind, string? Id, string? Name, bool Paused);
 
-/// <summary>汇总本实例正在运行的任务，供状态查询和事件共用。</summary>
+/// <summary>汇总当前进程正在运行的任务，用于上报状态和判断能不能开始。</summary>
 public sealed class ActivityReader(IPuloniaTaskService tasks, SoloTaskExecutionService soloTasks, SoloTaskRegistry registry)
 {
     /// <summary>读取正在运行的任务和排队的计划数量。</summary>
@@ -80,5 +80,5 @@ public sealed class ActivityReader(IPuloniaTaskService tasks, SoloTaskExecutionS
 
     /// <summary>说明正在运行什么。</summary>
     private static ExternalAccessException CreateBusy(ActivityDto activity) => new(ExternalErrorCodes.Busy,
-        activity.Name is null ? "当前实例正在运行其他任务。" : $"当前实例正在运行“{activity.Name}”。", activity);
+        activity.Name is null ? "正在运行其他任务。" : $"正在运行“{activity.Name}”。", activity);
 }

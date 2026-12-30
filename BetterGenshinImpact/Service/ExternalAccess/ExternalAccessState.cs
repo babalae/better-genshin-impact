@@ -90,11 +90,6 @@ public sealed class ExternalAccessState : ObservableObject
     }
 
     /// <summary>
-    /// 当前实例 HTTP API 的完整地址；没有启用或尚未启动时为 null。
-    /// </summary>
-    public string? BaseUrl { get; set; }
-
-    /// <summary>
     /// 原子更新设置页面展示的服务状态。
     /// </summary>
     /// <param name="status">新的生命周期状态。</param>

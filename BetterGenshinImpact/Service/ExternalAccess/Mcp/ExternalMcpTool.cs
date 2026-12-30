@@ -11,16 +11,16 @@ using System.Threading.Tasks;
 namespace BetterGenshinImpact.Service.ExternalAccess.Mcp;
 
 /// <summary>把一个对外操作公开为 MCP 工具，说明、参数和读写标记都取自操作声明。</summary>
-/// <param name="registry">操作注册表。</param>
+/// <param name="operations">执行操作的入口。</param>
 /// <param name="operation">对应的操作。</param>
-internal sealed partial class ExternalMcpTool(ExternalOperationRegistry registry, ExternalOperation operation) : McpServerTool
+internal sealed partial class ExternalMcpTool(IExternalOperationInvoker operations, ExternalOperation operation) : McpServerTool
 {
     /// <inheritdoc />
     public override Tool ProtocolTool { get; } = new()
     {
         Name = ToToolName(operation.Id),
         Description = operation.Info.Description,
-        InputSchema = JsonSerializer.SerializeToElement(ExternalAccessJson.CreateSchema(operation.RequestType)),
+        InputSchema = JsonSerializer.SerializeToElement(ExternalAccessJson.CreateSchema(operation)),
         Annotations = new ToolAnnotations
         {
             ReadOnlyHint = operation.Info.Level == ExternalAccessLevel.Read,
@@ -47,7 +47,7 @@ internal sealed partial class ExternalMcpTool(ExternalOperationRegistry registry
                 arguments[name] = JsonSerializer.SerializeToNode(value);
             }
 
-            var result = await registry.InvokeAsync(operation.Id, arguments, cancellationToken).ConfigureAwait(false);
+            var result = await operations.InvokeAsync(operation.Id, arguments, cancellationToken).ConfigureAwait(false);
             return new CallToolResult { Content = ToContent(result) };
         }
         catch (ExternalAccessException error)

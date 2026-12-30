@@ -100,7 +100,7 @@ public class ExternalReadModelTests
     [Fact]
     public async Task Settings_ShouldBeDescribed()
     {
-        var operations = new SettingsOperations(new AllConfig(), null!);
+        var operations = new SettingsOperations(null!, null!);
         var fields = new List<(string Path, JsonNode Schema)>();
         foreach (var section in operations.List())
         {
@@ -120,7 +120,7 @@ public class ExternalReadModelTests
     [Fact]
     public async Task DataChanges_ShouldBeMerged()
     {
-        var hub = new ExternalEventHub("primary");
+        var hub = new ExternalEventHub();
         using var subscription = hub.Subscribe();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var changes = new ExternalDataChanges(hub);

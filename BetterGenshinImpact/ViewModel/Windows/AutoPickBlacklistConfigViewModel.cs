@@ -1,5 +1,4 @@
 using BetterGenshinImpact.Core.Config;
-using BetterGenshinImpact.GameTask.AutoPick;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -7,11 +6,14 @@ namespace BetterGenshinImpact.ViewModel.Windows;
 
 public partial class AutoPickBlacklistConfigViewModel : AutoPickConfigWindowViewModelBase
 {
-    private const string DoNotPickPath = @"User\pick_black_lists.txt";
-    private const string FuzzyDoNotPickPath = @"User\pick_fuzzy_black_lists.txt";
-    private const string PickPath = @"User\pick_white_lists.txt";
+    private const string DoNotPickFileName = "pick_black_lists.txt";
+    private const string FuzzyDoNotPickFileName = "pick_fuzzy_black_lists.txt";
+    private const string PickFileName = "pick_white_lists.txt";
 
-    private readonly AutoPickConfig _config;
+    /// <summary>
+    /// 正在编辑的账号设置，打开窗口后不随当前账号改变
+    /// </summary>
+    private readonly AccountConfig _account;
 
     [ObservableProperty] private bool _pickEnabled;
 
@@ -21,13 +23,14 @@ public partial class AutoPickBlacklistConfigViewModel : AutoPickConfigWindowView
 
     [ObservableProperty] private string _pickText;
 
-    public AutoPickBlacklistConfigViewModel(AutoPickConfig config)
+    public AutoPickBlacklistConfigViewModel(AccountConfig account)
     {
-        _config = config;
+        _account = account;
+        var config = account.AutoPickConfig;
         _pickEnabled = config.BlacklistModePickEnabled;
-        _doNotPickText = Global.ReadAllTextIfExist(DoNotPickPath) ?? string.Empty;
-        _fuzzyDoNotPickText = Global.ReadAllTextIfExist(FuzzyDoNotPickPath) ?? string.Empty;
-        _pickText = Global.ReadAllTextIfExist(PickPath) ?? string.Empty;
+        _doNotPickText = Global.ReadAllTextIfExist(_account.GetListPath(DoNotPickFileName)) ?? string.Empty;
+        _fuzzyDoNotPickText = Global.ReadAllTextIfExist(_account.GetListPath(FuzzyDoNotPickFileName)) ?? string.Empty;
+        _pickText = Global.ReadAllTextIfExist(_account.GetListPath(PickFileName)) ?? string.Empty;
     }
 
     [RelayCommand]
@@ -35,10 +38,10 @@ public partial class AutoPickBlacklistConfigViewModel : AutoPickConfigWindowView
     {
         SaveAndClose(() =>
         {
-            Global.WriteAllText(DoNotPickPath, DoNotPickText);
-            Global.WriteAllText(FuzzyDoNotPickPath, FuzzyDoNotPickText);
-            Global.WriteAllText(PickPath, PickText);
-            _config.BlacklistModePickEnabled = PickEnabled;
+            Global.WriteAllText(_account.GetListPath(DoNotPickFileName), DoNotPickText);
+            Global.WriteAllText(_account.GetListPath(FuzzyDoNotPickFileName), FuzzyDoNotPickText);
+            Global.WriteAllText(_account.GetListPath(PickFileName), PickText);
+            _account.AutoPickConfig.BlacklistModePickEnabled = PickEnabled;
         });
     }
 }

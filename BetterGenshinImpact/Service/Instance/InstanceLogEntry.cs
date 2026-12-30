@@ -11,8 +11,9 @@ namespace BetterGenshinImpact.Service.Instance;
 /// <param name="Message">已渲染的日志正文。</param>
 /// <param name="Exception">异常详情。</param>
 /// <param name="Process">产生日志的 BetterGI 进程标识，与日志文件中的一致。</param>
+/// <param name="IsUserVisible">是否给用户看，与遮罩上的日志范围相同；自动配音的诊断日志等只写入文件。</param>
 public sealed record InstanceLogEntry(DateTimeOffset TimestampUtc, LogEventLevel Level, string? Source, string Message, string? Exception,
-    string Process);
+    string Process, bool IsUserVisible);
 
 /// <summary>子实例一次转发的若干条日志。</summary>
 /// <param name="Entries">日志，按时间从旧到新。</param>

@@ -51,7 +51,6 @@ public sealed class QuickRunServiceTests : IAsyncLifetime
         var check = await _service.PrepareAsync(item, new QuickRunOptions());
         Assert.Equal((null, QuickRunTeamGap.Characters, QuickRunNeeds.Nahida, 1, 3),
             (check.Plan, check.Gap, check.MissingCharacters, check.AffectedRoutes, check.TotalRoutes));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.StartAsync(check));
 
         // 2. 跳过它之后只缺采集队伍；选择当前队伍也算选过
         var skip = new QuickRunOptions(SkipsCharacterRoutes: true);
@@ -167,7 +166,10 @@ public sealed class QuickRunServiceTests : IAsyncLifetime
     /// <summary>检查、提交并等待一次运行结束。</summary>
     private async Task<PuloniaTaskRunView> RunAsync(QuickRunItem item, QuickRunOptions options)
     {
-        var id = await _service.StartAsync(await _service.PrepareAsync(item, options));
+        var preparation = await _service.PrepareAsync(item, options);
+        Assert.NotNull(preparation.Plan);
+        var id = await _tasks.EnqueueAsync(PuloniaTaskRequest.CreateQuickRun(), transientPlan: preparation.Plan);
+        await _service.RecordStartedAsync(item, id);
         return await _tasks.WaitForCompletionAsync(id).WaitAsync(TimeSpan.FromSeconds(20));
     }
 }

@@ -72,16 +72,19 @@ public partial class AutoSkipTrigger : ITaskTrigger
     private readonly AllConfig _allConfig;
 
     /// <summary>
-    /// 构造时指定的配置：不传自定义配置时为全局配置，内部调用方可以传入自定义配置
+    /// 构造时指定的自定义配置，只由内部调用方传入；为 null 时使用用户的自动剧情设置
     /// </summary>
-    private readonly AutoSkipConfig _defaultConfig;
-
-    private readonly bool _isDefaultCustomConfiguration;
+    private readonly AutoSkipConfig? _defaultCustomConfig;
 
     /// <summary>
-    /// 本次启用期间生效的配置。脚本通过 AddTrigger 传入 AutoSkipConfig 时使用它，否则使用 _defaultConfig
+    /// 本次启用期间的自定义配置：脚本通过 AddTrigger 传入的，或构造时指定的
     /// </summary>
-    private AutoSkipConfig _config;
+    private AutoSkipConfig? _customConfig;
+
+    /// <summary>
+    /// 现在生效的配置。没有自定义配置时每次读取用户设置，切换账号后使用新账号的设置
+    /// </summary>
+    private AutoSkipConfig _config => _customConfig ?? _allConfig.AutoSkipConfig;
 
     private readonly DialogueOptionAudioWaiter _dialogueOptionAudioWaiter;
 
@@ -122,8 +125,6 @@ public partial class AutoSkipTrigger : ITaskTrigger
         _runtime = runtime;
         _allConfig = config;
         _dialogueOptionAudioWaiter = new DialogueOptionAudioWaiter(runtime);
-        _defaultConfig = config.AutoSkipConfig;
-        _config = _defaultConfig;
     }
     
     /// <summary>
@@ -137,9 +138,8 @@ public partial class AutoSkipTrigger : ITaskTrigger
         _runtime = runtime;
         _allConfig = config;
         _dialogueOptionAudioWaiter = new DialogueOptionAudioWaiter(runtime);
-        _defaultConfig = autoSkipConfig;
-        _isDefaultCustomConfiguration = true;
-        _config = autoSkipConfig;
+        _defaultCustomConfig = autoSkipConfig;
+        _customConfig = autoSkipConfig;
     }
 
     /// <summary>
@@ -148,8 +148,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
     /// <param name="options">脚本传入的 AutoSkipConfig，没有则为 null</param>
     public void OnEnabled(object? options)
     {
-        var customConfig = options as AutoSkipConfig;
-        _config = customConfig ?? _defaultConfig;
+        _customConfig = options as AutoSkipConfig ?? _defaultCustomConfig;
         // IsUseInteractionKey = _config.SelectChatOptionType == SelectChatOptionTypes.UseInteractionKey;
 
         _prevPlayingTime = DateTime.MinValue;
@@ -167,7 +166,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
         _defaultPauseList = [];
         _pauseList = [];
         _selectList = [];
-        if (customConfig == null && !_isDefaultCustomConfiguration)
+        if (_customConfig == null)
         {
             InitKeyword();
         }
@@ -175,7 +174,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
         if (_config.SynopsisEnabled)
         {
             // 初始化简介展示器
-            _synopsisDisplayer = new SynopsisDisplayer(_config, _allConfig.MaskWindowConfig, _runtime); 
+            _synopsisDisplayer = new SynopsisDisplayer(() => _config, _allConfig.MaskWindowConfig, _runtime); 
         }
     }
 
@@ -264,7 +263,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
             {
                 // 检查是否需要做简介风格切换，仅当用户手动变更风格选项时才触发
                 _synopsisDisplayer?.OffShow();
-                _synopsisDisplayer = new SynopsisDisplayer(_config, _allConfig.MaskWindowConfig, _runtime);
+                _synopsisDisplayer = new SynopsisDisplayer(() => _config, _allConfig.MaskWindowConfig, _runtime);
             }
         }
         else

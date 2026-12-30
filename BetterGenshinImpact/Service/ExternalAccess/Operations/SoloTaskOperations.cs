@@ -1,8 +1,11 @@
 using BetterGenshinImpact.GameTask.SoloTask;
 using BetterGenshinImpact.GameTask.SoloTask.Execution;
 using BetterGenshinImpact.Pulonia.Executors;
+using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
+using BetterGenshinImpact.Service.GameHosting;
+using BetterGenshinImpact.Service.Interface;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
@@ -41,7 +44,7 @@ public sealed record SoloTaskDetailDto(string TaskId, string Name, string Descri
 /// <param name="Parameters">覆盖当前设置的参数。</param>
 /// <param name="RunId">调用方指定的运行 ID。</param>
 public sealed record StartSoloRunRequest([property: Description("任务标识，取自 soloTasks.list")] string TaskId,
-    [property: Description("任务参数，没有写的使用软件中的当前设置；字段见 soloTasks.get")] JsonObject? Parameters = null,
+    [property: Description("任务参数，没有写的使用账号的当前设置；字段见 soloTasks.get")] JsonObject? Parameters = null,
     [property: Description("自己生成的运行 ID（GUID），重复提交时不会重复启动")] Guid? RunId = null);
 
 /// <summary>指定一次独立任务运行。</summary>
@@ -98,7 +101,10 @@ public sealed class SoloTaskOperations(
     SoloTaskParamFactory paramFactory,
     SoloTaskExecutionService execution,
     SoloRunHistory history,
-    TaskParameterDescriber describer) : IExternalOperations
+    TaskParameterDescriber describer,
+    IConfigService configs,
+    IAccountConfigService accountConfigs,
+    Lazy<AccountGameService> games) : IExternalOperations
 {
     /// <summary>列出可以单独运行的任务。</summary>
     [ExternalOperation("soloTasks.list", ExternalAccessLevel.Read, "列出自动秘境、自动伐木等可以单独运行的任务")]
@@ -106,19 +112,27 @@ public sealed class SoloTaskOperations(
         .OrderBy(task => task.Order).Select(task => new SoloTaskDto(task.TaskId, task.DisplayName, task.Description, task.Group)).ToArray();
 
     /// <summary>取得任务的参数说明。</summary>
-    [ExternalOperation("soloTasks.get", ExternalAccessLevel.Read, "取得一个独立任务的参数说明，以及按软件当前设置生成的参数")]
-    public async Task<SoloTaskDetailDto> GetAsync(SoloTaskRequest request, CancellationToken ct)
+    [ExternalOperation("soloTasks.get", ExternalAccessLevel.Read, "取得一个独立任务的参数说明，以及按账号当前设置生成的参数；在桌面分身或云原神里玩的账号，打开游戏后才有生成的参数")]
+    public async Task<SoloTaskDetailDto> GetAsync(SoloTaskRequest request, ExternalAccount account, CancellationToken ct)
     {
         var task = Find(request.TaskId);
         JsonNode? parameters = null;
         string? requiredInput = null;
-        try
+        if (ReferenceEquals(configs.Runtime.Account, accountConfigs.GetFor(account.Id).Account))
         {
-            parameters = JsonNode.Parse(task.SerializeParam(paramFactory.Create(task.TaskId)));
+            try
+            {
+                parameters = JsonNode.Parse(task.SerializeParam(paramFactory.Create(task.TaskId)));
+            }
+            catch (SoloTaskInputRequiredException exception)
+            {
+                requiredInput = exception.Message;
+            }
         }
-        catch (SoloTaskInputRequiredException exception)
+        else if (games.Value.Find(account.Id) is { IsOpen: true, Place: not GamePlace.Local })
         {
-            requiredInput = exception.Message;
+            // 参数按进程正在使用的设置生成，别的账号由它自己的后台进程生成
+            return (await games.Value.InvokeAsync<SoloTaskDetailDto>(account.Id, "soloTasks.get", request, ct).ConfigureAwait(false))!;
         }
 
         return new SoloTaskDetailDto(task.TaskId, task.DisplayName, task.Description, task.Group,
@@ -127,8 +141,8 @@ public sealed class SoloTaskOperations(
     }
 
     /// <summary>启动独立任务。</summary>
-    [ExternalOperation("soloRuns.start", ExternalAccessLevel.Control, "启动一个独立任务，没有写的参数使用软件中的当前设置；已有任务在运行时返回 busy",
-        StartsBackgroundWork = true)]
+    [ExternalOperation("soloRuns.start", ExternalAccessLevel.Control, "启动一个独立任务，没有写的参数使用账号的当前设置；游戏没有打开时先打开，等到能够操作才返回；已有任务在运行时返回 busy",
+        StartsBackgroundWork = true, RunsInGame = true, OpensGame = true)]
     public async Task<SoloRunDto> StartAsync(StartSoloRunRequest request)
     {
         var task = Find(request.TaskId);
@@ -145,16 +159,16 @@ public sealed class SoloTaskOperations(
     }
 
     /// <summary>列出运行。</summary>
-    [ExternalOperation("soloRuns.list", ExternalAccessLevel.Read, "列出正在运行和最近结束的独立任务，包括从软件界面启动的，最近开始的在前；软件重启后不再保留")]
+    [ExternalOperation("soloRuns.list", ExternalAccessLevel.Read, "列出账号正在运行和最近结束的独立任务，包括从软件界面启动的，最近开始的在前；关闭桌面分身、云原神或重启软件后不再保留", RunsInGame = true)]
     public IReadOnlyList<SoloRunDto> ListRuns() => history.List();
 
     /// <summary>查询一次运行。</summary>
-    [ExternalOperation("soloRuns.get", ExternalAccessLevel.Read, "查询一次独立任务运行的状态和结果；软件重启后不再保留")]
+    [ExternalOperation("soloRuns.get", ExternalAccessLevel.Read, "查询一次独立任务运行的状态和结果；关闭桌面分身、云原神或重启软件后不再保留", RunsInGame = true)]
     public SoloRunDto GetRun(SoloRunRequest request) => history.List().FirstOrDefault(run => run.RunId == request.RunId)
         ?? throw new KeyNotFoundException($"没有运行 {request.RunId}。");
 
     /// <summary>停止一次运行，不等待它退出。</summary>
-    [ExternalOperation("soloRuns.stop", ExternalAccessLevel.Control, "停止一次独立任务运行，不等待它退出", StartsBackgroundWork = true)]
+    [ExternalOperation("soloRuns.stop", ExternalAccessLevel.Control, "停止一次独立任务运行，不等待它退出", StartsBackgroundWork = true, RunsInGame = true)]
     public async Task StopAsync(SoloRunRequest request)
     {
         var response = await execution.StopAsync(new SoloTaskStopRequest { RunId = request.RunId }).ConfigureAwait(false);

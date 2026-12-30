@@ -62,12 +62,6 @@ public sealed class PuloniaTask
     public JObject Settings { get; set; } = new();
 
     /// <summary>
-    /// 本节点使用的设置方案 ID；方案在设置链中先于本节点自身的 <see cref="Settings"/> 生效。
-    /// </summary>
-    [JsonProperty("profile_id", NullValueHandling = NullValueHandling.Ignore)]
-    public string? ProfileId { get; set; }
-
-    /// <summary>
     /// 子任务顺序即执行顺序，叶子任务必须为空。
     /// </summary>
     [JsonProperty("children", Required = Required.DisallowNull)]

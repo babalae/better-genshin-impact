@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -6,10 +7,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using BetterGenshinImpact.Pulonia.Models;
-using BetterGenshinImpact.Pulonia.Remote;
 using BetterGenshinImpact.Pulonia.Services;
-using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.View.Windows;
+using BetterGenshinImpact.ViewModel.Games;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -27,17 +27,9 @@ public partial class PuloniaPlanEditingSession : ObservableObject
     private const int AutoSaveDelayMilliseconds = 350;
 
     /// <summary>
-    /// 计划、设置方案与编辑器元数据的文件存储服务。
+    /// 计划与编辑器元数据的文件存储服务。
     /// </summary>
     private readonly PuloniaTaskStore _store;
-
-    /// <summary>Pulonia 存储，供触发设置在没有注入实例目录时列出实例目录。</summary>
-    internal PuloniaTaskStore Store => _store;
-
-    /// <summary>
-    /// 当前从存储加载的设置方案，按名称排序。
-    /// </summary>
-    private IReadOnlyList<PuloniaSettingsProfile> _profiles = [];
 
     /// <summary>
     /// 每个计划当前等待执行的自动保存延迟，用于合并短时间内的连续操作。
@@ -77,12 +69,12 @@ public partial class PuloniaPlanEditingSession : ObservableObject
     public PuloniaTaskResourceCatalog ResourceCatalog { get; }
 
     /// <summary>
-    /// 主实例把运行整次下发到子实例（“运行于”）并跟踪其状态的客户端；未注册时为空，只能在本实例运行。
+    /// 各账号的游戏：为账号运行计划、停止运行；测试直接构造时为空，只在本进程运行。
     /// </summary>
-    public PuloniaRunDispatcher? RunDispatcher { get; }
+    public AccountGameActions? Games { get; }
 
     /// <summary>
-    /// 账户目录与账户进度（完成记录）的应用服务；路线 CD 标记、总览与清除记录都经过它。
+    /// 账号目录与账号进度（完成记录）的应用服务；路线 CD 标记、总览与清除记录都经过它。
     /// </summary>
     public IPuloniaAccountService AccountService { get; }
 
@@ -102,7 +94,7 @@ public partial class PuloniaPlanEditingSession : ObservableObject
     internal IEnumerable<PuloniaTaskPlanDocumentViewModel> AllDocuments => Documents.Concat(OneDragonDocuments);
 
     /// <summary>
-    /// 其他界面（例如账户窗口中“指定了这个账户的计划”）请求打开的计划 ID；任务计划页或新一条龙页进入时取走并选中。
+    /// 其他界面（例如“管理账号”窗口中“定时会为它运行的计划”）请求打开的计划 ID；任务计划页或新一条龙页进入时取走并选中。
     /// 会话是单例，请求只保留最后一次。
     /// </summary>
     private string? _pendingOpenPlanId;
@@ -153,19 +145,20 @@ public partial class PuloniaPlanEditingSession : ObservableObject
     /// <param name="clipboard">跨计划剪贴板。</param>
     /// <param name="taskService">任务服务。</param>
     /// <param name="resourceCatalog">资源索引。</param>
-    /// <param name="accountService">账户目录与账户进度；为空时按主实例使用同一存储建立（测试用）。</param>
-    /// <param name="runDispatcher">主实例把运行整次下发到子实例的客户端；为空时只能在本实例运行（测试用）。</param>
+    /// <param name="accountService">账号目录与账号进度；为空时按主实例使用同一存储建立（测试用）。</param>
+    /// <param name="games">各账号的游戏；为空时只在本进程运行（测试用）。</param>
     public PuloniaPlanEditingSession(PuloniaTaskStore store, PuloniaTaskClipboardService clipboard,
         IPuloniaTaskService taskService, PuloniaTaskResourceCatalog resourceCatalog,
-        IPuloniaAccountService? accountService = null, PuloniaRunDispatcher? runDispatcher = null)
+        IPuloniaAccountService? accountService = null, AccountGameActions? games = null)
     {
         _store = store;
         Clipboard = clipboard;
         TaskService = taskService;
         ResourceCatalog = resourceCatalog;
-        RunDispatcher = runDispatcher;
+        Games = games;
         AccountService = accountService
                          ?? new PuloniaAccountService(store, new PuloniaInstanceKeyProvider(PuloniaInstanceKey.Primary));
+        AccountService.CurrentAccountChanged += OnCurrentAccountChanged;
         _repositoryManagementService = new PuloniaRepositoryManagementService(resourceCatalog.Repositories);
     }
 
@@ -187,9 +180,7 @@ public partial class PuloniaPlanEditingSession : ObservableObject
         IsBusy = true;
         try
         {
-            // 1. 读取设置方案、战斗队伍、计划和编辑器展开状态；损坏的方案与计划文件都被跳过并提示，文件保留在磁盘上
-            var profiles = await _store.ListProfilesAsync();
-            _profiles = profiles.Items;
+            // 1. 读取战斗队伍、计划和编辑器展开状态；损坏的计划文件被跳过并提示，文件保留在磁盘上
             var combatTeamFailure = await ReloadCombatTeamsAsync();
             var plans = await _store.ListPlansWithFailuresAsync();
             var viewState = await LoadViewStateAsync();
@@ -201,30 +192,29 @@ public partial class PuloniaPlanEditingSession : ObservableObject
             foreach (var plan in plans.Items)
             {
                 viewState.CollapsedTaskIds.TryGetValue(plan.Id, out var collapsed);
-                AddDocument(new PuloniaTaskPlanDocumentViewModel(plan, _profiles, Clipboard, isNew: false, collapsed));
+                AddDocument(new PuloniaTaskPlanDocumentViewModel(plan, Clipboard, isNew: false, collapsed));
             }
             IsInitialized = true;
             if (Documents.Count == 0)
                 CreatePlanDocument("我的任务计划");
-            var failures = plans.Failures.Concat(profiles.Failures).ToArray();
-            var failureNotice = failures.Length == 0 ? null
-                : $"有 {failures.Length} 个计划或设置方案文件无法读取，已跳过（文件未删除）：" + string.Join("；", failures.Select(item => item.ToString()));
+            var failureNotice = plans.Failures.Count == 0 ? null
+                : $"有 {plans.Failures.Count} 个计划文件无法读取，已跳过（文件未删除）：" + string.Join("；", plans.Failures.Select(item => item.ToString()));
             if (combatTeamFailure is not null)
                 failureNotice = failureNotice is null ? combatTeamFailure : failureNotice + "\n" + combatTeamFailure;
             LoadMessage = string.Join("\n", new[] { TaskService.RecoveryNotice, failureNotice }.OfType<string>()) is { Length: > 0 } notice
                 ? notice
-                : $"已加载 {Documents.Count} 个计划和 {_profiles.Count} 个设置方案。";
+                : $"已加载 {Documents.Count} 个计划。";
             if (failureNotice is not null)
             {
                 ReportStatus(failureNotice);
-                await ThemedMessageBox.WarningAsync(failureNotice, "部分任务计划无法读取");
+                await ThemedMessageBox.WarningAsync(failureNotice, I18nService.Instance.Translate("部分任务计划无法读取"));
             }
         }
         catch (Exception ex)
         {
             LoadMessage = "加载失败：" + ex.Message;
             ReportStatus(LoadMessage);
-            await ThemedMessageBox.ErrorAsync(LoadMessage, "无法加载任务计划");
+            await ThemedMessageBox.ErrorAsync(LoadMessage, I18nService.Instance.Translate("无法加载任务计划"));
         }
         finally
         {
@@ -239,26 +229,24 @@ public partial class PuloniaPlanEditingSession : ObservableObject
     internal void ReportStatus(string message) => StatusReported?.Invoke(this, message);
 
     /// <summary>
-    /// 读取已保存的账户目录（首次使用时建立“我的账户”），供页面的运行账户入口使用。
+    /// 读取已保存的账号目录（首次使用时建立“我的账号”），供页面选择为谁运行。
     /// </summary>
-    /// <returns>账户目录的独立副本。</returns>
+    /// <returns>账号目录的独立副本。</returns>
     internal Task<PuloniaGenshinAccountSettings> LoadAccountDirectoryAsync() => _store.LoadAccountSettingsAsync();
 
     /// <summary>
     /// 新建带根分组的普通计划并加入自动保存队列。
     /// </summary>
     /// <param name="name">计划名称。</param>
-    /// <param name="profileId">挂在计划根节点上的设置方案 ID；为空表示不使用方案。</param>
     /// <returns>新建的计划文档。</returns>
-    internal PuloniaTaskPlanDocumentViewModel CreatePlanDocument(string name, string? profileId = null)
+    internal PuloniaTaskPlanDocumentViewModel CreatePlanDocument(string name)
     {
-        // 计划级方案挂在根节点上，与“计划共享设置”中选择方案的效果相同
         var plan = new PuloniaTaskPlan
         {
             Name = name,
-            RootTask = new PuloniaTask { Name = name, TaskType = "group", ProfileId = profileId }
+            RootTask = new PuloniaTask { Name = name, TaskType = "group" }
         };
-        var document = new PuloniaTaskPlanDocumentViewModel(plan, _profiles, Clipboard, isNew: true);
+        var document = new PuloniaTaskPlanDocumentViewModel(plan, Clipboard, isNew: true);
         AddDocument(document);
         ScheduleAutoSave(document);
         return document;
@@ -270,7 +258,7 @@ public partial class PuloniaPlanEditingSession : ObservableObject
     internal PuloniaTaskPlanDocumentViewModel CreateOneDragonConfiguration(string name)
     {
         var document = new PuloniaTaskPlanDocumentViewModel(
-            PuloniaOneDragonDefaults.CreatePlan(name, TaskService.Definitions), _profiles, Clipboard, isNew: true);
+            PuloniaOneDragonDefaults.CreatePlan(name, TaskService.Definitions), Clipboard, isNew: true);
         AddDocument(document);
         ScheduleAutoSave(document);
         return document;
@@ -402,7 +390,7 @@ public partial class PuloniaPlanEditingSession : ObservableObject
             document.SetSaveError(ex.Message);
             var message = $"“{document.Name}”保存失败，修改仍保留在当前页面：{ex.Message}";
             ReportStatus(message);
-            await ThemedMessageBox.ErrorAsync(message, "任务计划保存失败");
+            await ThemedMessageBox.ErrorAsync(message, I18nService.Instance.Translate("任务计划保存失败"));
             return false;
         }
         finally
@@ -422,8 +410,8 @@ public partial class PuloniaPlanEditingSession : ObservableObject
         if (document.IsDirty)
         {
             var result = await ThemedMessageBox.ShowAsync(
-                "重新加载会丢弃当前计划尚未保存的编辑，是否继续？",
-                "重新加载任务计划", MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning,
+                I18nService.Instance.Translate("重新加载会丢弃当前计划尚未保存的编辑，是否继续？"),
+                I18nService.Instance.Translate("重新加载任务计划"), MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning,
                 MessageBoxResult.No);
             if (result != MessageBoxResult.Yes)
                 return;
@@ -450,7 +438,7 @@ public partial class PuloniaPlanEditingSession : ObservableObject
         {
             var message = "重新加载失败，当前内容未变：" + ex.Message;
             ReportStatus(message);
-            await ThemedMessageBox.ErrorAsync(message, "任务计划重新加载失败");
+            await ThemedMessageBox.ErrorAsync(message, I18nService.Instance.Translate("任务计划重新加载失败"));
             ScheduleAutoSave(document);
         }
         finally
@@ -490,7 +478,7 @@ public partial class PuloniaPlanEditingSession : ObservableObject
                 plan.RootTask.Name = name;
             plan.Name = name;
 
-            var copy = new PuloniaTaskPlanDocumentViewModel(plan, _profiles, Clipboard, isNew: true);
+            var copy = new PuloniaTaskPlanDocumentViewModel(plan, Clipboard, isNew: true);
             AddDocument(copy);
             // 副本紧邻来源计划，便于连续复制后比较编辑内容。
             documents.Move(documents.IndexOf(copy), documents.IndexOf(document) + 1);
@@ -502,7 +490,7 @@ public partial class PuloniaPlanEditingSession : ObservableObject
         {
             var message = "复制计划失败：" + ex.Message;
             ReportStatus(message);
-            await ThemedMessageBox.ErrorAsync(message, "无法复制任务计划");
+            await ThemedMessageBox.ErrorAsync(message, I18nService.Instance.Translate("无法复制任务计划"));
             return null;
         }
         finally
@@ -521,9 +509,9 @@ public partial class PuloniaPlanEditingSession : ObservableObject
         if (!CanManagePlan(document))
             return false;
         var answer = await ThemedMessageBox.ShowAsync(
-            $"确定删除任务计划“{document.Name}”及其全部任务和触发配置？此操作无法撤销。\n"
-            + "已有执行记录会保留；已开始的手动运行仍按提交时的内容继续执行。",
-            "删除任务计划", MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning,
+            string.Format(I18nService.Instance.Translate("确定删除任务计划“{0}”及其全部任务和触发配置？此操作无法撤销。\n"), document.Name)
+            + I18nService.Instance.Translate("已有执行记录会保留；已开始的手动运行仍按提交时的内容继续执行。"),
+            I18nService.Instance.Translate("删除任务计划"), MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning,
             MessageBoxResult.No);
         if (answer != MessageBoxResult.Yes || !CanManagePlan(document))
             return false;
@@ -555,7 +543,7 @@ public partial class PuloniaPlanEditingSession : ObservableObject
         {
             var message = "删除计划失败，当前内容已保留：" + ex.Message;
             ReportStatus(message);
-            await ThemedMessageBox.ErrorAsync(message, "无法删除任务计划");
+            await ThemedMessageBox.ErrorAsync(message, I18nService.Instance.Translate("无法删除任务计划"));
             return false;
         }
         finally
@@ -603,7 +591,7 @@ public partial class PuloniaPlanEditingSession : ObservableObject
         {
             var message = "计划内容未受影响，但列表顺序保存失败：" + ex.Message;
             ReportStatus(message);
-            await ThemedMessageBox.ErrorAsync(message, "无法保存计划顺序");
+            await ThemedMessageBox.ErrorAsync(message, I18nService.Instance.Translate("无法保存计划顺序"));
         }
     }
 
@@ -689,7 +677,7 @@ public partial class PuloniaPlanEditingSession : ObservableObject
             // 归属来自导入入口，不以名称、任务类型或引用目标推断。
             plan.Purpose = PuloniaTaskPlanPurpose.OneDragon;
             var saved = await _store.SavePlanAsync(plan);
-            AddDocument(new PuloniaTaskPlanDocumentViewModel(saved, _profiles, Clipboard, isNew: false));
+            AddDocument(new PuloniaTaskPlanDocumentViewModel(saved, Clipboard, isNew: false));
         }
         await PersistPlanOrderAsync();
     }
@@ -701,91 +689,31 @@ public partial class PuloniaPlanEditingSession : ObservableObject
     internal bool CanRunDocument(PuloniaTaskPlanDocumentViewModel? document) => !IsBusy && document is not null;
 
     /// <summary>
-    /// 保存后按“运行于”逐个实例提交一次运行：本实例本地提交（子实例界面提交的运行同样在本实例执行）；
-    /// 子实例用保存后的修订号经一步下发整次交给该实例，由它读取共享计划、固定快照并在它自己的队列中执行。
-    /// 计划只保存一次，多个子实例共用同一修订号；某个实例提交失败不影响其余实例，结果按实例汇总显示。
-    /// 提交时固定快照，随后编辑不会影响本次运行；页面执行入口默认不限时。
+    /// 保存后运行计划，它的游戏没有打开时先打开。
+    /// 开始时固定快照，随后编辑不会影响本次运行；页面执行入口默认不限时。
     /// </summary>
     /// <param name="document">要运行的计划。</param>
-    /// <param name="targets">执行实例：null 表示本实例，其余为在线子实例。</param>
-    /// <param name="startTaskAddress">从这个节点地址开始运行；为空时从头运行，只用于本地提交。</param>
-    /// <returns>每个实例的提交结果；保存未通过时为空。</returns>
-    internal async Task<IReadOnlyList<PuloniaRunSubmitResult>> RunPlanOnTargetsAsync(PuloniaTaskPlanDocumentViewModel document,
-        IReadOnlyList<InstanceEndpoint?> targets, string? startTaskAddress = null)
+    /// <param name="startTaskAddress">从这个节点地址开始运行；为空时从头运行。</param>
+    /// <param name="accounts">为哪些账号运行；为空时为界面选择的账号运行。</param>
+    /// <param name="mode">多个账号的先后关系。</param>
+    /// <returns>第一个账号的运行 ID；没有保存、用户取消或提交失败时为空，失败已经提示过。</returns>
+    internal async Task<string?> RunPlanAsync(PuloniaTaskPlanDocumentViewModel document, string? startTaskAddress = null,
+        IReadOnlyList<string>? accounts = null, PuloniaAccountRunMode mode = PuloniaAccountRunMode.Parallel)
     {
-        if (!CanRunDocument(document) || targets.Count == 0)
-            return [];
-        // 1. 未保存的修改先写盘；下发要按磁盘上的修订号核对，即使没有修改也经保存门等待进行中的自动保存完成
-        if ((targets.Any(target => target is not null) || document.IsDirty) && !await SaveDocumentAsync(document))
-            return [];
+        if (!CanRunDocument(document))
+            return null;
+        // 1. 未保存的修改先写盘；执行时从磁盘读取计划，即使没有修改也经保存门等待进行中的自动保存完成
+        if (!await SaveDocumentAsync(document))
+            return null;
 
-        // 2. 逐个实例提交；子实例共用保存后的修订号，子实例发现计划已变更时拒绝
-        var revision = document.Revision;
-        var results = new List<PuloniaRunSubmitResult>();
-        foreach (var target in targets)
-        {
-            var instanceName = target is null
-                ? PuloniaInstanceKey.Describe(AccountService.CurrentInstanceKey)
-                : PuloniaRunDispatcher.Describe(target);
-            try
-            {
-                var runId = target is null
-                    // 本实例：本地提交，进入本实例队列
-                    ? await TaskService.EnqueueAsync(new PuloniaTaskRequest
-                    {
-                        PlanId = document.Id,
-                        StartTaskAddress = startTaskAddress,
-                        Source = "ui"
-                    })
-                    : await (RunDispatcher ?? throw new InvalidOperationException("当前实例不支持把计划下发到子实例。"))
-                        .SubmitAsync(target, document.Id, revision);
-                results.Add(new PuloniaRunSubmitResult(instanceName, target is null, runId, null));
-            }
-            catch (Exception ex)
-            {
-                results.Add(new PuloniaRunSubmitResult(instanceName, target is null, null, ex.Message));
-            }
-        }
-
-        // 3. 汇总：全部成功只更新状态说明；有失败时按实例列出结果
-        await ReportSubmitResultsAsync(document, results);
-        return results;
-    }
-
-    /// <summary>
-    /// 报告逐个实例的提交结果：全部成功时只更新状态说明；只有一个实例且失败时沿用原错误提示；
-    /// 多个实例中有失败时列出每个实例的结果。
-    /// </summary>
-    /// <param name="document">运行的计划。</param>
-    /// <param name="results">每个实例的提交结果。</param>
-    private async Task ReportSubmitResultsAsync(PuloniaTaskPlanDocumentViewModel document,
-        IReadOnlyList<PuloniaRunSubmitResult> results)
-    {
-        var failed = results.Where(result => !result.IsSuccess).ToArray();
-        if (failed.Length == 0)
-        {
-            ReportStatus(results is [{ IsLocal: true }]
-                ? $"已提交“{document.Name}”，将按提交顺序执行；之后的修改不影响本次运行。"
-                : $"已提交“{document.Name}”到{string.Join("、", results.Select(result => "“" + result.InstanceName + "”"))}执行；之后的修改不影响本次运行。");
-            return;
-        }
-        if (results.Count == 1)
-        {
-            var message = "提交运行失败：" + failed[0].Error;
-            ReportStatus(message);
-            await ThemedMessageBox.ErrorAsync(message, "无法运行任务计划");
-            return;
-        }
-        var allFailed = failed.Length == results.Count;
-        var summary = allFailed
-            ? $"“{document.Name}”未能提交到任何实例："
-            : $"“{document.Name}”只提交到了部分实例：";
-        var lines = results.Select(result => result.IsSuccess
-            ? $"{result.InstanceName}：已提交"
-            : $"{result.InstanceName}：未提交，{result.Error}").ToArray();
-        ReportStatus(summary + string.Join("；", lines));
-        await ThemedMessageBox.WarningAsync(summary + "\n" + string.Join("\n", lines),
-            allFailed ? "无法运行任务计划" : "部分实例未能提交");
+        // 2. 提交
+        var request = new PuloniaTaskRequest { PlanId = document.Id, StartTaskAddress = startTaskAddress, Source = "ui" };
+        ReportStatus($"正在提交“{document.Name}”……");
+        var runId = Games is null
+            ? await TaskService.EnqueueAsync(request)
+            : await Games.StartRunAsync(accounts ?? [Games.CurrentAccountId], document.Name, request, mode);
+        ReportStatus(runId is null ? "" : $"已提交“{document.Name}”，将按提交顺序执行；之后的修改不影响本次运行。");
+        return runId;
     }
 
     /// <summary>

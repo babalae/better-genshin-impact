@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Plugins.Hosting;
 using BetterGenshinImpact.Core.Script;
@@ -14,10 +15,10 @@ using System.Threading.Tasks;
 
 namespace BetterGenshinImpact.Service.ExternalAccess.Events;
 
-/// <summary>监听软件各处的数据变化，记录到 <see cref="ExternalDataChanges"/>。不区分变化来自界面、接口还是其他实例。</summary>
+/// <summary>监听软件各处的数据变化，记录到 <see cref="ExternalDataChanges"/>。不区分变化来自界面、接口还是后台进程。</summary>
 public sealed class ExternalDataChangeWatcher(
     ExternalDataChanges changes,
-    AllConfig config,
+    IConfigService config,
     PuloniaTaskStore plans,
     ScriptRepositoryStore repositories,
     IDownloadMonitor downloads,
@@ -25,14 +26,14 @@ public sealed class ExternalDataChangeWatcher(
     IMusicPlaybackService music,
     ILogger<ExternalDataChangeWatcher> logger)
 {
-    /// <summary>检查计划和仓库文件的间隔；它们可能由其他实例修改，不能只依靠进程内的通知。</summary>
+    /// <summary>检查计划和仓库文件的间隔；它们可能由后台进程修改，不能只依靠进程内的通知。</summary>
     private static readonly TimeSpan FileCheckInterval = TimeSpan.FromSeconds(1);
 
     /// <summary>开始监听，直到取消。</summary>
     public void Start(CancellationToken ct)
     {
         // 1. 有通知的数据
-        config.OnAnyChangedAction += () => changes.Mark(ExternalDataKind.Settings);
+        config.Changed += () => changes.Mark(ExternalDataKind.Settings);
         ScriptRepoUpdater.Instance.RepositoryContentChanged += (_, _) => changes.Mark(ExternalDataKind.Repositories);
         ScriptRepoUpdater.Instance.AutoUpdateStateChanged += (_, _) => changes.Mark(ExternalDataKind.Repositories);
         downloads.Changed += (_, _) => changes.Mark(ExternalDataKind.Downloads);

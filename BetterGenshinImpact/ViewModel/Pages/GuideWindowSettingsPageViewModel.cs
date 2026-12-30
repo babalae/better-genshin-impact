@@ -97,11 +97,6 @@ public partial class GuideWindowSettingsPageViewModel : ViewModel
     public GuideWindowConfig Config => _service.Config;
 
     /// <summary>
-    /// 当前实例能否使用小窗
-    /// </summary>
-    public bool IsAvailable => _service.IsAvailable;
-
-    /// <summary>
     /// “悬浮小窗”分组的快捷键，与快捷键页是同一组对象
     /// </summary>
     public ObservableCollection<HotKeySettingModel> HotKeys => _hotKeyPage.GuideHotKeyDirectory.Children;
@@ -443,12 +438,6 @@ public partial class GuideWindowSettingsPageViewModel : ViewModel
     private void UpdateStatus()
     {
         var t = I18nService.Instance;
-        if (!IsAvailable)
-        {
-            StatusText = t.Translate("悬浮小窗只能在主实例中使用");
-            return;
-        }
-
         StatusText = !State.IsOpen
             ? t.Translate("小窗未打开")
             : State.IsShown

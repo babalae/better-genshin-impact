@@ -82,18 +82,6 @@
                     <Run Text="{i18n:T 队伍总览}" />
                 </Hyperlink>
             </TextBlock>
-
-            <TextBlock Margin="0,20,0,8"
-                       Style="{StaticResource QuickRunSectionTitle}"
-                       Text="{i18n:T 行走与拾取}" />
-            <ComboBox AutomationProperties.Name="{i18n:T 设置方案}"
-                      DisplayMemberPath="Name"
-                      ItemsSource="{Binding Profiles, Mode=OneWay}"
-                      SelectedItem="{Binding SelectedProfile, Mode=TwoWay}" />
-            <TextBlock Margin="0,4,0,0"
-                       Style="{StaticResource QuickRunSecondaryText}"
-                       Text="{i18n:T 使用任务计划中的设置方案；方案里的队伍不会覆盖上面的选择。}"
-                       TextWrapping="Wrap" />
         </StackPanel>
     </DataTemplate>
 

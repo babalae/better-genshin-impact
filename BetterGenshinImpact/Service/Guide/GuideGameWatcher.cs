@@ -1,5 +1,4 @@
 using System;
-using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.Runtime;
 using Vanara.PInvoke;
 
@@ -93,7 +92,7 @@ public sealed class GuideGameWatcher : IDisposable
             return false;
         }
 
-        rect = SystemControl.GetCaptureRect(window.Handle);
+        rect = window.Viewport.ScreenRect;
         return rect.Width > 0 && rect.Height > 0;
     }
 

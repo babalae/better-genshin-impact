@@ -14,12 +14,12 @@ namespace BetterGenshinImpact.Infrastructure.WebView;
 
 /// <summary>
 /// WebView2 环境入口的实现：校验普通环境定义，每个进程每个环境只创建一次，记录创建参数；
-/// 同时把普通环境的 Profile 和已不再使用的环境目录登记为存储区域。云原神实例的区域由 Service 层登记
+/// 同时把普通环境的 Profile 和已不再使用的环境目录登记为存储区域。云原神的区域由 Service 层登记
 /// </summary>
 public sealed partial class WebViewEnvironmentProvider : IWebViewEnvironmentProvider, IStorageAreaProvider
 {
     /// <summary>
-    /// 云原神实例数据根目录名，不能用作普通环境的 Id
+    /// 云原神数据根目录名，不能用作普通环境的 Id
     /// </summary>
     private const string CloudGameFolderName = "CloudGame";
 
@@ -27,7 +27,7 @@ public sealed partial class WebViewEnvironmentProvider : IWebViewEnvironmentProv
     /// 禁用 Chromium 的遮挡与后台降频，否则会影响自动化：
     /// 前两项让窗口被遮挡时照常渲染（否则 WGC 一直拿到旧帧）；
     /// 后两项让页面在后台不降优先级、不限流定时器（SDK 的 tapKey / click 用 setTimeout 控制按住时长）。
-    /// 每个实例的用户数据目录独立，这些参数不会与 HtmlMask 等功能的 WebView2 环境冲突
+    /// 每个账号的用户数据目录独立，这些参数不会与 HtmlMask 等功能的 WebView2 环境冲突
     /// </summary>
     private const string CloudGameBrowserArguments =
         "--disable-features=CalculateNativeWinOcclusion " +
@@ -37,15 +37,15 @@ public sealed partial class WebViewEnvironmentProvider : IWebViewEnvironmentProv
 
     /// <summary>
     /// 仅 Debug 版追加：开放云原神页面的远程调试端口，用于从外部连接页面排查问题。
-    /// 端口由系统分配，写在实例数据目录的 EBWebView/DevToolsActivePort 文件第一行，只监听本机。
+    /// 端口由系统分配，写在账号数据目录的 EBWebView/DevToolsActivePort 文件第一行，只监听本机。
     /// 端口开放期间，本机其他程序也能访问已登录的页面，因此不能用于正式版
     /// </summary>
     private const string CloudGameDebugArguments = " --remote-debugging-port=0";
 
     /// <summary>
-    /// 当前进程的云原神实例名；不是网页版实例进程时为 null
+    /// 当前进程操作哪个账号的云原神；不是云原神的后台进程时为 null
     /// </summary>
-    private readonly string? _cloudGameInstanceName;
+    private readonly string? _cloudGameAccountId;
 
     /// <summary>
     /// 日志
@@ -58,12 +58,12 @@ public sealed partial class WebViewEnvironmentProvider : IWebViewEnvironmentProv
     private readonly ConcurrentDictionary<string, Lazy<Task<CoreWebView2Environment>>> _environments =
         new(StringComparer.OrdinalIgnoreCase);
 
-    /// <param name="cloudGameInstanceName">当前进程的云原神实例名，不是网页版实例进程时为 null</param>
+    /// <param name="cloudGameAccountId">当前进程操作哪个账号的云原神，不是云原神的后台进程时为 null</param>
     /// <param name="logger">日志</param>
     /// <exception cref="InvalidOperationException">环境或 Profile 定义不合法</exception>
-    public WebViewEnvironmentProvider(string? cloudGameInstanceName, ILogger<WebViewEnvironmentProvider> logger)
+    public WebViewEnvironmentProvider(string? cloudGameAccountId, ILogger<WebViewEnvironmentProvider> logger)
     {
-        _cloudGameInstanceName = cloudGameInstanceName;
+        _cloudGameAccountId = cloudGameAccountId;
         _logger = logger;
         ValidateDefinitions();
     }
@@ -87,21 +87,19 @@ public sealed partial class WebViewEnvironmentProvider : IWebViewEnvironmentProv
     }
 
     /// <inheritdoc />
-    public Task<CoreWebView2Environment> CreateCloudGameAsync(string instanceName)
+    public Task<CoreWebView2Environment> CreateCloudGameAsync(string accountId)
     {
-        // 子实例不操作其他实例：只有同名的网页版实例进程可以打开该实例的数据目录
-        if (_cloudGameInstanceName is null
-            || !string.Equals(_cloudGameInstanceName.Trim(), instanceName.Trim(), StringComparison.OrdinalIgnoreCase))
+        // 每个账号的数据目录只由它自己的后台进程打开
+        if (_cloudGameAccountId != accountId)
         {
-            throw new InvalidOperationException($"只有云原神实例「{instanceName}」的进程可以创建它的网页环境");
+            throw new InvalidOperationException($"只有账号 {accountId} 的后台进程可以创建它的网页环境");
         }
 
         // 与开发者工具一致，远程调试只在 Debug 版可用
         var browserArguments = RuntimeHelper.IsDebug
             ? CloudGameBrowserArguments + CloudGameDebugArguments
             : CloudGameBrowserArguments;
-        return CreateAsync($"{CloudGameFolderName}/{instanceName.Trim()}",
-            WebViewDataFolders.GetCloudGameFolder(instanceName), browserArguments);
+        return CreateAsync($"{CloudGameFolderName}/{accountId}", WebViewDataFolders.GetCloudGameFolder(accountId), browserArguments);
     }
 
     /// <inheritdoc />

@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -77,14 +78,32 @@ public partial class TriggerSettingsPageViewModel : ViewModel
         UpdateHangoutEndings();
         UpdateAutoPickModeVisibility();
 
-        _pickButtonNames = [.. SettingChoices.PickKeys];
-        if (!string.IsNullOrEmpty(Config.AutoPickConfig.PickKey)
-            && Config.AutoPickConfig.PickKey.Length == 1
-            && char.IsUpper(Config.AutoPickConfig.PickKey[0])
-            && !_pickButtonNames.Contains(Config.AutoPickConfig.PickKey))
+        _pickButtonNames = CreatePickButtonNames();
+        Config.AccountChanged += _ => LoadAccountSettings();
+    }
+
+    /// <summary>切换账号后重新读取不能直接绑定到设置的部分。</summary>
+    private void LoadAccountSettings()
+    {
+        HangoutCharacter = Config.AutoSkipConfig.AutoHangoutCharacterChoose;
+        UpdateHangoutEndings();
+        UpdateAutoPickModeVisibility();
+        PickButtonNames = CreatePickButtonNames();
+        // 候选内容更新之后再让下拉框读取一次选中的值
+        OnPropertyChanged(nameof(Config));
+    }
+
+    /// <summary>可以选择的拾取按键：常用按键，加上用户在设置文件中自行填写的字母。</summary>
+    private List<string> CreatePickButtonNames()
+    {
+        List<string> names = [.. SettingChoices.PickKeys];
+        var key = Config.AutoPickConfig.PickKey;
+        if (key is { Length: 1 } && char.IsUpper(key[0]) && !names.Contains(key))
         {
-            _pickButtonNames.Add(Config.AutoPickConfig.PickKey);
+            names.Add(key);
         }
+
+        return names;
     }
 
     partial void OnHangoutCharacterChanged(string? value)
@@ -96,21 +115,22 @@ public partial class TriggerSettingsPageViewModel : ViewModel
     private void UpdateHangoutEndings()
     {
         var character = Config.AutoSkipConfig.AutoHangoutCharacterChoose;
+        // 更换候选内容时下拉框会先清空选中的结局，所以提前取出
+        var ending = Config.AutoSkipConfig.AutoHangoutEndChoose;
         HangoutEndings = !string.IsNullOrEmpty(character)
                          && HangoutConfig.Instance.HangoutEndings.TryGetValue(character, out var endings)
             ? endings
             : [];
 
-        if (!HangoutEndings.Contains(Config.AutoSkipConfig.AutoHangoutEndChoose))
-        {
-            Config.AutoSkipConfig.AutoHangoutEndChoose = HangoutEndings.Count > 0 ? HangoutEndings[0] : string.Empty;
-        }
+        Config.AutoSkipConfig.AutoHangoutEndChoose = HangoutEndings.Contains(ending)
+            ? ending
+            : HangoutEndings.Count > 0 ? HangoutEndings[0] : string.Empty;
     }
 
     [RelayCommand]
     private void OnOpenBlacklistModeConfig()
     {
-        var window = new AutoPickBlacklistConfigWindow(Config.AutoPickConfig)
+        var window = new AutoPickBlacklistConfigWindow(Config.Account)
         {
             Owner = Application.Current.MainWindow
         };
@@ -120,7 +140,7 @@ public partial class TriggerSettingsPageViewModel : ViewModel
     [RelayCommand]
     private void OnOpenWhitelistModeConfig()
     {
-        var window = new AutoPickWhitelistConfigWindow(Config.AutoPickConfig)
+        var window = new AutoPickWhitelistConfigWindow(Config.Account)
         {
             Owner = Application.Current.MainWindow
         };
@@ -211,7 +231,7 @@ public partial class TriggerSettingsPageViewModel : ViewModel
         }
         catch (Exception e)
         {
-            Toast.Error($"无法打开目录：{e.Message}");
+            Toast.Error(string.Format(I18nService.Instance.Translate("无法打开目录：{0}"), e.Message));
         }
     }
 

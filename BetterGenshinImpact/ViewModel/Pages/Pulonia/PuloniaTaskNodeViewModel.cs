@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.ObjectModel;
 using BetterGenshinImpact.Pulonia.Executors;
@@ -64,16 +65,16 @@ public partial class PuloniaTaskNodeViewModel : ObservableObject
     /// </summary>
     public string TypeDisplayName => _model.Source?.Kind switch
     {
-        "plan" => "计划引用",
-        "directory" => "目录引用",
+        "plan" => I18nService.Instance.Translate("计划引用"),
+        "directory" => I18nService.Instance.Translate("目录引用"),
         _ => _model.TaskType switch
         {
-            "group" => "分组",
-            "pathing" => "地图追踪",
-            "javascript" => "JS 脚本",
-            "keymouse" => "录制回放",
+            "group" => I18nService.Instance.Translate("分组"),
+            "pathing" => I18nService.Instance.Translate("地图追踪"),
+            "javascript" => I18nService.Instance.Translate("JS 脚本"),
+            "keymouse" => I18nService.Instance.Translate("录制回放"),
             "shell" => "Shell",
-            _ when PuloniaSoloTaskExecutor.IsSoloTaskType(_model.TaskType) => "独立任务",
+            _ when PuloniaSoloTaskExecutor.IsSoloTaskType(_model.TaskType) => I18nService.Instance.Translate("独立任务"),
             _ => _model.TaskType
         }
     };

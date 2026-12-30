@@ -22,8 +22,8 @@ namespace BetterGenshinImpact.GameTask.Runtime.WebPage;
 /// 宿主窗口由本类持有，<see cref="GameRuntime.Dispose"/> 不会关闭它（与"停止截图器不关闭本地游戏"一致）。
 /// </para>
 /// <para>
-/// 网页版实例显示 BetterGI 主界面；固定 1080P 的宿主窗口在后台渲染。
-/// 关闭宿主窗口仍会退出当前网页版实例。
+/// 固定 1080P 的宿主窗口默认在后台渲染，由用户在主程序决定是否显示。用户关闭窗口只是收起；
+/// 关闭游戏（<see cref="CloseGame"/>）才真正关闭窗口，后台进程随之退出。
 /// </para>
 /// </summary>
 public sealed class WebPageRuntimeProvider(
@@ -47,26 +47,48 @@ public sealed class WebPageRuntimeProvider(
     /// </summary>
     public Func<Task>? StopCaptureBeforeCloseAsync { private get; set; }
 
+    /// <summary>
+    /// 云原神窗口是否显示在桌面上。在 UI 线程上读取
+    /// </summary>
+    public bool IsHostOnDesktop => _host?.IsOnDesktop == true;
+
+    /// <summary>
+    /// <see cref="IsHostOnDesktop"/> 可能发生变化，在 UI 线程上触发
+    /// </summary>
+    public event EventHandler? IsHostOnDesktopChanged;
+
+    /// <summary>
+    /// 云原神停在登录页，需要用户登录。任意线程可读
+    /// </summary>
+    public bool NeedsLogin => _host?.NeedsLogin == true;
+
+    /// <summary>
+    /// <see cref="NeedsLogin"/> 变化，在 UI 线程上触发
+    /// </summary>
+    public event EventHandler? NeedsLoginChanged;
+
+    /// <summary>
+    /// 云原神窗口的标题，由后台进程按账号名称设置
+    /// </summary>
+    public string HostTitle { get; set; } = "云原神";
+
     public async Task<GameRuntimeAcquisition> AcquireAsync(CancellationToken ct)
     {
         var host = EnsureHost();
         if (!host.IsGameReady)
         {
-            logger.LogInformation("等待云原神就绪：请在云原神窗口中完成登录、排队并进入游戏");
+            logger.LogInformation("等待进入云原神，可能需要登录或排队");
         }
 
         if (!await host.WaitGameReadyAsync(ct))
         {
-            return GameRuntimeAcquisition.Failure("云原神窗口已关闭，取消启动截图器");
+            return GameRuntimeAcquisition.Failure(host.FailureReason ?? "云原神已关闭");
         }
 
         var window = new WebPageGameWindow(host);
         IGameCapture? capture = null;
         try
         {
-            // 最小化时 WGC 拿不到帧，画面尺寸也不合规
-            window.Activate();
-
             // 先按画面区域构建 SystemInfo：分辨率不合规时在启动截图器之前失败
             var systemInfo = new SystemInfo(window.Viewport, maskWindowDrawingBoard);
 
@@ -82,17 +104,19 @@ public sealed class WebPageRuntimeProvider(
                 }
             }
 
+            // WGC 截的是窗口，最小化后没有画面；视频流不受影响，允许最小化
+            host.IsWindowCaptured = capture == null;
             if (capture == null)
             {
                 // WGC 使用 GraphicsCapture。与 Win32 路径一样在 UI 线程上创建（帧池用 Direct3D11CaptureFramePool.Create）
-                capture = new GraphicsCapture();
+                capture = new GraphicsCapture(pictureHeight: CloudWebHostWindow.PictureHeight);
                 capture.Start(host.Handle, GameCaptureSettings.From(configService.Get()));
             }
 
             // 输入坐标与截图使用同一块画面区域
             var input = new WebSdkInputBackend(host.Bridge!, () => window.Viewport.ScreenRect);
             return GameRuntimeAcquisition.Success(
-                new GameRuntime(Kind, window, capture, input, systemInfo, maskWindowDrawingBoard, maskWindowMapState));
+                new GameRuntime(Kind, window, capture, input, systemInfo, maskWindowDrawingBoard, maskWindowMapState) { IsEntering = true });
         }
         catch
         {
@@ -141,23 +165,23 @@ public sealed class WebPageRuntimeProvider(
     }
 
     /// <summary>
-    /// 关闭宿主窗口，即退出网页版实例（见 <see cref="OnHostClosed"/>）
+    /// 关闭云原神，后台进程随之退出（见 <see cref="OnHostClosed"/>）
     /// </summary>
     public void CloseGame(GameRuntime? current)
     {
         var dispatcher = Application.Current.Dispatcher;
         if (dispatcher.CheckAccess())
         {
-            _host?.Close();
+            _host?.CloseGame();
         }
         else
         {
-            dispatcher.Invoke(() => _host?.Close());
+            dispatcher.Invoke(() => _host?.CloseGame());
         }
     }
 
     /// <summary>
-    /// 将后台 1080P 网页宿主移到当前主窗口所在屏幕并激活，供用户完成登录或直接操作页面。
+    /// 将后台 1080P 网页宿主移到鼠标所在的屏幕并激活，供用户完成登录或直接操作页面。
     /// </summary>
     public void ShowHostForInteraction()
     {
@@ -173,44 +197,73 @@ public sealed class WebPageRuntimeProvider(
     }
 
     /// <summary>
-    /// 已打开的宿主直接复用（最小化时还原），否则新建。在 UI 线程上调用
+    /// 把云原神窗口隐藏到后台，页面和任务照常运行。在 UI 线程上调用
+    /// </summary>
+    public void HideHost() => _host?.HideToBackground();
+
+    /// <summary>
+    /// 把视频流画面交给主程序直接读取，用于预览。在 UI 线程上调用
+    /// </summary>
+    /// <param name="processId">主程序的进程标识</param>
+    /// <returns>在主程序中有效的共享内存句柄；没有使用视频流截图时为 0</returns>
+    public nint ShareVideo(int processId) => _host?.VideoBridge?.ShareWith(processId) ?? 0;
+
+    /// <summary>
+    /// 已打开的宿主直接复用，不改变它的显示状态，否则新建；已经断开或出错的换一个新的，保持原来是否显示。在 UI 线程上调用
     /// </summary>
     private CloudWebHostWindow EnsureHost()
     {
+        var isVisible = false;
         if (_host is { IsClosed: false } existing)
         {
-            if (existing.WindowState == WindowState.Minimized)
+            if (!existing.IsBroken)
             {
-                existing.WindowState = WindowState.Normal;
+                return existing;
             }
 
-            return existing;
+            // 先放弃引用，关闭旧窗口时不会退出进程
+            isVisible = existing.IsOnDesktop;
+            _host = null;
+            // 截图器已经随断开停止；这里正处于新的启动过程中，不能再请求停止
+            existing.StopCaptureBeforeCloseAsync = null;
+            existing.CloseGame();
         }
 
         var host = hostFactory();
+        host.Title = HostTitle;
         host.StopCaptureBeforeCloseAsync = StopCaptureBeforeCloseAsync;
         host.Closed += OnHostClosed;
+        host.IsOnDesktopChanged += (_, e) => IsHostOnDesktopChanged?.Invoke(this, e);
+        host.NeedsLoginChanged += (_, e) => NeedsLoginChanged?.Invoke(this, e);
         _host = host;
 
-        // 宿主保留完整 1920x1080 客户区并在虚拟屏幕外渲染；首页只显示其缩略预览。
+        // 宿主保留完整 1920x1080 画面并在虚拟屏幕外渲染；主程序直接读取视频流显示预览。
         host.ShowAsBackgroundHost();
+        if (isVisible)
+        {
+            host.ShowForInteraction();
+        }
+
         return host;
     }
 
     /// <summary>
-    /// 宿主承载实际游戏页面，关闭后退出网页版实例（CloseGame 同样会走到这里）。
+    /// 云原神关闭后，后台进程没有别的事可做，随之退出。
     /// </summary>
     private void OnHostClosed(object? sender, EventArgs e)
     {
-        if (_host is { } host && ReferenceEquals(host, sender))
+        if (!ReferenceEquals(_host, sender))
         {
-            _host = null;
+            // 重新连接时换下的旧窗口
+            return;
         }
+
+        _host = null;
 
         var app = Application.Current;
         if (app != null && !app.Dispatcher.HasShutdownStarted)
         {
-            logger.LogInformation("云原神窗口已关闭，退出网页版实例");
+            logger.LogInformation("云原神已关闭，后台进程退出");
             app.Dispatcher.BeginInvoke(new Action(app.Shutdown));
         }
     }

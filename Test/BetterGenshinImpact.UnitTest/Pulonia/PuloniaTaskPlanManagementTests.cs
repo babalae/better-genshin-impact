@@ -15,7 +15,7 @@ public sealed class PuloniaTaskPlanManagementTests : IDisposable
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "bgi-" + BetterGenshinImpact.Helpers.ShortId.Create(null, 8));
 
     /// <summary>
-    /// 整份复制重新映射触发目标，保留参数类型、共享设置、方案、引用和配置，且不修改来源。
+    /// 整份复制重新映射触发目标，保留参数类型、共享设置、引用和配置，且不修改来源。
     /// </summary>
     [Fact]
     public void CopyPlan_RemapsInternalReferencesAndPreservesIndependentConfiguration()
@@ -23,7 +23,6 @@ public sealed class PuloniaTaskPlanManagementTests : IDisposable
         var plan = CreatePlan("来源计划");
         var leaf = plan.RootTask.Children[0];
         leaf.IsEnabled = false;
-        leaf.ProfileId = "shared-profile";
         leaf.Settings["shell.timeout_seconds"] = 5;
         leaf.Policy.MaxRetries = 2;
         plan.Description = "计划说明";
@@ -31,7 +30,6 @@ public sealed class PuloniaTaskPlanManagementTests : IDisposable
         {
             Name = "引用计划", Source = new PuloniaTaskSource { Kind = "plan", PlanId = "other-plan" }
         });
-        plan.AccountId = "account";
         plan.Triggers.Add(new PuloniaTaskTrigger
         {
             Enabled = true, TargetTaskId = leaf.Id, Kind = PuloniaTaskTriggerKind.Hotkey
@@ -49,12 +47,10 @@ public sealed class PuloniaTaskPlanManagementTests : IDisposable
             Assert.NotEqual(plan.RootTask.Children[i].Id, copy.RootTask.Children[i].Id);
         Assert.Equal(plan.Description, copy.Description);
         Assert.False(copiedLeaf.IsEnabled);
-        Assert.Equal(leaf.ProfileId, copiedLeaf.ProfileId);
         Assert.True(JToken.DeepEquals(leaf.Settings, copiedLeaf.Settings));
         Assert.Equal(2, copiedLeaf.Policy.MaxRetries);
         Assert.True(JToken.DeepEquals(leaf.Parameters, copiedLeaf.Parameters));
         Assert.Equal("other-plan", copy.RootTask.Children[1].Source!.PlanId);
-        Assert.Equal("account", copy.AccountId);
         Assert.Equal(copiedLeaf.Id, copy.Triggers[0].TargetTaskId);
         Assert.Null(copy.Triggers[1].TargetTaskId);
         Assert.All(copy.Triggers, trigger => Assert.False(trigger.Enabled));

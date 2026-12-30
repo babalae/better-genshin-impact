@@ -13,13 +13,13 @@ internal static partial class ExternalOpenApi
     /// <summary>媒体类型。</summary>
     private const string JsonContentType = "application/json";
 
-    /// <summary>生成当前实例全部接口的描述。</summary>
-    /// <param name="registry">操作注册表。</param>
-    public static JsonObject Create(ExternalOperationRegistry registry)
+    /// <summary>生成全部接口的描述。</summary>
+    /// <param name="available">全部操作。</param>
+    public static JsonObject Create(IEnumerable<ExternalOperation> available)
     {
         var components = new JsonObject();
         var errorSchema = ExternalAccessJson.CreateReferencedSchema(typeof(ExternalErrorDto), components);
-        var operations = registry.Available.ToDictionary(operation => operation.Id);
+        var operations = available.ToDictionary(operation => operation.Id);
         var paths = new JsonObject();
         foreach (var route in ExternalHttpRoutes.All)
         {
@@ -40,7 +40,7 @@ internal static partial class ExternalOpenApi
         {
             ["openapi"] = "3.1.0",
             ["info"] = new JsonObject { ["title"] = "BetterGI", ["version"] = "v1" },
-            // 相对本文件的地址，子实例的地址前缀也适用
+            // 相对本文件的地址
             ["servers"] = new JsonArray(new JsonObject { ["url"] = "." }),
             ["security"] = new JsonArray(new JsonObject { ["token"] = new JsonArray() }),
             ["paths"] = paths,
@@ -55,7 +55,7 @@ internal static partial class ExternalOpenApi
     /// <summary>生成一个接口的描述。</summary>
     private static JsonObject CreateOperation(ExternalHttpRoute route, ExternalOperation operation, JsonObject components, JsonNode errorSchema)
     {
-        var request = ExternalAccessJson.CreateSchema(operation.RequestType);
+        var request = ExternalAccessJson.CreateSchema(operation);
         var properties = request["properties"]!.AsObject();
         var required = request["required"]?.AsArray().Select(name => (string)name!).ToHashSet() ?? [];
         var routeParameters = RouteParameterRegex().Matches(route.Pattern).Select(match => match.Groups[1].Value).ToHashSet();
@@ -89,7 +89,6 @@ internal static partial class ExternalOpenApi
             ["summary"] = operation.Info.Description,
             ["tags"] = new JsonArray(operation.Id[..operation.Id.IndexOf('.')]),
             ["x-level"] = JsonSerializer.SerializeToNode(operation.Info.Level, ExternalAccessJson.WriteOptions),
-            ["x-primary-only"] = operation.Info.Scope == ExternalInstanceScope.PrimaryOnly,
             ["parameters"] = parameters
         };
 

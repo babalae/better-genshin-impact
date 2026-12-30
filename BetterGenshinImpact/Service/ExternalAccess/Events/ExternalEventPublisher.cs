@@ -1,86 +1,160 @@
-using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.ExternalAccess.Operations;
+using BetterGenshinImpact.Service.GameHosting;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading;
-using System.Threading.Channels;
 using System.Threading.Tasks;
 
 namespace BetterGenshinImpact.Service.ExternalAccess.Events;
 
-/// <summary>把现有服务的状态变化转换为对外事件。实例变化由实例管理服务发布。</summary>
+/// <summary>
+/// 发布各账号的状态、计划运行和独立任务的变化，每条都带账号。游戏在哪个进程中都一样：
+/// 收到变化通知后重新读取全部账号，与上次不同的才发布。
+/// </summary>
 public sealed class ExternalEventPublisher(
     ExternalEventHub events,
-    GameRuntimeService runtimeService,
-    IPuloniaTaskService tasks,
+    ExternalDataChanges changes,
+    AccountReader accountReader,
+    IPuloniaAccountService accounts,
+    AccountGameService games,
+    PuloniaRunOverview overview,
     RunReader runReader,
-    SoloRunHistory soloRuns,
-    ActivityReader activityReader,
     ILogger<ExternalEventPublisher> logger)
 {
-    /// <summary>检查任务开始、结束和暂停的间隔；从界面启动的旧任务和暂停状态没有通知，统一用定时检查。</summary>
-    private static readonly TimeSpan ActivityInterval = TimeSpan.FromSeconds(1);
+    /// <summary>收到通知后等待的时间，把短时间内的多次变化合并成一次。</summary>
+    private static readonly TimeSpan MergeInterval = TimeSpan.FromMilliseconds(100);
 
-    /// <summary>等待读取的计划运行 ID，依次处理以保证事件顺序。</summary>
-    private readonly Channel<string> _changedRuns = Channel.CreateUnbounded<string>();
+    /// <summary>有计划正在运行时的检查间隔：后台进程先通知状态，稍后才写入运行记录。</summary>
+    private static readonly TimeSpan ActiveInterval = TimeSpan.FromSeconds(1);
 
-    /// <summary>开始发布事件，直到取消。</summary>
+    /// <summary>有变化时立即检查，不等下一次间隔。</summary>
+    private readonly SemaphoreSlim _signal = new(0, 1);
+
+    /// <summary>上次发布的各账号状态，以账号 ID 索引；只在发布循环中使用。</summary>
+    private Dictionary<string, AccountDto> _accounts = [];
+
+    /// <summary>上次发布的没有结束的运行，以运行 ID 索引；只在发布循环中使用。</summary>
+    private readonly Dictionary<string, RunDto> _activeRuns = [];
+
+    /// <summary>已经见过的运行 ID，用来发现两次检查之间就已结束的运行；只在发布循环中使用。</summary>
+    private readonly HashSet<string> _knownRuns = [];
+
+    /// <summary>各账号上次发布的独立任务运行，以账号 ID 索引；只在发布循环中使用。</summary>
+    private readonly Dictionary<string, string> _soloRuns = [];
+
+    /// <summary>开始发布事件，直到取消。开始时的状态不发布，由调用方查询。</summary>
+    /// <param name="ct">取消令牌。</param>
     public void Start(CancellationToken ct)
     {
-        runtimeService.StartingChanged += (_, _) => PublishRuntime();
-        runtimeService.StartFailed += (_, _) => PublishRuntime();
-        runtimeService.Started += (_, _) => PublishRuntime();
-        runtimeService.Stopped += (_, _) => PublishRuntime();
-        tasks.RunChanged += (_, args) => _changedRuns.Writer.TryWrite(args.RunId);
-        soloRuns.Changed += run => events.Publish("soloRun.changed", run);
-        _ = PublishRunsAsync(ct);
-        _ = PublishActivityAsync(ct);
-    }
-
-    /// <summary>发布截图器状态。</summary>
-    private void PublishRuntime() => events.Publish("runtime.changed", RuntimeDto.From(runtimeService));
-
-    /// <summary>依次读取并发布变化的计划运行。</summary>
-    private Task PublishRunsAsync(CancellationToken ct) => RunAsync("计划运行", async () =>
-    {
-        var runId = await _changedRuns.Reader.ReadAsync(ct).ConfigureAwait(false);
-        events.Publish("run.changed", runReader.Read(await tasks.GetRunAsync(runId, ct).ConfigureAwait(false)));
-    }, ct);
-
-    /// <summary>定时检查正在运行的任务，变化时发布。</summary>
-    private Task PublishActivityAsync(CancellationToken ct)
-    {
-        ActivityDto? last = null;
-        return RunAsync("任务状态", async () =>
+        games.Changed += RequestCheck;
+        overview.Changed += RequestCheck;
+        accounts.AccountsChanged += (_, _) =>
         {
-            await Task.Delay(ActivityInterval, ct).ConfigureAwait(false);
-            var (current, _) = await activityReader.ReadAsync(ct).ConfigureAwait(false);
-            if (current != last)
-            {
-                last = current;
-                events.Publish("activity.changed", new { activity = current });
-            }
-        }, ct);
+            changes.Mark(ExternalDataKind.Accounts);
+            RequestCheck();
+        };
+        _ = RunAsync(ct);
     }
 
-    /// <summary>重复执行一个步骤直到取消；单次失败只写日志。</summary>
-    private async Task RunAsync(string name, Func<Task> step, CancellationToken ct)
+    /// <summary>重复检查，直到取消；单次失败只写日志。</summary>
+    private async Task RunAsync(CancellationToken ct)
     {
+        var isFirst = true;
         while (!ct.IsCancellationRequested)
         {
             try
             {
-                await step().ConfigureAwait(false);
+                await PublishAccountsAsync(isFirst, ct).ConfigureAwait(false);
+                await PublishRunsAsync(isFirst, ct).ConfigureAwait(false);
+                isFirst = false;
+                await _signal.WaitAsync(_activeRuns.Count > 0 ? ActiveInterval : Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
+                await Task.Delay(MergeInterval, ct).ConfigureAwait(false);
             }
-            catch (Exception exception) when (!ct.IsCancellationRequested)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                logger.LogDebug(exception, "发布{Name}事件失败", name);
+                // 软件退出
             }
-            catch (OperationCanceledException)
+            catch (Exception exception)
             {
-                // 服务停止
+                logger.LogDebug(exception, "读取账号和运行的变化失败，稍后重试");
+                await Task.Delay(ActiveInterval, CancellationToken.None).ConfigureAwait(false);
             }
+        }
+    }
+
+    /// <summary>发布变化的账号状态和独立任务。</summary>
+    /// <param name="isFirst">是否为开始时的状态，只记录不发布。</param>
+    /// <param name="ct">取消令牌。</param>
+    private async Task PublishAccountsAsync(bool isFirst, CancellationToken ct)
+    {
+        var current = await accountReader.ListAsync(ct).ConfigureAwait(false);
+        foreach (var account in current)
+        {
+            if (!isFirst && _accounts.GetValueOrDefault(account.Id) != account)
+            {
+                events.Publish("account.changed", account, account.Id);
+            }
+
+            if (games.Find(account.Id)?.Report.SoloRun is { } soloRun && _soloRuns.GetValueOrDefault(account.Id) != soloRun)
+            {
+                _soloRuns[account.Id] = soloRun;
+                if (!isFirst)
+                {
+                    events.Publish("soloRun.changed", JsonNode.Parse(soloRun), account.Id);
+                }
+            }
+        }
+
+        _accounts = current.ToDictionary(account => account.Id);
+    }
+
+    /// <summary>发布变化的计划运行，按提交顺序。</summary>
+    /// <param name="isFirst">是否为开始时的状态，只记录不发布。</param>
+    /// <param name="ct">取消令牌。</param>
+    private async Task PublishRunsAsync(bool isFirst, CancellationToken ct)
+    {
+        foreach (var run in (await overview.ListAsync(ct).ConfigureAwait(false)).Runs.Reverse())
+        {
+            var isActive = PuloniaTaskRunClassifier.IsActive(run.Status);
+            var isNew = _knownRuns.Add(run.RunId);
+            var last = _activeRuns.GetValueOrDefault(run.RunId);
+            // 早已结束的运行不再变化
+            if (!isActive && !isNew && last is null)
+            {
+                continue;
+            }
+
+            var current = runReader.Read(run);
+            if (!isFirst && current != last)
+            {
+                events.Publish("run.changed", current, run.AccountId);
+            }
+
+            if (isActive)
+            {
+                _activeRuns[run.RunId] = current;
+            }
+            else
+            {
+                _activeRuns.Remove(run.RunId);
+            }
+        }
+    }
+
+    /// <summary>请求立即检查；已经有请求时合并。</summary>
+    private void RequestCheck()
+    {
+        try
+        {
+            _signal.Release();
+        }
+        catch (SemaphoreFullException)
+        {
+            // 已经请求过，还没有开始检查
         }
     }
 }

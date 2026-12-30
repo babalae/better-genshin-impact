@@ -9,11 +9,13 @@ namespace BetterGenshinImpact.GameTask.Runtime.WebPage;
 
 /// <summary>
 /// 与页面共享的画面内存：程序写下请求时间，页面把请求之后的下一帧写入并更新序号，可在任意线程读取。
+/// 识图（后台进程，<see cref="Attach"/>）和启动页的预览（主程序，<see cref="Join"/>）可以同时读取同一块内存。
 /// <para>
 /// 双方只通过这块内存交换画面，不发消息：WebView2 的消息都要经过 UI 线程，UI 线程繁忙时会拖慢截图。
 /// </para>
 /// <para>
-/// 内存布局（ys-video-stream.js 中有对应的定义）：文件头为 Int32 数组，[0] 请求时间，[1] 最新画面的序号（0 表示还没有画面）；
+/// 内存布局（ys-video-stream.js 中有对应的定义）：文件头为 Int32 数组，[0] 请求时间，[1] 最新画面的序号（0 表示还没有画面），
+/// [2] 和 [3] 合为 Int64，是请求时间的计时起点，页面不使用；
 /// 从 [4] 开始每个槽位 4 个字段，依次为这一帧满足的请求时间、像素格式、宽、高。
 /// 文件头之后是 <see cref="SlotCount"/> 个槽位，序号为 n 的画面写在第 n % SlotCount 个槽位。
 /// </para>
@@ -32,8 +34,8 @@ public sealed unsafe class WebPageVideoFrames
     /// <summary>需要分配的总字节数</summary>
     public const int TotalBytes = HeaderBytes + SlotBytes * SlotCount;
 
-    /// <summary>文件头中的下标：请求时间、最新序号</summary>
-    private const int RequestIndex = 0, SequenceIndex = 1;
+    /// <summary>文件头中的下标：请求时间、最新序号、计时起点</summary>
+    private const int RequestIndex = 0, SequenceIndex = 1, ClockIndex = 2;
 
     /// <summary>每个槽位的字段数，第一个槽位的字段从同样的下标开始</summary>
     private const int SlotFields = 4;
@@ -46,9 +48,6 @@ public sealed unsafe class WebPageVideoFrames
 
     /// <summary>保护共享内存的指针：读取期间不允许释放</summary>
     private readonly object _lock = new();
-
-    /// <summary>请求时间的时钟，从启用共享内存时开始计时</summary>
-    private readonly Stopwatch _clock = new();
 
     /// <summary>共享内存的起始地址，未启用时为 null</summary>
     private int* _header;
@@ -85,7 +84,21 @@ public sealed unsafe class WebPageVideoFrames
         {
             _header = (int*)memory;
             _stalledSequence = -1;
-            _clock.Restart();
+            // 高精度时钟的读数在整台电脑上一致，两个进程可以共用一个起点
+            *(long*)(_header + ClockIndex) = Stopwatch.GetTimestamp();
+        }
+    }
+
+    /// <summary>
+    /// 读取另一个进程已经启用的共享内存，沿用它的计时起点
+    /// </summary>
+    /// <param name="memory">本进程中的起始地址</param>
+    public void Join(nint memory)
+    {
+        lock (_lock)
+        {
+            _header = (int*)memory;
+            _stalledSequence = -1;
         }
     }
 
@@ -107,35 +120,71 @@ public sealed unsafe class WebPageVideoFrames
     public Mat? Read(int maxAgeMs)
     {
         var previous = GetLatest();
-        var now = Request();
+        if (Request() is not { } now)
+        {
+            return null;
+        }
+
         if (previous.Sequence <= 0 || now - previous.RequestTime > maxAgeMs)
         {
             WaitForFrame(now);
         }
 
+        var frame = new Mat();
         for (var i = 0; i < ReadAttempts; i++)
         {
-            if (TryRead(out var frame))
+            switch (TryRead(frame, out _))
             {
-                return frame;
+                case ReadStatus.Success:
+                    return frame;
+                case ReadStatus.Overwritten:
+                    continue;
             }
+
+            break;
         }
 
+        frame.Dispose();
         return null;
     }
 
     /// <summary>
-    /// 请求下一帧，返回请求时间
+    /// 读取上次之后的新画面，再请求下一帧，不等待。用于持续显示
     /// </summary>
-    private int Request()
+    /// <param name="frame">写入 BGR 画面，尺寸不同时重新分配</param>
+    /// <param name="sequence">上次读到的序号，第一次为 0；读到新画面后更新</param>
+    /// <returns>是否读到新画面；为 false 时 <paramref name="frame"/> 的内容不能使用</returns>
+    public bool ReadNext(Mat frame, ref int sequence)
+    {
+        var isNew = false;
+        if (GetLatest().Sequence != sequence && TryRead(frame, out var latest) == ReadStatus.Success)
+        {
+            sequence = latest;
+            isNew = true;
+        }
+
+        Request();
+        return isNew;
+    }
+
+    /// <summary>
+    /// 请求下一帧，返回请求时间；没有启用时为 null
+    /// </summary>
+    private int? Request()
     {
         lock (_lock)
         {
-            // 在锁内取时间，保证写入的值只增不减，先到的请求不会被漏掉
-            var now = (int)_clock.ElapsedMilliseconds;
-            if (_header != null)
+            if (_header == null)
             {
-                Volatile.Write(ref _header[RequestIndex], now);
+                return null;
+            }
+
+            var now = (int)Stopwatch.GetElapsedTime(*(long*)(_header + ClockIndex)).TotalMilliseconds;
+            // 另一个进程也在写，保证写入的值只增不减，先到的请求不会被漏掉
+            int previous;
+            while ((previous = Volatile.Read(ref _header[RequestIndex])) < now
+                   && Interlocked.CompareExchange(ref _header[RequestIndex], now, previous) != previous)
+            {
             }
 
             return now;
@@ -164,6 +213,7 @@ public sealed unsafe class WebPageVideoFrames
     /// </summary>
     private void WaitForFrame(int requestTime)
     {
+        var startedAt = Stopwatch.GetTimestamp();
         try
         {
             while (true)
@@ -174,7 +224,7 @@ public sealed unsafe class WebPageVideoFrames
                     return;
                 }
 
-                if (_clock.ElapsedMilliseconds - requestTime >= WaitTimeoutMs)
+                if (Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds >= WaitTimeoutMs)
                 {
                     _stalledSequence = latest.Sequence;
                     return;
@@ -190,22 +240,39 @@ public sealed unsafe class WebPageVideoFrames
     }
 
     /// <summary>
-    /// 读取并转换最新画面。画面在读取期间被覆盖时返回 false，需要重试
+    /// 读取一次画面的结果
     /// </summary>
-    private bool TryRead(out Mat? frame)
+    private enum ReadStatus
     {
-        frame = null;
+        /// <summary>没有可用的画面</summary>
+        None,
+
+        /// <summary>读取期间画面被覆盖，需要重试</summary>
+        Overwritten,
+
+        /// <summary>已得到完整的画面</summary>
+        Success
+    }
+
+    /// <summary>
+    /// 读取并转换最新画面
+    /// </summary>
+    /// <param name="bgr">写入 BGR 画面，尺寸不同时重新分配</param>
+    /// <param name="sequence">画面的序号</param>
+    private ReadStatus TryRead(Mat bgr, out int sequence)
+    {
+        sequence = 0;
         lock (_lock)
         {
             if (_header == null)
             {
-                return true;
+                return ReadStatus.None;
             }
 
-            var sequence = Volatile.Read(ref _header[SequenceIndex]);
+            sequence = Volatile.Read(ref _header[SequenceIndex]);
             if (sequence <= 0)
             {
-                return true;
+                return ReadStatus.None;
             }
 
             // 页面给出的数值不可信，先取出再检查，避免读到共享内存之外
@@ -215,21 +282,16 @@ public sealed unsafe class WebPageVideoFrames
             if (!Enum.IsDefined(format) || width <= 0 || height <= 0
                 || VideoFrameConverter.GetByteSize(format, width, height) > SlotBytes)
             {
-                return true;
+                return ReadStatus.None;
             }
 
-            var bgr = new Mat(height, width, MatType.CV_8UC3);
+            bgr.Create(height, width, MatType.CV_8UC3);
             VideoFrameConverter.ToBgr(format, (byte*)_header + HeaderBytes + (long)(sequence % SlotCount) * SlotBytes, bgr);
 
             // 页面写完第 n + SlotCount - 1 帧后就会开始覆盖第 n 帧
-            if (Volatile.Read(ref _header[SequenceIndex]) - sequence >= SlotCount - 1)
-            {
-                bgr.Dispose();
-                return false;
-            }
-
-            frame = bgr;
-            return true;
+            return Volatile.Read(ref _header[SequenceIndex]) - sequence >= SlotCount - 1
+                ? ReadStatus.Overwritten
+                : ReadStatus.Success;
         }
     }
 

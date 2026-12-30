@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -74,7 +75,7 @@ public sealed class AccountRecordsNoticeCard : ObservableObject
                     AccountId = data.AccountId, Name = name, State = first.State, Kind = group.Key.Kind,
                     EventIds = items.Select(item => item.Id).ToArray(), ErrorId = first.State == "Error" ? error?.Id : null,
                     EventVersions = items.ToDictionary(item => item.Id, item => item.ContentVersion),
-                    Title = $"{name} · {label}（{items.Length} 条）",
+                    Title = string.Format(I18nService.Instance.Translate("{0} · {1}（{2} 条）"), name, label, items.Length),
                     Message = string.Join("\n", items.Select(item => AccountRecordsErrorMessages.ForDisplay(item.Message)).Distinct()),
                     Details = details,
                     CanArchive = first.State == "Warning" || first.State == "Error" && error == null ||

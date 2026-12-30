@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -9,9 +10,9 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
 using BetterGenshinImpact.Pulonia.Models;
-using BetterGenshinImpact.Pulonia.Remote;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.View.Windows;
+using BetterGenshinImpact.ViewModel.Games;
 using BetterGenshinImpact.ViewModel.Pages.Pulonia;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -21,7 +22,7 @@ namespace BetterGenshinImpact.ViewModel.Pages;
 /// <summary>
 /// 执行记录窗口和任务计划页“执行记录”页签共用的视图模型，维护记录列表、详情选择与从指定任务重新执行。
 /// 任务计划页使用单例并固定为当前计划；窗口每次打开新建实例，可以按计划筛选。
-/// 列表显示所有实例的运行（统筹设计 6.5）：本实例的运行实时更新，其他实例的运行与共享历史在视图可见时每 5 秒比较一次修改标记，有变化才重新读取。
+/// 列表显示所有实例的运行：本实例的运行实时更新，其他实例的运行与共享历史在视图可见时每 5 秒比较一次修改标记，有变化才重新读取。
 /// </summary>
 public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
 {
@@ -41,9 +42,9 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     private readonly PuloniaRunOverview _overview;
 
     /// <summary>
-    /// 主实例下发到子实例的运行跟踪器，用于停止下发的运行；未注册时为空。
+    /// 各账号的游戏，用于停止和重新执行；为空时只能操作本进程的运行。
     /// </summary>
-    private readonly PuloniaRunDispatcher? _dispatcher;
+    private readonly AccountGameActions? _games;
 
     /// <summary>
     /// 正在显示本视图模型的视图；视图可能先后加载与卸载，全部卸载后才停止定时比较。
@@ -76,7 +77,7 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     private readonly IReadOnlyDictionary<string, string> _typeNames;
 
     /// <summary>
-    /// 读取账户目录以显示运行账户名称。
+    /// 读取账号目录以显示运行账号名称。
     /// </summary>
     private readonly PuloniaTaskStore _store;
 
@@ -112,6 +113,18 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     /// </summary>
     [ObservableProperty]
     private string? _planFilterId;
+
+    /// <summary>
+    /// 是否显示全部账号的记录；否则只显示当前账号的，以及没有识别账号的旧记录。
+    /// </summary>
+    [ObservableProperty]
+    private bool _showAllAccounts;
+
+    /// <summary>
+    /// 是否有多个账号；只有一个账号时不需要选择显示哪些账号。
+    /// </summary>
+    [ObservableProperty]
+    private bool _hasMultipleAccounts;
 
     /// <summary>
     /// 最近一次操作的结果、读取失败或恢复提示；没有需要告知的内容时为空，界面隐藏。
@@ -200,21 +213,24 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     /// <param name="taskService">本实例的任务服务</param>
     /// <param name="store">共享的 Pulonia 存储</param>
     /// <param name="runOverview">跨实例运行视图；为空时按主实例建立（测试用）</param>
-    /// <param name="runDispatcher">主实例下发运行的跟踪器；为空时不能停止下发的运行</param>
+    /// <param name="games">各账号的游戏，用于停止和重新执行；为空时只能操作本进程的运行（测试用）</param>
     public PuloniaTaskHistoryViewModel(IPuloniaTaskService taskService, PuloniaTaskStore store,
-        PuloniaRunOverview? runOverview = null, PuloniaRunDispatcher? runDispatcher = null)
+        PuloniaRunOverview? runOverview = null, AccountGameActions? games = null)
     {
         _taskService = taskService;
         _store = store;
         _overview = runOverview ?? new PuloniaRunOverview(taskService, store, PuloniaInstanceKey.Primary);
-        _dispatcher = runDispatcher;
+        _games = games;
         _typeNames = taskService.Definitions.ToDictionary(item => item.TaskType, item => item.DisplayName);
         // 给一批节点结果与本次完成的路线一个合并窗口，不阻塞 UI 线程。
         _eventRefresh = new PuloniaCoalescedRefresh(() => RefreshAsync(), TimeSpan.FromMilliseconds(100));
         _taskService.RunChanged += OnRunChanged;
-        // 下发运行的状态或连接变化（可能来自管道后台线程）同样合并刷新
-        if (_dispatcher is not null)
-            _dispatcher.Changed += OnDispatchedRunsChanged;
+        // 后台进程的任务和连接变化（来自任意线程）同样合并刷新
+        if (_games is not null)
+        {
+            _games.Changed += OnGamesChanged;
+            _games.CurrentAccountChanged += OnCurrentAccountChanged;
+        }
     }
 
     /// <summary>
@@ -223,8 +239,11 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     public void Dispose()
     {
         _taskService.RunChanged -= OnRunChanged;
-        if (_dispatcher is not null)
-            _dispatcher.Changed -= OnDispatchedRunsChanged;
+        if (_games is not null)
+        {
+            _games.Changed -= OnGamesChanged;
+            _games.CurrentAccountChanged -= OnCurrentAccountChanged;
+        }
         _watchers.Clear();
         StopChangeCheck();
     }
@@ -321,8 +340,7 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     }
 
     /// <summary>
-    /// 显式取消选中运行：本实例的运行等待当前执行器真正退出；主实例下发的运行请求子实例停止，最终状态随后上报。
-    /// 其他实例自己的运行和连接已断开的下发运行不能从这里停止（按钮不可用）。
+    /// 显式取消选中运行，不等待执行器退出，最终状态随后更新。
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanCancelRun))]
     private async Task CancelRunAsync()
@@ -332,15 +350,13 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
             return;
         try
         {
-            if (selected.StopAccess == PuloniaRunStopAccess.Dispatched && _dispatcher is { } dispatcher)
+            StatusMessage = "正在停止，等待当前任务退出……";
+            if (_games is not null)
             {
-                StatusMessage = $"正在请求“{selected.InstanceText}”停止……";
-                await dispatcher.CancelAsync(selected.RunId);
+                await _games.CancelRunAsync(selected.RunId);
                 await RefreshAsync(selected.RunId);
-                StatusMessage = "已请求停止，执行实例结束运行后状态会自动更新。";
                 return;
             }
-            StatusMessage = "正在停止，等待当前任务退出……";
             await _taskService.CancelAsync(selected.RunId);
             await RefreshAsync(selected.RunId);
             StatusMessage = "已停止。";
@@ -352,7 +368,7 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     }
 
     /// <summary>
-    /// 用计划的当前内容从展开的任务开始一次新运行，之前的任务记为跳过；执行范围与原运行相同，在本实例执行。
+    /// 用计划的当前内容从展开的任务开始一次新运行，之前的任务记为跳过；执行范围与原运行相同，为原来的账号运行。
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanRunFromNode))]
     private async Task RunFromNodeAsync()
@@ -363,21 +379,27 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
             return;
         // 起点之后已经成功的任务也会重复执行，始终需要确认；结果不确定时提示先到游戏中核对
         var result = await ThemedMessageBox.ShowAsync(
-            $"将按“{selected.PlanName}”现在的内容，从“{node.TaskName}”开始执行，它和之后的任务都会再执行一次。"
-            + (selected.NeedsVerification ? "\n这次运行有结果无法确认的任务，请先在游戏中核对。" : "")
-            + "\n是否继续？", "从这里重新执行", MessageBoxButton.YesNo,
+            string.Format(I18nService.Instance.Translate("将按“{0}”现在的内容，从“{1}”开始执行，它和之后的任务都会再执行一次。"), selected.PlanName, node.TaskName)
+            + (selected.NeedsVerification ? I18nService.Instance.Translate("\n这次运行有结果无法确认的任务，请先在游戏中核对。") : "")
+            + I18nService.Instance.Translate("\n是否继续？"), I18nService.Instance.Translate("从这里重新执行"), MessageBoxButton.YesNo,
             ThemedMessageBox.MessageBoxIcon.Warning, MessageBoxResult.No);
         if (result != MessageBoxResult.Yes)
             return;
         try
         {
-            var runId = await _taskService.EnqueueAsync(new PuloniaTaskRequest
+            var request = new PuloniaTaskRequest
             {
                 PlanId = selected.Run.PlanId,
                 TargetTaskId = selected.Run.TargetTaskId,
                 StartTaskAddress = node.TaskAddress,
                 Source = "ui"
-            });
+            };
+            var runId = _games is null
+                ? await _taskService.EnqueueAsync(request)
+                : await _games.StartRunAsync([selected.Run.AccountId ?? _games.CurrentAccountId], selected.PlanName, request);
+            // 用户取消，或失败原因已经提示过
+            if (runId is null)
+                return;
             await RevealRunAsync(runId);
             StatusMessage = $"已提交“{selected.PlanName}”，从“{node.TaskName}”开始。";
         }
@@ -422,10 +444,32 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     public async Task RevealRunAsync(string runId)
     {
         await RefreshAsync(runId);
+        // 为其他账号开始的，只看当前账号时找不到
+        if (SelectedRun is null && _allRuns.Any(item => item.RunId == runId))
+        {
+            ShowAllAccounts = true;
+            ApplyPlanFilter(runId);
+        }
     }
 
     /// <summary>
-    /// 读取账户 ID → 名称；账户目录读不出时返回空表，执行记录改为显示账户 ID，不影响列表刷新。
+    /// 按“只看当前账号”的设置，是否显示这次运行。
+    /// </summary>
+    private bool IsAccountShown(PuloniaTaskRunView run)
+        => ShowAllAccounts || !HasMultipleAccounts || _games is null || run.AccountId is null || run.AccountId == _games.CurrentAccountId;
+
+    /// <summary>
+    /// 改变显示哪些账号后重新筛选。
+    /// </summary>
+    partial void OnShowAllAccountsChanged(bool value) => ApplyPlanFilter();
+
+    /// <summary>
+    /// 换账号后显示新账号的记录；事件可能来自任意线程。
+    /// </summary>
+    private void OnCurrentAccountChanged(object? sender, EventArgs e) => _eventRefresh.Request();
+
+    /// <summary>
+    /// 读取账号 ID → 名称；账号目录读不出时返回空表，执行记录改为显示账号 ID，不影响列表刷新。
     /// </summary>
     private async Task<IReadOnlyDictionary<string, string>> LoadAccountNamesAsync()
     {
@@ -452,15 +496,13 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
         {
             var overview = await _overview.ListAsync();
             var accountNames = await LoadAccountNamesAsync();
-            // 主实例下发的运行：未结束时经下发客户端停止，连接断开时不能远程停止
-            var dispatched = _dispatcher?.ListRuns().ToDictionary(run => run.RunId, StringComparer.Ordinal)
-                             ?? new Dictionary<string, PuloniaDispatchedRun>(StringComparer.Ordinal);
             // 已归档历史不会改变，复用条目避免每个实时事件重建旧快照和滚动内容。
             var archived = _allRuns.Where(item => item.IsHistorical).ToDictionary(item => item.Run.RunId);
+            HasMultipleAccounts = accountNames.Count > 1;
             _allRuns.Clear();
             foreach (var run in overview.Runs)
                 _allRuns.Add(run.IsHistorical && archived.TryGetValue(run.RunId, out var cached)
-                    ? cached : new PuloniaTaskRunItemViewModel(run, _typeNames, accountNames, GetStopAccess(run, dispatched)));
+                    ? cached : new PuloniaTaskRunItemViewModel(run, _typeNames, accountNames, CanStop(run)));
             Volatile.Write(ref _lastChangeStamp, overview.ChangeStamp);
             ApplyPlanFilter(preferredRunId);
             // 成功刷新只在有恢复提示、读不出的其他实例运行状态，或需要清除上次失败与已消失的提示时改写说明，保留用户操作的结果
@@ -490,25 +532,16 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     private void OnRunChanged(object? sender, PuloniaTaskRunChangedEventArgs e) => _eventRefresh.Request();
 
     /// <summary>
-    /// 下发运行的状态或连接变化时同样合并刷新；事件可能来自管道后台线程。
+    /// 有账号的游戏状态变化时同样合并刷新；事件可能来自任意线程。
     /// </summary>
-    private void OnDispatchedRunsChanged(object? sender, EventArgs e) => _eventRefresh.Request();
+    private void OnGamesChanged() => _eventRefresh.Request();
 
     /// <summary>
-    /// 未结束的运行能否从本实例停止：本实例的运行照常停止；主实例下发的运行经下发客户端停止，连接断开时不可用；
-    /// 其他实例自己的运行只能在该实例界面停止。
+    /// 能否停止一次运行：还没有结束。
     /// </summary>
     /// <param name="run">运行视图</param>
-    /// <param name="dispatched">下发跟踪器中的运行，键为运行 ID</param>
-    private PuloniaRunStopAccess GetStopAccess(PuloniaTaskRunView run,
-        IReadOnlyDictionary<string, PuloniaDispatchedRun> dispatched)
-    {
-        if (run.IsHistorical || !PuloniaTaskRunClassifier.IsActive(run.Status) || run.Instance == _overview.CurrentInstanceKey)
-            return PuloniaRunStopAccess.Local;
-        if (dispatched.TryGetValue(run.RunId, out var tracked) && tracked.Instance == run.Instance)
-            return tracked.IsDisconnected ? PuloniaRunStopAccess.Disconnected : PuloniaRunStopAccess.Dispatched;
-        return PuloniaRunStopAccess.OtherInstance;
-    }
+    private bool CanStop(PuloniaTaskRunView run)
+        => _games is null ? run.Instance == _overview.CurrentInstanceKey : _games.FindOwner(run.RunId) is not null;
 
     /// <summary>
     /// 读不出的其他实例运行状态的说明；全部可读时为空。
@@ -517,7 +550,7 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     private static string? DescribeStateFailures(IReadOnlyList<PuloniaTaskFileLoadFailure> failures)
         => failures.Count == 0
             ? null
-            : $"有 {failures.Count} 个实例的运行状态无法读取，已跳过这些实例排队和运行中的记录（文件未改动）："
+            : $"有 {failures.Count} 处的运行状态无法读取，已跳过那里排队和运行中的记录（文件未改动）："
               + string.Join("；", failures.Select(failure =>
                   PuloniaInstanceKey.DescribeDirectory(Path.GetFileName(Path.GetDirectoryName(failure.Path)) ?? "") + "：" + failure.Message));
 
@@ -531,7 +564,7 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
         var selectedAddress = SelectedRunNodeResult?.TaskAddress;
         var selectedAttempt = SelectedRunNodeResult?.Attempt;
         RefreshPlanOptions();
-        var filtered = _allRuns.Where(item => PlanFilterId is null || item.Run.PlanId == PlanFilterId).ToArray();
+        var filtered = _allRuns.Where(item => (PlanFilterId is null || item.Run.PlanId == PlanFilterId) && IsAccountShown(item.Run)).ToArray();
         // 同步差异而非清空列表，保持选中历史条目和虚拟化列表的滚动位置。
         for (var index = 0; index < filtered.Length; index++)
         {
@@ -593,7 +626,7 @@ public partial class PuloniaTaskHistoryViewModel : ViewModel, IDisposable
     private async Task ShowOperationErrorAsync(string prefix, Exception ex)
     {
         StatusMessage = prefix + ex.Message;
-        await ThemedMessageBox.ErrorAsync(StatusMessage, "执行记录操作失败");
+        await ThemedMessageBox.ErrorAsync(StatusMessage, I18nService.Instance.Translate("执行记录操作失败"));
     }
 
     /// <summary>

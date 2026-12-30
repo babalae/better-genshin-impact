@@ -6,7 +6,7 @@ using Newtonsoft.Json.Linq;
 namespace BetterGenshinImpact.Pulonia.QuickRun;
 
 /// <summary>
-/// 快速运行保存的内容：<c>User/Pulonia/quick-run.json</c>，主实例与子实例共用。
+/// 一个账号的快速运行保存的内容：<c>User/Pulonia/accounts/&lt;账号 ID&gt;/quick-run.json</c>。
 /// 全部是用户的选择和使用记录，删除后只会重新询问，不影响任务计划。
 /// </summary>
 public sealed class QuickRunSettings
@@ -64,9 +64,6 @@ public sealed class QuickRunEntry
     /// <summary>没刷新的路线是否也跑，只用于路线。</summary>
     public bool IgnoresCooldown { get; set; }
 
-    /// <summary>设置方案，只用于路线；为空时不使用。</summary>
-    public string? ProfileId { get; set; }
-
     /// <summary>相对默认值修改过的任务参数：秘境和首领为任务参数，脚本为脚本自己的设置；没有修改时为 null。</summary>
     public JObject? Parameters { get; set; }
 
@@ -79,7 +76,6 @@ public sealed class QuickRunEntry
         RouteOption = null;
         Team = null;
         IgnoresCooldown = false;
-        ProfileId = null;
         Parameters = null;
     }
 }

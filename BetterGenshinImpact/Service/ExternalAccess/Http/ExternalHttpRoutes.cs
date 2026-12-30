@@ -14,21 +14,20 @@ public static class ExternalHttpRoutes
     /// <summary>全部路由。</summary>
     public static IReadOnlyList<ExternalHttpRoute> All { get; } =
     [
-        // 实例与日志，只有主实例提供
-        new("GET", "/instances", "instances.list"),
-        new("GET", "/instances/{id}", "instances.get"),
-        new("POST", "/instances", "instances.create"),
-        new("POST", "/instances/{id}/start", "instances.start"),
-        new("POST", "/instances/{id}/stop", "instances.stop"),
-        new("DELETE", "/instances/{id}", "instances.delete"),
-        new("GET", "/logs", "logs.list"),
-
-        // 状态与运行环境
+        // 软件
         new("GET", "/health", "system.health"),
         new("GET", "/version", "system.version"),
-        new("GET", "/status", "system.status"),
+        new("GET", "/logs", "logs.list"),
         new("GET", "/system/update", "system.checkUpdate"),
         new("POST", "/system/shutdown", "system.shutdown"),
+
+        // 账号、路线完成记录与库存
+        new("GET", "/accounts", "accounts.list"),
+        new("GET", "/accounts/{account}/route-completions", "accounts.listRouteCompletions"),
+        new("DELETE", "/accounts/{account}/route-completions", "accounts.clearRouteCompletions"),
+        new("GET", "/accounts/{account}/inventory", "accounts.getInventory"),
+
+        // 打开游戏与正在做的任务
         new("POST", "/runtime/start", "runtime.start"),
         new("POST", "/runtime/stop", "runtime.stop"),
         new("POST", "/runtime/close-game", "runtime.closeGame"),
@@ -81,12 +80,6 @@ public static class ExternalHttpRoutes
         new("GET", "/solo-runs/{runId}", "soloRuns.get"),
         new("POST", "/solo-runs/{runId}/stop", "soloRuns.stop"),
 
-        // 账户与库存
-        new("GET", "/accounts", "accounts.list"),
-        new("GET", "/accounts/{accountId}/route-completions", "accounts.listRouteCompletions"),
-        new("DELETE", "/accounts/{accountId}/route-completions", "accounts.clearRouteCompletions"),
-        new("GET", "/accounts/{accountId}/inventory", "accounts.getInventory"),
-
         // 脚本与仓库
         new("GET", "/repositories", "repositories.list"),
         new("POST", "/repositories/{id}/sync", "repositories.sync"),
@@ -103,9 +96,6 @@ public static class ExternalHttpRoutes
         new("PATCH", "/settings/{section}", "settings.update"),
         new("GET", "/combat-teams", "combatTeams.get"),
         new("PUT", "/combat-teams", "combatTeams.update"),
-        new("GET", "/profiles", "profiles.list"),
-        new("PUT", "/profiles/{profileId}", "profiles.save"),
-        new("DELETE", "/profiles/{profileId}", "profiles.delete"),
 
         // 按键宏
         new("GET", "/key-macros", "keyMacros.list"),

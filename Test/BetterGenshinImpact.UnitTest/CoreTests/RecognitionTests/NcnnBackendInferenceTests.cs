@@ -6,8 +6,6 @@ using BetterGenshinImpact.Core.Recognition.Ncnn;
 using BetterGenshinImpact.Core.Recognition.OCR.Engine;
 using BetterGenshinImpact.Core.Recognition.OCR.Paddle;
 using BetterGenshinImpact.Core.Recognition.ONNX;
-using Compunet.YoloSharp.Metadata;
-using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using Xunit;
 using Image = SixLabors.ImageSharp.Image;
@@ -84,20 +82,6 @@ public class NcnnBackendInferenceTests
         using var line = new OpenCvSharp.Mat(48, 320, OpenCvSharp.MatType.CV_8UC3, new OpenCvSharp.Scalar(128, 64, 32));
         var result = rec.Run(line);
         Assert.True(float.IsFinite(result.Score));
-    }
-
-    [Fact]
-    public void BackendRouter_RegisteredModels_ContainsSevenBuiltinModels()
-    {
-        var registered = new[]
-        {
-            BgiOnnxModel.BgiWorld, BgiOnnxModel.BgiFish, BgiOnnxModel.BgiMine, BgiOnnxModel.BgiTree,
-            BgiOnnxModel.BgiQClassify, BgiOnnxModel.BgiAvatarSide, BgiOnnxModel.BgiEClassify
-        };
-        foreach (var model in registered)
-        {
-            Assert.True(NcnnYoloBackend.IsRegistered(model), $"{model.Name} 未登记 ncnn");
-        }
     }
 
     private static (string param, string bin) NcnnYoloBackendPaths(BetterGenshinImpact.Core.Recognition.ONNX.BgiOnnxModel model)

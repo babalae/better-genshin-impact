@@ -214,27 +214,6 @@ public sealed class HttpSpeechProviderTests
         Assert.Equal(VoiceErrorCode.InvalidAudio, (await Assert.ThrowsAsync<VoiceException>(() => provider.SynthesizeAsync(Settings("openai-speech"), Request, null, default))).Code);
     }
 
-    /// <summary>官方旧模型的建议列表不能提供仅新模型支持的声音，兼容服务仍可手输。</summary>
-    [Fact]
-    public async Task OpenAiKnownModelRecommendationsMatchItsVoices()
-    {
-        using var provider = Create("openai-speech", (_, _) => throw new Exception("建议列表无需网络"));
-        var settings = Settings("openai-speech") with { Extra = new(Model: "tts-1") };
-        var voices = await provider.GetVoicesAsync(settings, default);
-        Assert.Equal(9, voices.Count);
-        Assert.DoesNotContain(voices, x => x.Id == "marin" || x.Id == "cedar" || x.Id == "ballad" || x.Id == "verse");
-    }
-
-    /// <summary>完整音频耗时与首响应字节不是同一指标。</summary>
-    [Fact]
-    public async Task FirstResponseByteDoesNotIncludeTailDelay()
-    {
-        using var provider = Create("openai-speech", (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            { Content = new StreamContent(new DelayedTailStream(Wav())) }));
-        var result = await provider.SynthesizeAsync(Settings("openai-speech"), Request, null, default);
-        Assert.True(result.SynthesisSeconds - result.TimeToFirstByteSeconds > .1);
-    }
-
     /// <summary>头部已到而正文挂起时，RequestSeconds仍须约束接收。</summary>
     [Fact]
     public async Task RequestDeadlineIncludesBodyRead()
@@ -275,17 +254,6 @@ public sealed class HttpSpeechProviderTests
         {
             destination.Stop();
             try { using var unexpected = await redirected; } catch (SocketException) { }
-        }
-    }
-
-    /// <summary>末尾延迟用于观察完整接收和首字节时间差。</summary>
-    private sealed class DelayedTailStream(byte[] bytes) : MemoryStream(bytes, false)
-    {
-        /// <summary>只在EOF之前延迟，不篡改样本。</summary>
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            if (Position == Length) await Task.Delay(200, cancellationToken);
-            return await base.ReadAsync(buffer, cancellationToken);
         }
     }
     /// <summary>隔离模拟响应体迟迟不返回数据。</summary>

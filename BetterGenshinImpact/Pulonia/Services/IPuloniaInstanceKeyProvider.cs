@@ -9,7 +9,7 @@ namespace BetterGenshinImpact.Pulonia.Services;
 /// </summary>
 public interface IPuloniaInstanceKeyProvider
 {
-    /// <summary>当前进程的实例键：<c>primary</c>、<c>child_session</c> 或 <c>webview:&lt;小写实例名&gt;</c>。</summary>
+    /// <summary>当前进程的实例键：<c>primary</c>、<c>child_session</c> 或 <c>webview:&lt;账号 ID&gt;</c>。</summary>
     string CurrentInstanceKey { get; }
 }
 
@@ -37,19 +37,19 @@ public sealed class PuloniaInstanceKeyProvider : IPuloniaInstanceKeyProvider
     /// <param name="context">当前进程的实例上下文</param>
     /// <returns>实例键提供者</returns>
     public static PuloniaInstanceKeyProvider FromContext(InstanceContext context)
-        => new(GetInstanceKey(context.InstanceType, context.InstanceName));
+        => new(GetInstanceKey(context.InstanceType, context.AccountId));
 
     /// <summary>
-    /// 把实例类型与实例名映射到实例键：主实例 <c>primary</c>，桌面分身 <c>child_session</c>，云原神 <c>webview:&lt;小写实例名&gt;</c>。
+    /// 把进程的角色与所属账号映射到实例键：主程序 <c>primary</c>，桌面分身 <c>child_session</c>，云原神 <c>webview:&lt;账号 ID&gt;</c>。
     /// </summary>
-    /// <param name="instanceType">实例类型</param>
-    /// <param name="instanceName">云原神实例名；其他实例为空</param>
+    /// <param name="instanceType">进程的角色</param>
+    /// <param name="accountId">后台进程所属的账号 ID；主程序为空</param>
     /// <returns>实例键</returns>
-    public static string GetInstanceKey(BetterGiInstanceType instanceType, string? instanceName) => instanceType switch
+    public static string GetInstanceKey(BetterGiInstanceType instanceType, string? accountId) => instanceType switch
     {
         BetterGiInstanceType.Primary => PuloniaInstanceKey.Primary,
         BetterGiInstanceType.ChildSession => PuloniaInstanceKey.ChildSession,
-        BetterGiInstanceType.WebView => PuloniaInstanceKey.ForWebView(instanceName ?? string.Empty),
+        BetterGiInstanceType.WebView => PuloniaInstanceKey.ForWebView(accountId ?? string.Empty),
         _ => throw new ArgumentOutOfRangeException(nameof(instanceType), instanceType, "未知的实例类型。")
     };
 }

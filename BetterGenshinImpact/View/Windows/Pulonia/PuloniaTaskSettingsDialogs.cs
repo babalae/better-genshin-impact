@@ -1,8 +1,6 @@
 using System.Linq;
 using System.Windows;
 using BetterGenshinImpact.Core.Script.Settings;
-using BetterGenshinImpact.Pulonia.Services;
-using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.View.Controls;
 using BetterGenshinImpact.ViewModel.Pages.Pulonia;
 using BetterGenshinImpact.ViewModel.Windows.Pulonia;
@@ -11,17 +9,10 @@ using Newtonsoft.Json.Linq;
 namespace BetterGenshinImpact.View.Windows.Pulonia;
 
 /// <summary>
-/// 共享设置、设置方案、路线 CD、运行预览与 JS 脚本设置窗口；在视图层创建窗口并读取软件配置，结果交回视图模型提交。
+/// 共享设置、路线 CD、运行预览与 JS 脚本设置窗口；在视图层创建窗口，结果交回视图模型提交。
 /// </summary>
 public sealed class PuloniaTaskSettingsDialogs : IPuloniaTaskSettingsDialogs
 {
-    /// <summary>软件配置；“从全局配置创建方案”需要读取当前全局配置。</summary>
-    private readonly IConfigService _configService;
-
-    /// <summary>注入软件配置服务。</summary>
-    /// <param name="configService">配置服务。</param>
-    public PuloniaTaskSettingsDialogs(IConfigService configService) => _configService = configService;
-
     /// <inheritdoc />
     public void EditSharedSettings(PuloniaSharedSettingsEditorViewModel editor)
     {
@@ -33,23 +24,6 @@ public sealed class PuloniaTaskSettingsDialogs : IPuloniaTaskSettingsDialogs
         finally
         {
             editor.Dispose();
-        }
-    }
-
-    /// <inheritdoc />
-    public void ManageProfiles(PuloniaPlanEditingSession session, string? selectProfileId)
-    {
-        // 全局配置只在用户点击“从全局配置创建”时读取一次并复制，之后修改全局配置不影响方案。
-        var manager = new PuloniaSettingsProfileManagerViewModel(session, this,
-            () => PuloniaLegacySettingsConverter.FromGlobalConfig(_configService.Get()), selectProfileId);
-        var window = new PuloniaSettingsProfileManagerWindow(manager) { Owner = GetOwner() };
-        try
-        {
-            window.ShowDialog();
-        }
-        finally
-        {
-            manager.Dispose();
         }
     }
 

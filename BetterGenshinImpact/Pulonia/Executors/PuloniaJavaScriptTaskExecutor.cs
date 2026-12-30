@@ -57,7 +57,7 @@ public sealed class PuloniaJavaScriptTaskExecutor : IPuloniaTaskExecutor
             return PuloniaTaskOutcome.Failure(runtimeError);
 
         using var workspace = task.Resource is { } repositoryResource
-            ? await ScriptRepositoryStore.Shared.AcquireWorkspaceAsync(repositoryResource, ct).ConfigureAwait(false) : null;
+            ? await ScriptRepositoryStore.Shared.AcquireWorkspaceAsync(repositoryResource, context.AccountId, ct).ConfigureAwait(false) : null;
         // 脚本内的路线查询读取同一仓库的当前内容，每次查询后立即释放来源
         var repositoryResources = task.Resource is { } source
             ? new ScriptRepositoryResourceContext(ScriptRepositoryStore.Shared, source.RepositoryId, ct) : null;

@@ -60,13 +60,11 @@ public enum AgentOperationCategory
 public static class AgentApprovalPolicy
 {
     /// <summary>
-    /// 不提供给助手的操作：健康检查只供程序使用；日志由 logs.read 代替，它能读到以前的日志；
-    /// 暂不管理其他实例。
+    /// 不提供给助手的操作：健康检查只供程序使用；日志由 logs.read 代替，它能读到以前的日志。
     /// </summary>
     private static readonly HashSet<string> ExcludedOperations =
     [
-        "system.health", "logs.list",
-        "instances.list", "instances.get", "instances.create", "instances.start", "instances.stop", "instances.delete"
+        "system.health", "logs.list"
     ];
 
     /// <summary>影响与声明的级别不同的操作。</summary>
@@ -88,7 +86,6 @@ public static class AgentApprovalPolicy
         ["accounts.clearRouteCompletions"] = AgentOperationCategory.Destructive,
         ["keyMacros.delete"] = AgentOperationCategory.Destructive,
         ["plans.delete"] = AgentOperationCategory.Destructive,
-        ["profiles.delete"] = AgentOperationCategory.Destructive,
         ["storage.cleanup"] = AgentOperationCategory.Destructive,
         ["runtime.closeGame"] = AgentOperationCategory.Destructive,
         ["system.shutdown"] = AgentOperationCategory.Destructive

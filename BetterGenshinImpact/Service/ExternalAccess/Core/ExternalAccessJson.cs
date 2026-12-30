@@ -47,6 +47,24 @@ public static class ExternalAccessJson
         return schema;
     }
 
+    /// <summary>为操作生成参数的 JSON Schema，针对账号的操作另有可选的 <c>account</c> 参数。</summary>
+    /// <param name="operation">操作。</param>
+    /// <param name="defaultAccount">省略账号时使用哪个账号的说明。</param>
+    public static JsonObject CreateSchema(ExternalOperation operation, string defaultAccount = "账号列表中的第一个")
+    {
+        var schema = CreateSchema(operation.RequestType);
+        if (operation.TakesAccount)
+        {
+            schema["properties"]![ExternalOperationDispatcher.AccountArgument] = new JsonObject
+            {
+                ["type"] = "string",
+                ["description"] = $"账号的名称、UID 或 ID，取自 accounts.list；不填则为{defaultAccount}"
+            };
+        }
+
+        return schema;
+    }
+
     /// <summary>为响应类型生成 JSON Schema；具名的对象和枚举放进 <paramref name="components"/>，在使用的地方引用。</summary>
     /// <param name="type">响应类型。</param>
     /// <param name="components">已生成的具名 Schema，键为类型名。</param>

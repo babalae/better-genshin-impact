@@ -26,10 +26,10 @@ public sealed partial class AgentModeOption(AgentPermissionMode mode, string nam
     public AgentPermissionMode Mode { get; } = mode;
 
     /// <summary>名称。</summary>
-    public string Name { get; } = I18nService.Instance.Translate(name);
+    public string Name { get; } = name;
 
     /// <summary>说明哪些操作会先问用户。</summary>
-    public string Description { get; } = I18nService.Instance.Translate(description);
+    public string Description { get; } = description;
 
     /// <summary>是否为当前模式。</summary>
     [ObservableProperty]
@@ -40,9 +40,7 @@ public sealed partial class AgentModeOption(AgentPermissionMode mode, string nam
 public sealed partial class AgentChatViewModel : ObservableObject
 {
     /// <summary>切换到完全放行前的说明。</summary>
-    private const string UnrestrictedWarning = "之后所有操作都不再询问，包括正在等你确认的，以及删除计划、清理空间、关闭游戏和退出软件，执行后可能无法恢复。\n\n" +
-                                               "助手读到的日志、脚本说明和游戏画面中，可能有诱导它做其他事情的内容。\n\n" +
-                                               "只对当前对话有效，新开或重新打开对话后恢复为平时的模式。";
+    private static string UnrestrictedWarning => I18nService.Instance.Translate("之后所有操作都不再询问，包括正在等你确认的，以及删除计划、清理空间、关闭游戏和退出软件，执行后可能无法恢复。\n\n助手读到的日志、脚本说明和游戏画面中，可能有诱导它做其他事情的内容。\n\n只对当前对话有效，新开或重新打开对话后恢复为平时的模式。");
 
     /// <summary>对话服务，消息直接绑定它的当前对话。</summary>
     public AgentService Service { get; }
@@ -62,9 +60,9 @@ public sealed partial class AgentChatViewModel : ObservableObject
     /// <summary>可以选择的模式。</summary>
     public IReadOnlyList<AgentModeOption> Modes { get; } =
     [
-        new(AgentPermissionMode.Confirm, "逐项确认", "看画面、操作键鼠、启动任务每个对话问一次，修改每次都问"),
-        new(AgentPermissionMode.Auto, "自动", "直接执行；删除、退出和不能撤销的修改先问你"),
-        new(AgentPermissionMode.Unrestricted, "完全放行", "全部直接执行，包括删除和退出；只对当前对话有效")
+        new(AgentPermissionMode.Confirm, I18nService.Instance.Translate("逐项确认"), I18nService.Instance.Translate("看画面、操作键鼠、启动任务每个对话问一次，修改每次都问")),
+        new(AgentPermissionMode.Auto, I18nService.Instance.Translate("自动"), I18nService.Instance.Translate("直接执行；删除、退出和不能撤销的修改先问你")),
+        new(AgentPermissionMode.Unrestricted, I18nService.Instance.Translate("完全放行"), I18nService.Instance.Translate("全部直接执行，包括删除和退出；只对当前对话有效"))
     ];
 
     /// <summary>当前模式。</summary>
@@ -134,7 +132,7 @@ public sealed partial class AgentChatViewModel : ObservableObject
     {
         if (mode == AgentPermissionMode.Unrestricted && Service.Mode != mode)
         {
-            var result = await ThemedMessageBox.WarningAsync(I18nService.Instance.Translate(UnrestrictedWarning),
+            var result = await ThemedMessageBox.WarningAsync(UnrestrictedWarning,
                 I18nService.Instance.Translate("完全放行"), MessageBoxButton.OKCancel, MessageBoxResult.Cancel);
             if (result != MessageBoxResult.OK)
             {

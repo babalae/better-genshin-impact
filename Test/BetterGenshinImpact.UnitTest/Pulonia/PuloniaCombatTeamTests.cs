@@ -32,7 +32,7 @@ public sealed class PuloniaCombatTeamTests : IDisposable
         Assert.StartsWith("cbt_", team.Id);
         Assert.Equal(team.Id, (await store.LoadCombatTeamsAsync()).DefaultTeam.Id);
         // 文件使用稳定的蛇形字段名，便于手工查看
-        var file = JObject.Parse(await File.ReadAllTextAsync(Path.Combine(_directory, "combat-teams.json")));
+        var file = JObject.Parse(await File.ReadAllTextAsync(await TeamsPathAsync(store)));
         Assert.Equal(1, file.Value<int>("schema_version"));
         Assert.Equal(team.Id, file.Value<string>("default_team_id"));
         Assert.Equal("根据队伍自动选择", file.SelectToken("teams[0].setup.strategy")!.Value<string>());
@@ -50,7 +50,7 @@ public sealed class PuloniaCombatTeamTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.SaveCombatTeamsAsync(stale));
         Assert.Equal(2, (await store.LoadCombatTeamsAsync()).Teams.Count);
 
-        await File.WriteAllTextAsync(Path.Combine(_directory, "combat-teams.json"), "broken");
+        await File.WriteAllTextAsync(await TeamsPathAsync(store), "broken");
         await Assert.ThrowsAnyAsync<Exception>(() => store.LoadCombatTeamsAsync());
     }
 
@@ -139,8 +139,9 @@ public sealed class PuloniaCombatTeamTests : IDisposable
         Assert.Equal(PuloniaCombatTeamSource.Custom, custom.Source);
         Assert.Null(custom.Team);
         Assert.Equal(new CombatSetup { PartyName = "单独" }, custom.Setup);
-        // 引用的队伍不存在时没有战斗设置，也不会退回其他层
-        Assert.Null(PuloniaCombatTeamResolver.Resolve(PuloniaCombatTeamResolver.CreateReference("cbt_missing"), plan.Id, settings).Setup);
+        // 账号没有所选的队伍时直接用账号的默认队伍，不经过计划默认
+        var fallback = PuloniaCombatTeamResolver.Resolve(PuloniaCombatTeamResolver.CreateReference("cbt_missing"), plan.Id, settings);
+        Assert.Equal((PuloniaCombatTeamSource.Global, "全局", true), (fallback.Source, fallback.Setup!.PartyName, fallback.IsFallback));
 
         (PuloniaCombatTeamSource, string) Read(JToken? value, string? planTeamId)
         {
@@ -235,14 +236,15 @@ public sealed class PuloniaCombatTeamTests : IDisposable
         Assert.Equal("combat_team/shared/采集队", Find(snapshot.RootTask, "tsk-route")!.ParameterSources["party_name"]);
         Assert.Equal("combat_team/global/默认队伍", Find(snapshot.RootTask, "tsk-default")!.ParameterSources["party_name"]);
 
-        // 2. 计划或设置方案仍在使用时不能删除；队伍已不存在时运行准备报错
+        // 2. 计划仍在使用时不能删除；账号没有这支队伍时改用默认队伍并说明
         await store.SavePlanAsync(plan);
-        await store.SaveProfileAsync(new PuloniaSettingsProfile { Name = "采集方案", Settings = new JObject { ["party.team"] = gather.Id } });
         var current = await store.LoadCombatTeamsAsync();
         var message = (await Assert.ThrowsAsync<InvalidOperationException>(() => store.SaveCombatTeamsAsync(Without(current, gather)))).Message;
-        Assert.Contains("计划“采集”、设置方案“采集方案”", message);
+        Assert.Contains("计划“采集”", message);
         plan.RootTask.Settings["party.team"] = PuloniaId.NewCombatTeamId();
-        Assert.Contains("共享设置选择的战斗队伍已不存在", (await Assert.ThrowsAsync<PuloniaTaskValidationException>(() => BuildPathingAsync(store, plan))).Message);
+        var fallback = await BuildPathingAsync(store, plan);
+        Assert.Equal("combat_team/global/默认队伍", Find(fallback.RootTask, "tsk-route")!.ParameterSources["party_name"]);
+        Assert.Contains("tsk-route", Assert.Single(fallback.Notices));
 
         Task<PuloniaTaskSnapshot> BuildPathingAsync(PuloniaTaskStore target, PuloniaTaskPlan value)
             => new PuloniaTaskBuilder(target).BuildAsync(value, new PuloniaTaskBuildOptions
@@ -258,18 +260,69 @@ public sealed class PuloniaCombatTeamTests : IDisposable
         }
     }
 
-    /// <summary>引用的战斗队伍不存在时运行准备直接报错，不入队。</summary>
+    /// <summary>同一份计划为两个账号各自使用同一 ID 的队伍；复制后互不影响，没有这支队伍的账号用默认队伍并在快照中说明。</summary>
     [Fact]
-    public async Task SnapshotRejectsMissingTeams()
+    public async Task SnapshotUsesTeamsOfRunAccount()
     {
         using var store = new PuloniaTaskStore(_directory);
-        var byPlan = new PuloniaTaskPlan { Name = "计划缺队伍", CombatTeamId = PuloniaId.NewCombatTeamId() };
-        byPlan.RootTask.Children.Add(Boss("tsk-boss"));
-        Assert.Contains("计划默认战斗队伍已不存在", (await Assert.ThrowsAsync<PuloniaTaskValidationException>(() => BuildAsync(store, byPlan))).Message);
-        var byNode = new PuloniaTaskPlan { Name = "节点缺队伍" };
-        byNode.RootTask.Children.Add(Boss("tsk-boss", PuloniaCombatTeamResolver.CreateReference(PuloniaId.NewCombatTeamId())));
-        Assert.Contains("任务选择的战斗队伍已不存在", (await Assert.ThrowsAsync<PuloniaTaskValidationException>(() => BuildAsync(store, byNode))).Message);
+        var accounts = await store.LoadAccountSettingsAsync();
+        var main = accounts.Accounts[0];
+        PuloniaGenshinAccountProfile alt = new() { Name = "小号", Uid = "100000002" }, bare = new() { Name = "新号", Uid = "100000003" };
+        accounts.Accounts.AddRange([alt, bare]);
+        await store.SaveAccountSettingsAsync(accounts);
+        store.CurrentAccountId = main.Id;
+        var teams = await store.LoadCombatTeamsAsync();
+        var team = Team("大号的主队");
+        teams.Teams.Add(team);
+        await store.SaveCombatTeamsAsync(teams);
+        await store.CopyCombatTeamsAsync(main.Id, alt.Id, overwrite: false);
+        var altTeams = await store.LoadCombatTeamsAsync(accountId: alt.Id);
+        altTeams.Find(team.Id)!.Setup = new CombatSetup { PartyName = "小号的主队" };
+        await store.SaveCombatTeamsAsync(altTeams, accountId: alt.Id);
+
+        var plan = new PuloniaTaskPlan { Name = "共用计划" };
+        plan.RootTask.Children.Add(Boss("tsk-boss", PuloniaCombatTeamResolver.CreateReference(team.Id)));
+        Assert.Equal((main.Id, "大号的主队", 0), await BuildForAsync(null));
+        Assert.Equal((alt.Id, "小号的主队", 0), await BuildForAsync(alt.Id));
+        Assert.Equal((bare.Id, "", 1), await BuildForAsync(bare.Id));
+
+        // 覆盖前另存一份，仍打开着的旧编辑副本不能再保存
+        await store.CopyCombatTeamsAsync(main.Id, alt.Id, overwrite: true);
+        Assert.Equal((alt.Id, "大号的主队", 0), await BuildForAsync(alt.Id));
+        Assert.Contains("小号的主队", await File.ReadAllTextAsync(Assert.Single(
+            Directory.EnumerateFiles(Path.Combine(store.GetAccountDirectory(alt.Id), "backup")))));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.SaveCombatTeamsAsync(altTeams, accountId: alt.Id));
+
+        async Task<(string?, string, int)> BuildForAsync(string? accountId)
+        {
+            var snapshot = await new PuloniaTaskBuilder(store).BuildAsync(plan, new PuloniaTaskBuildOptions
+            {
+                Definitions = [.. PuloniaSoloTestDefinitions.OneDragonCandidates()], AccountId = accountId
+            });
+            return (snapshot.AccountId, Find(snapshot.RootTask, "tsk-boss")!.Parameters.SelectToken("combat.party_name")!.Value<string>()!,
+                snapshot.Notices.Count);
+        }
     }
+
+    /// <summary>队伍改为随账号保存前的共用文件，由每个账号在第一次读取时各复制一份。</summary>
+    [Fact]
+    public async Task SharedTeamsMoveToEveryAccount()
+    {
+        using var store = new PuloniaTaskStore(_directory);
+        var accounts = await store.LoadAccountSettingsAsync();
+        var alt = new PuloniaGenshinAccountProfile { Name = "小号", Uid = "100000002" };
+        accounts.Accounts.Add(alt);
+        await store.SaveAccountSettingsAsync(accounts);
+        var shared = PuloniaCombatTeamSettings.CreateInitial();
+        shared.Teams.Add(Team("雷抗队"));
+        await File.WriteAllTextAsync(Path.Combine(_directory, "combat-teams.json"), PuloniaTaskJson.Write(shared));
+        foreach (var id in new[] { accounts.Accounts[0].Id, alt.Id })
+            Assert.Equal(shared.Teams.Select(team => team.Id), (await store.LoadCombatTeamsAsync(accountId: id)).Teams.Select(team => team.Id));
+    }
+
+    /// <summary>第一个账号的战斗队伍文件。</summary>
+    private static async Task<string> TeamsPathAsync(PuloniaTaskStore store)
+        => Path.Combine(store.GetAccountDirectory((await store.LoadAccountSettingsAsync()).Accounts[0].Id), "teams.json");
 
     /// <summary>用测试能力定义准备一次运行。</summary>
     private static Task<PuloniaTaskSnapshot> BuildAsync(PuloniaTaskStore store, PuloniaTaskPlan plan)

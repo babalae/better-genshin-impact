@@ -15,10 +15,10 @@ namespace BetterGenshinImpact.Service.Agent;
 /// <summary>
 /// 撤销助手的修改：执行前记下原来的内容，撤销时写回；之后又被改过的不覆盖。支持设置、任务计划和战斗队伍。
 /// </summary>
-/// <param name="getOperations">取得对外操作的注册表，用来读写设置。</param>
+/// <param name="getOperations">取得执行对外操作的入口，用来读写设置。</param>
 /// <param name="store">任务计划和战斗队伍的存储。</param>
 /// <param name="logger">日志。</param>
-public sealed class AgentChangeUndo(Func<ExternalOperationRegistry> getOperations, PuloniaTaskStore store, ILogger<AgentChangeUndo> logger)
+public sealed class AgentChangeUndo(Func<ExternalOperationDispatcher> getOperations, PuloniaTaskStore store, ILogger<AgentChangeUndo> logger)
 {
     /// <summary>修改任务计划的操作。</summary>
     private const string UpdatePlanId = "plans.update";
@@ -31,7 +31,7 @@ public sealed class AgentChangeUndo(Func<ExternalOperationRegistry> getOperation
 
     /// <summary>执行前记下原来的内容；操作不能撤销或参数不正确时返回 null。</summary>
     /// <param name="operationId">操作 ID。</param>
-    /// <param name="arguments">操作的参数。</param>
+    /// <param name="arguments">操作的参数；针对账号的操作已经写明账号 ID。</param>
     /// <param name="ct">取消令牌。</param>
     public async Task<AgentChangeBackup?> BackupAsync(string operationId, JsonObject arguments, CancellationToken ct)
     {
@@ -43,7 +43,10 @@ public sealed class AgentChangeUndo(Func<ExternalOperationRegistry> getOperation
                 UpdatePlanId => ((string)arguments["planId"]!, []),
                 _ => (string.Empty, Array.Empty<string>())
             };
-            return await ReadAsync(operationId, target, names, ct).ConfigureAwait(false) is { } before ? new AgentChangeBackup(target, before, null) : null;
+            var account = (string?)arguments[ExternalOperationDispatcher.AccountArgument];
+            return await ReadAsync(operationId, target, account, names, ct).ConfigureAwait(false) is { } before
+                ? new AgentChangeBackup(target, before, null, account)
+                : null;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -86,11 +89,13 @@ public sealed class AgentChangeUndo(Func<ExternalOperationRegistry> getOperation
                 await store.SavePlanAsync(PuloniaTaskJson.ReadPlan(CreateContent(backup))).ConfigureAwait(false);
                 break;
             case UpdateCombatTeamsId:
-                await store.SaveCombatTeamsAsync(PuloniaTaskJson.Read<PuloniaCombatTeamSettings>(CreateContent(backup))).ConfigureAwait(false);
+                await store.SaveCombatTeamsAsync(PuloniaTaskJson.Read<PuloniaCombatTeamSettings>(CreateContent(backup)), accountId: backup.Account).ConfigureAwait(false);
                 break;
             default:
-                await InvokeAsync(operationId, new JsonObject { ["section"] = backup.Target, ["values"] = backup.Before.DeepClone() }, CancellationToken.None)
-                    .ConfigureAwait(false);
+                await InvokeAsync(operationId, new JsonObject
+                {
+                    ["section"] = backup.Target, ["values"] = backup.Before.DeepClone(), [ExternalOperationDispatcher.AccountArgument] = backup.Account
+                }, CancellationToken.None).ConfigureAwait(false);
                 break;
         }
 
@@ -99,24 +104,26 @@ public sealed class AgentChangeUndo(Func<ExternalOperationRegistry> getOperation
 
     /// <summary>读取已备份的内容现在的样子。</summary>
     private Task<JsonObject?> ReadAsync(string operationId, AgentChangeBackup backup, CancellationToken ct)
-        => ReadAsync(operationId, backup.Target, backup.Before.Select(item => item.Key), ct);
+        => ReadAsync(operationId, backup.Target, backup.Account, backup.Before.Select(item => item.Key), ct);
 
     /// <summary>读取内容；不存在时返回 null。</summary>
     /// <param name="operationId">操作 ID。</param>
     /// <param name="target">设置分类或计划 ID。</param>
+    /// <param name="account">账号 ID；计划与账号无关，为 null。</param>
     /// <param name="names">设置名称，只读取这些设置；计划和队伍读取全部内容，不使用。</param>
     /// <param name="ct">取消令牌。</param>
-    private async Task<JsonObject?> ReadAsync(string operationId, string target, IEnumerable<string> names, CancellationToken ct)
+    private async Task<JsonObject?> ReadAsync(string operationId, string target, string? account, IEnumerable<string> names, CancellationToken ct)
     {
         switch (operationId)
         {
             case AgentApprovalDescriber.UpdateSettingsId:
-                var values = (JsonObject)(await InvokeAsync("settings.get", new JsonObject { ["section"] = target }, ct).ConfigureAwait(false))!;
+                var values = (JsonObject)(await InvokeAsync("settings.get",
+                    new JsonObject { ["section"] = target, [ExternalOperationDispatcher.AccountArgument] = account }, ct).ConfigureAwait(false))!;
                 return new JsonObject(names.Where(values.ContainsKey).Select(name => KeyValuePair.Create(name, values[name]?.DeepClone())));
             case UpdatePlanId:
                 return await store.LoadPlanAsync(target, ct).ConfigureAwait(false) is { } plan ? Parse(PuloniaTaskJson.WritePlan(plan)) : null;
             case UpdateCombatTeamsId:
-                return Parse(PuloniaTaskJson.Write(await store.LoadCombatTeamsAsync(ct).ConfigureAwait(false)));
+                return Parse(PuloniaTaskJson.Write(await store.LoadCombatTeamsAsync(ct, account).ConfigureAwait(false)));
             default:
                 return null;
         }

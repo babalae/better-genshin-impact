@@ -47,7 +47,7 @@ internal class QuickTeleportTrigger : ITaskTrigger
     /// <summary>
     /// 快速传送配置
     /// </summary>
-    private readonly QuickTeleportConfig _teleportConfig;
+    private QuickTeleportConfig _teleportConfig => _config.QuickTeleportConfig;
     private readonly HotKeyConfig _hotkeyConfig;
 
     /// <summary>
@@ -59,7 +59,6 @@ internal class QuickTeleportTrigger : ITaskTrigger
     {
         _runtime = runtime;
         _config = config;
-        _teleportConfig = config.QuickTeleportConfig;
         _hotkeyConfig = config.HotKeyConfig;
     }
 

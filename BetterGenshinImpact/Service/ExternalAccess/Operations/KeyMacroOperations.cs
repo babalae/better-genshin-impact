@@ -87,7 +87,7 @@ public sealed class KeyMacroOperations(KeyMacroStore store, KeyMacroHotkeyHost h
 
     /// <summary>运行一次按键宏。</summary>
     [ExternalOperation("keyMacros.run", ExternalAccessLevel.Control, "把按键宏执行一遍，不论它的触发方式；要求游戏窗口在前台，用 activity.stop 中止",
-        StartsBackgroundWork = true)]
+        StartsBackgroundWork = true, RunsInGame = true)]
     public Task RunAsync(KeyMacroRequest request) => ExternalDispatch.OnUiAsync(() => host.RunOnce(Find(request.Name)));
 
     /// <summary>按名称查找。</summary>

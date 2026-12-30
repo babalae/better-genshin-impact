@@ -832,6 +832,12 @@ namespace BetterGenshinImpact.GameTask
         /// </summary>
         private static bool IsForegroundOwnedByBetterGiOrGame(IGameWindow window)
         {
+            // 网页版最小化后仍在运行，但桌面上已经没有画面，不保留遮罩
+            if (User32.IsIconic(window.Handle))
+            {
+                return false;
+            }
+
             var foreground = User32.GetForegroundWindow();
             if (foreground.IsNull)
             {

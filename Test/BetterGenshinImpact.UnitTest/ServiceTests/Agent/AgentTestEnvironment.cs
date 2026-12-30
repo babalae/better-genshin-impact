@@ -11,6 +11,7 @@ using BetterGenshinImpact.Service.Agent.Tools;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
 using BetterGenshinImpact.Service.ExternalAccess.Operations;
 using BetterGenshinImpact.Service.Interface;
+using BetterGenshinImpact.UnitTest.ServiceTests.ExternalAccess;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -19,23 +20,35 @@ namespace BetterGenshinImpact.UnitTest.ServiceTests.Agent;
 /// <summary>助手测试的运行环境：真实的设置和战斗队伍操作、几个模拟的操作和一个按脚本回复的模型。</summary>
 internal sealed class AgentTestEnvironment : IDisposable
 {
-    /// <summary>测试账户的 UID。</summary>
+    /// <summary>测试账号的 UID。</summary>
     public const string Uid = "123456789";
 
-    /// <summary>测试账户的名称。</summary>
+    /// <summary>测试账号的名称。</summary>
     public const string AccountName = "小号甲";
+
+    /// <summary>测试账号的 ID。</summary>
+    public const string AccountId = "acc_0000000000000001";
+
+    /// <summary>另一个账号的名称，只在用例要求时存在。</summary>
+    public const string OtherName = "小号乙";
+
+    /// <summary>另一个账号的 ID。</summary>
+    public const string OtherId = "acc_0000000000000002";
 
     /// <summary>对话保存目录。</summary>
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "bgi-agent-" + Guid.NewGuid().ToString("N"));
 
     /// <summary>对外操作。</summary>
-    private readonly ExternalOperationRegistry _registry;
+    private readonly ExternalOperationDispatcher _operations;
+
+    /// <summary>账号目录。</summary>
+    private readonly IPuloniaAccountService _accounts;
 
     /// <summary>配置。</summary>
     public AllConfig Config { get; } = new();
 
     /// <summary>模拟的操作。</summary>
-    public FakeOperations Operations { get; } = new();
+    public FakeOperations Operations { get; }
 
     /// <summary>模拟的模型。</summary>
     public ScriptedChatClient Client { get; } = new();
@@ -49,11 +62,20 @@ internal sealed class AgentTestEnvironment : IDisposable
     /// <summary>被测试的服务。</summary>
     public AgentService Service { get; }
 
-    public AgentTestEnvironment()
+    /// <summary>窗口当前的账号。</summary>
+    public string CurrentAccountId { get; set; } = AccountId;
+
+    /// <param name="hasOtherAccount">是否有第二个账号。</param>
+    public AgentTestEnvironment(bool hasOtherAccount = false)
     {
+        PuloniaGenshinAccountProfile[] profiles = [new() { Id = AccountId, Name = AccountName, Uid = Uid }, new() { Id = OtherId, Name = OtherName }];
+        _accounts = FakeAccountCatalog.Create(hasOtherAccount ? profiles : profiles[..1]);
+        Operations = new FakeOperations(_accounts);
         TaskStore = new PuloniaTaskStore(Path.Combine(_directory, "Pulonia"));
-        _registry = new ExternalOperationRegistry([Operations, new SettingsOperations(Config, new MemoryConfigService(Config)), new TeamProfileOperations(TaskStore)],
-            true, NullLogger<ExternalOperationRegistry>.Instance);
+        var configs = new MemoryConfigService(Config);
+        _operations = new ExternalOperationDispatcher(new ExternalOperationRegistry(
+                [Operations, new SettingsOperations(configs, configs), new CombatTeamOperations(TaskStore)], NullLogger<ExternalOperationRegistry>.Instance),
+            null!, new ExternalAccountFinder(_accounts), NullLogger<ExternalOperationDispatcher>.Instance).WithDefaultAccount(() => CurrentAccountId);
         Store = new AgentConversationStore(_directory, NullLogger<AgentConversationStore>.Instance);
         Config.AgentConfig.Endpoint = "http://127.0.0.1:1/v1";
         Config.AgentConfig.Model = "test";
@@ -67,15 +89,15 @@ internal sealed class AgentTestEnvironment : IDisposable
     public AgentService CreateService(Func<LlmConnection, IChatClient>? createClient = null)
     {
         var connections = new AgentConnectionService(Config);
-        var privacy = new AgentPrivacyFilter(AccountServiceProxy.Create(), Config, connections);
+        var privacy = new AgentPrivacyFilter(_accounts, Config, connections);
         var images = new AgentImageStore();
-        var toolbox = new AgentToolbox(() => _registry, privacy, images, _directory, NullLogger<ExternalOperationRegistry>.Instance);
-        return new AgentService(Config, connections, toolbox, new AgentApprovalDescriber(() => _registry), CreateUndo(), privacy, images, Store,
+        var toolbox = new AgentToolbox(() => _operations, privacy, images, _directory, NullLogger<ExternalOperationRegistry>.Instance);
+        return new AgentService(Config, connections, toolbox, new AgentApprovalDescriber(() => _operations), CreateUndo(), privacy, images, Store,
             createClient ?? (_ => Client), NullLogger<AgentService>.Instance);
     }
 
     /// <summary>建立撤销服务。</summary>
-    public AgentChangeUndo CreateUndo() => new(() => _registry, TaskStore, NullLogger<AgentChangeUndo>.Instance);
+    public AgentChangeUndo CreateUndo() => new(() => _operations, TaskStore, NullLogger<AgentChangeUndo>.Instance);
 
     /// <inheritdoc />
     public void Dispose()
@@ -91,7 +113,8 @@ internal sealed class AgentTestEnvironment : IDisposable
     }
 
     /// <summary>模拟的操作，记录执行过什么。</summary>
-    public sealed class FakeOperations : IExternalOperations
+    /// <param name="accounts">账号目录。</param>
+    public sealed class FakeOperations(IPuloniaAccountService accounts) : IExternalOperations
     {
         /// <summary>执行过的操作。</summary>
         public List<string> Calls { get; } = [];
@@ -105,7 +128,7 @@ internal sealed class AgentTestEnvironment : IDisposable
         {
             Calls.Add("status");
             await (OnStatus?.Invoke(ct) ?? Task.CompletedTask);
-            return $"账户 {AccountName}，UID {Uid}，没有任务在运行";
+            return $"账号 {AccountName}，UID {Uid}，没有任务在运行";
         }
 
         /// <summary>截取画面，每次的内容不同。</summary>
@@ -115,6 +138,11 @@ internal sealed class AgentTestEnvironment : IDisposable
             Calls.Add("screenshot");
             return new ExternalImage([0xFF, 0xD8, (byte)Calls.Count], "image/jpeg");
         }
+
+        /// <summary>列出账号。</summary>
+        [ExternalOperation("accounts.list", ExternalAccessLevel.Read, "列出账号")]
+        public async Task<IEnumerable<object>> ListAccountsAsync()
+            => (await accounts.LoadAccountsAsync()).Accounts.Select(account => new { account.Id, account.Name });
 
         /// <summary>列出计划。</summary>
         [ExternalOperation("plans.list", ExternalAccessLevel.Read, "列出计划")]
@@ -136,44 +164,6 @@ internal sealed class AgentTestEnvironment : IDisposable
     /// <summary>模拟操作的参数。</summary>
     /// <param name="PlanId">计划 ID。</param>
     public sealed record FakeStartRequest([property: Description("计划 ID，取自 plans.list")] string PlanId);
-
-    /// <summary>只返回一个固定账户的账户服务。</summary>
-    public class AccountServiceProxy : DispatchProxy
-    {
-        /// <summary>建立服务。</summary>
-        public static IPuloniaAccountService Create() => Create<IPuloniaAccountService, AccountServiceProxy>();
-
-        /// <inheritdoc />
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-            => targetMethod?.Name == nameof(IPuloniaAccountService.LoadAccountsAsync)
-                ? Task.FromResult(new PuloniaGenshinAccountSettings { Accounts = [new PuloniaGenshinAccountProfile { Name = AccountName, Uid = Uid }] })
-                : throw new NotSupportedException(targetMethod?.Name);
-    }
-
-    /// <summary>只在内存中保存的配置服务。</summary>
-    private sealed class MemoryConfigService(AllConfig config) : IConfigService
-    {
-        /// <inheritdoc />
-        public AllConfig Get() => config;
-
-        /// <inheritdoc />
-        public void Save()
-        {
-        }
-
-        /// <inheritdoc />
-        public void Flush()
-        {
-        }
-
-        /// <inheritdoc />
-        public AllConfig Read() => config;
-
-        /// <inheritdoc />
-        public void Write(AllConfig value)
-        {
-        }
-    }
 }
 
 /// <summary>按预先写好的内容逐次回复的模型，并像真实服务一样检查对话记录是否完整。</summary>

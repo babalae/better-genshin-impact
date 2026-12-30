@@ -1,6 +1,6 @@
 # 实时触发器生命周期与启停设计
 
-> 状态：已实施（第 2 版） · 2026-09-30 · 关联：[配置持久化链路](config-persistence.md)、[GameRuntime](game-runtime.md)、[遮罩窗口](mask-window.md)
+> 状态：已实施（第 2 版） · 2026-09-30 · 关联：[设置的保存](account-first.md#4-配置)、[GameRuntime](game-runtime.md)、[遮罩窗口](mask-window.md)
 
 ## 0. 一句话说明
 
@@ -635,7 +635,7 @@ sequenceDiagram
 | `TaskRunner`、JS `Dispatcher`、`AutoDomainTask`、`AutoLeyLineOutcropTask`、`PathExecutor`、`DialogueOptionVoiceDiagnosticService` | 按第 6 节修改 |
 | `AllConfig` 与 5 处 ViewModel | 按 4.6 修改 |
 | `RunnerContext` | `AutoPickTriggerStopCount` 的注释改为"暂停全部实时触发器的计数" |
-| [config-persistence.md](config-persistence.md) | 第 4.2 节标注为已被本文取代 |
+| `config-persistence.md`（后来已并入[多账号、多开与多配置](account-first.md)） | 第 4.2 节标注为已被本文取代 |
 
 ## 9. 手动测试
 

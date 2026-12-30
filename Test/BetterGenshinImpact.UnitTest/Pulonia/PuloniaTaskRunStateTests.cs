@@ -70,29 +70,6 @@ public sealed class PuloniaTaskRunStateTests : IDisposable
         Assert.True(File.Exists(badPath));
     }
 
-    /// <summary>读取失败的计划无法判断触发器是否还在，调度检查保留其游标；不再报告读取失败后才按孤儿剔除。</summary>
-    [Fact]
-    public async Task CheckTriggers_KeepsCursorsOfUnreadablePlans()
-    {
-        using var store = new PuloniaTaskStore(_directory);
-        var plan = CreatePlan();
-        var trigger = new PuloniaTaskTrigger { Enabled = true, ActivatedAtUtc = DateTimeOffset.UtcNow.AddDays(-2) };
-        plan.Triggers.Add(trigger);
-        plan = await store.SavePlanAsync(plan);
-        await store.SaveStateAsync(PuloniaInstanceKey.Primary, new PuloniaTaskState
-        {
-            TriggerStates = [new PuloniaTaskTriggerState { PlanId = plan.Id, TriggerId = trigger.Id,
-                TriggerActivatedAtUtc = trigger.ActivatedAtUtc, LastOccurrenceUtc = DateTimeOffset.UtcNow.AddDays(-1) }]
-        });
-        await using var service = CreateService(store);
-
-        await service.CheckTriggersAsync([], [plan.Id]);
-        Assert.Equal(trigger.Id, Assert.Single((await store.LoadStateAsync(PuloniaInstanceKey.Primary)).State.TriggerStates).TriggerId);
-
-        await service.CheckTriggersAsync([]);
-        Assert.Empty((await store.LoadStateAsync(PuloniaInstanceKey.Primary)).State.TriggerStates);
-    }
-
     /// <summary>正式状态文件损坏时从备份恢复，启动写回正式文件但不把损坏文件挪成备份；不需要回读旧文件判断。</summary>
     [Fact]
     public async Task CorruptPrimaryState_KeepsValidBackup()
@@ -173,7 +150,7 @@ public sealed class PuloniaTaskRunStateTests : IDisposable
 
     /// <summary>
     /// 两个实例的协调器各自读写自己的运行状态、各自消费队列：一个实例的运行未结束时另一个实例照常执行，
-    /// 一个实例的游标与活动运行不出现在另一个实例的状态中，也不能从另一个实例取消；历史目录共用。
+    /// 一个实例的活动运行不出现在另一个实例的状态中，也不能从另一个实例取消；历史目录共用。
     /// </summary>
     [Fact]
     public async Task TwoInstances_UseSeparateStateAndQueues()
@@ -192,12 +169,6 @@ public sealed class PuloniaTaskRunStateTests : IDisposable
         });
         var waitPlan = await primaryStore.SavePlanAsync(CreateOperationPlan("test.wait"));
         var sumPlan = await primaryStore.SavePlanAsync(CreatePlan());
-        // 主实例已有一条定时游标，子实例的状态中不应出现
-        await primaryStore.SaveStateAsync(PuloniaInstanceKey.Primary, new PuloniaTaskState
-        {
-            TriggerStates = [new PuloniaTaskTriggerState { PlanId = waitPlan.Id, TriggerId = PuloniaId.NewTriggerId(),
-                TriggerActivatedAtUtc = DateTimeOffset.UtcNow.AddDays(-1), LastOccurrenceUtc = DateTimeOffset.UtcNow.AddHours(-1) }]
-        });
         await using var primary = CreateService(primaryStore, primaryRegistry, PuloniaInstanceKey.Primary);
         await using var child = CreateService(childStore, new PuloniaTestTaskRegistry(), PuloniaInstanceKey.ChildSession);
 
@@ -212,10 +183,8 @@ public sealed class PuloniaTaskRunStateTests : IDisposable
         // 3. 各自的状态文件互不包含对方的内容；取消只针对本实例的运行
         var childState = (await childStore.LoadStateAsync(PuloniaInstanceKey.ChildSession)).State;
         Assert.Null(childState.ActiveRun);
-        Assert.Empty(childState.TriggerStates);
         var primaryState = (await primaryStore.LoadStateAsync(PuloniaInstanceKey.Primary)).State;
         Assert.Equal(primaryId, primaryState.ActiveRun!.RunId);
-        Assert.Single(primaryState.TriggerStates);
         await Assert.ThrowsAsync<KeyNotFoundException>(() => child.CancelAsync(primaryId));
 
         // 4. 主实例结束后，两次运行都写入共用的历史目录

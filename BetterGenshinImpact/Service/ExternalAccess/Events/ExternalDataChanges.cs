@@ -7,10 +7,13 @@ namespace BetterGenshinImpact.Service.ExternalAccess.Events;
 /// <summary>会通知变化的数据种类。</summary>
 public enum ExternalDataKind
 {
-    /// <summary>任务计划，包括其他实例保存的。</summary>
+    /// <summary>任务计划。</summary>
     Plans,
 
-    /// <summary>软件设置，包括实时触发功能的开关。</summary>
+    /// <summary>账号的增减、名称、顺序和在哪里玩；游戏的状态由 <c>account.changed</c> 通知。</summary>
+    Accounts,
+
+    /// <summary>账号或软件的设置，包括实时触发功能的开关。</summary>
     Settings,
 
     /// <summary>脚本仓库和其中的脚本。</summary>

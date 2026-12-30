@@ -254,8 +254,8 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
         {
             // 1. 准备：每次都按当前设置建立，修改模型和确认方式后立即生效
             await privacy.RefreshAsync(cancellation.Token);
-            var modelClient = createClient(connections.Load());
-            using var client = config.AgentConfig.SupportsImages ? new AgentImageChatClient(modelClient, images) : modelClient;
+            var modelClient = new AgentAccountChatClient(createClient(connections.Load()), toolbox, privacy);
+            using IChatClient client = config.AgentConfig.SupportsImages ? new AgentImageChatClient(modelClient, images) : modelClient;
             var history = new InMemoryChatHistoryProvider();
             var agent = CreateAgent(client, history);
             var session = conversation.Session is { } saved

@@ -48,7 +48,7 @@ public sealed class GameInputPerformer(TaskStopService taskStopService, ILogger<
     private readonly SemaphoreSlim _lock = new(1, 1);
 
     /// <summary>
-    /// 把游戏窗口切到前台，最小化时先还原；已经在前台时直接返回
+    /// 把游戏窗口切到前台，最小化时先还原；已经在前台，或输入不依赖前台（网页版）时直接返回
     /// </summary>
     /// <param name="runtime">运行环境</param>
     /// <param name="ct">取消令牌</param>
@@ -56,6 +56,11 @@ public sealed class GameInputPerformer(TaskStopService taskStopService, ILogger<
     public static async Task ActivateAsync(GameRuntime runtime, CancellationToken ct)
     {
         var window = runtime.Window;
+        if (!window.RequiresForeground)
+        {
+            return;
+        }
+
         // 从温和到强硬。最后一种会先最小化全部窗口，系统不允许本程序切换前台窗口时才用得到
         Action[] attempts =
         [

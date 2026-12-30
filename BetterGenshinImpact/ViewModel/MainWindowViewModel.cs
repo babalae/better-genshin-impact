@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Plugins.Patching;
 using BetterGenshinImpact.Core.Recognition;
@@ -9,9 +10,7 @@ using BetterGenshinImpact.GameTask.UseRedeemCode;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Model;
-using BetterGenshinImpact.Pulonia.Remote;
-using BetterGenshinImpact.Pulonia.Services;
-using BetterGenshinImpact.ViewModel.Pages.Pulonia;
+using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.View;
 using BetterGenshinImpact.View.Pages;
@@ -39,9 +38,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using BetterGenshinImpact.Infrastructure.Network;
-using BetterGenshinImpact.Service.ChildSession;
 using BetterGenshinImpact.Service.Guide;
-using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.ViewModel.Windows;
 using Newtonsoft.Json;
 using Wpf.Ui;
@@ -56,15 +53,10 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
     private readonly ILogger<MainWindowViewModel> _logger;
     private readonly IConfigService _configService;
     private readonly INavigationService _navigationService;
-    private readonly ChildSessionService _childSessionService;
     /// <summary>
-    /// 为当前实例提供跨窗口与托盘一致的名称、颜色和图标。
+    /// 退出软件前的确认，与托盘菜单共用。
     /// </summary>
-    private readonly InstanceVisualIdentity _instanceVisualIdentity;
-    /// <summary>
-    /// 提供在线子实例快照、状态变化通知与窗口激活能力。
-    /// </summary>
-    private readonly InstanceService _instanceService;
+    private readonly ApplicationExit _exit;
     private readonly IInferenceModelDiagnostics _inferenceDiagnostics;
     private readonly InferenceRuntimeService _inferenceRuntime;
     /// <summary>
@@ -85,100 +77,15 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
     private string? _lastGuideClipboardUrl;
     private bool _inferenceStartupHandled;
     /// <summary>
-    /// 标记 ViewModel 已释放，防止退出阶段处理迟到的实例事件。
+    /// 标记 ViewModel 已释放，防止重复释放。
     /// </summary>
     private bool _disposed;
-    /// <summary>正常关闭的异步保存守卫只放行一次，避免递归关闭。</summary>
-    private bool _questVoiceCloseApproved;
-    /// <summary>多个关闭请求共用一次排空，不重复弹出提示。</summary>
-    private bool _questVoiceClosePending;
     /// <summary>
-    /// 不包含实例身份的应用标题和版本信息。
+    /// 应用版本信息，用于标题栏、任务栏和 Alt+Tab。
     /// </summary>
-    public string Title => _instanceVisualIdentity.ApplicationTitle;
-
-    /// <summary>
-    /// 当前实例在 Windows 标题、任务栏和 Alt+Tab 中展示的完整标题。
-    /// </summary>
-    public string WindowTitle => IsInstanceIdentityVisible
-        ? _instanceVisualIdentity.WindowTitle
-        : _instanceVisualIdentity.ApplicationTitle;
-
-    /// <summary>
-    /// 子实例始终展示身份；主实例仅在至少一个子实例在线时展示身份。
-    /// </summary>
-    public bool IsInstanceIdentityVisible =>
-        !_instanceVisualIdentity.IsPrimary || HasConnectedChildInstances;
-
-    /// <summary>
-    /// 是否显示 AI 助手，只在主实例提供。
-    /// </summary>
-    public bool IsAgentVisible => _instanceVisualIdentity.IsPrimary;
-
-    /// <summary>
-    /// 当前实例在标题栏标签中展示的名称。
-    /// </summary>
-    public string InstanceTagText => _instanceVisualIdentity.DisplayName;
-
-    /// <summary>
-    /// 当前实例的稳定强调色画刷。
-    /// </summary>
-    public Brush InstanceAccentBrush => _instanceVisualIdentity.AccentBrush;
-
-    /// <summary>
-    /// 当前实例在窗口、标题栏和托盘中共用的图标。
-    /// </summary>
-    public ImageSource InstanceIconSource => IsInstanceIdentityVisible
-        ? _instanceVisualIdentity.IconSource
-        : _instanceVisualIdentity.DefaultIconSource;
-
-    /// <summary>
-    /// 当前实例的托盘提示文本。
-    /// </summary>
-    public string TrayTooltipText => IsInstanceIdentityVisible
-        ? _instanceVisualIdentity.TrayTooltipText
-        : "BetterGI";
-
-    public bool IsChildSessionInstance =>
-        InstanceBootstrap.Current.Context.InstanceType == BetterGiInstanceType.ChildSession;
+    public string VersionText { get; } = $"{Global.Version}{(RuntimeHelper.IsDebug ? " · Dev" : string.Empty)}";
 
     [ObservableProperty] private bool _isVisible = true;
-
-    /// <summary>
-    /// 主实例当前已连接的全部子实例展示项。
-    /// </summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(VisibleConnectedChildInstances))]
-    [NotifyPropertyChangedFor(nameof(ConnectedInstanceOverflowCount))]
-    [NotifyPropertyChangedFor(nameof(HasConnectedChildInstances))]
-    [NotifyPropertyChangedFor(nameof(HasConnectedInstanceOverflow))]
-    [NotifyPropertyChangedFor(nameof(IsInstanceIdentityVisible))]
-    [NotifyPropertyChangedFor(nameof(WindowTitle))]
-    [NotifyPropertyChangedFor(nameof(InstanceIconSource))]
-    [NotifyPropertyChangedFor(nameof(TrayTooltipText))]
-    private IReadOnlyList<ConnectedInstanceItem> _connectedChildInstances = [];
-
-    /// <summary>
-    /// 标题栏中直接展示的前三个在线子实例。
-    /// </summary>
-    public IReadOnlyList<ConnectedInstanceItem> VisibleConnectedChildInstances =>
-        ConnectedInstanceItem.GetVisibleItems(ConnectedChildInstances);
-
-    /// <summary>
-    /// 未直接显示在标题栏中的在线子实例数量。
-    /// </summary>
-    public int ConnectedInstanceOverflowCount =>
-        ConnectedInstanceItem.GetOverflowCount(ConnectedChildInstances);
-
-    /// <summary>
-    /// 当前是否存在需要展示的在线子实例。
-    /// </summary>
-    public bool HasConnectedChildInstances => ConnectedChildInstances.Count > 0;
-
-    /// <summary>
-    /// 当前在线子实例是否超过标题栏直接展示上限。
-    /// </summary>
-    public bool HasConnectedInstanceOverflow => ConnectedInstanceOverflowCount > 0;
 
     [ObservableProperty] private WindowState _windowState = WindowState.Normal;
 
@@ -226,6 +133,11 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
     public AllConfig Config { get; set; }
 
     /// <summary>
+    /// 标题栏账号切换器
+    /// </summary>
+    public AccountSwitcherViewModel AccountSwitcher { get; }
+
+    /// <summary>
     /// 标题栏下载中心
     /// </summary>
     public DownloadCenterViewModel DownloadCenter { get; }
@@ -238,54 +150,32 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
     public MainWindowViewModel(
         INavigationService navigationService,
         IConfigService configService,
-        ChildSessionService childSessionService,
-        InstanceService instanceService,
-        InstanceVisualIdentity instanceVisualIdentity,
+        ApplicationExit exit,
         IInferenceModelDiagnostics inferenceDiagnostics,
         InferenceRuntimeService inferenceRuntime,
         DownloadCenterViewModel downloadCenter,
+        AccountSwitcherViewModel accountSwitcher,
         ICommandPaletteService commandPalette,
         IGuideWindowService guideWindowService,
-        IPuloniaAccountService puloniaAccounts,
-        IPuloniaTaskService puloniaTaskService,
-        PuloniaRunOverview puloniaRunOverview,
-        PuloniaRunDispatcher puloniaRunDispatcher,
-        IPuloniaWindowService puloniaWindows,
         PatchSession patchSession,
         PatchPluginsViewModel patchPlugins)
     {
         _patchSession = patchSession;
         _patchPlugins = patchPlugins;
         DownloadCenter = downloadCenter;
+        AccountSwitcher = accountSwitcher;
         _commandPalette = commandPalette;
         _guideWindowService = guideWindowService;
-        // 标题栏胶囊，见 MainWindowViewModel.Capsule.cs
-        _puloniaAccounts = puloniaAccounts;
-        _puloniaTaskService = puloniaTaskService;
-        _puloniaRunOverview = puloniaRunOverview;
-        _puloniaRunDispatcher = puloniaRunDispatcher;
-        _puloniaWindows = puloniaWindows;
         _inferenceDiagnostics = inferenceDiagnostics;
         _inferenceRuntime = inferenceRuntime;
         _navigationService = navigationService;
         _configService = configService;
-        _childSessionService = childSessionService;
-        _instanceService = instanceService;
-        _instanceVisualIdentity = instanceVisualIdentity;
-        LocalActivity = new InstanceActivity(instanceVisualIdentity.DisplayName, instanceService.Context.InstanceType);
+        _exit = exit;
         Config = _configService.Get();
         _logger = App.GetLogger<MainWindowViewModel>();
         // 订阅通用配置变更：设置页修改背景图路径或开关后，主窗口背景实时刷新
         Config.CommonConfig.PropertyChanged += OnCommonConfigPropertyChanged;
         LoadMainBackground();
-
-        if (_instanceService.Context.IsRoot)
-        {
-            _instanceService.ConnectedInstancesChanged += OnConnectedInstancesChanged;
-            RefreshConnectedChildInstances();
-        }
-
-        InitializeCapsule();
     }
 
     /// <summary>
@@ -300,121 +190,10 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
 
         _disposed = true;
         Config.CommonConfig.PropertyChanged -= OnCommonConfigPropertyChanged;
-        _instanceService.ConnectedInstancesChanged -= OnConnectedInstancesChanged;
-        DisposeCapsule();
         _redeemCodeDismissCts?.Cancel();
         _redeemCodeDismissCts?.Dispose();
         _redeemCodeDismissCts = null;
         GC.SuppressFinalize(this);
-    }
-
-    /// <summary>
-    /// 将实例连接变化切回 UI 线程后刷新标题栏集合。
-    /// </summary>
-    private void OnConnectedInstancesChanged(object? sender, EventArgs e)
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        var dispatcher = Application.Current?.Dispatcher;
-        if (dispatcher is null || dispatcher.HasShutdownStarted)
-        {
-            return;
-        }
-
-        if (dispatcher.CheckAccess())
-        {
-            RefreshConnectedChildInstances();
-            return;
-        }
-
-        _ = dispatcher.BeginInvoke(new Action(RefreshConnectedChildInstances));
-    }
-
-    /// <summary>
-    /// 从实例服务读取一致快照并生成标题栏展示项。
-    /// </summary>
-    private void RefreshConnectedChildInstances()
-    {
-        if (_disposed || !_instanceService.Context.IsRoot)
-        {
-            return;
-        }
-
-        ConnectedChildInstances = ConnectedInstanceItem.CreateItems(
-            _instanceService.GetConnectedChildInstances());
-    }
-
-    /// <summary>
-    /// 打开桌面分身容器并唤起指定子实例窗口。
-    /// </summary>
-    /// <param name="item">用户点击的在线子实例展示项。</param>
-    [RelayCommand]
-    private async Task ActivateConnectedInstanceAsync(ConnectedInstanceItem? item)
-    {
-        if (item is null)
-        {
-            return;
-        }
-
-        try
-        {
-            if (item.Endpoint.InstanceType == BetterGiInstanceType.ChildSession)
-            {
-                _childSessionService.ShowWindow();
-            }
-
-            await _instanceService.ActivateChildInstanceAsync(item.Endpoint);
-        }
-        catch (Exception exception) when (exception is InvalidOperationException
-                                          or IOException
-                                          or TimeoutException
-                                          or OperationCanceledException)
-        {
-            _logger.LogWarning(exception, "唤起子实例失败：{Instance}", item.DisplayName);
-            RefreshConnectedChildInstances();
-            ThemedMessageBox.Warning(
-                $"无法唤起「{item.DisplayName}」，该实例可能已经离线。",
-                "实例不可用");
-        }
-    }
-
-    /// <summary>
-    /// 请求在线子实例正常退出；桌面分身会在关闭其中的 BetterGI 后注销远程桌面会话。
-    /// </summary>
-    /// <param name="item">用户选择关闭的在线子实例展示项。</param>
-    [RelayCommand]
-    private async Task CloseConnectedInstanceAsync(ConnectedInstanceItem? item)
-    {
-        if (item is null)
-        {
-            return;
-        }
-
-        try
-        {
-            if (item.Endpoint.InstanceType == BetterGiInstanceType.ChildSession)
-            {
-                await _childSessionService.CloseAsync(item.Endpoint);
-            }
-            else
-            {
-                await _instanceService.CloseChildInstanceAsync(item.Endpoint);
-            }
-        }
-        catch (Exception exception)
-        {
-            _logger.LogWarning(exception, "关闭子实例失败：{Instance}", item.DisplayName);
-            RefreshConnectedChildInstances();
-            var action = item.Endpoint.InstanceType == BetterGiInstanceType.ChildSession
-                ? "关闭并注销"
-                : "关闭";
-            ThemedMessageBox.Warning(
-                $"无法{action}「{item.DisplayName}」：{exception.GetBaseException().Message}",
-                "实例不可用");
-        }
     }
 
     private void OnCommonConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -527,8 +306,8 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
         }
 
         var result = await ThemedMessageBox.QuestionAsync(
-            $"剪贴板中有 B 站视频链接：\n{link.Url}\n\n要在悬浮小窗中打开吗？\n\n可以在“悬浮小窗”设置页关闭这个提示。",
-            "悬浮小窗");
+            string.Format(I18nService.Instance.Translate("剪贴板中有 B 站视频链接：\n{0}\n\n要在悬浮小窗中打开吗？\n\n可以在“悬浮小窗”设置页关闭这个提示。"), link.Url),
+            I18nService.Instance.Translate("悬浮小窗"));
         if (result == System.Windows.MessageBoxResult.Yes)
         {
             _guideWindowService.Open(new GuideOpenRequest(link.Url, GuideOpenSource.Clipboard));
@@ -603,38 +382,13 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
             return;
         }
 
-        switch (themeType)
+        WindowHelper.ApplyApplicationTheme(themeType);
+        CurrentBackdropType = themeType switch
         {
-            case ThemeType.DarkNone:
-                Wpf.Ui.Appearance.ApplicationThemeManager.Apply(Wpf.Ui.Appearance.ApplicationTheme.Dark);
-                CurrentBackdropType = WindowBackdropType.None;
-                break;
-            case ThemeType.DarkMica:
-                Wpf.Ui.Appearance.ApplicationThemeManager.Apply(Wpf.Ui.Appearance.ApplicationTheme.Dark);
-                CurrentBackdropType = WindowBackdropType.Mica;
-                break;
-            case ThemeType.DarkAcrylic:
-                Wpf.Ui.Appearance.ApplicationThemeManager.Apply(Wpf.Ui.Appearance.ApplicationTheme.Dark);
-                CurrentBackdropType = WindowBackdropType.Acrylic;
-                break;
-            case ThemeType.LightNone:
-                Wpf.Ui.Appearance.ApplicationThemeManager.Apply(Wpf.Ui.Appearance.ApplicationTheme.Light);
-                CurrentBackdropType = WindowBackdropType.None;
-                break;
-            case ThemeType.LightMica:
-                Wpf.Ui.Appearance.ApplicationThemeManager.Apply(Wpf.Ui.Appearance.ApplicationTheme.Light);
-                CurrentBackdropType = WindowBackdropType.Mica;
-                break;
-            case ThemeType.LightAcrylic:
-                Wpf.Ui.Appearance.ApplicationThemeManager.Apply(Wpf.Ui.Appearance.ApplicationTheme.Light);
-                CurrentBackdropType = WindowBackdropType.Acrylic;
-                break;
-        }
-
-        Wpf.Ui.Violeta.Appearance.SystemMenuThemeManager.Apply(
-            themeType is ThemeType.DarkNone or ThemeType.DarkMica or ThemeType.DarkAcrylic
-                ? Wpf.Ui.Violeta.Appearance.SystemMenuTheme.Dark
-                : Wpf.Ui.Violeta.Appearance.SystemMenuTheme.Light);
+            ThemeType.DarkMica or ThemeType.LightMica => WindowBackdropType.Mica,
+            ThemeType.DarkAcrylic or ThemeType.LightAcrylic => WindowBackdropType.Acrylic,
+            _ => WindowBackdropType.None
+        };
 
         // 立即应用主题到当前窗口
         if (Application.Current.MainWindow != null)
@@ -652,48 +406,20 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task OnClosingAsync(CancelEventArgs e)
     {
-        // “关闭到托盘”只隐藏当前实例，不应因为其他实例仍在运行而阻止隐藏窗口。
+        // 已经确认退出，允许关闭
+        if (_exit.IsApproved)
+        {
+            return;
+        }
+
+        e.Cancel = true;
         if (Config.CommonConfig.ExitToTray)
         {
-            e.Cancel = true;
             OnHide();
             return;
         }
 
-        // 子实例只负责自己的生命周期；只有主实例退出时需要保护其提供的共享能力。
-        // WebView2 实例依赖主实例提供 IPC 服务，应先关闭网页版实例再退出主实例。
-        if (_instanceVisualIdentity.IsPrimary && _instanceService.HasConnectedWebViewInstance())
-        {
-            e.Cancel = true;
-            ThemedMessageBox.Warning(
-                "WebView2 云原神实例仍在运行，请先关闭所有 WebView2 实例，再关闭主窗口。",
-                "WebView2 实例未关闭");
-            return;
-        }
-
-        if (_instanceVisualIdentity.IsPrimary && _childSessionService.HasActiveOwnedChildSession())
-        {
-            e.Cancel = true;
-            ThemedMessageBox.Warning(
-                "桌面分身仍在运行，请先关闭桌面分身，再关闭主窗口。",
-                "桌面分身未关闭");
-            return;
-        }
-
-        if (_questVoiceCloseApproved) return;
-        e.Cancel = true;
-        if (_questVoiceClosePending) return;
-        _questVoiceClosePending = true;
-        try
-        {
-            if (!await QuestVoiceSettingsExitGuard.PrepareAsync()) return;
-            // 有下载正在进行时确认退出，已下载的部分保留供下次续传。
-            // 配音草稿保存成功后再确认，避免保存失败却保留下载退出授权。
-            if (!DownloadCenter.ConfirmExit()) return;
-            _questVoiceCloseApproved = true;
-            Application.Current.MainWindow.Close();
-        }
-        finally { _questVoiceClosePending = false; }
+        await _exit.ExitAsync();
     }
 
     /// <summary>
@@ -771,12 +497,6 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
 
         // 应用上次保存的主题
         ApplyTheme(Config.CommonConfig.CurrentThemeType);
-
-        // 非主实例仅应用自身窗口主题；后续迁移、检查更新等启动操作由主实例统一执行。
-        if (!InstanceBootstrap.Current.Context.IsRoot)
-        {
-            return;
-        }
 
         // 主窗口已经显示：稍后确认补丁插件没有影响启动；处于安全模式时提示用户。都不阻塞后续启动流程
         _ = _patchSession.ConfirmStartupAsync();
@@ -864,11 +584,11 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
             var backupPath = ScriptRepoUpdater.ScriptUpdateBackupPath;
             _logger.LogWarning("发现 {Count} 份未恢复的脚本数据备份：{Path}", backups.Count, backupPath);
             var result = await ThemedMessageBox.WarningAsync(
-                $"发现 {backups.Count} 份未恢复的脚本数据备份。\n" +
-                "可能是上次订阅脚本更新中途中断，或新版本脚本不再保留这些文件。\n\n" +
-                $"备份位于：{backupPath}\n" +
-                "确认不再需要后删除该目录即可不再提示。\n\n是否打开备份目录？",
-                "脚本数据备份",
+                string.Format(I18nService.Instance.Translate("发现 {0} 份未恢复的脚本数据备份。\n"), backups.Count) +
+                I18nService.Instance.Translate("可能是上次订阅脚本更新中途中断，或新版本脚本不再保留这些文件。\n\n") +
+                string.Format(I18nService.Instance.Translate("备份位于：{0}\n"), backupPath) +
+                I18nService.Instance.Translate("确认不再需要后删除该目录即可不再提示。\n\n是否打开备份目录？"),
+                I18nService.Instance.Translate("脚本数据备份"),
                 System.Windows.MessageBoxButton.YesNo);
             if (result == System.Windows.MessageBoxResult.Yes)
             {
@@ -929,7 +649,7 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
             // 低版本才需要迁移
             if (fileVersionInfo.FileVersion != null && !Global.IsNewVersion(fileVersionInfo.FileVersion))
             {
-                var res = await ThemedMessageBox.ShowAsync("检测到旧的 BetterGI 配置，是否迁移配置并清理旧目录？", "BetterGI",
+                var res = await ThemedMessageBox.ShowAsync(I18nService.Instance.Translate("检测到旧的 BetterGI 配置，是否迁移配置并清理旧目录？"), "BetterGI",
                     System.Windows.MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Question);
                 if (res == System.Windows.MessageBoxResult.Yes)
                 {
@@ -937,7 +657,7 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
                     DirectoryHelper.CopyDirectory(embeddedUserPath, Global.Absolute("User"));
                     // 删除旧目录
                     DirectoryHelper.DeleteReadOnlyDirectory(embeddedPath);
-                    await ThemedMessageBox.InformationAsync("迁移配置成功, 软件将自动退出，请手动重新启动 BetterGI！");
+                    await ThemedMessageBox.InformationAsync(I18nService.Instance.Translate("迁移配置成功, 软件将自动退出，请手动重新启动 BetterGI！"));
                     Application.Current.Shutdown();
                 }
             }
@@ -968,7 +688,7 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
 
     private async Task ValidateInferenceAsync()
     {
-        if (_inferenceStartupHandled || !InstanceBootstrap.Current.Context.IsRoot) return;
+        if (_inferenceStartupHandled) return;
         _inferenceStartupHandled = true;
         try
         {
@@ -981,8 +701,8 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
             // 这是主窗口加载后的友好提示，不应让验证流程异常阻止软件继续使用。
             _logger.LogWarning(e, "推理引擎启动验证未完成");
             if (!_inferenceRuntime.IsStopping)
-                await ThemedMessageBox.WarningAsync("推理引擎验证未能正常完成。\r\n\r\n" +
-                                                    "软件可以继续使用；详细错误已写入日志，请在首页的“硬件加速设置”中重新检测后再试。");
+                await ThemedMessageBox.WarningAsync(I18nService.Instance.Translate("推理引擎验证未能正常完成。\r\n\r\n") +
+                                                    I18nService.Instance.Translate("软件可以继续使用；详细错误已写入日志，请在首页的“硬件加速设置”中重新检测后再试。"));
         }
     }
 

@@ -5,22 +5,15 @@ using Newtonsoft.Json.Linq;
 namespace BetterGenshinImpact.ViewModel.Pages.Pulonia;
 
 /// <summary>
-/// 共享设置、设置方案、路线 CD、运行预览与 JS 脚本设置窗口的入口；由视图层实现并注入，视图模型不直接创建窗口或读取全局配置。
+/// 共享设置、路线 CD、运行预览与 JS 脚本设置窗口的入口；由视图层实现并注入，视图模型不直接创建窗口。
 /// </summary>
 public interface IPuloniaTaskSettingsDialogs
 {
     /// <summary>
     /// 打开共享设置窗口；修改即时生效，关闭窗口后释放编辑器。
     /// </summary>
-    /// <param name="editor">节点模式的共享设置编辑器。</param>
+    /// <param name="editor">共享设置编辑器。</param>
     void EditSharedSettings(PuloniaSharedSettingsEditorViewModel editor);
-
-    /// <summary>
-    /// 打开设置方案管理窗口，并选中指定方案。
-    /// </summary>
-    /// <param name="session">编辑会话。</param>
-    /// <param name="selectProfileId">要选中的方案；为空时选中第一个。</param>
-    void ManageProfiles(PuloniaPlanEditingSession session, string? selectProfileId);
 
     /// <summary>
     /// 打开路线 CD 表单；草稿由调用方建立，确认后由调用方读取其中的值。

@@ -488,7 +488,7 @@ public partial class AutoWoodTask : ISoloTask<WoodTaskParam, NoData>
     private void PressZ(WoodTaskParam taskParam)
     {
         // IMPORTANT: MUST try focus before press Z
-        SystemControl.FocusWindow(_runtime.Window.Handle);
+        _runtime.Window.FocusIfRequired();
 
         if (_first)
         {
@@ -541,7 +541,7 @@ public partial class AutoWoodTask : ISoloTask<WoodTaskParam, NoData>
 
     private void PressEsc(WoodTaskParam taskParam)
     {
-        SystemControl.FocusWindow(_runtime.Window.Handle);
+        _runtime.Window.FocusIfRequired();
         InputHub.Foreground.Keyboard.KeyPress(VK.VK_ESCAPE);
         // if (_config.AutoWoodConfig.PressTwoEscEnabled)
         // {

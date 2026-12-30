@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -99,12 +100,12 @@ public sealed partial class QuickRunItemRowViewModel : QuickRunRowViewModel
     /// <summary>按钮文字。</summary>
     public string ActionText => Action switch
     {
-        QuickRunRowAction.Run => "运行",
-        QuickRunRowAction.Confirm => "仍要运行",
-        QuickRunRowAction.CancelConfirm => "取消",
-        QuickRunRowAction.Stop => _isQueued ? "取消" : "停止",
-        QuickRunRowAction.SyncRepository => "同步",
-        QuickRunRowAction.Open => "打开",
+        QuickRunRowAction.Run => I18nService.Instance.Translate("运行"),
+        QuickRunRowAction.Confirm => I18nService.Instance.Translate("仍要运行"),
+        QuickRunRowAction.CancelConfirm => I18nService.Instance.Translate("取消"),
+        QuickRunRowAction.Stop => _isQueued ? I18nService.Instance.Translate("取消") : I18nService.Instance.Translate("停止"),
+        QuickRunRowAction.SyncRepository => I18nService.Instance.Translate("同步"),
+        QuickRunRowAction.Open => I18nService.Instance.Translate("打开"),
         _ => string.Empty
     };
 
@@ -115,7 +116,7 @@ public sealed partial class QuickRunItemRowViewModel : QuickRunRowViewModel
     public bool IsPrimaryAction => Action == QuickRunRowAction.Run;
 
     /// <summary>行内确认按钮的文字。</summary>
-    public string ConfirmActionText => Item?.IsRoute == true ? "忽略刷新，全部再跑" : "确定运行";
+    public string ConfirmActionText => Item?.IsRoute == true ? I18nService.Instance.Translate("忽略刷新，全部再跑") : I18nService.Instance.Translate("确定运行");
 
     /// <summary>建立条目行。</summary>
     /// <param name="item">条目。</param>
@@ -127,7 +128,7 @@ public sealed partial class QuickRunItemRowViewModel : QuickRunRowViewModel
         Name = item.Name;
         if (users is not { Count: > 0 }) return;
         Users = users.Take(MaxUserCount).ToArray();
-        if (users.Count > MaxUserCount) MoreUsersText = $"等 {users.Count} 名角色";
+        if (users.Count > MaxUserCount) MoreUsersText = string.Format(I18nService.Instance.Translate("等 {0} 名角色"), users.Count);
     }
 
     /// <summary>建立已经找不到内容的最近运行。</summary>
@@ -149,7 +150,7 @@ public sealed partial class QuickRunItemRowViewModel : QuickRunRowViewModel
         RunId = run?.RunId;
         if (Item is null)
         {
-            Description = "脚本仓库里已经没有这一项";
+            Description = I18nService.Instance.Translate("脚本仓库里已经没有这一项");
             return;
         }
 
@@ -167,9 +168,9 @@ public sealed partial class QuickRunItemRowViewModel : QuickRunRowViewModel
             _isQueued = run.State == QuickRunRunState.Queued;
             StatusText = run.State switch
             {
-                QuickRunRunState.Queued => "排队中",
-                QuickRunRunState.Stopping => "正在停止",
-                _ => run.Total > 1 ? $"运行中 {Math.Min(run.Finished + 1, run.Total)}/{run.Total} 条" : "运行中"
+                QuickRunRunState.Queued => I18nService.Instance.Translate("排队中"),
+                QuickRunRunState.Stopping => I18nService.Instance.Translate("正在停止"),
+                _ => run.Total > 1 ? string.Format(I18nService.Instance.Translate("运行中 {0}/{1} 条"), Math.Min(run.Finished + 1, run.Total), run.Total) : I18nService.Instance.Translate("运行中")
             };
             StatusKind = "running";
             IsConfirming = false;

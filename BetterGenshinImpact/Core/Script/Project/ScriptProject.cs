@@ -21,7 +21,7 @@ public class ScriptProject
 {
     /// <summary>Pulonia 固定的来源资源上下文；传统脚本入口为空。</summary>
     private readonly ScriptRepositoryResourceContext? _repositoryResources;
-    /// <summary>Pulonia 本次运行的账户 ID，脚本写入的库存记到该账户；传统脚本入口为空。</summary>
+    /// <summary>Pulonia 本次运行的账号 ID，脚本写入的库存记到该账号；传统脚本入口为空。</summary>
     private readonly string? _accountId;
     public string ProjectPath { get; set; }
     public string ManifestFile { get; set; }

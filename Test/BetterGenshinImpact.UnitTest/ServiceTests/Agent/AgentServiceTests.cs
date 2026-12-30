@@ -32,7 +32,7 @@ public sealed class AgentServiceTests : IDisposable
     [Fact]
     public async Task View_ShouldRunDirectlyAndHidePersonalInformation()
     {
-        Client.Reply(Call("c1", "system_status")).Reply(new TextContent("现在是[账"), new TextContent("户1]，空闲。"));
+        Client.Reply(Call("c1", "system_status")).Reply(new TextContent("现在是[账"), new TextContent("号1]，空闲。"));
         await Service.SendAsync($"{AgentTestEnvironment.AccountName}在做什么");
 
         var step = Assert.Single(Assert.IsType<AgentStepGroup>(Service.Conversation.Items[1]).Steps);
@@ -192,31 +192,55 @@ public sealed class AgentServiceTests : IDisposable
     public async Task CombatTeams_ShouldUndo()
     {
         _environment.Config.AgentConfig.Mode = AgentPermissionMode.Auto;
-        var original = await _environment.TaskStore.LoadCombatTeamsAsync();
+        var original = await _environment.TaskStore.LoadCombatTeamsAsync(accountId: AgentTestEnvironment.AccountId);
         var name = original.Teams[0].Name;
         await RenameAsync("c1", "新名字");
-        Assert.Equal("新名字", (await _environment.TaskStore.LoadCombatTeamsAsync()).Teams[0].Name);
+        Assert.Equal("新名字", (await _environment.TaskStore.LoadCombatTeamsAsync(accountId: AgentTestEnvironment.AccountId)).Teams[0].Name);
         Assert.True(Approvals[0].CanUndo);
         await Service.UndoAsync(Approvals[0]);
         Assert.Equal(AgentApprovalStatus.Undone, Approvals[0].Status);
-        Assert.Equal(name, (await _environment.TaskStore.LoadCombatTeamsAsync()).Teams[0].Name);
+        Assert.Equal(name, (await _environment.TaskStore.LoadCombatTeamsAsync(accountId: AgentTestEnvironment.AccountId)).Teams[0].Name);
 
         await RenameAsync("c2", "新名字");
-        var edited = await _environment.TaskStore.LoadCombatTeamsAsync();
+        var edited = await _environment.TaskStore.LoadCombatTeamsAsync(accountId: AgentTestEnvironment.AccountId);
         edited.Teams[0].Name = "用户改的名字";
-        await _environment.TaskStore.SaveCombatTeamsAsync(edited);
+        await _environment.TaskStore.SaveCombatTeamsAsync(edited, accountId: AgentTestEnvironment.AccountId);
         await Service.UndoAsync(Approvals[1]);
         Assert.NotNull(Approvals[1].Message);
-        Assert.Equal("用户改的名字", (await _environment.TaskStore.LoadCombatTeamsAsync()).Teams[0].Name);
+        Assert.Equal("用户改的名字", (await _environment.TaskStore.LoadCombatTeamsAsync(accountId: AgentTestEnvironment.AccountId)).Teams[0].Name);
         return;
 
         async Task RenameAsync(string callId, string newName)
         {
-            var teams = await _environment.TaskStore.LoadCombatTeamsAsync();
+            var teams = await _environment.TaskStore.LoadCombatTeamsAsync(accountId: AgentTestEnvironment.AccountId);
             teams.Teams[0].Name = newName;
             Client.Reply(Call(callId, "combat_teams_update", ("document", JsonNode.Parse(PuloniaTaskJson.Write(teams))))).Reply(new TextContent("改好了。"));
             await Service.SendAsync("改队伍名称");
         }
+    }
+
+    /// <summary>生成卡片后切换了窗口中的账号，执行和撤销仍针对卡片上写明的账号。</summary>
+    [Fact]
+    public async Task Approval_ShouldKeepAccount()
+    {
+        using var environment = new AgentTestEnvironment(hasOtherAccount: true);
+        var teams = await environment.TaskStore.LoadCombatTeamsAsync(accountId: AgentTestEnvironment.AccountId);
+        var name = teams.Teams[0].Name;
+        teams.Teams[0].Name = "新名字";
+        environment.Client.Reply(Call("c1", "combat_teams_update", ("document", JsonNode.Parse(PuloniaTaskJson.Write(teams)))))
+            .Reply(new TextContent("改好了。"));
+        await environment.Service.SendAsync("改队伍名称");
+        var approval = Assert.Single(environment.Service.Conversation.Items.OfType<AgentApproval>());
+        Assert.Contains(approval.Rows, row => row is { Name: "账号", NewValue: AgentTestEnvironment.AccountName });
+
+        environment.CurrentAccountId = AgentTestEnvironment.OtherId;
+        await environment.Service.DecideAsync(approval, true);
+        Assert.Equal(("新名字", name), (await ReadNameAsync(AgentTestEnvironment.AccountId), await ReadNameAsync(AgentTestEnvironment.OtherId)));
+        await environment.Service.UndoAsync(approval);
+        Assert.Equal(name, await ReadNameAsync(AgentTestEnvironment.AccountId));
+        return;
+
+        async Task<string> ReadNameAsync(string accountId) => (await environment.TaskStore.LoadCombatTeamsAsync(accountId: accountId)).Teams[0].Name;
     }
 
     /// <summary>撤销任务计划时恢复全部内容，包括助手不能写入的 Shell 任务。</summary>

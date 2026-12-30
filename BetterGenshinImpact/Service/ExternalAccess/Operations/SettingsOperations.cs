@@ -34,7 +34,7 @@ public sealed record SettingsSectionDto(string Id, string Name);
 /// <summary>
 /// 软件设置。只开放登记过的分类；含密钥、可执行代码或外部访问开关的分类不登记，例如通知、网络和 HTTP 接口本身。
 /// </summary>
-public sealed class SettingsOperations(AllConfig config, IConfigService configService) : IExternalOperations
+public sealed class SettingsOperations(IAccountConfigService configs, IConfigService files) : IExternalOperations
 {
     /// <summary>开放的分类。</summary>
     private readonly Section[] _sections =
@@ -64,11 +64,11 @@ public sealed class SettingsOperations(AllConfig config, IConfigService configSe
     public IReadOnlyList<SettingsSectionDto> List() => _sections.Select(section => new SettingsSectionDto(section.Id, section.Name)).ToArray();
 
     /// <summary>读取一个分类。</summary>
-    [ExternalOperation("settings.get", ExternalAccessLevel.Read, "读取一个分类的全部设置")]
-    public Task<JsonNode?> GetAsync(SettingsRequest request)
+    [ExternalOperation("settings.get", ExternalAccessLevel.Read, "读取账号在一个分类中的全部设置")]
+    public Task<JsonNode?> GetAsync(SettingsRequest request, ExternalAccount account)
     {
         var section = Find(request.Section);
-        return ExternalDispatch.OnUiAsync(() => Read(GetValue(section)));
+        return ExternalDispatch.OnUiAsync(() => Read(GetValue(section, account)));
     }
 
     /// <summary>取得一个分类的说明。</summary>
@@ -82,20 +82,20 @@ public sealed class SettingsOperations(AllConfig config, IConfigService configSe
     }
 
     /// <summary>修改一个分类中的设置。</summary>
-    [ExternalOperation("settings.update", ExternalAccessLevel.Manage, "修改一个分类中的若干设置，返回修改后的全部设置；其他正在运行的实例重启后生效")]
-    public Task<JsonNode?> UpdateAsync(UpdateSettingsRequest request)
+    [ExternalOperation("settings.update", ExternalAccessLevel.Manage, "修改账号在一个分类中的若干设置，立即生效，返回修改后的全部设置；每个账号各有一份设置")]
+    public Task<JsonNode?> UpdateAsync(UpdateSettingsRequest request, ExternalAccount account)
     {
         var section = Find(request.Section);
         return ExternalDispatch.OnUiAsync(() =>
         {
-            var target = GetValue(section);
+            var target = GetValue(section, account);
             // 先校验全部内容再修改，避免只改了一部分
             foreach (var apply in PrepareChanges(target, request.Values).ToArray())
             {
                 apply();
             }
 
-            configService.Save();
+            files.Save();
             return Read(target);
         });
     }
@@ -139,7 +139,7 @@ public sealed class SettingsOperations(AllConfig config, IConfigService configSe
     }
 
     /// <summary>取得分类对应的配置对象。</summary>
-    private object GetValue(Section section) => section.Property.GetValue(config)!;
+    private object GetValue(Section section, ExternalAccount account) => section.Property.GetValue(configs.GetFor(account.Id))!;
 
     /// <summary>一个开放的分类。</summary>
     /// <param name="Id">分类 ID。</param>

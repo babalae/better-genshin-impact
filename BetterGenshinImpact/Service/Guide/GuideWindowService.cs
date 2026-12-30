@@ -355,7 +355,6 @@ public sealed class GuideWindowService : IGuideWindowService, IHostedService, ID
     {
         if (!IsAvailable)
         {
-            Toast.Warning("悬浮小窗只能在主实例中使用");
             return;
         }
 

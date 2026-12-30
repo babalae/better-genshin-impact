@@ -17,19 +17,10 @@ public static class ExternalErrorCodes
     /// <summary>目标不存在。</summary>
     public const string NotFound = "not_found";
 
-    /// <summary>当前实例不提供该操作。</summary>
-    public const string NotAvailable = "not_available";
-
-    /// <summary>地址中的实例 ID 与当前实例不符。</summary>
-    public const string InstanceMismatch = "instance_mismatch";
-
-    /// <summary>实例正在运行。</summary>
-    public const string InstanceRunning = "instance_running";
-
     /// <summary>已有任务在运行。</summary>
     public const string Busy = "busy";
 
-    /// <summary>截图器没有启动。</summary>
+    /// <summary>游戏没有打开，或还不能截图和操作。</summary>
     public const string RuntimeNotRunning = "runtime_not_running";
 
     /// <summary>还缺用户的选择。</summary>

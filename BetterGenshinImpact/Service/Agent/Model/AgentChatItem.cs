@@ -144,7 +144,8 @@ public enum AgentApprovalStatus
 /// <param name="Target">设置分类或计划 ID；只有一份的内容（战斗队伍）为空。</param>
 /// <param name="Before">修改前的内容；设置只包含要修改的几项。</param>
 /// <param name="After">修改后的内容，用来判断之后有没有被再次修改；还没有执行完时为 null。</param>
-public sealed record AgentChangeBackup(string Target, JsonObject Before, JsonObject? After);
+/// <param name="Account">内容所属的账号 ID；计划与账号无关，为 null。</param>
+public sealed record AgentChangeBackup(string Target, JsonObject Before, JsonObject? After, string? Account = null);
 
 /// <summary>一次会产生影响的操作，按模式先问用户或直接执行。内容由程序按实际参数生成，不使用模型写的说明。</summary>
 public sealed partial class AgentApproval : AgentChatItem

@@ -46,7 +46,6 @@ public partial class PuloniaTaskPlanDocumentViewModel
     /// </summary>
     internal bool UsesCombatTeams => CombatTeamId is not null || EnumerateNodes().Any(node =>
         UsesTeamSource(node.Model.Settings)
-        || node.Model.ProfileId is { } profileId && FindProfile(profileId) is { } profile && UsesTeamSource(profile.Settings)
         || (node.IsLeaf ? GetDefinition(node.Model)?.CombatSetupPaths.Count > 0 : node.Model.Source?.Kind == "plan"));
 
     /// <summary>共享设置是否选择了“使用战斗队伍”。</summary>
@@ -77,9 +76,7 @@ public partial class PuloniaTaskPlanDocumentViewModel
             try
             {
                 var resolution = PuloniaCombatTeamResolver.Resolve(PuloniaParameterResolver.GetPath(parameters, path), CombatTeamId, teams);
-                value = resolution.Setup is { } setup
-                    ? PuloniaCombatTeamResolver.ToParameter(setup).ToString(Formatting.None)
-                    : "引用的战斗队伍已不存在";
+                value = PuloniaCombatTeamResolver.ToParameter(resolution.Setup!).ToString(Formatting.None);
                 source = CombatTeamText.DescribeSource(resolution);
             }
             catch (JsonException ex)
@@ -94,19 +91,8 @@ public partial class PuloniaTaskPlanDocumentViewModel
         if (!PuloniaCombatTeamResolver.UsesHostTeam(parameters))
             yield break;
         var expanded = (JObject)parameters.DeepClone();
-        string? problem = null;
-        var hostSource = string.Empty;
-        try
-        {
-            hostSource = CombatTeamText.DescribeRecordedSource(
-                PuloniaCombatTeamResolver.ExpandHostSettings(expanded, CombatTeamId, teams, task.Name)!)!;
-        }
-        catch (PuloniaTaskValidationException ex)
-        {
-            problem = ex.Message;
-        }
+        var hostSource = CombatTeamText.DescribeSource(PuloniaCombatTeamResolver.ExpandHostSettings(expanded, CombatTeamId, teams)!);
         foreach (var name in new[] { "party_name", "auto_fight_config" })
-            yield return new PuloniaTaskEffectiveParameterViewModel(name,
-                problem ?? expanded[name]!.ToString(Formatting.None), problem is null ? hostSource : "共享设置");
+            yield return new PuloniaTaskEffectiveParameterViewModel(name, expanded[name]!.ToString(Formatting.None), hostSource);
     }
 }

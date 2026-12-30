@@ -338,18 +338,13 @@ public class SystemControl
 
         // 构建参数字符串
         var restartArgs = new List<string>(newArgs);
-        var instanceType = InstanceBootstrap.Current.Context.InstanceType;
-        if (instanceType == BetterGiInstanceType.ChildSession)
+        var context = InstanceBootstrap.Current.Context;
+        if (context.AccountId is { } accountId)
         {
-            restartArgs.Add(CommandLineOptions.InstanceArgument);
-            restartArgs.Add("childSession");
-        }
-        else if (instanceType == BetterGiInstanceType.WebView)
-        {
-            restartArgs.Add(CommandLineOptions.InstanceArgument);
-            restartArgs.Add("webview");
-            restartArgs.Add(CommandLineOptions.InstanceNameArgument);
-            restartArgs.Add(InstanceBootstrap.Current.Context.InstanceName ?? string.Empty);
+            restartArgs.AddRange([
+                CommandLineOptions.InstanceArgument, context.InstanceType == BetterGiInstanceType.ChildSession ? "childSession" : "webview",
+                CommandLineOptions.InstanceAccountArgument, accountId
+            ]);
         }
         restartArgs.Add(CommandLineOptions.RestartFromProcessIdArgument);
         restartArgs.Add(Environment.ProcessId.ToString());

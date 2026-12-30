@@ -1,5 +1,6 @@
 using BetterGenshinImpact.Service.ExternalAccess.Core;
 using BetterGenshinImpact.Service.ExternalAccess.Events;
+using System.Linq;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -20,16 +21,18 @@ internal static class ExternalHttpEndpoints
     private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(15);
 
     /// <summary>映射全部 HTTP 接口。</summary>
-    public static void MapExternalApi(this IEndpointRouteBuilder app, ExternalOperationRegistry registry, ExternalEventHub events)
+    public static void MapExternalApi(this IEndpointRouteBuilder app, IExternalOperationInvoker operations, ExternalEventHub events)
     {
         var api = app.MapGroup("/api/v1");
-        foreach (var route in ExternalHttpRoutes.All)
+        var available = operations.Available.ToDictionary(operation => operation.Id);
+        foreach (var route in ExternalHttpRoutes.All.Where(route => available.ContainsKey(route.OperationId)))
         {
-            api.MapMethods(route.Pattern, [route.Method], (HttpContext context) => InvokeAsync(context, registry, route.OperationId));
+            var operation = available[route.OperationId];
+            api.MapMethods(route.Pattern, [route.Method], (HttpContext context) => InvokeAsync(context, operations, operation));
         }
 
         // 只在有人查看时生成，之后不再变化
-        var openApi = new Lazy<JsonObject>(() => ExternalOpenApi.Create(registry));
+        var openApi = new Lazy<JsonObject>(() => ExternalOpenApi.Create(operations.Available));
         api.MapGet("/openapi.json", (HttpContext context)
             => context.Response.WriteAsJsonAsync(openApi.Value, ExternalAccessJson.WriteOptions, context.RequestAborted));
         api.MapGet("/events", (HttpContext context) => StreamEventsAsync(context, events));
@@ -45,13 +48,13 @@ internal static class ExternalHttpEndpoints
     }
 
     /// <summary>执行一个操作并写入响应。</summary>
-    private static async Task InvokeAsync(HttpContext context, ExternalOperationRegistry registry, string operationId)
+    private static async Task InvokeAsync(HttpContext context, IExternalOperationInvoker operations, ExternalOperation operation)
     {
         try
         {
             var arguments = await ReadArgumentsAsync(context.Request, context.RequestAborted);
-            var result = await registry.InvokeAsync(operationId, arguments, context.RequestAborted);
-            await WriteResultAsync(context, result, registry.Find(operationId)!.Info.StartsBackgroundWork);
+            var result = await operations.InvokeAsync(operation.Id, arguments, context.RequestAborted);
+            await WriteResultAsync(context, result, operation.Info.StartsBackgroundWork);
         }
         catch (ExternalAccessException error)
         {
@@ -170,8 +173,7 @@ internal static class ExternalHttpEndpoints
         ExternalErrorCodes.InvalidArgument => StatusCodes.Status400BadRequest,
         ExternalErrorCodes.Unauthorized => StatusCodes.Status401Unauthorized,
         ExternalErrorCodes.Forbidden => StatusCodes.Status403Forbidden,
-        ExternalErrorCodes.NotFound or ExternalErrorCodes.NotAvailable or ExternalErrorCodes.InstanceMismatch
-            => StatusCodes.Status404NotFound,
+        ExternalErrorCodes.NotFound => StatusCodes.Status404NotFound,
         ExternalErrorCodes.InternalError => StatusCodes.Status500InternalServerError,
         _ => StatusCodes.Status409Conflict
     };

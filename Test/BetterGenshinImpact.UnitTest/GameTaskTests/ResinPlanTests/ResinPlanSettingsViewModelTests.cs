@@ -14,7 +14,7 @@ using Newtonsoft.Json.Linq;
 
 namespace BetterGenshinImpact.UnitTest.GameTaskTests.ResinPlanTests;
 
-/// <summary>体力计划设置页：就地选择的读取与保存、预览随选择和模拟时间变化，以及视图实例化与布局；不启动主程序。</summary>
+/// <summary>体力计划设置页：就地选择的保存、字段名与任务参数一致，以及视图实例化与布局；不启动主程序。</summary>
 public sealed class ResinPlanSettingsViewModelTests
 {
     /// <summary>节点的当前有效参数。</summary>
@@ -40,18 +40,6 @@ public sealed class ResinPlanSettingsViewModelTests
         var changes = new JObject();
         viewModel.CollectChanges(changes);
         return changes;
-    }
-
-    /// <summary>载入时读取各子任务的选择，没有修改时不产生变化；旧参数没有秘境选择时视为跟随培养计划。</summary>
-    [Fact]
-    public void Load_ReadsChoicesWithoutChanges()
-    {
-        var viewModel = new ResinPlanSettingsViewModel(Parameters());
-        Assert.Equal(("无相之雷", 2, false, 2), (viewModel.BossName, viewModel.BossRunCount, viewModel.BossExhaust, viewModel.StygianBoss));
-        Assert.Equal(("蒙德", "启示之花", ""), (viewModel.LeyLineCountry, viewModel.LeyLineType, viewModel.FallbackDomain));
-        Assert.Equal((true, false), (viewModel.DomainSource.IsTrainingPlan, viewModel.DomainSource.IsManualDomain));
-        Assert.Empty(Changes(viewModel));
-        Assert.Equal((2, false), (viewModel.BuildOptions().BossRunLimit, viewModel.BuildOptions().BossEnabled));
     }
 
     /// <summary>就地修改写回子任务原有字段，保留其他设置；体力计划的秘境与自动秘境自己的秘境分开保存。</summary>
@@ -86,53 +74,6 @@ public sealed class ResinPlanSettingsViewModelTests
         Assert.Equal(["domain", "boss"], Changes(viewModel).Properties().Select(item => item.Name));
         viewModel.BossExhaust = true;
         Assert.Null(viewModel.BuildOptions().BossRunLimit);
-    }
-
-    /// <summary>填写体力、修改选择与模拟时间后预览立即更新；预览的输入不产生任务设置的编辑。</summary>
-    [Fact]
-    public void Preview_FollowsStockChoicesAndTime()
-    {
-        var clock = ClockAt("2026-12-19 12:00");
-        var viewModel = new ResinPlanSettingsViewModel(Parameters(), null, clock);
-        var preview = viewModel.Preview;
-        var edits = 0;
-        viewModel.Edited += (_, _) => edits++;
-        preview.Original = 100;
-        preview.Condensed = 1;
-        Assert.Equal(["秘境养成"], preview.Uses.Select(use => use.Name));
-        Assert.Equal("最多 1 浓缩 + 100 原粹", preview.Uses[0].CostText);
-        Assert.Equal("最多消耗 160 点体力，剩余 0 原粹、0 浓缩。养成需求用不完时，剩余体力用于：地脉花", preview.Summary);
-        Assert.Equal(ResinPlanPreviewState.Standby, Assert.Single(preview.Lines["LeyLine"]).State);
-        Assert.Equal("当前没有进行中的移涌活动或紊乱爆发期。", Assert.Single(preview.Lines["Event"]).Text);
-        Assert.Equal(0, edits);
-
-        // 1. 切到地脉移涌期间
-        preview.SimulatedDate = new DateTime(2026, 12, 8);
-        Assert.Equal(new DateTime(2026, 12, 8, 12, 0, 0), clock.Now);
-        Assert.Equal(["地脉移涌·地脉花", "秘境养成"], preview.Uses.Select(use => use.Name));
-        Assert.True(preview.CalendarRows[0].IsActive);
-        Assert.Equal((21, 21), (preview.Days.Count, preview.CalendarRows[0].Cells.Count));
-        Assert.Equal(1, preview.Days.Count(day => day.IsToday));
-        // 2. 切到紊乱爆发期
-        preview.SimulatedDate = new DateTime(2026, 12, 24);
-        Assert.Equal(["紊乱爆发期·幽境危战"], preview.Uses.Select(use => use.Name));
-        Assert.Equal("紊乱爆发期进行中，已提前执行，见上方“活动双倍”。", Assert.Single(preview.Lines["Stygian"]).Text);
-        // 3. 恢复真实时间
-        preview.IsSimulating = false;
-        Assert.Null(clock.SimulatedTime);
-        Assert.Equal(["秘境养成"], preview.Uses.Select(use => use.Name));
-        Assert.Equal(0, edits);
-
-        // 4. 修改任务选择
-        viewModel.Domain.Enabled = false;
-        Assert.Equal(["地脉花"], preview.Uses.Select(use => use.Name));
-        Assert.Empty(preview.Lines["TrainingDomain"]);
-        Assert.True(edits > 0);
-        // 体力不足时说明不会消耗
-        preview.Original = 10;
-        preview.Condensed = 0;
-        Assert.Empty(preview.Uses);
-        Assert.Equal("按当前设置不会消耗体力，剩余 10 原粹、0 浓缩", preview.Summary);
     }
 
     /// <summary>设置页直接读写的字段名与任务参数一致；弹窗隐藏的字段也都存在，避免改名后设置失效。</summary>

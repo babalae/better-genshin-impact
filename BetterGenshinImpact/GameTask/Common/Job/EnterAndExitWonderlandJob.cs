@@ -25,7 +25,7 @@ public class EnterAndExitWonderlandJob(GameRuntime runtime)
     public async Task Start(CancellationToken ct)
     {
         Logger.LogInformation("进入千星奇域");
-        SystemControl.FocusWindow(_runtime.Window.Handle);
+        _runtime.Window.FocusIfRequired();
 
         // 等待千星奇域界面出现
         await NewRetry.WaitForElementAppear(

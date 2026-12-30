@@ -29,6 +29,9 @@ public sealed class ExternalOperation
     /// <summary>请求类型；没有参数时为 null。</summary>
     public Type? RequestType { get; }
 
+    /// <summary>是否针对一个账号；调用方可以用 <c>account</c> 参数指定。</summary>
+    public bool TakesAccount { get; }
+
     /// <summary>返回的数据类型；没有返回数据时为 null。</summary>
     public Type? ResultType => _taskResult?.PropertyType
         ?? (_method.ReturnType == typeof(void) || _method.ReturnType == typeof(Task) ? null : _method.ReturnType);
@@ -40,21 +43,31 @@ public sealed class ExternalOperation
         _target = target;
         _method = method;
         RequestType = method.GetParameters().Select(parameter => parameter.ParameterType)
-            .SingleOrDefault(type => type != typeof(CancellationToken));
+            .SingleOrDefault(type => type != typeof(CancellationToken) && type != typeof(ExternalAccount));
+        TakesAccount = info.RunsInGame || method.GetParameters().Any(parameter => parameter.ParameterType == typeof(ExternalAccount));
         _taskResult = method.ReturnType.IsGenericType && method.ReturnType.GetGenericTypeDefinition() == typeof(Task<>)
             ? method.ReturnType.GetProperty(nameof(Task<object>.Result))
             : null;
     }
 
     /// <summary>读取参数并执行操作。</summary>
-    /// <param name="arguments">合并后的参数对象。</param>
+    /// <param name="arguments">合并后的参数对象，不含账号。</param>
+    /// <param name="account">操作针对的账号；与账号无关的操作为 null。</param>
     /// <param name="ct">取消令牌，只取消本次调用，不取消已经开始的后台工作。</param>
     /// <returns>响应对象；操作没有返回数据时为 null。</returns>
-    internal async Task<object?> InvokeAsync(JsonObject arguments, CancellationToken ct)
+    internal async Task<object?> InvokeAsync(JsonObject arguments, ExternalAccount? account, CancellationToken ct)
     {
-        var values = _method.GetParameters().Select(parameter => parameter.ParameterType == typeof(CancellationToken)
-            ? ct
-            : arguments.Deserialize(parameter.ParameterType, ExternalAccessJson.ReadOptions)).ToArray();
+        if (RequestType is null && arguments.Count > 0)
+        {
+            throw new ArgumentException($"操作 {Id} 没有参数 {string.Join("、", arguments.Select(item => item.Key))}。");
+        }
+
+        var values = _method.GetParameters().Select(object? (parameter) => parameter.ParameterType switch
+        {
+            var type when type == typeof(CancellationToken) => ct,
+            var type when type == typeof(ExternalAccount) => account ?? throw new InvalidOperationException("没有指定账号。"),
+            var type => arguments.Deserialize(type, ExternalAccessJson.ReadOptions)
+        }).ToArray();
         var result = _method.Invoke(_target, BindingFlags.DoNotWrapExceptions, null, values, null);
         if (result is not Task task)
         {

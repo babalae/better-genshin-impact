@@ -78,6 +78,25 @@ public sealed class GameRuntime(
     public bool IsStopping => _stopping.IsCancellationRequested;
 
     /// <summary>
+    /// <see cref="IsEntering"/> 的值，任务线程和识别线程都会读写
+    /// </summary>
+    private volatile bool _isEntering;
+
+    /// <summary>
+    /// 游戏由 BetterGI 启动，还没有进入：正在加载，或停在登录、“点击进入”界面。绑定时游戏已经在运行的，始终为 false
+    /// </summary>
+    public bool IsEntering
+    {
+        get => _isEntering;
+        init => _isEntering = value;
+    }
+
+    /// <summary>
+    /// 已经进入游戏
+    /// </summary>
+    internal void MarkEntered() => _isEntering = false;
+
+    /// <summary>
     /// 由 GameRuntimeService 在解绑第一步调用，可重复调用。
     /// 已注册的回调在调用线程（UI 线程）上同步执行，注册者只能做轻量操作
     /// </summary>

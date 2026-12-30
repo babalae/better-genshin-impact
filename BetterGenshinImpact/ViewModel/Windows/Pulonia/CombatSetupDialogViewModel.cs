@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.IO;
 using System.Threading.Tasks;
@@ -62,7 +63,7 @@ public sealed partial class CombatSetupDialogViewModel : ObservableObject
     {
         if (TryGetSetup() is not { } setup)
             return;
-        var name = PromptDialog.Prompt("请输入战斗队伍名称，其他任务也可以选用它。", "另存为战斗队伍", setup.PartyName);
+        var name = PromptDialog.Prompt(I18nService.Instance.Translate("请输入战斗队伍名称，其他任务也可以选用它。"), I18nService.Instance.Translate("另存为战斗队伍"), setup.PartyName);
         if (!string.IsNullOrWhiteSpace(name))
             await SaveAsTeamAsync(name, setup);
     }

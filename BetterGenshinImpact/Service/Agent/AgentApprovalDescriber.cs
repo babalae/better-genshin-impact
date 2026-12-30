@@ -17,8 +17,8 @@ namespace BetterGenshinImpact.Service.Agent;
 /// <summary>
 /// 按操作的实际参数生成确认卡片的内容：设置显示界面上的名称和前后的值，计划等显示改动的部分，ID 换成名称。
 /// </summary>
-/// <param name="getOperations">取得对外操作的注册表。</param>
-public sealed class AgentApprovalDescriber(Func<ExternalOperationRegistry> getOperations)
+/// <param name="getOperations">取得执行对外操作的入口。</param>
+public sealed class AgentApprovalDescriber(Func<ExternalOperationDispatcher> getOperations)
 {
     /// <summary>修改设置的操作。</summary>
     public const string UpdateSettingsId = "settings.update";
@@ -49,7 +49,7 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationRegistry> getOp
         ["triggers.update"] = "开关实时触发功能",
         ["system.shutdown"] = "退出 BetterGI",
         ["runtime.screenshot"] = "截取游戏画面并发给模型",
-        ["runtime.activateWindow"] = "把游戏切到前台",
+        ["runtime.activateWindow"] = "显示游戏画面",
         ["screen.getState"] = "查看当前界面",
         ["screen.readText"] = "识别画面文字",
         ["screen.findImage"] = "在画面中找图",
@@ -68,9 +68,7 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationRegistry> getOp
     {
         ["plans/planId"] = "plans.list",
         ["runs/planId"] = "plans.list",
-        ["profiles/profileId"] = "profiles.list",
         ["soloRuns/taskId"] = "soloTasks.list",
-        ["accounts/accountId"] = "accounts.list",
         ["triggers/id"] = "triggers.list",
         ["plugins/id"] = "plugins.list",
         ["storage/id"] = "storage.list",
@@ -99,9 +97,13 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationRegistry> getOp
                 "plans.create" => JsonChangeFinder.Find(null, SelectPlanContent(arguments["document"])),
                 "plans.update" => await DescribePlanAsync(arguments, ct).ConfigureAwait(false),
                 PerformInputId => DescribeInput(arguments),
-                "combatTeams.update" => JsonChangeFinder.Find(await QueryAsync("combatTeams.get", new JsonObject(), ct).ConfigureAwait(false), arguments["document"]),
+                "combatTeams.update" => JsonChangeFinder.Find(await QueryAsync("combatTeams.get", SelectAccount(arguments), ct).ConfigureAwait(false), arguments["document"]),
                 _ => await DescribeArgumentsAsync(tool, arguments, ct).ConfigureAwait(false)
             };
+            if (tool.TakesAccount && await DescribeAccountAsync(arguments, ct).ConfigureAwait(false) is { } account)
+            {
+                rows = [account, .. rows];
+            }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -112,6 +114,23 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationRegistry> getOp
         return rows.Count <= MaxRows ? rows
             : [.. rows.Take(MaxRows - 1), new AgentApprovalRow($"另有 {rows.Count - MaxRows + 1} 处", null, null, "没有列出")];
     }
+
+    /// <summary>操作针对的账号；只有一个账号，或另外列出了多个账号时不显示。</summary>
+    private async Task<AgentApprovalRow?> DescribeAccountAsync(JsonObject arguments, CancellationToken ct)
+    {
+        if (arguments["accounts"] is JsonArray { Count: > 0 }
+            || await QueryAsync("accounts.list", new JsonObject(), ct).ConfigureAwait(false) is not JsonArray { Count: > 1 } accounts)
+        {
+            return null;
+        }
+
+        var text = arguments[ExternalOperationDispatcher.AccountArgument]?.ToString() ?? string.Empty;
+        return new AgentApprovalRow("账号", null, null, FindName(accounts, text) ?? text);
+    }
+
+    /// <summary>只取出参数中的账号，用来查询同一个账号的内容。</summary>
+    private static JsonObject SelectAccount(JsonObject arguments)
+        => new() { [ExternalOperationDispatcher.AccountArgument] = arguments[ExternalOperationDispatcher.AccountArgument]?.DeepClone() };
 
     /// <summary>步骤中显示的参数，每项一行。</summary>
     /// <param name="operationId">操作 ID；不认识的工具为 null。</param>
@@ -149,7 +168,9 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationRegistry> getOp
         var sections = await QueryAsync("settings.list", new JsonObject(), ct).ConfigureAwait(false);
         var sectionName = FindName(sections, section) ?? section;
         var schema = await QueryAsync("settings.describe", request, ct).ConfigureAwait(false);
-        var current = await QueryAsync("settings.get", request, ct).ConfigureAwait(false);
+        var target = SelectAccount(arguments);
+        target["section"] = section;
+        var current = await QueryAsync("settings.get", target, ct).ConfigureAwait(false);
         return DescribeValues(arguments["values"]!.AsObject(), schema, current, sectionName).ToArray();
     }
 
@@ -220,7 +241,8 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationRegistry> getOp
     private async Task<IReadOnlyList<AgentApprovalRow>> DescribeArgumentsAsync(AgentTool tool, JsonObject arguments, CancellationToken ct)
     {
         var rows = new List<AgentApprovalRow>();
-        foreach (var (name, value) in arguments.Where(item => !HiddenArguments.Contains(item.Key)))
+        foreach (var (name, value) in arguments.Where(item => !HiddenArguments.Contains(item.Key)
+                                                              && !(tool.TakesAccount && item.Key == ExternalOperationDispatcher.AccountArgument)))
         {
             // 没有打开的开关和没有填写的内容不显示
             if (value is null || value is JsonValue flag && flag.TryGetValue<bool>(out var isOn) && !isOn && name != "enabled")
@@ -251,6 +273,11 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationRegistry> getOp
         if (operationId == "quickRun.start" && name == "key")
         {
             return value.ToString().Split(':', 2)[^1];
+        }
+
+        if (operationId == "runs.start" && name == "mode")
+        {
+            return value.ToString() == "sequential" ? "依次运行" : "同时运行";
         }
 
         if (!NameSources.TryGetValue($"{operationId.Split('.')[0]}/{name}", out var source))

@@ -146,7 +146,7 @@
                 <HeaderedContentControl Style="{StaticResource SettingField}" Header="{i18n:T 战斗队伍}">
                     <ui:Button MinHeight="36" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Command="{Binding EditCommand, Mode=OneWay}"
                                ToolTip="{i18n:T 设置队伍与战斗}"
-                               AutomationProperties.Name="{Binding DisplayName, Mode=OneWay, StringFormat=设置{0}的队伍与战斗}">
+                               AutomationProperties.Name="{i18n:T '设置{0}的队伍与战斗', Argument={Binding DisplayName, Mode=OneWay}}">
                         <DockPanel>
                             <ui:SymbolIcon DockPanel.Dock="Left" Margin="0,0,8,0" Symbol="PeopleTeam20" VerticalAlignment="Center"/>
                             <ui:SymbolIcon DockPanel.Dock="Right" Margin="8,0,0,0" FontSize="12" Symbol="ChevronRight12" VerticalAlignment="Center"/>
@@ -262,7 +262,7 @@
                     <DockPanel Style="{StaticResource SettingRow}" Margin="16,12">
                         <ui:ToggleSwitch DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding CraftCondensedFirst, Mode=TwoWay}"
                                          AutomationProperties.Name="{i18n:T 优先合成浓缩树脂}"/>
-                        <ComboBox DockPanel.Dock="Right" Width="130" Margin="16,0,0,0" VerticalAlignment="Center" ItemsSource="{x:Static tasksVm:ResinPlanSettingsViewModel.CountryChoices}"
+                        <ComboBox DockPanel.Dock="Right" Width="130" Margin="16,0,0,0" VerticalAlignment="Center" ItemTemplate="{StaticResource TaskRegionTemplate}" ItemsSource="{x:Static tasksVm:ResinPlanSettingsViewModel.CountryChoices}"
                                   Visibility="{Binding CraftCondensedFirst, Mode=OneWay, Converter={StaticResource SoloVisibility}}"
                                   SelectedItem="{Binding CraftCountry, Mode=TwoWay}" ToolTip="{i18n:T 合成台所在地区}" AutomationProperties.Name="{i18n:T 合成台所在地区}"/>
                         <StackPanel VerticalAlignment="Center">
@@ -318,7 +318,7 @@
             <StackPanel>
                 <DockPanel Style="{StaticResource SettingRow}">
                     <ui:ToggleSwitch DockPanel.Dock="Right" Margin="16,0,0,0" VerticalAlignment="Center" IsChecked="{Binding Boss.Enabled, Mode=TwoWay}"
-                                     AutomationProperties.Name="{Binding Boss.DisplayName, Mode=OneWay, StringFormat={}{0}参与体力计划}"/>
+                                     AutomationProperties.Name="{i18n:T '{}{0}参与体力计划', Argument={Binding Boss.DisplayName, Mode=OneWay}}"/>
                     <ItemsControl Style="{StaticResource PlanStatus}" ItemsSource="{Binding Preview.Lines[Boss], Mode=OneWay}"
                                   Tag="{Binding Boss.Description, Mode=OneWay}"/>
                 </DockPanel>
@@ -356,7 +356,7 @@
             <StackPanel>
                 <DockPanel Style="{StaticResource SettingRow}">
                     <ui:ToggleSwitch DockPanel.Dock="Right" Margin="16,0,0,0" VerticalAlignment="Center" IsChecked="{Binding Domain.Enabled, Mode=TwoWay}"
-                                     AutomationProperties.Name="{Binding Domain.DisplayName, Mode=OneWay, StringFormat={}{0}参与体力计划}"/>
+                                     AutomationProperties.Name="{i18n:T '{}{0}参与体力计划', Argument={Binding Domain.DisplayName, Mode=OneWay}}"/>
                     <ItemsControl Style="{StaticResource PlanStatus}" ItemsSource="{Binding Preview.Lines[TrainingDomain], Mode=OneWay}"
                                   Tag="{Binding Domain.Description, Mode=OneWay}"/>
                 </DockPanel>
@@ -398,7 +398,7 @@
             <StackPanel>
                 <DockPanel Style="{StaticResource SettingRow}">
                     <ui:ToggleSwitch DockPanel.Dock="Right" Margin="16,0,0,0" VerticalAlignment="Center" IsChecked="{Binding Stygian.Enabled, Mode=TwoWay}"
-                                     AutomationProperties.Name="{Binding Stygian.DisplayName, Mode=OneWay, StringFormat={}{0}参与体力计划}"/>
+                                     AutomationProperties.Name="{i18n:T '{}{0}参与体力计划', Argument={Binding Stygian.DisplayName, Mode=OneWay}}"/>
                     <ItemsControl Style="{StaticResource PlanStatus}" ItemsSource="{Binding Preview.Lines[Stygian], Mode=OneWay}"
                                   Tag="{Binding Stygian.Description, Mode=OneWay}"/>
                 </DockPanel>
@@ -422,18 +422,18 @@
             <StackPanel>
                 <DockPanel Style="{StaticResource SettingRow}">
                     <ui:ToggleSwitch DockPanel.Dock="Right" Margin="16,0,0,0" VerticalAlignment="Center" IsChecked="{Binding LeyLine.Enabled, Mode=TwoWay}"
-                                     AutomationProperties.Name="{Binding LeyLine.DisplayName, Mode=OneWay, StringFormat={}{0}参与体力计划}"/>
+                                     AutomationProperties.Name="{i18n:T '{}{0}参与体力计划', Argument={Binding LeyLine.DisplayName, Mode=OneWay}}"/>
                     <ItemsControl Style="{StaticResource PlanStatus}" ItemsSource="{Binding Preview.Lines[LeyLine], Mode=OneWay}"
                                   Tag="{Binding LeyLine.Description, Mode=OneWay}"/>
                 </DockPanel>
                 <Border Style="{StaticResource SettingBody}" Visibility="{Binding LeyLine.Enabled, Mode=OneWay, Converter={StaticResource SoloVisibility}}">
                     <UniformGrid Style="{StaticResource SettingFields}">
                         <HeaderedContentControl Style="{StaticResource SettingField}" Header="{i18n:T 国家}">
-                            <ComboBox ItemsSource="{x:Static tasksVm:ResinPlanSettingsViewModel.LeyLineCountryChoices}"
+                            <ComboBox ItemTemplate="{StaticResource TaskRegionTemplate}" ItemsSource="{x:Static tasksVm:ResinPlanSettingsViewModel.LeyLineCountryChoices}"
                                       SelectedItem="{Binding LeyLineCountry, Mode=TwoWay}" AutomationProperties.Name="{i18n:T 地脉花国家}"/>
                         </HeaderedContentControl>
                         <HeaderedContentControl Style="{StaticResource SettingField}" Header="{i18n:T 类型}">
-                            <ComboBox ItemsSource="{x:Static tasksVm:ResinPlanSettingsViewModel.LeyLineTypeChoices}"
+                            <ComboBox ItemTemplate="{StaticResource LeyLineTypeTemplate}" ItemsSource="{x:Static tasksVm:ResinPlanSettingsViewModel.LeyLineTypeChoices}"
                                       SelectedItem="{Binding LeyLineType, Mode=TwoWay}" ToolTip="{i18n:T 启示之花产出角色经验书，藏金之花产出摩拉。}"
                                       AutomationProperties.Name="{i18n:T 地脉花类型}"/>
                         </HeaderedContentControl>

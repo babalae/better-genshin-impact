@@ -1,7 +1,7 @@
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
-using BetterGenshinImpact.Service.ExternalAccess.Instances;
+using BetterGenshinImpact.Service.GameHosting;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
@@ -44,15 +44,15 @@ public sealed record PlanTriggerDto(string Id, string Text, PuloniaTaskTriggerKi
 /// <param name="Text">触发时间或快捷键的说明。</param>
 /// <param name="Kind">触发器种类。</param>
 /// <param name="Enabled">是否启用。</param>
-/// <param name="Instances">负责执行的实例键；快捷键只在主实例执行。</param>
-/// <param name="IsHandledHere">是否由当前实例执行；不由当前实例执行时，后面的内容都为 null。</param>
+/// <param name="Accounts">为谁运行：账号 ID，按运行顺序排列。为空时，定时为账号列表中的第一个账号运行，快捷键为眼前的游戏所属的账号运行。</param>
+/// <param name="RunMode">为多个账号运行时，同时还是依次。</param>
 /// <param name="NextAt">下次触发的时间。</param>
 /// <param name="LastOutcome">最近一次的处理结果；<c>waiting</c> 表示启用后还没有到过时间。</param>
 /// <param name="LastMessage">处理结果的说明，例如错过的原因。</param>
 /// <param name="LastRunId">最近一次提交的运行 ID。</param>
 /// <param name="LastRunStatus">最近一次提交的运行的状态。</param>
 public sealed record PlanTriggerStatusDto(string PlanId, string PlanName, string TriggerId, string Text, PuloniaTaskTriggerKind Kind,
-    bool Enabled, IReadOnlyList<string> Instances, bool IsHandledHere, DateTimeOffset? NextAt, PuloniaTaskTriggerOutcome? LastOutcome,
+    bool Enabled, IReadOnlyList<string> Accounts, PuloniaAccountRunMode RunMode, DateTimeOffset? NextAt, PuloniaTaskTriggerOutcome? LastOutcome,
     string? LastMessage, string? LastRunId, PuloniaTaskRunStatus? LastRunStatus);
 
 /// <summary>计划的完整内容。</summary>
@@ -70,12 +70,12 @@ public sealed record PlanDetailDto(string Id, string Name, long Revision, IReadO
 }
 
 /// <summary>对一次运行的预测。</summary>
-/// <param name="AccountName">预测使用的账户。</param>
-/// <param name="AccountNotice">没有指定账户时的说明。</param>
+/// <param name="AccountName">预测使用的账号。</param>
+/// <param name="Notices">开始前需要知道的事，例如账号没有所选的战斗队伍、改用了默认队伍。</param>
 /// <param name="ExecuteCount">会执行的任务数。</param>
 /// <param name="SkipCount">因路线没有刷新而跳过的任务数。</param>
 /// <param name="Tasks">按执行顺序排列的任务。</param>
-public sealed record PlanPreviewDto(string AccountName, string? AccountNotice, int ExecuteCount, int SkipCount,
+public sealed record PlanPreviewDto(string AccountName, IReadOnlyList<string> Notices, int ExecuteCount, int SkipCount,
     IReadOnlyList<PlanPreviewTaskDto> Tasks);
 
 /// <summary>预测中的一个任务。</summary>
@@ -115,7 +115,7 @@ public sealed record DeletePlanRequest([property: Description("计划 ID")] stri
     [property: Description("读取时的修订号")] long Revision);
 
 /// <summary>任务计划的查询与编辑。</summary>
-public sealed class PlanOperations(PuloniaTaskStore store, IPuloniaTaskService tasks, ExternalInstanceIdentity identity) : IExternalOperations
+public sealed class PlanOperations(PuloniaTaskStore store, IPuloniaTaskService tasks, PlanTriggerService triggers) : IExternalOperations
 {
     /// <summary>执行任意命令的任务类型，不能通过接口新增或修改。</summary>
     private const string ShellTaskType = "shell";
@@ -136,22 +136,22 @@ public sealed class PlanOperations(PuloniaTaskStore store, IPuloniaTaskService t
         => PlanDetailDto.From(await LoadAsync(request.PlanId, ct).ConfigureAwait(false));
 
     /// <summary>预测一次运行。</summary>
-    [ExternalOperation("plans.preview", ExternalAccessLevel.Read, "预测运行一次计划时哪些任务会执行、哪些会跳过，不会实际运行")]
-    public async Task<PlanPreviewDto> PreviewAsync(PlanRequest request, CancellationToken ct)
+    [ExternalOperation("plans.preview", ExternalAccessLevel.Read, "预测为账号运行一次计划时哪些任务会执行、哪些会跳过，不会实际运行")]
+    public async Task<PlanPreviewDto> PreviewAsync(PlanRequest request, ExternalAccount account, CancellationToken ct)
     {
         await LoadAsync(request.PlanId, ct).ConfigureAwait(false);
-        var preview = await tasks.PreviewAsync(new PuloniaTaskRequest { PlanId = request.PlanId }, ct: ct).ConfigureAwait(false);
-        return new PlanPreviewDto(preview.AccountName, preview.AccountNotice, preview.ExecuteCount, preview.CooldownSkipCount,
+        var preview = await tasks.PreviewAsync(new PuloniaTaskRequest { PlanId = request.PlanId }, account.Id, ct).ConfigureAwait(false);
+        return new PlanPreviewDto(preview.AccountName, preview.Notices, preview.ExecuteCount, preview.CooldownSkipCount,
             preview.Items.Select(item => new PlanPreviewTaskDto(item.TaskAddress, item.Name, item.TaskType, item.Outcome,
                 item.Cooldown?.NextEligibleAt)).ToArray());
     }
 
     /// <summary>列出全部计划的触发器。</summary>
-    [ExternalOperation("plans.listTriggers", ExternalAccessLevel.Read, "列出全部计划的定时和快捷键触发器：下次什么时候运行，上次是否按时运行")]
+    [ExternalOperation("plans.listTriggers", ExternalAccessLevel.Read, "列出全部计划的定时和快捷键触发器：为谁运行，下次什么时候运行，上次是否按时运行")]
     public async Task<IReadOnlyList<PlanTriggerStatusDto>> ListTriggersAsync(CancellationToken ct)
     {
         var plans = await store.ListPlansAsync(ct).ConfigureAwait(false);
-        var statuses = tasks.GetTriggerStatuses();
+        var statuses = triggers.GetStatuses();
         return (from plan in plans
             from trigger in plan.Triggers
             select CreateTriggerStatus(plan, trigger, statuses)).ToArray();
@@ -203,7 +203,7 @@ public sealed class PlanOperations(PuloniaTaskStore store, IPuloniaTaskService t
         await store.DeletePlanAsync(request.PlanId, request.Revision, ct).ConfigureAwait(false);
     }
 
-    /// <summary>合并触发器的配置和当前实例记录的处理结果。</summary>
+    /// <summary>合并触发器的配置和最近的处理结果。</summary>
     private PlanTriggerStatusDto CreateTriggerStatus(PuloniaTaskPlan plan, PuloniaTaskTrigger trigger, IReadOnlyList<PuloniaTaskTriggerStatus> statuses)
     {
         // 修改触发器后，之前的处理结果不再适用
@@ -211,9 +211,8 @@ public sealed class PlanOperations(PuloniaTaskStore store, IPuloniaTaskService t
             ? statuses.FirstOrDefault(item => item.PlanId == plan.Id && item.TriggerId == trigger.Id
                 && item.TriggerActivatedAtUtc == trigger.ActivatedAtUtc)
             : null;
-        string[] instances = trigger.Instances.Count == 0 ? [PuloniaInstanceKey.Primary] : [.. trigger.Instances];
-        return new PlanTriggerStatusDto(plan.Id, plan.Name, trigger.Id, trigger.DisplayText, trigger.Kind, trigger.Enabled, instances,
-            instances.Contains(identity.Key), status?.NextOccurrenceUtc, status?.Outcome,
+        return new PlanTriggerStatusDto(plan.Id, plan.Name, trigger.Id, trigger.DisplayText, trigger.Kind, trigger.Enabled,
+            trigger.Accounts, trigger.RunMode, status?.NextOccurrenceUtc, status?.Outcome,
             string.IsNullOrEmpty(status?.Message) ? null : status.Message, status?.RunId, status?.RunStatus);
     }
 

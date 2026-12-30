@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
@@ -6,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Web.WebView2.Core;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using Vanara.PInvoke;
 
 namespace BetterGenshinImpact.GameTask.Runtime.WebPage;
 
@@ -66,6 +68,29 @@ public sealed class WebPageVideoBridge : IDisposable
         _buffer = _core.Environment.CreateSharedBuffer(WebPageVideoFrames.TotalBytes);
         Frames.Attach(_buffer.Buffer);
         PostBuffer();
+    }
+
+    /// <summary>
+    /// 把共享内存交给另一个进程直接读取，用于主程序的预览。由本进程复制句柄，不会与 <see cref="Close"/> 冲突
+    /// </summary>
+    /// <param name="processId">对方的进程标识</param>
+    /// <returns>在对方进程中有效的句柄，由对方关闭；没有开始取帧时为 0</returns>
+    /// <exception cref="Win32Exception">无法交给对方</exception>
+    public nint ShareWith(int processId)
+    {
+        if (_buffer is not { } buffer)
+        {
+            return 0;
+        }
+
+        using var target = Kernel32.OpenProcess(new ACCESS_MASK(Kernel32.ProcessAccess.PROCESS_DUP_HANDLE), false, (uint)processId);
+        if (target.IsInvalid || !Kernel32.DuplicateHandle(Kernel32.GetCurrentProcess(), buffer.FileMappingHandle.DangerousGetHandle(),
+                target, out var section, 0, false, Kernel32.DUPLICATE_HANDLE_OPTIONS.DUPLICATE_SAME_ACCESS))
+        {
+            throw new Win32Exception();
+        }
+
+        return section;
     }
 
     /// <summary>

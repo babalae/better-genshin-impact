@@ -265,13 +265,9 @@
                                        FontSize="14"
                                        FontWeight="SemiBold"
                                        Text="{i18n:T 固定与最近运行}" />
-                            <TextBlock Margin="0,0,12,0"
-                                       VerticalAlignment="Bottom"
-                                       Style="{StaticResource QuickRunSecondaryText}"
-                                       Text="{Binding TodayText, Mode=OneWay}" />
                             <TextBlock VerticalAlignment="Bottom"
                                        Style="{StaticResource QuickRunSecondaryText}"
-                                       Text="{Binding AccountText, Mode=OneWay}" />
+                                       Text="{Binding TodayText, Mode=OneWay}" />
                         </WrapPanel>
                         <ItemsControl Focusable="False" ItemsSource="{Binding RecentRows, Mode=OneWay}" />
                         <TextBlock Style="{StaticResource QuickRunSecondaryText}"

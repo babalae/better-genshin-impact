@@ -52,7 +52,7 @@ public class MapMaskTrigger : ITaskTrigger
     /// <summary>
     /// 地图遮罩配置
     /// </summary>
-    private readonly MapMaskConfig _maskConfig;
+    private MapMaskConfig _maskConfig => _config.MapMaskConfig;
 
     /// <summary>
     /// 移动轨迹记录。随本触发器运行，自动任务期间触发器停用，记录也随之停止
@@ -127,7 +127,6 @@ public class MapMaskTrigger : ITaskTrigger
         _trackRecorder = trackRecorder;
         _runtime = runtime;
         _config = config;
-        _maskConfig = config.MapMaskConfig;
     }
 
 

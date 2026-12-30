@@ -8,7 +8,7 @@ namespace BetterGenshinImpact.Pulonia.Services;
 
 /// <summary>
 /// 运行准备与任务计划界面预览共用的有效参数解析，纯函数、不读存储。
-/// 层级顺序：能力默认值 → 共享设置（目录默认值，沿设置链由外到内叠加，每层先方案后节点自身，按绑定写入参数路径）
+/// 层级顺序：能力默认值 → 共享设置（目录默认值，沿设置链由外到内叠加，按绑定写入参数路径）
 /// → 任务参数（顶层整体替换）；显式 null、false、0 与集合都保留。
 /// 设置链由调用方组装：普通情况为计划根到叶子；计划引用时为外部祖先 → 被引用计划根 → 引用节点 → 被引用计划内部节点。
 /// </summary>
@@ -24,14 +24,13 @@ public static class PuloniaParameterResolver
            ?? definitions.FirstOrDefault(d => d.TaskType == task.TaskType && d.ResourceId is null);
 
     /// <summary>
-    /// 解析一条设置链上全部共享设置的有效值与来源；同一项后写者生效，每层先方案后节点自身。
+    /// 解析一条设置链上全部共享设置的有效值与来源；同一项后写者生效。
     /// </summary>
     /// <param name="chain">由外到内的设置链。</param>
     public static PuloniaSettingsResolution ResolveSettings(IReadOnlyList<PuloniaSettingLevel> chain)
     {
         var values = new Dictionary<string, JToken>(StringComparer.Ordinal);
         var sources = new Dictionary<string, PuloniaSettingSource>(StringComparer.Ordinal);
-        var missing = new List<PuloniaSettingLevel>();
 
         // 1. 目录默认值
         foreach (var definition in PuloniaSettingCatalog.Definitions)
@@ -40,30 +39,18 @@ public static class PuloniaParameterResolver
             sources[definition.Key] = new PuloniaSettingSource(PuloniaSettingSourceKind.Default);
         }
 
-        // 2. 由外到内逐层叠加：方案先于节点自身；目录中不存在的键由保存时的校验拒绝，这里忽略
+        // 2. 由外到内逐层叠加；目录中不存在的键由保存时的校验拒绝，这里忽略
         foreach (var level in chain)
         {
-            if (level.Node.ProfileId is not null)
-            {
-                if (level.Profile is null)
-                    missing.Add(level);
-                else
-                    Apply(level.Profile.Settings, new PuloniaSettingSource(PuloniaSettingSourceKind.Profile, level));
-            }
-            Apply(level.Node.Settings, new PuloniaSettingSource(PuloniaSettingSourceKind.Node, level));
-        }
-        return new PuloniaSettingsResolution(values, sources, missing);
-
-        void Apply(JObject settings, PuloniaSettingSource source)
-        {
-            foreach (var field in settings.Properties())
+            foreach (var field in level.Node.Settings.Properties())
             {
                 if (!values.ContainsKey(field.Name))
                     continue;
                 values[field.Name] = field.Value.DeepClone();
-                sources[field.Name] = source;
+                sources[field.Name] = new PuloniaSettingSource(PuloniaSettingSourceKind.Node, level);
             }
         }
+        return new PuloniaSettingsResolution(values, sources);
     }
 
     /// <summary>

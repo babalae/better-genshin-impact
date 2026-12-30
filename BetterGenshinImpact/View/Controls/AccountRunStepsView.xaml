@@ -1,0 +1,55 @@
+<UserControl x:Class="BetterGenshinImpact.View.Controls.AccountRunStepsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+    <ItemsControl AutomationProperties.Name="{i18n:T 会怎么运行}"
+                  Focusable="False"
+                  Grid.IsSharedSizeScope="True"
+                  ItemsSource="{Binding Mode=OneWay}">
+        <ItemsControl.ItemTemplate>
+            <DataTemplate>
+                <Grid Margin="0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" SharedSizeGroup="When" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock MinWidth="72"
+                               MaxWidth="180"
+                               Margin="0,0,16,0"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               Text="{Binding When, Mode=OneWay}"
+                               TextTrimming="CharacterEllipsis" />
+                    <Grid Grid.Column="1"
+                          Width="20"
+                          Height="20"
+                          Margin="0,0,8,0">
+                        <Grid.Style>
+                            <Style TargetType="Grid">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Account, Mode=OneWay}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Grid.Style>
+                        <Ellipse Fill="{Binding Account.AvatarBrush, Mode=OneWay}" />
+                        <TextBlock HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="#1F1F1F"
+                                   Text="{Binding Account.AvatarText, Mode=OneWay}" />
+                    </Grid>
+                    <TextBlock Grid.Column="2"
+                               VerticalAlignment="Center"
+                               Text="{Binding Text, Mode=OneWay}"
+                               TextWrapping="Wrap" />
+                </Grid>
+            </DataTemplate>
+        </ItemsControl.ItemTemplate>
+    </ItemsControl>
+</UserControl>

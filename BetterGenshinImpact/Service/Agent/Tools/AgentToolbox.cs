@@ -11,22 +11,22 @@ namespace BetterGenshinImpact.Service.Agent.Tools;
 /// 助手可以使用的全部工具：对外操作，加上只供助手使用的源码、日志和等待操作。新增对外操作后助手自动可以使用。
 /// 部分操作类的依赖要在界面线程创建，因此第一次使用时才建立。
 /// </summary>
-/// <param name="getOperations">取得对外操作的注册表。</param>
+/// <param name="getOperations">取得执行对外操作的入口，省略账号时使用窗口当前的账号。</param>
 /// <param name="privacy">个人信息的替换。</param>
 /// <param name="images">保存截取的画面。</param>
 /// <param name="logDirectory">日志目录。</param>
 /// <param name="logger">日志。</param>
-public sealed class AgentToolbox(Func<ExternalOperationRegistry> getOperations, AgentPrivacyFilter privacy, AgentImageStore images, string logDirectory,
+public sealed class AgentToolbox(Func<ExternalOperationDispatcher> getOperations, AgentPrivacyFilter privacy, AgentImageStore images, string logDirectory,
     ILogger<ExternalOperationRegistry> logger)
 {
-    /// <summary>对外操作的注册表。</summary>
-    private readonly Lazy<ExternalOperationRegistry> _operations = new(getOperations);
+    /// <summary>执行对外操作的入口。</summary>
+    private readonly Lazy<ExternalOperationDispatcher> _operations = new(getOperations);
 
     /// <summary>全部工具，按名称索引。</summary>
     private IReadOnlyDictionary<string, AgentTool>? _tools;
 
-    /// <summary>对外操作的注册表。</summary>
-    public ExternalOperationRegistry Operations => _operations.Value;
+    /// <summary>执行对外操作的入口。</summary>
+    public ExternalOperationDispatcher Operations => _operations.Value;
 
     /// <summary>全部工具，按名称索引。</summary>
     public IReadOnlyDictionary<string, AgentTool> Tools => _tools ??= CreateTools();
@@ -43,9 +43,9 @@ public sealed class AgentToolbox(Func<ExternalOperationRegistry> getOperations, 
     /// <summary>建立全部工具。</summary>
     private IReadOnlyDictionary<string, AgentTool> CreateTools()
     {
-        // 源码是公开内容，不替换，避免用户的账户名恰好与代码中的文字相同
-        var code = new ExternalOperationRegistry([new AgentCodeOperations()], true, logger);
-        var local = new ExternalOperationRegistry([new AgentLogOperations(logDirectory), new AgentRunOperations(Operations)], true, logger);
+        // 源码是公开内容，不替换，避免用户的账号名恰好与代码中的文字相同
+        var code = new ExternalOperationRegistry([new AgentCodeOperations()], logger);
+        var local = new ExternalOperationRegistry([new AgentLogOperations(logDirectory), new AgentRunOperations(Operations)], logger);
         return code.Available.Select(operation => new AgentTool(code, operation, null, images))
             .Concat(local.Available.Select(operation => new AgentTool(local, operation, privacy, images)))
             .Concat(Operations.Available.Where(operation => AgentApprovalPolicy.IsOffered(operation.Id))
