@@ -331,8 +331,12 @@ public class Avatar
     /// 切换到本角色
     /// 切换cd是1秒，如果切换失败，会尝试再次切换，最多尝试5次
     /// </summary>
-    public void Switch()
+    public void Switch() => SwitchCore(resumeForward: true);
+
+    // 动作前的切人由 JSON 循环在结束检查后恢复前进，命令内的纠偏在确认切换成功后恢复。
+    internal void SwitchCore(bool resumeForward)
     {
+        RedArrowControl? paused = null;
         var context = new AvatarActiveCheckContext();
         for (var i = 0; i < 30; i++)
         {
@@ -351,9 +355,16 @@ public class Avatar
                 {
                     ESkillClassifyViewModel.Instance.Result = null;
                 }
+                paused?.SetMode("aimAndMove");
                 return;
             }
 
+            // 策略记录的角色可能与实际出战角色不符。只有确实要发切人键时才打断同角色动作的前进。
+            if (i == 0 && RedArrowControl.CurrentAction is { CanMove: true } active)
+            {
+                active.PauseForward();
+                if (resumeForward) paused = active;
+            }
             SimulateSwitchAction(Index);
             // Debug.WriteLine($"切换到{Index}号位");
             // Cv2.ImWrite($"log/切换.png", region.SrcMat);

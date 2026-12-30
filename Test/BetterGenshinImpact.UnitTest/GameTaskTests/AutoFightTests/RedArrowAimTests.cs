@@ -321,6 +321,115 @@ public class RedArrowAimTests
         Assert.False(input.IsKeyDown(VK.VK_UP));
     }
 
+    /// <summary>切人前松键，整个切人和可选的结束检查期间保留视角，恢复只认新帧。</summary>
+    [Theory]
+    [InlineData(false, "aimAndMove")]
+    [InlineData(true, "aimAndMove")]
+    [InlineData(true, "aim")]
+    [InlineData(true, "off")]
+    public void SwitchWaitsForNextActionAndFreshFrame(bool check, string nextMode)
+    {
+        var input = new RecordingChannel();
+        using var move = new RedArrowControl(input, VK.VK_UP, VK.VK_DOWN, new RunnerContext(), default, new GameWindow());
+        using var tracked = move.TrackCommands();
+        int before = move.Version;
+        move.Update(true, before);
+        move.PrepareForAvatarSwitch("芙宁娜", "玛薇卡");
+        Assert.Equal(new[] { "+VK_UP", "-VK_UP" }, input.Events);
+        int switching = move.Version;
+        move.Update(true, switching);
+        Assert.True(move.TryRotate(27, 3000));
+        if (check)
+        {
+            using var checking = RedArrowControl.YieldToMovement();
+            move.Update(true, move.Version);
+            Assert.True(move.TryRotate(0, 3000));
+        }
+        int during = move.Version;
+        move.Update(true, during);
+        move.SetMode(nextMode);
+        move.Update(true, before);
+        move.Update(true, switching);
+        move.Update(true, during);
+        move.Update(false, move.Version);
+        Assert.Equal(new[] { "+VK_UP", "-VK_UP" }, input.Events.Where(e => e.EndsWith("VK_UP")));
+        move.Update(true, move.Version);
+        Assert.Equal(nextMode == "aimAndMove", input.IsKeyDown(VK.VK_UP));
+    }
+
+    /// <summary>首次松键抛错时，通道记录已清空，但设备仍持键。交接必须中止，退出时重试归还。</summary>
+    [Fact]
+    public void FailedSwitchReleaseStopsDispatchAndRetriesOnExit()
+    {
+        var input = new RecordingChannel();
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, new RunnerContext(), default, new GameWindow());
+        bool deviceDown = false;
+        int attempts = 0;
+        input.Deliver = key =>
+        {
+            if (key == "+VK_W") deviceDown = true;
+            if (key != "-VK_W") return;
+            if (++attempts == 1) throw new InvalidOperationException();
+            deviceDown = false;
+        };
+        move.Update(true, move.Version);
+        Assert.Throws<InvalidOperationException>(() => move.PrepareForAvatarSwitch("芙宁娜", "玛薇卡"));
+        Assert.False(input.IsKeyDown(VK.VK_W));
+        Assert.True(deviceDown);
+        Assert.False(move.CanMove);
+        move.SetMode("off");
+        Assert.False(deviceDown);
+        Assert.Equal(2, attempts);
+    }
+
+    /// <summary>普通模式切换也必须在新动作发键前让出 W，且不会无限重试。</summary>
+    [Theory]
+    [InlineData("aim", 0)]
+    [InlineData("off", 0)]
+    [InlineData("aim", 1)]
+    [InlineData("off", 1)]
+    [InlineData("aim", 2)]
+    [InlineData("off", 2)]
+    public void NextActionRequiresForwardReleased(string mode, int failures)
+    {
+        var input = new RecordingChannel();
+        int attempts = 0;
+        using (var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, new RunnerContext(), default, new GameWindow()))
+        {
+            move.Update(true, move.Version);
+            input.Deliver = key =>
+            {
+                if (key == "-VK_W" && ++attempts <= failures) throw new InvalidOperationException();
+            };
+            if (failures == 2)
+                Assert.Throws<InvalidOperationException>(() => move.SetMode(mode, beforeAction: true));
+            else
+                move.SetMode(mode, beforeAction: true);
+            Assert.Equal(Math.Min(2, failures + 1), attempts);
+        }
+        Assert.Equal(failures + 1, attempts);
+    }
+
+    /// <summary>同角色与空角色不打断前进，切人时也不抬起其他来源已按住的键。</summary>
+    [Fact]
+    public void SwitchPreservesSameAvatarAndExternalForward()
+    {
+        var input = new RecordingChannel();
+        using var move = new RedArrowControl(input, VK.VK_W, VK.VK_S, new RunnerContext(), default, new GameWindow());
+        int version = move.Version;
+        move.Update(true, version);
+        move.PrepareForAvatarSwitch("芙宁娜", "");
+        move.PrepareForAvatarSwitch("芙宁娜", "芙宁娜");
+        Assert.Equal(version, move.Version);
+        Assert.Equal(new[] { "+VK_W" }, input.Events);
+        move.Update(false, version);
+        input.KeyDown(VK.VK_W);
+        move.Update(true, version);
+        move.PrepareForAvatarSwitch("芙宁娜", "玛薇卡");
+        Assert.True(input.IsKeyDown(VK.VK_W));
+        input.KeyUp(VK.VK_W);
+    }
+
     /// <summary>检查期间保持转向，恢复后拒绝检查前和检查中的截图，失标时立即松键。</summary>
     [Fact]
     public void CheckYieldsForwardButKeepsTheView()
@@ -551,8 +660,11 @@ public class RedArrowAimTests
     }
 
     /// <summary>前台 check 已返回、后台还在取图或持键时，红箭头不能抢按或提前松键。</summary>
-    [Fact]
-    public async Task QueuedCheckOwnsMovementThroughActualKeyUp()
+    [Theory]
+    [InlineData(false, VK.VK_W)]
+    [InlineData(true, VK.VK_W)]
+    [InlineData(true, VK.VK_S)]
+    public async Task QueuedCheckOwnsMovementThroughActualKeyUp(bool temporaryAim, VK direction)
     {
         var input = new RecordingChannel();
         using var cts = new CancellationTokenSource();
@@ -562,24 +674,26 @@ public class RedArrowAimTests
         var pressed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         move.Update(true, move.Version);
+        if (temporaryAim) move.PauseForward();
         using (RedArrowControl.YieldToMovement())
         {
             RedArrowControl.QueueMovement(async token =>
             {
                 await captured.Task.WaitAsync(token);
-                input.KeyDown(VK.VK_W);
+                input.KeyDown(direction);
                 pressed.SetResult();
                 try { await finish.Task.WaitAsync(token); }
-                finally { input.KeyUp(VK.VK_W); }
+                finally { input.KeyUp(direction); }
             }, cts.Token);
         }
+        if (temporaryAim) move.SetMode("aimAndMove");
         int stale = move.Version;
         move.Update(true, stale);
         Assert.False(input.IsKeyDown(VK.VK_W));
         captured.SetResult();
         await pressed.Task.WaitAsync(TimeSpan.FromSeconds(2));
         move.Update(false, stale);
-        Assert.True(input.IsKeyDown(VK.VK_W));
+        Assert.True(input.IsKeyDown(direction));
         finish.SetResult();
         await move.PendingMovement.WaitAsync(TimeSpan.FromSeconds(2));
         move.Update(true, stale);

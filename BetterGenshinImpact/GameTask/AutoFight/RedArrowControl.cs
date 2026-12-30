@@ -61,8 +61,29 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
     /// <summary>关闭后不再开始新的索敌截图或转向。</summary>
     internal bool Enabled => _mode != "off";
 
+    /// <summary>切人前暂时只对准。后续动作在切人和结束检查完成后才会重新设置模式。</summary>
+    internal void PrepareForAvatarSwitch(string previous, string? next)
+    {
+        if (!string.IsNullOrEmpty(next) && next != previous)
+            PauseForward();
+    }
+
+    /// <summary>切人或检查前只暂停自动前进。松键失败交给异常清理，不能继续发切人键或 L。</summary>
+    internal void PauseForward()
+    {
+        lock (_gate)
+        {
+            if (CanMove)
+            {
+                _mode = "aim";
+                _version++;
+            }
+            ReleaseHeld();
+        }
+    }
+
     /// <summary>同模式无操作。退出时先禁用输入、归还前进键，再由战斗循环取消任务。</summary>
-    internal void SetMode(string mode)
+    internal void SetMode(string mode, bool beforeAction = false)
     {
         lock (_gate)
         {
@@ -70,7 +91,12 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
             _mode = mode;
             _version++;
             if (mode == "off") _viewVersion++;
-            if (!CanMove) ReleaseSafely();
+            if (!CanMove)
+            {
+                ReleaseSafely();
+                // 新动作后续也可能纠偏切人或检查。仅在松键失败且仍持有时重试一次，再失败交给异常清理。
+                if (beforeAction && _held && !token.IsCancellationRequested) ReleaseHeld();
+            }
             if (Enabled && _resume != null)
             {
                 _resume.TrySetResult(_viewVersion);
@@ -398,6 +424,7 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
     // 同一动作连续 check 时串行持键，避免前一次的松键截断后一次移动。
     private async Task RunMovementAsync(Task previous, Func<CancellationToken, Task> move)
     {
+        // 检查返回后可能由临时 aim 恢复前进。后台移动从排队到归还按键始终占用这段时间。
         using var scope = YieldForward();
         int command = _commandVersion;
         int pause = runner.PauseVersion;
@@ -432,7 +459,7 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
         bool forwardKey = !key.HasValue || owner.IsMovementKey(key.Value);
         if (!owner.PendingMovement.IsCompleted && (forwardKey || owner.IsDirectionKey(key.GetValueOrDefault())))
             owner.InterruptCheck();
-        return forwardKey ? owner.YieldForward() : null;
+        return forwardKey && owner.CanMove ? owner.YieldForward() : null;
     }
 
     // 只撤销本动作附属的移动。无需等截图返回，也不等待剩余的移动时间。
@@ -450,9 +477,8 @@ internal sealed class RedArrowControl(IInputChannel input, User32.VK forward, Us
     }
 
     // 只有自动前进需要让出前后方向。侧向指令不打断正常的红箭头朝向。
-    private IDisposable? YieldForward()
+    private IDisposable YieldForward()
     {
-        if (!CanMove) return null;
         lock (_gate)
         {
             ReleaseHeld();
