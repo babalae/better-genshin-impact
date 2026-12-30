@@ -46,7 +46,13 @@ HTTP JSON 使用 `System.Text.Json` 和 camelCase 属性名。未启用 HTTP 时
 | `GET /api/v1/quick-run/runs/{runId}` | 查询一次快速运行的进度或结果；`wait=true` 时等待运行结束或超时 | 运行说明 |
 | `POST /api/v1/quick-run/runs/{runId}/stop` | 停止或取消一次快速运行 | `runId` |
 
-`POST /api/v1/quick-run/runs` 的请求体为 `itemKey`、`ignoresCooldown`、`skipsCharacterRoutes`、`confirm`；条目不存在、状态不可运行、缺少队伍选择等错误返回 `400`，`runId` 不存在返回 `404`。状态为 `NeedsConfirm` 的条目需要传 `confirm=true`（路线确认等同页面的“忽略刷新，全部再跑”）。
+`POST /api/v1/quick-run/runs` 的请求体为 `itemKey`、`ignoresCooldown`、`skipsCharacterRoutes`、`confirm`，以及可选的临时选择 `routeOption`、`team`（`mode`、`teamId`）、`parameters`；条目不存在、状态不可运行、缺少队伍选择或临时选择不合法等错误返回 `400`，`runId` 不存在返回 `404`。状态为 `NeedsConfirm` 的条目需要传 `confirm=true`（路线确认等同页面的“忽略刷新，全部再跑”）。
+
+临时选择只对这一次运行生效，不修改已保存的设置：
+
+- `routeOption`：路线方案 Key，取自搜索结果条目的 `routeOptions`，仅路线有效。
+- `team`：`mode` 为 `Team`（使用 `teamId` 指定的战斗队伍，省略 `teamId` 时使用默认战斗队伍）、`Current`（用当前队伍不切换）或 `Condition`（按地图追踪条件配置换队，仅路线且条件配置里有换队规则时可用）；只对路线以及秘境和首领有效，脚本在脚本设置里决定队伍，不接受临时队伍。
+- `parameters`：JSON 对象，与条目已保存的参数同结构（秘境和首领为任务参数，脚本为脚本设置），合并到已保存参数后生效；值为 `null` 表示移除该项，数组整体替换，不能覆盖由条目决定的 `domain_name`、`boss_name`、`sunday_selected_value`；路线没有可覆盖的参数。
 
 `PUT /api/v1/quick-run/teams` 的请求体为 `purpose`（`Combat`、`RouteCombat`、`Collect` 或 `Characters`）、`character`（`purpose` 为 `Characters` 时必填，如 `Nahida`）、`mode`（`Team`、`Current` 或 `Condition`，留空表示清除选择）、`teamId` 与 `partyName`（填写时自动登记为战斗队伍并使用它，不能与 `mode`、`teamId` 混用）；未知用途、队伍不存在或不符合规则返回 `400`。
 

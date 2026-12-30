@@ -1,8 +1,10 @@
 using BetterGenshinImpact.Pulonia.QuickRun;
 using BetterGenshinImpact.Service.ExternalAccess.Models;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -95,8 +97,13 @@ public sealed class BgiQuickRunCapability(QuickRunService quickRunService)
         var item = quickRunService.Index.Find(request.ItemKey)
                    ?? throw new KeyNotFoundException($"快速运行条目“{request.ItemKey}”不存在，请先搜索确认条目唯一键。");
 
-        // 与快速运行页面一致：只有 Ready 直接运行，NeedsConfirm 需要确认，其余不能从这里提交
-        var status = quickRunService.GetStatus(item);
+        // 临时选择只影响这一次运行：路线方案、临时队伍与临时参数都不写回已保存的设置
+        var routeOption = string.IsNullOrWhiteSpace(request.RouteOption) ? null : request.RouteOption.Trim();
+        var team = ParseTemporaryTeam(request.Team);
+        var parameters = ParseTemporaryParameters(request.Parameters);
+
+        // 与快速运行页面一致：只有 Ready 直接运行，NeedsConfirm 需要确认，其余不能从这里提交；状态按临时路线方案计算
+        var status = quickRunService.GetStatus(item, new QuickRunOptions(false, request.SkipsCharacterRoutes, routeOption, team, parameters));
         switch (status.Availability)
         {
             case QuickRunAvailability.Unavailable:
@@ -114,7 +121,8 @@ public sealed class BgiQuickRunCapability(QuickRunService quickRunService)
         var ignoresCooldown = request.IgnoresCooldown
                               || (request.Confirm && item.IsRoute && status.Availability == QuickRunAvailability.NeedsConfirm);
         var preparation = await quickRunService.PrepareAsync(item,
-            new QuickRunOptions(ignoresCooldown, request.SkipsCharacterRoutes), cancellationToken).ConfigureAwait(false);
+            new QuickRunOptions(ignoresCooldown, request.SkipsCharacterRoutes, routeOption, team, parameters),
+            cancellationToken).ConfigureAwait(false);
         if (preparation.Plan is null)
         {
             throw new InvalidOperationException(DescribeTeamGap(preparation));
@@ -127,6 +135,47 @@ public sealed class BgiQuickRunCapability(QuickRunService quickRunService)
             ItemKey = item.Key,
             Name = item.Name
         };
+    }
+
+    /// <summary>
+    /// 解析请求中的临时队伍选择；只引用已有战斗队伍或当前队伍、条件配置，不登记新队伍。
+    /// </summary>
+    /// <param name="team">请求中的临时队伍。</param>
+    /// <returns>临时队伍选择；没有传时为 null。</returns>
+    /// <exception cref="InvalidOperationException">来源未知或与队伍 ID 不匹配。</exception>
+    private static QuickRunTeamChoice? ParseTemporaryTeam(BgiQuickRunTeamChoiceDto? team)
+    {
+        if (team is null) return null;
+        if (string.IsNullOrWhiteSpace(team.Mode))
+            throw new InvalidOperationException("传 team 时必须同时传 mode，可用值：Team、Current、Condition。");
+        if (!Enum.TryParse<QuickRunTeamMode>(team.Mode, true, out var mode) || !Enum.IsDefined(mode)
+            || int.TryParse(team.Mode, out _))
+            throw new InvalidOperationException($"未知的队伍来源“{team.Mode}”，可用值：Team、Current、Condition。");
+        var hasTeamId = !string.IsNullOrWhiteSpace(team.TeamId);
+        if (hasTeamId && mode != QuickRunTeamMode.Team)
+            throw new InvalidOperationException("只有 mode=Team 时才能传 teamId。");
+        return new QuickRunTeamChoice(mode, mode == QuickRunTeamMode.Team && hasTeamId ? team.TeamId : null);
+    }
+
+    /// <summary>
+    /// 解析请求中的临时参数；必须是 JSON 对象。
+    /// </summary>
+    /// <param name="parameters">请求中的临时参数。</param>
+    /// <returns>临时参数；没有传时为 null。</returns>
+    /// <exception cref="InvalidOperationException">不是 JSON 对象。</exception>
+    private static JObject? ParseTemporaryParameters(JsonElement? parameters)
+    {
+        if (parameters is not { } value || value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return null;
+        if (value.ValueKind != JsonValueKind.Object)
+            throw new InvalidOperationException("parameters 必须是 JSON 对象。");
+        try
+        {
+            return JObject.Parse(value.GetRawText());
+        }
+        catch (Newtonsoft.Json.JsonException ex)
+        {
+            throw new InvalidOperationException("parameters 不是有效的 JSON 对象：" + ex.Message, ex);
+        }
     }
 
     /// <summary>

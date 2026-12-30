@@ -9,6 +9,7 @@ using BetterGenshinImpact.Core.Script.Repositories;
 using BetterGenshinImpact.GameTask.AutoBoss;
 using BetterGenshinImpact.GameTask.AutoFight.Config;
 using BetterGenshinImpact.GameTask.AutoTrackPath.Model;
+using BetterGenshinImpact.GameTask.Common.Combat;
 using BetterGenshinImpact.GameTask.Common.Element.Assets;
 using BetterGenshinImpact.GameTask.Cultivation;
 using BetterGenshinImpact.Helpers;
@@ -273,6 +274,18 @@ public sealed class QuickRunService(PuloniaTaskStore store, IPuloniaTaskService 
             CreateStatusContext());
     }
 
+    /// <summary>条目在使用临时选择时的状态：路线方案按临时选择计算，不修改已保存的设置。</summary>
+    /// <param name="item">条目。</param>
+    /// <param name="options">这一次的临时选择。</param>
+    /// <returns>状态。</returns>
+    /// <exception cref="InvalidOperationException">临时选择不适用于该条目或内容不合法。</exception>
+    public QuickRunStatus GetStatus(QuickRunItem item, QuickRunOptions options)
+    {
+        var entry = ApplyTemporaryOptions(item, GetEntry(item), options);
+        var option = item.IsRoute ? QuickRunRouteSelector.Select(item, entry.RouteOption, TeamResolver) : null;
+        return QuickRunStatusEvaluator.Evaluate(item, option, entry.IgnoresCooldown, GetCooldownSettings(entry), Index, CreateStatusContext());
+    }
+
     /// <summary>说明条目会用哪支队伍；路线按仓库标签预估，准确结果在运行前检查时得到。</summary>
     /// <param name="item">条目。</param>
     /// <returns>队伍说明，例如“采集队”“还没选队伍”；不使用队伍的条目返回 null。</returns>
@@ -307,7 +320,8 @@ public sealed class QuickRunService(PuloniaTaskStore store, IPuloniaTaskService 
     /// <exception cref="InvalidOperationException">没有可以运行的内容，消息可直接展示。</exception>
     public async Task<QuickRunPreparation> PrepareAsync(QuickRunItem item, QuickRunOptions options, CancellationToken ct = default)
     {
-        var entry = GetEntry(item);
+        // 临时选择只影响这一次运行：合并到设置副本上，不写回用户设置
+        var entry = ApplyTemporaryOptions(item, GetEntry(item), options);
         if (item.IsRoute) return await PrepareRouteAsync(item, entry, options, ct).ConfigureAwait(false);
 
         // 脚本在自己的设置里决定队伍，不参与按用途取队伍
@@ -318,6 +332,113 @@ public sealed class QuickRunService(PuloniaTaskStore store, IPuloniaTaskService 
         }
 
         return new QuickRunPreparation(item, QuickRunPlanBuilder.Build(item, entry, null));
+    }
+
+    /// <summary>由条目决定、不能临时覆盖的参数名：秘境和首领的目标。</summary>
+    private static readonly string[] TargetParameterNames = ["domain_name", "sunday_selected_value", "boss_name"];
+
+    /// <summary>
+    /// 把这一次的临时选择（路线方案、队伍、参数）合并到条目设置的副本上，不修改已保存的设置。
+    /// </summary>
+    /// <param name="item">条目。</param>
+    /// <param name="saved">已保存的条目设置。</param>
+    /// <param name="options">这一次的临时选择。</param>
+    /// <returns>合并后的设置；没有临时选择时返回原设置。</returns>
+    /// <exception cref="InvalidOperationException">临时选择不适用于该条目或内容不合法，消息可直接展示。</exception>
+    private QuickRunEntry ApplyTemporaryOptions(QuickRunItem item, QuickRunEntry saved, QuickRunOptions options)
+    {
+        if (options.RouteOptionKey is null && options.Team is null && options.Parameters is null) return saved;
+
+        // 1. 复制设置，避免临时选择写回已保存的内容
+        var entry = new QuickRunEntry
+        {
+            Name = saved.Name,
+            IsPinned = saved.IsPinned,
+            LastRunAt = saved.LastRunAt,
+            RouteOption = saved.RouteOption,
+            Team = saved.Team,
+            IgnoresCooldown = saved.IgnoresCooldown,
+            ProfileId = saved.ProfileId,
+            Parameters = (JObject?)saved.Parameters?.DeepClone(),
+            IsConfirmed = saved.IsConfirmed
+        };
+
+        // 2. 路线方案只用于路线，必须属于条目列出的方案
+        if (options.RouteOptionKey is { } routeOptionKey)
+        {
+            if (!item.IsRoute) throw new InvalidOperationException($"条目“{item.Name}”不是路线，不能指定路线方案。");
+            if (item.Routes.All(option => option.Key != routeOptionKey))
+                throw new InvalidOperationException($"条目“{item.Name}”没有路线方案“{routeOptionKey}”，可用方案："
+                    + string.Join("、", item.Routes.Select(option => option.Key)) + "。");
+            entry.RouteOption = routeOptionKey;
+        }
+
+        // 3. 临时参数：路线没有参数；脚本为脚本设置；秘境和首领为任务参数，不能修改由条目决定的目标
+        if (options.Parameters is { } parameters)
+        {
+            if (item.IsRoute) throw new InvalidOperationException($"路线“{item.Name}”没有可以临时覆盖的参数。");
+            entry.Parameters ??= new JObject();
+            MergeParameters(entry.Parameters, parameters, item);
+        }
+
+        // 4. 临时队伍：路线覆盖这一条自己的队伍；秘境和首领覆盖战斗设置；脚本在设置里决定队伍
+        if (options.Team is { } team)
+        {
+            ValidateTeamChoice(team);
+            if (item.IsRoute)
+                entry.Team = team;
+            else if (item.Kind == QuickRunItemKind.Script)
+                throw new InvalidOperationException($"脚本“{item.Name}”在脚本设置里决定队伍，不能指定临时队伍。");
+            else
+            {
+                entry.Parameters ??= new JObject();
+                entry.Parameters["combat"] = team.Mode switch
+                {
+                    QuickRunTeamMode.Team => PuloniaCombatTeamResolver.CreateReference(team.TeamId ?? Teams.DefaultTeamId),
+                    QuickRunTeamMode.Current => PuloniaCombatTeamResolver.ToParameter(new CombatSetup()),
+                    _ => throw new InvalidOperationException("“打秘境和首领”不能按地图追踪条件换队。")
+                };
+            }
+        }
+
+        return entry;
+    }
+
+    /// <summary>检查临时队伍选择：引用的战斗队伍必须存在，按条件换队需要地图追踪的条件配置里有换队规则。</summary>
+    /// <param name="choice">队伍选择。</param>
+    /// <exception cref="InvalidOperationException">队伍不存在或不能按条件换队。</exception>
+    private void ValidateTeamChoice(QuickRunTeamChoice choice)
+    {
+        if (choice.Mode == QuickRunTeamMode.Condition && !HasPartyConditions)
+            throw new InvalidOperationException("地图追踪的条件配置里没有换队规则，不能选择按条件换队。");
+        if (choice.Mode == QuickRunTeamMode.Team && choice.TeamId is { } teamId && Teams.Find(teamId) is null)
+            throw new InvalidOperationException($"战斗队伍“{teamId}”不存在。");
+    }
+
+    /// <summary>
+    /// 把临时参数合并到条目参数：值为 null 的项表示移除，嵌套对象逐层合并，数组整体替换。
+    /// </summary>
+    /// <param name="target">条目的参数，原地合并。</param>
+    /// <param name="parameters">临时参数。</param>
+    /// <param name="item">条目。</param>
+    /// <exception cref="InvalidOperationException">试图覆盖由条目决定的目标参数。</exception>
+    private static void MergeParameters(JObject target, JObject parameters, QuickRunItem item)
+    {
+        foreach (var property in parameters.Properties())
+        {
+            if (item.Kind != QuickRunItemKind.Script && TargetParameterNames.Contains(property.Name))
+                throw new InvalidOperationException($"参数“{property.Name}”由条目决定，不能临时覆盖。");
+            if (property.Value.Type == JTokenType.Null)
+            {
+                target.Remove(property.Name);
+                continue;
+            }
+
+            if (property.Value is JObject nested && target[property.Name] is JObject existing)
+                existing.Merge(nested, new JsonMergeSettings { MergeArrayHandling = MergeArrayHandling.Replace });
+            else
+                target[property.Name] = property.Value.DeepClone();
+        }
     }
 
     /// <summary>提交运行并记入最近运行。</summary>
@@ -389,8 +510,9 @@ public sealed class QuickRunService(PuloniaTaskStore store, IPuloniaTaskService 
     private async Task<QuickRunPreparation> PrepareRouteAsync(QuickRunItem item, QuickRunEntry entry, QuickRunOptions options,
         CancellationToken ct)
     {
-        // 1. 路线方案和准确的角色要求；都是本机文件，不联网
-        var option = GetRouteOption(item) ?? throw new InvalidOperationException($"仓库里没有“{item.Name}”的路线。");
+        // 1. 路线方案和准确的角色要求；都是本机文件，不联网。方案取合并了临时选择后的设置
+        var option = QuickRunRouteSelector.Select(item, entry.RouteOption, TeamResolver)
+                     ?? throw new InvalidOperationException($"仓库里没有“{item.Name}”的路线。");
         var ignoresCooldown = options.IgnoresCooldown || entry.IgnoresCooldown;
         IReadOnlyList<QuickRunRoute> routes;
         using (var snapshot = await resources.Repositories.OpenCurrentAsync(option.Directory.RepositoryId, ct).ConfigureAwait(false))

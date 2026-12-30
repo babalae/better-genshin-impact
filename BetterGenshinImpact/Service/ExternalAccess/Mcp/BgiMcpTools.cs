@@ -2,6 +2,7 @@ using BetterGenshinImpact.Service.ExternalAccess.Models;
 using ModelContextProtocol.Server;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -77,23 +78,37 @@ public sealed class BgiMcpTools
     /// <param name="ignoresCooldown">没刷新的路线是否也跑，默认 false。</param>
     /// <param name="skipsCharacterRoutes">是否跳过需要特定角色的路线，默认 false。</param>
     /// <param name="confirm">条目状态为 NeedsConfirm 时是否仍要运行，默认 false。</param>
+    /// <param name="routeOption">临时使用的路线方案 Key，来自搜索结果的 routeOptions；只对本次运行生效，不保存。</param>
+    /// <param name="teamMode">临时队伍来源：Team、Current 或 Condition；只对本次运行生效，不保存。</param>
+    /// <param name="teamId">临时使用的战斗队伍 ID，来自 get_quick_run_teams；teamMode 为 Team 时使用。</param>
+    /// <param name="parameters">临时覆盖的参数 JSON 对象，与已保存的参数同结构；只对本次运行生效，不保存。</param>
     /// <param name="cancellationToken">MCP 请求取消令牌。</param>
     /// <returns>新提交的运行 ID。</returns>
     [McpServerTool(Name = "start_quick_run", UseStructuredContent = true)]
-    [Description("提交一次 BetterGI“快速运行”，例如自动秘境、首领讨伐、采集路线或脚本。itemKey 必须来自 search_quick_run_items 的结果。提交后返回 runId，需用 get_quick_run 查询进度。若缺少队伍选择会返回错误说明，需要先在 BetterGI 快速运行页面选好队伍。")]
+    [Description("提交一次 BetterGI“快速运行”，例如自动秘境、首领讨伐、采集路线或脚本。itemKey 必须来自 search_quick_run_items 的结果。提交后返回 runId，需用 get_quick_run 查询进度。若缺少队伍选择会返回错误说明，需要先在 BetterGI 快速运行页面选好队伍。可用 routeOption、teamMode/teamId、parameters 临时指定路线方案、队伍或参数，只对本次运行生效，不修改已保存的设置。")]
     public Task<BgiQuickRunStartResultDto> StartQuickRunAsync(
         [Description("条目唯一键，来自 search_quick_run_items 的结果")] string itemKey,
         [Description("没刷新的路线是否也跑，默认 false；仅在条目确认需要时使用")] bool? ignoresCooldown,
         [Description("是否跳过需要特定角色的路线，默认 false")] bool? skipsCharacterRoutes,
         [Description("条目状态为 NeedsConfirm 时是否仍要运行，默认 false；确认路线等同页面的“忽略刷新，全部再跑”")] bool? confirm,
+        [Description("临时使用的路线方案 Key，来自 search_quick_run_items 结果的 routeOptions；只对本次运行生效，不保存")] string? routeOption,
+        [Description("临时队伍来源：Team（使用 teamId 指定的战斗队伍）、Current（用当前队伍不切换）或 Condition（按地图追踪条件配置，仅路线）；只对本次运行生效，不保存")] string? teamMode,
+        [Description("临时使用的战斗队伍 ID，来自 get_quick_run_teams；teamMode 为 Team 时使用，省略时使用默认战斗队伍")] string? teamId,
+        [Description("临时覆盖的参数 JSON 对象，与已保存的参数同结构：秘境和首领为任务参数，脚本为脚本设置；只对本次运行生效，不保存")] JsonElement? parameters,
         CancellationToken cancellationToken)
     {
+        var team = string.IsNullOrWhiteSpace(teamMode) && string.IsNullOrWhiteSpace(teamId)
+            ? null
+            : new BgiQuickRunTeamChoiceDto { Mode = teamMode, TeamId = teamId };
         return _capabilityService.StartQuickRunAsync(new BgiQuickRunStartRequest
         {
             ItemKey = itemKey,
             IgnoresCooldown = ignoresCooldown ?? false,
             SkipsCharacterRoutes = skipsCharacterRoutes ?? false,
-            Confirm = confirm ?? false
+            Confirm = confirm ?? false,
+            RouteOption = routeOption,
+            Team = team,
+            Parameters = parameters
         }, cancellationToken);
     }
 

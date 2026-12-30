@@ -1,6 +1,7 @@
 using BetterGenshinImpact.Pulonia.QuickRun;
 using BetterGenshinImpact.Service.ExternalAccess;
 using BetterGenshinImpact.Service.ExternalAccess.Models;
+using Newtonsoft.Json.Linq;
 
 namespace BetterGenshinImpact.UnitTest.Pulonia.QuickRun;
 
@@ -248,6 +249,132 @@ public sealed class BgiQuickRunCapabilityTests : IAsyncLifetime
 
         // 4. 未知运行 ID 抛出找不到
         await Assert.ThrowsAsync<KeyNotFoundException>(() => _capability.WaitForRunAsync("missing", 1, CancellationToken.None));
+    }
+
+    /// <summary>临时路线方案与临时队伍只对本次运行生效：不保存设置，按所选方案执行。</summary>
+    [Fact]
+    public async Task Route_UsesTemporaryOptionAndTeamWithoutSaving()
+    {
+        // 1. 找到有两套方案的“琉璃袋”，选只有 2 个的方案
+        var result = await _capability.SearchAsync("琉璃袋", null, 20, CancellationToken.None);
+        var item = Assert.Single(result.Items);
+        Assert.Equal(2, item.RouteOptions.Count);
+        var option = item.RouteOptions.Single(route => route.Count == 2);
+
+        // 2. 没有保存任何队伍与方案时，用临时方案和当前队伍运行成功
+        var started = await _capability.StartAsync(new BgiQuickRunStartRequest
+        {
+            ItemKey = item.Key,
+            RouteOption = option.Key,
+            Team = new BgiQuickRunTeamChoiceDto { Mode = "Current" }
+        }, CancellationToken.None);
+        await _environment.Tasks.WaitForCompletionAsync(started.RunId).WaitAsync(TimeSpan.FromSeconds(20));
+        var run = await _capability.GetRunAsync(started.RunId, CancellationToken.None);
+        Assert.Equal(("Completed", 1, 1), (run.State, run.Finished, run.Total));
+        Assert.Contains(_environment.Executor.Executed, task => task.Name.Contains("2个"));
+
+        // 3. 已保存的设置没有被临时选择修改
+        var saved = Service.GetEntry(Service.Index.Find(item.Key)!);
+        Assert.Null(saved.RouteOption);
+        Assert.Null(saved.Team);
+        Assert.Null(Service.Settings.Teams.Collect);
+    }
+
+    /// <summary>临时参数只合并到本次运行：脚本设置为脚本设置，不写回已保存的参数，值为 null 时移除该项。</summary>
+    [Fact]
+    public async Task Script_AppliesTemporaryParametersWithoutSaving()
+    {
+        var result = await _capability.SearchAsync(null, "Scripts", 20, CancellationToken.None);
+        var script = Assert.Single(result.Items);
+        await Service.UpdateAsync(settings => settings.GetOrAddEntry(script.Key).Parameters = JObject.Parse("""{"count":1,"keep":true}"""));
+
+        using var document = System.Text.Json.JsonDocument.Parse("""{"count":2,"keep":null,"nested":{"a":1}}""");
+        var started = await _capability.StartAsync(new BgiQuickRunStartRequest
+        {
+            ItemKey = script.Key,
+            Parameters = document.RootElement.Clone()
+        }, CancellationToken.None);
+        await _environment.Tasks.WaitForCompletionAsync(started.RunId).WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal("Completed", (await _capability.GetRunAsync(started.RunId, CancellationToken.None)).State);
+
+        var executed = Assert.Single(_environment.Executor.Executed);
+        var settings = Assert.IsType<JObject>(executed.Parameters["settings"]);
+        Assert.Equal(2, settings.Value<int>("count"));
+        Assert.Equal(1, settings["nested"]!["a"]!.Value<int>());
+        Assert.Null(settings["keep"]);
+
+        var saved = Service.GetEntry(Service.Index.Find(script.Key)!);
+        Assert.Equal("""{"count":1,"keep":true}""", saved.Parameters?.ToString(Newtonsoft.Json.Formatting.None));
+    }
+
+    /// <summary>临时选择不合法时拒绝提交：未知方案、方案用于非路线、脚本指定队伍、队伍来源不匹配、参数不是对象、覆盖由条目决定的目标。</summary>
+    [Fact]
+    public async Task Start_RejectsInvalidTemporaryOptions()
+    {
+        var route = Assert.Single((await _capability.SearchAsync("琉璃袋", null, 20, CancellationToken.None)).Items);
+        var script = Assert.Single((await _capability.SearchAsync(null, "Scripts", 20, CancellationToken.None)).Items);
+
+        // 1. 未知路线方案、方案用于非路线
+        var unknownRoute = await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.StartAsync(new BgiQuickRunStartRequest
+        {
+            ItemKey = route.Key, RouteOption = "missing"
+        }, CancellationToken.None));
+        Assert.Contains("没有路线方案", unknownRoute.Message);
+        var scriptRoute = await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.StartAsync(new BgiQuickRunStartRequest
+        {
+            ItemKey = script.Key, RouteOption = "missing"
+        }, CancellationToken.None));
+        Assert.Contains("不是路线", scriptRoute.Message);
+
+        // 2. 队伍：脚本不接受、来源未知、来源与队伍 ID 不匹配、队伍不存在
+        var scriptTeam = await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.StartAsync(new BgiQuickRunStartRequest
+        {
+            ItemKey = script.Key, Team = new BgiQuickRunTeamChoiceDto { Mode = "Current" }
+        }, CancellationToken.None));
+        Assert.Contains("脚本设置里决定队伍", scriptTeam.Message);
+        var unknownMode = await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.StartAsync(new BgiQuickRunStartRequest
+        {
+            ItemKey = route.Key, Team = new BgiQuickRunTeamChoiceDto { Mode = "Bogus" }
+        }, CancellationToken.None));
+        Assert.Contains("未知的队伍来源", unknownMode.Message);
+        var mismatch = await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.StartAsync(new BgiQuickRunStartRequest
+        {
+            ItemKey = route.Key, Team = new BgiQuickRunTeamChoiceDto { Mode = "Current", TeamId = "x" }
+        }, CancellationToken.None));
+        Assert.Contains("只有 mode=Team", mismatch.Message);
+        var missingTeam = await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.StartAsync(new BgiQuickRunStartRequest
+        {
+            ItemKey = route.Key, Team = new BgiQuickRunTeamChoiceDto { Mode = "Team", TeamId = "missing" }
+        }, CancellationToken.None));
+        Assert.Contains("不存在", missingTeam.Message);
+
+        // 3. 参数：必须是对象，路线没有可覆盖的参数
+        using var array = System.Text.Json.JsonDocument.Parse("[]");
+        var notObject = await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.StartAsync(new BgiQuickRunStartRequest
+        {
+            ItemKey = route.Key, Parameters = array.RootElement.Clone()
+        }, CancellationToken.None));
+        Assert.Contains("必须是 JSON 对象", notObject.Message);
+        using var empty = System.Text.Json.JsonDocument.Parse("{}");
+        var routeParameters = await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.StartAsync(new BgiQuickRunStartRequest
+        {
+            ItemKey = route.Key, Parameters = empty.RootElement.Clone()
+        }, CancellationToken.None));
+        Assert.Contains("没有可以临时覆盖的参数", routeParameters.Message);
+
+        // 4. 秘境和首领：不能覆盖目标；临时队伍写入战斗设置
+        var boss = new QuickRunItem { Kind = QuickRunItemKind.Boss, Key = "boss:测试首领", Name = "测试首领", Target = "测试首领" };
+        var target = await Assert.ThrowsAsync<InvalidOperationException>(() => Service.PrepareAsync(boss,
+            new QuickRunOptions(Parameters: JObject.Parse("""{"boss_name":"别的首领"}""")), CancellationToken.None));
+        Assert.Contains("由条目决定", target.Message);
+
+        var current = await Service.PrepareAsync(boss, new QuickRunOptions(Team: new QuickRunTeamChoice(QuickRunTeamMode.Current)),
+            CancellationToken.None);
+        Assert.Equal("", current.Plan!.RootTask.Children[0].Parameters["combat"]!.Value<string>("party_name"));
+        var defaultTeam = await Service.PrepareAsync(boss, new QuickRunOptions(Team: new QuickRunTeamChoice(QuickRunTeamMode.Team)),
+            CancellationToken.None);
+        Assert.Equal(Service.Teams.DefaultTeamId,
+            defaultTeam.Plan!.RootTask.Children[0].Parameters["combat"]!.Value<string>("team_id"));
     }
 
     /// <summary>等待条件成立，最多 20 秒。</summary>
