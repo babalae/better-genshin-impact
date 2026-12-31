@@ -1,52 +1,60 @@
+using BetterGenshinImpact.Infrastructure.Storage;
+using BetterGenshinImpact.Service.Agent.Model;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
 using System;
-using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace BetterGenshinImpact.Service.Agent;
 
 /// <summary>
-/// 助手截取的画面，只保存在内存中，不写入对话文件。对话记录里只有说明文字，发给模型和显示到界面时再按文字找到图片。
+/// 助手截取的画面，保存在对话目录中。工具结果只能是文字，所以里面写文件名，发给模型和显示到界面时再按文件名找到图片。
 /// </summary>
-public sealed class AgentImageStore
+public sealed partial class AgentImageStore
 {
-    /// <summary>最多保留的数量，超出时去掉最早的。</summary>
-    private const int MaxCount = 10;
+    /// <summary>当前对话保存图片的目录。</summary>
+    private string _directory = string.Empty;
 
-    /// <summary>说明文字和图片，最早的在前。</summary>
-    private readonly List<(string Text, ExternalImage Image)> _images = [];
-
-    /// <summary>已经保存过的数量，用来编号。</summary>
-    private int _count;
-
-    /// <summary>工具在后台线程添加图片，界面线程读取。</summary>
+    /// <summary>模型可能同时截取多张。</summary>
     private readonly Lock _lock = new();
+
+    /// <summary>换成另一个对话的目录。一次只处理一个对话，每次回复前调用。</summary>
+    /// <param name="directory">保存图片的目录，第一次截取时才建立。</param>
+    public void Open(string directory) => _directory = directory;
 
     /// <summary>保存一张图片。</summary>
     /// <param name="image">图片。</param>
-    /// <returns>作为工具结果写进对话记录的说明。编号区分同时截取的画面，时间区分重新打开软件前后的画面。</returns>
+    /// <returns>作为工具结果写进对话记录的说明，开头是文件名。</returns>
     public string Add(ExternalImage image)
     {
         lock (_lock)
         {
-            var text = $"画面 {++_count}，截取于 {DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}，图片附在后面。{image.Description}看不到图片说明它已不再保留，需要时重新截取。";
-            _images.Add((text, image));
-            if (_images.Count > MaxCount)
+            var extension = image.ContentType[(image.ContentType.IndexOf('/') + 1)..];
+            var time = DateTime.Now;
+            string name;
+            // 同一毫秒内截取的也要分开
+            while (File.Exists(Path.Combine(_directory, name = $"{time.ToString(AgentImage.TimeFormat, CultureInfo.InvariantCulture)}.{extension}")))
             {
-                _images.RemoveAt(0);
+                time = time.AddMilliseconds(1);
             }
 
-            return text;
+            AtomicFile.WriteAllBytes(Path.Combine(_directory, name), image.Bytes);
+            return $"画面 {name}，截取于 {time:yyyy-MM-dd HH:mm:ss}，图片附在后面。{image.Description}看不到图片说明它已不再附上，需要时重新截取。";
         }
     }
 
-    /// <summary>按说明文字查找图片；不是图片的说明，或图片已不再保留时为 null。</summary>
+    /// <summary>按工具结果查找图片；不是图片的说明，或文件已经删除时为 null。</summary>
     /// <param name="text">工具结果的文字。</param>
-    public ExternalImage? Find(string? text)
+    public AgentImage? Find(string? text)
     {
-        lock (_lock)
-        {
-            return _images.FindLast(item => item.Text == text).Image;
-        }
+        var name = ImageNameRegex().Match(text ?? string.Empty).Groups[1].Value;
+        var path = Path.Combine(_directory, name);
+        return name.Length > 0 && File.Exists(path) ? new AgentImage(name) { Path = path } : null;
     }
+
+    /// <summary>说明开头的文件名；格式固定，不会指向其他目录。</summary>
+    [GeneratedRegex(@"^画面 (\d{8}-\d{6}-\d{3}\.\w+)，")]
+    private static partial Regex ImageNameRegex();
 }

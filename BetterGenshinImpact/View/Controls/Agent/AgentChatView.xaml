@@ -21,6 +21,7 @@
     <UserControl.Resources>
         <converters:MarkdownWithoutImagesConverter x:Key="WithoutImages" />
         <converters:EmptyToCollapsedConverter x:Key="HideEmpty" />
+        <converters:ImageFileConverter x:Key="ImageFile" />
 
         <!--  示例：标题为用途，内容点击后填进输入框  -->
         <Style x:Key="Example" BasedOn="{StaticResource {x:Type ui:Button}}" TargetType="ui:Button">
@@ -47,14 +48,43 @@
             </Setter>
         </Style>
 
-        <!--  截取的画面，与发给模型的相同  -->
-        <Style x:Key="ScreenImage" TargetType="Image">
-            <Setter Property="MaxHeight" Value="400" />
+        <!--  截取的画面，与发给模型的相同：直接显示小图，点击看大图；图片已经删除时不显示  -->
+        <Style x:Key="ScreenImage" TargetType="Button">
             <Setter Property="HorizontalAlignment" Value="Left" />
-            <Setter Property="RenderOptions.BitmapScalingMode" Value="HighQuality" />
-            <Setter Property="Source" Value="{Binding Image, Mode=OneWay, TargetNullValue={x:Null}}" />
-            <Setter Property="StretchDirection" Value="DownOnly" />
-            <Setter Property="Visibility" Value="{Binding Image, Mode=OneWay, Converter={StaticResource HideEmpty}}" />
+            <Setter Property="AutomationProperties.Name" Value="{i18n:T 放大查看截取的画面}" />
+            <Setter Property="Command" Value="{Binding DataContext.ShowImageCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=agent:AgentChatView}}" />
+            <Setter Property="CommandParameter" Value="{Binding Image, Mode=OneWay}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{DynamicResource DefaultControlFocusVisualStyle}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <!--  圆角由背景画出，透明的图片只用来确定大小；按两倍高度读取，高分屏上也清楚  -->
+                        <Border x:Name="Frame"
+                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8">
+                            <Border.Background>
+                                <ImageBrush ImageSource="{Binding Source, ElementName=Picture, Mode=OneWay}" />
+                            </Border.Background>
+                            <Image x:Name="Picture"
+                                   MaxWidth="320"
+                                   MaxHeight="96"
+                                   Opacity="0"
+                                   Source="{Binding Image.Path, Mode=OneWay, Converter={StaticResource ImageFile}, ConverterParameter=192}"
+                                   StretchDirection="DownOnly" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger SourceName="Picture" Property="Source" Value="{x:Null}">
+                                <Setter TargetName="Frame" Property="Visibility" Value="Collapsed" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <!--  折叠成一行的内容：点击展开  -->
@@ -175,7 +205,6 @@
                                                        TextWrapping="Wrap" />
                                         </ScrollViewer>
                                     </Border>
-                                    <Image Margin="0,6,0,0" Style="{StaticResource ScreenImage}" />
                                 </StackPanel>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
@@ -235,6 +264,11 @@
                         </TextBlock>
                     </DockPanel>
                 </ToggleButton>
+                <!--  与标题的文字对齐  -->
+                <Button x:Name="LineImage"
+                        Margin="22,-4,0,14"
+                        Style="{StaticResource ScreenImage}"
+                        Visibility="Collapsed" />
                 <Border x:Name="Card"
                         Margin="0,0,0,16"
                         Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
@@ -366,7 +400,7 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <Image Margin="16,0,16,14" Style="{StaticResource ScreenImage}" />
+                        <Button x:Name="CardImage" Margin="16,0,16,14" Style="{StaticResource ScreenImage}" />
                         <TextBlock Margin="16,0,16,11"
                                    FontSize="12.5"
                                    Foreground="{DynamicResource SystemFillColorCautionBrush}"
@@ -417,6 +451,15 @@
                 </Border>
             </StackPanel>
             <DataTemplate.Triggers>
+                <!--  截取的画面：只显示一行时放在这一行下面，不用展开就能看到，否则放在卡片中；没有时都不显示  -->
+                <DataTrigger Binding="{Binding IsCompact, Mode=OneWay}" Value="True">
+                    <Setter TargetName="LineImage" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="CardImage" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Image, Mode=OneWay}" Value="{x:Null}">
+                    <Setter TargetName="LineImage" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="CardImage" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
                 <MultiDataTrigger>
                     <MultiDataTrigger.Conditions>
                         <Condition Binding="{Binding IsCompact, Mode=OneWay}" Value="True" />

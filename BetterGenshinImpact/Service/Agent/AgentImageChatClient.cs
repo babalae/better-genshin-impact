@@ -1,6 +1,7 @@
-using BetterGenshinImpact.Service.ExternalAccess.Core;
+using BetterGenshinImpact.Service.Agent.Model;
 using Microsoft.Extensions.AI;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -48,7 +49,7 @@ public sealed class AgentImageChatClient(IChatClient innerClient, AgentImageStor
             }
 
             result.Add(message);
-            waiting.AddRange(FindImages(message).Where(recent.Contains).Select(image => new DataContent(image.Bytes, image.ContentType)));
+            waiting.AddRange(FindImages(message).Where(recent.Contains).Select(image => new DataContent(File.ReadAllBytes(image.Path), image.ContentType)));
         }
 
         AddWaiting();
@@ -66,6 +67,6 @@ public sealed class AgentImageChatClient(IChatClient innerClient, AgentImageStor
     }
 
     /// <summary>一条消息中的工具结果对应的图片。</summary>
-    private IEnumerable<ExternalImage> FindImages(ChatMessage message)
-        => message.Contents.OfType<FunctionResultContent>().Select(result => images.Find(result.Result?.ToString())).OfType<ExternalImage>();
+    private IEnumerable<AgentImage> FindImages(ChatMessage message)
+        => message.Contents.OfType<FunctionResultContent>().Select(result => images.Find(result.Result?.ToString())).OfType<AgentImage>();
 }

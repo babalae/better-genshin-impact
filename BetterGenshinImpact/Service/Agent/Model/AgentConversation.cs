@@ -7,11 +7,12 @@ using System.Text.Json.Serialization;
 
 namespace BetterGenshinImpact.Service.Agent.Model;
 
-/// <summary>一个对话，保存为一个文件。</summary>
+/// <summary>一个对话，保存为一个目录。</summary>
 public sealed partial class AgentConversation : ObservableObject
 {
-    /// <summary>标识，也是文件名。</summary>
-    public string Id { get; init; } = Guid.NewGuid().ToString("N");
+    /// <summary>标识，也是目录名；以目录名为准，不写入文件。</summary>
+    [JsonIgnore]
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
 
     /// <summary>标题，取自用户的第一句话；还没有发送过内容时为空。</summary>
     [ObservableProperty]

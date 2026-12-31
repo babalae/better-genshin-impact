@@ -6,6 +6,7 @@ using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.View.Controls.Markdown;
 using BetterGenshinImpact.View.Pages;
 using BetterGenshinImpact.View.Windows;
+using BetterGenshinImpact.ViewModel.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using System;
@@ -170,6 +171,11 @@ public sealed partial class AgentChatViewModel : ObservableObject
     /// <summary>撤销一次修改。</summary>
     [RelayCommand]
     private Task UndoAsync(AgentApproval approval) => Service.UndoAsync(approval);
+
+    /// <summary>放大查看截取的画面，可以切换到对话中的其他画面。</summary>
+    [RelayCommand]
+    private void ShowImage(AgentImage image) => AgentImageWindow.Show(
+        new AgentImageWindowViewModel(Service.Conversation.Items.OfType<AgentApproval>().Select(item => item.Image).OfType<AgentImage>(), image));
 
     /// <summary>停止卡片上的运行，不影响对话。</summary>
     [RelayCommand]

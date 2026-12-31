@@ -313,6 +313,7 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
         try
         {
             // 1. 准备：每次都按当前设置建立，修改模型和确认方式后立即生效
+            images.Open(store.GetImageDirectory(conversation.Id));
             await privacy.RefreshAsync(cancellation.Token);
             var modelClient = new AgentAccountChatClient(createClient(connections.Load()), toolbox, privacy);
             using IChatClient client = config.AgentConfig.SupportsImages ? new AgentImageChatClient(modelClient, images) : modelClient;
@@ -501,14 +502,13 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
     {
         var text = privacy.Restore(result.Result?.ToString() ?? string.Empty);
         var isFailed = result.Exception is not null || text.StartsWith(AgentTool.FailurePrefix, StringComparison.Ordinal);
-        var image = images.Find(text)?.Bytes;
         if (FindApproval(conversation, result.CallId) is { } approval)
         {
             if (approval.Status == AgentApprovalStatus.Approved)
             {
                 approval.Status = isFailed ? AgentApprovalStatus.Failed : AgentApprovalStatus.Completed;
                 approval.Message = isFailed ? ReadFailure(text) : null;
-                approval.Image = image;
+                approval.Image = images.Find(text);
                 if (!isFailed)
                 {
                     AddRuns(conversation, approval, text);
@@ -527,7 +527,6 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
         if (FindStep(conversation, result.CallId) is { } step)
         {
             step.Result = text.Length > MaxStepResultLength ? text[..MaxStepResultLength] + "…" : text;
-            step.Image = image;
             step.Status = isFailed ? AgentStepStatus.Failed : AgentStepStatus.Completed;
         }
     }

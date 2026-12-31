@@ -13,13 +13,19 @@ using System.Threading.Tasks;
 
 namespace BetterGenshinImpact.Service.Agent;
 
-/// <summary>把对话保存为文件，每个对话一个。</summary>
-/// <param name="directory">保存目录。</param>
+/// <summary>保存对话，每个对话一个目录：对话内容和截取的画面，以后还可以放助手写出的文件。</summary>
+/// <param name="directory">保存全部对话的目录。</param>
 /// <param name="logger">日志。</param>
 public sealed class AgentConversationStore(string directory, ILogger<AgentConversationStore> logger)
 {
     /// <summary>默认的保存目录。</summary>
     public static string DefaultDirectory => Global.Absolute(@"User\Agent\Sessions");
+
+    /// <summary>对话内容的文件名。</summary>
+    private const string FileName = "conversation.json";
+
+    /// <summary>保存截取画面的子目录。</summary>
+    private const string ImageDirectoryName = "images";
 
     /// <summary>JSON 选项；类型标记可能不在最前面，读取时要允许。</summary>
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -30,14 +36,27 @@ public sealed class AgentConversationStore(string directory, ILogger<AgentConver
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
     };
 
-    /// <summary>列出对话，最近更新的在前；损坏的文件跳过。</summary>
+    /// <summary>列出对话，最近更新的在前；损坏的跳过。</summary>
     public Task<IReadOnlyList<AgentConversationSummary>> ListAsync() => Task.Run<IReadOnlyList<AgentConversationSummary>>(() => Directory.Exists(directory)
-        ? Directory.GetFiles(directory, "*.json").Select(Read<AgentConversationSummary>).OfType<AgentConversationSummary>()
-            .OrderByDescending(item => item.UpdatedAt).ToArray()
+        ? Directory.GetDirectories(directory).Select(ReadSummary).OfType<AgentConversationSummary>().OrderByDescending(item => item.UpdatedAt).ToArray()
         : []);
 
     /// <summary>读取一个对话；不存在或已损坏时返回 null。</summary>
-    public Task<AgentConversation?> LoadAsync(string id) => Task.Run(() => Read<AgentConversation>(GetPath(id)));
+    public Task<AgentConversation?> LoadAsync(string id) => Task.Run(() =>
+    {
+        if (Read<AgentConversation>(id) is not { } conversation)
+        {
+            return null;
+        }
+
+        conversation.Id = id;
+        foreach (var approval in conversation.Items.OfType<AgentApproval>().Where(item => item.Image is not null))
+        {
+            approval.Image = approval.Image! with { Path = Path.Combine(GetImageDirectory(id), approval.Image.Name) };
+        }
+
+        return conversation;
+    });
 
     /// <summary>保存对话。</summary>
     public void Save(AgentConversation conversation)
@@ -53,12 +72,29 @@ public sealed class AgentConversationStore(string directory, ILogger<AgentConver
         }
     }
 
-    /// <summary>删除对话。</summary>
-    public void Delete(string id) => File.Delete(GetPath(id));
-
-    /// <summary>读取一个文件。</summary>
-    private T? Read<T>(string path) where T : class
+    /// <summary>删除对话和它的全部文件。</summary>
+    public void Delete(string id)
     {
+        if (Directory.Exists(GetDirectory(id)))
+        {
+            Directory.Delete(GetDirectory(id), true);
+        }
+    }
+
+    /// <summary>对话保存截取画面的目录，不一定已经建立。</summary>
+    public string GetImageDirectory(string id) => Path.Combine(GetDirectory(id), ImageDirectoryName);
+
+    /// <summary>读取一个目录中的对话的标题和时间；不是对话的目录为 null。</summary>
+    private AgentConversationSummary? ReadSummary(string path)
+    {
+        var id = Path.GetFileName(path);
+        return Read<AgentConversationSummary>(id) is { } summary ? summary with { Id = id } : null;
+    }
+
+    /// <summary>读取一个对话的内容。</summary>
+    private T? Read<T>(string id) where T : class
+    {
+        var path = GetPath(id);
         try
         {
             if (!File.Exists(path))
@@ -71,11 +107,14 @@ public sealed class AgentConversationStore(string directory, ILogger<AgentConver
         }
         catch (Exception exception) when (exception is IOException or JsonException or UnauthorizedAccessException)
         {
-            logger.LogWarning(exception, "读取 AI 助手的对话失败：{FileName}", Path.GetFileName(path));
+            logger.LogWarning(exception, "读取 AI 助手的对话失败：{Id}", id);
             return null;
         }
     }
 
-    /// <summary>对话文件的路径。</summary>
-    private string GetPath(string id) => Path.Combine(directory, id + ".json");
+    /// <summary>对话的目录。</summary>
+    private string GetDirectory(string id) => Path.Combine(directory, id);
+
+    /// <summary>对话内容的路径。</summary>
+    private string GetPath(string id) => Path.Combine(GetDirectory(id), FileName);
 }

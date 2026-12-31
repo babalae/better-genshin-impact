@@ -72,9 +72,9 @@ public sealed class AgentServiceTests : IDisposable
         Assert.All(restarted.Conversation.Items.OfType<AgentApproval>(), item => Assert.Equal(AgentApprovalStatus.Completed, item.Status));
     }
 
-    /// <summary>截图第一次要问；图片附在全部结果之后发给模型，界面显示同一张，对话文件中只有说明。</summary>
+    /// <summary>截图第一次要问；图片附在全部结果之后发给模型，界面显示同一张。图片保存在对话目录中，重新打开后仍能看到，删除对话时一起删除。</summary>
     [Fact]
-    public async Task Screenshot_ShouldBeSentToModelButNotSaved()
+    public async Task Screenshot_ShouldBeSentToModelAndSaved()
     {
         _environment.Config.AgentConfig.SupportsImages = true;
         Client.Reply(Call("c1", "runtime_screenshot"), Call("c2", "system_status")).Reply(new TextContent("在大世界。")).Reply(new TextContent("左上角是小地图。"));
@@ -84,18 +84,26 @@ public sealed class AgentServiceTests : IDisposable
 
         // 后续的话仍能看到之前的画面
         await Service.SendAsync("左上角是什么");
-        Assert.All(Client.Requests.Skip(1), request => Assert.Equal(Approvals[0].Image, Assert.Single(FindImages(request)).Data.ToArray()));
+        Assert.All(Client.Requests.Skip(1), request => Assert.Equal(ReadImage(Approvals[0]), Assert.Single(FindImages(request)).Data.ToArray()));
+        Assert.Equal("image/jpeg", FindImages(Client.Requests[^1])[0].MediaType);
         Assert.Equal(AgentApprovalStatus.Completed, Approvals[0].Status);
-        var saved = Assert.IsType<AgentConversation>(await _environment.Store.LoadAsync(Service.Conversation.Id));
-        Assert.Null(Assert.Single(saved.Items.OfType<AgentApproval>()).Image);
-        Assert.DoesNotContain(Convert.ToBase64String(Approvals[0].Image!), JsonSerializer.Serialize(saved.Session));
-
-        // 重新打开软件后图片已不保留，对话仍能继续
-        Client.Reply(new TextContent("需要重新截取。"));
+        // 重新打开软件后，界面和模型仍能看到
+        Client.Reply(new TextContent("右上角是任务。"));
         var restarted = _environment.CreateService();
         Assert.True(await restarted.OpenAsync(Service.Conversation.Id));
+        Assert.Equal(Approvals[0].Image, Assert.Single(restarted.Conversation.Items.OfType<AgentApproval>()).Image);
         await restarted.SendAsync("右上角呢");
+        Assert.Single(FindImages(Client.Requests[^1]));
+
+        // 图片已经不在时，对话仍能继续
+        var path = Approvals[0].Image!.Path;
+        File.Delete(path);
+        Client.Reply(new TextContent("需要重新截取。"));
+        await restarted.SendAsync("左下角呢");
         Assert.Empty(FindImages(Client.Requests[^1]));
+
+        restarted.Delete(restarted.Conversation.Id);
+        Assert.False(Directory.Exists(Path.GetDirectoryName(Path.GetDirectoryName(path))));
     }
 
     /// <summary>截图允许过之后不再询问，只显示成一行。</summary>
@@ -283,7 +291,7 @@ public sealed class AgentServiceTests : IDisposable
         await Service.SendAsync("看五次");
         Assert.Equal(5, Approvals.Length);
         Assert.All(Approvals, approval => Assert.True(approval.IsCompact));
-        Assert.Equal(Approvals.TakeLast(3).Select(approval => approval.Image), FindImages(Client.Requests[^1]).Select(image => image.Data.ToArray()));
+        Assert.Equal(Approvals.TakeLast(3).Select(ReadImage), FindImages(Client.Requests[^1]).Select(image => image.Data.ToArray()));
     }
 
     /// <summary>模型不能看图时不提供截图。</summary>
@@ -302,6 +310,9 @@ public sealed class AgentServiceTests : IDisposable
     /// <summary>一次请求中附上的图片。</summary>
     private static DataContent[] FindImages(IEnumerable<ChatMessage> messages)
         => messages.SelectMany(message => message.Contents).OfType<DataContent>().ToArray();
+
+    /// <summary>卡片上显示的图片的内容。</summary>
+    private static byte[] ReadImage(AgentApproval approval) => File.ReadAllBytes(approval.Image!.Path);
 
     /// <summary>删除每次都问；直接回复等于不允许，并把回复交给模型。</summary>
     [Fact]
