@@ -14,9 +14,9 @@ public enum PuloniaTaskRunStatusCategory
     /// <summary>运行已完成。</summary>
     Success,
 
-    /// <summary>运行失败或超时。</summary>
+    /// <summary>运行失败。</summary>
     Failed,
 
-    /// <summary>待处理或已中断，需要人工续跑或核对。</summary>
+    /// <summary>待处理或已中断，需要人工核对或重新运行。</summary>
     Attention
 }

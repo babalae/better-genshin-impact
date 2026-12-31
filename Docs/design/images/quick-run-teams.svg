@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="560" viewBox="0 0 1400 560" role="img" aria-label="队伍引导">
+<style>text { font-family: 'Microsoft YaHei UI', 'Segoe UI', 'Noto Sans CJK SC', sans-serif; }</style>
+<rect width="1400" height="560" fill="#F3F3F3"/>
+<text x="20" y="32" font-size="15" fill="#1A1A1A" font-weight="600">第一次打秘境：选战斗队伍</text>
+<rect x="20" y="48" width="440" height="492" rx="8" fill="#FFFFFF" stroke="#D6D6D6" stroke-width="1"/>
+<rect x="36" y="64" width="36" height="36" rx="6" fill="#DCE9F7"/>
+<text x="54.0" y="87.5" font-size="15" fill="#2B5C8A" font-weight="600" text-anchor="middle">公</text>
+<text x="82" y="80" font-size="14.5" fill="#1A1A1A" font-weight="600">「公平」的教导 / 指引 / 哲学</text>
+<text x="82" y="98" font-size="12" fill="#6B6B6B">秘境 苍白的遗荣 · 今天开放</text>
+<path d="M432 74 l10 10 m0 -10 l-10 10" fill="none" stroke="#5F5F5F" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="20" y1="114" x2="460" y2="114" stroke="#EBEBEB" stroke-width="1"/>
+<rect x="36" y="126" width="408" height="44" rx="5" fill="#EEF5FC" stroke="#C9DFF5" stroke-width="1"/>
+<text x="48" y="145" font-size="12.5" fill="#1A1A1A">还没有选过打秘境的队伍。选一次，</text>
+<text x="48" y="162" font-size="12.5" fill="#1A1A1A">秘境、首领和打怪路线以后都用它。</text>
+<text x="36" y="198" font-size="13" fill="#1A1A1A" font-weight="600">用哪支队伍</text>
+<circle cx="44" cy="222" r="7.5" fill="#FFFFFF" stroke="#005FB8" stroke-width="1.4"/>
+<circle cx="44" cy="222" r="4" fill="#005FB8"/>
+<text x="60" y="226.6" font-size="13" fill="#1A1A1A">切换到游戏里的队伍</text>
+<rect x="60" y="236" width="220" height="28" rx="4" fill="#FFFFFF" stroke="#8A8A8A" stroke-width="1"/>
+<text x="70" y="254.5" font-size="13" fill="#1A1A1A">国家队</text>
+<text x="60" y="282" font-size="12" fill="#6B6B6B">与游戏「队伍配置」里的名字一致，至少两个字，不含空格</text>
+<circle cx="44" cy="310" r="7.5" fill="#FFFFFF" stroke="#8A8A8A" stroke-width="1.4"/>
+<text x="60" y="314.6" font-size="13" fill="#1A1A1A">用当前队伍，不切换</text>
+<text x="36" y="348" font-size="13" fill="#1A1A1A" font-weight="600">战斗策略</text>
+<rect x="36" y="358" width="244" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="46" y="376.5" font-size="12.5" fill="#1A1A1A">按队伍自动选择</text>
+<path d="M262 370.0 L266 374.0 L270 370.0" fill="none" stroke="#6B6B6B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="36" y="404" font-size="12" fill="#6B6B6B">通常不用改。盾奶位等打法在“管理队伍”里设置。</text>
+<line x1="20" y1="488" x2="460" y2="488" stroke="#EBEBEB" stroke-width="1"/>
+<rect x="36" y="498" width="58" height="30" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="52.0" y="517.6" font-size="13" fill="#1A1A1A">取消</text>
+<rect x="335" y="498" width="109" height="30" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M350.0 508.5 L357.2 513.0 L350.0 517.5 Z" fill="#FFFFFF"/>
+<text x="364.0" y="517.6" font-size="13" fill="#FFFFFF">保存并运行</text>
+<text x="480" y="32" font-size="15" fill="#1A1A1A" font-weight="600">路线要特定角色：只在遇到时问</text>
+<rect x="480" y="48" width="440" height="492" rx="8" fill="#FFFFFF" stroke="#D6D6D6" stroke-width="1"/>
+<rect x="496" y="64" width="36" height="36" rx="6" fill="#DDF0DD"/>
+<text x="514.0" y="87.5" font-size="15" fill="#2C6B2F" font-weight="600" text-anchor="middle">血</text>
+<text x="542" y="80" font-size="14.5" fill="#1A1A1A" font-weight="600">血斛</text>
+<text x="542" y="98" font-size="12" fill="#6B6B6B">地方特产 · 稻妻 · 6 条路线</text>
+<path d="M892 74 l10 10 m0 -10 l-10 10" fill="none" stroke="#5F5F5F" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="480" y1="114" x2="920" y2="114" stroke="#EBEBEB" stroke-width="1"/>
+<rect x="496" y="126" width="408" height="44" rx="5" fill="#FFF8E7" stroke="#EBD9AE" stroke-width="1"/>
+<text x="508" y="145" font-size="12.5" fill="#9D5D00">有 1 条路线需要纳西妲。队伍里没有这个角色，</text>
+<text x="508" y="162" font-size="12.5" fill="#9D5D00">这条路线就不能跑。</text>
+<text x="496" y="198" font-size="13" fill="#1A1A1A" font-weight="600">怎么跑</text>
+<circle cx="504" cy="222" r="7.5" fill="#FFFFFF" stroke="#005FB8" stroke-width="1.4"/>
+<circle cx="504" cy="222" r="4" fill="#005FB8"/>
+<text x="520" y="226.6" font-size="13" fill="#1A1A1A">换一支有纳西妲的队伍</text>
+<rect x="520" y="236" width="220" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="530" y="254.5" font-size="12.5" fill="#1A1A1A">草神队</text>
+<path d="M722 248.0 L726 252.0 L730 248.0" fill="none" stroke="#6B6B6B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="752" y="254.5" font-size="12.5" fill="#005FB8">新建队伍…</text>
+<rect x="520" y="276" width="16" height="16" rx="3" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M524 284 L527 287 L532 280.5" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="544" y="288.6" font-size="13" fill="#1A1A1A">以后需要纳西妲的路线都用这支队伍</text>
+<circle cx="504" cy="320" r="7.5" fill="#FFFFFF" stroke="#8A8A8A" stroke-width="1.4"/>
+<text x="520" y="324.6" font-size="13" fill="#1A1A1A">仍用 采集队，跳过这 1 条</text>
+<text x="904" y="324.6" font-size="12" fill="#6B6B6B" text-anchor="end">可采 5/6 条</text>
+<line x1="496" y1="344" x2="904" y2="344" stroke="#EBEBEB" stroke-width="1"/>
+<text x="496" y="368" font-size="12.5" fill="#1A1A1A" font-weight="600">同样的提示也用于</text>
+<text x="496" y="390" font-size="12" fill="#6B6B6B">挖矿：诺艾尔、娜维娅、迪希雅、钟离、凝光 等 22 名角色</text>
+<text x="496" y="410" font-size="12" fill="#6B6B6B">水、雷、风、火元素采集：带对应元素的角色</text>
+<text x="496" y="430" font-size="12" fill="#6B6B6B">战斗：采集路线途中要打怪，改用战斗队伍</text>
+<line x1="480" y1="488" x2="920" y2="488" stroke="#EBEBEB" stroke-width="1"/>
+<rect x="496" y="498" width="58" height="30" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="512.0" y="517.6" font-size="13" fill="#1A1A1A">取消</text>
+<rect x="795" y="498" width="109" height="30" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M810.0 508.5 L817.2 513.0 L810.0 517.5 Z" fill="#FFFFFF"/>
+<text x="824.0" y="517.6" font-size="13" fill="#FFFFFF">保存并运行</text>
+<text x="940" y="32" font-size="15" fill="#1A1A1A" font-weight="600">队伍总览：谁在什么时候上场</text>
+<rect x="940" y="48" width="440" height="492" rx="8" fill="#FFFFFF" stroke="#D6D6D6" stroke-width="1"/>
+<rect x="956" y="64" width="36" height="36" rx="6" fill="#E9E9E9"/>
+<text x="974.0" y="87.5" font-size="15" fill="#555555" font-weight="600" text-anchor="middle">队</text>
+<text x="1002" y="80" font-size="14.5" fill="#1A1A1A" font-weight="600">队伍</text>
+<text x="1002" y="98" font-size="12" fill="#6B6B6B">改这里，所有用到它的素材一起变</text>
+<path d="M1352 74 l10 10 m0 -10 l-10 10" fill="none" stroke="#5F5F5F" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="940" y1="114" x2="1380" y2="114" stroke="#EBEBEB" stroke-width="1"/>
+<rect x="956" y="126" width="408" height="42" rx="5" fill="#FFFFFF" stroke="#EAEAEA" stroke-width="1"/>
+<text x="968" y="144" font-size="13" fill="#1A1A1A" font-weight="600">打秘境和首领</text>
+<text x="968" y="160" font-size="11.5" fill="#6B6B6B">切换到“国家队” · 策略自动选择</text>
+<text x="1334" y="152" font-size="12.5" fill="#1A1A1A" text-anchor="end">国家队</text>
+<path d="M1348 143 L1352 147 L1348 151" fill="none" stroke="#6B6B6B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="956" y="174" width="408" height="42" rx="5" fill="#FFFFFF" stroke="#EAEAEA" stroke-width="1"/>
+<text x="968" y="192" font-size="13" fill="#1A1A1A" font-weight="600">打怪路线</text>
+<text x="968" y="208" font-size="11.5" fill="#6B6B6B">怪物掉落、路上要打怪的采集</text>
+<text x="1334" y="200" font-size="12.5" fill="#9A9A9A" text-anchor="end">跟随上面</text>
+<path d="M1348 191 L1352 195 L1348 199" fill="none" stroke="#6B6B6B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="956" y="222" width="408" height="42" rx="5" fill="#FFFFFF" stroke="#EAEAEA" stroke-width="1"/>
+<text x="968" y="240" font-size="13" fill="#1A1A1A" font-weight="600">采集</text>
+<text x="968" y="256" font-size="11.5" fill="#6B6B6B">切换到“采集队”</text>
+<text x="1334" y="248" font-size="12.5" fill="#1A1A1A" text-anchor="end">采集队</text>
+<path d="M1348 239 L1352 243 L1348 247" fill="none" stroke="#6B6B6B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="956" y="288" font-size="13" fill="#1A1A1A" font-weight="600">需要特定角色的路线</text>
+<text x="1082" y="288" font-size="12" fill="#6B6B6B">没设置的，遇到时再问</text>
+<rect x="956" y="300" width="408" height="42" rx="5" fill="#FFFFFF" stroke="#EAEAEA" stroke-width="1"/>
+<text x="968" y="318" font-size="13" fill="#1A1A1A" font-weight="600">纳西妲</text>
+<text x="968" y="334" font-size="11.5" fill="#6B6B6B">长按战技范围采集</text>
+<text x="1334" y="326" font-size="12.5" fill="#1A1A1A" text-anchor="end">草神队</text>
+<path d="M1348 317 L1352 321 L1348 325" fill="none" stroke="#6B6B6B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="956" y="348" width="408" height="42" rx="5" fill="#FFFFFF" stroke="#EAEAEA" stroke-width="1"/>
+<text x="968" y="366" font-size="13" fill="#1A1A1A" font-weight="600">挖矿</text>
+<text x="968" y="382" font-size="11.5" fill="#6B6B6B">夜泊石、石珀、清水玉、矿物</text>
+<text x="1334" y="374" font-size="12.5" fill="#9A9A9A" text-anchor="end">未设置</text>
+<path d="M1348 365 L1352 369 L1348 373" fill="none" stroke="#6B6B6B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="956" y="396" width="408" height="42" rx="5" fill="#FFFFFF" stroke="#EAEAEA" stroke-width="1"/>
+<text x="968" y="414" font-size="13" fill="#1A1A1A" font-weight="600">水、雷、风、火元素</text>
+<text x="968" y="430" font-size="11.5" fill="#6B6B6B">采集前要先附着元素</text>
+<text x="1334" y="422" font-size="12.5" fill="#9A9A9A" text-anchor="end">未设置</text>
+<path d="M1348 413 L1352 417 L1348 421" fill="none" stroke="#6B6B6B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="940" y1="488" x2="1380" y2="488" stroke="#EBEBEB" stroke-width="1"/>
+<rect x="956" y="498" width="118" height="30" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="969.5" y="517.6" font-size="13" fill="#1A1A1A">管理全部队伍…</text>
+</svg>

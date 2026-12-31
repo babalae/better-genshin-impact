@@ -1,3 +1,4 @@
+using BetterGenshinImpact.GameTask.Common.Combat;
 using BetterGenshinImpact.GameTask.Common.Resin;
 using BetterGenshinImpact.GameTask.AutoFight.Strategy;
 using System;
@@ -27,22 +28,16 @@ using JsonSerializer = System.Text.Json.JsonSerializer;
 
 namespace BetterGenshinImpact.Pulonia.Services;
 
-/// <summary>一次性转换旧配置组、一条龙及 d-v3 数据；只产生预览，不调用旧执行引擎。</summary>
+/// <summary>一次性转换旧配置组与旧一条龙；只产生预览，不调用旧执行引擎。</summary>
 public sealed class PuloniaTaskLegacyImporter
 {
     /// <summary>新引擎注册的能力及参数约束。</summary>
     private readonly IReadOnlyList<PuloniaTaskDefinition> _definitions;
-    /// <summary>复用运行系统的资源版本范围。</summary>
-    private readonly PuloniaTaskResourceVersionService _versions;
     /// <summary>旧配置使用 System.Text.Json，保留其命名、枚举和忽略约定。</summary>
     private static readonly JsonSerializerOptions LegacyOptions = new(ConfigService.JsonOptions) { PropertyNameCaseInsensitive = true };
 
     /// <summary>建立独立导入器，不订阅全局状态。</summary>
-    public PuloniaTaskLegacyImporter(IReadOnlyList<PuloniaTaskDefinition> definitions, PuloniaTaskResourceCatalog catalog)
-    {
-        _definitions = definitions;
-        _versions = new PuloniaTaskResourceVersionService(catalog);
-    }
+    public PuloniaTaskLegacyImporter(IReadOnlyList<PuloniaTaskDefinition> definitions) => _definitions = definitions;
 
     /// <summary>有限读取源文件并完整转换，单个文件失败只加入差异报告，不生成半份计划。</summary>
     public async Task<PuloniaTaskImportResult> PrepareAsync(IReadOnlyList<string> files, AllConfig config, CancellationToken ct = default)
@@ -58,24 +53,14 @@ public sealed class PuloniaTaskLegacyImporter
                 var data = PuloniaTaskJson.Read<JObject>(json);
                 var name = Value<string>(data, "name") ?? Path.GetFileNameWithoutExtension(file);
                 var plan = new PuloniaTaskPlan { Name = name, RootTask = new PuloniaTask { Name = name }, Description = "导入自 " + Path.GetFullPath(file) };
-                if (Get(data, "root_task") is JObject root)
-                {
-                    plan.RootTask = ConvertGear(root, config, result, file + "/root_task", 0, refCount: new int[1]);
-                    if (plan.RootTask.TaskType != "group" || plan.RootTask.Source is not null)
-                        plan.RootTask = new PuloniaTask { Name = name, Children = [plan.RootTask] };
-                    plan.RootTask.RepeatCount = null;
-                    ApplyGroupConfig(Get(data, "group_config") as JObject, plan.RootTask, config, result, file);
-                    if (data.Properties().Any(p => Normalize(p.Name).Contains("trigger") || Normalize(p.Name).Contains("schedule")))
-                        result.Differences.Add(file + "：d-v3 的 Quartz 调度不自动启用，请在触发方式中重建并核对。");
-                }
-                else if (Get(data, "projects") is JArray)
+                if (Get(data, "projects") is JArray)
                     plan.RootTask = ConvertGroup(data, config, result, file);
                 else if (Get(data, "task_enabled_list") is JObject)
                     await ConvertDragonAsync(json, plan, config, result, file, ct).ConfigureAwait(false);
-                else throw new InvalidOperationException("未识别为旧配置组、一条龙或 d-v3 root_task 格式。");
+                else throw new InvalidOperationException("未识别为旧配置组或旧一条龙格式。");
                 // 名称重复可保留，UI 在提交前添加后缀；身份由稳定新 ID 决定。
                 CheckNodeCount(plan.RootTask);
-                await FreezeResourcesAsync(plan.RootTask, result, file, ct).ConfigureAwait(false);
+                DisableMissingResources(plan.RootTask, result, file);
                 PuloniaTaskValidator.ValidatePlan(plan);
                 result.Plans.Add(plan);
             }
@@ -163,59 +148,6 @@ public sealed class PuloniaTaskLegacyImporter
             target[property.Name] = property.Value.DeepClone();
     }
 
-    /// <summary>递归迁移 d-v3 树，保留父子开关和顺序；展开状态属于编辑器界面，不随计划导入。</summary>
-    private PuloniaTask ConvertGear(JObject data, AllConfig global, PuloniaTaskImportResult result, string location, int depth, int[] refCount)
-    {
-        if (depth > 64 || ++refCount[0] > 10000) throw new InvalidOperationException("d-v3 树超过层级或数量限制。");
-        var type = (Value<string>(data, "task_type") ?? "group").ToLowerInvariant();
-        var raw = Get(data, "parameters");
-        JObject parameters;
-        try { parameters = raw is JObject obj ? (JObject)obj.DeepClone() : string.IsNullOrWhiteSpace(raw?.Value<string>()) ? new JObject() : PuloniaTaskJson.Read<JObject>(raw!.Value<string>()!); }
-        catch (Exception) { parameters = new JObject { ["raw"] = raw?.DeepClone() }; }
-        var node = new PuloniaTask { Name = Value<string>(data, "name") ?? "导入任务", TaskType = type,
-            IsEnabled = Value<bool?>(data, "is_enabled") ?? true,
-            Path = Value<string>(data, "path") };
-        if (type is "group" or "root") node.TaskType = "group";
-        else if (type == "javascript")
-        {
-            node.Path = Value<string>(parameters, "folder_name") ?? node.Path;
-            node.Parameters["settings"] = Get(parameters, "context")?.DeepClone() ?? new JObject();
-        }
-        else if (type is "pathing" or "keymouse")
-            node.Path = Value<string>(parameters, "path") ?? Value<string>(parameters, "file_path") ?? Value<string>(parameters, "raw") ?? node.Path;
-        else if (type == "shell")
-        {
-            if (string.IsNullOrWhiteSpace(node.Path)) Unsupported(node, data, result, location, "旧 Shell 未明确保存命令");
-            else SetShellCommand(node, node.Path);
-        }
-        else Unsupported(node, data, result, location, "反射方法或未知类型没有显式注册映射");
-        if (type is "javascript" or "pathing" && Get(parameters, "pathing_party_config") is JObject party)
-        {
-            // 行走设置写成节点共享设置；目录引用转为分组后，设置随节点保留在引用分组上。
-            var config = JsonSerializer.Deserialize<PathingPartyConfig>(party.ToString(), LegacyOptions)!;
-            MergeSettings(node.Settings, ToSharedSettings(new ScriptGroupConfig { PathingConfig = config }, global, false, result, location));
-        }
-        if (Value<bool?>(data, "is_directory") == true && type is "pathing" or "keymouse")
-        {
-            var definition = _definitions.First(d => d.TaskType == type);
-            node.TaskType = "group";
-            node.Source = new PuloniaTaskSource { Kind = "directory", TaskType = type, Path = Path.GetFullPath(node.Path!, definition.ResourceBaseDirectory!) };
-            node.Parameters = new JObject(); node.Path = null;
-        }
-        if (Get(data, "children") is JArray children && children.Count > 0)
-        {
-            if (children.Any(child => child is not JObject)) throw new InvalidOperationException("children 含非对象项，不能只导入部分树。");
-            if (node.TaskType != "group" || node.Source is not null) Unsupported(node, data, result, location, "叶子或目录引用含可编辑子项");
-            else foreach (var child in children.OfType<JObject>()) node.Children.Add(ConvertGear(child, global, result, location + "/" + node.Name, depth + 1, refCount));
-        }
-        var known = new HashSet<string>(new[] { "foldername", "context", "pathingpartyconfig", "path", "filepath", "raw" });
-        if (parameters.Properties().Any(p => !known.Contains(Normalize(p.Name))))
-        {
-            Unsupported(node, data, result, location, "含无法映射的参数：" + string.Join("、", parameters.Properties().Where(p => !known.Contains(Normalize(p.Name))).Select(p => p.Name)));
-        }
-        return node;
-    }
-
     /// <summary>将旧一条龙转成计划；被隐式借用的功能设置按导入时的值写入任务参数。</summary>
     private async Task ConvertDragonAsync(string json, PuloniaTaskPlan plan, AllConfig config, PuloniaTaskImportResult result, string location, CancellationToken ct)
     {
@@ -232,7 +164,11 @@ public sealed class PuloniaTaskLegacyImporter
             JObject? values = null;
             switch (name)
             {
-                case "领取邮件": node.TaskType = PuloniaSoloTaskExecutor.ToTaskType(ClaimMailRewardsTask.TaskId); break;
+                case "领取邮件": // 旧任务名，已被“领取兑换码与邮件”替换
+                case "领取兑换码与邮件":
+                    node.Name = "领取兑换码与邮件";
+                    node.TaskType = PuloniaSoloTaskExecutor.ToTaskType(ClaimRedeemCodeAndMailTask.TaskId);
+                    break;
                 case "合成树脂":
                     node.TaskType = PuloniaSoloTaskExecutor.ToTaskType(GoToCraftingBenchTask.TaskId);
                     node.Parameters = ToParameters(new CraftCondensedResinParam { Country = dragon.CraftingBenchCountry, MinResinToKeep = ResinUsageLegacyMapper.NormalizeMinResinToKeep(dragon.MinResinToKeep) });
@@ -261,7 +197,7 @@ public sealed class PuloniaTaskLegacyImporter
                     {
                         values[PuloniaSoloTaskExecutor.BossTotalRunCountLimitParameter] = dragon.AutoBossTotalRunCountLimit;
                         node.IsEnabled = false;
-                        result.Differences.Add(location + "/" + name + "：累计上限已迁入；旧已完成次数无账户证据，未迁入，节点暂时禁用，请核对后启用。");
+                        result.Differences.Add(location + "/" + name + "：累计上限已迁入；旧已完成次数无账号证据，未迁入，节点暂时禁用，请核对后启用。");
                     }
                     break;
                 case "自动幽境危战":
@@ -290,7 +226,22 @@ public sealed class PuloniaTaskLegacyImporter
             if (nodeCount > 10000) throw new InvalidOperationException("旧一条龙展开配置组后超过一万个节点。");
         }
         if (!string.IsNullOrEmpty(dragon.NextTaskId)) result.Differences.Add(location + "：旧从此执行标记未当作新历史断点导入。");
-        if (!string.IsNullOrEmpty(dragon.CompletionAction)) result.Differences.Add(location + "：完成后操作“" + dragon.CompletionAction + "”未自动执行，请显式配置后处理步骤。");
+        // 旧一条龙固定在结束时检查每日奖励并发送开始、结束通知，导入后保持一致，可在“完成后”中关闭
+        plan.Completion = new PuloniaPlanCompletion
+        {
+            Action = dragon.CompletionAction switch
+            {
+                "关闭游戏" => PuloniaCompletionAction.CloseGame,
+                "关闭软件" => PuloniaCompletionAction.CloseApp,
+                "关闭游戏和软件" => PuloniaCompletionAction.CloseGameAndApp,
+                "关机" => PuloniaCompletionAction.Shutdown,
+                _ => PuloniaCompletionAction.None
+            },
+            CheckRewards = true,
+            Notify = true
+        };
+        if (plan.Completion.Action != PuloniaCompletionAction.None)
+            result.Differences.Add(location + "：完成后操作“" + dragon.CompletionAction + "”已导入到“完成后”，请核对后再运行。");
         result.Differences.Add(location + "：秘境、首领、幽境和地脉花的隐式业务配置已按导入时的全局配置写入各任务参数，战斗策略按名称保存并在运行时解析；旧领取流程结果仍需核验。");
     }
 
@@ -304,11 +255,10 @@ public sealed class PuloniaTaskLegacyImporter
     private static AutoDomainParam CreateDomainParam(AllConfig config, OneDragonFlowConfig dragon)
     {
         var domain = config.AutoDomainConfig;
-        var strategy = string.IsNullOrEmpty(config.AutoFightConfig.StrategyName) ? CombatStrategyResolver.AutoSelectName : config.AutoFightConfig.StrategyName;
         // 内部构造不加载全局业务默认值，全部字段在这里显式填写
-        var param = new AutoDomainParam(strategy)
+        var param = new AutoDomainParam(config.AutoFightConfig.StrategyName)
         {
-            PartyName = dragon.PartyName,
+            Combat = CombatSetup.FromAutoFightConfig(dragon.PartyName, null, config.AutoFightConfig),
             DomainName = dragon.DomainName,
             SundaySelectedValue = dragon.SundayEverySelectedValue,
             AutoArtifactSalvage = domain.AutoArtifactSalvage,
@@ -328,15 +278,14 @@ public sealed class PuloniaTaskLegacyImporter
     }
 
     /// <summary>
-    /// 自动首领讨伐：首领设置全部来自一条龙，战斗配置冻结导入时的全局自动战斗配置。
+    /// 自动首领讨伐：首领设置全部来自一条龙，打法取导入时的全局自动战斗配置。
     /// 策略路径保存策略名，后续修改策略名或路径都由任务按 CombatStrategyResolver 解析。
     /// </summary>
     private static AutoBossParam CreateBossParam(AllConfig config, OneDragonFlowConfig dragon)
     {
         var strategy = string.IsNullOrWhiteSpace(dragon.AutoBossStrategyName) ? CombatStrategyResolver.AutoSelectName : dragon.AutoBossStrategyName;
-        var param = AutoBossParam.CreateWithoutDefaultConfig(strategy);
+        var param = AutoBossParam.CreateWithoutDefaultConfig(strategy, config.AutoFightConfig);
         param.BossName = dragon.AutoBossName;
-        param.StrategyName = strategy;
         param.TeamName = dragon.AutoBossTeamName;
         param.ResinUsage = ResinUsageLegacyMapper.FromBoss(dragon.AutoBossSpecifyRunCount,
             dragon.AutoBossRunCount, dragon.AutoBossUseTransientResin, dragon.AutoBossUseFragileResin);
@@ -344,40 +293,30 @@ public sealed class PuloniaTaskLegacyImporter
         param.ReturnToStatueAfterEachRound = dragon.AutoBossReturnToStatueAfterEachRound;
         param.RewardRecognitionEnabled = dragon.AutoBossRewardRecognitionEnabled;
         param.Timeout = dragon.AutoBossTimeout;
-        // 随后立即序列化，引用全局对象不会被保存下来，任务参数里得到的是导入时的副本
-        param.FightConfig = config.AutoFightConfig;
         return param;
     }
 
     /// <summary>
-    /// 自动幽境危战：业务设置来自导入时的幽境配置；策略路径留空，运行时按策略名解析，导入的计划可以跨机器使用。
+    /// 自动幽境危战：业务设置来自导入时的幽境配置；策略保存名称，运行时再解析，导入的计划可以跨机器使用。
     /// </summary>
     private static AutoStygianOnslaughtParam CreateStygianParam(AllConfig config)
     {
         var stygian = config.AutoStygianOnslaughtConfig;
-        return new AutoStygianOnslaughtParam(stygian)
+        return new AutoStygianOnslaughtParam(stygian, config.AutoFightConfig)
         {
-            CombatScriptBagPath = string.Empty,
-            StrategyName = string.IsNullOrWhiteSpace(stygian.StrategyName) ? CombatStrategyResolver.AutoSelectName : stygian.StrategyName,
             MaxArtifactStar = config.AutoArtifactSalvageConfig.MaxArtifactStar
         };
     }
 
     /// <summary>
     /// 自动地脉花：业务设置来自导入时的地脉花配置，次数、树脂耗尽、取小值和一条龙模式来自一条龙；
-    /// 地脉花战斗配置没有策略时补全为全局自动战斗配置，最后仍为空则按队伍自动选择。
+    /// 地脉花战斗配置没有策略时，参数类会改取导入时的全局自动战斗配置。
     /// </summary>
     private static AutoLeyLineOutcropParam CreateLeyLineParam(AllConfig config, OneDragonFlowConfig dragon)
     {
         var source = config.AutoLeyLineOutcropConfig;
-        // 先复制战斗配置，补全策略时不能改写全局配置
-        var fight = SoloTaskJson.Deserialize<AutoLeyLineOutcropFightConfig>(
-            SoloTaskJson.Serialize(source.FightConfig ?? new AutoLeyLineOutcropFightConfig()));
-        if (string.IsNullOrWhiteSpace(fight.StrategyName)) fight.CopyFromAutoFightConfig(config.AutoFightConfig);
-        if (string.IsNullOrWhiteSpace(fight.StrategyName)) fight.StrategyName = CombatStrategyResolver.AutoSelectName;
-        var param = new AutoLeyLineOutcropParam(source)
+        var param = new AutoLeyLineOutcropParam(source, config.AutoFightConfig)
         {
-            FightConfig = fight,
             OneDragonMode = dragon.LeyLineOneDragonMode
         };
         // 一条龙保存模式与次数，补充开关仍来自导入时的地脉花配置。
@@ -405,26 +344,27 @@ public sealed class PuloniaTaskLegacyImporter
         return runDays.Any(run => run) || dayValues.Any(value => !string.IsNullOrWhiteSpace(value));
     }
 
-    /// <summary>读取当前资源指纹，失败时保留节点和参数并禁用。</summary>
-    private async Task FreezeResourcesAsync(PuloniaTask node, PuloniaTaskImportResult result, string location, CancellationToken ct)
+    /// <summary>旧配置只引用本地资源；文件或 JS 项目目录不存在时保留节点和参数并禁用。</summary>
+    private void DisableMissingResources(PuloniaTask node, PuloniaTaskImportResult result, string location)
     {
-        try
+        if (node.TaskType is "javascript" or "pathing" or "keymouse")
         {
-            var version = await _versions.ReadCurrentVersionAsync(node, _definitions, ct).ConfigureAwait(false);
-            if (node.Source?.Kind == "directory") node.Source.Version = version; else node.ResourceVersion = version;
+            var directory = _definitions.First(definition => definition.TaskType == node.TaskType).ResourceBaseDirectory!;
+            var path = Path.GetFullPath(node.Path ?? string.Empty, directory);
+            if (node.TaskType == "javascript" ? !File.Exists(Path.Combine(path, "manifest.json")) : !File.Exists(path))
+            {
+                node.IsEnabled = false;
+                result.Differences.Add(location + "/" + node.Name + "：资源不可用，节点暂时禁用，找不到 " + path);
+            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            node.IsEnabled = false; result.Differences.Add(location + "/" + node.Name + "：资源不可用，节点暂时禁用，" + ex.Message);
-        }
-        foreach (var child in node.Children) await FreezeResourcesAsync(child, result, location + "/" + node.Name, ct).ConfigureAwait(false);
+        foreach (var child in node.Children) DisableMissingResources(child, result, location + "/" + node.Name);
     }
 
     /// <summary>保留无法映射的原始数据，禁止误当作可执行能力。</summary>
     private static void Unsupported(PuloniaTask node, JObject raw, PuloniaTaskImportResult result, string location, string reason)
     {
         node.TaskType = "legacy.unsupported"; node.IsEnabled = false; node.Source = null; node.Children.Clear();
-        node.Settings = new JObject(); node.ProfileId = null;
+        node.Settings = new JObject();
         node.Parameters = new JObject { ["legacy_data"] = raw.DeepClone() };
         result.Differences.Add(location + "：" + reason + "；原数据保留为禁用步骤。");
     }

@@ -1,7 +1,7 @@
 # 悬浮小窗（攻略小窗）设计
 
 状态：实施中（第 2 版，2026-10-29）。首版代码已完成并通过编译和视图加载检查，待游戏内验证（第 15 节验收场景、17.3 实测项）。第 2 版的变更见 17.4。  
-相关文档：[基础设施统一（WebView2 见第 8 节）](infrastructure-foundation.md) · [遮罩窗口](mask-window.md) · [实时触发器](realtime-trigger.md) · [独立任务合同](task-contract.md) · [配置持久化](config-persistence.md) · [GameRuntime](game-runtime.md) · [实例能力边界](instance-capability-boundaries.md)  
+相关文档：[基础设施统一（WebView2 见第 8 节）](infrastructure-foundation.md) · [遮罩窗口](mask-window.md) · [实时触发器](realtime-trigger.md) · [独立任务合同](task-contract.md) · [GameRuntime](game-runtime.md) · [多账号、多开与多配置（含设置保存）](account-first.md)  
 参考项目：[随引 GuideMate](https://github.com/vibub/GuideMate)（MIT 许可，Windows 攻略视频跟随工具）。本文参考它的交互和已经验证过的技术路线，不复用代码。
 
 ## 1. 目标
@@ -54,7 +54,7 @@
 
 不包含：
 
-- 导航辅助（用 SIFT 匹配小地图位置）。按需求本期不设计、不实现。
+- 导航辅助（用 SIFT 匹配小地图位置）。按需求本期不设计、不实现，另见[视频跟跑设计](guide-route.md)。
 - 参考项目中的本地视频播放、导入字幕文件、B 站弹幕搬到桌面、鼠标 X 光透明孔、攻略画面箭头识别、Chrome 登录同步。
 - 多标签页、下载视频、绕过网站的登录和会员限制。
 - 云原神网页版实例、桌面分身等子实例中使用（Q3）。
@@ -279,7 +279,7 @@ stateDiagram-v2
 
 - 有可配置快捷键的按钮在提示中写出对应快捷键，例如“鼠标穿透（Ctrl+Alt+P）”；没绑定时不写。
 - 在窗口栏空白处滚动鼠标调整不透明度。
-- 宽度不够时按优先级把按钮收进 ⋯ 菜单，每一档都给标题留出至少约 60 DIP：小于 640 收“网页”区，小于 560 收 ⌨ ◎，小于 500 收“收藏”区，小于 430 收倍速、🔊、CC、⛶。⏯、⚙、⋯、—、✕ 始终保留，最小宽度 320 DIP 时也能放下。默认宽度 480 DIP 时显示播放区全部按钮。
+- 宽度不够时按优先级把按钮收进 ⋯ 菜单，每一档都给标题留出至少约 60 DIP：小于 666 收“网页”区，小于 586 收 ⌨ ◎，小于 526 收“收藏”区，小于 456 收倍速、🔊、CC、跟跑、⛶。⏯、⚙、⋯、—、✕ 始终保留，最小宽度 320 DIP 时也能放下。默认宽度 480 DIP 时显示播放区全部按钮。
 - 编辑地址时收起标题以外的全部按钮，地址框占满整条窗口栏。
 - “始终置顶”不放在窗口栏上（很少切换），在 ⚙ 菜单中。
 
@@ -450,6 +450,7 @@ sequenceDiagram
 | 不透明度降低 | `GuideOpacityDownHotkey` | 空 | 全局热键 |
 | 鼠标穿透开关 | `GuideClickThroughHotkey` | 空 | 全局热键 |
 | 字幕浮窗开关 | `GuideSubtitleHotkey` | 空 | 全局热键 |
+| 视频跟跑开关 | `GuideRouteHotkey` | 空 | 全局热键 |
 
 - 每项仍按 `HotKeyConfig` 的约定保存“快捷键 + 类型”两个属性；除表中四项外，其余快捷键值均为 `""`。
 - 四个方向键均使用键鼠监听，按键会同时传给游戏。
@@ -816,6 +817,7 @@ classDiagram
         +ToggleInteraction()
         +ToggleImmersive()
         +ToggleSubtitle()
+        +ToggleRoute()
         +ChangeOpacity(step)
         +OpenFromClipboard()
     }

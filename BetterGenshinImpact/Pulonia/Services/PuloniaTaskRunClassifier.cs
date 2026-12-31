@@ -14,8 +14,14 @@ public static class PuloniaTaskRunClassifier
     /// <summary>节点因自身或祖先关闭而未执行的原因码；界面据此把未启用的任务与真正的跳过分开展示。</summary>
     public const string DisabledReason = "task.disabled";
 
-    /// <summary>续跑时节点已在原运行中完成或位于显式起点之前、因而未执行的原因码。</summary>
-    public const string ResumeSkippedReason = "task.resume_skipped";
+    /// <summary>从指定任务开始运行时，位于起始任务之前、因而未执行的原因码。</summary>
+    public const string BeforeStartReason = "task.before_start";
+
+    /// <summary>地址是否就是指定节点，或位于该节点的子树内；按完整地址段比较。</summary>
+    /// <param name="address">要判断的任务地址。</param>
+    /// <param name="rootAddress">子树根节点的完整地址。</param>
+    public static bool IsInSubtree(string address, string rootAddress)
+        => address == rootAddress || address.StartsWith(rootAddress + "/", StringComparison.Ordinal);
 
     /// <summary>
     /// 业务结果是否不确定：已执行未核验、部分成功或待人工核对，都需要核对游戏状态。
@@ -31,15 +37,6 @@ public static class PuloniaTaskRunClassifier
         => results.Any(item => IsUncertainOutcome(item.OutcomeKind));
 
     /// <summary>
-    /// 沿用历史快照重放前是否需要用户明确承担不确定结果：运行待处理，或任一节点最后一次尝试的结果不确定。
-    /// </summary>
-    public static bool RequiresReplayConfirmation(PuloniaTaskRunStatus status, IEnumerable<PuloniaTaskNodeResult> results)
-        => status == PuloniaTaskRunStatus.NeedsAttention
-           || results.GroupBy(item => item.TaskAddress, StringComparer.Ordinal)
-               .Select(group => group.Last())
-               .Any(item => IsUncertainOutcome(item.OutcomeKind));
-
-    /// <summary>
     /// 运行是否仍未结束（排队、运行中或停止中），此时仍可请求取消。
     /// </summary>
     public static bool IsActive(PuloniaTaskRunStatus status)
@@ -53,9 +50,8 @@ public static class PuloniaTaskRunClassifier
         // 停止中仍属于未结束的活跃状态，与运行中一样延续强调色。
         PuloniaTaskRunStatus.Running or PuloniaTaskRunStatus.Cancelling => PuloniaTaskRunStatusCategory.Running,
         PuloniaTaskRunStatus.Succeeded => PuloniaTaskRunStatusCategory.Success,
-        // 超时按失败处理，与状态筛选的“失败 / 超时”分组保持一致。
-        PuloniaTaskRunStatus.Failed or PuloniaTaskRunStatus.TimedOut => PuloniaTaskRunStatusCategory.Failed,
-        // 中断通常需要人工续跑或核对，与待处理一样使用警示色。
+        PuloniaTaskRunStatus.Failed => PuloniaTaskRunStatusCategory.Failed,
+        // 中断通常需要人工核对或重新运行，与待处理一样使用警示色。
         PuloniaTaskRunStatus.NeedsAttention or PuloniaTaskRunStatus.Interrupted => PuloniaTaskRunStatusCategory.Attention,
         _ => PuloniaTaskRunStatusCategory.Neutral
     };
@@ -82,8 +78,7 @@ public static class PuloniaTaskRunClassifier
     public static PuloniaTaskSubtreeStatus ClassifySubtree(string addressPrefix, PuloniaTaskRunStatus status,
         string? currentTaskAddress, IEnumerable<PuloniaTaskNodeResult> nodeResults)
     {
-        bool Contains(string? address) => address is not null
-            && (address == addressPrefix || address.StartsWith(addressPrefix + "/", StringComparison.Ordinal));
+        bool Contains(string? address) => address is not null && IsInSubtree(address, addressPrefix);
         var results = nodeResults.Where(item => Contains(item.TaskAddress)).ToArray();
 
         // 优先级：执行中 > 失败 > 待核验 > 全部完成 > 尚未执行 / 已跳过或停止

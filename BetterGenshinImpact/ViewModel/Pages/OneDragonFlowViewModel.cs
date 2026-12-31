@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using BetterGenshinImpact.Model;
@@ -19,7 +20,7 @@ using BetterGenshinImpact.GameTask.Common.Job;
 using BetterGenshinImpact.GameTask.OneDragon;
 using BetterGenshinImpact.GameTask.SoloTask;
 using BetterGenshinImpact.GameTask.SoloTask.Execution;
-using BetterGenshinImpact.Service.Instance;
+using BetterGenshinImpact.ViewModel.Games;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Service;
@@ -188,7 +189,7 @@ public partial class OneDragonFlowViewModel : ViewModel
                 }
                 if (pickTaskCount == 1)
                 {
-                    Toast.Success("一条龙任务添加成功");
+                    Toast.Success(I18nService.Instance.Translate("一条龙任务添加成功"));
                 }
             }
             else
@@ -196,13 +197,13 @@ public partial class OneDragonFlowViewModel : ViewModel
                 TaskList.Add(taskItem);
                 if (pickTaskCount == 1)
                 {
-                    Toast.Success("配置组添加成功");
+                    Toast.Success(I18nService.Instance.Translate("配置组添加成功"));
                 }
             }
         }
         if (pickTaskCount > 1)
         {
-            Toast.Success(pickTaskCount + " 个任务添加成功");  
+            Toast.Success(pickTaskCount + I18nService.Instance.Translate(" 个任务添加成功"));
         }
     }
 
@@ -239,22 +240,28 @@ public partial class OneDragonFlowViewModel : ViewModel
     /// <summary>
     /// 创建一条龙页面 ViewModel
     /// </summary>
-    /// <param name="config">配置根：由 DI 容器注入单例</param>
-    /// <param name="instanceService">多实例连接与独立任务操作服务</param>
+    /// <param name="games">各账号的游戏</param>
     /// <param name="soloTaskRegistry">独立任务注册表</param>
     /// <param name="configService">配置服务，启动前把配置落盘供目标实例读取</param>
     /// <param name="dialogs">公共树脂弹窗服务。</param>
-    public OneDragonFlowViewModel(AllConfig config, InstanceService instanceService,
+    public OneDragonFlowViewModel(AccountGameActions games,
         SoloTaskRegistry soloTaskRegistry, IConfigService configService, IResinSettingsDialogs? dialogs = null)
     {
-        Config = config;
-        var domainConfig = Config.AutoDomainConfig;
-        DomainResin = ResinUsageConfigBinding.Create("自动秘境", AutoDomainTask.ResinCapability, domainConfig,
-            domainConfig.EnsureResinUsage, value => domainConfig.ResinUsage = value, dialogs);
+        Config = configService.Get();
+        DomainResin = ResinUsageConfigBinding.Create("自动秘境", AutoDomainTask.ResinCapability, Config,
+            account => account.AutoDomainConfig, section => section.EnsureResinUsage(), (section, value) => section.ResinUsage = value, dialogs);
+        // 每个账号各自记住选中的配置；页面还没有打开过时不需要刷新
+        Config.AccountChanged += _ =>
+        {
+            if (ConfigList.Count > 0)
+            {
+                InitConfigList();
+            }
+        };
         AutoFightViewModel = new AutoFightViewModel(Config);
 
-        // 启动按钮复用独立任务的按钮行为：单实例直接启停，多实例打开实例管理窗口
-        _soloTaskButtonController = new SoloTaskButtonController(instanceService, soloTaskRegistry, configService,
+        // 启动按钮复用独立任务的按钮行为
+        _soloTaskButtonController = new SoloTaskButtonController(games, soloTaskRegistry, configService,
             [OneDragonSoloTaskState]);
         _soloTaskButtonController.Refreshed += OnSoloTaskButtonRefreshed;
         OneDragonFlowConfigStore.AutoBossCompletedRunCountSaved += OnAutoBossCompletedRunCountSaved;
@@ -377,7 +384,7 @@ public partial class OneDragonFlowViewModel : ViewModel
     {
         if (SelectedConfig == null || SelectedTask == null)
         {
-            Toast.Warning("请先选择配置组和任务");
+            Toast.Warning(I18nService.Instance.Translate("请先选择配置组和任务"));
             return;
         }
 
@@ -385,7 +392,7 @@ public partial class OneDragonFlowViewModel : ViewModel
         if (itemToDelete != null)
         {
             TaskList.Remove(itemToDelete);
-            Toast.Information("已经删除");
+            Toast.Information(I18nService.Instance.Translate("已经删除"));
         }
     }
 
@@ -431,7 +438,7 @@ public partial class OneDragonFlowViewModel : ViewModel
     private void SaveActionConfig()
     {
         SaveConfig();
-        Toast.Information("排序已保存");
+        Toast.Information(I18nService.Instance.Translate("排序已保存"));
     }
 
     [RelayCommand]
@@ -449,7 +456,7 @@ public partial class OneDragonFlowViewModel : ViewModel
         }
 
         SelectedConfig.AutoBossCompletedRunCount = 0;
-        Toast.Information("首领讨伐累计成功领奖次数已清空");
+        Toast.Information(I18nService.Instance.Translate("首领讨伐累计成功领奖次数已清空"));
     }
 
     public void SetSomeSelectedConfig(OneDragonFlowConfig? selected)
@@ -513,58 +520,18 @@ public partial class OneDragonFlowViewModel : ViewModel
         catch (Exception e)
         {
             _logger.LogDebug(e, "保存配置时失败");
-            Toast.Error("保存配置时失败");
+            Toast.Error(I18nService.Instance.Translate("保存配置时失败"));
         }
     }
     
-    private bool _autoRun = true;
-    
-    [RelayCommand]
-    private void OnLoaded()
-    {
-        // 组件首次加载时运行一次。
-        if (!_autoRun)
-        {
-            return;
-        }
-        _autoRun = false;
-        //
-        var cmdOptions = CommandLineOptions.Instance;
-        if (cmdOptions.Action == CommandLineAction.StartOneDragon)
-        {
-            // 通过命令行参数启动一条龙。
-            if (cmdOptions.OneDragonConfigName != null)
-            {
-                // 从命令行参数中提取一条龙配置名称。
-                _logger.LogInformation($"参数指定的一条龙配置：{cmdOptions.OneDragonConfigName}");
-                var argsOneDragonConfig = ConfigList.FirstOrDefault(x =>
-                    string.Equals(x.Name, cmdOptions.OneDragonConfigName, StringComparison.Ordinal));
-                if (argsOneDragonConfig != null)
-                {
-                    // 设定配置，配置下拉框会选定。
-                    SelectedConfig = argsOneDragonConfig;
-                    // 调用选定更新函数。
-                    OnConfigDropDownChanged();
-                }
-                else
-                {
-                    _logger.LogWarning("未找到，请检查。");
-                }
-            }
-            // 异步执行一条龙：命令行只针对当前实例，不打开实例管理窗口
-            Toast.Information($"命令行一条龙「{SelectedConfig?.Name}」。");
-            _ = StartOnCurrentInstanceAsync();
-        }
-    }
-
     /// <summary>
-    /// 一条龙启动按钮与快捷键的统一入口：单实例时直接启动或停止，多实例时打开实例管理窗口
+    /// 一条龙启动按钮与快捷键的统一入口：为界面选择的账号启动或停止
     /// </summary>
     /// <param name="taskId">任务标识，固定为一条龙</param>
     [RelayCommand(AllowConcurrentExecutions = false)]
     private Task ManageSoloTask(string taskId)
     {
-        return _soloTaskButtonController.ManageAsync(taskId, BuildOneDragonDefinitionAsync);
+        return _soloTaskButtonController.ToggleAsync(taskId, BuildOneDragonDefinitionAsync);
     }
 
     /// <summary>
@@ -581,7 +548,7 @@ public partial class OneDragonFlowViewModel : ViewModel
 
         if (SelectedConfig == null || !TaskList.Any(t => t.IsEnabled))
         {
-            Toast.Warning("请先选择任务");
+            Toast.Warning(I18nService.Instance.Translate("请先选择任务"));
             return null;
         }
 
@@ -616,37 +583,11 @@ public partial class OneDragonFlowViewModel : ViewModel
     }
 
     /// <summary>
-    /// 在当前实例启动一条龙（命令行入口）
-    /// </summary>
-    private async Task StartOnCurrentInstanceAsync()
-    {
-        try
-        {
-            var definition = await BuildOneDragonDefinitionAsync();
-            if (definition is null)
-            {
-                return;
-            }
-
-            var response = await _soloTaskButtonController.StartOnCurrentInstanceAsync(definition);
-            if (!response.Accepted)
-            {
-                Toast.Warning(response.ErrorMessage ?? "当前实例拒绝启动一条龙。");
-            }
-        }
-        catch (Exception e)
-        {
-            _logger.LogError(e, "命令行启动一条龙失败");
-            Toast.Error($"命令行启动一条龙失败：{e.Message}");
-        }
-    }
-
-    /// <summary>
-    /// 一条龙在任一实例运行结束后，从文件重新读取首领讨伐累计次数：子实例中的累计结果不会自动同步到本进程
+    /// 一条龙运行结束后，从文件重新读取首领讨伐累计次数：后台进程中的累计结果不会自动同步到本进程
     /// </summary>
     private void OnSoloTaskButtonRefreshed(object? sender, EventArgs e)
     {
-        var isRunning = OneDragonSoloTaskState.ActiveRunCount > 0;
+        var isRunning = OneDragonSoloTaskState.IsRunning;
         if (_wasOneDragonRunning && !isRunning)
         {
             ReloadAutoBossCompletedRunCounts();
@@ -720,7 +661,7 @@ public partial class OneDragonFlowViewModel : ViewModel
         }
 
         SaveConfig();
-        Toast.Success($"已复制任务: {taskItem.Name}");
+        Toast.Success(string.Format(I18nService.Instance.Translate("已复制任务: {0}"), taskItem.Name));
     }
 
     [RelayCommand]
@@ -730,7 +671,7 @@ public partial class OneDragonFlowViewModel : ViewModel
 
         TaskList.Remove(taskItem);
         SaveConfig();
-        Toast.Success($"已删除任务: {taskItem.Name}");
+        Toast.Success(string.Format(I18nService.Instance.Translate("已删除任务: {0}"), taskItem.Name));
     }
 
     [RelayCommand]
@@ -739,12 +680,12 @@ public partial class OneDragonFlowViewModel : ViewModel
         if (taskItem == null) return;
         if (SelectedConfig == null)
         {
-            Toast.Warning("请先选择一条龙配置单");
+            Toast.Warning(I18nService.Instance.Translate("请先选择一条龙配置单"));
             return;
         }
         if (!taskItem.IsEnabled)
         {
-            Toast.Warning($"当前任务 <{taskItem.Name}> 已禁用，请先启用后再从此开始执行");
+            Toast.Warning(string.Format(I18nService.Instance.Translate("当前任务 <{0}> 已禁用，请先启用后再从此开始执行"), taskItem.Name));
             return;
         }
 
@@ -753,7 +694,7 @@ public partial class OneDragonFlowViewModel : ViewModel
         {
             task.IsNextTask = task.Id == taskItem.Id;
         }
-        Toast.Success($"设置从 <{taskItem.Name}> 开始执行任务列表");
+        Toast.Success(string.Format(I18nService.Instance.Translate("设置从 <{0}> 开始执行任务列表"), taskItem.Name));
         SaveConfig();
     }
 
@@ -770,19 +711,19 @@ public partial class OneDragonFlowViewModel : ViewModel
     {
         if (SelectedConfig == null)
         {
-            Toast.Warning("请先选择一条龙配置单");
+            Toast.Warning(I18nService.Instance.Translate("请先选择一条龙配置单"));
             return;
         }
 
         var currentTask = SelectedTask;
         if (currentTask == null)
         {
-            Toast.Warning("请先选择要从此开始执行的任务");
+            Toast.Warning(I18nService.Instance.Translate("请先选择要从此开始执行的任务"));
             return;
         }
         if (!currentTask.IsEnabled)
         {
-            Toast.Warning($"当前任务 <{currentTask.Name}> 已禁用，请先启用后再从此开始执行");
+            Toast.Warning(string.Format(I18nService.Instance.Translate("当前任务 <{0}> 已禁用，请先启用后再从此开始执行"), currentTask.Name));
             return;
         }
 
@@ -791,7 +732,7 @@ public partial class OneDragonFlowViewModel : ViewModel
         {
             task.IsNextTask = task.Id == currentTask.Id;
         }
-        Toast.Success($"设置从 <{currentTask.Name}> 开始执行任务列表");
+        Toast.Success(string.Format(I18nService.Instance.Translate("设置从 <{0}> 开始执行任务列表"), currentTask.Name));
         SaveConfig();
     }
 
@@ -800,7 +741,7 @@ public partial class OneDragonFlowViewModel : ViewModel
     {
         if (SelectedConfig == null)
         {
-            Toast.Warning("请先选择一条龙配置单");
+            Toast.Warning(I18nService.Instance.Translate("请先选择一条龙配置单"));
             return;
         }
 
@@ -809,7 +750,7 @@ public partial class OneDragonFlowViewModel : ViewModel
         {
             task.IsNextTask = false;
         }
-        Toast.Success("清除从此执行标记完成");
+        Toast.Success(I18nService.Instance.Translate("清除从此执行标记完成"));
         SaveConfig();
     }
 
@@ -817,13 +758,13 @@ public partial class OneDragonFlowViewModel : ViewModel
     private void OnAddConfig()
     {
         // 添加配置
-        var str = PromptDialog.Prompt("请输入一条龙配置名称", "新增一条龙配置");
+        var str = PromptDialog.Prompt(I18nService.Instance.Translate("请输入一条龙配置名称"), I18nService.Instance.Translate("新增一条龙配置"));
         if (!string.IsNullOrEmpty(str))
         {
             // 检查是否已存在
             if (ConfigList.Any(x => x.Name == str))
             {
-                Toast.Warning($"一条龙配置 {str} 已经存在，请勿重复添加");
+                Toast.Warning(string.Format(I18nService.Instance.Translate("一条龙配置 {0} 已经存在，请勿重复添加"), str));
             }
             else
             {
@@ -841,7 +782,7 @@ public partial class OneDragonFlowViewModel : ViewModel
     {
         if (SelectedConfig == null)
         {
-            Toast.Warning("请先选择要删除的配置");
+            Toast.Warning(I18nService.Instance.Translate("请先选择要删除的配置"));
             return;
         }
 
@@ -849,8 +790,8 @@ public partial class OneDragonFlowViewModel : ViewModel
             ? $"{SelectedConfig.Name[..4]}...{SelectedConfig.Name[^4..]}" 
             : SelectedConfig.Name;
         var result = await ThemedMessageBox.ShowAsync(
-            $"确定要删除配置「{displayName}」吗？", 
-            "删除配置", 
+            string.Format(I18nService.Instance.Translate("确定要删除配置「{0}」吗？"), displayName),
+            I18nService.Instance.Translate("删除配置"),
             System.Windows.MessageBoxButton.YesNo, 
             ThemedMessageBox.MessageBoxIcon.Question);
         if (result != System.Windows.MessageBoxResult.Yes)
@@ -898,12 +839,12 @@ public partial class OneDragonFlowViewModel : ViewModel
             // 保存配置
             SaveConfig();
 
-            Toast.Success("配置删除成功");
+            Toast.Success(I18nService.Instance.Translate("配置删除成功"));
         }
         catch (Exception e)
         {
             _logger.LogError(e, "删除配置时失败");
-            Toast.Error("删除配置时失败");
+            Toast.Error(I18nService.Instance.Translate("删除配置时失败"));
         }
     }
 
@@ -912,11 +853,11 @@ public partial class OneDragonFlowViewModel : ViewModel
     {
         if (SelectedConfig == null)
         {
-            Toast.Warning("请先选择要重命名的配置");
+            Toast.Warning(I18nService.Instance.Translate("请先选择要重命名的配置"));
             return;
         }
 
-        var newName = PromptDialog.Prompt("请输入新的配置名称", "重命名配置", SelectedConfig.Name);
+        var newName = PromptDialog.Prompt(I18nService.Instance.Translate("请输入新的配置名称"), I18nService.Instance.Translate("重命名配置"), SelectedConfig.Name);
         if (string.IsNullOrEmpty(newName))
         {
             return;
@@ -929,7 +870,7 @@ public partial class OneDragonFlowViewModel : ViewModel
 
         if (ConfigList.Any(x => x.Name == newName))
         {
-            Toast.Warning($"配置名称「{newName}」已存在，请使用其他名称");
+            Toast.Warning(string.Format(I18nService.Instance.Translate("配置名称「{0}」已存在，请使用其他名称"), newName));
             return;
         }
 
@@ -954,12 +895,12 @@ public partial class OneDragonFlowViewModel : ViewModel
             // 更新全局配置名称
             Config.SelectedOneDragonFlowConfigName = newName;
 
-            Toast.Success("配置重命名成功");
+            Toast.Success(I18nService.Instance.Translate("配置重命名成功"));
         }
         catch (Exception e)
         {
             _logger.LogError(e, "重命名配置时失败");
-            Toast.Error("重命名配置时失败");
+            Toast.Error(I18nService.Instance.Translate("重命名配置时失败"));
         }
     }
 }

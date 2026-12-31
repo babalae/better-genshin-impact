@@ -30,7 +30,8 @@ public abstract class SceneBaseMapByTemplateMatch : SceneBaseMap
                     if (_layers.Count == 0)
                     {
                         // 纯图像匹配可以脱离 WPF 运行，加载素材时不要为日志启动应用宿主。
-                        var logger = Application.Current is App ? TaskControl.Logger : null;
+                        // 只有提瓦特主世界加载耗时明显，其他地图不输出加载提示。
+                        var logger = Type == MapTypes.Teyvat && Application.Current is App ? TaskControl.Logger : null;
                         logger?.LogInformation("[TemplateMatch]提瓦特大陆地图模板加载中，可能耗时较久，请耐心等待...");
                         Layers = BaseMapLayerByTemplateMatch.LoadLayers(this);
                         logger?.LogInformation("地图特征点加载完成！");
@@ -79,8 +80,8 @@ public abstract class SceneBaseMapByTemplateMatch : SceneBaseMap
         return GetMiniMapPosition(colorMiniMapMat, out _);
     }
 
-    /// <summary>全图匹配，同时返回命中层的比例。</summary>
-    private Point2f GetMiniMapPosition(Mat colorMiniMapMat, out float? layerScale)
+    /// <summary>全图匹配，同时返回命中的层。</summary>
+    private Point2f GetMiniMapPosition(Mat colorMiniMapMat, out BaseMapLayerByTemplateMatch? layer)
     {
         var result = new MatchResult();
         var (miniMap, mask) = _miniMapPreprocessor.GetMiniMapAndMask(colorMiniMapMat);
@@ -88,7 +89,7 @@ public abstract class SceneBaseMapByTemplateMatch : SceneBaseMap
         using (mask)
         {
             GlobalMatch(miniMap, mask, ref result);
-            return UpdateResult(result, 2, out layerScale);
+            return UpdateResult(result, 2, out layer);
         }
     }
 
@@ -109,12 +110,12 @@ public abstract class SceneBaseMapByTemplateMatch : SceneBaseMap
         return GetMiniMapPosition(colorMiniMapMat, prevX, prevY, rank, out _);
     }
 
-    /// <summary>返回同一次小地图匹配的坐标和层比例，失败时不返回层比例。</summary>
-    internal Point2f GetMiniMapPosition(Mat colorMiniMapMat, float prevX, float prevY, int rank, out float? layerScale)
+    /// <summary>返回同一次小地图匹配的坐标和命中的层，失败时层为 null。</summary>
+    internal Point2f GetMiniMapPosition(Mat colorMiniMapMat, float prevX, float prevY, int rank, out BaseMapLayerByTemplateMatch? layer)
     {
         if (prevX <= 0 || prevY <= 0)
         {
-            return GetMiniMapPosition(colorMiniMapMat, out layerScale);
+            return GetMiniMapPosition(colorMiniMapMat, out layer);
         }
         var curResult = new MatchResult();
         var (miniMap, mask) = _miniMapPreprocessor.GetMiniMapAndMask(colorMiniMapMat);
@@ -122,21 +123,21 @@ public abstract class SceneBaseMapByTemplateMatch : SceneBaseMap
         using (mask)
         {
             LocalMatch(miniMap, mask, ConvertImageCoordinatesToGenshinMapCoordinates(new Point2f(prevX, prevY))!.Value, ref curResult);
-            return UpdateResult(curResult, rank, out layerScale);
+            return UpdateResult(curResult, rank, out layer);
         }
     }
     
-    private Point2f UpdateResult(in MatchResult result, int rank, out float? layerScale)
+    private Point2f UpdateResult(in MatchResult result, int rank, out BaseMapLayerByTemplateMatch? layer)
     {
         if (!result.IsSuccess(rank))
         {
-            layerScale = null;
+            layer = null;
             return default;
         }
 
-        // 坐标和比例都取自本次匹配，避免回读可变的上一次成功状态。
+        // 坐标和层都取自本次匹配，避免回读可变的上一次成功状态。
         PrevSuccessResult = result;
-        layerScale = result.Layer?.Scale;
+        layer = result.Layer;
         return ConvertGenshinMapCoordinatesToImageCoordinates(result.MapPos);
     }
     

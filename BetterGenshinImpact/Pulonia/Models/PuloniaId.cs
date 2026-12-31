@@ -18,15 +18,13 @@ public static class PuloniaId
     /// </summary>
     public static string NewPlanId() => ShortId.Create("pln");
 
+    /// <summary>快速运行的临时计划固定使用的 ID：不保存计划文件，执行历史集中在这个 ID 下，已保存的计划不能使用它。</summary>
+    public const string QuickRunPlanId = "pln_quickrun";
+
     /// <summary>
     /// 生成任务节点 ID。
     /// </summary>
     public static string NewTaskId() => ShortId.Create("tsk");
-
-    /// <summary>
-    /// 生成共享设置方案 ID。
-    /// </summary>
-    public static string NewProfileId() => ShortId.Create("prf");
 
     /// <summary>
     /// 生成任务触发器 ID。
@@ -37,6 +35,11 @@ public static class PuloniaId
     /// 生成游戏账号资料 ID。
     /// </summary>
     public static string NewAccountId() => ShortId.Create("acc");
+
+    /// <summary>
+    /// 生成战斗队伍 ID。
+    /// </summary>
+    public static string NewCombatTeamId() => ShortId.Create("cbt");
 
     /// <summary>
     /// 生成运行 ID：<c>run_本地时间-4 位随机</c>，便于在历史目录中按文件名辨认先后；排序仍以提交时间为准。

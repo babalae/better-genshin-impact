@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="560" viewBox="0 0 1400 560" role="img" aria-label="单项设置">
+<style>text { font-family: 'Microsoft YaHei UI', 'Segoe UI', 'Noto Sans CJK SC', sans-serif; }</style>
+<rect width="1400" height="560" fill="#F3F3F3"/>
+<text x="20" y="32" font-size="15" fill="#1A1A1A" font-weight="600">采集：选路线、采多少</text>
+<rect x="20" y="48" width="440" height="492" rx="8" fill="#FFFFFF" stroke="#D6D6D6" stroke-width="1"/>
+<rect x="36" y="64" width="36" height="36" rx="6" fill="#DDF0DD"/>
+<text x="54.0" y="87.5" font-size="15" fill="#2C6B2F" font-weight="600" text-anchor="middle">幽</text>
+<text x="82" y="80" font-size="14.5" fill="#1A1A1A" font-weight="600">幽光星星</text>
+<text x="82" y="98" font-size="12" fill="#6B6B6B">地方特产 · 枫丹</text>
+<path d="M432 74 l10 10 m0 -10 l-10 10" fill="none" stroke="#5F5F5F" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="20" y1="114" x2="460" y2="114" stroke="#EBEBEB" stroke-width="1"/>
+<text x="36" y="138" font-size="13" fill="#1A1A1A" font-weight="600">路线</text>
+<circle cx="44" cy="160" r="7.5" fill="#FFFFFF" stroke="#005FB8" stroke-width="1.4"/>
+<circle cx="44" cy="160" r="4" fill="#005FB8"/>
+<text x="60" y="164.6" font-size="13" fill="#1A1A1A">幽光星星@jbcaaa</text>
+<text x="444" y="164.6" font-size="12" fill="#6B6B6B" text-anchor="end">6 条，约 41 个</text>
+<circle cx="44" cy="186" r="7.5" fill="#FFFFFF" stroke="#8A8A8A" stroke-width="1.4"/>
+<text x="60" y="190.6" font-size="13" fill="#1A1A1A">幽光星星@柠檬茶叶</text>
+<text x="444" y="190.6" font-size="12" fill="#6B6B6B" text-anchor="end">5 条，约 26 个</text>
+<text x="36" y="222" font-size="13" fill="#1A1A1A" font-weight="600">采多少</text>
+<circle cx="44" cy="244" r="7.5" fill="#FFFFFF" stroke="#005FB8" stroke-width="1.4"/>
+<circle cx="44" cy="244" r="4" fill="#005FB8"/>
+<text x="60" y="248.6" font-size="13" fill="#1A1A1A">能采的都采</text>
+<circle cx="44" cy="270" r="7.5" fill="#FFFFFF" stroke="#8A8A8A" stroke-width="1.4"/>
+<text x="60" y="274.6" font-size="13" fill="#1A1A1A">大约</text>
+<rect x="98" y="256" width="60" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="110" y="274.5" font-size="13" fill="#9A9A9A">20</text>
+<text x="166" y="274.5" font-size="13" fill="#1A1A1A">个，够了就停</text>
+<text x="36" y="312" font-size="13" fill="#1A1A1A" font-weight="600">没刷新的路线</text>
+<circle cx="44" cy="334" r="7.5" fill="#FFFFFF" stroke="#005FB8" stroke-width="1.4"/>
+<circle cx="44" cy="334" r="4" fill="#005FB8"/>
+<text x="60" y="338.6" font-size="13" fill="#1A1A1A">跳过</text>
+<circle cx="134" cy="334" r="7.5" fill="#FFFFFF" stroke="#8A8A8A" stroke-width="1.4"/>
+<text x="150" y="338.6" font-size="13" fill="#1A1A1A">也跑一遍</text>
+<text x="36" y="364" font-size="13" fill="#1A1A1A" font-weight="600">队伍</text>
+<rect x="36" y="374" width="200" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="46" y="392.5" font-size="12.5" fill="#1A1A1A">采集队</text>
+<path d="M218 386.0 L222 390.0 L226 386.0" fill="none" stroke="#6B6B6B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="248" y="392.5" font-size="12.5" fill="#005FB8">管理队伍…</text>
+<rect x="36" y="412" width="16" height="16" rx="3" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M40 420 L43 423 L48 416.5" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="60" y="424.6" font-size="13" fill="#1A1A1A">以后的采集都用这支队伍</text>
+<text x="36" y="450" font-size="12.5" fill="#1A1A1A">行走与拾取：默认</text>
+<text x="148" y="450" font-size="12.5" fill="#005FB8">选择设置方案…</text>
+<text x="36" y="475" font-size="12" fill="#9A9A9A">修改后立即保存，下次运行沿用。</text>
+<line x1="20" y1="488" x2="460" y2="488" stroke="#EBEBEB" stroke-width="1"/>
+<rect x="36" y="498" width="118" height="30" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="49.5" y="517.6" font-size="13" fill="#1A1A1A">加入任务计划…</text>
+<rect x="162" y="498" width="84" height="30" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="178.0" y="517.6" font-size="13" fill="#1A1A1A">恢复默认</text>
+<rect x="374" y="498" width="70" height="30" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M389.0 508.5 L396.2 513.0 L389.0 517.5 Z" fill="#FFFFFF"/>
+<text x="403.0" y="517.6" font-size="13" fill="#FFFFFF">运行</text>
+<text x="480" y="32" font-size="15" fill="#1A1A1A" font-weight="600">秘境与首领：选队伍、用多少树脂</text>
+<rect x="480" y="48" width="440" height="492" rx="8" fill="#FFFFFF" stroke="#D6D6D6" stroke-width="1"/>
+<rect x="496" y="64" width="36" height="36" rx="6" fill="#DCE9F7"/>
+<text x="514.0" y="87.5" font-size="15" fill="#2B5C8A" font-weight="600" text-anchor="middle">公</text>
+<text x="542" y="80" font-size="14.5" fill="#1A1A1A" font-weight="600">「公平」的教导 / 指引 / 哲学</text>
+<text x="542" y="98" font-size="12" fill="#6B6B6B">秘境 苍白的遗荣 · 周一、四、日开放</text>
+<path d="M892 74 l10 10 m0 -10 l-10 10" fill="none" stroke="#5F5F5F" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="480" y1="114" x2="920" y2="114" stroke="#EBEBEB" stroke-width="1"/>
+<text x="496" y="138" font-size="13" fill="#1A1A1A" font-weight="600">队伍</text>
+<rect x="496" y="148" width="200" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="506" y="166.5" font-size="12.5" fill="#1A1A1A">国家队（默认）</text>
+<path d="M678 160.0 L682 164.0 L686 160.0" fill="none" stroke="#6B6B6B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="708" y="166.5" font-size="12.5" fill="#005FB8">管理队伍…</text>
+<text x="496" y="194" font-size="12" fill="#6B6B6B">切换到游戏里的“国家队”，战斗策略按队伍自动选择</text>
+<text x="496" y="226" font-size="13" fill="#1A1A1A" font-weight="600">树脂使用</text>
+<rect x="496" y="236" width="408" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="506" y="254.5" font-size="12.5" fill="#1A1A1A">用完 浓缩树脂、原粹树脂</text>
+<path d="M886 248.0 L890 252.0 L894 248.0" fill="none" stroke="#6B6B6B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="496" y="282" font-size="12" fill="#6B6B6B">与独立任务、一条龙使用同一个树脂设置控件</text>
+<text x="496" y="314" font-size="13" fill="#1A1A1A" font-weight="600">什么时候停</text>
+<circle cx="504" cy="336" r="7.5" fill="#FFFFFF" stroke="#005FB8" stroke-width="1.4"/>
+<circle cx="504" cy="336" r="4" fill="#005FB8"/>
+<text x="520" y="340.6" font-size="13" fill="#1A1A1A">树脂用完</text>
+<circle cx="504" cy="362" r="7.5" fill="#FFFFFF" stroke="#8A8A8A" stroke-width="1.4"/>
+<text x="520" y="366.6" font-size="13" fill="#1A1A1A">拿到</text>
+<rect x="558" y="348" width="150" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="568" y="366.5" font-size="12.5" fill="#1A1A1A">「公平」的哲学</text>
+<path d="M690 360.0 L694 364.0 L698 360.0" fill="none" stroke="#6B6B6B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="716" y="348" width="50" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="730" y="366.5" font-size="13" fill="#9A9A9A">9</text>
+<text x="774" y="366.5" font-size="13" fill="#1A1A1A">个，含合成折算</text>
+<text x="496" y="468" font-size="12" fill="#9A9A9A">修改后立即保存，下次运行沿用。</text>
+<line x1="480" y1="488" x2="920" y2="488" stroke="#EBEBEB" stroke-width="1"/>
+<rect x="496" y="498" width="118" height="30" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="509.5" y="517.6" font-size="13" fill="#1A1A1A">加入任务计划…</text>
+<rect x="622" y="498" width="84" height="30" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="638.0" y="517.6" font-size="13" fill="#1A1A1A">恢复默认</text>
+<rect x="834" y="498" width="70" height="30" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M849.0 508.5 L856.2 513.0 L849.0 517.5 Z" fill="#FFFFFF"/>
+<text x="863.0" y="517.6" font-size="13" fill="#FFFFFF">运行</text>
+<text x="940" y="32" font-size="15" fill="#1A1A1A" font-weight="600">脚本：第一次运行前确认一次</text>
+<rect x="940" y="48" width="440" height="492" rx="8" fill="#FFFFFF" stroke="#D6D6D6" stroke-width="1"/>
+<rect x="956" y="64" width="36" height="36" rx="6" fill="#E9E1F7"/>
+<text x="974.0" y="87.5" font-size="15" fill="#55398C" font-weight="600" text-anchor="middle">饵</text>
+<text x="1002" y="80" font-size="14.5" fill="#1A1A1A" font-weight="600">提瓦特自动饵料机</text>
+<text x="1002" y="98" font-size="12" fill="#6B6B6B">JS 脚本 · 官方仓库 · 1.0.5</text>
+<path d="M1352 74 l10 10 m0 -10 l-10 10" fill="none" stroke="#5F5F5F" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="940" y1="114" x2="1380" y2="114" stroke="#EBEBEB" stroke-width="1"/>
+<rect x="956" y="126" width="408" height="44" rx="5" fill="#EEF5FC" stroke="#C9DFF5" stroke-width="1"/>
+<text x="968" y="145" font-size="12.5" fill="#1A1A1A">这个脚本有自己的设置。第一次运行请先看一遍，</text>
+<text x="968" y="162" font-size="12.5" fill="#1A1A1A">之后直接沿用，不再询问。</text>
+<text x="956" y="196" font-size="13" fill="#1A1A1A" font-weight="600">脚本设置</text>
+<text x="1016" y="196" font-size="12" fill="#6B6B6B">由脚本作者提供</text>
+<rect x="956" y="206" width="408" height="46" rx="5" fill="#FFFFFF" stroke="#EAEAEA" stroke-width="1"/>
+<text x="968" y="234" font-size="13" fill="#6B6B6B">设置项 1</text>
+<rect x="1192" y="215" width="160" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="1202" y="233.5" font-size="12.5" fill="#1A1A1A">默认值</text>
+<path d="M1334 227.0 L1338 231.0 L1342 227.0" fill="none" stroke="#6B6B6B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="956" y="260" width="408" height="46" rx="5" fill="#FFFFFF" stroke="#EAEAEA" stroke-width="1"/>
+<text x="968" y="288" font-size="13" fill="#6B6B6B">设置项 2</text>
+<rect x="1192" y="269" width="160" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="1202" y="287.5" font-size="12.5" fill="#1A1A1A">默认值</text>
+<path d="M1334 281.0 L1338 285.0 L1342 281.0" fill="none" stroke="#6B6B6B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="956" y="314" width="408" height="46" rx="5" fill="#FFFFFF" stroke="#EAEAEA" stroke-width="1"/>
+<text x="968" y="342" font-size="13" fill="#6B6B6B">设置项 3</text>
+<rect x="1192" y="323" width="160" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="1202" y="341.5" font-size="12.5" fill="#1A1A1A">默认值</text>
+<path d="M1334 335.0 L1338 339.0 L1342 335.0" fill="none" stroke="#6B6B6B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="956" y="392" font-size="13" fill="#1A1A1A" font-weight="600">队伍</text>
+<rect x="956" y="402" width="200" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="966" y="420.5" font-size="12.5" fill="#1A1A1A">由脚本自己决定</text>
+<path d="M1138 414.0 L1142 418.0 L1146 414.0" fill="none" stroke="#6B6B6B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1168" y="420.5" font-size="12.5" fill="#005FB8">查看脚本说明</text>
+<text x="956" y="447" font-size="12" fill="#6B6B6B">多数脚本在自己的设置里填队伍名。</text>
+<text x="956" y="468" font-size="12" fill="#9A9A9A">修改后立即保存，下次运行沿用。</text>
+<line x1="940" y1="488" x2="1380" y2="488" stroke="#EBEBEB" stroke-width="1"/>
+<rect x="956" y="498" width="118" height="30" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="969.5" y="517.6" font-size="13" fill="#1A1A1A">加入任务计划…</text>
+<rect x="1082" y="498" width="84" height="30" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="1098.0" y="517.6" font-size="13" fill="#1A1A1A">恢复默认</text>
+<rect x="1255" y="498" width="109" height="30" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M1270.0 508.5 L1277.2 513.0 L1270.0 517.5 Z" fill="#FFFFFF"/>
+<text x="1284.0" y="517.6" font-size="13" fill="#FFFFFF">保存并运行</text>
+</svg>

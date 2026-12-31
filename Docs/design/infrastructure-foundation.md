@@ -4,7 +4,7 @@
 
 第 2 版变更：程序生成的数据统一放到新目录 `Data/`；推理缓存、通用文件缓存、下载分目录存放；WebView2 支持多个普通环境并集中管理环境配置；旧目录每个版本清理一次，不再迁移；第 15 节的决策已确认。
 
-相关文档：[三种实例的能力边界](instance-capability-boundaries.md)（多实例共享程序目录与 `User/`）、[配置持久化链路](config-persistence.md)、[GameRuntime 设计](game-runtime.md)（云原神运行环境）。
+相关文档：[多账号、多开与多配置](account-first.md)（多个进程共用程序目录与 `User/`、设置的保存）、[GameRuntime 设计](game-runtime.md)（云原神运行环境）。
 
 ## 1. 目标与范围
 
@@ -619,7 +619,7 @@ public partial class NetworkConfig : ObservableObject
 
 启动时、在任何 HttpClient 发出请求之前，执行 `HttpClient.DefaultProxy = appWebProxy`。这样第三方 SDK（OpenAI、Anthropic 客户端）和尚未迁移的 `new HttpClient()` 也会跟随设置。显式设置了 `Proxy` 的客户端（Telegram 的独立代理）不受影响。
 
-多实例：配置由所有实例共享，但各实例只在启动时读取配置（见能力边界文档的原则 5）。在一个实例里修改代理后，其他正在运行的实例重启后才生效。
+多开：设置只由主程序保存，后台进程收到通知后在空闲时重新读取，见[多账号、多开与多配置第 4 节](account-first.md#4-配置)。
 
 ### 6.3 命名客户端
 
@@ -1265,7 +1265,7 @@ dotnet msbuild BetterGenshinImpact.sln -restore -p:Configuration=Debug -nologo -
 
 ## 14. 后续开发接入规范
 
-狛荷屋物品图标为独立存储区域：扫描或人工上传的图标不能在缓存未命中时即时重建，保存在 `Data/Cache/AccountRecords/icons/{模型版本}`，由 `InventoryIconCache` 实现 `IStorageAreaProvider` 登记。该区域不按时间或容量自动淘汰、不参与一键清理，显式清理需要确认。清理图标不影响库存文件及其 `.bak` 恢复机制。
+库存物品图标为独立存储区域：扫描或人工上传的图标不能在缓存未命中时即时重建，保存在 `Data/Cache/AccountRecords/icons/{模型版本}`，由 `InventoryIconCache` 实现 `IStorageAreaProvider` 登记。该区域不按时间或容量自动淘汰、不参与一键清理，显式清理需要确认。清理图标不影响库存文件及其 `.bak` 恢复机制。
 
 | 我需要 | 使用 | 不要 |
 |---|---|---|

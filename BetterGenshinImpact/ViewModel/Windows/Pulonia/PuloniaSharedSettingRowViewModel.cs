@@ -63,8 +63,8 @@ public partial class PuloniaSharedSettingRowViewModel : ObservableObject
     /// <summary>数字控件允许的小数位数。</summary>
     public int MaxDecimalPlaces => Definition.Editor == PuloniaSettingEditorKind.Integer ? 0 : 3;
 
-    /// <summary>下拉选项控件。</summary>
-    public bool IsChoice => Definition.Editor == PuloniaSettingEditorKind.Choice;
+    /// <summary>下拉选项控件；战斗队伍同样从下拉框选择，选项来自战斗队伍目录。</summary>
+    public bool IsChoice => Definition.Editor is PuloniaSettingEditorKind.Choice or PuloniaSettingEditorKind.CombatTeam;
 
     /// <summary>战斗策略选择器。</summary>
     public bool IsCombatStrategy => Definition.Editor == PuloniaSettingEditorKind.CombatStrategy;
@@ -72,8 +72,8 @@ public partial class PuloniaSharedSettingRowViewModel : ObservableObject
     /// <summary>路线 CD 专用编辑入口。</summary>
     public bool IsRouteCooldown => Definition.Editor == PuloniaSettingEditorKind.RouteCooldown;
 
-    /// <summary>固定选项。</summary>
-    public IReadOnlyList<PuloniaSettingChoice> Choices => Definition.Choices;
+    /// <summary>下拉选项：设置项的固定选项，或由编辑器提供的战斗队伍。</summary>
+    [ObservableProperty] private IReadOnlyList<PuloniaSettingChoice> _choices;
 
     /// <summary>开关值。</summary>
     [ObservableProperty] private bool _boolValue;
@@ -135,8 +135,8 @@ public partial class PuloniaSharedSettingRowViewModel : ObservableObject
     /// <summary>是否有可悬停查看的值来历。</summary>
     public bool HasHistory => !string.IsNullOrEmpty(HistoryText);
 
-    /// <summary>恢复按钮的说明：节点上为恢复继承，方案中为移除。</summary>
-    public string ResetToolTip => _owner.ShowsInheritance ? "恢复继承（移除本节点的这项修改）" : "从方案中移除这一项";
+    /// <summary>恢复按钮的说明。</summary>
+    public string ResetToolTip => "恢复继承（移除本节点的这项修改）";
 
     /// <summary>跨项约束或格式提示。</summary>
     [ObservableProperty]
@@ -155,6 +155,7 @@ public partial class PuloniaSharedSettingRowViewModel : ObservableObject
     {
         _owner = owner;
         Definition = definition;
+        _choices = definition.Choices;
         CategoryName = categoryName;
     }
 
@@ -188,7 +189,11 @@ public partial class PuloniaSharedSettingRowViewModel : ObservableObject
                 case PuloniaSettingEditorKind.Integer or PuloniaSettingEditorKind.Number:
                     NumberValue = value.Type is JTokenType.Integer or JTokenType.Float ? value.Value<double>() : null;
                     break;
-                case PuloniaSettingEditorKind.Choice:
+                case PuloniaSettingEditorKind.Choice or PuloniaSettingEditorKind.CombatTeam:
+                    // 当前账号没有所选的战斗队伍时补一个选项，说明原因并保留原值
+                    if (Definition.Editor == PuloniaSettingEditorKind.CombatTeam
+                        && Choices.All(choice => !JToken.DeepEquals(choice.Value, value)))
+                        Choices = [.. Choices, new PuloniaSettingChoice(value.DeepClone(), "⚠ 当前账号没有这支队伍，改用默认队伍")];
                     SelectedChoice = Choices.FirstOrDefault(choice => JToken.DeepEquals(choice.Value, value));
                     break;
                 case PuloniaSettingEditorKind.CombatStrategy:
@@ -240,7 +245,7 @@ public partial class PuloniaSharedSettingRowViewModel : ObservableObject
             : new JValue(value.Value));
     }
 
-    /// <summary>恢复继承（方案中为移除该项）。</summary>
+    /// <summary>恢复继承。</summary>
     [RelayCommand]
     private void Reset() => _owner.Reset(this);
 

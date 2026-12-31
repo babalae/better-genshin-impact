@@ -1,0 +1,170 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1620" height="404" viewBox="0 0 1620 404" role="img" aria-label="搜索结果">
+<style>text { font-family: 'Microsoft YaHei UI', 'Segoe UI', 'Noto Sans CJK SC', sans-serif; }</style>
+<rect width="1620" height="404" fill="#F3F3F3"/>
+<text x="20" y="32" font-size="15" fill="#1A1A1A" font-weight="600">搜角色：常用的几样直接能跑</text>
+<rect x="20" y="48" width="380" height="336" rx="8" fill="#FFFFFF" stroke="#D6D6D6" stroke-width="1"/>
+<rect x="34" y="62" width="352" height="38" rx="6" fill="#FFFFFF" stroke="#005FB8" stroke-width="1.6"/>
+<circle cx="52" cy="79" r="5.5" fill="none" stroke="#005FB8" stroke-width="1.6"/>
+<line x1="56" y1="83" x2="60" y2="87" stroke="#005FB8" stroke-width="1.8"/>
+<text x="70" y="85.5" font-size="13.5" fill="#1A1A1A">水龙</text>
+<line x1="99.0" y1="71" x2="99.0" y2="91" stroke="#1A1A1A" stroke-width="1.2"/>
+<rect x="34" y="110" width="352" height="46" rx="5" fill="#EEF5FC" stroke="#BBD6F0" stroke-width="1"/>
+<rect x="42" y="117" width="32" height="32" rx="6" fill="#DCE9F7"/>
+<text x="58.0" y="138.5" font-size="15" fill="#2B5C8A" font-weight="600" text-anchor="middle">那</text>
+<text x="84" y="130" font-size="13.5" fill="#1A1A1A" font-weight="600">那维莱特</text>
+<text x="84" y="147" font-size="11.5" fill="#6B6B6B">角色 · 别名 水龙</text>
+<rect x="312" y="119" width="64" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="331.0" y="137.6" font-size="13" fill="#1A1A1A">打开</text>
+<rect x="56" y="160" width="330" height="46" rx="5" fill="#FFFFFF" stroke="#EFEFEF" stroke-width="1"/>
+<rect x="64" y="167" width="32" height="32" rx="6" fill="#DCE9F7"/>
+<text x="80.0" y="188.5" font-size="15" fill="#2B5C8A" font-weight="600" text-anchor="middle">公</text>
+<text x="106" y="180" font-size="13.5" fill="#1A1A1A" font-weight="600">「公平」系列</text>
+<text x="106" y="197" font-size="11.5" fill="#6B6B6B">苍白的遗荣</text>
+<rect x="312" y="169" width="64" height="28" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M324.0 178.5 L331.2 183.0 L324.0 187.5 Z" fill="#FFFFFF"/>
+<text x="338.0" y="187.6" font-size="13" fill="#FFFFFF">运行</text>
+<rect x="240.0" y="173" width="62.0" height="20" rx="10" fill="#E6F4E6"/>
+<text x="271.0" y="187" font-size="11.5" fill="#0F7B0F" text-anchor="middle">今天开放</text>
+<rect x="56" y="210" width="330" height="46" rx="5" fill="#FFFFFF" stroke="#EFEFEF" stroke-width="1"/>
+<rect x="64" y="217" width="32" height="32" rx="6" fill="#DDF0DD"/>
+<text x="80.0" y="238.5" font-size="15" fill="#2C6B2F" font-weight="600" text-anchor="middle">幽</text>
+<text x="106" y="230" font-size="13.5" fill="#1A1A1A" font-weight="600">幽光星星</text>
+<text x="106" y="247" font-size="11.5" fill="#6B6B6B">特产 · 枫丹</text>
+<rect x="312" y="219" width="64" height="28" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M324.0 228.5 L331.2 233.0 L324.0 237.5 Z" fill="#FFFFFF"/>
+<text x="338.0" y="237.6" font-size="13" fill="#FFFFFF">运行</text>
+<rect x="219.3" y="223" width="82.7" height="20" rx="10" fill="#E6F4E6"/>
+<text x="260.6" y="237" font-size="11.5" fill="#0F7B0F" text-anchor="middle">可采 4/6 条</text>
+<rect x="56" y="260" width="330" height="46" rx="5" fill="#FFFFFF" stroke="#EFEFEF" stroke-width="1"/>
+<rect x="64" y="267" width="32" height="32" rx="6" fill="#F9DEDC"/>
+<text x="80.0" y="288.5" font-size="15" fill="#8C2F25" font-weight="600" text-anchor="middle">原</text>
+<text x="106" y="280" font-size="13.5" fill="#1A1A1A" font-weight="600">原海麟角</text>
+<text x="106" y="297" font-size="11.5" fill="#6B6B6B">首领 · 千年珍珠骏麟</text>
+<rect x="312" y="269" width="64" height="28" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M324.0 278.5 L331.2 283.0 L324.0 287.5 Z" fill="#FFFFFF"/>
+<text x="338.0" y="287.6" font-size="13" fill="#FFFFFF">运行</text>
+<text x="64" y="328" font-size="12" fill="#6B6B6B">武器、圣遗物和其余素材在角色页</text>
+<line x1="34" y1="344" x2="386" y2="344" stroke="#EBEBEB" stroke-width="1"/>
+<text x="34" y="366" font-size="12" fill="#9A9A9A">Enter 打开角色　↑↓ 选择</text>
+<text x="420" y="32" font-size="15" fill="#1A1A1A" font-weight="600">搜武器：三种突破材料一次列全</text>
+<rect x="420" y="48" width="380" height="336" rx="8" fill="#FFFFFF" stroke="#D6D6D6" stroke-width="1"/>
+<rect x="434" y="62" width="352" height="38" rx="6" fill="#FFFFFF" stroke="#005FB8" stroke-width="1.6"/>
+<circle cx="452" cy="79" r="5.5" fill="none" stroke="#005FB8" stroke-width="1.6"/>
+<line x1="456" y1="83" x2="460" y2="87" stroke="#005FB8" stroke-width="1.8"/>
+<text x="470" y="85.5" font-size="13.5" fill="#1A1A1A">万世</text>
+<line x1="499.0" y1="71" x2="499.0" y2="91" stroke="#1A1A1A" stroke-width="1.2"/>
+<rect x="434" y="110" width="352" height="46" rx="5" fill="#FFFFFF" stroke="#EFEFEF" stroke-width="1"/>
+<rect x="442" y="117" width="32" height="32" rx="6" fill="#E9E1F7"/>
+<text x="458.0" y="138.5" font-size="15" fill="#55398C" font-weight="600" text-anchor="middle">万</text>
+<text x="484" y="130" font-size="13.5" fill="#1A1A1A" font-weight="600">万世流涌大典</text>
+<text x="484" y="147" font-size="11.5" fill="#6B6B6B">武器 · 5 星 法器</text>
+<rect x="456" y="160" width="330" height="46" rx="5" fill="#FFFFFF" stroke="#EFEFEF" stroke-width="1"/>
+<rect x="464" y="167" width="32" height="32" rx="6" fill="#DCE9F7"/>
+<text x="480.0" y="188.5" font-size="15" fill="#2B5C8A" font-weight="600" text-anchor="middle">纯</text>
+<text x="506" y="180" font-size="13.5" fill="#1A1A1A" font-weight="600">纯圣露滴</text>
+<text x="506" y="197" font-size="11.5" fill="#6B6B6B">深潮的余响</text>
+<rect x="700" y="169" width="76" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="712.0" y="187.6" font-size="13" fill="#1A1A1A">仍要运行</text>
+<rect x="628.0" y="173" width="62.0" height="20" rx="10" fill="#F0F0F0"/>
+<text x="659.0" y="187" font-size="11.5" fill="#5F5F5F" text-anchor="middle">明天开放</text>
+<rect x="456" y="210" width="330" height="46" rx="5" fill="#EEF5FC" stroke="#BBD6F0" stroke-width="1"/>
+<rect x="464" y="217" width="32" height="32" rx="6" fill="#FBEBCB"/>
+<text x="480.0" y="238.5" font-size="15" fill="#7A5200" font-weight="600" text-anchor="middle">隙</text>
+<text x="506" y="230" font-size="13.5" fill="#1A1A1A" font-weight="600">隙间之核</text>
+<text x="506" y="247" font-size="11.5" fill="#6B6B6B">隙境原体</text>
+<rect x="712" y="219" width="64" height="28" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M724.0 228.5 L731.2 233.0 L724.0 237.5 Z" fill="#FFFFFF"/>
+<text x="738.0" y="237.6" font-size="13" fill="#FFFFFF">运行</text>
+<rect x="632.2" y="223" width="69.8" height="20" rx="10" fill="#E6F4E6"/>
+<text x="667.1" y="237" font-size="11.5" fill="#0F7B0F" text-anchor="middle">可跑 3 条</text>
+<rect x="456" y="260" width="330" height="46" rx="5" fill="#FFFFFF" stroke="#EFEFEF" stroke-width="1"/>
+<rect x="464" y="267" width="32" height="32" rx="6" fill="#FBEBCB"/>
+<text x="480.0" y="288.5" font-size="15" fill="#7A5200" font-weight="600" text-anchor="middle">齿</text>
+<text x="506" y="280" font-size="13.5" fill="#1A1A1A" font-weight="600">啮合齿轮</text>
+<text x="506" y="297" font-size="11.5" fill="#6B6B6B">发条机关</text>
+<rect x="712" y="269" width="64" height="28" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M724.0 278.5 L731.2 283.0 L724.0 287.5 Z" fill="#FFFFFF"/>
+<text x="738.0" y="287.6" font-size="13" fill="#FFFFFF">运行</text>
+<rect x="632.2" y="273" width="69.8" height="20" rx="10" fill="#E6F4E6"/>
+<text x="667.1" y="287" font-size="11.5" fill="#0F7B0F" text-anchor="middle">可跑 8 条</text>
+<text x="464" y="328" font-size="12" fill="#6B6B6B">不用先打开角色页，也不用先选给谁用</text>
+<line x1="434" y1="344" x2="786" y2="344" stroke="#EBEBEB" stroke-width="1"/>
+<text x="434" y="366" font-size="12" fill="#9A9A9A">Enter 运行选中的一项　↑↓ 选择</text>
+<text x="820" y="32" font-size="15" fill="#1A1A1A" font-weight="600">搜材料：知道名字就一步到位</text>
+<rect x="820" y="48" width="380" height="336" rx="8" fill="#FFFFFF" stroke="#D6D6D6" stroke-width="1"/>
+<rect x="834" y="62" width="352" height="38" rx="6" fill="#FFFFFF" stroke="#005FB8" stroke-width="1.6"/>
+<circle cx="852" cy="79" r="5.5" fill="none" stroke="#005FB8" stroke-width="1.6"/>
+<line x1="856" y1="83" x2="860" y2="87" stroke="#005FB8" stroke-width="1.8"/>
+<text x="870" y="85.5" font-size="13.5" fill="#1A1A1A">琉璃</text>
+<line x1="899.0" y1="71" x2="899.0" y2="91" stroke="#1A1A1A" stroke-width="1.2"/>
+<rect x="834" y="110" width="352" height="46" rx="5" fill="#EEF5FC" stroke="#BBD6F0" stroke-width="1"/>
+<rect x="842" y="117" width="32" height="32" rx="6" fill="#DDF0DD"/>
+<text x="858.0" y="138.5" font-size="15" fill="#2C6B2F" font-weight="600" text-anchor="middle">袋</text>
+<text x="884" y="130" font-size="13.5" fill="#1A1A1A" font-weight="600">琉璃袋</text>
+<text x="884" y="147" font-size="11.5" fill="#6B6B6B">特产 · 璃月</text>
+<rect x="1112" y="119" width="64" height="28" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M1124.0 128.5 L1131.2 133.0 L1124.0 137.5 Z" fill="#FFFFFF"/>
+<text x="1138.0" y="137.6" font-size="13" fill="#FFFFFF">运行</text>
+<rect x="1025.7" y="123" width="76.3" height="20" rx="10" fill="#E6F4E6"/>
+<text x="1063.8" y="137" font-size="11.5" fill="#0F7B0F" text-anchor="middle">可采 21 条</text>
+<text x="884" y="174" font-size="12" fill="#6B6B6B">谁需要它：</text>
+<text x="946" y="174" font-size="12" fill="#005FB8">七七、白术、辛焱</text>
+<rect x="834" y="190" width="352" height="46" rx="5" fill="#FFFFFF" stroke="#EFEFEF" stroke-width="1"/>
+<rect x="842" y="197" width="32" height="32" rx="6" fill="#DDF0DD"/>
+<text x="858.0" y="218.5" font-size="15" fill="#2C6B2F" font-weight="600" text-anchor="middle">百</text>
+<text x="884" y="210" font-size="13.5" fill="#1A1A1A" font-weight="600">琉璃百合</text>
+<text x="884" y="227" font-size="11.5" fill="#6B6B6B">特产 · 璃月</text>
+<rect x="1112" y="199" width="64" height="28" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M1124.0 208.5 L1131.2 213.0 L1124.0 217.5 Z" fill="#FFFFFF"/>
+<text x="1138.0" y="217.6" font-size="13" fill="#FFFFFF">运行</text>
+<rect x="1032.2" y="203" width="69.8" height="20" rx="10" fill="#E6F4E6"/>
+<text x="1067.1" y="217" font-size="11.5" fill="#0F7B0F" text-anchor="middle">可采 8 条</text>
+<text x="884" y="254" font-size="12" fill="#6B6B6B">谁需要它：</text>
+<text x="946" y="254" font-size="12" fill="#005FB8">云堇、兹白、凝光</text>
+<text x="848" y="294" font-size="12" fill="#6B6B6B">秘境名、套装名、首领名、怪物名同样能搜，</text>
+<text x="848" y="312" font-size="12" fill="#6B6B6B">例如“苍白的遗荣”“逐影猎人”“发条机关”。</text>
+<line x1="834" y1="344" x2="1186" y2="344" stroke="#EBEBEB" stroke-width="1"/>
+<text x="834" y="366" font-size="12" fill="#9A9A9A">Enter 运行选中的一项　↑↓ 选择</text>
+<text x="1220" y="32" font-size="15" fill="#1A1A1A" font-weight="600">搜脚本：不用先订阅</text>
+<rect x="1220" y="48" width="380" height="336" rx="8" fill="#FFFFFF" stroke="#D6D6D6" stroke-width="1"/>
+<rect x="1234" y="62" width="352" height="38" rx="6" fill="#FFFFFF" stroke="#005FB8" stroke-width="1.6"/>
+<circle cx="1252" cy="79" r="5.5" fill="none" stroke="#005FB8" stroke-width="1.6"/>
+<line x1="1256" y1="83" x2="1260" y2="87" stroke="#005FB8" stroke-width="1.8"/>
+<text x="1270" y="85.5" font-size="13.5" fill="#1A1A1A">钓鱼</text>
+<line x1="1299.0" y1="71" x2="1299.0" y2="91" stroke="#1A1A1A" stroke-width="1.2"/>
+<rect x="1234" y="110" width="352" height="46" rx="5" fill="#EEF5FC" stroke="#BBD6F0" stroke-width="1"/>
+<rect x="1242" y="117" width="32" height="32" rx="6" fill="#E9E1F7"/>
+<text x="1258.0" y="138.5" font-size="15" fill="#55398C" font-weight="600" text-anchor="middle">钓</text>
+<text x="1284" y="130" font-size="13.5" fill="#1A1A1A" font-weight="600">提瓦特自动钓鱼</text>
+<text x="1284" y="147" font-size="11.5" fill="#6B6B6B">JS 脚本 · 沿用上次的设置</text>
+<rect x="1512" y="119" width="64" height="28" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M1524.0 128.5 L1531.2 133.0 L1524.0 137.5 Z" fill="#FFFFFF"/>
+<text x="1538.0" y="137.6" font-size="13" fill="#FFFFFF">运行</text>
+<rect x="1234" y="160" width="352" height="46" rx="5" fill="#FFFFFF" stroke="#EFEFEF" stroke-width="1"/>
+<rect x="1242" y="167" width="32" height="32" rx="6" fill="#E9E1F7"/>
+<text x="1258.0" y="188.5" font-size="15" fill="#55398C" font-weight="600" text-anchor="middle">饵</text>
+<text x="1284" y="180" font-size="13.5" fill="#1A1A1A" font-weight="600">提瓦特自动饵料机</text>
+<text x="1284" y="197" font-size="11.5" fill="#6B6B6B">JS 脚本 · 第一次会先确认设置</text>
+<rect x="1512" y="169" width="64" height="28" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M1524.0 178.5 L1531.2 183.0 L1524.0 187.5 Z" fill="#FFFFFF"/>
+<text x="1538.0" y="187.6" font-size="13" fill="#FFFFFF">运行</text>
+<rect x="1234" y="210" width="352" height="46" rx="5" fill="#FFFFFF" stroke="#EFEFEF" stroke-width="1"/>
+<rect x="1242" y="217" width="32" height="32" rx="6" fill="#DDF0DD"/>
+<text x="1258.0" y="238.5" font-size="15" fill="#2C6B2F" font-weight="600" text-anchor="middle">指</text>
+<text x="1284" y="230" font-size="13.5" fill="#1A1A1A" font-weight="600">提瓦特钓鱼指南</text>
+<text x="1284" y="247" font-size="11.5" fill="#6B6B6B">路线目录</text>
+<rect x="1512" y="219" width="64" height="28" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<path d="M1524.0 228.5 L1531.2 233.0 L1524.0 237.5 Z" fill="#FFFFFF"/>
+<text x="1538.0" y="237.6" font-size="13" fill="#FFFFFF">运行</text>
+<rect x="1425.7" y="223" width="76.3" height="20" rx="10" fill="#E6F4E6"/>
+<text x="1463.8" y="237" font-size="11.5" fill="#0F7B0F" text-anchor="middle">可跑 34 条</text>
+<rect x="1234" y="260" width="352" height="46" rx="5" fill="#FFFFFF" stroke="#EFEFEF" stroke-width="1"/>
+<rect x="1242" y="267" width="32" height="32" rx="6" fill="#E9E9E9"/>
+<text x="1258.0" y="288.5" font-size="15" fill="#555555" font-weight="600" text-anchor="middle">独</text>
+<text x="1284" y="280" font-size="13.5" fill="#1A1A1A" font-weight="600">自动钓鱼</text>
+<text x="1284" y="297" font-size="11.5" fill="#6B6B6B">独立任务 · 跳到独立任务页</text>
+<rect x="1512" y="269" width="64" height="28" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="1531.0" y="287.6" font-size="13" fill="#1A1A1A">打开</text>
+<line x1="1234" y1="344" x2="1586" y2="344" stroke="#EBEBEB" stroke-width="1"/>
+<text x="1234" y="366" font-size="12" fill="#9A9A9A">Enter 运行选中的一项　↑↓ 选择</text>
+</svg>

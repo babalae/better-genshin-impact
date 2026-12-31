@@ -1089,7 +1089,6 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
             _logger.LogWarning(ex, "标记repo.json更新节点失败");
         }
 
-        if (updated) ScriptRepositoryStore.Shared.NotifyUpdated(repoPath);
         return (repoPath, updated);
     }
 
@@ -2134,8 +2133,6 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
                 _logger.LogWarning(ex, "Zip导入：生成 repo_updated.json 失败");
             }
 
-            // 仍持有目标目录的来源锁时发布通知：重写的 repo_updated.json 改变文件式修订，并清空本实例的文件哈希缓存。
-            ScriptRepositoryStore.Shared.NotifyUpdated(targetPath);
             onProgress?.Invoke(95, "正在清理临时文件...");
         }
         finally

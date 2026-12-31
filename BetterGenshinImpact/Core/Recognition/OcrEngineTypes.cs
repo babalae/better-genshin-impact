@@ -1,4 +1,4 @@
-﻿namespace BetterGenshinImpact.Core.Recognition;
+namespace BetterGenshinImpact.Core.Recognition;
 
 public enum OcrEngineTypes
 {
@@ -7,7 +7,5 @@ public enum OcrEngineTypes
     Paddle,
 
     // 特定模型
-    YasModel,
-
-    YapModel
+    YasModel
 }

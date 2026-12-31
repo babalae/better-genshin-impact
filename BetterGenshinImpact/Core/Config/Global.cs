@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Reflection;
 using System.Text.Json;
@@ -81,6 +81,7 @@ public class Global
     public static void WriteAllText(string relativePath, string blackListJson)
     {
         var path = Absolute(relativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, blackListJson);
     }
 }

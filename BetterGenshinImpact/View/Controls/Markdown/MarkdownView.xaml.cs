@@ -138,6 +138,13 @@ public partial class MarkdownView : UserControl
         typeof(MarkdownView),
         new PropertyMetadata(MarkdownLinkNavigationMode.AnchorOnly));
 
+    /// <summary><see cref="Layout"/> 的依赖属性。</summary>
+    public static readonly DependencyProperty LayoutProperty = DependencyProperty.Register(
+        nameof(Layout),
+        typeof(MarkdownLayout),
+        typeof(MarkdownView),
+        new PropertyMetadata(MarkdownLayout.Document, OnInputPropertyChanged));
+
     public static readonly DependencyProperty StateProperty = StatePropertyKey.DependencyProperty;
     public static readonly DependencyProperty IsLoadingProperty = IsLoadingPropertyKey.DependencyProperty;
     public static readonly DependencyProperty LastErrorProperty = LastErrorPropertyKey.DependencyProperty;
@@ -265,6 +272,13 @@ public partial class MarkdownView : UserControl
     {
         get => (MarkdownLinkNavigationMode)GetValue(LinkNavigationModeProperty);
         set => SetValue(LinkNavigationModeProperty, value);
+    }
+
+    /// <summary>排版方式，按显示的位置选择；默认为完整的说明文档。</summary>
+    public MarkdownLayout Layout
+    {
+        get => (MarkdownLayout)GetValue(LayoutProperty);
+        set => SetValue(LayoutProperty, value);
     }
 
     public MarkdownViewState State => (MarkdownViewState)GetValue(StateProperty);

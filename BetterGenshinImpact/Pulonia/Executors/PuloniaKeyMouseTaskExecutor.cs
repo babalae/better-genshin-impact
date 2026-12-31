@@ -44,15 +44,15 @@ public sealed class PuloniaKeyMouseTaskExecutor : IPuloniaTaskExecutor
         PuloniaTaskExecutionContext context, CancellationToken ct)
     {
         if (task.Resource is null && string.IsNullOrWhiteSpace(task.Path))
-            return PuloniaTaskOutcome.Failure("录制回放节点没有固定资源。");
+            return PuloniaTaskOutcome.Failure("录制回放节点没有选择资源。");
         // 回放只使用本节点租约记录的运行环境；它已停止时当前节点失败
         if (!context.TryGetRuntime(out var runtime, out var runtimeError))
             return PuloniaTaskOutcome.Failure(runtimeError);
         string json;
         if (task.Resource is { } resource)
         {
-            // 仓库录制从已保留归档读取正文，不落地缓存文件。
-            using var snapshot = await ScriptRepositoryStore.Shared.OpenApprovedAsync(resource, ct).ConfigureAwait(false);
+            // 仓库录制直接读取本机仓库的当前内容，不落地缓存文件。
+            using var snapshot = await ScriptRepositoryStore.Shared.OpenCurrentAsync(resource.RepositoryId, ct).ConfigureAwait(false);
             json = snapshot.ReadText("repo/" + resource.RelativePath);
         }
         else
@@ -61,7 +61,6 @@ public sealed class PuloniaKeyMouseTaskExecutor : IPuloniaTaskExecutor
         }
         await KeyMouseMacroPlayer.PlayMacro(runtime, json, ct, task.Parameters.Value<bool>("with_delay")).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
-        return PuloniaTaskOutcome.ExecutedUnverified("键鼠宏已完整回放，但录制文件没有结构化副作用证据。",
-            new JObject { ["resource_version"] = task.ResourceVersion });
+        return PuloniaTaskOutcome.ExecutedUnverified("键鼠宏已完整回放，但录制文件没有结构化副作用证据。");
     }
 }

@@ -114,18 +114,3 @@ public sealed class InventoryDeltaReport
     /// <summary>必须提供带时区的实际变动时间。</summary>
     public string RecordedAt { get; set; } = "";
 }
-
-/// <summary>一次核实上报，批次内任一红灯即记为该次上报错误。</summary>
-public sealed class InventorySourceAttempt
-{
-    /// <summary>批次标识。</summary>
-    public string Id { get; set; } = Guid.NewGuid().ToString("N");
-    /// <summary>关联账号。</summary>
-    public string Uid { get; set; } = "";
-    /// <summary>记录时间。</summary>
-    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
-    /// <summary>红灯或人工反馈错误；同一批次不重复计数。</summary>
-    public bool Failed { get; set; }
-    /// <summary>完整错误摘要，最多保留最近二十次上报。</summary>
-    public List<string> Errors { get; set; } = [];
-}

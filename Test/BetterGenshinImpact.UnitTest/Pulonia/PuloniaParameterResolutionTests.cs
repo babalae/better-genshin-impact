@@ -26,7 +26,7 @@ public sealed class PuloniaParameterResolutionTests : IDisposable
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "bgi-" + BetterGenshinImpact.Helpers.ShortId.Create(null, 8));
 
     /// <summary>
-    /// 能力默认值 → 共享设置（由外到内，每层先方案后自身，写入参数路径末端）→ 任务参数 → 调用覆盖；
+    /// 能力默认值 → 共享设置（由外到内，写入参数路径末端）→ 任务参数；
     /// 同一对象参数的不同子项来自不同层，每项来源都按设置链记录。
     /// </summary>
     [Fact]
@@ -35,24 +35,23 @@ public sealed class PuloniaParameterResolutionTests : IDisposable
         using var store = await CreateStoreAsync();
         var snapshot = await new PuloniaTaskBuilder(store).BuildAsync(CreateMainPlan(), new PuloniaTaskBuildOptions
         {
-            Definitions = CreateDefinitions(),
-            ParameterOverrides = new Dictionary<string, JObject> { [LeafAAddress] = new() { ["note"] = "call" } }
+            Definitions = CreateDefinitions()
         });
 
-        // 1. 有自身覆盖的叶子：方案在外层分组生效，内层分组和叶子自身覆盖更近，调用覆盖只改任务参数
+        // 1. 有自身覆盖的叶子：外层分组替换根的设置，内层分组和叶子自身覆盖更近
         var leafA = Find(snapshot.RootTask, LeafAAddress);
         AssertParameters(leafA, new JObject
         {
-            ["note"] = "call", ["party_name"] = "profile-party", ["auto_run_enabled"] = false,
+            ["note"] = "node", ["party_name"] = "outer-party", ["auto_run_enabled"] = false,
             ["fight"] = new JObject { ["StrategyName"] = "leaf-strategy", ["Timeout"] = 200 }
         });
         AssertSources(leafA.ParameterSources, new Dictionary<string, string>
         {
-            ["note"] = "call/" + LeafAAddress, ["party_name"] = "settings", ["auto_run_enabled"] = "settings", ["fight"] = "settings"
+            ["note"] = LeafAAddress, ["party_name"] = "settings", ["auto_run_enabled"] = "settings", ["fight"] = "settings"
         });
         AssertSources(leafA.SettingSources, new Dictionary<string, string>
         {
-            ["party.party_name"] = "profile/prf-a@pln-main/tsk-root/tsk-outer",
+            ["party.party_name"] = "node/pln-main/tsk-root/tsk-outer",
             ["travel.auto_run"] = "node/pln-main/tsk-root/tsk-outer",
             ["fight.strategy_name"] = "node/" + LeafAAddress,
             ["fight.timeout"] = "node/pln-main/tsk-root/tsk-outer/tsk-inner"
@@ -62,8 +61,8 @@ public sealed class PuloniaParameterResolutionTests : IDisposable
         var leafB = Find(snapshot.RootTask, LeafBAddress);
         AssertParameters(leafB, new JObject
         {
-            ["note"] = "default", ["party_name"] = "profile-party", ["auto_run_enabled"] = false,
-            ["fight"] = new JObject { ["StrategyName"] = "profile-strategy", ["Timeout"] = 200 }
+            ["note"] = "default", ["party_name"] = "outer-party", ["auto_run_enabled"] = false,
+            ["fight"] = new JObject { ["StrategyName"] = "outer-strategy", ["Timeout"] = 200 }
         });
         Assert.Equal("default/" + EchoType, leafB.ParameterSources["note"]);
 
@@ -82,16 +81,14 @@ public sealed class PuloniaParameterResolutionTests : IDisposable
             ["fight.timeout"] = "node/pln-main/tsk-root/tsk-ref/@pln-child/tsk-child-root"
         });
 
-        // 4. 禁用节点不解析设置链，只保留自身参数；快照固定实际使用的方案
+        // 4. 禁用节点不解析设置链，只保留自身参数
         var off = Find(snapshot.RootTask, "pln-main/tsk-root/tsk-off");
         AssertParameters(off, new JObject { ["note"] = "off" });
         Assert.Empty(off.SettingSources);
-        Assert.Equal(new[] { "prf-a" }, snapshot.ProfileJsonById.Keys);
-        Assert.Empty(snapshot.PresetJsonById);
     }
 
     /// <summary>
-    /// 没有调用覆盖时，界面预览与运行准备对同一节点得到完全相同的有效参数。
+    /// 界面预览与运行准备对同一节点得到完全相同的有效参数。
     /// </summary>
     [Fact]
     public async Task Preview_MatchesBuilder()
@@ -107,29 +104,6 @@ public sealed class PuloniaParameterResolutionTests : IDisposable
             var preview = document.GetOneDragonParameters(node);
             Assert.True(JToken.DeepEquals(Find(snapshot.RootTask, address).Parameters, preview), $"{taskId} 预览：{preview}");
         }
-    }
-
-    /// <summary>
-    /// 方案保存后修订递增；仍被已保存计划使用时拒绝删除，不再使用后可以删除。
-    /// </summary>
-    [Fact]
-    public async Task Store_SavesAndGuardsProfiles()
-    {
-        using var store = await CreateStoreAsync();
-        var list = await store.ListProfilesAsync();
-        var profile = Assert.Single(list.Items);
-        Assert.Equal(1, profile.Revision);
-
-        var plan = CreateMainPlan();
-        await store.SavePlanAsync(plan);
-        var inUse = await Assert.ThrowsAsync<PuloniaTaskValidationException>(() => store.DeleteProfileAsync("prf-a", profile.Revision));
-        Assert.Contains("参数层级", inUse.Message);
-
-        var saved = await store.LoadPlanAsync("pln-main");
-        FindTask(saved!.RootTask, "tsk-outer").ProfileId = null;
-        await store.SavePlanAsync(saved);
-        await store.DeleteProfileAsync("prf-a", profile.Revision);
-        Assert.Empty((await store.ListProfilesAsync()).Items);
     }
 
     /// <summary>
@@ -149,22 +123,20 @@ public sealed class PuloniaParameterResolutionTests : IDisposable
         PuloniaTaskValidator.ValidateDefinitions(CreateDefinitions());
     }
 
-    /// <summary>建立已加载测试方案与能力说明的文档。</summary>
+    /// <summary>建立已加载测试能力说明的文档。</summary>
     private static PuloniaTaskPlanDocumentViewModel CreateDocument(PuloniaTaskPlan plan)
     {
-        var document = new PuloniaTaskPlanDocumentViewModel(plan, CreateProfiles(), new PuloniaTaskClipboardService(), false);
+        var document = new PuloniaTaskPlanDocumentViewModel(plan, new PuloniaTaskClipboardService(), false);
         document.SetDefinitions(CreateDefinitions());
         return document;
     }
 
     /// <summary>
-    /// 建立保存了方案和被引用计划的独立存储。
+    /// 建立保存了被引用计划的独立存储。
     /// </summary>
     private async Task<PuloniaTaskStore> CreateStoreAsync()
     {
         var store = new PuloniaTaskStore(_directory);
-        foreach (var profile in CreateProfiles())
-            await store.SaveProfileAsync(profile);
         await store.SavePlanAsync(CreateChildPlan());
         return store;
     }
@@ -193,18 +165,8 @@ public sealed class PuloniaParameterResolutionTests : IDisposable
         }
     ];
 
-    /// <summary>外层分组使用的设置方案。</summary>
-    private static List<PuloniaSettingsProfile> CreateProfiles() =>
-    [
-        new()
-        {
-            Id = "prf-a", Name = "方案A",
-            Settings = new JObject { ["party.party_name"] = "profile-party", ["fight.strategy_name"] = "profile-strategy" }
-        }
-    ];
-
     /// <summary>
-    /// 入口计划：根、外层（挂方案）、内层三层设置，两个叶子、一个计划引用和一个禁用叶子。
+    /// 入口计划：根、外层、内层三层设置，两个叶子、一个计划引用和一个禁用叶子。
     /// </summary>
     private static PuloniaTaskPlan CreateMainPlan()
     {
@@ -227,7 +189,11 @@ public sealed class PuloniaParameterResolutionTests : IDisposable
         };
         plan.RootTask.Children.Add(new PuloniaTask
         {
-            Id = "tsk-outer", Name = "外层", ProfileId = "prf-a", Settings = new JObject { ["travel.auto_run"] = false },
+            Id = "tsk-outer", Name = "外层",
+            Settings = new JObject
+            {
+                ["party.party_name"] = "outer-party", ["fight.strategy_name"] = "outer-strategy", ["travel.auto_run"] = false
+            },
             Children = [inner]
         });
         plan.RootTask.Children.Add(new PuloniaTask
@@ -271,14 +237,6 @@ public sealed class PuloniaParameterResolutionTests : IDisposable
         => task.TaskAddress == address
             ? task
             : task.Children.Select(child => TryFind(child, address)).FirstOrDefault(found => found is not null);
-
-    /// <summary>按节点 ID 查找编辑树节点。</summary>
-    private static PuloniaTask FindTask(PuloniaTask task, string id)
-        => FindTaskOrNull(task, id) ?? throw new InvalidOperationException("未找到节点 " + id);
-
-    /// <summary>按节点 ID 查找编辑树节点，未找到时返回 null。</summary>
-    private static PuloniaTask? FindTaskOrNull(PuloniaTask task, string id)
-        => task.Id == id ? task : task.Children.Select(child => FindTaskOrNull(child, id)).FirstOrDefault(found => found is not null);
 
     /// <summary>比较有效参数（含字段顺序）。</summary>
     private static void AssertParameters(PuloniaTaskPreparedTask task, JObject parameters)

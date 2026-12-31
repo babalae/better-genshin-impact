@@ -5,7 +5,7 @@ using BetterGenshinImpact.Pulonia.Models;
 namespace BetterGenshinImpact.Pulonia.Services;
 
 /// <summary>
-/// Pulonia 统一使用的服务器时间：通用配置的时区偏移取自 <see cref="ServerTimeHelper"/>，账户的时区偏移取自账户的服务器时区；
+/// Pulonia 统一使用的服务器时间：通用配置的时区偏移取自 <see cref="ServerTimeHelper"/>，账号的时区偏移取自账号的服务器时区；
 /// 游戏日按服务器时间凌晨 4 点切换。路线 CD 的日、周边界使用这里的游戏日计算。
 /// </summary>
 public static class PuloniaServerTime
@@ -38,27 +38,27 @@ public static class PuloniaServerTime
     }
 
     /// <summary>
-    /// 读取通用配置的服务器时区偏移，单位分钟。新运行入队时先按它填写请求，运行开始确定运行账户后改为账户的服务器时区；
-    /// 不含游戏节点、没有运行账户的运行保留这个值。
+    /// 读取通用配置的服务器时区偏移，单位分钟。新运行入队时先按它填写请求，运行开始确定运行账号后改为账号的服务器时区；
+    /// 不含游戏节点、没有运行账号的运行保留这个值。
     /// </summary>
     /// <returns>服务器相对 UTC 的分钟偏移。</returns>
     public static int GetUtcOffsetMinutes() => (int)Math.Round(GetUtcOffset().TotalMinutes);
 
     /// <summary>
-    /// 账户服务器时区的分钟偏移：UtcPlus8 为 480，Europe 为 60，America 为 -300。路线 CD 的日切按运行账户（或界面所选账户）计算。
+    /// 账号服务器时区的分钟偏移：UtcPlus8 为 480，Europe 为 60，America 为 -300。路线 CD 的日切按运行账号（或界面所选账号）计算。
     /// </summary>
-    /// <param name="serverTimeZone">账户的服务器时区。</param>
+    /// <param name="serverTimeZone">账号的服务器时区。</param>
     /// <returns>服务器相对 UTC 的分钟偏移。</returns>
     /// <exception cref="FormatException">时区不是支持的取值。</exception>
     public static int GetUtcOffsetMinutes(PuloniaTaskServerTimeZone serverTimeZone)
         => (int)PuloniaTaskSchedule.GetUtcOffset(serverTimeZone).TotalMinutes;
 
     /// <summary>
-    /// 把通用配置的服务器时区偏移映射为账户的服务器时区：+8 为 UTC+8（国服、亚服、港澳台），+1 为欧服，-5 为美服，
-    /// 其他偏移按 UTC+8 处理。迁移旧账户和新增账户的默认值共用此映射。
+    /// 把通用配置的服务器时区偏移映射为账号的服务器时区：+8 为 UTC+8（国服、亚服、港澳台），+1 为欧服，-5 为美服，
+    /// 其他偏移按 UTC+8 处理。迁移旧账号和添加账号的默认值共用此映射。
     /// </summary>
-    /// <param name="utcOffset">通用配置 <c>OtherConfig.ServerTimeZoneOffset</c> 的值。</param>
-    /// <returns>账户的服务器时区。</returns>
+    /// <param name="utcOffset">账号的服务器时区偏移。</param>
+    /// <returns>账号的服务器时区。</returns>
     public static PuloniaTaskServerTimeZone ToServerTimeZone(TimeSpan utcOffset) => (int)Math.Round(utcOffset.TotalMinutes) switch
     {
         8 * 60 => PuloniaTaskServerTimeZone.UtcPlus8,
@@ -68,10 +68,23 @@ public static class PuloniaServerTime
     };
 
     /// <summary>
-    /// 新增账户的默认服务器时区：按当前通用配置的服务器时区映射；配置尚未初始化时按 UTC+8。
+    /// 添加账号的默认服务器时区：与当前账号相同；配置尚未初始化时按 UTC+8。
     /// </summary>
     /// <returns>默认服务器时区。</returns>
     public static PuloniaTaskServerTimeZone GetDefaultServerTimeZone() => ToServerTimeZone(GetUtcOffset());
+
+    /// <summary>
+    /// 按 UID 推断账号所在服务器的时区，自动登记账号时使用：区服数字 6 为美服，7 为欧服，其余（国服、亚服、港澳台）为 UTC+8。
+    /// 区服数字是从右数第 9 位：9 位 UID 的首位；10 位 UID 在它前面多一位（如亚服的 18 开头）。
+    /// </summary>
+    /// <param name="uid">完整的 9 或 10 位 UID。</param>
+    /// <returns>服务器时区。</returns>
+    public static PuloniaTaskServerTimeZone GetServerTimeZoneByUid(string uid) => uid[^9] switch
+    {
+        '6' => PuloniaTaskServerTimeZone.America,
+        '7' => PuloniaTaskServerTimeZone.Europe,
+        _ => PuloniaTaskServerTimeZone.UtcPlus8
+    };
 
     /// <summary>
     /// 计算某一时刻所属的游戏日：换算到服务器时区后，重置时刻之前仍属于前一天。

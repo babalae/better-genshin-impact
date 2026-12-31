@@ -6,7 +6,7 @@ using BetterGenshinImpact.Pulonia.Models;
 namespace BetterGenshinImpact.ViewModel.Pages.Pulonia;
 
 /// <summary>
-/// 由已注册的能力定义生成“添加任务”菜单。一条龙页使用完整菜单，任务计划页只使用其中的“独立任务”一层。
+/// 由已注册的能力定义生成“添加任务”菜单。一条龙页把独立任务直接列在第一层，任务计划页只使用“独立任务”一层。
 /// </summary>
 public static class PuloniaTaskMenuBuilder
 {
@@ -16,6 +16,11 @@ public static class PuloniaTaskMenuBuilder
     public const string SoloTaskMenuHeader = "独立任务";
 
     /// <summary>
+    /// 一条龙菜单中资源类任务子菜单的标题。
+    /// </summary>
+    public const string ResourceTaskMenuHeader = "脚本与路线";
+
+    /// <summary>
     /// 资源类与通用任务类型的固定顺序和菜单文字；带省略号表示点击后会打开创建对话框。
     /// </summary>
     private static readonly (string TaskType, string Header)[] KnownTaskTypes =
@@ -23,8 +28,7 @@ public static class PuloniaTaskMenuBuilder
         ("pathing", "地图追踪任务…"),
         ("javascript", "JS 脚本任务…"),
         ("keymouse", "录制回放任务…"),
-        ("shell", "Shell 任务…"),
-        ("csharp", "进程内 C# 任务…")
+        ("shell", "Shell 任务…")
     ];
 
     /// <summary>
@@ -63,6 +67,24 @@ public static class PuloniaTaskMenuBuilder
             menu.Add(PuloniaTaskMenuItemViewModel.Leaf(DisplayNameOf(definition), definition.TaskType));
         }
 
+        return menu.AsReadOnly();
+    }
+
+    /// <summary>
+    /// 生成一条龙的添加任务菜单：独立任务直接列在第一层，日常任务点一次就能找到；资源类任务收拢到“脚本与路线”。
+    /// </summary>
+    /// <param name="definitions">已注册的全部能力定义。</param>
+    /// <returns>菜单第一层的项目。</returns>
+    public static IReadOnlyList<PuloniaTaskMenuItemViewModel> BuildOneDragonMenu(IEnumerable<PuloniaTaskDefinition> definitions)
+    {
+        var all = definitions.ToList();
+        var menu = BuildSoloTaskMenu(all).ToList();
+        var others = Build(all.Where(definition => !definition.IsSoloTask));
+        if (others.Count == 0)
+            return menu.AsReadOnly();
+        if (menu.Count > 0)
+            menu.Add(PuloniaTaskMenuItemViewModel.Separator());
+        menu.Add(PuloniaTaskMenuItemViewModel.Submenu(ResourceTaskMenuHeader, others));
         return menu.AsReadOnly();
     }
 

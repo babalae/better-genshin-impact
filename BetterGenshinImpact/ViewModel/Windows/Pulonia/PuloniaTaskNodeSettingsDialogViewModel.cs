@@ -22,7 +22,7 @@ public partial class PuloniaTaskNodeSettingsDialogViewModel : ObservableObject
     /// <summary>节点对应的能力定义；分组或未注册能力为空。</summary>
     private readonly PuloniaTaskDefinition? _definition;
 
-    /// <summary>编辑会话，提供更新资源、设置方案等会话级命令。</summary>
+    /// <summary>编辑会话，提供设置方案与路线 CD 的账号。</summary>
     public PuloniaPlanEditingSession Session { get; }
 
     /// <summary>节点所属的计划文档。</summary>
@@ -71,12 +71,6 @@ public partial class PuloniaTaskNodeSettingsDialogViewModel : ObservableObject
     /// <summary>是否允许编辑资源路径：只有未绑定仓库资源的地图追踪、JS 与录制回放任务使用本地路径。</summary>
     public bool CanEditPath => Node.Model.Resource is null && Node.TaskType is "pathing" or "javascript" or "keymouse";
 
-    /// <summary>是否展示资源版本更新。</summary>
-    public bool CanUpdateResourceVersion => Node.CanUpdateResourceVersion;
-
-    /// <summary>是否展示“基本”区中的执行或资源设置。</summary>
-    public bool HasBasicOptions => CanConfigureRepeat || CanEditPath || CanUpdateResourceVersion;
-
     /// <summary>非独立任务是否提供脚本自定义设置入口。</summary>
     public bool HasTaskTools => !HasSettings && Advanced.CanEditScriptSettings;
 
@@ -110,6 +104,7 @@ public partial class PuloniaTaskNodeSettingsDialogViewModel : ObservableObject
         _settings = CreateSettings();
         // 高级设置即时修改参数后同步刷新任务设置区，保证显示的是最新有效值
         Document.ContentChanged += OnDocumentContentChanged;
+        Document.CombatTeamsChanged += OnCombatTeamsChanged;
     }
 
     /// <summary>
@@ -150,6 +145,7 @@ public partial class PuloniaTaskNodeSettingsDialogViewModel : ObservableObject
     public void Close()
     {
         Document.ContentChanged -= OnDocumentContentChanged;
+        Document.CombatTeamsChanged -= OnCombatTeamsChanged;
         Advanced.Dispose();
     }
 
@@ -160,11 +156,15 @@ public partial class PuloniaTaskNodeSettingsDialogViewModel : ObservableObject
         var settings = _definition is not null && Node.IsLeaf && IsSoloTask
             ? PuloniaTaskSettingsEditorViewModel.Create(_registry, _definition, Document.GetOneDragonParameters(Node))
             : null;
-        // 累计次数以本页显示路线 CD 的账户为主（统筹设计 5.6，含“CD 按账户”的临时选择）
+        settings?.SetPlanCombatTeam(Document.CombatTeamId);
+        // 累计次数以本页显示路线 CD 的账号为主
         if (settings?.DedicatedSettings is AutoBossSettingsViewModel boss)
-            _ = boss.SetProgressScopeAsync(Document.Id, Node.Id, Session.GetCooldownAccount(Document)?.Id);
+            _ = boss.SetProgressScopeAsync(Document.Id, Node.Id, Session.GetCooldownAccount()?.Id);
         return settings;
     }
+
+    /// <summary>战斗队伍目录变化后刷新队伍名称与摘要，不影响尚未保存的输入。</summary>
+    private void OnCombatTeamsChanged(object? sender, EventArgs e) => Settings?.SetPlanCombatTeam(Document.CombatTeamId);
 
     /// <summary>参数在高级设置中被即时修改后，若任务设置没有未保存输入则按最新值重建。</summary>
     private void OnDocumentContentChanged(object? sender, EventArgs e)

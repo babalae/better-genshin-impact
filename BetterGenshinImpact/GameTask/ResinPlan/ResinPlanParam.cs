@@ -31,7 +31,16 @@ public class ResinPlanParam
     /// </summary>
     public bool EventStrictResin { get; set; }
 
-    /// <summary>自动秘境：根据提升指南选择秘境养成，设置中的备选秘境用于消耗剩余树脂。</summary>
+    /// <summary>
+    /// 秘境阶段刷取的秘境，格式与自动秘境的秘境名一致：“根据提升指南选择秘境”（默认）表示跟随培养计划，
+    /// 其余为指定秘境，用完剩余体力；空表示选了指定秘境但还没有选择，此时跳过秘境阶段。
+    /// </summary>
+    public string DomainName { get; set; } = AutoDomainTask.TrainingGuideOption;
+
+    /// <summary>指定秘境在周日或限时全开时的奖励序号；空表示使用游戏默认入口。</summary>
+    public string SundaySelectedValue { get; set; } = string.Empty;
+
+    /// <summary>自动秘境：秘境阶段与移涌活动使用的队伍等设置；跟随培养计划时，设置中的备选秘境用于消耗剩余树脂。</summary>
     public ResinPlanSubTask<AutoDomainParam> Domain { get; set; } = new();
 
     /// <summary>

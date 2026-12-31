@@ -81,8 +81,35 @@ public static class CachePartitions
     };
 
     /// <summary>
+    /// 体力计划的活动日历（移涌活动的开放时间）
+    /// </summary>
+    public static readonly CachePartition EventCalendar = new("event-calendar", "活动日历", TimeSpan.FromDays(1))
+    {
+        Description = "体力计划使用的移涌活动开放时间",
+        CleanupEffect = "打开体力计划设置时重新获取",
+    };
+
+    /// <summary>
+    /// 快速运行的角色与武器养成资料
+    /// </summary>
+    public static readonly CachePartition Cultivation = new("cultivation", "养成资料", TimeSpan.FromDays(1))
+    {
+        Description = "快速运行使用的角色、武器材料和掉落来源",
+        CleanupEffect = "打开快速运行时重新获取",
+    };
+
+    /// <summary>
+    /// 角色头像、武器、圣遗物和材料图标。图片更换后地址随之改变，因此可以长期保存
+    /// </summary>
+    public static readonly CachePartition GameIcons = new("game-icons", "角色与物品图标", TimeSpan.FromDays(180))
+    {
+        Description = "快速运行使用的角色头像、武器、圣遗物和材料图标",
+        CleanupEffect = "再次显示时重新下载",
+    };
+
+    /// <summary>
     /// 全部分区，供存储区域登记和缓存维护使用
     /// </summary>
     public static IReadOnlyList<CachePartition> All { get; } =
-        [MapIcons, MapPointImages, KongyingTavern, MusicArtwork, MarkdownImages, PluginStore];
+        [MapIcons, MapPointImages, KongyingTavern, MusicArtwork, MarkdownImages, PluginStore, EventCalendar, Cultivation, GameIcons];
 }

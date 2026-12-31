@@ -1,6 +1,7 @@
 using System;
 using System.Text.Json.Serialization;
 using System.Diagnostics.CodeAnalysis;
+using BetterGenshinImpact.GameTask.Common.Combat;
 using BetterGenshinImpact.GameTask.Common.Resin;
 using BetterGenshinImpact.GameTask.AutoFight.Strategy;
 using System.Collections.Generic;
@@ -65,10 +66,33 @@ public class AutoDomainParam : BaseTaskParam
     [JsonIgnore]
     public int DomainRoundNum { get; set; }
 
-    public string CombatStrategyPath { get; set; }
+    /// <summary>战斗设置的存储字段。</summary>
+    private CombatSetup _combat = new();
+
+    /// <summary>本次使用的队伍、战斗策略和打法；JSON null 回退为当前队伍加自动选择策略。</summary>
+    [AllowNull]
+    public CombatSetup Combat
+    {
+        get => _combat;
+        set => _combat = value ?? new CombatSetup();
+    }
+
+    /// <summary>JS 兼容属性，读写战斗设置中的策略，不参与参数 JSON。</summary>
+    [JsonIgnore]
+    public string CombatStrategyPath
+    {
+        get => CombatStrategyResolver.Parse(Combat.Strategy).Path;
+        set => Combat = Combat with { Strategy = value };
+    }
 
     // 刷副本使用的队伍名称
-    public string PartyName { get; set; } = string.Empty;
+    /// <summary>JS 兼容属性，读写战斗设置中的队伍名，不参与参数 JSON。</summary>
+    [JsonIgnore]
+    public string PartyName
+    {
+        get => Combat.PartyName;
+        set => Combat = Combat with { PartyName = value };
+    }
 
     // 需要刷取的副本名称
     public string DomainName { get; set; } = string.Empty;
@@ -271,7 +295,7 @@ public class AutoDomainParam : BaseTaskParam
             DomainRoundNum = 9999;
         }
 
-        CombatStrategyPath = path;
+        Combat = CombatSetup.FromAutoFightConfig(null, path, Config.AutoFightConfig);
         SetDefault();
     }
 
@@ -332,7 +356,7 @@ public class AutoDomainParam : BaseTaskParam
             DomainRoundNum = 9999;
         }
 
-        CombatStrategyPath = SetCombatStrategyPath();
+        Combat = CombatSetup.FromAutoFightConfig(null, null, Config.AutoFightConfig);
         SetDefault();
     }
 

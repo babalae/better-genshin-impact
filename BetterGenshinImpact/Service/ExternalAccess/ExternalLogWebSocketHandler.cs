@@ -1,7 +1,11 @@
-using BetterGenshinImpact.Service.ExternalAccess.Logging;
+using BetterGenshinImpact.Service.ExternalAccess.Core;
+using BetterGenshinImpact.Service.Logging;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Serilog.Events;
 using System;
+using System.Collections.Generic;
 using System.Net.WebSockets;
 using System.Text.Json;
 using System.Threading;
@@ -12,7 +16,7 @@ namespace BetterGenshinImpact.Service.ExternalAccess;
 /// <summary>
 /// 处理实时日志 WebSocket 连接、历史回放和连接清理。
 /// </summary>
-public sealed class ExternalLogWebSocketHandler(ExternalLogHub logHub)
+public sealed class ExternalLogWebSocketHandler(LogHub logHub, ExternalAccountFinder accounts)
 {
     /// <summary>
     /// WebSocket 消息使用的 camelCase JSON 配置。
@@ -39,9 +43,24 @@ public sealed class ExternalLogWebSocketHandler(ExternalLogHub logHub)
             return;
         }
 
+        string? accountId;
+        try
+        {
+            accountId = await accounts.FindFilterAsync(context.Request.Query["account"], context.RequestAborted);
+        }
+        catch (Exception exception) when (exception is KeyNotFoundException or ArgumentException)
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            await context.Response.WriteAsync(exception.Message, context.RequestAborted);
+            return;
+        }
+
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
-        var subscription = logHub.Subscribe(minimumLevel);
-        using var connectionCancellation = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+        var subscription = logHub.Subscribe(new LogFilter(minimumLevel, accountId));
+        // 服务停止时主动结束连接，否则退出软件要等到连接超时
+        var lifetime = context.RequestServices.GetRequiredService<IHostApplicationLifetime>();
+        using var connectionCancellation = CancellationTokenSource.CreateLinkedTokenSource(
+            context.RequestAborted, lifetime.ApplicationStopping);
 
         try
         {
@@ -79,7 +98,7 @@ public sealed class ExternalLogWebSocketHandler(ExternalLogHub logHub)
     /// <param name="value">查询参数值。</param>
     /// <param name="minimumLevel">解析后的最低日志级别。</param>
     /// <returns>参数是否合法。</returns>
-    private static bool TryParseMinimumLevel(string? value, out LogEventLevel minimumLevel)
+    internal static bool TryParseMinimumLevel(string? value, out LogEventLevel minimumLevel)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
@@ -99,7 +118,7 @@ public sealed class ExternalLogWebSocketHandler(ExternalLogHub logHub)
     /// <param name="cancellationToken">连接取消令牌。</param>
     private static async Task SendLogsAsync(
         WebSocket socket,
-        ExternalLogSubscription subscription,
+        LogSubscription subscription,
         CancellationToken cancellationToken)
     {
         foreach (var logEvent in subscription.Snapshot)

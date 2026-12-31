@@ -8,8 +8,10 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.View.Controls.ChildSession;
 using BetterGenshinImpact.View.Windows;
 using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.Service.Interface;
@@ -20,6 +22,10 @@ using DrawingSize = System.Drawing.Size;
 
 namespace BetterGenshinImpact.Service.ChildSession;
 
+/// <summary>
+/// 桌面分身的会话、RDP 连接和窗口。只在主程序中使用，不判断账号；
+/// 分身中的后台进程由 GameHosting 的 AccountGameService 按账号启动和结束。
+/// </summary>
 public sealed class ChildSessionService : IDisposable
 {
     private static readonly DrawingSize DefaultDesktopSize = new(1920, 1080);
@@ -29,15 +35,52 @@ public sealed class ChildSessionService : IDisposable
     private const int ErrorTimeout = 1460;
 
     private readonly IServiceProvider _serviceProvider;
-    private readonly InstanceService _instanceService;
+    private readonly BackgroundProcessHub _processes;
     private readonly ChildSessionConfig _config;
     private readonly ILogger<ChildSessionService> _logger;
     private readonly DispatcherTimer _statusTimer;
+    private readonly ChildSessionOwnership _ownership = new();
     private readonly SemaphoreSlim _launchSemaphore = new(1, 1);
     private readonly CancellationTokenSource _disposeCancellationTokenSource = new();
 
     private ChildSessionWindow? _desktopWindow;
-    private bool _autoLaunchBetterGiPending;
+
+    /// <summary>
+    /// 启动页上希望显示分身画面的位置；没有时为 null
+    /// </summary>
+    private RdpPreview? _preview;
+
+    /// <summary>
+    /// RDP 控件现在所在的预览位置；在分身窗口中时为 null
+    /// </summary>
+    private RdpPreview? _rdpHostPreview;
+
+    /// <summary>
+    /// 正在连接新建的会话：首次初始化可能失败，允许自动重试
+    /// </summary>
+    private bool _isInitialConnection;
+
+    /// <summary>
+    /// 登录完成后自动收起窗口；用户点过窗口后不再收起
+    /// </summary>
+    private bool _hideAfterLogin;
+
+    /// <summary>
+    /// 连接成功后，经过这么久还没有登录完成，就认为停在输入 Windows 密码的界面。
+    /// 自动登录通常只要一两秒；控件没有提供更直接的信号，这个时间没有在各种电脑上验证过。
+    /// </summary>
+    private static readonly TimeSpan PasswordPromptDelay = TimeSpan.FromSeconds(6);
+
+    /// <summary>
+    /// 已经开始连接，还没有登录完成
+    /// </summary>
+    private bool _isLoginPending;
+
+    /// <summary>
+    /// 本次连接成功的时刻；还没有连接成功时为 null
+    /// </summary>
+    private DateTime? _connectedAtUtc;
+
     private TaskCompletionSource<bool>? _connectionAttemptCompletionSource;
     private ChildSessionConnectionFailedEventArgs? _lastConnectionFailure;
     private int _initialConnectionRetriesRemaining;
@@ -58,17 +101,32 @@ public sealed class ChildSessionService : IDisposable
 
     public event EventHandler? AudioReconnectCompleted;
 
+    /// <summary>
+    /// 即将注销会话，其中的游戏和后台进程会一起结束。在 UI 线程上触发
+    /// </summary>
+    public event EventHandler? SessionClosing;
+
+    /// <summary>
+    /// 最近一次连接失败的原因；没有失败时为 null
+    /// </summary>
+    public string? LastConnectionError => _lastConnectionFailure?.Message;
+
     public string StatusText { get; private set; } = "桌面分身尚未启动";
 
     public bool IsDesktopVisible => _desktopWindow?.IsVisible == true;
 
     public int ConnectedState { get; private set; }
 
+    /// <summary>
+    /// 是否已经连接并登录，可以看到分身的桌面
+    /// </summary>
+    public bool IsLoggedIn => ConnectedState == 1 && !_isLoginPending;
+
     public uint? ChildSessionId { get; private set; }
 
     public bool SendSystemShortcutsToRemote { get; private set; } = true;
 
-    public bool IsGameMouseModeEnabled => _instanceService.IsGameMouseModeEnabled;
+    public bool IsGameMouseModeEnabled => _processes.IsGameMouseModeEnabled;
 
     public bool TopmostEnabled => _config.TopmostEnabled;
 
@@ -84,6 +142,16 @@ public sealed class ChildSessionService : IDisposable
     /// 是否已在 Windows 凭据管理器中保存桌面分身的登录密码。
     /// </summary>
     public bool HasSavedCredential { get; private set; }
+
+    /// <summary>
+    /// 桌面分身已经连接，正停在输入 Windows 密码的界面。
+    /// </summary>
+    public bool IsWaitingForPassword { get; private set; }
+
+    /// <summary>
+    /// 打开桌面分身时是否要用户输入 Windows 密码，以上次打开时为准；还没有打开过时为 null。
+    /// </summary>
+    public bool? RequiresPassword => _config.RequiresPassword;
 
     public WindowPositionConfig? NormalWindowPosition
     {
@@ -119,25 +187,20 @@ public sealed class ChildSessionService : IDisposable
     public string EnvironmentIssueSummary =>
         ChildSessionEnvironmentCheck.BuildSummary(_environmentIssues);
 
-    public bool HasActiveChildSession()
+    public bool HasActiveOwnedChildSession()
     {
-        if (!_instanceService.Context.IsRoot)
-        {
-            return false;
-        }
-
         RefreshState();
-        return ChildSessionId is not null;
+        return ChildSessionId.HasValue && ChildSessionId == _ownership.OwnedSessionId;
     }
 
     public ChildSessionService(
         IServiceProvider serviceProvider,
-        InstanceService instanceService,
+        BackgroundProcessHub processes,
         IConfigService configService,
         ILogger<ChildSessionService> logger)
     {
         _serviceProvider = serviceProvider;
-        _instanceService = instanceService;
+        _processes = processes;
         _config = configService.Get().ChildSessionConfig;
         SendSystemShortcutsToRemote = _config.SendSystemShortcutsToRemote;
         _logger = logger;
@@ -154,9 +217,10 @@ public sealed class ChildSessionService : IDisposable
     /// <summary>
     /// 启动桌面分身：确保 Child Sessions 已启用，然后建立 RDP 连接并等待登录完成。
     /// 启动过程不做环境检查，由用户主动打开诊断面板后再检查。
-    /// 已经处于已连接状态时直接返回。
+    /// 已经处于已连接状态时直接返回。连接失败时不抛出异常，原因见 <see cref="LastConnectionError"/>。
     /// </summary>
-    public async Task StartAsync()
+    /// <param name="hideAfterLogin">是否不抢焦点，并在登录完成后收起；需要用户输入密码时窗口保持显示</param>
+    public async Task StartAsync(bool hideAfterLogin = false)
     {
         ThrowIfDisposed();
         EnsureChildSessionsEnabled();
@@ -177,11 +241,12 @@ public sealed class ChildSessionService : IDisposable
 
             try
             {
-                ConnectCore("正在启动 BetterGI 桌面分身");
+                ConnectCore("正在启动 BetterGI 桌面分身", hideAfterLogin);
             }
             catch
             {
-                _autoLaunchBetterGiPending = false;
+                _ownership.CancelConnection();
+                _isInitialConnection = false;
                 _initialConnectionRetriesRemaining = 0;
                 completionSource.TrySetResult(false);
                 _connectionAttemptCompletionSource = null;
@@ -199,7 +264,7 @@ public sealed class ChildSessionService : IDisposable
         {
             if (!completionSource.Task.IsCompleted)
             {
-                _autoLaunchBetterGiPending = false;
+                _isInitialConnection = false;
                 _initialConnectionRetriesRemaining = 0;
                 CompleteConnectionFailure(CreateConnectionTimeoutFailure());
                 TryDisconnectRdpHost();
@@ -226,6 +291,63 @@ public sealed class ChildSessionService : IDisposable
         ThrowIfDisposed();
         _desktopWindow?.Hide();
         RefreshState("已隐藏 BetterGI 桌面分身，RDP 连接保持不变");
+    }
+
+    /// <summary>
+    /// 在启动页上显示分身的画面。分身窗口显示着时不受影响，收起后才移到启动页。在 UI 线程上调用
+    /// </summary>
+    /// <param name="preview">显示的位置</param>
+    internal void AttachPreview(RdpPreview preview)
+    {
+        _preview = preview;
+        // 调用方可能正在处理布局，稍后再移动控件
+        _statusTimer.Dispatcher.BeginInvoke(PlaceRdpHost);
+    }
+
+    /// <summary>
+    /// 不再在启动页上显示分身的画面，立即移回分身窗口。在 UI 线程上调用
+    /// </summary>
+    /// <param name="preview">显示的位置</param>
+    internal void DetachPreview(RdpPreview preview)
+    {
+        if (_preview == preview)
+        {
+            _preview = null;
+            PlaceRdpHost();
+        }
+    }
+
+    /// <summary>
+    /// 决定 RDP 控件放在分身窗口还是启动页：同一个控件只能在一处，分身窗口显示着或没有登录时放在分身窗口。
+    /// 移动时控件不会重新创建，连接保持不变
+    /// </summary>
+    private void PlaceRdpHost()
+    {
+        if (_desktopWindow is not { } window)
+        {
+            return;
+        }
+
+        var preview = window.IsVisible || !IsLoggedIn ? null : _preview;
+        if (preview == _rdpHostPreview)
+        {
+            return;
+        }
+
+        _rdpHostPreview?.SetRdpHost(null);
+        _rdpHostPreview = preview;
+        if (preview is null)
+        {
+            window.RdpFormsHost.Child = window.RdpHost;
+        }
+        else
+        {
+            window.RdpFormsHost.Child = null;
+            preview.SetRdpHost(window.RdpHost);
+        }
+
+        // 预览比分身的桌面小得多，必须缩放
+        window.RdpHost.SetSmartSizing(preview is not null || SmartSizingEnabled);
     }
 
     public void ShowChildSessionDesktop()
@@ -307,7 +429,7 @@ public sealed class ChildSessionService : IDisposable
     public void SetGameMouseModeEnabled(bool enabled)
     {
         ThrowIfDisposed();
-        _instanceService.SetGameMouseModeEnabled(enabled);
+        _processes.SetGameMouseModeEnabled(enabled);
         _config.GameMouseModeEnabled = enabled;
         RefreshState(enabled
             ? "已切换为游戏鼠标模式"
@@ -324,10 +446,33 @@ public sealed class ChildSessionService : IDisposable
             : "已退出观看模式，可以操作桌面分身");
     }
 
-    public Task LaunchBetterGiAsync()
+    /// <summary>
+    /// 在桌面分身中启动账号的后台进程；已经启动时，后启动的会自己退出。
+    /// </summary>
+    /// <param name="accountId">账号 ID</param>
+    public async Task LaunchBackgroundProcessAsync(string accountId)
     {
         ThrowIfDisposed();
-        return LaunchBetterGiCoreAsync(isAutomatic: false);
+        await _launchSemaphore.WaitAsync();
+        try
+        {
+            await ChildSessionProcessLauncher.LaunchBetterGiAsync(GetRequiredChildSessionId(), accountId);
+        }
+        finally
+        {
+            _launchSemaphore.Release();
+        }
+    }
+
+    /// <summary>
+    /// 接回主程序重新启动前创建的会话：此后视为由本程序管理，关闭时一并注销。
+    /// </summary>
+    /// <param name="sessionId">后台进程所在的会话</param>
+    public void AdoptSession(uint sessionId)
+    {
+        ThrowIfDisposed();
+        _ownership.Adopt(sessionId);
+        RefreshState();
     }
 
     public bool IsRelativeMouseForwardingAvailable()
@@ -371,10 +516,11 @@ public sealed class ChildSessionService : IDisposable
     /// <summary>
     /// 断开 RDP、注销桌面分身会话并隐藏桌面分身窗口。
     /// </summary>
-    /// <param name="expectedSessionId">需要注销的预期会话标识；为空时注销当前桌面分身会话。</param>
+    /// <param name="expectedSessionId">需要注销的预期会话标识；为空时注销本实例创建的桌面分身会话。</param>
     public async Task LogoffAndHideAsync(uint? expectedSessionId = null)
     {
         ThrowIfDisposed();
+        SessionClosing?.Invoke(this, EventArgs.Empty);
 
         await _launchSemaphore.WaitAsync();
         try
@@ -389,7 +535,9 @@ public sealed class ChildSessionService : IDisposable
             }
 
             // 完成目标会话校验后再取消连接和重试状态，避免旧菜单项影响刚创建的新会话。
-            _autoLaunchBetterGiPending = false;
+            var ownedSessionId = _ownership.OwnedSessionId;
+            _ownership.CancelConnection();
+            _isInitialConnection = false;
             _initialConnectionRetriesRemaining = 0;
             _pendingRdpSettingChanges = RdpSettingChange.None;
             _rdpSettingsReconnectRetriesRemaining = 0;
@@ -398,10 +546,9 @@ public sealed class ChildSessionService : IDisposable
             TryDisconnectRdpHost();
             RefreshState("正在断开 RDP 并注销 BetterGI 桌面分身");
 
-            var terminatedSessionId = await Task.Run(() =>
-                expectedSessionId is { } targetSessionId
-                    ? ChildSessionNativeMethods.TerminateChildSession(targetSessionId)
-                    : ChildSessionNativeMethods.TerminateChildSession());
+            var terminatedSessionId = ownedSessionId is uint sessionId
+                ? await Task.Run(() => ChildSessionNativeMethods.TerminateChildSession(sessionId, wait: true))
+                : null;
             _desktopWindow?.Hide();
             RefreshState(terminatedSessionId is null
                 ? "当前没有桌面分身会话，桌面分身窗口已隐藏"
@@ -427,10 +574,16 @@ public sealed class ChildSessionService : IDisposable
 
         try
         {
-            var enabled = ChildSessionNativeMethods.IsChildSessionsEnabled();
-            ChildSessionId = ChildSessionNativeMethods.TryGetChildSessionId();
+            var sessionKnown = ChildSessionNativeMethods.TryGetChildSessionId(out var sessionId);
+            ChildSessionId = sessionId;
             ConnectedState = _desktopWindow?.RdpHost.ConnectedState ?? 0;
+            UpdatePasswordPrompt();
+            if (sessionKnown)
+            {
+                _ownership.Update(sessionId, connected: ConnectedState == 1);
+            }
 
+            var enabled = ChildSessionNativeMethods.IsChildSessionsEnabled();
             var connectionText = ConnectedState switch
             {
                 0 => "未连接",
@@ -449,6 +602,7 @@ public sealed class ChildSessionService : IDisposable
             StatusText = exception.GetBaseException().Message;
         }
 
+        PlaceRdpHost();
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -463,26 +617,31 @@ public sealed class ChildSessionService : IDisposable
         _statusTimer.Stop();
         _statusTimer.Tick -= OnStatusTimerTick;
         _disposeCancellationTokenSource.Cancel();
-        _autoLaunchBetterGiPending = false;
+        _isInitialConnection = false;
         _connectionAttemptCompletionSource?.TrySetCanceled();
         _connectionAttemptCompletionSource = null;
         _initialConnectionRetriesRemaining = 0;
         _pendingRdpSettingChanges = RdpSettingChange.None;
         _rdpSettingsReconnectRetriesRemaining = 0;
 
+        // 收回 RDP 控件，随分身窗口一起释放
+        _preview = null;
+        PlaceRdpHost();
         if (_desktopWindow is not null)
         {
             _desktopWindow.IsVisibleChanged -= OnDesktopWindowVisibilityChanged;
+            _desktopWindow.Activated -= OnDesktopWindowActivated;
+            _desktopWindow.RdpHost.ConnectionStarting -= OnRdpConnectionStarting;
             _desktopWindow.RdpHost.ConnectionFailed -= OnRdpConnectionFailed;
             _desktopWindow.RdpHost.LoginCompleted -= OnRdpLoginCompleted;
             TryDisconnectRdpHost();
         }
 
-        if (_instanceService.Context.IsRoot)
+        if (_ownership.OwnedSessionId is uint sessionId)
         {
             try
             {
-                _ = ChildSessionNativeMethods.TerminateChildSession(wait: false);
+                _ = ChildSessionNativeMethods.TerminateChildSession(sessionId, wait: false);
             }
             catch (Exception exception) when (IsExpectedChildSessionException(exception))
             {
@@ -501,16 +660,27 @@ public sealed class ChildSessionService : IDisposable
         _disposeCancellationTokenSource.Dispose();
     }
 
-    private void ConnectCore(string operationMessage)
+    private void ConnectCore(string operationMessage, bool hideAfterLogin)
     {
         var existingSessionId = ChildSessionNativeMethods.TryGetChildSessionId();
         var window = EnsureDesktopWindow();
-        ShowDesktopWindow(window);
+        if (hideAfterLogin)
+        {
+            // RDP 控件要显示过才能连接，但不能打断用户正在做的事
+            _hideAfterLogin = !window.IsVisible;
+            window.ShowActivated = false;
+            window.Show();
+            window.ShowActivated = true;
+        }
+        else
+        {
+            ShowDesktopWindow(window);
+        }
 
         if (window.RdpHost.ConnectedState == 0)
         {
-            _autoLaunchBetterGiPending = existingSessionId is null;
-            _initialConnectionRetriesRemaining = _autoLaunchBetterGiPending
+            _isInitialConnection = existingSessionId is null;
+            _initialConnectionRetriesRemaining = _isInitialConnection
                 ? InitialConnectionRetryCount
                 : 0;
             window.RdpHost.ConnectToChildSession(DefaultDesktopSize);
@@ -528,6 +698,8 @@ public sealed class ChildSessionService : IDisposable
 
         _desktopWindow = _serviceProvider.GetRequiredService<ChildSessionWindow>();
         _desktopWindow.IsVisibleChanged += OnDesktopWindowVisibilityChanged;
+        _desktopWindow.Activated += OnDesktopWindowActivated;
+        _desktopWindow.RdpHost.ConnectionStarting += OnRdpConnectionStarting;
         _desktopWindow.RdpHost.ConnectionFailed += OnRdpConnectionFailed;
         _desktopWindow.RdpHost.LoginCompleted += OnRdpLoginCompleted;
         _desktopWindow.RdpHost.SetSmartSizing(_config.SmartSizingEnabled);
@@ -545,8 +717,34 @@ public sealed class ChildSessionService : IDisposable
         ThrowIfDisposed();
         ChildSessionCredentialStore.Save(credential);
         HasSavedCredential = true;
+        _config.RequiresPassword = false;
         _desktopWindow?.RdpHost.SetCredential(credential);
         RefreshState("已保存桌面分身登录密码，下次连接时自动登录");
+    }
+
+    /// <summary>
+    /// 请用户输入一次 Windows 用户名和密码并保存，之后打开桌面分身时自动登录。
+    /// </summary>
+    /// <param name="owner">输入框所属的窗口</param>
+    /// <returns>是否已保存；用户取消时为 false</returns>
+    /// <exception cref="InvalidOperationException">用户名或密码为空，或保存失败</exception>
+    public bool PromptAndSaveCredential(Window? owner)
+    {
+        var credential = ChildSessionCredentialStore.Prompt(
+            owner is null ? IntPtr.Zero : new WindowInteropHelper(owner).Handle,
+            ChildSessionCredentialStore.GetDefaultUserName());
+        if (credential is null)
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(credential.UserName) || string.IsNullOrEmpty(credential.Password))
+        {
+            throw new InvalidOperationException("用户名和密码都不能为空。");
+        }
+
+        SaveCredential(credential);
+        return true;
     }
 
     /// <summary>
@@ -557,6 +755,8 @@ public sealed class ChildSessionService : IDisposable
         ThrowIfDisposed();
         ChildSessionCredentialStore.Delete();
         HasSavedCredential = false;
+        // 不用保存的密码时能不能自动登录，要再打开一次才知道
+        _config.RequiresPassword = null;
         _desktopWindow?.RdpHost.SetCredential(null);
         RefreshState("已清除保存的桌面分身登录密码");
     }
@@ -629,25 +829,6 @@ public sealed class ChildSessionService : IDisposable
         }
     }
 
-    private async Task LaunchBetterGiCoreAsync(bool isAutomatic)
-    {
-        await _launchSemaphore.WaitAsync();
-        try
-        {
-            var childSessionId = GetRequiredChildSessionId();
-            RefreshState(isAutomatic
-                ? "桌面分身已加载，正在自动以管理员权限启动 BetterGI"
-                : "正在以管理员权限启动 BetterGI");
-            await ChildSessionProcessLauncher.LaunchBetterGiAsync(childSessionId);
-            RefreshState(
-                $"已在桌面分身（会话 {childSessionId}）中以管理员权限启动 BetterGI");
-        }
-        finally
-        {
-            _launchSemaphore.Release();
-        }
-    }
-
     /// <summary>
     /// 取当前桌面分身会话 ID；没有可用会话时抛出 <see cref="InvalidOperationException"/>。
     /// </summary>
@@ -693,11 +874,59 @@ public sealed class ChildSessionService : IDisposable
         RefreshState();
     }
 
+    /// <summary>
+    /// 用户正在使用窗口，登录完成后不再自动收起。
+    /// </summary>
+    private void OnDesktopWindowActivated(object? sender, EventArgs e) => _hideAfterLogin = false;
+
+    /// <summary>
+    /// 根据连接后经过的时间判断是否停在输入密码的界面。
+    /// </summary>
+    private void UpdatePasswordPrompt()
+    {
+        if (!_isLoginPending || ConnectedState != 1)
+        {
+            return;
+        }
+
+        _connectedAtUtc ??= DateTime.UtcNow;
+        if (DateTime.UtcNow - _connectedAtUtc >= PasswordPromptDelay)
+        {
+            IsWaitingForPassword = true;
+        }
+    }
+
+    /// <summary>
+    /// 开始或结束一次登录，重新判断是否需要输入密码。
+    /// </summary>
+    /// <param name="isPending">是否正在等待登录完成</param>
+    private void ResetLogin(bool isPending)
+    {
+        _isLoginPending = isPending;
+        _connectedAtUtc = null;
+        IsWaitingForPassword = false;
+    }
+
+    private void OnRdpConnectionStarting(object? sender, EventArgs e)
+    {
+        ResetLogin(isPending: true);
+        if (ChildSessionNativeMethods.TryGetChildSessionId(out var sessionId))
+        {
+            _ownership.BeginConnection(sessionId);
+        }
+        else
+        {
+            _ownership.CancelConnection();
+        }
+    }
+
     private void OnRdpConnectionFailed(
         object? sender,
         ChildSessionConnectionFailedEventArgs e)
     {
+        _ownership.CancelConnection();
         _lastConnectionFailure = e;
+        ResetLogin(isPending: false);
 
         if (e.CredentialRejected)
         {
@@ -728,7 +957,7 @@ public sealed class ChildSessionService : IDisposable
             _pendingRdpSettingChanges = RdpSettingChange.None;
         }
 
-        if (_autoLaunchBetterGiPending
+        if (_isInitialConnection
             && _initialConnectionRetriesRemaining > 0
             && !_connectionRetryInProgress)
         {
@@ -739,10 +968,13 @@ public sealed class ChildSessionService : IDisposable
         CompleteConnectionFailure(e);
     }
 
-    // RDP 报告连接成功后稍作等待，让新 Child Session 的桌面初始化完成。
     // 使用 OnLoginComplete 等待实际登录完成，避免依赖固定时长的延时。
-    private async void OnRdpLoginCompleted(object? sender, EventArgs e)
+    private void OnRdpLoginCompleted(object? sender, EventArgs e)
     {
+        // 记住这次有没有让用户输入密码，设置定时时据此提醒
+        UpdatePasswordPrompt();
+        _config.RequiresPassword = IsWaitingForPassword;
+        ResetLogin(isPending: false);
         _lastConnectionFailure = null;
         _initialConnectionRetriesRemaining = 0;
         _connectionRetryInProgress = false;
@@ -774,29 +1006,11 @@ public sealed class ChildSessionService : IDisposable
             RefreshState("桌面分身登录初始化完成");
         }
 
-        if (!_autoLaunchBetterGiPending)
+        _isInitialConnection = false;
+        if (_hideAfterLogin)
         {
-            return;
-        }
-
-        _autoLaunchBetterGiPending = false;
-        await Task.Yield();
-        if (_disposed)
-        {
-            return;
-        }
-
-        try
-        {
-            RefreshState();
-            if (ConnectedState == 1 && ChildSessionId is not null)
-            {
-                await LaunchBetterGiCoreAsync(isAutomatic: true);
-            }
-        }
-        catch (Exception exception) when (IsExpectedChildSessionException(exception))
-        {
-            RefreshState($"自动启动 BetterGI 失败：{exception.GetBaseException().Message}");
+            _hideAfterLogin = false;
+            _desktopWindow?.Hide();
         }
     }
 
@@ -883,7 +1097,7 @@ public sealed class ChildSessionService : IDisposable
         try
         {
             await Task.Delay(retryDelay, _disposeCancellationTokenSource.Token);
-            if (_disposed || !_autoLaunchBetterGiPending)
+            if (_disposed || !_isInitialConnection)
             {
                 return;
             }
@@ -931,13 +1145,14 @@ public sealed class ChildSessionService : IDisposable
     /// </summary>
     private void CompleteConnectionFailure(ChildSessionConnectionFailedEventArgs e)
     {
+        _ownership.CancelConnection();
         // 统一在这里补充诊断，让「重试耗尽」和「连接超时」两条失败路径给出同样的信息。
         var diagnosed = new ChildSessionConnectionFailedEventArgs(
             $"{e.Message}{BuildFailureDiagnosis()}",
             e.ErrorCode,
             e.ExtendedErrorCode);
         _lastConnectionFailure = diagnosed;
-        _autoLaunchBetterGiPending = false;
+        _isInitialConnection = false;
         _initialConnectionRetriesRemaining = 0;
         _connectionAttemptCompletionSource?.TrySetResult(false);
         _logger.LogError(

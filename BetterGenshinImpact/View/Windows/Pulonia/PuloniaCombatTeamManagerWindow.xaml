@@ -1,0 +1,202 @@
+<ui:FluentWindow x:Class="BetterGenshinImpact.View.Windows.Pulonia.PuloniaCombatTeamManagerWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:b="http://schemas.microsoft.com/xaml/behaviors"
+                 xmlns:combat="clr-namespace:BetterGenshinImpact.View.Controls.Combat"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 Title="{i18n:T 战斗队伍}"
+                 Width="1040"
+                 Height="680"
+                 MinWidth="880"
+                 MinHeight="500"
+                 Background="{DynamicResource ApplicationBackgroundBrush}"
+                 ExtendsContentIntoTitleBar="True"
+                 FontFamily="{StaticResource TextThemeFontFamily}"
+                 Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                 WindowBackdropType="Mica"
+                 WindowStartupLocation="CenterOwner"
+                 ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
+                 ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+    <!--  战斗队伍管理：左侧列表，右侧编辑；整个目录是一份草稿，显式保存  -->
+    <b:Interaction.Triggers>
+        <b:EventTrigger EventName="Loaded">
+            <b:InvokeCommandAction Command="{Binding LoadCommand, Mode=OneWay}" />
+        </b:EventTrigger>
+    </b:Interaction.Triggers>
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/BetterGI;component/View/Pages/SoloTaskSettings/SoloTaskSettingsResources.xaml" />
+                <ResourceDictionary Source="/BetterGI;component/View/Controls/Style/SidebarStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ui:TitleBar Grid.Row="0"
+                     Title="{i18n:T 战斗队伍}"
+                     Icon="{ui:SymbolIcon People24}"
+                     ShowMaximize="True"
+                     ShowMinimize="False" />
+
+        <Grid Grid.Row="1" Margin="24,8,24,12" IsEnabled="{Binding IsLoaded, Mode=OneWay}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="280" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!--  队伍列表与操作：自上而下为标题、列表、对选中队伍的操作  -->
+            <Border Grid.Column="0" Margin="0,0,16,0" Style="{StaticResource SidebarPanel}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!--  标题、队伍数量与新建  -->
+                    <StackPanel Margin="0,0,0,10">
+                        <DockPanel>
+                            <ui:Button DockPanel.Dock="Right"
+                                       AutomationProperties.Name="{i18n:T 新建战斗队伍}"
+                                       Command="{Binding NewCommand, Mode=OneWay}"
+                                       Icon="{ui:SymbolIcon Add24}"
+                                       Style="{StaticResource SidebarIconButton}"
+                                       ToolTip="{i18n:T 新建战斗队伍}" />
+                            <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource SidebarTitle}" Text="{i18n:T 队伍}" />
+                                <TextBlock Style="{StaticResource SidebarCount}" Text="{Binding Teams.Count, Mode=OneWay}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <TextBlock Style="{StaticResource SidebarDescription}" Text="{i18n:T 队伍和打法在这里设置一次，秘境、首领、幽境危战和地脉花都可以选用。}" />
+                    </StackPanel>
+
+                    <ListBox Grid.Row="1"
+                             AutomationProperties.Name="{i18n:T 战斗队伍列表}"
+                             ItemsSource="{Binding Teams, Mode=OneWay}"
+                             SelectedItem="{Binding SelectedTeam, Mode=TwoWay}"
+                             Style="{StaticResource SidebarList}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Style="{StaticResource SidebarItemName}"
+                                                   Text="{Binding Name, Mode=OneWay}"
+                                                   ToolTip="{Binding Name, Mode=OneWay}" />
+                                        <Border Grid.Column="1"
+                                                Margin="8,0,0,0"
+                                                Padding="6,1"
+                                                VerticalAlignment="Center"
+                                                CornerRadius="4"
+                                                Visibility="{Binding IsDefault, Mode=OneWay, Converter={StaticResource SoloVisibility}}">
+                                            <Border.Background>
+                                                <SolidColorBrush Opacity="0.16" Color="{DynamicResource AccentFillColorDefault}" />
+                                            </Border.Background>
+                                            <TextBlock FontSize="11"
+                                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                                       Text="{i18n:T 全局默认}" />
+                                        </Border>
+                                    </Grid>
+                                    <!--  只显示队伍与策略，打法等完整内容在悬停提示中  -->
+                                    <TextBlock Style="{StaticResource SidebarItemDetail}"
+                                               Text="{Binding Detail, Mode=OneWay}"
+                                               ToolTip="{Binding DetailToolTip, Mode=OneWay}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <!--  对选中队伍的操作  -->
+                    <Border Grid.Row="2" Style="{StaticResource SidebarFooter}">
+                        <DockPanel LastChildFill="False">
+                            <ui:Button Command="{Binding SetDefaultCommand, Mode=OneWay}"
+                                       Content="{i18n:T 设为全局默认}"
+                                       Icon="{ui:SymbolIcon Star24}"
+                                       Style="{StaticResource SidebarTextButton}"
+                                       ToolTip="{i18n:T 任务和计划都没有选择战斗队伍时使用全局默认}" />
+                            <ui:Button DockPanel.Dock="Right"
+                                       AutomationProperties.Name="{i18n:T 删除选中的战斗队伍}"
+                                       Command="{Binding DeleteCommand, Mode=OneWay}"
+                                       Icon="{ui:SymbolIcon Delete24}"
+                                       Style="{StaticResource SidebarIconButton}"
+                                       ToolTip="{i18n:T 删除}" />
+                            <ui:Button DockPanel.Dock="Right"
+                                       AutomationProperties.Name="{i18n:T 复制选中的战斗队伍}"
+                                       Command="{Binding DuplicateCommand, Mode=OneWay}"
+                                       Icon="{ui:SymbolIcon Copy24}"
+                                       Style="{StaticResource SidebarIconButton}"
+                                       ToolTip="{i18n:T 复制}" />
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!--  选中队伍的编辑区  -->
+            <ScrollViewer Grid.Column="1"
+                          HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto"
+                          Visibility="{Binding HasSelection, Mode=OneWay, Converter={StaticResource SoloVisibility}}">
+                <StackPanel Margin="0,0,14,0">
+                    <ui:CardControl Style="{StaticResource SoloCard}">
+                        <ui:CardControl.Header>
+                            <StackPanel Margin="0,0,16,0">
+                                <ui:TextBlock FontTypography="Body" Text="{i18n:T 名称}" TextWrapping="Wrap" />
+                                <TextBlock Style="{StaticResource SoloDescription}" Text="{i18n:T 在任务和计划中选择时显示的名称。}" />
+                            </StackPanel>
+                        </ui:CardControl.Header>
+                        <ui:TextBox Width="210"
+                                    AutomationProperties.Name="{i18n:T 战斗队伍名称}"
+                                    Text="{Binding SelectedTeam.Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    </ui:CardControl>
+                    <combat:CombatSetupEditorView DataContext="{Binding SelectedTeam.Setup, Mode=OneWay}" />
+                    <TextBlock Margin="0,4,0,0"
+                               Style="{StaticResource SoloDescription}"
+                               Text="{Binding SelectedTeam.UsageText, Mode=OneWay}" />
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <Border Grid.Row="2"
+                Padding="24,12"
+                Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                BorderThickness="0,1,0,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ui:TextBlock Margin="0,0,12,0"
+                              VerticalAlignment="Center"
+                              Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                              Text="{Binding Message, Mode=OneWay}"
+                              TextWrapping="Wrap" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <ui:Button MinWidth="96"
+                               Margin="0,0,8,0"
+                               Appearance="Primary"
+                               Command="{Binding SaveCommand, Mode=OneWay}"
+                               Content="{i18n:T 保存}" />
+                    <ui:Button MinWidth="96"
+                               Margin="0,0,8,0"
+                               Command="{Binding DiscardCommand, Mode=OneWay}"
+                               Content="{i18n:T 放弃修改}" />
+                    <ui:Button MinWidth="96"
+                               Click="OnCloseClick"
+                               Content="{i18n:T 关闭}"
+                               IsCancel="True" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</ui:FluentWindow>

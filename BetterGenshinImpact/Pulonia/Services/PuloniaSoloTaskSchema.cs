@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization.Metadata;
+using BetterGenshinImpact.GameTask.Common.Combat;
 using BetterGenshinImpact.GameTask.SoloTask;
 using Newtonsoft.Json.Linq;
 
@@ -28,6 +30,36 @@ public static class PuloniaSoloTaskSchema
         // 顶层参数始终是对象，不允许为 null
         schema["type"] = "object";
         return schema;
+    }
+
+    /// <summary>
+    /// 找出参数类型中全部战斗设置（<see cref="CombatSetup"/>）的位置，体力计划等组合任务的嵌套参数也包含在内。
+    /// </summary>
+    /// <param name="paramType">参数类型。</param>
+    /// <returns>点分隔的参数路径；没有战斗设置时为空。</returns>
+    public static IReadOnlyList<string> FindCombatSetupPaths(Type paramType)
+    {
+        var paths = new List<string>();
+        Visit(paramType, string.Empty, 0);
+        return paths;
+
+        // 只沿对象属性向下查找，集合中的元素没有固定路径
+        void Visit(Type type, string prefix, int depth)
+        {
+            if (depth >= MaxDepth || type.IsValueType || type == typeof(string) || type == typeof(object)
+                || typeof(JToken).IsAssignableFrom(type))
+                return;
+            var info = SoloTaskJson.Options.GetTypeInfo(type);
+            if (info.Kind != JsonTypeInfoKind.Object)
+                return;
+            foreach (var property in info.Properties.Where(p => p.Get is not null && p.CustomConverter is null))
+            {
+                if (property.PropertyType == typeof(CombatSetup))
+                    paths.Add(prefix + property.Name);
+                else
+                    Visit(property.PropertyType, prefix + property.Name + ".", depth + 1);
+            }
+        }
     }
 
     /// <summary>
@@ -106,6 +138,9 @@ public static class PuloniaSoloTaskSchema
                         .Select(p => new JProperty(p.Name, p.CustomConverter is not null
                             ? new JObject()
                             : CreateValueSchema(p.PropertyType, depth + 1))));
+                    // 战斗设置的位置在计划中还可以引用战斗队伍，运行准备展开后不再含有引用
+                    if (valueType == typeof(CombatSetup))
+                        schema["properties"]![PuloniaCombatTeamResolver.TeamIdField] = new JObject { ["type"] = "string" };
                     schema["additionalProperties"] = false;
                     break;
                 default:

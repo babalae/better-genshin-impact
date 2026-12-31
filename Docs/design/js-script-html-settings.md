@@ -1,7 +1,7 @@
 # JS 脚本自定义 HTML 设置页设计
 
 状态：第 3 版，2026-10-30 在 `feat/js-html-settings` 分支实现第 14 节步骤 1—3，已编译，待界面验收。实现与原设计的差异记在 [15.4](#154-实现时的调整)。  
-相关文档：[基础设施统一（WebView2 见第 8 节）](infrastructure-foundation.md) · [外部访问服务](external-access.md) · [脚本仓库与任务资源](pulonia/repository-resources.md) · [Pulonia 界面](pulonia/user-interface.md)
+相关文档：[基础设施统一（WebView2 见第 8 节）](infrastructure-foundation.md) · [外部访问服务](external-access.md) · [Pulonia 概要设计](pulonia/README.md)
 
 版本说明：第 1 版由 BetterGI 注入 JS 接口并提供确定按钮；第 2 版把保存接口放在外部访问服务（Kestrel）上。第 3 版改为页面完全由作者实现，保存接口由 WebView2 在进程内提供，不监听端口。各方案的对比见[第 5 节](#5-方案对比为什么不经过-http-服务器)。
 
@@ -289,7 +289,7 @@ sequenceDiagram
 | 本机其他程序或浏览器调用保存接口 | 不监听端口。接口只在这个窗口的 WebView 内部由拦截器处理，窗口关闭即不存在 |
 | 读取设置页目录以外的文件 | URL 解码并规范化后必须位于设置页目录内；拒绝 `..`、绝对路径、重解析点；只提供扩展名白名单内的文件；不列目录 |
 | 把设置值发到外网 | 响应头 CSP `connect-src 'self'`；拦截器对本页主机以外的所有请求返回 403 |
-| 访问外部访问服务（包括不鉴权的日志 WebSocket） | 同上，`127.0.0.1`、`localhost` 也属于“其他主机”；CSP 同时限制 WebSocket |
+| 访问外部访问服务（包括日志 WebSocket） | 同上，`127.0.0.1`、`localhost` 也属于“其他主机”；CSP 同时限制 WebSocket |
 | 读取其他脚本或其他网页的存储 | 新 Profile `ScriptSettings`；每个脚本使用独立主机名，`localStorage` 等按主机隔离 |
 | 跳转到外部网站冒充 BetterGI | `NavigationStarting` 只放行本页主机；`target=_blank` 的 http(s) 链接按 `WebViewSetup` 默认交给系统浏览器 |
 | 下载文件 | `WebViewOptions.DownloadFolder` 为空，下载被取消 |
@@ -346,7 +346,7 @@ Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' '
 
 ### 11.3 添加任务（任务计划与新一条龙共用）
 
-- `PuloniaTaskCreationResult` 增加 `HasSettingsHtml`。创建弹窗预览到声明了设置页的项目时，不显示内嵌基础表单，提示“此脚本提供设置页面，点击“添加任务”后会打开。”
+- `PuloniaTaskCreationResult` 增加 `HasSettingsHtml`。创建弹窗预览到声明了设置页的项目时，不显示内嵌基础表单，提示“此脚本提供设置页面，点击“添加任务”后会打开。”任务计划添加 JS 脚本使用独立的 `PuloniaJavaScriptTaskCreationDialog`，有设置页或基础设置时按钮显示为“添加并设置”，添加后的流程不变。
 - 新增 `PuloniaJavaScriptTaskCreationSettings.EditAsync`（View 层）：添加弹窗确认后、插入任务树前调用。声明了设置页时打开设置页面（`mode` 为 `create`），按第 9 节写入或询问；打不开时有基础表单则改用基础表单，没有则询问是否仍然添加。没有设置页时，任务计划沿用原来的基础表单弹窗，新一条龙已在添加弹窗内嵌基础表单，不再弹出。
 - `PuloniaTaskPlanViewModel.AddTask` 改为 `AddTaskAsync`，五个添加命令改为返回 `Task`；`PuloniaOneDragonViewModel.AddTask` 改为异步。资源根目录按任务类型从能力定义读取。
 
@@ -354,9 +354,8 @@ Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' '
 
 - `ScriptRepositoryStore.PreparePreviewAsync` 增加参数 `includeSettingsPage`：为 true 且清单声明了设置页时，用 `snapshot.EnumerateFiles` 列出设置页目录、按 6.1 的上限校验，再提取到同一个预览目录。默认 false，创建弹窗切换资源时不提取页面文件。预览目录提取完成后就释放仓库读取会话，不在窗口打开期间占用 Git 来源锁。
 - `PuloniaTaskResourcePreviewLoader.LoadAsync` 与 `LoadJavaScriptTaskAsync` 透传该参数，并按 `repo:{仓库 ID}:{相对路径}` 计算仓库资源的主机名。
-- 确认添加时（`ScriptRepositoryStore.Resources.cs` 的 `ValidateJavaScriptProject`），声明了 `settings_html` 就校验路径规则、入口存在和目录上限，失败则拒绝确认，与现有 `settings_ui` 的校验一致。
-- 资源指纹仍只计算 `manifest.json` 和 `main.js`（[Pulonia 界面](pulonia/user-interface.md)中的待定项 D11 不受影响）。
-- 在本功能之前已确认、但清单里的 `settings_html` 路径不合法的旧版本，打开设置时读取会失败并提示原因，基础表单也打不开，需要更新资源版本。
+- 执行前准备工作目录时（`ScriptRepositoryStore.Resources.cs` 的 `ValidateJavaScriptProject`），声明了 `settings_html` 就校验路径规则、入口存在和目录上限，失败则该任务失败，与现有 `settings_ui` 的校验一致。添加任务时只校验清单和设置定义能否读取（2026-12-18 起不再有确认版本这一步）。
+- 同步后的新版本清单里 `settings_html` 路径不合法时，打开设置时读取会失败并提示原因，基础表单也打不开，需要脚本作者修正后重新同步。
 
 ### 11.5 脚本列表页
 
@@ -598,6 +597,6 @@ public static readonly WebViewProfile ScriptSettings = new(WebViewEnvironments.A
 
 ## 16. 文档维护
 
-- 合并后更新 [infrastructure-foundation.md](infrastructure-foundation.md) 8.2 节的 Profile 列表、[pulonia/repository-resources.md](pulonia/repository-resources.md) 中预览与确认校验的描述、[pulonia/user-interface.md](pulonia/user-interface.md) 的节点配置与新增任务两节。
+- 合并后更新 [infrastructure-foundation.md](infrastructure-foundation.md) 8.2 节的 Profile 列表。
 - 第 6、7 节同步到脚本仓库的开发文档，供脚本作者查阅。面向作者的完整说明见 [JS 脚本 HTML 设置页开发指南](../technical/js-script-html-settings.md)，接口变化时两份文档一起更新。
 - 实现状态写在[设计文档索引](README.md)的条目上，本文只描述设计。

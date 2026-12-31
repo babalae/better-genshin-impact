@@ -257,6 +257,30 @@ public partial class GuideWindowConfig : ObservableObject
     private double _subtitleWidthRatio = 0.6;
 
     /// <summary>
+    /// 视频跟跑：识别 B 站视频中的小地图，把路线画到地图遮罩上（见 Docs/design/guide-route.md）
+    /// </summary>
+    [ObservableProperty]
+    private bool _routeEnabled;
+
+    /// <summary>
+    /// 视频跟跑：视频领先玩家太多时自动暂停，玩家跟上后继续
+    /// </summary>
+    [ObservableProperty]
+    private bool _routeAutoWait;
+
+    /// <summary>
+    /// 视频跟跑：视频领先玩家多少秒后自动暂停，3–60
+    /// </summary>
+    [ObservableProperty]
+    private int _routeWaitSeconds = 8;
+
+    /// <summary>
+    /// 视频跟跑：屏幕指引，在屏幕四周指出视频人物的方向和距离（见 Docs/design/guide-pointer.md）
+    /// </summary>
+    [ObservableProperty]
+    private bool _routePointerEnabled = true;
+
+    /// <summary>
     /// 智能透明：鼠标穿透时，鼠标经过小窗自动淡化，露出下方的游戏画面
     /// </summary>
     [ObservableProperty]

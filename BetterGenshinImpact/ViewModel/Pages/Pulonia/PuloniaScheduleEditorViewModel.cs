@@ -22,12 +22,12 @@ public partial class PuloniaScheduleEditorViewModel : ObservableObject
 
     /// <summary>是否使用 Cron 表达式编辑（高级模式）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsSimple))]
+    [NotifyPropertyChangedFor(nameof(IsSimple), nameof(IsWeekly), nameof(IsMonthly), nameof(IsEveryHours), nameof(IsLateMonthDay))]
     private bool _isAdvanced;
 
     /// <summary>简单设置的重复方式。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsWeekly), nameof(IsMonthly), nameof(IsEveryHours))]
+    [NotifyPropertyChangedFor(nameof(IsWeekly), nameof(IsMonthly), nameof(IsEveryHours), nameof(IsLateMonthDay))]
     private PuloniaSimpleRepeat _repeat;
 
     /// <summary>执行的小时；“每隔几小时”时为起始小时。</summary>
@@ -47,11 +47,18 @@ public partial class PuloniaScheduleEditorViewModel : ObservableObject
     /// <summary>简单设置自身的错误（例如每周没有选择任何一天）；为空表示可以保存。</summary>
     [ObservableProperty] private string? _validationError;
 
-    /// <summary>Cron 模式下输入框下方的含义或错误说明。</summary>
-    [ObservableProperty] private string _cronMeaning = "";
+    /// <summary>Cron 模式下当前输入的含义或错误说明。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CronError))]
+    private string _cronMeaning = "";
 
     /// <summary>Cron 模式下当前输入是否无效。</summary>
-    [ObservableProperty] private bool _isCronInvalid;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CronError))]
+    private bool _isCronInvalid;
+
+    /// <summary>Cron 模式下输入框下方的错误；有效时为空，含义显示在执行预览中。</summary>
+    public string CronError => IsCronInvalid ? CronMeaning : "";
 
     /// <summary>从无法用简单设置表示的 Cron 切回简单设置时的提示，说明原表达式会被替换。</summary>
     [ObservableProperty]
@@ -61,17 +68,17 @@ public partial class PuloniaScheduleEditorViewModel : ObservableObject
     /// <summary>是否使用简单设置。</summary>
     public bool IsSimple => !IsAdvanced;
 
-    /// <summary>是否需要选择星期。</summary>
-    public bool IsWeekly => Repeat == PuloniaSimpleRepeat.Weekly;
+    /// <summary>是否需要选择星期；Cron 模式下不需要，下面两项相同。</summary>
+    public bool IsWeekly => IsSimple && Repeat == PuloniaSimpleRepeat.Weekly;
 
     /// <summary>是否需要选择每月日期。</summary>
-    public bool IsMonthly => Repeat == PuloniaSimpleRepeat.Monthly;
+    public bool IsMonthly => IsSimple && Repeat == PuloniaSimpleRepeat.Monthly;
 
     /// <summary>是否为“每隔几小时”，时间含义变为起始时间。</summary>
-    public bool IsEveryHours => Repeat == PuloniaSimpleRepeat.EveryHours;
+    public bool IsEveryHours => IsSimple && Repeat == PuloniaSimpleRepeat.EveryHours;
 
     /// <summary>每月 29—31 日在部分月份不存在，需要提示会跳过。</summary>
-    public bool IsLateMonthDay => MonthDay > 28;
+    public bool IsLateMonthDay => IsMonthly && MonthDay > 28;
 
     /// <summary>是否显示替换提示。</summary>
     public bool HasReplaceNotice => ReplaceNotice.Length > 0;
@@ -154,7 +161,7 @@ public partial class PuloniaScheduleEditorViewModel : ObservableObject
         else
             ReplaceNotice = string.IsNullOrEmpty(current)
                 ? ""
-                : $"原 Cron「{current}」无法用简单设置表示，已改为下面的设置。点“取消”可放弃修改。";
+                : $"原 Cron「{current}」无法用简单设置表示，已改为下面的设置。点“放弃修改”可以恢复。";
         IsAdvanced = false;
         ApplySimple();
     }

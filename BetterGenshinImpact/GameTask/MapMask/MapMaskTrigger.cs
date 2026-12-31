@@ -2,12 +2,11 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Core.Recognition.OpenCv;
-using BetterGenshinImpact.GameTask.AutoPathing;
 using BetterGenshinImpact.GameTask.Common.BgiVision;
 using BetterGenshinImpact.GameTask.Common.Element.Assets;
 using BetterGenshinImpact.GameTask.Common.Map.Maps;
 using BetterGenshinImpact.GameTask.Common.Map.Maps.Base;
-using BetterGenshinImpact.GameTask.Common.Map.Maps.Layer;
+using BetterGenshinImpact.GameTask.MapMask.Track;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Mask;
@@ -16,6 +15,7 @@ using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Helpers;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
+using Vanara.PInvoke;
 using Rect = System.Windows.Rect;
 
 namespace BetterGenshinImpact.GameTask.MapMask;
@@ -28,7 +28,11 @@ public class MapMaskTrigger : ITaskTrigger
     private readonly ILogger<MapMaskTrigger> _logger = App.GetLogger<MapMaskTrigger>();
 
     public string Name => "地图遮罩";
-    public bool IsEnabledByConfig => _maskConfig.Enabled;
+
+    /// <summary>
+    /// 地图遮罩开启，或其他功能（视频跟跑）需要玩家位置时运行
+    /// </summary>
+    public bool IsEnabledByConfig => _maskConfig.Enabled || _runtime.MaskWindowMapState.IsPositionRequested;
     public int Priority => 1; // 低优先级
     public bool IsExclusive => false;
 
@@ -48,9 +52,47 @@ public class MapMaskTrigger : ITaskTrigger
     /// <summary>
     /// 地图遮罩配置
     /// </summary>
-    private readonly MapMaskConfig _maskConfig;
+    private MapMaskConfig _maskConfig => _config.MapMaskConfig;
 
-    private readonly string _mapMatchingMethod;
+    /// <summary>
+    /// 移动轨迹记录。随本触发器运行，自动任务期间触发器停用，记录也随之停止
+    /// </summary>
+    private readonly MapTrackRecorder _trackRecorder;
+
+    /// <summary>
+    /// 只为记录轨迹而定位时的间隔。轨迹最多每 0.5 秒一个点，不需要像遮罩那样每帧定位
+    /// </summary>
+    private static readonly TimeSpan TrackLocateInterval = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>
+    /// 轨迹样本的最短间隔。遮罩在每帧定位时，跳过多余的动作识别
+    /// </summary>
+    private static readonly TimeSpan TrackSampleInterval = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>
+    /// 两次读取跳跃键的间隔超过它时，忽略期间的按键：可能是触发器停用时按下的
+    /// </summary>
+    private static readonly TimeSpan JumpKeyPollTimeout = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>
+    /// 上一次提交小地图定位的时间，只在调度线程上使用
+    /// </summary>
+    private TimeSpan _prevMiniMapEnqueue = TimeSpan.MinValue;
+
+    /// <summary>
+    /// 上一个轨迹样本的截图时间，只在小地图后台线程上使用
+    /// </summary>
+    private TimeSpan _prevTrackSample = TimeSpan.MinValue;
+
+    /// <summary>
+    /// 上一次读取跳跃键的时间，只在调度线程上使用
+    /// </summary>
+    private TimeSpan _prevJumpKeyPoll = TimeSpan.MinValue;
+
+    /// <summary>
+    /// 上一次读取时跳跃键是否按着，只在调度线程上使用
+    /// </summary>
+    private bool _prevJumpKeyDown;
 
     private readonly TemplateMatchStabilityDetector _detector = new();
 
@@ -59,31 +101,42 @@ public class MapMaskTrigger : ITaskTrigger
     // 图像连续稳定次数
     private int _stableCount = 0;
 
-    private ISceneMap _teyvatMap => MapManager.GetMap(MapTypes.Teyvat, _mapMatchingMethod);
-    private OpenCvSharp.Rect _prevRect = default;
-    private readonly object _prevRectLock = new();
+    /// <summary>
+    /// 大地图识别，只在大地图后台线程上使用
+    /// </summary>
+    private readonly BigMapSceneLocator _bigMapLocator = new();
 
-    private const int RectDebounceThreshold = 3;
+    /// <summary>
+    /// 小地图识别，只在小地图后台线程上使用
+    /// </summary>
+    private readonly MiniMapSceneLocator _miniMapLocator = new();
 
-    private readonly NavigationInstance _navigationInstance = new();
+    /// <summary>
+    /// 最近一次识别到的地图，大、小地图都会更新。只用作大地图识别时最先匹配的地图，过期也不影响结果
+    /// </summary>
+    private volatile MapTypes _lastMapType = MapTypes.Teyvat;
 
     /// <summary>
     /// 创建地图遮罩触发器
     /// </summary>
     /// <param name="runtime">本触发器所属的运行环境</param>
     /// <param name="config">配置根</param>
-    public MapMaskTrigger(GameRuntime runtime, AllConfig config)
+    /// <param name="trackRecorder">移动轨迹记录</param>
+    public MapMaskTrigger(GameRuntime runtime, AllConfig config, MapTrackRecorder trackRecorder)
     {
+        _trackRecorder = trackRecorder;
         _runtime = runtime;
         _config = config;
-        _maskConfig = config.MapMaskConfig;
-        _mapMatchingMethod = config.PathingConditionConfig.MapMatchingMethod;
     }
 
 
     private sealed class ComputeWorkItem : IDisposable
     {
         public required string MapMatchingMethod { get; init; }
+
+        /// <summary>截图时间。定位在后台执行，完成时已经过去了一段时间</summary>
+        public TimeSpan CapturedAt { get; init; }
+
         public Mat? Mat { get; set; }
 
         public void Dispose()
@@ -131,6 +184,14 @@ public class MapMaskTrigger : ITaskTrigger
     /// <param name="content">捕获到的画面内容</param>
     public void OnCapture(CaptureContent content)
     {
+        var now = _trackRecorder.Now;
+        var isTrackEnabled = _trackRecorder.IsEnabled;
+        if (isTrackEnabled)
+        {
+            // 放在下面的间隔判断之前，每帧都读取，避免漏掉短按
+            PollJumpKey(now);
+        }
+
         if ((DateTime.Now - _prevExecute).TotalMilliseconds <= 50)
         {
             return;
@@ -143,62 +204,64 @@ public class MapMaskTrigger : ITaskTrigger
             var region = content.CaptureRectArea;
             var inBigMapUi = content.CurrentGameUiCategory == GameUiCategory.BigMap || Bv.IsInBigMapUi(region);
             var mapMatchingMethod = _config.PathingConditionConfig.MapMatchingMethod;
-            Rect? miniMapViewport = null;
+            MaskMapViewport? miniMapViewport = null;
 
             if (inBigMapUi)
             {
-                if (_detector.IsStable(region.CacheGreyMat))
+                if (isTrackEnabled)
                 {
-                    _stableCount++;
-                    if (_stableCount >= 20)
+                    _trackRecorder.ReportBigMap();
+                }
+
+                // 大地图遮罩关闭，且没有其他功能需要位置时，不识别大地图
+                if (_maskConfig.BigMapMaskEnabled || _runtime.MaskWindowMapState.IsPositionRequested)
+                {
+                    if (_detector.IsStable(region.CacheGreyMat))
+                    {
+                        _stableCount++;
+                        if (_stableCount >= 20)
+                        {
+                            _stableCount = 0;
+                        }
+                    }
+                    else
                     {
                         _stableCount = 0;
                     }
-                }
-                else
-                {
-                    _stableCount = 0;
-                }
 
-                if (_stableCount == 0)
-                {
-                    var greyMat = region.CacheGreyMat.Clone();
-                    EnqueueBigMapCompute(new ComputeWorkItem
+                    if (_stableCount == 0)
                     {
-                        MapMatchingMethod = mapMatchingMethod,
-                        Mat = greyMat
-                    });
+                        var greyMat = region.CacheGreyMat.Clone();
+                        EnqueueBigMapCompute(new ComputeWorkItem
+                        {
+                            MapMatchingMethod = mapMatchingMethod,
+                            Mat = greyMat
+                        });
+                    }
                 }
             }
             else
             {
                 // 主界面上展示小地图
-                if (_maskConfig.MiniMapMaskEnabled)
+                // 只为记录轨迹时降低定位频率
+                if (_maskConfig.MiniMapMaskEnabled || _runtime.MaskWindowMapState.IsPositionRequested
+                    || (isTrackEnabled && IsElapsed(_prevMiniMapEnqueue, now, TrackLocateInterval)))
                 {
                     if (Bv.IsInMainUi(region))
                     {
+                        _prevMiniMapEnqueue = now;
                         var srcMat = region.SrcMat.Clone();
                         EnqueueMiniMapCompute(new ComputeWorkItem
                         {
                             MapMatchingMethod = mapMatchingMethod,
+                            CapturedAt = now,
                             Mat = srcMat
                         });
-
-                        // 自动记录路径
-                        if (_maskConfig.PathAutoRecordEnabled)
-                        {
-                            // ...
-                        }
                     }
                     else
                     {
-                        miniMapViewport = new Rect(0, 0, 0, 0);
+                        miniMapViewport = default(MaskMapViewport);
                     }
-                }
-
-                lock (_prevRectLock)
-                {
-                    _prevRect = default;
                 }
             }
 
@@ -319,34 +382,14 @@ public class MapMaskTrigger : ITaskTrigger
             return;
         }
 
-        OpenCvSharp.Rect prevRect;
-        lock (_prevRectLock)
+        var viewport = _bigMapLocator.Locate(workItem.Mat, _lastMapType);
+        if (viewport is { } located)
         {
-            prevRect = _prevRect;
+            _lastMapType = located.MapType;
         }
 
-        var sceneMap = (SceneBaseMap)MapManager.GetMap(MapTypes.Teyvat, workItem.MapMatchingMethod);
-        var rect256 = BigMapTeyvat256Layer.GetInstance(sceneMap).GetBigMapRect(workItem.Mat, prevRect);
-        if (rect256 != default)
-        {
-            if (rect256 is { Width: < 50, Height: < 40 } || rect256 is { Width: > 3000, Height: > 1800 })
-            {
-                lock (_prevRectLock)
-                {
-                    _prevRect = default;
-                }
-                return;
-            }
-
-            lock (_prevRectLock)
-            {
-                _prevRect = rect256;
-            }
-        }
-
-        const int s = TeyvatMap.BigMap256ScaleTo2048;
-        var rect2048 = new Rect(rect256.X * s, rect256.Y * s, rect256.Width * s, rect256.Height * s);
-        PublishMapState(bigMapViewport: rect2048);
+        // 识别失败时发布空视口，隐藏点位
+        PublishMapState(bigMapViewport: viewport ?? default(MaskMapViewport));
     }
 
     /// <summary>
@@ -363,22 +406,91 @@ public class MapMaskTrigger : ITaskTrigger
         using var imageRegion = new ImageRegion(workItem.Mat, 0, 0);
         workItem.Mat = null;
 
-        _navigationInstance.GetPositionStable(imageRegion, nameof(MapTypes.Teyvat), workItem.MapMatchingMethod, out var result);
-        if (result != null)
+        if (_miniMapLocator.Locate(imageRegion, workItem.MapMatchingMethod) is { } located)
         {
-            var sceneMap = MapManager.GetMap(MapTypes.Teyvat, workItem.MapMatchingMethod);
-            PublishMapState(miniMapViewport: CreateMiniMapViewport(result, sceneMap));
+            _lastMapType = located.MapType;
+            var sceneMap = MapManager.GetMap(located.MapType, workItem.MapMatchingMethod);
+            PublishMapState(miniMapViewport: new MaskMapViewport(located.MapType, CreateMiniMapViewport(located.Match, sceneMap)));
+
+            // 自动记录路径
+            RecordTrack(imageRegion, located.MapType, located.Match, sceneMap, workItem.CapturedAt);
         }
         else
         {
-            PublishMapState(miniMapViewport: new Rect(0, 0, 0, 0));
+            PublishMapState(miniMapViewport: default(MaskMapViewport));
         }
     }
+
+    /// <summary>
+    /// 把一次成功的定位交给轨迹记录，同时识别同一帧画面中的动作
+    /// </summary>
+    /// <param name="imageRegion">定位所用的主界面截图</param>
+    /// <param name="mapType">所在地图</param>
+    /// <param name="match">定位结果</param>
+    /// <param name="sceneMap">所在地图的坐标换算</param>
+    /// <param name="capturedAt">截图时间</param>
+    private void RecordTrack(ImageRegion imageRegion, MapTypes mapType, MiniMapMatchResult match, ISceneMap sceneMap, TimeSpan capturedAt)
+    {
+        // 停用或停止之后才算完的结果已作废，自动任务开始后不能再写入
+        if (!_trackRecorder.IsEnabled || !_active || _runtime.IsStopping
+            || !IsElapsed(_prevTrackSample, capturedAt, TrackSampleInterval)
+            || sceneMap.ConvertImageCoordinatesToGenshinMapCoordinates(match.ImagePosition) is not { } position)
+        {
+            return;
+        }
+
+        _prevTrackSample = capturedAt;
+        var motion = Bv.GetMotionStatus(imageRegion) switch
+        {
+            MotionStatus.Climb => MapTrackMotion.Climb,
+            MotionStatus.Fly => MapTrackMotion.Fly,
+            _ => MapTrackMotion.Normal
+        };
+        _trackRecorder.Report(
+            new MapTrackSample(capturedAt, mapType, position.X, position.Y, motion, match.IsGroupLayer ? match.LayerId : null),
+            IsJumpSupported);
+    }
+
+    /// <summary>
+    /// 能否识别跳跃。跳跃没有画面特征，只能读取本机按键；网页版的操作可能来自触屏或手柄，不判断。
+    /// 没有设置跳跃键时同样无法识别
+    /// </summary>
+    private bool IsJumpSupported => _runtime.Kind == GameRuntimeKind.Win32Window
+                                    && _config.KeyBindingsConfig.Jump is not (KeyId.None or KeyId.Unknown);
+
+    /// <summary>
+    /// 读取跳跃键，按下时通知轨迹记录
+    /// </summary>
+    /// <param name="now">当前时间</param>
+    private void PollJumpKey(TimeSpan now)
+    {
+        if (!IsJumpSupported)
+        {
+            return;
+        }
+
+        // 最高位表示正按着，最低位表示上次读取之后按过，用来补上两帧之间的短按
+        var state = User32.GetAsyncKeyState((int)_config.KeyBindingsConfig.Jump.ToVK());
+        var isRecent = !IsElapsed(_prevJumpKeyPoll, now, JumpKeyPollTimeout);
+        if (isRecent && !_prevJumpKeyDown && (state & 0x8001) != 0)
+        {
+            _trackRecorder.ReportJumpKey();
+        }
+
+        _prevJumpKeyDown = (state & 0x8000) != 0;
+        _prevJumpKeyPoll = now;
+    }
+
+    /// <summary>
+    /// 距上一次是否已经超过指定间隔。上一次为 <see cref="TimeSpan.MinValue"/> 表示从未执行
+    /// </summary>
+    private static bool IsElapsed(TimeSpan previous, TimeSpan now, TimeSpan interval) =>
+        previous == TimeSpan.MinValue || now - previous >= interval;
 
     /// <summary>将小地图定位中心及显示范围转换为场景原生图像视口。</summary>
     internal static Rect CreateMiniMapViewport(MiniMapMatchResult result, ISceneMap map)
     {
-        // 将预处理放大的小地图像素按成功层的比例换算成游戏单位，SIFT 沿用普通地图比例。
+        // 将预处理放大的小地图像素按成功层的比例换算成游戏单位。
         var layerScale = result.LayerScale ?? 1;
         var worldUnitsPerScreenPixel = (double)MiniMapMatchConfig.ExactSize / MiniMapMatchConfig.OriginalSize / layerScale;
 
@@ -394,7 +506,7 @@ public class MapMaskTrigger : ITaskTrigger
     /// 写入遮罩窗口地图点位状态。任意线程调用，立即返回；多次写入由状态对象按字段合并，
     /// 遮罩窗口侧合并后在 UI 线程刷新
     /// </summary>
-    private void PublishMapState(bool? isInBigMap = null, Rect? bigMapViewport = null, Rect? miniMapViewport = null)
+    private void PublishMapState(bool? isInBigMap = null, MaskMapViewport? bigMapViewport = null, MaskMapViewport? miniMapViewport = null)
     {
         // 后台定位线程可能在本运行环境停止后才算完，此时结果已作废，直接丢弃（解绑时状态已由 GameRuntimeService 重置）
         if (_runtime.IsStopping)

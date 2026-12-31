@@ -1,5 +1,6 @@
 using BetterGenshinImpact.Core.Input;
 using BetterGenshinImpact.Core.Recognition.OCR;
+using BetterGenshinImpact.Core.Recognition.OpenCv;
 using BetterGenshinImpact.GameTask.AutoArtifactSalvage;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.GameTask.Model.GameUI;
@@ -234,6 +235,20 @@ namespace BetterGenshinImpact.GameTask.Common.Job
                         break;
                     }
 
+                    // 图标对应多个可显示名称（item.csv 的 aliases 列）且与目标有交集时，
+                    // 额外点击该格并 OCR 详情标题，确定实际是哪一个名称。
+                    string[] aliases = ItemMetadataCache.GetAliases(predName);
+                    if (aliases.Length > 1 && aliases.Any(pageItemNames.Contains) && aliases.Any(notFound.Contains))
+                    {
+                        string? resolved = await ResolveAliasedItemNameAsync(itemRegion, aliases);
+                        if (resolved == null)
+                        {
+                            logger.LogWarning("多名称物品 {name} 的详情 OCR 未能确定名称，跳过", predName);
+                            continue;
+                        }
+                        predName = resolved;
+                    }
+
                     if (pageItemNames.Contains(predName) && !results.ContainsKey(predName))
                     {
                         int count = ReadItemCount(itemRegion);
@@ -305,6 +320,110 @@ namespace BetterGenshinImpact.GameTask.Common.Job
         {
             using Mat icon = itemRegion.SrcMat.GetGridIcon();
             return iconRecognizer.Recognize(icon);
+        }
+
+        /// <summary>
+        /// 多名称物品（aliases 列 &gt;1）：点击该格并 OCR 详情标题，返回命中的别名。
+        /// 无法确认时返回 null（调用方不当作找到，避免误判）。
+        /// </summary>
+        private async Task<string?> ResolveAliasedItemNameAsync(ImageRegion itemRegion, string[] aliases)
+        {
+            try
+            {
+                itemRegion.Click();
+                await _runtime.Delay(300, ct);
+
+                // 连续两次读到同样的文本（且在别名组里）才采信，避免点击后名称尚未刷新。
+                string? previousKey = null;
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    using ImageRegion screen = _runtime.CaptureToRectArea();
+                    // Item名称OCR区域：1080P 固定坐标 × 当前 AssetScale。
+                    Rect rect = new Rect(1328, 122, 400, 51).Multiply(_runtime.SystemInfo.AssetScale);
+                    using ImageRegion title = screen.DeriveCrop(rect);
+                    string text = OcrFactory.Paddle.OcrResult(title.SrcMat).Text;
+                    string key = text;
+                    string? matched = MatchAliasText(text, aliases);
+                    if (matched != null && key.Length > 0 && key == previousKey)
+                    {
+                        return matched;
+                    }
+                    previousKey = key;
+                    await _runtime.Delay(150, ct);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                logger.LogWarning(e, "多名称物品详情 OCR 失败");
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// 把 OCR 文本与别名组做比对：所有别名都算一遍编辑距离，取距离最小的；
+        /// 必须唯一最优且距离在容差内，否则返回 null。
+        /// </summary>
+        internal static string? MatchAliasText(string ocrText, string[] aliases)
+        {
+            string text = ocrText;
+            if (string.IsNullOrEmpty(text))
+            {
+                return null;
+            }
+
+            string? best = null;
+            int bestDistance = int.MaxValue;
+            bool tied = false;
+            foreach (string alias in aliases)
+            {
+                if (string.IsNullOrEmpty(alias))
+                {
+                    continue;
+                }
+                int distance = Levenshtein(text, alias);
+                if (distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    best = alias;
+                    tied = false;
+                }
+                else if (distance == bestDistance)
+                {
+                    tied = true;
+                }
+            }
+
+            if (best == null || tied)
+            {
+                return null;
+            }
+
+            int tolerance = Math.Max(1, Math.Min(text.Length, best.Length) / 4);
+            return bestDistance <= tolerance ? best : null;
+        }
+        private static int Levenshtein(string a, string b)
+        {
+            int[] prev = new int[b.Length + 1];
+            int[] next = new int[b.Length + 1];
+            for (int j = 0; j <= b.Length; j++)
+            {
+                prev[j] = j;
+            }
+            for (int i = 1; i <= a.Length; i++)
+            {
+                next[0] = i;
+                for (int j = 1; j <= b.Length; j++)
+                {
+                    int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                    next[j] = Math.Min(Math.Min(next[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+                }
+                (prev, next) = (next, prev);
+            }
+            return prev[b.Length];
         }
 
         private int ReadItemCount(ImageRegion itemRegion)

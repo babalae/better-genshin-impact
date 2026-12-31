@@ -1,6 +1,9 @@
+using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Input.Backends.WebSdk;
+using BetterGenshinImpact.GameTask.Runtime.WebPage;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.DpiAwareness;
+using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Infrastructure.WebView;
 using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.Service.Interface;
@@ -8,39 +11,42 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Web.WebView2.Core;
 using System;
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Shell;
 using System.Windows.Threading;
 using Vanara.PInvoke;
+using Wpf.Ui.Controls;
 
 namespace BetterGenshinImpact.View.Windows;
 
 /// <summary>
 /// 云原神网页版渲染宿主：承载页面、注入输入 SDK、轮询 SDK 状态判断游戏是否就绪。
 /// <para>
-/// 网页版实例另有 BetterGI 主界面；本窗口默认放在虚拟屏幕外，用户从首页 Banner 点击后才移到屏幕内。
-/// 由 WebPageRuntimeProvider 创建并持有，关闭仍会退出当前实例。
+/// 本窗口默认放在虚拟屏幕外：用户自己点“启动”时自动显示，任务打开的留在后台，由主程序启动页的“显示画面”显示。用户关闭它只是收起，不影响正在做的任务；
+/// 由 WebPageRuntimeProvider 创建、持有和真正关闭。
 /// </para>
 /// <para>
-/// 客户区固定为 1920x1080 物理像素（不随 DPI 缩放），截图与识图直接工作在 1080P 下。
+/// 游戏画面固定为 1920x1080 物理像素（不随 DPI 缩放），截图与识图直接工作在 1080P 下。
+/// 画面位于客户区底部，上方是自绘标题栏，标题栏高度随 DPI 变化。
 /// 页面也固定按 100% 渲染，不跟随系统缩放（见 <see cref="ConfigureController"/>）。
 /// WPF 的 WebView2 控件不公开 CoreWebView2Controller、无法关闭系统缩放，所以这里直接在窗口句柄上托管 Controller。
 /// </para>
 /// <para>
 /// 注意：RTC 断开（断网、被踢下线等）后只会让 <see cref="IsGameReady"/> 变为 false，截图器随之停止；
-/// 这里不会自动刷新页面，也不会自动重新绑定；用户可从 BetterGI 主界面重新操作启动流程，
-/// 或关闭本窗口后从主实例重新启动整个云原神实例。
+/// 这里不会自动刷新页面，也不会自动重新绑定；用户在主程序点“重新连接”后，由 WebPageRuntimeProvider 换一个新窗口。
 /// </para>
 /// </summary>
-public partial class CloudWebHostWindow : Window
+public partial class CloudWebHostWindow : FluentWindow
 {
     /// <summary>
-    /// 客户区尺寸（物理像素），锁定为 1080P
+    /// 游戏画面的尺寸（物理像素），锁定为 1080P
     /// </summary>
-    private const int ClientWidth = 1920;
-    private const int ClientHeight = 1080;
+    public const int PictureWidth = 1920;
+    public const int PictureHeight = 1080;
 
     /// <summary>
     /// 已就绪后连续多少次查询未就绪才判定为断开，避免单次查询失败就停掉任务
@@ -52,7 +58,16 @@ public partial class CloudWebHostWindow : Window
     /// </summary>
     private const string CloudGameUrl = "https://ys.mihoyo.com/cloud/?autobegin=1";
 
-    private readonly string _instanceName;
+    /// <summary>
+    /// 连续多少次查询都需要登录才提示用户：页面刚加载、还没有恢复登录状态时也会短暂显示未登录的首页
+    /// </summary>
+    private const int LoginThreshold = 5;
+
+    /// <summary>
+    /// 所属账号的 ID，决定使用哪个浏览器数据目录
+    /// </summary>
+    private readonly string _accountId;
+
     private readonly ILogger<CloudWebHostWindow> _logger;
 
     /// <summary>
@@ -61,9 +76,10 @@ public partial class CloudWebHostWindow : Window
     private readonly IWebViewEnvironmentProvider _environmentProvider;
 
     /// <summary>
-    /// 是否正在提示网页进程异常退出，避免连续崩溃时弹出多个对话框
+    /// 软件的通用设置，用于跟随主程序的主题
     /// </summary>
-    private bool _processFailedPromptShown;
+    private readonly CommonConfig _commonConfig;
+
     private readonly DispatcherTimer _statusTimer = new() { Interval = TimeSpan.FromSeconds(1) };
 
     /// <summary>
@@ -72,32 +88,72 @@ public partial class CloudWebHostWindow : Window
     private CoreWebView2Controller? _controller;
 
     private volatile bool _isGameReady;
+
+    /// <summary>
+    /// <see cref="NeedsLogin"/> 的值
+    /// </summary>
+    private volatile bool _needsLogin;
+
+    /// <summary>
+    /// <see cref="FailureReason"/> 的值
+    /// </summary>
+    private volatile string? _failureReason;
+
+    /// <summary>
+    /// 曾经进入过游戏
+    /// </summary>
+    private volatile bool _hasBeenReady;
+
+    /// <summary>
+    /// 允许真正关闭；用户关闭窗口时为 false，只收起
+    /// </summary>
+    private bool _isClosingRequested;
+
+    /// <summary>
+    /// 连续多少次查询需要登录
+    /// </summary>
+    private int _loginCount;
+
     private volatile bool _isClosed;
     private bool _stoppingCaptureForClose;
     private bool _captureStoppedForClose;
     private bool _polling;
-    private bool _showAsBackgroundHost;
+
+    /// <summary>
+    /// 是否隐藏在后台：窗口仍保持显示状态，但位于虚拟屏幕外，也不出现在任务栏
+    /// </summary>
+    private bool _isInBackground;
+
+    /// <summary>
+    /// <see cref="IsWindowCaptured"/> 的值
+    /// </summary>
+    private bool _isWindowCaptured;
     private int _notReadyCount;
     private string? _lastNotReadyReason;
 
     public CloudWebHostWindow(InstanceBootstrap bootstrap, IWebViewEnvironmentProvider environmentProvider,
-        ILogger<CloudWebHostWindow> logger)
+        IConfigService configService, ILogger<CloudWebHostWindow> logger)
     {
-        _instanceName = bootstrap.Context.InstanceName
-                        ?? throw new InvalidOperationException("只有网页版实例可以打开云原神宿主窗口");
+        _accountId = bootstrap.Context is { IsWebView: true, AccountId: { } accountId }
+            ? accountId
+            : throw new InvalidOperationException("只有云原神的后台进程可以打开云原神窗口");
         _environmentProvider = environmentProvider;
+        _commonConfig = configService.Get().CommonConfig;
         _logger = logger;
 
-        InitializeComponent();
-        // 宿主窗口仍主动启用 Per-Monitor DPI 感知，避免它在主窗口初始化时序变化后被 Windows
-        // 虚拟化客户区尺寸和坐标，确保 1920x1080 不随系统缩放变化。
-        this.InitializeDpiAwareness();
-        Title = $"云原神 · {_instanceName}";
+        // 主题平时由主窗口应用，而后台进程没有主窗口
+        WindowHelper.ApplyApplicationTheme(_commonConfig.CurrentThemeType);
+        _commonConfig.PropertyChanged += OnCommonConfigChanged;
 
+        InitializeComponent();
+        WindowTitleBar.WndProcInvoked += OnTitleBarWndProc;
+        // 宿主窗口仍主动启用 Per-Monitor DPI 感知，避免它在主窗口初始化时序变化后被 Windows
+        // 虚拟化客户区尺寸和坐标，确保画面的 1920x1080 不随系统缩放变化。
+        this.InitializeDpiAwareness();
         _statusTimer.Tick += OnStatusTimerTick;
-        SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
         SizeChanged += (_, _) => UpdateControllerBounds();
+        StateChanged += OnStateChanged;
         // 页面里的下拉框、输入法候选框等需要知道窗口移动了
         LocationChanged += (_, _) => _controller?.NotifyParentWindowPositionChanged();
         // 窗口激活时把键盘焦点交给页面，否则用户登录时输入不进去
@@ -107,7 +163,7 @@ public partial class CloudWebHostWindow : Window
     }
 
     /// <summary>
-    /// 窗口句柄，SourceInitialized 之后可用
+    /// 窗口句柄，窗口显示后可用
     /// </summary>
     public nint Handle { get; private set; }
 
@@ -117,7 +173,12 @@ public partial class CloudWebHostWindow : Window
     public WebView2InputBridge? Bridge { get; private set; }
 
     /// <summary>
-    /// 关闭窗口前停止 WGC 和截图调度，由运行环境提供。
+    /// 视频流取帧桥，页面初始化完成后可用。随窗口关闭释放
+    /// </summary>
+    public WebPageVideoBridge? VideoBridge { get; private set; }
+
+    /// <summary>
+    /// 关闭窗口前停止截图和截图调度，由运行环境提供。
     /// </summary>
     public Func<Task>? StopCaptureBeforeCloseAsync { get; set; }
 
@@ -130,16 +191,83 @@ public partial class CloudWebHostWindow : Window
     public bool IsClosed => _isClosed;
 
     /// <summary>
-    /// 以后台渲染宿主方式显示窗口：保留可捕获的顶层窗口与完整 1080P 客户区，但不占用可见桌面。
+    /// 停在登录页，需要用户登录。任意线程可读
+    /// </summary>
+    public bool NeedsLogin => _needsLogin && !_isClosed;
+
+    /// <summary>
+    /// <see cref="NeedsLogin"/> 变化，在 UI 线程上触发
+    /// </summary>
+    public event EventHandler? NeedsLoginChanged;
+
+    /// <summary>
+    /// 页面无法继续使用的原因，例如网页进程异常退出；正常时为 null
+    /// </summary>
+    public string? FailureReason => _failureReason;
+
+    /// <summary>
+    /// 页面已经不能恢复：发生了错误，或进入游戏后断开了连接。重新连接时要换一个新窗口
+    /// </summary>
+    public bool IsBroken => _failureReason is not null || (_hasBeenReady && !_isGameReady);
+
+    /// <summary>
+    /// 窗口是否显示在桌面上。隐藏到后台或最小化后为 false
+    /// </summary>
+    public bool IsOnDesktop => !_isClosed && !_isInBackground && WindowState != WindowState.Minimized;
+
+    /// <summary>
+    /// <see cref="IsOnDesktop"/> 可能发生变化，在 UI 线程上触发
+    /// </summary>
+    public event EventHandler? IsOnDesktopChanged;
+
+    /// <summary>
+    /// 是否正在对本窗口截图（WGC）。窗口最小化后 WGC 没有画面，此时改为隐藏到后台；
+    /// 视频流截图和输入都不依赖窗口，可以保持最小化。只在 UI 线程访问
+    /// </summary>
+    public bool IsWindowCaptured
+    {
+        get => _isWindowCaptured;
+        set
+        {
+            _isWindowCaptured = value;
+            KeepRenderedIfCaptured();
+        }
+    }
+
+    /// <summary>
+    /// 以后台渲染宿主方式显示窗口：保留可捕获的顶层窗口与完整 1080P 画面，但不占用可见桌面。
     /// </summary>
     public void ShowAsBackgroundHost()
     {
-        _showAsBackgroundHost = true;
+        _isInBackground = true;
         Show();
     }
 
     /// <summary>
-    /// 将原始 1080P 网页宿主移到 BetterGI 主窗口所在屏幕，供用户完成登录或直接操作。
+    /// 把已显示的窗口隐藏到后台，页面、截图和任务照常运行。通过 <see cref="ShowForInteraction"/> 重新显示
+    /// </summary>
+    public void HideToBackground()
+    {
+        if (_isClosed || _isInBackground)
+        {
+            return;
+        }
+
+        _isInBackground = true;
+        ShowInTaskbar = false;
+        if (WindowState == WindowState.Minimized)
+        {
+            // 不在任务栏中的窗口最小化后会在桌面左下角留下标题条，先还原（不抢焦点）再移走
+            User32.ShowWindow(Handle, ShowWindowCommand.SW_SHOWNOACTIVATE);
+        }
+
+        ApplyClientSize(center: false);
+        MoveOutsideVirtualScreen();
+        IsOnDesktopChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// 将原始 1080P 网页宿主移到鼠标所在的屏幕（用户刚在那里点了“显示画面”），供用户完成登录或直接操作。
     /// </summary>
     public void ShowForInteraction()
     {
@@ -148,7 +276,7 @@ public partial class CloudWebHostWindow : Window
             return;
         }
 
-        _showAsBackgroundHost = false;
+        _isInBackground = false;
         ShowInTaskbar = true;
         if (WindowState == WindowState.Minimized)
         {
@@ -159,15 +287,38 @@ public partial class CloudWebHostWindow : Window
         Activate();
         Focus();
         _controller?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+        IsOnDesktopChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// 用户最小化或还原窗口
+    /// </summary>
+    private void OnStateChanged(object? sender, EventArgs e)
+    {
+        // 等系统完成最小化并激活下一个窗口后再处理
+        Dispatcher.BeginInvoke(KeepRenderedIfCaptured);
+        IsOnDesktopChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// 正在对窗口截图时不允许停留在最小化状态，改为隐藏到后台
+    /// </summary>
+    private void KeepRenderedIfCaptured()
+    {
+        if (_isWindowCaptured && WindowState == WindowState.Minimized)
+        {
+            _logger.LogInformation("WindowsGraphicsCapture 无法截取最小化的窗口，已把云原神窗口隐藏到后台，可以从首页重新打开");
+            HideToBackground();
+        }
     }
 
     /// <summary>
     /// 等待游戏就绪（登录、排队可能需要几分钟，不设超时）。
-    /// 就绪返回 true；窗口被关闭返回 false；取消时抛出 <see cref="OperationCanceledException"/>
+    /// 就绪返回 true；窗口被关闭或页面出错时返回 false；取消时抛出 <see cref="OperationCanceledException"/>
     /// </summary>
     public async Task<bool> WaitGameReadyAsync(CancellationToken ct)
     {
-        while (!_isClosed)
+        while (!_isClosed && _failureReason is null)
         {
             if (IsGameReady)
             {
@@ -180,13 +331,75 @@ public partial class CloudWebHostWindow : Window
         return false;
     }
 
-    private void OnSourceInitialized(object? sender, EventArgs e)
+    /// <summary>
+    /// 窗口句柄已创建。FluentWindow 在这里设置边框时就会触发 Loaded，早于 SourceInitialized 事件，
+    /// 而加载页面需要句柄，所以重写本方法，在调用基类之前取得句柄
+    /// </summary>
+    protected override void OnSourceInitialized(EventArgs e)
     {
         Handle = new WindowInteropHelper(this).Handle;
-        ApplyClientSize(center: !_showAsBackgroundHost);
-        if (_showAsBackgroundHost)
+        HwndSource.FromHwnd(Handle)?.AddHook(OnWindowMessage);
+        base.OnSourceInitialized(e);
+
+        WindowHelper.TryApplySystemBackdrop(this);
+        ApplyClientSize(center: !_isInBackground);
+        if (_isInBackground)
         {
             MoveOutsideVirtualScreen();
+        }
+    }
+
+    /// <summary>
+    /// 系统默认不允许窗口比桌面大，1080P 显示器放不下标题栏加画面，窗口会被压小。这里放开上限，保证画面完整。
+    /// 只修改数值，不标记为已处理，之后由 WPF 按修改后的上限继续处理
+    /// </summary>
+    private static nint OnWindowMessage(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
+    {
+        if (msg == (int)User32.WindowMessage.WM_GETMINMAXINFO)
+        {
+            var info = Marshal.PtrToStructure<User32.MINMAXINFO>(lParam);
+            info.maxTrackSize = new SIZE(Math.Max(info.maxTrackSize.cx, PictureWidth * 2),
+                Math.Max(info.maxTrackSize.cy, PictureHeight * 2));
+            Marshal.StructureToPtr(info, lParam, false);
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// 主程序切换主题后跟着切换。任务运行期间不更新设置，等任务结束后才会收到
+    /// </summary>
+    private void OnCommonConfigChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(CommonConfig.CurrentThemeType))
+        {
+            WindowHelper.ApplyApplicationTheme(_commonConfig.CurrentThemeType);
+            WindowHelper.TryApplySystemBackdrop(this);
+        }
+    }
+
+    /// <summary>
+    /// 画面尺寸固定，去掉 FluentWindow 默认的可拖动边框
+    /// </summary>
+    protected override void SetWindowChrome()
+    {
+        base.SetWindowChrome();
+        if (WindowChrome.GetWindowChrome(this) is { } chrome)
+        {
+            chrome.ResizeBorderThickness = default;
+        }
+    }
+
+    /// <summary>
+    /// TitleBar 总在窗口边缘保留至少 2 像素用于调整大小，这里改为移动窗口。
+    /// 标题栏按钮在此之前已经处理，页面是子窗口、自己接收鼠标，其余位置都属于标题栏
+    /// </summary>
+    private static void OnTitleBarWndProc(object? sender, HwndProcEventArgs e)
+    {
+        if (e.Message == (int)User32.WindowMessage.WM_NCHITTEST)
+        {
+            e.ReturnValue = (nint)User32.HitTestValues.HTCAPTION;
+            e.Handled = true;
         }
     }
 
@@ -214,7 +427,7 @@ public partial class CloudWebHostWindow : Window
     }
 
     /// <summary>
-    /// 换到 DPI 不同的显示器时 WPF 会按 DIP 缩放窗口，这里重新按物理像素锁定客户区
+    /// 换到 DPI 不同的显示器时 WPF 会按 DIP 缩放窗口，标题栏高度也会变化，这里重新按物理像素锁定画面
     /// </summary>
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {
@@ -223,7 +436,8 @@ public partial class CloudWebHostWindow : Window
     }
 
     /// <summary>
-    /// 按物理像素把客户区设为 1920x1080：外框尺寸 = 当前边框 + 目标客户区，直接用 SetWindowPos 设置，避免 DIP 换算的舍入误差
+    /// 按物理像素把客户区设为标题栏加 1920x1080 的画面：外框尺寸 = 当前边框 + 目标客户区，
+    /// 直接用 SetWindowPos 设置，避免 DIP 换算的舍入误差
     /// </summary>
     private void ApplyClientSize(bool center)
     {
@@ -234,18 +448,16 @@ public partial class CloudWebHostWindow : Window
             return;
         }
 
-        var width = windowRect.Width - clientRect.Width + ClientWidth;
-        var height = windowRect.Height - clientRect.Height + ClientHeight;
+        var titleBarHeight = (int)Math.Round(WindowTitleBar.Height * DpiHelper.GetScale(Handle).Y);
+        var clientHeight = titleBarHeight + PictureHeight;
+        var width = windowRect.Width - clientRect.Width + PictureWidth;
+        var height = windowRect.Height - clientRect.Height + clientHeight;
         var flags = User32.SetWindowPosFlags.SWP_NOZORDER | User32.SetWindowPosFlags.SWP_NOACTIVATE;
         int x = 0, y = 0;
         if (center)
         {
             // 进程为 Per-Monitor DPI 感知，WinForms Screen 返回物理像素
-            var mainWindow = Application.Current?.MainWindow;
-            var anchorHandle = mainWindow != null && !ReferenceEquals(mainWindow, this)
-                ? new WindowInteropHelper(mainWindow).Handle
-                : Handle;
-            var workArea = System.Windows.Forms.Screen.FromHandle(anchorHandle).WorkingArea;
+            var workArea = System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position).WorkingArea;
             if (width > workArea.Width || height > workArea.Height)
             {
                 _logger.LogWarning("当前显示器工作区 {W}x{H} 小于云原神窗口 {WW}x{WH}，窗口会超出屏幕", workArea.Width,
@@ -257,7 +469,7 @@ public partial class CloudWebHostWindow : Window
         }
         else
         {
-            if (clientRect.Width == ClientWidth && clientRect.Height == ClientHeight)
+            if (clientRect.Width == PictureWidth && clientRect.Height == clientHeight)
             {
                 return;
             }
@@ -269,7 +481,7 @@ public partial class CloudWebHostWindow : Window
     }
 
     /// <summary>
-    /// WebView 铺满客户区（物理像素）。最小化时客户区为空，保持原尺寸
+    /// WebView 固定为画面尺寸（物理像素），对齐客户区底部，上方留给标题栏。最小化时客户区为空，保持原位置
     /// </summary>
     private void UpdateControllerBounds()
     {
@@ -279,15 +491,15 @@ public partial class CloudWebHostWindow : Window
             return;
         }
 
-        _controller.Bounds = new System.Drawing.Rectangle(0, 0, clientRect.Width, clientRect.Height);
+        _controller.Bounds = new System.Drawing.Rectangle(0, clientRect.Height - PictureHeight, PictureWidth, PictureHeight);
     }
 
     /// <summary>
-    /// 页面必须按 1:1 铺满 1920x1080 客户区，并且在任何系统缩放下布局都一致：
+    /// 页面必须按 1:1 铺满 1920x1080 的画面区域，并且在任何系统缩放下布局都一致：
     /// <list type="bullet">
     /// <item>不跟随系统缩放：WebView2 默认按显示器 DPI 设置 RasterizationScale（150% 时页面视口只有 1280x720 CSS 像素，
     /// 页面自己的悬浮菜单、登录框等都会跟着放大）。这里关闭检测并固定为 1，页面视口始终是 1920x1080 CSS 像素、devicePixelRatio 为 1；</item>
-    /// <item>Bounds 按物理像素给出，与客户区一致；</item>
+    /// <item>Bounds 按物理像素给出，与画面区域一致；</item>
     /// <item>禁止 Ctrl + 滚轮 / Ctrl + +/- 缩放并固定为 100%，关闭左下角的链接状态栏（会被截进画面）；</item>
     /// <item>开发者工具只在 Debug 下可用；输入桥依赖 WebMessage，显式开启。</item>
     /// </list>
@@ -319,7 +531,7 @@ public partial class CloudWebHostWindow : Window
     {
         try
         {
-            var environment = await _environmentProvider.CreateCloudGameAsync(_instanceName);
+            var environment = await _environmentProvider.CreateCloudGameAsync(_accountId);
             if (_isClosed) return;
 
             var controller = await environment.CreateCoreWebView2ControllerAsync(Handle);
@@ -332,12 +544,15 @@ public partial class CloudWebHostWindow : Window
             ConfigureController(controller);
             controller.CoreWebView2.ProcessFailed += OnProcessFailed;
 
+            VideoBridge = await WebPageVideoBridge.InstallAsync(controller.CoreWebView2, _logger);
+            if (_isClosed) return;
+
             Bridge = await WebView2InputBridge.InstallAsync(controller.CoreWebView2);
             if (_isClosed) return;
 
             controller.CoreWebView2.Navigate(CloudGameUrl);
             _statusTimer.Start();
-            _logger.LogInformation("云原神网页版「{Name}」已打开 {Url}，请在窗口中登录并进入游戏", _instanceName, CloudGameUrl);
+            _logger.LogInformation("云原神已打开 {Url}", CloudGameUrl);
         }
         catch (Exception ex) when (_isClosed)
         {
@@ -347,18 +562,17 @@ public partial class CloudWebHostWindow : Window
         catch (Exception ex)
         {
             _logger.LogError(ex, "云原神宿主窗口初始化失败");
-            await ThemedMessageBox.ErrorAsync($"云原神页面初始化失败：{ex.Message}\n请确认已安装 Microsoft Edge WebView2 Runtime。");
-            Close();
+            _failureReason = $"云原神页面初始化失败：{ex.Message} 请确认已安装 Microsoft Edge WebView2 Runtime。";
         }
     }
 
     /// <summary>
-    /// 网页进程异常退出：立即标记为未就绪（截图器随之停止），不再只靠就绪轮询发现；
-    /// 渲染进程退出时询问是否重新加载，浏览器进程退出后只能关闭实例重新打开
+    /// 网页进程异常退出：立即标记为未就绪（截图器随之停止），不再只靠就绪轮询发现。
+    /// 主程序显示为“连接断开了”，用户点“重新连接”后换一个新窗口
     /// </summary>
-    private async void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
+    private void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
     {
-        _environmentProvider.ReportProcessFailed($"云原神 · {_instanceName}", e);
+        _environmentProvider.ReportProcessFailed("云原神", e);
         if (e.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.RenderProcessExited
             or CoreWebView2ProcessFailedKind.BrowserProcessExited))
         {
@@ -366,32 +580,8 @@ public partial class CloudWebHostWindow : Window
         }
 
         _isGameReady = false;
-        if (_isClosed || _processFailedPromptShown)
-        {
-            return;
-        }
-
-        _processFailedPromptShown = true;
-        try
-        {
-            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
-            {
-                await ThemedMessageBox.ErrorAsync($"云原神「{_instanceName}」的网页进程已退出，请关闭该实例后重新打开。");
-                return;
-            }
-
-            var result = await ThemedMessageBox.QuestionAsync(
-                $"云原神「{_instanceName}」的页面进程异常退出，截图已停止。\n是否重新加载页面？登录状态会保留。",
-                "云原神页面异常", MessageBoxButton.OKCancel, MessageBoxResult.OK);
-            if (result == MessageBoxResult.OK && !_isClosed)
-            {
-                _controller?.CoreWebView2.Navigate(CloudGameUrl);
-            }
-        }
-        finally
-        {
-            _processFailedPromptShown = false;
-        }
+        _failureReason = "云原神的网页进程异常退出。";
+        _statusTimer.Stop();
     }
 
     private async void OnStatusTimerTick(object? sender, EventArgs e)
@@ -415,6 +605,15 @@ public partial class CloudWebHostWindow : Window
 
     private void UpdateReadyState(WebSdkStatus status)
     {
+        _loginCount = status is { NeedsLogin: true, IsReady: false } ? _loginCount + 1 : 0;
+        var needsLogin = _loginCount >= LoginThreshold;
+        if (needsLogin != _needsLogin)
+        {
+            _needsLogin = needsLogin;
+            _logger.LogInformation(needsLogin ? "云原神需要登录，登录后自动继续" : "云原神已离开登录页");
+            NeedsLoginChanged?.Invoke(this, EventArgs.Empty);
+        }
+
         if (status.IsReady)
         {
             _notReadyCount = 0;
@@ -422,7 +621,8 @@ public partial class CloudWebHostWindow : Window
             if (!_isGameReady)
             {
                 _isGameReady = true;
-                _logger.LogInformation("云原神网页版「{Name}」已进入游戏", _instanceName);
+                _hasBeenReady = true;
+                _logger.LogInformation("已进入云原神");
             }
 
             return;
@@ -437,8 +637,8 @@ public partial class CloudWebHostWindow : Window
 
             // 只标记断开，不自动刷新页面、不自动重新绑定（见类注释）
             _isGameReady = false;
-            _logger.LogWarning("云原神网页版「{Name}」连接已断开（RTC：{State}），截图器将停止",
-                _instanceName, status.RtcDataChannelState ?? status.Error ?? "unknown");
+            _logger.LogWarning("云原神连接已断开（RTC：{State}），截图器将停止",
+                status.RtcDataChannelState ?? status.Error ?? "unknown");
         }
 
         // 未就绪原因只在变化时记录，避免每秒刷日志（例如页面更新导致 ClientCore 模块找不到）
@@ -450,8 +650,25 @@ public partial class CloudWebHostWindow : Window
         }
     }
 
+    /// <summary>
+    /// 真正关闭窗口，退出云原神。在 UI 线程上调用
+    /// </summary>
+    public void CloseGame()
+    {
+        _isClosingRequested = true;
+        Close();
+    }
+
     private void OnClosing(object? sender, CancelEventArgs e)
     {
+        if (!_isClosingRequested)
+        {
+            // 用户关闭窗口只是收起。进程退出时 WPF 忽略这里的取消，延后执行的收起也不会再运行
+            e.Cancel = true;
+            Dispatcher.BeginInvoke(HideToBackground);
+            return;
+        }
+
         if (!_captureStoppedForClose && StopCaptureBeforeCloseAsync is { } stopCapture)
         {
             e.Cancel = true;
@@ -488,14 +705,15 @@ public partial class CloudWebHostWindow : Window
             _stoppingCaptureForClose = false;
             _isClosed = false;
             _statusTimer.Start();
-            await ThemedMessageBox.ErrorAsync($"停止截图器失败：{ex.Message}");
         }
     }
 
     private void OnClosed(object? sender, EventArgs e)
     {
         _isClosed = true;
+        _commonConfig.PropertyChanged -= OnCommonConfigChanged;
         _statusTimer.Tick -= OnStatusTimerTick;
+        VideoBridge?.Dispose();
         Bridge?.Dispose();
         _controller?.Close();
         _controller = null;

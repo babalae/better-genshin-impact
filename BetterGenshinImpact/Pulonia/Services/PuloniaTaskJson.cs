@@ -34,30 +34,6 @@ public static class PuloniaTaskJson
     }
 
     /// <summary>
-    /// 从 JSON 读取并校验设置方案。
-    /// </summary>
-    public static PuloniaSettingsProfile ReadProfile(string json)
-    {
-        var profile = Read<PuloniaSettingsProfile>(json);
-        PuloniaTaskValidator.ValidateProfile(profile);
-        return profile;
-    }
-
-    /// <summary>
-    /// 校验后输出设置方案 JSON。
-    /// </summary>
-    public static string WriteProfile(PuloniaSettingsProfile profile)
-    {
-        PuloniaTaskValidator.ValidateProfile(profile);
-        return Write(profile);
-    }
-
-    /// <summary>
-    /// 深复制设置方案，供编辑草稿使用。
-    /// </summary>
-    public static PuloniaSettingsProfile CloneProfile(PuloniaSettingsProfile profile) => ReadProfile(WriteProfile(profile));
-
-    /// <summary>
     /// 深复制计划，保留全部稳定 ID；运行准备使用此入口。
     /// 只在序列化前校验一次：通过校验的计划经 JSON 往返内容不变，副本无需再校验。
     /// </summary>
@@ -87,14 +63,21 @@ public static class PuloniaTaskJson
     }
 
     /// <summary>
-    /// 读取运行准备样例的显式选项，业务模型与选项使用相同 JSON 类型规则。
-    /// </summary>
-    public static PuloniaTaskBuildOptions ReadBuildOptions(string json) => Read<PuloniaTaskBuildOptions>(json);
-
-    /// <summary>
     /// 从历史记录恢复提交时固定的不可变运行快照。
     /// </summary>
     public static PuloniaTaskSnapshot ReadSnapshot(string json) => Read<PuloniaTaskSnapshot>(json);
+
+    /// <summary>
+    /// 读取运行的快照；还没有开始，或没有开始就结束的运行没有快照，返回 null。
+    /// </summary>
+    /// <param name="run">运行。</param>
+    public static PuloniaTaskSnapshot? FindSnapshot(PuloniaTaskRunView run)
+        => string.IsNullOrWhiteSpace(run.SnapshotJson) || run.SnapshotJson == EmptySnapshot ? null : ReadSnapshot(run.SnapshotJson);
+
+    /// <summary>
+    /// 没有开始就结束的运行，执行记录中的快照内容。
+    /// </summary>
+    internal const string EmptySnapshot = "{}";
 
     /// <summary>
     /// 读取并校验当前运行状态文件；只接受当前格式版本，开发期不升级旧版本文件。
@@ -104,24 +87,12 @@ public static class PuloniaTaskJson
         var state = Read<PuloniaTaskState>(json);
         if (state.SchemaVersion != PuloniaTaskState.CurrentSchemaVersion)
             throw new PuloniaTaskValidationException("state.json",
-                $"不支持运行状态格式版本 {state.SchemaVersion}，开发期不转换旧格式。请删除本实例目录 "
-                + "User/Pulonia/instances/<实例目录名>/ 下的 state.json 与 state.json.bak 后重新启动（主实例为 instances/primary）。");
-        if (state.Sequence < 0 || state.PendingRequests is null || state.PendingArchives is null
-            || state.TriggerStates is null)
+                $"不支持运行状态格式版本 {state.SchemaVersion}，开发期不转换旧格式。请删除 "
+                + "User/Pulonia/instances/<实例目录名>/ 下的 state.json 与 state.json.bak 后重新启动（本机为 instances/primary）。");
+        if (state.Sequence < 0 || state.PendingRequests is null || state.PendingArchives is null)
             throw new PuloniaTaskValidationException("state.json", "运行状态内容不完整或序列无效。");
-        if (state.PendingRequests.Count > 10000 || state.PendingArchives.Count > 10000
-            || state.TriggerStates.Count > 10000)
+        if (state.PendingRequests.Count > 10000 || state.PendingArchives.Count > 10000)
             throw new PuloniaTaskValidationException("state.json", "运行状态集合超过支持上限。");
-        var triggerKeys = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var trigger in state.TriggerStates)
-        {
-            if (trigger is null || !triggerKeys.Add(trigger.PlanId + "/" + trigger.TriggerId))
-                throw new PuloniaTaskValidationException("state.json/trigger_states", "触发器状态为空或重复。");
-            PuloniaTaskValidator.ValidateId(trigger.PlanId, "trigger_state/plan_id");
-            PuloniaTaskValidator.ValidateId(trigger.TriggerId, "trigger_state/trigger_id");
-            if (trigger.TriggerActivatedAtUtc == default)
-                throw new PuloniaTaskValidationException("state.json/trigger_states", "触发器配置版本无效。");
-        }
         var runIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var record in state.PendingRequests)
         {
@@ -176,17 +147,13 @@ public static class PuloniaTaskJson
         if (record.Request is null
             || string.IsNullOrWhiteSpace(record.PlanName) || string.IsNullOrWhiteSpace(record.SnapshotJson)
             || string.IsNullOrWhiteSpace(record.Message) || record.NodeResults is null
-            || record.CompletedTaskAddresses is null || record.RouteCompletions is null)
+            || record.RouteCompletions is null)
             throw new PuloniaTaskValidationException(path, "运行记录必要字段缺失。");
         PuloniaTaskValidator.ValidateId(record.RunId, path + "/run_id");
         PuloniaInstanceKey.Validate(record.Instance);
-        if (record.ResumedFromRunId is { } resumedFrom)
-            PuloniaTaskValidator.ValidateId(resumedFrom, path + "/resumed_from_run_id");
         PuloniaTaskValidator.ValidateId(record.Request.PlanId, path + "/plan_id");
         if (record.AccountId is not null)
             PuloniaTaskValidator.ValidateId(record.AccountId, path + "/account_id");
-        if (record.Request.ParameterOverrides is null)
-            throw new PuloniaTaskValidationException(path, "运行请求参数覆盖不能为空。");
         var attempts = new HashSet<(string, int)>();
         foreach (var completion in record.RouteCompletions)
         {

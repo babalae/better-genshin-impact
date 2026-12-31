@@ -9,7 +9,7 @@ namespace BetterGenshinImpact.Pulonia.Services;
 
 /// <summary>
 /// 地图追踪路线 CD 的设置校验、刷新规则解析、时间计算与状态判定，不解析路线正文。
-/// 路线 CD 不单独存储：由刷新规则（计划设置，快照中固定）和完成记录（运行账户的进度）推算。
+/// 路线 CD 不单独存储：由刷新规则（计划设置，快照中固定）和完成记录（运行账号的进度）推算。
 /// 运行判定、运行预览、任务树标记和 CD 总览都通过 <see cref="GetStatus"/> 得到同一口径的状态。
 /// </summary>
 public static class PuloniaRouteCooldown
@@ -118,6 +118,17 @@ public static class PuloniaRouteCooldown
         => CreateRule(GetFileIdentity(path, resource), resource?.RelativePath ?? path ?? string.Empty, parameters[ParameterName]);
 
     /// <summary>
+    /// 只按目录识别路线所属的材料或类别，结果与 <see cref="Resolve"/> 自动识别时的材料一致，但不建立规则；
+    /// 供添加弹窗统计整个目录这类批量场景使用。
+    /// </summary>
+    /// <param name="path">本地路线路径；仓库资源可为空。</param>
+    /// <param name="resource">仓库资源定位；本地资源为空。</param>
+    /// <param name="materialName">识别到的材料或类别目录名。</param>
+    /// <returns>是否识别到刷新规则。</returns>
+    public static bool TryRecognizeMaterial(string? path, ScriptResourceReference? resource, out string materialName)
+        => PuloniaRouteRefreshRuleCatalog.TryMatch(resource?.RelativePath ?? path ?? string.Empty, out materialName, out _);
+
+    /// <summary>
     /// 从完成记录中的路线身份和一份路线 CD 设置生成刷新规则，供目录引用与 CD 总览在不展开目录时判定。
     /// 路线身份中的路径已转小写，规则表中的中文目录名不受影响。
     /// </summary>
@@ -157,9 +168,9 @@ public static class PuloniaRouteCooldown
     /// 唯一的状态判定：规则修改后始终从原完成时间按当前规则重新计算，完成记录不保存下次可执行时间。
     /// </summary>
     /// <param name="rule">节点固定或当前有效的刷新规则。</param>
-    /// <param name="latest">该账户这份路线的完成记录；没有时为空。</param>
+    /// <param name="latest">该账号这份路线的完成记录；没有时为空。</param>
     /// <param name="now">判定时刻。</param>
-    /// <param name="serverUtcOffsetMinutes">账户服务器相对 UTC 的分钟偏移。</param>
+    /// <param name="serverUtcOffsetMinutes">账号服务器相对 UTC 的分钟偏移。</param>
     public static PuloniaRouteCooldownStatus GetStatus(PuloniaRouteRefreshRule rule,
         PuloniaRouteCompletion? latest, DateTimeOffset now, int serverUtcOffsetMinutes)
     {

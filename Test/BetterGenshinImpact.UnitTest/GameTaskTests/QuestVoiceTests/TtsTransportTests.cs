@@ -137,40 +137,6 @@ public sealed class TtsTransportTests : IDisposable
         Assert.Equal(unknown, error.BackendUnknown);
     }
 
-    /// <summary>移植回归验证：Empty input is client configuration error without network。</summary>
-    [Fact]
-    public async Task Empty_input_is_client_configuration_error_without_network()
-    {
-        using var engine = Engine((_, _) => throw new InvalidOperationException("Must not access network"));
-        var error = await Assert.ThrowsAsync<VoiceException>(() => engine.SynthesizeAsync(_settings, _request with { Text = " " }, null, default));
-        Assert.Equal(VoiceErrorCode.Configuration, error.Code);
-    }
-
-    /// <summary>移植回归验证：Malformed weight acknowledgement is a backend rejection。</summary>
-    [Fact]
-    public async Task Malformed_weight_acknowledgement_is_a_backend_rejection()
-    {
-        using var engine = Engine((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            { Content = new StringContent("{\"message\":42}") }));
-        var error = await Assert.ThrowsAsync<VoiceException>(() => engine.SynthesizeAsync(_settings, _request, null, default));
-        Assert.Equal(VoiceErrorCode.WeightRejected, error.Code);
-    }
-
-    /// <summary>移植回归验证：Cancelled body is discarded before audio validation after normal eof。</summary>
-    [Fact]
-    public async Task Cancelled_body_is_discarded_before_audio_validation_after_normal_eof()
-    {
-        var stream = new HeldStream(WavAndReferenceTests.Wave(16000, [0, 0]));
-        using var engine = Engine((request, _) => Task.FromResult(request.Method == HttpMethod.Get ? Success()
-            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(stream) }));
-        using var cancelled = new CancellationTokenSource();
-        var operation = engine.SynthesizeAsync(_settings, _request, null, cancelled.Token);
-        await stream.Waiting.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        cancelled.Cancel();
-        stream.Release.TrySetResult();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);
-    }
-
     /// <summary>移植回归验证：Shutdown is local cancellation with unknown remote state not an elapsed timeout。</summary>
     [Fact]
     public async Task Shutdown_is_local_cancellation_with_unknown_remote_state_not_an_elapsed_timeout()

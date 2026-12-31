@@ -2,7 +2,6 @@ using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Service.I18n;
-using BetterGenshinImpact.Service.Instance;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using System;
@@ -115,7 +114,8 @@ public partial class GenshinStartArgsViewModel : ViewModel
 
     public bool HasArguments => !string.IsNullOrWhiteSpace(FinalArguments);
 
-    public bool IsChildSession { get; }
+    /// <summary>在桌面分身里启动：窗口大小固定，不使用这里的显示设置</summary>
+    public bool IsDesktop { get; }
 
     /// <summary>
     /// 当前分辨率无边框窗口预设使用的分辨率说明
@@ -172,11 +172,13 @@ public partial class GenshinStartArgsViewModel : ViewModel
     private static readonly (int Width, int Height)[] Standard16By9Resolutions =
         [(3840, 2160), (2560, 1440), (1920, 1080), (1600, 900), (1280, 720)];
 
-    public GenshinStartArgsViewModel(GenshinStartConfig config)
+    /// <param name="config">账号的启动参数设置</param>
+    /// <param name="isDesktop">是否在桌面分身里启动</param>
+    public GenshinStartArgsViewModel(GenshinStartConfig config, bool isDesktop)
     {
         _config = config;
         _monitors = DisplayMonitorHelper.GetMonitors();
-        IsChildSession = InstanceBootstrap.Current.Context.InstanceType == BetterGiInstanceType.ChildSession;
+        IsDesktop = isDesktop;
 
         DisplayModes = CreateDisplayModes();
         Resolutions = CreateResolutions(_monitors.First(m => m.IsPrimary || m.Index == 1));
@@ -532,7 +534,7 @@ public partial class GenshinStartArgsViewModel : ViewModel
             new(GenshinDisplayMode.Borderless,
                 I18nService.Instance.Translate("无边框窗口"),
                 I18nService.Instance.Translate("没有标题栏和边框的窗口。分辨率与屏幕一致时看起来和全屏一样，切换窗口更流畅"),
-                GenshinStartArguments.PopupWindow),
+                $"{GenshinStartArguments.PopupWindow} {GenshinStartArguments.ScreenFullscreen} 0"),
             new(GenshinDisplayMode.Windowed,
                 I18nService.Instance.Translate("窗口"),
                 I18nService.Instance.Translate("带标题栏的普通窗口，可以拖动位置，适合挂机时同时使用电脑"),

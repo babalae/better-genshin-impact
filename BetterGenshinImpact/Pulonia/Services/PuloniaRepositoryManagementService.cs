@@ -17,7 +17,7 @@ namespace BetterGenshinImpact.Pulonia.Services;
 /// <summary>协调 Pulonia 仓库配置与 Git 操作，资源选择和管理窗口使用相同来源身份。</summary>
 public sealed class PuloniaRepositoryManagementService
 {
-    /// <summary>仓库注册与已经确认的资源存储。</summary>
+    /// <summary>仓库注册与读取存储。</summary>
     public ScriptRepositoryStore Repositories { get; }
 
     /// <summary>
@@ -69,17 +69,13 @@ public sealed class PuloniaRepositoryManagementService
         return updated;
     }
 
-    /// <summary>重置仅适用于托管远程来源，不移除官方记录和固定资源版本。</summary>
+    /// <summary>重置仅适用于托管远程来源，只清理本机副本，不移除仓库注册。</summary>
     public async Task ResetAsync(string id, CancellationToken ct = default)
     {
         var repository = await Repositories.GetRepositoryAsync(id, ct).ConfigureAwait(false);
         ValidateManagedSource(repository);
         await ScriptRepoUpdater.Instance.ResetRepositoryAsync(repository.Directory, ct).ConfigureAwait(false);
     }
-
-    /// <summary>刷新用户维护的本地仓库目录，不访问远端也不修改任务使用版本。</summary>
-    public Task RefreshLocalAsync(string id, CancellationToken ct = default)
-        => Repositories.RefreshLocalRepositoryAsync(id, ct);
 
     /// <summary>识别单个本地来源，拒绝快捷方式、链接、普通文件或不存在的路径。</summary>
     public static PuloniaLocalRepositorySourceKind ClassifyLocalSource(string path)
@@ -116,9 +112,7 @@ public sealed class PuloniaRepositoryManagementService
         ct.ThrowIfCancellationRequested();
         var directory = await ScriptRepoUpdater.Instance.ImportLocalRepoZip(zipFilePath, progress).ConfigureAwait(false);
         // 老导入器开始写入后即完成注册，避免关闭窗口留下只有磁盘内容、没有 Pulonia 身份的半成品。
-        var registration = await Repositories.AddRepositoryAsync(directory, CancellationToken.None).ConfigureAwait(false);
-        Repositories.NotifyUpdated(directory);
-        return registration;
+        return await Repositories.AddRepositoryAsync(directory, CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>防止使用本地或已经移除的来源执行托管目录操作。</summary>

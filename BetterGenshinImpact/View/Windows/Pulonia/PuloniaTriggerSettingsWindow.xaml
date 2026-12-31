@@ -1,0 +1,30 @@
+<ui:FluentWindow x:Class="BetterGenshinImpact.View.Windows.Pulonia.PuloniaTriggerSettingsWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:controls="clr-namespace:BetterGenshinImpact.View.Controls"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 Width="1040"
+                 Height="760"
+                 MinWidth="760"
+                 MinHeight="520"
+                 Background="{DynamicResource ApplicationBackgroundBrush}"
+                 ExtendsContentIntoTitleBar="True"
+                 FontFamily="{StaticResource TextThemeFontFamily}"
+                 Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                 WindowBackdropType="Mica"
+                 WindowStartupLocation="CenterOwner"
+                 ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
+                 ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+    <!--  一份计划的定时与快捷键：保存、放弃和删除都在视图内，窗口本身没有确定按钮；Esc 用于清空快捷键，不关闭窗口  -->
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <ui:TitleBar Title="{Binding Title, Mode=OneWay, RelativeSource={RelativeSource AncestorType=Window}}"
+                     Icon="{ui:SymbolIcon Clock24}"
+                     ShowMaximize="True"
+                     ShowMinimize="False" />
+        <controls:PuloniaTaskTriggerView Grid.Row="1" Margin="12,-4,12,4" />
+    </Grid>
+</ui:FluentWindow>

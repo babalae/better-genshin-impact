@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Core.Script.Dependence.Model.TimerConfig;
 using BetterGenshinImpact.Core.Script.Repositories;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.AutoPathing;
@@ -68,7 +69,7 @@ public sealed class PuloniaPathingTaskExecutor : IPuloniaTaskExecutor
         PuloniaTaskExecutionContext context, CancellationToken ct)
     {
         if (task.Resource is null && string.IsNullOrWhiteSpace(task.Path))
-            return PuloniaTaskOutcome.Failure("地图追踪节点没有固定资源。");
+            return PuloniaTaskOutcome.Failure("地图追踪节点没有选择资源。");
         // 路线只使用本节点租约记录的运行环境；它已停止时当前节点失败
         if (!context.TryGetRuntime(out var runtime, out var runtimeError))
             return PuloniaTaskOutcome.Failure(runtimeError);
@@ -80,26 +81,26 @@ public sealed class PuloniaPathingTaskExecutor : IPuloniaTaskExecutor
 
         var parameters = task.Parameters;
         var partyConfig = PuloniaTaskCommonSettings.FromParameters("pathing", parameters).PathingConfig;
-        // 触发器租约仅属于当前节点，异常或取消时也会撤销。
+        // 触发器租约仅属于当前节点，异常或取消时也会撤销。自动拾取使用滚轮选择，白名单物品不在当前行时也能拾取。
         using var autoPick = partyConfig.AutoPickEnabled
-            ? TaskTriggerDispatcher.Instance().AddTrigger("AutoPick", null) : null;
+            ? TaskTriggerDispatcher.Instance().AddTrigger("AutoPick", new AutoPickExternalConfig { ScrollPick = true }) : null;
         using var autoEat = partyConfig.AutoEatEnabled
             ? TaskTriggerDispatcher.Instance().AddTrigger("AutoEat", null) : null;
 
         var executor = new PathExecutor(runtime, _config, ct) { PartyConfig = partyConfig };
         var result = await executor.Pathing(pathingTask).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
-        return CreateOutcome(result, task.ResourceVersion);
+        return CreateOutcome(result);
     }
 
     /// <summary>
-    /// 从已保留归档读取仓库路线正文，不落地缓存文件。
+    /// 直接读取本机仓库当前的路线正文，不落地缓存文件。
     /// 逻辑路径取 User\AutoPathing 下对应的位置，只用于文件名、日志和按目录识别采集物。
     /// </summary>
     private static async Task<PathingTask?> ReadRepositoryRouteAsync(ScriptResourceReference resource, CancellationToken ct)
     {
         string json;
-        using (var snapshot = await ScriptRepositoryStore.Shared.OpenApprovedAsync(resource, ct).ConfigureAwait(false))
+        using (var snapshot = await ScriptRepositoryStore.Shared.OpenCurrentAsync(resource.RepositoryId, ct).ConfigureAwait(false))
             json = snapshot.ReadText("repo/" + resource.RelativePath);
         const string pathingPrefix = "pathing/";
         var relative = resource.RelativePath.StartsWith(pathingPrefix, StringComparison.OrdinalIgnoreCase)
@@ -109,12 +110,11 @@ public sealed class PuloniaPathingTaskExecutor : IPuloniaTaskExecutor
     }
 
     /// <summary>把本次路线结果对象转换为任务结果；成功状态只读取 IsSuccess，其他字段随结果完整保存。</summary>
-    internal static PuloniaTaskOutcome CreateOutcome(PathingResult result, string? resourceVersion)
+    internal static PuloniaTaskOutcome CreateOutcome(PathingResult result)
     {
         var data = JObject.FromObject(result);
-        data["resource_version"] = resourceVersion;
         return result.IsSuccess
             ? PuloniaTaskOutcome.Success("地图追踪文件完整执行成功，按整份文件执行成功估算采集完成。", data)
-            : PuloniaTaskOutcome.Failure(result.ErrorMessage ?? "地图追踪路线未完整执行。", data);
+            : PuloniaTaskOutcome.Failure(result.ErrorMessage ?? "地图追踪路线未完整执行。", data, result.ReasonCode);
     }
 }

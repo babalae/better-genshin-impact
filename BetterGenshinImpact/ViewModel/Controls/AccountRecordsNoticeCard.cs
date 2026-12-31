@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -11,7 +12,7 @@ namespace BetterGenshinImpact.ViewModel.Controls;
 public sealed class AccountRecordsNoticeCard : ObservableObject
 {
     /// <summary>创建卡片时固定的账号。</summary>
-    public string Uid { get; init; } = "";
+    public string AccountId { get; init; } = "";
     /// <summary>物品名称。</summary>
     public string Name { get; init; } = "";
     /// <summary>合并状态。</summary>
@@ -71,10 +72,10 @@ public sealed class AccountRecordsNoticeCard : ObservableObject
                     details += $"；包含 {items.Select(item => item.VerificationId).Distinct().Count()} 轮核实，详见事件记录";
                 return new AccountRecordsNoticeCard
                 {
-                    Uid = data.Uid, Name = name, State = first.State, Kind = group.Key.Kind,
+                    AccountId = data.AccountId, Name = name, State = first.State, Kind = group.Key.Kind,
                     EventIds = items.Select(item => item.Id).ToArray(), ErrorId = first.State == "Error" ? error?.Id : null,
                     EventVersions = items.ToDictionary(item => item.Id, item => item.ContentVersion),
-                    Title = $"{name} · {label}（{items.Length} 条）",
+                    Title = string.Format(I18nService.Instance.Translate("{0} · {1}（{2} 条）"), name, label, items.Length),
                     Message = string.Join("\n", items.Select(item => AccountRecordsErrorMessages.ForDisplay(item.Message)).Distinct()),
                     Details = details,
                     CanArchive = first.State == "Warning" || first.State == "Error" && error == null ||

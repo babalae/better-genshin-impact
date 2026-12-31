@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Core.Llm;
 using BetterGenshinImpact.GameTask.AutoCombo.ComboBuild.FishRelief;
 using System;
 
@@ -11,13 +12,6 @@ namespace BetterGenshinImpact.GameTask.AutoCombo.ComboBuild;
 public static class AutoComboLlmEndpoint
 {
     /// <summary>
-    /// Anthropic 官方生产环境地址。
-    /// 这里不沿用 SDK 的 ANTHROPIC_BASE_URL 环境变量回退：否则用户机器上的环境变量会在界面上看不出来的情况下
-    /// 决定密钥发往哪个地址。
-    /// </summary>
-    public const string AnthropicDefaultBaseUrl = "https://api.anthropic.com";
-
-    /// <summary>
     /// 解析并校验服务地址。
     /// 发鱼站始终使用内置网关地址（忽略配置中可能残留的地址，含历史本机联调地址）；
     /// OpenAI 兼容端点必填；Anthropic 允许留空（返回 null，表示使用官方地址）。
@@ -28,7 +22,7 @@ public static class AutoComboLlmEndpoint
         if (provider == AutoComboLlmProvider.FishRelief)
         {
             // 发鱼站由客户端内置地址，用户无需填写；配置里的旧值保留但不再生效
-            return ValidateUri(FishReliefGateway.DefaultEndpoint, out isLoopback, allowInsecure: true);
+            return LlmEndpoint.Parse(FishReliefGateway.DefaultEndpoint, out isLoopback, allowsInsecure: true);
         }
 
         if (string.IsNullOrWhiteSpace(endpointText))
@@ -42,7 +36,7 @@ public static class AutoComboLlmEndpoint
             return null;
         }
 
-        return ValidateUri(endpointText, out isLoopback);
+        return LlmEndpoint.Parse(endpointText, out isLoopback);
     }
 
     /// <summary>
@@ -51,38 +45,5 @@ public static class AutoComboLlmEndpoint
     public static bool RequiresApiKey(string provider, bool isLoopback)
     {
         return provider != AutoComboLlmProvider.FishRelief && !isLoopback;
-    }
-
-    private static Uri ValidateUri(string endpointText, out bool isLoopback, bool allowInsecure = false)
-    {
-        isLoopback = false;
-        Uri endpoint;
-        try
-        {
-            endpoint = new Uri(endpointText.Trim());
-        }
-        catch (UriFormatException e)
-        {
-            throw new Exception($"LLM 服务地址无效：{endpointText}", e);
-        }
-
-        isLoopback = endpoint.Host is "localhost" or "127.0.0.1" or "::1" || endpoint.Host.StartsWith("[::1]");
-        if (!allowInsecure && endpoint.Scheme != Uri.UriSchemeHttps && !isLoopback)
-        {
-            throw new Exception($"LLM 服务地址必须使用 HTTPS（否则密钥将明文传输），本机回环地址除外：{endpointText}");
-        }
-
-        return endpoint;
-    }
-
-    /// <summary>
-    /// 取 Anthropic 的服务根地址：留空时用官方地址，填写时去掉结尾斜杠，
-    /// 避免与 /v1/... 路径自行拼接时组成双斜杠。
-    /// </summary>
-    public static string ResolveAnthropicBaseUrl(Uri? endpoint)
-    {
-        return endpoint is null
-            ? AnthropicDefaultBaseUrl
-            : $"{endpoint.Scheme}://{endpoint.Authority}{endpoint.AbsolutePath.TrimEnd('/')}";
     }
 }

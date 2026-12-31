@@ -59,6 +59,12 @@ public partial class ChildSessionConfig : ObservableObject
     /// </summary>
     [ObservableProperty]
     private bool _watchModeEnabled = false;
+
+    /// <summary>
+    /// 上次打开桌面分身时是否要用户输入 Windows 密码；还没有打开过时为 null。
+    /// </summary>
+    [ObservableProperty]
+    private bool? _requiresPassword;
 }
 
 [Serializable]

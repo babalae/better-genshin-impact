@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Concurrent;
 using System.IO;
@@ -122,7 +123,7 @@ public partial class HtmlMaskWindow : Window
         {
             TaskControl.Logger.LogWarning("未安装 Microsoft Edge WebView2 运行时，无法打开 HTML 遮罩");
             Application.Current.Dispatcher.Invoke(() =>
-                Toast.Warning("脚本遮罩需要 Microsoft Edge WebView2 运行时，请安装后重试"));
+                Toast.Warning(I18nService.Instance.Translate("脚本遮罩需要 Microsoft Edge WebView2 运行时，请安装后重试")));
             throw new InvalidOperationException("未安装 Microsoft Edge WebView2 运行时，无法打开 HTML 遮罩");
         }
 
@@ -461,7 +462,7 @@ public partial class HtmlMaskWindow : Window
         {
             TaskControl.Logger.LogError(e, "WebView2 初始化失败");
             // 告诉用户遮罩为什么没有出现，不再静默关闭
-            Toast.Error($"脚本遮罩网页初始化失败：{e.Message}");
+            Toast.Error(string.Format(I18nService.Instance.Translate("脚本遮罩网页初始化失败：{0}"), e.Message));
             if (!_isClosing)
             {
                 Close();
@@ -562,10 +563,10 @@ public partial class HtmlMaskWindow : Window
     }
 
     /// <summary>
-    /// 当前运行环境的游戏窗口句柄，截图器未启动时为 0。
+    /// 当前运行环境的游戏窗口，截图器未启动时为 null。
     /// 本窗口由脚本经静态入口 <see cref="Show"/> 创建，不经过 DI，因此从容器取进程级的 GameRuntimeService；每次读取，不缓存
     /// </summary>
-    private static nint CurrentGameHandle => App.GetService<GameRuntimeService>()?.Current?.Window.Handle ?? 0;
+    private static IGameWindow? CurrentGameWindow => App.GetService<GameRuntimeService>()?.Current?.Window;
 
     /// <summary>
     /// 更新窗口位置
@@ -574,14 +575,13 @@ public partial class HtmlMaskWindow : Window
     {
         try
         {
-            // 截图器未启动时没有游戏窗口，跳过定位（不沿用上一次的句柄）
-            var gameHandle = CurrentGameHandle;
-            if (gameHandle == IntPtr.Zero) return;
+            // 截图器未启动时没有游戏窗口，跳过定位（不沿用上一次的窗口）
+            if (CurrentGameWindow is not { } gameWindow) return;
 
-            var currentRect = SystemControl.GetCaptureRect(gameHandle);
+            var currentRect = gameWindow.Viewport.ScreenRect;
             if (currentRect.Width <= 0 || currentRect.Height <= 0) return;
 
-            var dpiScale = DpiHelper.GetScale(gameHandle);
+            var dpiScale = DpiHelper.GetScale(gameWindow.Handle);
             Dispatcher.Invoke(() =>
             {
                 Left = currentRect.Left / dpiScale.X;
@@ -639,11 +639,7 @@ public partial class HtmlMaskWindow : Window
             // 开启穿透：将焦点还给游戏窗口
             try
             {
-                var gameHandle = CurrentGameHandle;
-                if (gameHandle != IntPtr.Zero)
-                {
-                    SystemControl.FocusWindow(gameHandle);
-                }
+                App.GetService<GameRuntimeService>()?.Current?.Window.FocusIfRequired();
             }
             catch (Exception ex)
             {

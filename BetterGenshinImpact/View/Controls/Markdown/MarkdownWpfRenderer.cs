@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using ICSharpCode.AvalonEdit;
 using ICSharpCode.AvalonEdit.Highlighting;
 using Markdig.Extensions.Alerts;
@@ -27,6 +28,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Wpf.Ui.Appearance;
 using MdBlock = Markdig.Syntax.Block;
 using MdTable = Markdig.Extensions.Tables.Table;
 using WpfBlock = System.Windows.Documents.Block;
@@ -37,7 +39,15 @@ namespace BetterGenshinImpact.View.Controls.Markdown;
 
 internal sealed class MarkdownWpfRenderer
 {
-    private static readonly double[] HeadingFontSizes = [30, 25, 21, 18, 16, 14];
+    /// <summary>说明文档的排版。</summary>
+    private static readonly Typography DocumentTypography = new(14, 22, [30, 25, 21, 18, 16, 14], new Thickness(20, 16, 20, 24));
+
+    /// <summary>详情面板的排版。</summary>
+    private static readonly Typography CompactTypography = new(13, 21, [18, 16, 15, 14, 13, 13], new Thickness(20, 16, 20, 24));
+
+    /// <summary>对话回复的排版，正文与其他消息一致。</summary>
+    private static readonly Typography ReplyTypography = new(14, 22, [18, 17, 16, 15, 14, 14], new Thickness(0));
+
     private static readonly Regex ClosingHtmlTagRegex = new(
         "^<\\s*/\\s*([a-zA-Z0-9]+)\\s*>",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -56,6 +66,10 @@ internal sealed class MarkdownWpfRenderer
 
     private readonly MarkdownRenderPlan _plan;
     private readonly MarkdownView _owner;
+
+    /// <summary>当前使用的排版。</summary>
+    private readonly Typography _typography;
+
     private readonly IMarkdownImageLoader _imageLoader;
     private readonly CancellationToken _cancellationToken;
     private readonly List<MarkdownHeading> _outline = [];
@@ -71,6 +85,12 @@ internal sealed class MarkdownWpfRenderer
     {
         _plan = plan;
         _owner = owner;
+        _typography = owner.Layout switch
+        {
+            MarkdownLayout.Compact => CompactTypography,
+            MarkdownLayout.Reply => ReplyTypography,
+            _ => DocumentTypography
+        };
         _imageLoader = imageLoader;
         _cancellationToken = cancellationToken;
     }
@@ -81,10 +101,12 @@ internal sealed class MarkdownWpfRenderer
         var document = new FlowDocument
         {
             Background = Brushes.Transparent,
-            PagePadding = new Thickness(20, 16, 20, 24),
+            PagePadding = _typography.PagePadding,
             ColumnWidth = double.PositiveInfinity,
-            FontSize = 14,
-            LineHeight = 22
+            FontSize = _typography.FontSize,
+            LineHeight = _typography.LineHeight,
+            // FlowDocument 默认两端对齐，中文夹杂英文、数字时会拉出大片空白
+            TextAlignment = TextAlignment.Left
         };
         document.SetResourceReference(TextElement.FontFamilyProperty, "TextThemeFontFamily");
         document.SetResourceReference(TextElement.ForegroundProperty, "MarkdownForegroundBrush");
@@ -107,6 +129,12 @@ internal sealed class MarkdownWpfRenderer
                     GetLine(block)));
                 document.Blocks.Add(CreateFallbackParagraph(GetBlockText(block)));
             }
+        }
+
+        // 回复没有页边距，以标题开头时去掉标题上方的间距，与前一条消息的距离才一致
+        if (_owner.Layout == MarkdownLayout.Reply && document.Blocks.FirstBlock is Paragraph { Tag: not null } firstHeading)
+        {
+            firstHeading.Margin = firstHeading.Margin with { Top = 0 };
         }
 
         ConfigureEmojiRendering(document);
@@ -345,17 +373,20 @@ internal sealed class MarkdownWpfRenderer
         var text = ExtractInlineText(headingBlock.Inline);
         var anchor = CreateUniqueSlug(text);
         var level = Math.Clamp(headingBlock.Level, 1, 6);
+        var isReply = _owner.Layout == MarkdownLayout.Reply;
+        // 回复中的标题字号接近正文，靠加粗区分，不画下划线
+        var hasLine = level <= 2 && !isReply;
         var paragraph = new Paragraph
         {
-            FontSize = HeadingFontSizes[level - 1],
-            FontWeight = level <= 2 ? FontWeights.SemiBold : FontWeights.Medium,
-            Margin = new Thickness(0, level == 1 ? 8 : 18, 0, level <= 2 ? 12 : 8),
-            Padding = level <= 2 ? new Thickness(0, 0, 0, 7) : new Thickness(0),
+            FontSize = _typography.HeadingFontSizes[level - 1],
+            FontWeight = level <= 2 || isReply ? FontWeights.SemiBold : FontWeights.Medium,
+            Margin = isReply ? new Thickness(0, 18, 0, 6) : new Thickness(0, level == 1 ? 8 : 18, 0, level <= 2 ? 12 : 8),
+            Padding = hasLine ? new Thickness(0, 0, 0, 7) : new Thickness(0),
             KeepWithNext = true,
             Tag = anchor
         };
         paragraph.SetResourceReference(TextElement.ForegroundProperty, "MarkdownForegroundBrush");
-        if (level <= 2)
+        if (hasLine)
         {
             paragraph.BorderThickness = new Thickness(0, 0, 0, 1);
             paragraph.SetResourceReference(System.Windows.Documents.Block.BorderBrushProperty, "MarkdownHeadingBorderBrush");
@@ -396,6 +427,12 @@ internal sealed class MarkdownWpfRenderer
             {
                 section.Blocks.Add(renderedBlock);
             }
+        }
+
+        // 去掉最后一段的下边距，上下留白才一致
+        if (section.Blocks.LastBlock is { } lastBlock)
+        {
+            lastBlock.Margin = lastBlock.Margin with { Bottom = 0 };
         }
 
         return section;
@@ -454,7 +491,7 @@ internal sealed class MarkdownWpfRenderer
                 continue;
             }
 
-            var listItem = new ListItem { Margin = new Thickness(0, 1, 0, listBlock.IsLoose ? 5 : 1) };
+            var listItem = new ListItem { Margin = new Thickness(0, 1, 0, listBlock.IsLoose ? 5 : 3) };
             foreach (var itemChild in listItemBlock)
             {
                 foreach (var itemBlock in RenderBlock(itemChild))
@@ -540,9 +577,11 @@ internal sealed class MarkdownWpfRenderer
                     RowSpan = Math.Max(1, sourceCell.RowSpan)
                 };
                 cell.SetResourceReference(System.Windows.Documents.TableCell.BorderBrushProperty, "MarkdownBorderBrush");
-                if (sourceCell.ColumnIndex >= 0 && sourceCell.ColumnIndex < table.ColumnDefinitions.Count)
+                // 竖线表格的单元格不带列号（-1），按所在位置取对齐方式
+                var columnIndex = sourceCell.ColumnIndex >= 0 ? sourceCell.ColumnIndex : row.Cells.Count;
+                if (columnIndex < table.ColumnDefinitions.Count)
                 {
-                    cell.TextAlignment = table.ColumnDefinitions[sourceCell.ColumnIndex].Alignment?.ToString() switch
+                    cell.TextAlignment = table.ColumnDefinitions[columnIndex].Alignment?.ToString() switch
                     {
                         "Center" => TextAlignment.Center,
                         "Right" => TextAlignment.Right,
@@ -714,11 +753,11 @@ internal sealed class MarkdownWpfRenderer
 
         var copyButton = new Button
         {
-            Content = "复制",
+            Content = I18nService.Instance.Translate("复制"),
             Padding = new Thickness(8, 2, 8, 2),
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
-            ToolTip = "复制代码"
+            ToolTip = I18nService.Instance.Translate("复制代码")
         };
         AutomationProperties.SetName(copyButton, "复制代码");
         copyButton.Click += (_, _) =>
@@ -753,11 +792,12 @@ internal sealed class MarkdownWpfRenderer
             Background = Brushes.Transparent,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Height = Math.Clamp(42 + CountLines(code) * 19, 64, 520)
+            MaxHeight = 520
         };
         editor.SetResourceReference(Control.FontFamilyProperty, "MarkdownCodeFontFamily");
         editor.SetResourceReference(Control.ForegroundProperty, "MarkdownForegroundBrush");
-        editor.SyntaxHighlighting = ResolveHighlighting(language);
+        // 内置的高亮只有浅色主题的配色，深色主题下看不清，改为单色显示；显示期间切换主题的，重新打开页面后更新
+        editor.SyntaxHighlighting = ApplicationThemeManager.GetAppTheme() == ApplicationTheme.Dark ? null : ResolveHighlighting(language);
         Grid.SetRow(editor, 1);
         grid.Children.Add(editor);
 
@@ -866,24 +906,13 @@ internal sealed class MarkdownWpfRenderer
         }
     }
 
-    private InlineUIContainer CreateInlineCode(string code)
+    /// <summary>行内代码。作为普通文字而不是独立控件加入，才能与正文对齐、自动换行，复制时也不会丢失内容。</summary>
+    private static Run CreateInlineCode(string code)
     {
-        var text = new TextBlock
-        {
-            Text = code,
-            Padding = new Thickness(4, 0, 4, 1),
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        text.SetResourceReference(TextBlock.FontFamilyProperty, "MarkdownCodeFontFamily");
-        text.SetResourceReference(TextBlock.ForegroundProperty, "MarkdownForegroundBrush");
-        var border = new Border
-        {
-            Child = text,
-            CornerRadius = new CornerRadius(3),
-            Margin = new Thickness(1, 0, 1, 0)
-        };
-        border.SetResourceReference(Border.BackgroundProperty, "MarkdownCodeBackgroundBrush");
-        return new InlineUIContainer(border) { BaselineAlignment = BaselineAlignment.Center };
+        var run = new Run(code);
+        run.SetResourceReference(TextElement.FontFamilyProperty, "MarkdownCodeFontFamily");
+        run.SetResourceReference(TextElement.BackgroundProperty, "MarkdownInlineCodeBackgroundBrush");
+        return run;
     }
 
     private static Span CreateEmphasisSpan(EmphasisInline emphasisInline)
@@ -905,10 +934,6 @@ internal sealed class MarkdownWpfRenderer
                 break;
             case '~' when emphasisInline.DelimiterCount >= 2:
                 span.TextDecorations = TextDecorations.Strikethrough;
-                break;
-            case '~':
-                span.BaselineAlignment = BaselineAlignment.Subscript;
-                span.FontSize = 11;
                 break;
             case '^':
                 span.BaselineAlignment = BaselineAlignment.Superscript;
@@ -1144,7 +1169,7 @@ internal sealed class MarkdownWpfRenderer
                 break;
             case "code" or "kbd":
                 span.SetResourceReference(TextElement.FontFamilyProperty, "MarkdownCodeFontFamily");
-                span.SetResourceReference(TextElement.BackgroundProperty, "MarkdownCodeBackgroundBrush");
+                span.SetResourceReference(TextElement.BackgroundProperty, "MarkdownInlineCodeBackgroundBrush");
                 break;
             case "mark":
                 span.Background = Brushes.Goldenrod;
@@ -1321,16 +1346,6 @@ internal sealed class MarkdownWpfRenderer
         return block.Line >= 0 ? block.Line + 1 : null;
     }
 
-    private static int CountLines(string text)
-    {
-        if (string.IsNullOrEmpty(text))
-        {
-            return 1;
-        }
-
-        return text.Count(character => character == '\n') + 1;
-    }
-
     private static IHighlightingDefinition? ResolveHighlighting(string language)
     {
         if (string.IsNullOrWhiteSpace(language))
@@ -1414,4 +1429,10 @@ internal sealed class MarkdownWpfRenderer
         };
     }
 
+    /// <summary>一种排版的字号和间距。</summary>
+    /// <param name="FontSize">正文字号。</param>
+    /// <param name="LineHeight">正文行高。</param>
+    /// <param name="HeadingFontSizes">一到六级标题的字号。</param>
+    /// <param name="PagePadding">页边距。</param>
+    private sealed record Typography(double FontSize, double LineHeight, double[] HeadingFontSizes, Thickness PagePadding);
 }

@@ -135,18 +135,18 @@ public sealed class PuloniaTaskCommonSettingsTests : IDisposable
         });
         plan.RootTask.Children.Add(new PuloniaTask
         {
-            TaskType = "csharp", Name = "后续计算",
+            TaskType = PuloniaTestTaskExecutor.TaskType, Name = "后续计算",
             Parameters = new JObject { ["operation"] = "sample.sum", ["values"] = new JArray(1, 2) }
         });
         var saved = await store.SavePlanAsync(plan);
         await using var service = new PuloniaTaskService(store, new PuloniaTaskBuilder(store),
-            [new PuloniaShellTaskExecutor(), new PuloniaCSharpTaskExecutor(new PuloniaCSharpTaskRegistry())],
+            [new PuloniaShellTaskExecutor(), new PuloniaTestTaskExecutor(new PuloniaTestTaskRegistry())],
             new PuloniaGameTaskCoordinator(null!), new TaskStopService(NullLogger<TaskStopService>.Instance));
         var requestId = await service.EnqueueAsync(new PuloniaTaskRequest { PlanId = saved.Id });
         var run = await service.WaitForCompletionAsync(requestId).WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(PuloniaTaskRunStatus.Succeeded, run.Status);
         Assert.Equal(PuloniaTaskNodeStatus.Skipped, Assert.Single(run.NodeResults.Where(node => node.TaskType == "shell")).Status);
-        Assert.Equal(PuloniaTaskNodeStatus.Succeeded, Assert.Single(run.NodeResults.Where(node => node.TaskType == "csharp")).Status);
+        Assert.Equal(PuloniaTaskNodeStatus.Succeeded, Assert.Single(run.NodeResults.Where(node => node.TaskType == PuloniaTestTaskExecutor.TaskType)).Status);
     }
 
     /// <summary>

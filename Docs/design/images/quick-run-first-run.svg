@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="650" viewBox="0 0 1400 650" role="img" aria-label="第一次打开快速运行">
+<style>text { font-family: 'Microsoft YaHei UI', 'Segoe UI', 'Noto Sans CJK SC', sans-serif; }</style>
+<rect width="1400" height="650" fill="#F3F3F3"/>
+<text x="20" y="32" font-size="15" fill="#1A1A1A" font-weight="600">第一次打开：先选队伍，再从角色开始</text>
+<rect x="20" y="48" width="1050" height="582" rx="8" fill="#FAFAFA" stroke="#D6D6D6" stroke-width="1"/>
+<rect x="32" y="57" width="16" height="16" rx="4" fill="#005FB8"/>
+<text x="56" y="70" font-size="12.5" fill="#1A1A1A">BetterGI</text>
+<rect x="840" y="54" width="80" height="22" rx="11" fill="#FFFFFF" stroke="#DADADA" stroke-width="1"/>
+<circle cx="854" cy="65" r="5" fill="#0F7B0F"/>
+<text x="866" y="69" font-size="12" fill="#1A1A1A">旅行者</text>
+<path transform="translate(958 65)" d="M0 0 H10" fill="none" stroke="#5F5F5F" stroke-width="1.2"/>
+<path transform="translate(996 65)" d="M0 -5 H10 V5 H0 Z" fill="none" stroke="#5F5F5F" stroke-width="1.2"/>
+<path transform="translate(1034 65)" d="M0 -5 L10 5 M10 -5 L0 5" fill="none" stroke="#5F5F5F" stroke-width="1.2"/>
+<rect x="39" y="103" width="12" height="12" rx="3" fill="none" stroke="#7A7A7A" stroke-width="1.4"/>
+<text x="64" y="114" font-size="13" fill="#5F5F5F">启动</text>
+<rect x="39" y="139" width="12" height="12" rx="3" fill="none" stroke="#7A7A7A" stroke-width="1.4"/>
+<text x="64" y="150" font-size="13" fill="#5F5F5F">实时触发</text>
+<rect x="26" y="164" width="148" height="34" rx="5" fill="#EAEAEA"/>
+<rect x="26" y="173" width="3" height="16" rx="1.5" fill="#005FB8"/>
+<circle cx="45" cy="179" r="5.5" fill="none" stroke="#005FB8" stroke-width="1.6"/>
+<line x1="49" y1="183" x2="53" y2="187" stroke="#005FB8" stroke-width="1.8"/>
+<path d="M42.5 176.5 L46.5 179 L42.5 181.5 Z" fill="#005FB8"/>
+<text x="64" y="186" font-size="13" fill="#1A1A1A" font-weight="600">快速运行</text>
+<rect x="39" y="211" width="12" height="12" rx="3" fill="none" stroke="#7A7A7A" stroke-width="1.4"/>
+<text x="64" y="222" font-size="13" fill="#5F5F5F">独立任务</text>
+<rect x="39" y="247" width="12" height="12" rx="3" fill="none" stroke="#7A7A7A" stroke-width="1.4"/>
+<text x="64" y="258" font-size="13" fill="#5F5F5F">任务计划</text>
+<rect x="39" y="283" width="12" height="12" rx="3" fill="none" stroke="#7A7A7A" stroke-width="1.4"/>
+<text x="64" y="294" font-size="13" fill="#5F5F5F">新一条龙</text>
+<rect x="39" y="319" width="12" height="12" rx="3" fill="none" stroke="#7A7A7A" stroke-width="1.4"/>
+<text x="64" y="330" font-size="13" fill="#5F5F5F">一条龙</text>
+<rect x="39" y="355" width="12" height="12" rx="3" fill="none" stroke="#7A7A7A" stroke-width="1.4"/>
+<text x="64" y="366" font-size="13" fill="#5F5F5F">全自动</text>
+<rect x="39" y="391" width="12" height="12" rx="3" fill="none" stroke="#7A7A7A" stroke-width="1.4"/>
+<text x="64" y="402" font-size="13" fill="#5F5F5F">辅助工具</text>
+<rect x="39" y="427" width="12" height="12" rx="3" fill="none" stroke="#7A7A7A" stroke-width="1.4"/>
+<text x="64" y="438" font-size="13" fill="#5F5F5F">快捷键</text>
+<rect x="39" y="463" width="12" height="12" rx="3" fill="none" stroke="#7A7A7A" stroke-width="1.4"/>
+<text x="64" y="474" font-size="13" fill="#5F5F5F">通知</text>
+<rect x="39" y="557" width="12" height="12" rx="3" fill="none" stroke="#7A7A7A" stroke-width="1.4"/>
+<text x="64" y="568" font-size="13" fill="#5F5F5F">插件</text>
+<rect x="39" y="593" width="12" height="12" rx="3" fill="none" stroke="#7A7A7A" stroke-width="1.4"/>
+<text x="64" y="604" font-size="13" fill="#5F5F5F">设置</text>
+<rect x="180" y="82" width="890" height="548" rx="0" fill="#FFFFFF"/>
+<rect x="180" y="82" width="889" height="547" rx="0" fill="#F9F9F9"/>
+<line x1="180" y1="82" x2="180" y2="630" stroke="#E5E5E5" stroke-width="1"/>
+<text x="206" y="118" font-size="18" fill="#1A1A1A" font-weight="600">快速运行</text>
+<text x="292" y="117" font-size="12.5" fill="#6B6B6B">想刷什么直接搜，点“运行”就开始，不用建计划</text>
+<rect x="952" y="100" width="92" height="30" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="972.0" y="119.6" font-size="13" fill="#1A1A1A">执行记录</text>
+<rect x="880" y="100" width="64" height="30" rx="4" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1"/>
+<text x="899.0" y="119.6" font-size="13" fill="#1A1A1A">队伍</text>
+<rect x="206" y="140" width="838" height="44" rx="6" fill="#FFFFFF" stroke="#005FB8" stroke-width="1.6"/>
+<circle cx="228" cy="161" r="5.5" fill="none" stroke="#005FB8" stroke-width="1.6"/>
+<line x1="232" y1="165" x2="236" y2="169" stroke="#005FB8" stroke-width="1.8"/>
+<text x="248" y="167" font-size="13.5" fill="#9A9A9A">搜角色、武器、材料、秘境、首领、脚本，例如“那维”“护摩”“幽光星星”</text>
+<rect x="206" y="194" width="49.0" height="28" rx="14" fill="#FFFFFF" stroke="#DADADA" stroke-width="1"/>
+<text x="230.5" y="212.5" font-size="12.5" fill="#1A1A1A" text-anchor="middle">角色</text>
+<rect x="263.0" y="194" width="49.0" height="28" rx="14" fill="#FFFFFF" stroke="#DADADA" stroke-width="1"/>
+<text x="287.5" y="212.5" font-size="12.5" fill="#1A1A1A" text-anchor="middle">武器</text>
+<rect x="320.0" y="194" width="49.0" height="28" rx="14" fill="#FFFFFF" stroke="#DADADA" stroke-width="1"/>
+<text x="344.5" y="212.5" font-size="12.5" fill="#1A1A1A" text-anchor="middle">秘境</text>
+<rect x="377.0" y="194" width="61.5" height="28" rx="14" fill="#FFFFFF" stroke="#DADADA" stroke-width="1"/>
+<text x="407.75" y="212.5" font-size="12.5" fill="#1A1A1A" text-anchor="middle">圣遗物</text>
+<rect x="446.5" y="194" width="49.0" height="28" rx="14" fill="#FFFFFF" stroke="#DADADA" stroke-width="1"/>
+<text x="471.0" y="212.5" font-size="12.5" fill="#1A1A1A" text-anchor="middle">首领</text>
+<rect x="503.5" y="194" width="74.0" height="28" rx="14" fill="#FFFFFF" stroke="#DADADA" stroke-width="1"/>
+<text x="540.5" y="212.5" font-size="12.5" fill="#1A1A1A" text-anchor="middle">地方特产</text>
+<rect x="585.5" y="194" width="74.0" height="28" rx="14" fill="#FFFFFF" stroke="#DADADA" stroke-width="1"/>
+<text x="622.5" y="212.5" font-size="12.5" fill="#1A1A1A" text-anchor="middle">怪物掉落</text>
+<rect x="667.5" y="194" width="86.5" height="28" rx="14" fill="#FFFFFF" stroke="#DADADA" stroke-width="1"/>
+<text x="710.75" y="212.5" font-size="12.5" fill="#1A1A1A" text-anchor="middle">矿物与食材</text>
+<rect x="762.0" y="194" width="49.0" height="28" rx="14" fill="#FFFFFF" stroke="#DADADA" stroke-width="1"/>
+<text x="786.5" y="212.5" font-size="12.5" fill="#1A1A1A" text-anchor="middle">脚本</text>
+<rect x="206" y="240" width="838" height="206" rx="6" fill="#FFFFFF" stroke="#9CC3EA" stroke-width="1.4"/>
+<text x="224" y="268" font-size="14.5" fill="#1A1A1A" font-weight="600">先选好队伍</text>
+<text x="224" y="288" font-size="12.5" fill="#6B6B6B">打秘境和采集通常不是同一支队伍。各选一次，以后都沿用。</text>
+<rect x="224" y="302" width="802" height="46" rx="5" fill="#FBFBFB" stroke="#EAEAEA" stroke-width="1"/>
+<rect x="234" y="309" width="32" height="32" rx="6" fill="#DCE9F7"/>
+<text x="250.0" y="330.5" font-size="15" fill="#2B5C8A" font-weight="600" text-anchor="middle">战</text>
+<text x="278" y="322" font-size="13.5" fill="#1A1A1A" font-weight="600">打秘境和首领</text>
+<text x="278" y="339" font-size="11.5" fill="#6B6B6B">天赋书、武器材料、圣遗物、首领材料，打怪路线也用它</text>
+<rect x="932" y="311" width="84" height="28" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<text x="948.0" y="329.6" font-size="13" fill="#FFFFFF">选择队伍</text>
+<rect x="869.5" y="315" width="50.5" height="20" rx="10" fill="#FFF4DC"/>
+<text x="894.8" y="329" font-size="11.5" fill="#9D5D00" text-anchor="middle">还没选</text>
+<rect x="224" y="354" width="802" height="46" rx="5" fill="#FBFBFB" stroke="#EAEAEA" stroke-width="1"/>
+<rect x="234" y="361" width="32" height="32" rx="6" fill="#DDF0DD"/>
+<text x="250.0" y="382.5" font-size="15" fill="#2C6B2F" font-weight="600" text-anchor="middle">采</text>
+<text x="278" y="374" font-size="13.5" fill="#1A1A1A" font-weight="600">采集</text>
+<text x="278" y="391" font-size="11.5" fill="#6B6B6B">特产、矿物、食材</text>
+<rect x="932" y="363" width="84" height="28" rx="4" fill="#005FB8" stroke="#005FB8" stroke-width="1"/>
+<text x="948.0" y="381.6" font-size="13" fill="#FFFFFF">选择队伍</text>
+<rect x="869.5" y="367" width="50.5" height="20" rx="10" fill="#FFF4DC"/>
+<text x="894.8" y="381" font-size="11.5" fill="#9D5D00" text-anchor="middle">还没选</text>
+<text x="224" y="428" font-size="12.5" fill="#005FB8">暂时都用游戏里当前的队伍</text>
+<text x="388.0" y="428" font-size="12" fill="#9A9A9A">不选也能搜，点“运行”时会再问一次</text>
+<text x="206" y="478" font-size="14" fill="#1A1A1A" font-weight="600">正在培养</text>
+<rect x="206" y="492" width="838" height="76" rx="6" fill="none" stroke="#C8C8C8" stroke-dasharray="4 3"/>
+<text x="625.0" y="525" font-size="13.5" fill="#6B6B6B" text-anchor="middle">＋ 添加你正在练的角色</text>
+<text x="625.0" y="546" font-size="12" fill="#9A9A9A" text-anchor="middle">添加后这里直接显示天赋今天开不开、特产能采几条</text>
+<text x="206" y="596" font-size="12.5" fill="#9A9A9A">运行过的会留在这里，下次一点就行。</text>
+<circle cx="194" cy="266" r="9.5" fill="#B4009E"/>
+<text x="194" y="270.2" font-size="11.5" fill="#FFFFFF" font-weight="600" text-anchor="middle">1</text>
+<circle cx="194" cy="325" r="9.5" fill="#B4009E"/>
+<text x="194" y="329.2" font-size="11.5" fill="#FFFFFF" font-weight="600" text-anchor="middle">2</text>
+<circle cx="194" cy="424" r="9.5" fill="#B4009E"/>
+<text x="194" y="428.2" font-size="11.5" fill="#FFFFFF" font-weight="600" text-anchor="middle">3</text>
+<circle cx="868" cy="115" r="9.5" fill="#B4009E"/>
+<text x="868" y="119.2" font-size="11.5" fill="#FFFFFF" font-weight="600" text-anchor="middle">4</text>
+<circle cx="1100" cy="96" r="9.5" fill="#B4009E"/>
+<text x="1100" y="100.2" font-size="11.5" fill="#FFFFFF" font-weight="600" text-anchor="middle">1</text>
+<text x="1118" y="100" font-size="13" fill="#1A1A1A" font-weight="600">只问两件事</text>
+<text x="1118" y="119" font-size="12" fill="#6B6B6B">谁去打、谁去采。战斗策略默认按队伍自动选择，</text>
+<text x="1118" y="136" font-size="12" fill="#6B6B6B">想改再改。</text>
+<circle cx="1100" cy="159" r="9.5" fill="#B4009E"/>
+<text x="1100" y="163.2" font-size="11.5" fill="#FFFFFF" font-weight="600" text-anchor="middle">2</text>
+<text x="1118" y="163" font-size="13" fill="#1A1A1A" font-weight="600">已经设置过就不再问</text>
+<text x="1118" y="182" font-size="12" fill="#6B6B6B">默认战斗队伍填过队伍名，或地图追踪配置过按</text>
+<text x="1118" y="199" font-size="12" fill="#6B6B6B">条件换队，就直接显示为已选好。</text>
+<circle cx="1100" cy="222" r="9.5" fill="#B4009E"/>
+<text x="1100" y="226.2" font-size="11.5" fill="#FFFFFF" font-weight="600" text-anchor="middle">3</text>
+<text x="1118" y="226" font-size="13" fill="#1A1A1A" font-weight="600">可以跳过</text>
+<text x="1118" y="245" font-size="12" fill="#6B6B6B">只有一支队伍的用户点一下就结束，以后都不切</text>
+<text x="1118" y="262" font-size="12" fill="#6B6B6B">换队伍。</text>
+<circle cx="1100" cy="285" r="9.5" fill="#B4009E"/>
+<text x="1100" y="289.2" font-size="11.5" fill="#FFFFFF" font-weight="600" text-anchor="middle">4</text>
+<text x="1118" y="289" font-size="13" fill="#1A1A1A" font-weight="600">随时能改</text>
+<text x="1118" y="308" font-size="12" fill="#6B6B6B">“队伍”按钮打开总览。改一处，用到它的素材全</text>
+<text x="1118" y="325" font-size="12" fill="#6B6B6B">部跟着变。</text>
+</svg>

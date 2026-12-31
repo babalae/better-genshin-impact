@@ -1,7 +1,7 @@
 # 自动配音优化设计
 
 > 状态：第 4 版，已实施，待游戏内验收 · 2026-10-30  
-> 关联：[实时触发器生命周期](realtime-trigger.md) · [TaskTriggerDispatcher 依赖注入](task-trigger-dispatcher-di.md) · [配置持久化](config-persistence.md) · [插件系统与 OCR 模型插件化](plugin-system.md) · 用户文档 [questvoice.md](../technical/questvoice.md)
+> 关联：[实时触发器生命周期](realtime-trigger.md) · [TaskTriggerDispatcher 依赖注入](task-trigger-dispatcher-di.md) · [设置的保存](account-first.md#4-配置) · [插件系统与 OCR 模型插件化](plugin-system.md) · 用户文档 [questvoice.md](../technical/questvoice.md)
 
 第 4 版变更：
 
@@ -156,7 +156,7 @@
 ```text
 ┌ [引擎与声线]  角色  识别  高级 ─────────────────────────────────────────┐
 │ ┌────────────────────┐ │ ★ 为正式配音使用的默认引擎……       [设为默认引擎]  │
-│ │★ GPT-SoVITS         │ │ GPT-SoVITS                                     │
+│ │  GPT-SoVITS       ★ │ │ GPT-SoVITS                                     │
 │ │  VOICEVOX           │ │ 服务地址 [http://127.0.0.1:9880/          ]     │
 │ │  vits-simple-api    │ │ [测试连接] 尚未检测连接                          │
 │ │  OpenAI 兼容语音     │ │ [ ] 按句流式合成与增量播放（实验性）               │

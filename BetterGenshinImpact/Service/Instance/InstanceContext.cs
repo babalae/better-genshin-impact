@@ -4,10 +4,18 @@ using System.Security.Principal;
 
 namespace BetterGenshinImpact.Service.Instance;
 
+/// <summary>
+/// 当前进程的角色，见 Docs/design/account-first.md 第 3 节。
+/// </summary>
 public enum BetterGiInstanceType
 {
+    /// <summary>主程序：唯一的界面、调度和设置写入者，同时直接操作本机游戏。</summary>
     Primary,
+
+    /// <summary>后台进程：操作桌面分身里的游戏。</summary>
     ChildSession,
+
+    /// <summary>后台进程：操作一个账号的云原神。</summary>
     WebView
 }
 
@@ -17,10 +25,10 @@ public sealed class InstanceContext
         BetterGiInstanceType instanceType,
         string rootPipeName,
         int? rootSessionId,
-        string? instanceName = null)
+        string? accountId = null)
     {
         InstanceType = instanceType;
-        InstanceName = instanceType == BetterGiInstanceType.WebView ? instanceName : null;
+        AccountId = accountId;
         RootPipeName = rootPipeName;
         RootSessionId = rootSessionId;
         ProcessId = Environment.ProcessId;
@@ -31,9 +39,9 @@ public sealed class InstanceContext
     public BetterGiInstanceType InstanceType { get; }
 
     /// <summary>
-    /// 网页版实例的实例名（已校验、已去除首尾空白），其他实例为 null
+    /// 后台进程所属的账号 ID；主程序为 null
     /// </summary>
-    public string? InstanceName { get; }
+    public string? AccountId { get; }
 
     public bool IsWebView => InstanceType == BetterGiInstanceType.WebView;
 
@@ -62,7 +70,7 @@ public sealed class InstanceContext
             ProcessId = ProcessId,
             WindowsSessionId = WindowsSessionId,
             StartedAt = StartedAt,
-            InstanceName = InstanceName
+            AccountId = AccountId
         };
     }
 }
@@ -78,9 +86,9 @@ public sealed class InstanceEndpoint
     public DateTimeOffset StartedAt { get; init; }
 
     /// <summary>
-    /// 网页版实例的实例名，其他实例为 null。只用于识别和展示，同名互斥由实例名互斥体保证
+    /// 后台进程所属的账号 ID；主程序为 null
     /// </summary>
-    public string? InstanceName { get; init; }
+    public string? AccountId { get; init; }
 }
 
 internal static class InstancePipeNames

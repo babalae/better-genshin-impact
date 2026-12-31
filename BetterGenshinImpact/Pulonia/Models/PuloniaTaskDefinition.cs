@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace BetterGenshinImpact.Pulonia.Models;
@@ -58,6 +60,26 @@ public sealed class PuloniaTaskDefinition
     /// 被绑定覆盖的顶层参数不接受节点任务参数或调用覆盖直接写入。
     /// </summary>
     public IReadOnlyDictionary<string, string> SettingBindings { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// 参数中战斗设置所在的位置（点分隔），例如秘境为 <c>combat</c>，体力计划为 <c>domain.param.combat</c> 等四处。
+    /// 这些位置可以引用战斗队伍、单独设置或不填，由 <see cref="Services.PuloniaCombatTeamResolver"/> 在运行准备时展开；
+    /// 默认参数中不含这些位置，未填即使用默认战斗队伍。
+    /// </summary>
+    public IReadOnlyList<string> CombatSetupPaths { get; init; } = [];
+
+    /// <summary>
+    /// 与这台电脑有关、平时不需要改的顶层参数，只在节点的高级设置中显示。
+    /// 默认参数中不含它们，没有单独设置时由任务在执行时读取独立任务页的当前配置。
+    /// </summary>
+    public IReadOnlyList<string> AdvancedParameters { get; init; } = [];
+
+    /// <summary>
+    /// 读取 <see cref="AdvancedParameters"/> 当前的全局配置值，高级设置据此显示没有单独设置的项；没有这类参数时为空。
+    /// 只供编辑界面使用，不写入运行快照。
+    /// </summary>
+    [JsonIgnore]
+    public Func<JObject>? ReadAdvancedDefaults { get; init; }
 
     /// <summary>
     /// 是否是由独立任务注册表提供的能力；添加菜单把它们收拢到“独立任务”子菜单。

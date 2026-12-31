@@ -23,12 +23,12 @@ public sealed partial class PuloniaTaskService
 
         /// <summary>
         /// 固定后的调用请求；请求对象本身不再修改，持久记录和视图直接共用。
-        /// 运行开始确定运行账户后，整体替换为服务器偏移改为账户服务器时区的副本（见 <see cref="UseServerUtcOffset"/>）。
+        /// 运行开始确定运行账号后，整体替换为服务器偏移改为账号服务器时区的副本（见 <see cref="UseServerUtcOffset"/>）。
         /// </summary>
         public PuloniaTaskRequest Request { get; private set; }
 
         /// <summary>
-        /// 执行实例键：提交或续跑时取本实例，写入运行记录的 <c>instance</c>。
+        /// 执行实例键：提交时取本实例，写入运行记录的 <c>instance</c>。
         /// </summary>
         public required string Instance { get; init; }
 
@@ -64,24 +64,14 @@ public sealed partial class PuloniaTaskService
         public List<PuloniaTaskNodeResult> NodeResults { get; } = [];
 
         /// <summary>
-        /// 本次完成的路线：完成记录已写入账户目录后，随节点结果一起落盘到运行状态，再随运行写入不可变历史。
+        /// 本次完成的路线：完成记录已写入账号目录后，随节点结果一起落盘到运行状态，再随运行写入不可变历史。
         /// </summary>
         public List<PuloniaRouteCompletion> RouteCompletions { get; } = [];
 
         /// <summary>
-        /// 续跑时无需再次执行的节点地址。
+        /// 是否已到达起始任务；没有指定起始任务时一开始就为 true。只由本运行的执行流程读写，不落盘。
         /// </summary>
-        public HashSet<string> CompletedTaskAddresses { get; } = new(StringComparer.Ordinal);
-
-        /// <summary>
-        /// 显式续跑起点。
-        /// </summary>
-        public string? ResumeFromTaskAddress { get; }
-
-        /// <summary>
-        /// 本次运行关联的历史运行 ID。
-        /// </summary>
-        public string? ResumedFromRunId { get; }
+        public bool HasReachedStart { get; set; }
 
         /// <summary>
         /// 当前运行状态。
@@ -101,7 +91,7 @@ public sealed partial class PuloniaTaskService
         /// <summary>
         /// 提交时间。
         /// </summary>
-        public DateTimeOffset SubmittedAt { get; private init; } = DateTimeOffset.UtcNow;
+        public DateTimeOffset SubmittedAt { get; } = DateTimeOffset.UtcNow;
 
         /// <summary>
         /// 开始时间。
@@ -118,25 +108,26 @@ public sealed partial class PuloniaTaskService
         /// </summary>
         public string? FailureMessage { get; set; }
 
-        /// <summary>指定账户的运行已耐久保存的实际 UID，编辑资料不能改写此身份；跟随当前账户时为空。</summary>
+        /// <summary>运行开始时在游戏里读到的 UID，编辑账号资料不能改写此身份；没有读到时为空，节点执行前不再核验。</summary>
         public string? VerifiedUid { get; set; }
 
         /// <summary>
-        /// 运行账户 ID，运行开始时确定；续跑的运行在开始前保存原运行的运行账户，用于核对实例当前账户。
+        /// 运行账号 ID：提交时为要求的账号，运行开始时按游戏里登录的账号确定。
         /// </summary>
         public string? AccountId { get; set; }
 
-        /// <summary>运行账户的来源；未确定时为空。</summary>
-        public PuloniaTaskAccountSource? AccountSource { get; set; }
-
-        /// <summary>跟随当前账户时的 UID 比对结果；指定账户时为空。</summary>
-        public PuloniaTaskUidCheck? UidCheck { get; set; }
-
-        /// <summary>UID 比对不一致时游戏中读到的 UID。</summary>
-        public string? ObservedUid { get; set; }
+        /// <summary>
+        /// 用户正在操作：需要换账号而没有登录资料时，等用户在游戏里切换。
+        /// </summary>
+        public bool IsAttended { get; init; }
 
         /// <summary>
-        /// 运行账户的占用句柄（统筹设计 4.5）：确定运行账户后取得，运行执行流程结束时释放；只在内存中，不落盘。
+        /// 正在等用户在游戏里登录要运行的账号，<see cref="Message"/> 是给他的说明。
+        /// </summary>
+        public bool IsWaitingForLogin { get; set; }
+
+        /// <summary>
+        /// 运行账号的占用句柄：确定运行账号后取得，运行执行流程结束时释放；只在内存中，不落盘。
         /// 只由本运行的执行流程读写。
         /// </summary>
         public IDisposable? AccountOccupancy { get; set; }
@@ -148,58 +139,21 @@ public sealed partial class PuloniaTaskService
         /// <param name="request">已校验的请求。</param>
         /// <param name="planName">计划名称。</param>
         /// <param name="snapshot">固定快照。</param>
-        /// <param name="snapshotJson">快照 JSON；为空时由快照序列化。</param>
-        /// <param name="completedTaskAddresses">续跑时跳过的地址。</param>
-        /// <param name="resumeFromTaskAddress">显式续跑起点。</param>
-        /// <param name="resumedFromRunId">来源历史运行 ID。</param>
-        public RunState(string runId, PuloniaTaskRequest request, string planName,
-            PuloniaTaskSnapshot snapshot, string? snapshotJson = null, IEnumerable<string>? completedTaskAddresses = null,
-            string? resumeFromTaskAddress = null, string? resumedFromRunId = null)
+        public RunState(string runId, PuloniaTaskRequest request, string planName, PuloniaTaskSnapshot snapshot)
         {
             RunId = runId;
             Request = request;
             PlanName = planName;
             Snapshot = snapshot;
-            SnapshotJson = snapshotJson ?? snapshot.ToJson();
-            foreach (var address in completedTaskAddresses ?? [])
-                CompletedTaskAddresses.Add(address);
-            ResumeFromTaskAddress = resumeFromTaskAddress;
-            ResumedFromRunId = resumedFromRunId;
+            SnapshotJson = snapshot.ToJson();
+            HasReachedStart = request.StartTaskAddress is null;
         }
 
         /// <summary>
-        /// 从 state.json 恢复尚未归档的运行；记录已由读取时校验，这里只复制，不重复校验请求。
-        /// </summary>
-        /// <param name="record">排队请求或未能归档的结束运行。</param>
-        public static RunState FromRecord(PuloniaTaskRunRecord record)
-        {
-            var state = new RunState(record.RunId, record.Request, record.PlanName,
-                PuloniaTaskJson.ReadSnapshot(record.SnapshotJson), record.SnapshotJson, record.CompletedTaskAddresses,
-                record.ResumeFromTaskAddress, record.ResumedFromRunId)
-            {
-                Instance = record.Instance,
-                Status = record.Status,
-                CurrentTaskAddress = record.CurrentTaskAddress,
-                Message = record.Message,
-                SubmittedAt = record.SubmittedAt,
-                StartedAt = record.StartedAt,
-                FinishedAt = record.FinishedAt,
-                VerifiedUid = record.VerifiedUid,
-                AccountId = record.AccountId,
-                AccountSource = record.AccountSource,
-                UidCheck = record.UidCheck,
-                ObservedUid = record.ObservedUid
-            };
-            state.NodeResults.AddRange(record.NodeResults);
-            state.RouteCompletions.AddRange(record.RouteCompletions);
-            return state;
-        }
-
-        /// <summary>
-        /// 把请求换成服务器偏移为指定值的副本；其余字段与原请求共用同一对象（参数覆盖不再修改）。
+        /// 把请求换成服务器偏移为指定值的副本；其余字段与原请求相同。
         /// 调用方必须持有 <see cref="_runsGate"/>。
         /// </summary>
-        /// <param name="serverUtcOffsetMinutes">运行账户服务器时区的分钟偏移。</param>
+        /// <param name="serverUtcOffsetMinutes">运行账号服务器时区的分钟偏移。</param>
         public void UseServerUtcOffset(int serverUtcOffsetMinutes)
         {
             if (Request.ServerUtcOffsetMinutes == serverUtcOffsetMinutes)
@@ -209,16 +163,14 @@ public sealed partial class PuloniaTaskService
             {
                 PlanId = request.PlanId,
                 ServerUtcOffsetMinutes = serverUtcOffsetMinutes,
-                TimeoutSeconds = request.TimeoutSeconds,
-                ParameterOverrides = request.ParameterOverrides,
                 Source = request.Source,
                 TargetTaskId = request.TargetTaskId,
+                StartTaskAddress = request.StartTaskAddress,
                 TriggerId = request.TriggerId,
                 OccurrenceUtc = request.OccurrenceUtc,
                 DeadlineUtc = request.DeadlineUtc,
                 TriggerActivatedAtUtc = request.TriggerActivatedAtUtc,
-                BusyPolicy = request.BusyPolicy,
-                AllowDisplaceOnlineInstance = request.AllowDisplaceOnlineInstance
+                BusyPolicy = request.BusyPolicy
             };
         }
 
@@ -231,9 +183,7 @@ public sealed partial class PuloniaTaskService
             Instance = Instance,
             VerifiedUid = VerifiedUid,
             AccountId = AccountId,
-            AccountSource = AccountSource,
-            UidCheck = UidCheck,
-            ObservedUid = ObservedUid,
+            IsWaitingForLogin = IsWaitingForLogin,
             RunId = RunId,
             Request = Request,
             PlanName = PlanName,
@@ -245,10 +195,7 @@ public sealed partial class PuloniaTaskService
             StartedAt = StartedAt,
             FinishedAt = FinishedAt,
             NodeResults = [.. NodeResults],
-            RouteCompletions = [.. RouteCompletions],
-            CompletedTaskAddresses = [.. CompletedTaskAddresses],
-            ResumeFromTaskAddress = ResumeFromTaskAddress,
-            ResumedFromRunId = ResumedFromRunId
+            RouteCompletions = [.. RouteCompletions]
         };
 
         /// <summary>

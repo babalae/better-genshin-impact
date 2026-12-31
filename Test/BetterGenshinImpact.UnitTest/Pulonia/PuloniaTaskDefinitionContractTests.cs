@@ -21,7 +21,7 @@ public sealed class PuloniaTaskDefinitionContractTests
     {
         IPuloniaTaskExecutor[] executors =
         [
-            new PuloniaCSharpTaskExecutor(new PuloniaCSharpTaskRegistry()), new PuloniaShellTaskExecutor(),
+            new PuloniaShellTaskExecutor(),
             new PuloniaPathingTaskExecutor(new AllConfig()), new PuloniaJavaScriptTaskExecutor(), new PuloniaKeyMouseTaskExecutor()
         ];
         PuloniaTaskValidator.ValidateDefinitions(executors.SelectMany(executor => executor.Definitions)

@@ -46,10 +46,7 @@ public sealed class PuloniaTaskRunStateTests : IDisposable
         Assert.Equal(good.RunId, Assert.Single(history.Items).RunId);
         Assert.Equal(badId, Assert.Single(history.Failures).Id);
         await Assert.ThrowsAsync<KeyNotFoundException>(() => restarted.GetRunAsync(badId));
-        // 其余功能照常：续跑可按需读取完整历史，新运行也能提交
-        var resumed = await restarted.WaitForCompletionAsync(await restarted.ResumeAsync(good.RunId)).WaitAsync(TimeSpan.FromSeconds(20));
-        Assert.Equal(PuloniaTaskRunStatus.Succeeded, resumed.Status);
-        Assert.Equal(good.RunId, resumed.ResumedFromRunId);
+        // 其余功能照常：新运行仍能提交
         Assert.Equal(PuloniaTaskRunStatus.Succeeded, (await RunAsync(restarted, plan)).Status);
     }
 
@@ -71,29 +68,6 @@ public sealed class PuloniaTaskRunStateTests : IDisposable
         Assert.Equal(badPath, failure.Path);
         Assert.False(string.IsNullOrWhiteSpace(failure.Message));
         Assert.True(File.Exists(badPath));
-    }
-
-    /// <summary>读取失败的计划无法判断触发器是否还在，调度检查保留其游标；不再报告读取失败后才按孤儿剔除。</summary>
-    [Fact]
-    public async Task CheckTriggers_KeepsCursorsOfUnreadablePlans()
-    {
-        using var store = new PuloniaTaskStore(_directory);
-        var plan = CreatePlan();
-        var trigger = new PuloniaTaskTrigger { Enabled = true, ActivatedAtUtc = DateTimeOffset.UtcNow.AddDays(-2) };
-        plan.Triggers.Add(trigger);
-        plan = await store.SavePlanAsync(plan);
-        await store.SaveStateAsync(PuloniaInstanceKey.Primary, new PuloniaTaskState
-        {
-            TriggerStates = [new PuloniaTaskTriggerState { PlanId = plan.Id, TriggerId = trigger.Id,
-                TriggerActivatedAtUtc = trigger.ActivatedAtUtc, LastOccurrenceUtc = DateTimeOffset.UtcNow.AddDays(-1) }]
-        });
-        await using var service = CreateService(store);
-
-        await service.CheckTriggersAsync([], [plan.Id]);
-        Assert.Equal(trigger.Id, Assert.Single((await store.LoadStateAsync(PuloniaInstanceKey.Primary)).State.TriggerStates).TriggerId);
-
-        await service.CheckTriggersAsync([]);
-        Assert.Empty((await store.LoadStateAsync(PuloniaInstanceKey.Primary)).State.TriggerStates);
     }
 
     /// <summary>正式状态文件损坏时从备份恢复，启动写回正式文件但不把损坏文件挪成备份；不需要回读旧文件判断。</summary>
@@ -176,7 +150,7 @@ public sealed class PuloniaTaskRunStateTests : IDisposable
 
     /// <summary>
     /// 两个实例的协调器各自读写自己的运行状态、各自消费队列：一个实例的运行未结束时另一个实例照常执行，
-    /// 一个实例的游标与活动运行不出现在另一个实例的状态中，也不能从另一个实例取消；历史目录共用。
+    /// 一个实例的活动运行不出现在另一个实例的状态中，也不能从另一个实例取消；历史目录共用。
     /// </summary>
     [Fact]
     public async Task TwoInstances_UseSeparateStateAndQueues()
@@ -186,7 +160,7 @@ public sealed class PuloniaTaskRunStateTests : IDisposable
         using var childStore = new PuloniaTaskStore(_directory);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var primaryRegistry = new PuloniaCSharpTaskRegistry();
+        var primaryRegistry = new PuloniaTestTaskRegistry();
         primaryRegistry.Register("test.wait", async (_, _, ct) =>
         {
             entered.TrySetResult();
@@ -195,14 +169,8 @@ public sealed class PuloniaTaskRunStateTests : IDisposable
         });
         var waitPlan = await primaryStore.SavePlanAsync(CreateOperationPlan("test.wait"));
         var sumPlan = await primaryStore.SavePlanAsync(CreatePlan());
-        // 主实例已有一条定时游标，子实例的状态中不应出现
-        await primaryStore.SaveStateAsync(PuloniaInstanceKey.Primary, new PuloniaTaskState
-        {
-            TriggerStates = [new PuloniaTaskTriggerState { PlanId = waitPlan.Id, TriggerId = PuloniaId.NewTriggerId(),
-                TriggerActivatedAtUtc = DateTimeOffset.UtcNow.AddDays(-1), LastOccurrenceUtc = DateTimeOffset.UtcNow.AddHours(-1) }]
-        });
         await using var primary = CreateService(primaryStore, primaryRegistry, PuloniaInstanceKey.Primary);
-        await using var child = CreateService(childStore, new PuloniaCSharpTaskRegistry(), PuloniaInstanceKey.ChildSession);
+        await using var child = CreateService(childStore, new PuloniaTestTaskRegistry(), PuloniaInstanceKey.ChildSession);
 
         // 1. 主实例的运行进入执行并保持未结束
         var primaryId = await primary.EnqueueAsync(new PuloniaTaskRequest { PlanId = waitPlan.Id });
@@ -215,10 +183,8 @@ public sealed class PuloniaTaskRunStateTests : IDisposable
         // 3. 各自的状态文件互不包含对方的内容；取消只针对本实例的运行
         var childState = (await childStore.LoadStateAsync(PuloniaInstanceKey.ChildSession)).State;
         Assert.Null(childState.ActiveRun);
-        Assert.Empty(childState.TriggerStates);
         var primaryState = (await primaryStore.LoadStateAsync(PuloniaInstanceKey.Primary)).State;
         Assert.Equal(primaryId, primaryState.ActiveRun!.RunId);
-        Assert.Single(primaryState.TriggerStates);
         await Assert.ThrowsAsync<KeyNotFoundException>(() => child.CancelAsync(primaryId));
 
         // 4. 主实例结束后，两次运行都写入共用的历史目录
@@ -242,12 +208,12 @@ public sealed class PuloniaTaskRunStateTests : IDisposable
             fresh = PuloniaId.NewRunId(now);
         var candidates = new Queue<string>([taken, fresh]);
         await using var service = new PuloniaTaskService(store, new PuloniaTaskBuilder(store),
-            [new PuloniaCSharpTaskExecutor(new PuloniaCSharpTaskRegistry())], new PuloniaGameTaskCoordinator(null!),
+            [new PuloniaTestTaskExecutor(new PuloniaTestTaskRegistry())], new PuloniaGameTaskCoordinator(null!),
             new TaskStopService(NullLogger<TaskStopService>.Instance)) { RunIdGenerator = _ => candidates.Dequeue() };
         // 服务启动后才由“其他实例”写入的历史不在内存中，只能从历史目录发现
         Assert.Empty(await service.ListRunsAsync());
         var snapshot = await new PuloniaTaskBuilder(store).BuildAsync(plan, new PuloniaTaskBuildOptions
-            { Definitions = new PuloniaCSharpTaskExecutor(new PuloniaCSharpTaskRegistry()).Definitions.ToList() });
+            { Definitions = new PuloniaTestTaskExecutor(new PuloniaTestTaskRegistry()).Definitions.ToList() });
         await store.ArchiveRunAsync(new PuloniaTaskRunRecord
         {
             RunId = taken, PlanName = plan.Name, SnapshotJson = snapshot.ToJson(), Status = PuloniaTaskRunStatus.Succeeded,
@@ -259,7 +225,7 @@ public sealed class PuloniaTaskRunStateTests : IDisposable
 
         Assert.Equal(fresh, id);
         Assert.Equal(PuloniaTaskRunStatus.Succeeded, (await service.WaitForCompletionAsync(id).WaitAsync(TimeSpan.FromSeconds(20))).Status);
-        Assert.Equal("其他实例的运行", (await store.LoadHistoryRecordAsync(plan.Id, taken))!.Message);
+        Assert.Equal("其他实例的运行", store.ReadHistoryRecord(plan.Id, taken)!.Message);
     }
 
     /// <summary>写锁被其他实例短暂占用时，写入按间隔重试而不是立即失败；占用解除后写入成功。</summary>
@@ -290,32 +256,19 @@ public sealed class PuloniaTaskRunStateTests : IDisposable
         Assert.True(acquired.CanWrite);
     }
 
-    /// <summary>新运行的服务器时区由入队时的配置统一填写，调用方的取值被覆盖；续跑沿用原请求的取值。</summary>
+    /// <summary>运行的服务器时区由入队时的配置统一填写，调用方的取值被覆盖。</summary>
     [Fact]
-    public async Task ServerUtcOffset_ComesFromServerTimeAndResumeKeepsOriginal()
+    public async Task ServerUtcOffset_ComesFromServerTime()
     {
         using var store = new PuloniaTaskStore(_directory);
         var plan = await store.SavePlanAsync(CreatePlan());
-        // 历史中的原运行按 UTC-5 固定，且有未完成节点可以续跑
-        var snapshot = await new PuloniaTaskBuilder(store).BuildAsync(plan, new PuloniaTaskBuildOptions
-            { Definitions = new PuloniaCSharpTaskExecutor(new PuloniaCSharpTaskRegistry()).Definitions.ToList() });
-        var now = DateTimeOffset.UtcNow;
-        var original = new PuloniaTaskRunRecord
-        {
-            RunId = PuloniaId.NewRunId(now.AddMinutes(-5)), PlanName = plan.Name, SnapshotJson = snapshot.ToJson(),
-            Status = PuloniaTaskRunStatus.Failed, Message = "失败", SubmittedAt = now.AddMinutes(-5), FinishedAt = now.AddMinutes(-4),
-            Request = new PuloniaTaskRequest { PlanId = plan.Id, ServerUtcOffsetMinutes = -300 }
-        };
-        await store.ArchiveRunAsync(original);
         await using var service = CreateService(store);
 
-        var fresh = await service.WaitForCompletionAsync(await service.EnqueueAsync(
+        var run = await service.WaitForCompletionAsync(await service.EnqueueAsync(
             new PuloniaTaskRequest { PlanId = plan.Id, ServerUtcOffsetMinutes = 60 })).WaitAsync(TimeSpan.FromSeconds(20));
-        var resumed = await service.WaitForCompletionAsync(await service.ResumeAsync(original.RunId)).WaitAsync(TimeSpan.FromSeconds(20));
 
-        var history = await store.ListHistoryAsync();
-        Assert.Equal(PuloniaServerTime.GetUtcOffsetMinutes(), history.Single(item => item.RunId == fresh.RunId).Request.ServerUtcOffsetMinutes);
-        Assert.Equal(-300, history.Single(item => item.RunId == resumed.RunId).Request.ServerUtcOffsetMinutes);
+        Assert.Equal(PuloniaServerTime.GetUtcOffsetMinutes(),
+            Assert.Single(await store.ListHistoryAsync(), item => item.RunId == run.RunId).Request.ServerUtcOffsetMinutes);
     }
 
     /// <summary>游戏日按服务器时区凌晨 4 点切换，供路线 CD 的日、周边界使用。</summary>
@@ -335,7 +288,7 @@ public sealed class PuloniaTaskRunStateTests : IDisposable
         Name = name,
         RootTask = new PuloniaTask
         {
-            Name = "根", Children = [new PuloniaTask { Name = "计算", TaskType = "csharp",
+            Name = "根", Children = [new PuloniaTask { Name = "计算", TaskType = PuloniaTestTaskExecutor.TaskType,
                 Parameters = new JObject { ["operation"] = "sample.sum", ["values"] = new JArray(1, 2) } }]
         }
     };
@@ -346,14 +299,14 @@ public sealed class PuloniaTaskRunStateTests : IDisposable
         Name = "操作 " + operation,
         RootTask = new PuloniaTask
         {
-            Name = "根", Children = [new PuloniaTask { Name = "操作", TaskType = "csharp",
+            Name = "根", Children = [new PuloniaTask { Name = "操作", TaskType = PuloniaTestTaskExecutor.TaskType,
                 Parameters = new JObject { ["operation"] = operation } }]
         }
     };
 
     /// <summary>建立指定实例键的纯 C# 服务，模拟该实例进程中的协调器。</summary>
-    private static PuloniaTaskService CreateService(PuloniaTaskStore store, PuloniaCSharpTaskRegistry registry, string instanceKey)
-        => new(store, new PuloniaTaskBuilder(store), [new PuloniaCSharpTaskExecutor(registry)], new PuloniaGameTaskCoordinator(null!),
+    private static PuloniaTaskService CreateService(PuloniaTaskStore store, PuloniaTestTaskRegistry registry, string instanceKey)
+        => new(store, new PuloniaTaskBuilder(store), [new PuloniaTestTaskExecutor(registry)], new PuloniaGameTaskCoordinator(null!),
             new TaskStopService(NullLogger<TaskStopService>.Instance),
             accountService: new PuloniaAccountService(store, new PuloniaInstanceKeyProvider(instanceKey)));
 
@@ -364,7 +317,7 @@ public sealed class PuloniaTaskRunStateTests : IDisposable
 
     /// <summary>建立纯 C# 服务，不启动游戏会话。</summary>
     private static PuloniaTaskService CreateService(PuloniaTaskStore store) => new(store, new PuloniaTaskBuilder(store),
-        [new PuloniaCSharpTaskExecutor(new PuloniaCSharpTaskRegistry())], new PuloniaGameTaskCoordinator(null!),
+        [new PuloniaTestTaskExecutor(new PuloniaTestTaskRegistry())], new PuloniaGameTaskCoordinator(null!),
         new TaskStopService(NullLogger<TaskStopService>.Instance));
 
     /// <summary>只清理本测试的独占临时目录。</summary>

@@ -1,0 +1,378 @@
+{
+  "bosses": [
+    {
+      "name": "急冻树",
+      "country": "蒙德",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/急冻树.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "无相之雷",
+      "country": "蒙德",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/无相之雷.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "守望者·堕天",
+      "country": "蒙德",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/守望者·堕天.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "爆炎树",
+      "country": "璃月",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/爆炎树.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "纯水精灵",
+      "country": "璃月",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/纯水精灵.json" }
+      ],
+      "reposition": "route",
+      "reposition_route": "pathing/after_fight/纯水精灵.json"
+    },
+    {
+      "name": "古岩龙蜥",
+      "country": "璃月",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/古岩龙蜥.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "无相之岩",
+      "country": "璃月",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/无相之岩.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "遗迹巨蛇",
+      "country": "璃月",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/遗迹巨蛇.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "隐山猊兽",
+      "country": "璃月",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/隐山猊兽.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "无相之火",
+      "country": "稻妻",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/无相之火.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "恒常机关阵列",
+      "country": "稻妻",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/恒常机关阵列.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "雷音权现",
+      "country": "稻妻",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/雷音权现.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "魔偶剑鬼",
+      "country": "稻妻",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/魔偶剑鬼.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "无相之水",
+      "country": "稻妻",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/无相之水.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "掣电树",
+      "country": "须弥",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/掣电树.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "半永恒统辖矩阵",
+      "country": "须弥",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/半永恒统辖矩阵.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "翠翎恐蕈",
+      "country": "须弥",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/翠翎恐蕈.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "风蚀沙虫",
+      "country": "须弥",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/风蚀沙虫.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "无相之草",
+      "country": "须弥",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/无相之草.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "深罪浸礼者",
+      "country": "须弥",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/深罪浸礼者.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "兆载永劫龙兽",
+      "country": "须弥",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/兆载永劫龙兽.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "歌裴莉娅的葬送",
+      "country": "枫丹",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/歌裴莉娅的葬送.json" }
+      ],
+      "reposition": "route",
+      "reposition_route": "pathing/after_fight/歌裴莉娅的葬送.json"
+    },
+    {
+      "name": "科培琉司的劫罚",
+      "country": "枫丹",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/科培琉司的劫罚.json" }
+      ],
+      "reposition": "route",
+      "reposition_route": "pathing/after_fight/科培琉司的劫罚.json"
+    },
+    {
+      "name": "实验性场力发生装置",
+      "country": "枫丹",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/实验性场力发生装置.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "魔像督军",
+      "country": "枫丹",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/魔像督军.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "千年珍珠骏麟",
+      "country": "枫丹",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/千年珍珠骏麟.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "水形幻人",
+      "country": "枫丹",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/水形幻人.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "铁甲熔火帝皇",
+      "country": "枫丹",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/铁甲熔火帝皇.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "金焰绒翼龙暴君",
+      "country": "纳塔",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/金焰绒翼龙暴君.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "灵觉隐修的迷者",
+      "country": "纳塔",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/灵觉隐修的迷者.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "秘源机兵·构型械",
+      "country": "纳塔",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/秘源机兵·构型械.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "秘源机兵·统御械",
+      "country": "纳塔",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/秘源机兵·统御械.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "熔岩辉龙像",
+      "country": "纳塔",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/熔岩辉龙像.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "深邃摹结株",
+      "country": "纳塔",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/深邃摹结株.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "贪食匿叶龙山王",
+      "country": "纳塔",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/贪食匿叶龙山王.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "蕴光月守宫",
+      "country": "挪德卡莱",
+      "approach": [
+        { "type": "pathing", "file": "pathing/force_tp/蕴光月守宫.json" },
+        { "type": "key_mouse", "file": "pathing/km/蕴光月守宫.json" }
+      ],
+      "reposition": "replay_approach"
+    },
+    {
+      "name": "深黯魇语之主",
+      "country": "挪德卡莱",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/深黯魇语之主.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "超重型陆巡舰·机动战垒",
+      "country": "挪德卡莱",
+      "approach": [
+        { "type": "pathing", "file": "pathing/force_tp/超重型陆巡舰·机动战垒.json" },
+        { "type": "key_mouse", "file": "pathing/km/超重型陆巡舰·机动战垒.json" }
+      ],
+      "reposition": "replay_approach"
+    },
+    {
+      "name": "霜夜巡天灵主",
+      "country": "挪德卡莱",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/霜夜巡天灵主.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "蕴光月幻蝶",
+      "country": "挪德卡莱",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/蕴光月幻蝶.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "重拳出击鸭",
+      "country": "挪德卡莱",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/重拳出击鸭.json" }
+      ],
+      "reposition": "route",
+      "reposition_route": "pathing/after_fight/重拳出击鸭.json"
+    },
+    {
+      "name": "不灭衍生造物",
+      "country": "至冬",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/不灭衍生造物.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "嵌合翼骏狮",
+      "country": "至冬",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/嵌合翼骏狮.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "游雪的护刃",
+      "country": "至冬",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/游雪的护刃.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "浪涛锚定者",
+      "country": "至冬",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/浪涛锚定者.json" }
+      ],
+      "reposition": "last_point"
+    },
+    {
+      "name": "嵌合海盘兽",
+      "country": "至冬",
+      "approach": [
+        { "type": "pathing", "file": "pathing/normal/嵌合海盘兽.json" }
+      ],
+      "reposition": "last_point"
+    }
+  ]
+}

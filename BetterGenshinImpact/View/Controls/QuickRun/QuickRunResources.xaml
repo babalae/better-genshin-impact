@@ -1,0 +1,637 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:b="http://schemas.microsoft.com/xaml/behaviors"
+                    xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior"
+                    xmlns:controls="clr-namespace:BetterGenshinImpact.View.Controls"
+                    xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
+                    xmlns:quickRun="clr-namespace:BetterGenshinImpact.ViewModel.Pages.QuickRun"
+                    xmlns:quickRunControls="clr-namespace:BetterGenshinImpact.View.Controls.QuickRun"
+                    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <!--
+        快速运行页的公共界面资源：
+        1. QuickRunTile：角色头像或物品图标；没有图标或还没有载入时是名称首字色块，颜色按种类区分
+        2. QuickRunCard：角色、武器、素材共用的卡片，图片底色按稀有度区分；脚本等名称较长的条目显示为一行
+        3. QuickRunListRow：列表的一行，可以是组标题、一行卡片或一个条目；命令来自所在页面的视图模型
+        4. QuickRunTeamPicker：队伍下拉框和游戏内队伍名输入，引导、单项设置和总览共用
+    -->
+    <BooleanToVisibilityConverter x:Key="QuickRunVisibility" />
+
+    <!--  色块颜色：半透明底色在明暗主题下都能看清上面的文字  -->
+    <SolidColorBrush x:Key="QuickRunTileDomain" Color="#404C9AFF" />
+    <SolidColorBrush x:Key="QuickRunTileBoss" Color="#40E5484D" />
+    <SolidColorBrush x:Key="QuickRunTileRoute" Color="#4034B36A" />
+    <SolidColorBrush x:Key="QuickRunTileMonster" Color="#50E8A317" />
+    <SolidColorBrush x:Key="QuickRunTileScript" Color="#40925CE8" />
+    <SolidColorBrush x:Key="QuickRunTileOther" Color="#30808080" />
+
+    <!--  卡片图片的底色，与游戏中的稀有度一致；图片上的文字和星标因此固定用浅色，不随主题改变  -->
+    <LinearGradientBrush x:Key="QuickRunRarity1" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Offset="0" Color="#515963" />
+        <GradientStop Offset="1" Color="#838F99" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="QuickRunRarity2" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Offset="0" Color="#4B5B61" />
+        <GradientStop Offset="1" Color="#60976E" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="QuickRunRarity3" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Offset="0" Color="#3B4056" />
+        <GradientStop Offset="1" Color="#4DA1B5" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="QuickRunRarity4" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Offset="0" Color="#5B4875" />
+        <GradientStop Offset="1" Color="#A078BF" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="QuickRunRarity5" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Offset="0" Color="#794929" />
+        <GradientStop Offset="1" Color="#D28B31" />
+    </LinearGradientBrush>
+
+    <!--  收藏后的星标，明暗主题相同  -->
+    <SolidColorBrush x:Key="QuickRunStar" Color="#FFFFB91F" />
+
+    <!--  次要说明文字  -->
+    <Style x:Key="QuickRunSecondaryText" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+    </Style>
+
+    <!--  图标：DataContext 提供 TileIcon、TileText 与 TileKind；图标自带游戏中的稀有度底色，铺满色块  -->
+    <DataTemplate x:Key="QuickRunTile">
+        <Grid Width="40" Height="40">
+            <Border x:Name="Tile"
+                    Background="{StaticResource QuickRunTileOther}"
+                    CornerRadius="6" />
+            <TextBlock x:Name="TileText"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       FontSize="16"
+                       FontWeight="SemiBold"
+                       Text="{Binding TileText, Mode=OneWay}"
+                       Visibility="Collapsed" />
+            <Border x:Name="Icon"
+                    CornerRadius="6"
+                    RenderOptions.BitmapScalingMode="HighQuality">
+                <b:Interaction.Behaviors>
+                    <behavior:GameIconBehavior Url="{Binding TileIcon, Mode=OneWay}" />
+                </b:Interaction.Behaviors>
+            </Border>
+        </Grid>
+        <DataTemplate.Triggers>
+            <Trigger SourceName="Icon" Property="Background" Value="{x:Null}">
+                <Setter TargetName="TileText" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <DataTrigger Binding="{Binding TileKind, Mode=OneWay}" Value="domain">
+                <Setter TargetName="Tile" Property="Background" Value="{StaticResource QuickRunTileDomain}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding TileKind, Mode=OneWay}" Value="character">
+                <Setter TargetName="Tile" Property="Background" Value="{StaticResource QuickRunTileDomain}" />
+                <Setter TargetName="Tile" Property="CornerRadius" Value="20" />
+                <Setter TargetName="Icon" Property="CornerRadius" Value="20" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding TileKind, Mode=OneWay}" Value="weapon">
+                <Setter TargetName="Tile" Property="Background" Value="{StaticResource QuickRunTileMonster}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding TileKind, Mode=OneWay}" Value="boss">
+                <Setter TargetName="Tile" Property="Background" Value="{StaticResource QuickRunTileBoss}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding TileKind, Mode=OneWay}" Value="route">
+                <Setter TargetName="Tile" Property="Background" Value="{StaticResource QuickRunTileRoute}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding TileKind, Mode=OneWay}" Value="monster">
+                <Setter TargetName="Tile" Property="Background" Value="{StaticResource QuickRunTileMonster}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding TileKind, Mode=OneWay}" Value="script">
+                <Setter TargetName="Tile" Property="Background" Value="{StaticResource QuickRunTileScript}" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!--  文字链接：角色名、“管理队伍”等次要入口  -->
+    <Style x:Key="QuickRunLink" TargetType="Button">
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+        <Setter Property="FocusVisualStyle" Value="{DynamicResource DefaultControlFocusVisualStyle}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <TextBlock x:Name="Text"
+                               Foreground="{TemplateBinding Foreground}"
+                               Text="{TemplateBinding Content}" />
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Text" Property="TextDecorations" Value="Underline" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--  卡片上的小按钮：高度固定，文字和图标比普通按钮小  -->
+    <Style x:Key="QuickRunCardButton"
+           BasedOn="{StaticResource {x:Type ui:Button}}"
+           TargetType="ui:Button">
+        <Setter Property="Height" Value="24" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+
+    <!--  没有外观的按钮：卡片图片与名称、星标，由内容决定样子  -->
+    <Style x:Key="QuickRunPlainButton" TargetType="Button">
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{DynamicResource DefaultControlFocusVisualStyle}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="Transparent">
+                        <ContentPresenter />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--  卡片：图片、名称、来源和按钮；角标与星标叠在图片上，等待确认的提示在卡片下方  -->
+    <DataTemplate x:Key="QuickRunCard">
+        <StackPanel VerticalAlignment="Top">
+            <Grid x:Name="Root" ToolTip="{Binding ToolTip, Mode=OneWay}">
+                <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" CornerRadius="6" />
+                <StackPanel>
+                    <Button AutomationProperties.Name="{Binding Name, Mode=OneWay}"
+                            Command="{Binding Host.OpenCardCommand, RelativeSource={RelativeSource AncestorType=quickRunControls:QuickRunRowPanel}, Mode=OneWay}"
+                            CommandParameter="{Binding Mode=OneWay}"
+                            Style="{StaticResource QuickRunPlainButton}">
+                        <StackPanel>
+                            <controls:RatioBox>
+                                <Grid>
+                                    <Border x:Name="Tile"
+                                            Background="{StaticResource QuickRunRarity1}"
+                                            CornerRadius="6,6,0,0" />
+                                    <TextBlock x:Name="TileText"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               FontSize="28"
+                                               FontWeight="SemiBold"
+                                               Foreground="#99FFFFFF"
+                                               Text="{Binding TileText, Mode=OneWay}"
+                                               Visibility="Collapsed" />
+                                    <!--  原图自带圆角，这里只跟随卡片上方的圆角，不再切掉右下角  -->
+                                    <Border x:Name="Icon"
+                                            CornerRadius="6,6,0,0"
+                                            RenderOptions.BitmapScalingMode="HighQuality">
+                                        <b:Interaction.Behaviors>
+                                            <behavior:GameIconBehavior Url="{Binding TileIcon, Mode=OneWay}" />
+                                        </b:Interaction.Behaviors>
+                                    </Border>
+                                    <!--  还没有选择武器或圣遗物时的加号  -->
+                                    <Border x:Name="Add"
+                                            Width="40"
+                                            Height="40"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            Background="#33000000"
+                                            CornerRadius="20"
+                                            Visibility="Collapsed">
+                                        <ui:SymbolIcon FontSize="22"
+                                                       Foreground="#CCFFFFFF"
+                                                       Symbol="Add24" />
+                                    </Border>
+                                    <Border x:Name="Badge"
+                                            Margin="4"
+                                            Padding="5,2"
+                                            HorizontalAlignment="Left"
+                                            VerticalAlignment="Top"
+                                            Background="#99000000"
+                                            CornerRadius="4">
+                                        <TextBlock x:Name="BadgeText"
+                                                   FontSize="10.5"
+                                                   Foreground="#FFFFFFFF"
+                                                   Text="{Binding BadgeText, Mode=OneWay}" />
+                                    </Border>
+                                </Grid>
+                            </controls:RatioBox>
+                            <TextBlock x:Name="Title"
+                                       Margin="6,7,6,0"
+                                       HorizontalAlignment="Center"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                       Text="{Binding Name, Mode=OneWay}"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="Caption"
+                                       Margin="6,3,6,0"
+                                       HorizontalAlignment="Center"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="{Binding Caption, Mode=OneWay}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Button>
+
+                    <!--  设置与唯一的动作  -->
+                    <DockPanel x:Name="Footer" Margin="8,8,8,8">
+                        <ui:Button x:Name="Settings"
+                                   Width="24"
+                                   Margin="0,0,4,0"
+                                   Padding="0"
+                                   AutomationProperties.Name="{i18n:T 设置}"
+                                   Command="{Binding Host.OpenSettingsCommand, RelativeSource={RelativeSource AncestorType=quickRunControls:QuickRunRowPanel}, Mode=OneWay}"
+                                   CommandParameter="{Binding Mode=OneWay}"
+                                   DockPanel.Dock="Left"
+                                   Style="{StaticResource QuickRunCardButton}"
+                                   ToolTip="{i18n:T 队伍、路线、树脂等设置}">
+                            <ui:SymbolIcon FontSize="14" Symbol="Options24" />
+                        </ui:Button>
+                        <ui:Button x:Name="Action"
+                                   HorizontalAlignment="Center"
+                                   AutomationProperties.Name="{Binding ActionText, Mode=OneWay}"
+                                   Command="{Binding Host.ActivateCardCommand, RelativeSource={RelativeSource AncestorType=quickRunControls:QuickRunRowPanel}, Mode=OneWay}"
+                                   CommandParameter="{Binding Mode=OneWay}"
+                                   IsEnabled="{Binding HasAction, Mode=OneWay}"
+                                   Style="{StaticResource QuickRunCardButton}">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Margin="0,0,4,0"
+                                               Filled="True"
+                                               FontSize="12"
+                                               Symbol="Play24"
+                                               Visibility="{Binding HasPlayIcon, Mode=OneWay, Converter={StaticResource QuickRunVisibility}}" />
+                                <TextBlock VerticalAlignment="Center" Text="{Binding ActionText, Mode=OneWay}" />
+                            </StackPanel>
+                        </ui:Button>
+                    </DockPanel>
+                </StackPanel>
+
+                <!--  星标  -->
+                <Button x:Name="Pin"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Top"
+                        AutomationProperties.Name="{i18n:T 收藏}"
+                        Command="{Binding Host.TogglePinCommand, RelativeSource={RelativeSource AncestorType=quickRunControls:QuickRunRowPanel}, Mode=OneWay}"
+                        CommandParameter="{Binding Mode=OneWay}"
+                        Style="{StaticResource QuickRunPlainButton}"
+                        ToolTip="{i18n:T 收藏到“常用”，再点一次取消}">
+                    <Border Width="24"
+                            Height="24"
+                            Background="#33000000"
+                            CornerRadius="0,6,0,6">
+                        <ui:SymbolIcon x:Name="Star"
+                                       FontSize="14"
+                                       Foreground="#FFFFFFFF"
+                                       Symbol="Star24" />
+                    </Border>
+                </Button>
+
+                <!--  边框画在最上面，图片可以铺到边缘；键盘选中时使用强调色  -->
+                <Border x:Name="Outline"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        IsHitTestVisible="False" />
+            </Grid>
+            <Border x:Name="Notice"
+                    Margin="0,4,0,0"
+                    Padding="6,4"
+                    Background="{DynamicResource SystemFillColorCautionBackgroundBrush}"
+                    CornerRadius="4">
+                <TextBlock HorizontalAlignment="Center"
+                           FontSize="11"
+                           Text="{Binding Notice, Mode=OneWay}"
+                           TextAlignment="Center"
+                           TextWrapping="Wrap" />
+            </Border>
+        </StackPanel>
+        <DataTemplate.Triggers>
+            <Trigger SourceName="Icon" Property="Background" Value="{x:Null}">
+                <Setter TargetName="TileText" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <DataTrigger Binding="{Binding Rarity, Mode=OneWay}" Value="2">
+                <Setter TargetName="Tile" Property="Background" Value="{StaticResource QuickRunRarity2}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Rarity, Mode=OneWay}" Value="3">
+                <Setter TargetName="Tile" Property="Background" Value="{StaticResource QuickRunRarity3}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Rarity, Mode=OneWay}" Value="4">
+                <Setter TargetName="Tile" Property="Background" Value="{StaticResource QuickRunRarity4}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Rarity, Mode=OneWay}" Value="5">
+                <Setter TargetName="Tile" Property="Background" Value="{StaticResource QuickRunRarity5}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding TileKind, Mode=OneWay}" Value="add">
+                <Setter TargetName="TileText" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="Add" Property="Visibility" Value="Visible" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding BadgeText, Mode=OneWay}" Value="">
+                <Setter TargetName="Badge" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding StatusKind, Mode=OneWay}" Value="ready">
+                <Setter TargetName="BadgeText" Property="Foreground" Value="#FF8BE06A" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding StatusKind, Mode=OneWay}" Value="running">
+                <Setter TargetName="Badge" Property="Background" Value="#CC1F3C5C" />
+                <Setter TargetName="BadgeText" Property="Foreground" Value="#FF6CC1FF" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Notice, Mode=OneWay}" Value="">
+                <Setter TargetName="Notice" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Caption, Mode=OneWay}" Value="">
+                <Setter TargetName="Caption" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+            <!--  只有名称的卡片  -->
+            <DataTrigger Binding="{Binding HasFooter, Mode=OneWay}" Value="False">
+                <Setter TargetName="Title" Property="Margin" Value="6,7,6,8" />
+                <Setter TargetName="Footer" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding ActionText, Mode=OneWay}" Value="">
+                <Setter TargetName="Footer" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="Caption" Property="Margin" Value="6,3,6,9" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding CanEditSettings, Mode=OneWay}" Value="False">
+                <Setter TargetName="Settings" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding CanEditSettings, Mode=OneWay}" Value="True">
+                <Setter TargetName="Action" Property="HorizontalAlignment" Value="Stretch" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsPrimaryAction, Mode=OneWay}" Value="True">
+                <Setter TargetName="Action" Property="Appearance" Value="Primary" />
+                <Setter TargetName="Action" Property="HorizontalAlignment" Value="Stretch" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding CanPin, Mode=OneWay}" Value="False">
+                <Setter TargetName="Pin" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsPinned, Mode=OneWay}" Value="True">
+                <Setter TargetName="Star" Property="Filled" Value="True" />
+                <Setter TargetName="Star" Property="Foreground" Value="{StaticResource QuickRunStar}" />
+            </DataTrigger>
+            <Trigger SourceName="Root" Property="IsMouseOver" Value="True">
+                <Setter TargetName="Outline" Property="BorderBrush" Value="{DynamicResource ControlStrongStrokeColorDefaultBrush}" />
+            </Trigger>
+            <DataTrigger Binding="{Binding IsSelected, Mode=OneWay}" Value="True">
+                <Setter TargetName="Outline" Property="BorderBrush" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                <Setter TargetName="Outline" Property="BorderThickness" Value="2" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!--  组标题：名称、角色选择的内容和修改按钮  -->
+    <DataTemplate x:Key="QuickRunSectionHeader">
+        <StackPanel Height="20" Orientation="Horizontal">
+            <TextBlock VerticalAlignment="Center"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                       Text="{Binding Title, Mode=OneWay}" />
+            <TextBlock x:Name="Detail"
+                       Margin="8,0,0,0"
+                       VerticalAlignment="Center"
+                       FontWeight="SemiBold"
+                       Text="{Binding Detail, Mode=OneWay}" />
+            <Button x:Name="Change"
+                    Margin="4,0,0,0"
+                    AutomationProperties.Name="{i18n:T 重新选择}"
+                    Command="{Binding Host.OpenChooserCommand, RelativeSource={RelativeSource AncestorType=quickRunControls:QuickRunRowPanel}, Mode=OneWay}"
+                    CommandParameter="{Binding Choice, Mode=OneWay}"
+                    Style="{StaticResource QuickRunPlainButton}"
+                    ToolTip="{i18n:T 重新选择}">
+                <ui:SymbolIcon Width="20"
+                               Height="20"
+                               FontSize="15"
+                               Symbol="Edit24" />
+            </Button>
+        </StackPanel>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding Detail, Mode=OneWay}" Value="">
+                <Setter TargetName="Detail" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Choice, Mode=OneWay}" Value="{x:Null}">
+                <Setter TargetName="Change" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!--  条目行的外框；键盘选中的行加强调色边框  -->
+    <Style x:Key="QuickRunRowBorder" TargetType="Border">
+        <Setter Property="Margin" Value="0,0,0,4" />
+        <Setter Property="Padding" Value="10,8" />
+        <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsSelected, Mode=OneWay}" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!--  移除已经找不到内容的记录；很少出现，由条目行的触发器在需要时才创建  -->
+    <DataTemplate x:Key="QuickRunRowRemove">
+        <ui:Button Margin="6,0,0,0"
+                   Padding="6"
+                   VerticalAlignment="Center"
+                   Appearance="Transparent"
+                   BorderThickness="0"
+                   AutomationProperties.Name="{i18n:T 从列表移除}"
+                   Command="{Binding DataContext.RemoveRecentCommand, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=OneWay}"
+                   CommandParameter="{Binding Mode=OneWay}"
+                   ToolTip="{i18n:T 从列表移除}">
+            <ui:SymbolIcon FontSize="18" Symbol="Dismiss24" />
+        </ui:Button>
+    </DataTemplate>
+    <!--  条目行：脚本、独立任务等名称较长的内容，左侧说明来源，右侧状态与唯一的动作  -->
+    <DataTemplate x:Key="QuickRunItemRow">
+        <Border Style="{StaticResource QuickRunRowBorder}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!--  收藏：收藏的排在“常用”最前面  -->
+                <ui:Button Margin="-4,0,6,0"
+                           Padding="5"
+                           VerticalAlignment="Center"
+                           Appearance="Transparent"
+                           BorderThickness="0"
+                           AutomationProperties.Name="{i18n:T 收藏}"
+                           Command="{Binding DataContext.TogglePinCommand, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=OneWay}"
+                           CommandParameter="{Binding Mode=OneWay}"
+                           ToolTip="{i18n:T 收藏到“常用”，再点一次取消}">
+                    <ui:SymbolIcon x:Name="Star"
+                                   FontSize="16"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                   Symbol="Star24" />
+                </ui:Button>
+                <ContentControl Grid.Column="1"
+                                Content="{Binding Mode=OneWay}"
+                                ContentTemplate="{StaticResource QuickRunTile}"
+                                Focusable="False" />
+
+                <!--  名称、来源与上次运行  -->
+                <StackPanel Grid.Column="2"
+                            Margin="10,0"
+                            VerticalAlignment="Center">
+                    <TextBlock FontWeight="SemiBold"
+                               Text="{Binding Name, Mode=OneWay}"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding Name, Mode=OneWay}" />
+                    <TextBlock Margin="0,2,0,0"
+                               Style="{StaticResource QuickRunSecondaryText}"
+                               Text="{Binding Description, Mode=OneWay}"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding Description, Mode=OneWay}" />
+                </StackPanel>
+
+                <!--  状态  -->
+                <Border x:Name="Status"
+                        Grid.Column="3"
+                        Padding="9,3"
+                        VerticalAlignment="Center"
+                        Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                        CornerRadius="10">
+                    <TextBlock x:Name="StatusText"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               Text="{Binding StatusText, Mode=OneWay}" />
+                </Border>
+
+                <!--  设置；“常用”中已经找不到内容的记录在同一位置提供移除  -->
+                <ui:Button x:Name="Settings"
+                           Grid.Column="4"
+                           Margin="6,0,0,0"
+                           Padding="6"
+                           VerticalAlignment="Center"
+                           Appearance="Transparent"
+                           BorderThickness="0"
+                           AutomationProperties.Name="{i18n:T 设置}"
+                           Command="{Binding DataContext.OpenSettingsCommand, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=OneWay}"
+                           CommandParameter="{Binding Mode=OneWay}"
+                           ToolTip="{i18n:T 队伍、路线、树脂等设置}">
+                    <ui:SymbolIcon FontSize="18" Symbol="Options24" />
+                </ui:Button>
+                <ContentControl x:Name="Remove"
+                                Grid.Column="4"
+                                VerticalAlignment="Center"
+                                Focusable="False" />
+
+                <!--  唯一的动作：固定宽度，各行的状态能够对齐  -->
+                <Grid Grid.Column="5"
+                      Width="96"
+                      Margin="8,0,0,0"
+                      VerticalAlignment="Center">
+                    <ui:Button x:Name="Action"
+                               HorizontalAlignment="Stretch"
+                               AutomationProperties.Name="{Binding ActionText, Mode=OneWay}"
+                               Command="{Binding DataContext.ActivateCardCommand, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=OneWay}"
+                               CommandParameter="{Binding Mode=OneWay}"
+                               Visibility="{Binding HasAction, Mode=OneWay, Converter={StaticResource QuickRunVisibility}}">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Margin="0,0,6,0"
+                                           Filled="True"
+                                           FontSize="14"
+                                           Symbol="Play24"
+                                           Visibility="{Binding HasPlayIcon, Mode=OneWay, Converter={StaticResource QuickRunVisibility}}" />
+                            <TextBlock VerticalAlignment="Center" Text="{Binding ActionText, Mode=OneWay}" />
+                        </StackPanel>
+                    </ui:Button>
+                </Grid>
+            </Grid>
+        </Border>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsPinned, Mode=OneWay}" Value="True">
+                <Setter TargetName="Star" Property="Filled" Value="True" />
+                <Setter TargetName="Star" Property="Foreground" Value="{StaticResource QuickRunStar}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding StatusText, Mode=OneWay}" Value="">
+                <Setter TargetName="Status" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding StatusKind, Mode=OneWay}" Value="ready">
+                <Setter TargetName="Status" Property="Background" Value="{DynamicResource SystemFillColorSuccessBackgroundBrush}" />
+                <Setter TargetName="StatusText" Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding StatusKind, Mode=OneWay}" Value="running">
+                <Setter TargetName="Status" Property="Background" Value="{StaticResource QuickRunTileDomain}" />
+                <Setter TargetName="StatusText" Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsPrimaryAction, Mode=OneWay}" Value="True">
+                <Setter TargetName="Action" Property="Appearance" Value="Primary" />
+            </DataTrigger>
+            <!--  隐藏而不是移除，让同一列表的状态对齐  -->
+            <DataTrigger Binding="{Binding CanEditSettings, Mode=OneWay}" Value="False">
+                <Setter TargetName="Settings" Property="Visibility" Value="Hidden" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Item, Mode=OneWay}" Value="{x:Null}">
+                <Setter TargetName="Remove" Property="ContentTemplate" Value="{StaticResource QuickRunRowRemove}" />
+                <Setter TargetName="Remove" Property="Content" Value="{Binding Mode=OneWay}" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!--
+        列表的一行：组标题、一行卡片或一个条目。三种各保留一份控件，按内容显示其中一份，
+        换成另一种行时只隐藏，避免滚动时反复拆除和重建。
+    -->
+    <DataTemplate x:Key="QuickRunListRow">
+        <Grid>
+            <quickRunControls:QuickRunRowPanel x:Name="Titles"
+                                               Host="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=OneWay}"
+                                               Margin="0,4,0,10"
+                                               Columns="{Binding Columns, Mode=OneWay}"
+                                               ItemTemplate="{StaticResource QuickRunSectionHeader}"
+                                               Slots="{Binding Titles, Mode=OneWay}" />
+            <quickRunControls:QuickRunRowPanel x:Name="Cards"
+                                               Host="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=OneWay}"
+                                               Margin="0,0,0,14"
+                                               Columns="{Binding Columns, Mode=OneWay}"
+                                               ItemTemplate="{StaticResource QuickRunCard}"
+                                               Slots="{Binding Cards, Mode=OneWay}" />
+            <ContentControl x:Name="Item"
+                            HorizontalContentAlignment="Stretch"
+                            Content="{Binding Item, Mode=OneWay}"
+                            ContentTemplate="{StaticResource QuickRunItemRow}"
+                            Focusable="False" />
+        </Grid>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding Titles, Mode=OneWay}" Value="{x:Null}">
+                <Setter TargetName="Titles" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Cards, Mode=OneWay}" Value="{x:Null}">
+                <Setter TargetName="Cards" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Item, Mode=OneWay}" Value="{x:Null}">
+                <Setter TargetName="Item" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!--  队伍选择：DataContext 为 QuickRunTeamPickerViewModel；“使用这支队伍”由使用方按需要放置  -->
+    <DataTemplate x:Key="QuickRunTeamPicker">
+        <StackPanel>
+            <ComboBox HorizontalAlignment="Stretch"
+                      AutomationProperties.Name="{i18n:T 队伍}"
+                      DisplayMemberPath="Text"
+                      ItemsSource="{Binding Options, Mode=OneWay}"
+                      SelectedItem="{Binding Selected, Mode=TwoWay}" />
+            <StackPanel Margin="0,8,0,0" Visibility="{Binding IsEnteringName, Mode=OneWay, Converter={StaticResource QuickRunVisibility}}">
+                <ui:TextBox AutomationProperties.Name="{i18n:T 游戏内队伍名}"
+                            PlaceholderText="{i18n:T 游戏内队伍名，例如 采集队}"
+                            Text="{Binding PartyName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                <TextBlock Margin="0,4,0,0"
+                           Style="{StaticResource QuickRunSecondaryText}"
+                           Text="{i18n:T 与游戏「队伍配置」里的名字一致，至少两个字，不含空格。}"
+                           TextWrapping="Wrap" />
+                <TextBlock Margin="0,4,0,0"
+                           FontSize="12"
+                           Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                           Text="{Binding Error, Mode=OneWay}"
+                           TextWrapping="Wrap"
+                           Visibility="{Binding HasError, Mode=OneWay, Converter={StaticResource QuickRunVisibility}}" />
+            </StackPanel>
+        </StackPanel>
+    </DataTemplate>
+</ResourceDictionary>

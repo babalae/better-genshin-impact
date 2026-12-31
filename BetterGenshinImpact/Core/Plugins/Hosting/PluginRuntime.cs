@@ -48,6 +48,12 @@ internal sealed class PluginContext : IPluginContext
         Settings = new PluginSettingsStore(() => DataDirectory, logger);
     }
 
+    /// <summary>
+    /// 插件的日志类别。
+    /// </summary>
+    /// <param name="pluginId">插件标识。</param>
+    public static string GetLogCategory(string pluginId) => $"Plugin.{pluginId}";
+
     /// <inheritdoc />
     public PluginManifest Manifest { get; }
 

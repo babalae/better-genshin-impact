@@ -222,6 +222,7 @@
 | `icon`、`cover`、`screenshots`、`readme` | 否 | 图标 1:1（建议 128×128）；封面 16:9（建议 640×360）；PNG 或 JPEG，单张不超过 1 MB |
 | `nuget_source` | 否 | 默认的 NuGet v3 服务索引地址，安装包来源 `nuget` 没写 `source` 时使用；不写时为 `https://api.nuget.org/v3/index.json` |
 | `versions` | 是 | 按版本从高到低排列，建议只保留最近几个版本。`sdk_version`、`max_host_version` 与插件清单含义相同。只放正式版：带预发布后缀（如 `1.2.0-beta.1`）的版本，客户端直接忽略 |
+| `versions[].patch` | 否 | 这个版本是否为补丁插件，默认 `false`。决定“补丁”标记和安装说明；与安装包内清单不一致时取消安装。见 [patch-plugin.md 11.2](patch-plugin.md#112-商店) |
 | `versions[].packages` | 是 | 安装包来源，至少一个，按顺序尝试，前一个下载失败（网络错误、校验不一致）再试下一个。每项是 `url` 或 `nuget` 二选一，见 3.1 |
 | `packages[].size`、`sha256` | 是 | 该来源实际下载到的文件的大小和 SHA256，下载时校验，不一致视为下载失败。也可以写 `sha512` 代替 `sha256` |
 | `packages[].mirrors` | 否 | 只用于 `url`：与主地址内容完全相同的备用地址，主地址失败后依次尝试 |

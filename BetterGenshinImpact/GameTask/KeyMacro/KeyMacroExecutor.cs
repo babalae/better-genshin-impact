@@ -35,12 +35,19 @@ internal sealed class KeyMacroExecutor
     private readonly Func<RECT?> _getGameArea;
 
     /// <summary>
+    /// 取输入通道
+    /// </summary>
+    private readonly Func<IInputChannel> _getInput;
+
+    /// <summary>
     /// 创建执行器
     /// </summary>
     /// <param name="getGameArea">取游戏画面在屏幕上的区域，绝对坐标指令执行时调用</param>
-    public KeyMacroExecutor(Func<RECT?> getGameArea)
+    /// <param name="getInput">取输入通道，每条指令执行时调用；为 null 时使用前台通道</param>
+    public KeyMacroExecutor(Func<RECT?> getGameArea, Func<IInputChannel>? getInput = null)
     {
         _getGameArea = getGameArea;
+        _getInput = getInput ?? (() => InputHub.Foreground);
     }
 
     /// <summary>
@@ -52,7 +59,7 @@ internal sealed class KeyMacroExecutor
     /// <returns>wait 或带坐标点击的等待被中断时返回 false，其余返回 true</returns>
     public bool Execute(KeyMacroStep step, CancellationToken ct, Func<bool> shouldContinue)
     {
-        var input = InputHub.Foreground;
+        var input = _getInput();
         switch (step.Kind)
         {
             case KeyMacroCommandKind.KeyDown:
@@ -86,7 +93,7 @@ internal sealed class KeyMacroExecutor
                     }
 
                     // 等待期间输入通道可能被替换，重新获取
-                    input = InputHub.Foreground;
+                    input = _getInput();
                 }
 
                 ButtonClick(input.Mouse, step.Button);
@@ -114,7 +121,7 @@ internal sealed class KeyMacroExecutor
     /// <param name="onError">释放失败时的回调，用于记录日志</param>
     public void ReleaseAll(Action<Exception>? onError = null)
     {
-        var input = InputHub.Foreground;
+        var input = _getInput();
         foreach (var key in _pressedKeys)
         {
             try

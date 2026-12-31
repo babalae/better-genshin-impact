@@ -39,7 +39,7 @@ public static class PuloniaTaskValidator
     }
 
     /// <summary>
-    /// 校验计划格式、树所有权、稳定身份、运行账户设置和类型结构。
+    /// 校验计划格式、树所有权、稳定身份、触发器和类型结构。
     /// </summary>
     public static void ValidatePlan(PuloniaTaskPlan plan)
     {
@@ -57,9 +57,14 @@ public static class PuloniaTaskValidator
         // 相同 ID 不能出现在不同位置；同一对象挂在两个父节点下或形成循环时，第二次出现同样因 ID 重复被拒绝。
         var tasks = new Dictionary<string, PuloniaTask>(StringComparer.Ordinal);
         ValidateTask(plan.RootTask, location, tasks, 0);
-        // 运行账户设置：为空表示跟随当前账户；指定账户是否存在且填写了 UID 由运行准备读取账户目录检查。
-        if (plan.AccountId is not null)
-            ValidateId(plan.AccountId, location + "/account_id");
+        // 默认战斗队伍：为空表示使用外层计划或全局默认；队伍是否存在由运行准备读取目录检查。
+        if (plan.CombatTeamId is not null)
+            ValidateId(plan.CombatTeamId, location + "/combat_team_id");
+        // 完成后操作可以多选，只检查有没有未知的项
+        const PuloniaCompletionAction knownActions = PuloniaCompletionAction.CloseGame | PuloniaCompletionAction.Shutdown
+            | PuloniaCompletionAction.CloseApp;
+        if ((plan.Completion.Action & ~knownActions) != 0)
+            throw new PuloniaTaskValidationException(location + "/completion", "完成后操作无效。");
         var triggerIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var trigger in plan.Triggers)
         {
@@ -69,18 +74,11 @@ public static class PuloniaTaskValidator
             catch (Exception ex) { throw new PuloniaTaskValidationException(location + "/triggers", ex.Message); }
             if (trigger.TargetTaskId is { } target && !tasks.ContainsKey(target))
                 throw new PuloniaTaskValidationException(location, "触发器指向不存在的节点。");
-            // 执行实例：只对定时触发器有效，热键只在主实例生效；实例键格式有效且不重复
-            if (trigger.Instances is null)
-                throw new PuloniaTaskValidationException(location + "/triggers", "触发器的执行实例不能为空引用。");
-            if (trigger.Kind == PuloniaTaskTriggerKind.Hotkey && trigger.Instances.Count > 0)
-                throw new PuloniaTaskValidationException(location + "/triggers", "热键触发器不能选择执行实例，计划热键只在主实例生效。");
-            var instanceKeys = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var instanceKey in trigger.Instances)
-            {
-                PuloniaInstanceKey.Validate(instanceKey);
-                if (!instanceKeys.Add(instanceKey))
-                    throw new PuloniaTaskValidationException(location + "/triggers", "触发器的执行实例重复。");
-            }
+            // 账号是否存在在触发时检查，已删除的跳过
+            foreach (var accountId in trigger.Accounts)
+                ValidateId(accountId, location + "/triggers/accounts");
+            if (trigger.Accounts.Distinct().Count() != trigger.Accounts.Count || !Enum.IsDefined(trigger.RunMode))
+                throw new PuloniaTaskValidationException(location + "/triggers", "触发器的运行账号重复，或运行方式无效。");
         }
     }
 
@@ -131,21 +129,9 @@ public static class PuloniaTaskValidator
     }
 
     /// <summary>
-    /// 校验设置方案的身份和其中的共享设置。
-    /// </summary>
-    public static void ValidateProfile(PuloniaSettingsProfile profile)
-    {
-        ArgumentNullException.ThrowIfNull(profile);
-        ValidateId(profile.Id, "profile.id");
-        if (string.IsNullOrWhiteSpace(profile.Name) || profile.Revision < 0)
-            throw new PuloniaTaskValidationException(profile.Id, "方案名称不能为空，修订号不能为负数。");
-        ValidateSettings(profile.Settings, "profile/" + profile.Id + "/settings");
-    }
-
-    /// <summary>
     /// 校验一组共享设置：每个键都必须是目录中的设置项，值符合设置项的值类型。
     /// </summary>
-    /// <param name="settings">节点或方案中的共享设置。</param>
+    /// <param name="settings">节点的共享设置。</param>
     /// <param name="location">报错位置。</param>
     public static void ValidateSettings(JObject settings, string location)
     {
@@ -358,18 +344,10 @@ public static class PuloniaTaskValidator
         // 叶子能否使用某个设置项取决于能力绑定，运行准备时检查；这里只检查设置项存在且值合法。
         ValidateSettings(task.Settings, location + "/settings");
         ValidatePolicy(task.Policy, location);
-        if (task.ProfileId is not null)
-            ValidateId(task.ProfileId, location + "/profile_id");
-        if (task.ResourceVersion is not null
-            && (task.TaskType is not ("javascript" or "pathing" or "keymouse")
-                || !Regex.IsMatch(task.ResourceVersion, "^[0-9a-f]{64}\\z")))
-            throw new PuloniaTaskValidationException(location,
-                "只有资源任务可以保存 64 位小写 SHA-256 资源版本。");
-
         if (task.TaskType == "group"
-            && (task.Parameters.Count != 0 || task.Path is not null || task.Resource is not null || task.ResourceVersion is not null))
+            && (task.Parameters.Count != 0 || task.Path is not null || task.Resource is not null))
             throw new PuloniaTaskValidationException(location,
-                "分组通过共享设置向下传播配置，不使用任务参数、path 或资源版本。");
+                "分组通过共享设置向下传播配置，不使用任务参数或 path。");
 
         if (task.Source is { } source)
         {
@@ -378,15 +356,13 @@ public static class PuloniaTaskValidator
             if (task.TaskType == "group" && source.Kind == "plan")
             {
                 ValidateId(source.PlanId, location + "/source/plan_id");
-                if (source.Path is not null || source.Resource is not null || source.TaskType is not null || source.Version is not null)
+                if (source.Path is not null || source.Resource is not null || source.TaskType is not null)
                     throw new PuloniaTaskValidationException(location, "计划引用不能包含目录来源字段。");
             }
             else if (task.TaskType == "group" && source.Kind == "directory")
             {
                 if ((string.IsNullOrWhiteSpace(source.Path) && source.Resource is null) || source.TaskType is not ("pathing" or "keymouse") || source.PlanId is not null)
                     throw new PuloniaTaskValidationException(location, "目录引用需指定 pathing/keymouse 类型和非空路径。");
-                if (source.Version is not null && !Regex.IsMatch(source.Version, "^[0-9a-f]{64}\\z"))
-                    throw new PuloniaTaskValidationException(location, "目录引用版本必须是 64 位小写 SHA-256。");
             }
             else
                 throw new PuloniaTaskValidationException(location, "来源 kind 与节点类型不匹配。");
@@ -405,7 +381,7 @@ public static class PuloniaTaskValidator
         if (task.TaskType is "javascript" or "pathing" or "keymouse" && string.IsNullOrWhiteSpace(task.Path) && task.Resource is null)
             throw new PuloniaTaskValidationException(location, "资源任务必须填写 path。");
 
-        // 新引用必须明确仓库和版本；旧 path 模型保持兼容，但禁止两个定位同时生效。
+        // 仓库资源与本地 path 只能使用一种定位。
         if (task.Resource is { } resource)
         {
             if (task.Path is not null || task.TaskType is not ("javascript" or "pathing" or "keymouse"))

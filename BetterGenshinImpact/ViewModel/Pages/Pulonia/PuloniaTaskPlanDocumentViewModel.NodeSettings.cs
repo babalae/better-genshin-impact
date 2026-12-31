@@ -43,20 +43,15 @@ public partial class PuloniaTaskPlanDocumentViewModel
         var storedPath = node.IsLeaf && model.Resource is null && path != model.Path
             ? (string.IsNullOrWhiteSpace(path) ? null : path.Trim())
             : model.Path;
-        var pathChanged = storedPath != model.Path;
         if (model.Name == name && model.IsEnabled == isEnabled && model.RepeatCount == storedRepeat
-            && !pathChanged && parameterChanges.Count == 0)
+            && model.Path == storedPath && parameterChanges.Count == 0)
             return false;
 
         // 2. 先完整校验参数，避免名称等字段写入后参数才失败
         if (parameterChanges.Count > 0)
             ValidateParameterChanges(node, parameterChanges);
 
-        // 3. 路径变化后旧路径的资源检查结果失效，需在内容变更通知前清除
-        if (pathChanged)
-            node.ResetResourceCheck();
-
-        // 4. 全部字段在同一次变更中写入，撤销时整体恢复
+        // 3. 全部字段在同一次变更中写入，撤销时整体恢复
         ApplyMutation(() =>
         {
             model.Name = name;

@@ -22,7 +22,7 @@ public enum GenshinDisplayMode
     Windowed,
 
     /// <summary>
-    /// 无边框窗口：-popupwindow
+    /// 无边框窗口：-popupwindow -screen-fullscreen 0。必须同时指定非全屏，否则游戏会沿用上次的全屏设置，无边框不生效
     /// </summary>
     Borderless,
 
@@ -118,7 +118,8 @@ public static class GenshinStartArguments
         var displayMode = (hasPopup, fullscreen, windowMode?.ToLowerInvariant()) switch
         {
             (false, null, null) => GenshinDisplayMode.Default,
-            (true, null, null) => GenshinDisplayMode.Borderless,
+            // 只写了 -popupwindow 的旧配置也视为无边框窗口，拼接时会补上非全屏参数
+            (true, null or "0", null) => GenshinDisplayMode.Borderless,
             (false, "0", null) => GenshinDisplayMode.Windowed,
             (false, "1", null) => GenshinDisplayMode.Fullscreen,
             (false, "1", "exclusive") => GenshinDisplayMode.ExclusiveFullscreen,
@@ -149,7 +150,7 @@ public static class GenshinStartArguments
                 parts.Add($"{ScreenFullscreen} 0");
                 break;
             case GenshinDisplayMode.Borderless:
-                parts.Add(PopupWindow);
+                parts.Add($"{PopupWindow} {ScreenFullscreen} 0");
                 break;
             case GenshinDisplayMode.Fullscreen:
                 parts.Add($"{ScreenFullscreen} 1");
@@ -181,6 +182,15 @@ public static class GenshinStartArguments
         }
 
         return string.Join(' ', parts);
+    }
+
+    /// <summary>
+    /// 无边框窗口缺少非全屏参数时补上（旧配置或手写参数可能只有 -popupwindow），其他参数原样返回
+    /// </summary>
+    public static string EnsureBorderlessNotFullscreen(string arguments)
+    {
+        var options = Parse(arguments);
+        return options.DisplayMode == GenshinDisplayMode.Borderless ? Build(options) : arguments;
     }
 
     /// <summary>

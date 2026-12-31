@@ -92,9 +92,13 @@ public partial class PuloniaTaskPlanDocumentViewModel
         if (!node.IsLeaf)
             return [];
         var effective = ResolveEffectiveParameters(node.Model, GetAncestorModels(node.Parent), out var sources);
-        return effective.Properties().OrderBy(property => property.Name, StringComparer.Ordinal)
+        // 战斗设置的默认值不写在参数里，单独列出实际使用的队伍；参数中的引用不再重复显示
+        var combat = DescribeCombatSources(node.Model, effective).ToArray();
+        return effective.Properties().Where(property => combat.All(item => item.Name != property.Name))
             .Select(property => new PuloniaTaskEffectiveParameterViewModel(property.Name,
                 property.Value.ToString(Formatting.None), sources[property.Name]))
+            .Concat(combat)
+            .OrderBy(item => item.Name, StringComparer.Ordinal)
             .ToArray();
     }
 }

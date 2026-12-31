@@ -89,9 +89,9 @@ public sealed partial class InventoryStore
     }
 
     /// <summary>仅归档用户选定范围内、提交时仍未受阻的同类完成事件，不纳入后来出现的新事件。</summary>
-    public Task<int> ArchiveCompletedEventsAsync(string uid, string kind, IReadOnlyCollection<string> eventIds) => Locked(() =>
+    public Task<int> ArchiveCompletedEventsAsync(string accountId, string kind, IReadOnlyCollection<string> eventIds) => Locked(() =>
     {
-        var data = Load(uid);
+        var data = Load(accountId);
         // 到期等时间条件也可能在用户打开提示之后变化，需要先更新再确认资格。
         var changed = RefreshThresholdWarnings(data);
         var selected = eventIds.ToHashSet(StringComparer.Ordinal);
@@ -107,7 +107,7 @@ public sealed partial class InventoryStore
     /// <summary>保存来源名称映射；上报证据由事件记录承载。</summary>
     private void SaveSources()
     {
-        var path = Path.Combine(_root, "sources.json");
+        var path = SourcesPath;
         Write(path, _sources);
         _sourceStamp = File.GetLastWriteTimeUtc(path);
     }
@@ -166,11 +166,11 @@ public sealed partial class InventoryStore
     }
 
     /// <summary>增量写入入口；按账号、物品、来源和 UTC 时间去重，不允许人工编辑来源。</summary>
-    public Task<InventoryReportResult> ReportDeltaAsync(string uid, AccountRecordSource source, IEnumerable<InventoryDeltaReport> reports)
-        => ReportDeltasAsync(uid, reports.Select(report => (source, report)));
+    public Task<InventoryReportResult> ReportDeltaAsync(string accountId, AccountRecordSource source, IEnumerable<InventoryDeltaReport> reports)
+        => ReportDeltasAsync(accountId, reports.Select(report => (source, report)));
 
     /// <summary>跨来源增量按记录时间稳定排序，在同一次存储锁操作中处理并保存。</summary>
-    private Task<InventoryReportResult> ReportDeltasAsync(string uid, IEnumerable<(AccountRecordSource Source, InventoryDeltaReport Report)> reports)
+    private Task<InventoryReportResult> ReportDeltasAsync(string accountId, IEnumerable<(AccountRecordSource Source, InventoryDeltaReport Report)> reports)
     {
         var batch = reports.Select(item => (Source: ValidateSource(item.Source),
             Report: new InventoryDeltaReport { Name = item.Report.Name, Delta = item.Report.Delta, RecordedAt = item.Report.RecordedAt,
@@ -184,7 +184,7 @@ public sealed partial class InventoryStore
         return Locked(() =>
         {
             var origins = Sources();
-            var data = Load(uid); var settings = Settings(); Snapshot(data, settings);
+            var data = Load(accountId); var settings = Settings(); Snapshot(data, settings);
             var definitions = Definitions();
             var result = new InventoryReportResult();
             foreach (var entry in batch)
@@ -194,7 +194,7 @@ public sealed partial class InventoryStore
                 if (!origins.ContainsKey(reference)) origins[reference] = entry.Source;
                 var name = report.Name.Trim();
                 var attemptId = Convert.ToHexString(SHA256.HashData(
-                    Encoding.UTF8.GetBytes(uid + "\n" + reference + "\n" + JsonConvert.SerializeObject(report))));
+                    Encoding.UTF8.GetBytes(accountId + "\n" + reference + "\n" + JsonConvert.SerializeObject(report))));
                 var parsed = Parse(new InventoryReport { Quantity = 0, RecordedAt = report.RecordedAt }, reference, DateTimeOffset.UtcNow, out var reason);
                 if (string.IsNullOrWhiteSpace(report.RecordedAt)) reason = "库存变动缺少发生时间，本次增减未纳入推算。请来源补充带时区的发生时间后重新上报。";
                 // 只有已接收事件约束再次累加；失败事件必须重新校验，支持修正输入和补充字典后重试。
@@ -273,12 +273,12 @@ public sealed partial class InventoryStore
     }
 
     /// <summary>一次校验并归档卡片展示的提醒或独立错误，不处理后来新增或更新的事件。</summary>
-    public Task ArchiveNoticeEventsAsync(string uid, string name, IReadOnlyDictionary<string, string> eventVersions)
+    public Task ArchiveNoticeEventsAsync(string accountId, string name, IReadOnlyDictionary<string, string> eventVersions)
     {
         var versions = eventVersions.ToDictionary(pair => pair.Key, pair => pair.Value);
         return Locked(() =>
         {
-            var data = Load(uid);
+            var data = Load(accountId);
             var selected = GetUnchangedNoticeEvents(data, name, versions);
             if (selected.Any(item => item.State is not ("Warning" or "Error") ||
                 data.Errors.TryGetValue(name, out var error) && item.ErrorId == error.Id))
@@ -290,9 +290,9 @@ public sealed partial class InventoryStore
     }
 
     /// <summary>保留或归档事件；Pending 不允许直接归档，有未处理库存错误时须先解决冲突。</summary>
-    public Task UpdateEventAsync(string uid, string id, bool keep, bool acknowledge) => Locked(() =>
+    public Task UpdateEventAsync(string accountId, string id, bool keep, bool acknowledge) => Locked(() =>
     {
-        var data = Load(uid);
+        var data = Load(accountId);
         var item = data.Events.SingleOrDefault(value => value.Id == id) ?? throw new InvalidOperationException("该事件已不存在，可能已被清理。请刷新事件列表后重新选择。");
         if (keep) { item.ArchiveDirty = true; item.KeepNotice = true; item.History.Add($"{DateTimeOffset.UtcNow:O} KeepNotice=True"); }
         else if (acknowledge && !item.Archived && item.State != "Pending")

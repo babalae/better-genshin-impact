@@ -173,6 +173,11 @@ public sealed partial class StorePluginItemViewModel : ObservableObject
     public string TrustText => Source.IsBuiltin ? T("官方") : T("第三方");
 
     /// <summary>
+    /// 是否为补丁插件，按可安装版本判断；卡片上显示“补丁”标记。
+    /// </summary>
+    public bool IsPatch => (InstallableVersion ?? Plugin.Versions.FirstOrDefault())?.Patch == true;
+
+    /// <summary>
     /// 封面右上角的角标：已安装、可更新；没有时为空。
     /// </summary>
     public string CornerText => State switch

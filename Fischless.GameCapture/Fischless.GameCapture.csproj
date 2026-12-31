@@ -9,6 +9,8 @@
 		<UseWPF>True</UseWPF>
 		<LangVersion>14.0</LangVersion>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<!-- Debug 也开启优化：逐像素的颜色转换未优化时慢 3～12 倍，会拖慢截图 -->
+		<Optimize>true</Optimize>
 	</PropertyGroup>
 
 	<ItemGroup>

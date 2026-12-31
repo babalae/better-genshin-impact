@@ -102,6 +102,11 @@ public sealed partial class InstalledPluginItemViewModel : ObservableObject
     private readonly IPluginSettingsDialogs _settingsDialogs;
 
     /// <summary>
+    /// 补丁插件启用、停用后询问是否重启。
+    /// </summary>
+    private readonly PatchPluginsViewModel _patches;
+
+    /// <summary>
     /// 创建插件项。
     /// </summary>
     /// <param name="entry">插件条目。</param>
@@ -109,17 +114,19 @@ public sealed partial class InstalledPluginItemViewModel : ObservableObject
     /// <param name="registry">可插拔能力注册表。</param>
     /// <param name="installFlow">安装流程。</param>
     /// <param name="settingsDialogs">插件设置弹窗。</param>
+    /// <param name="patches">补丁插件的重启与安全模式。</param>
     /// <param name="images">远程图片服务。</param>
     /// <param name="uninstall">卸载插件。</param>
     public InstalledPluginItemViewModel(PluginEntry entry, PluginManager manager, PluggableRegistry registry,
-        PluginInstallFlow installFlow, IPluginSettingsDialogs settingsDialogs, IRemoteImageService images,
-        Func<InstalledPluginItemViewModel, Task> uninstall)
+        PluginInstallFlow installFlow, IPluginSettingsDialogs settingsDialogs, PatchPluginsViewModel patches,
+        IRemoteImageService images, Func<InstalledPluginItemViewModel, Task> uninstall)
     {
         Entry = entry;
         _manager = manager;
         _registry = registry;
         _installFlow = installFlow;
         _settingsDialogs = settingsDialogs;
+        _patches = patches;
         _images = images;
         _uninstall = uninstall;
         Artwork = new PluginArtwork(entry.Manifest.Id, entry.Manifest.Name);
@@ -161,7 +168,12 @@ public sealed partial class InstalledPluginItemViewModel : ObservableObject
     public string Description => Entry.Manifest.Description;
 
     /// <summary>
-    /// 状态文字。已启用时说明是否正被使用。
+    /// 是否为补丁插件，卡片上显示“补丁”标记。
+    /// </summary>
+    public bool IsPatch => Entry.Manifest.Patch;
+
+    /// <summary>
+    /// 状态文字。已启用时说明是否正被使用；补丁插件刚启用或停用时说明重启后生效。
     /// </summary>
     public string StatusText
     {
@@ -176,9 +188,16 @@ public sealed partial class InstalledPluginItemViewModel : ObservableObject
                 PluginState.Incompatible => F("不兼容：{0}", Entry.Error),
                 PluginState.LoadFailed => F("加载失败：{0}", Entry.Error),
                 PluginState.Duplicate => F("标识重复：{0}", Entry.Error),
+                PluginState.Suspended => T("安全模式，本次没有加载"),
                 PluginState.Uninstalled => T("已卸载，文件将在下次启动时删除"),
+                _ when IsPatch && Entry.IsEnabledInConfig => T("重启后启用"),
                 _ => T("未启用"),
             };
+            if (IsPatch && Entry is { State: PluginState.Enabled, IsEnabledInConfig: false })
+            {
+                text = F("{0} · 重启后停用", text);
+            }
+
             return Entry.PendingVersion is { } pending ? F("{0} · 重启后更新到 {1}", text, pending) : text;
         }
     }
@@ -186,7 +205,7 @@ public sealed partial class InstalledPluginItemViewModel : ObservableObject
     /// <summary>
     /// 状态类别，决定颜色。
     /// </summary>
-    public PluginStatusKind StatusKind => IsProblem ? PluginStatusKind.Warning
+    public PluginStatusKind StatusKind => IsProblem || Entry.State == PluginState.Suspended ? PluginStatusKind.Warning
         : Entry.State == PluginState.Enabled && UsageText.Length > 0 ? PluginStatusKind.Active
         : PluginStatusKind.Neutral;
 
@@ -198,7 +217,8 @@ public sealed partial class InstalledPluginItemViewModel : ObservableObject
     /// <summary>
     /// 开关是否可用。
     /// </summary>
-    public bool CanToggle => !IsBusy && Entry.State is PluginState.Disabled or PluginState.Enabled or PluginState.LoadFailed;
+    public bool CanToggle => !IsBusy && Entry.State is PluginState.Disabled or PluginState.Enabled or PluginState.LoadFailed
+        or PluginState.Suspended;
 
     /// <summary>
     /// 是否可以卸载。
@@ -236,7 +256,10 @@ public sealed partial class InstalledPluginItemViewModel : ObservableObject
                 parts.Add(F("游戏语言（{0}）", string.Join("、", Entry.GameLanguages.Select(l => l.DisplayName))));
             }
 
-            return parts.Count == 0 ? T("启用后显示") : string.Join("；", parts);
+            // 补丁插件可以只修改主程序代码，不提供任何实现
+            return parts.Count > 0 ? string.Join("；", parts)
+                : IsPatch ? T("修改 BetterGI 的内部代码")
+                : T("启用后显示");
         }
     }
 
@@ -452,7 +475,8 @@ public sealed partial class InstalledPluginItemViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 启用或停用插件；失败时提示原因，开关恢复为插件的实际状态。启用成功后询问是否使用插件提供的实现。
+    /// 启用或停用插件；失败时提示原因，开关恢复为插件的实际状态。启用成功后询问是否使用插件提供的实现；
+    /// 补丁插件启用、停用后都询问是否重启。
     /// </summary>
     private async Task ApplyEnabledAsync(bool enable)
     {
@@ -479,7 +503,11 @@ public sealed partial class InstalledPluginItemViewModel : ObservableObject
             SyncFromEntry();
         }
 
-        if (enabled)
+        if (IsPatch)
+        {
+            await _patches.OfferRestartAsync(Entry);
+        }
+        else if (enabled)
         {
             await _installFlow.OfferToUseAsync(Entry);
         }
@@ -506,7 +534,8 @@ public sealed partial class InstalledPluginItemViewModel : ObservableObject
         _syncing = true;
         try
         {
-            IsEnabled = Entry.State is PluginState.Enabled or PluginState.Disabling;
+            // 补丁插件重启后才生效，开关显示用户的选择，实际状态由状态文字说明
+            IsEnabled = IsPatch ? Entry.IsEnabledInConfig : Entry.State is PluginState.Enabled or PluginState.Disabling;
         }
         finally
         {
@@ -518,6 +547,7 @@ public sealed partial class InstalledPluginItemViewModel : ObservableObject
         OnPropertyChanged(nameof(Id));
         OnPropertyChanged(nameof(VersionText));
         OnPropertyChanged(nameof(Description));
+        OnPropertyChanged(nameof(IsPatch));
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(StatusKind));
         OnPropertyChanged(nameof(IsProblem));

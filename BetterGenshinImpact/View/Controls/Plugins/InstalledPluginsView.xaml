@@ -37,6 +37,43 @@
             </ui:InfoBar.Style>
         </ui:InfoBar>
 
+        <!--  安全模式：补丁插件没有加载时，提供重新加载和停用  -->
+        <Border Margin="0,0,0,12"
+                Padding="16,12"
+                Background="{DynamicResource SystemFillColorCautionBackgroundBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="4"
+                DataContext="{Binding Patches, Mode=OneWay}"
+                Visibility="{Binding IsSafeMode, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ui:SymbolIcon VerticalAlignment="Center"
+                               FontSize="20"
+                               Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                               Symbol="ShieldError24" />
+                <TextBlock Grid.Column="1"
+                           Margin="12,0"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                           Text="{Binding SafeModeMessage, Mode=OneWay}"
+                           TextWrapping="Wrap" />
+                <ui:Button Grid.Column="2"
+                           Margin="0,0,8,0"
+                           Appearance="Primary"
+                           Command="{Binding ReloadAndRestartCommand}"
+                           Content="{i18n:T 重新加载并重启}" />
+                <ui:Button Grid.Column="3"
+                           Command="{Binding DisableSuspendedCommand}"
+                           Content="{i18n:T 停用这些插件}" />
+            </Grid>
+        </Border>
+
         <!--  工具栏：刷新扫描插件目录；有更新时显示数量，“检查更新”重新拉取商店索引  -->
         <Grid Margin="0,0,0,12">
             <Grid.ColumnDefinitions>
@@ -91,6 +128,13 @@
                                                         ContentTemplate="{StaticResource PluginCoverTemplate}"
                                                         Focusable="False"
                                                         IsTabStop="False" />
+                                        <Border Margin="10"
+                                                HorizontalAlignment="Left"
+                                                VerticalAlignment="Top"
+                                                Style="{StaticResource PluginBadge}"
+                                                Visibility="{Binding IsPatch, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                            <TextBlock Text="{i18n:T 补丁}" />
+                                        </Border>
                                         <Border Margin="10"
                                                 HorizontalAlignment="Right"
                                                 VerticalAlignment="Top"

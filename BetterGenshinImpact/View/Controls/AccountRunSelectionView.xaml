@@ -1,0 +1,153 @@
+<UserControl x:Class="BetterGenshinImpact.View.Controls.AccountRunSelectionView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="SelectionVisibility" />
+
+        <!--  可以多选的账号卡片：选中时用强调色边框和浅底  -->
+        <Style x:Key="AccountCard" TargetType="Button">
+            <Setter Property="Margin" Value="0,0,10,10" />
+            <Setter Property="Padding" Value="12,8" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid SnapsToDevicePixels="True">
+                            <Border x:Name="Tint"
+                                    Background="{DynamicResource AccentFillColorDefaultBrush}"
+                                    CornerRadius="6"
+                                    Opacity="0" />
+                            <Border x:Name="Card"
+                                    Padding="{TemplateBinding Padding}"
+                                    Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                                    BorderThickness="2"
+                                    CornerRadius="6">
+                                <ContentPresenter />
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Card" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsSelected, Mode=OneWay}" Value="True">
+                                <Setter TargetName="Tint" Property="Opacity" Value="0.12" />
+                                <Setter TargetName="Card" Property="Background" Value="Transparent" />
+                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!--  并排的两个选项，选中的一项填充强调色  -->
+        <Style x:Key="ModeOption" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Option"
+                                Padding="14,6"
+                                Background="Transparent"
+                                CornerRadius="4">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Option" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Option" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <StackPanel>
+        <ItemsControl AutomationProperties.Name="{i18n:T 为谁运行}"
+                      Focusable="False"
+                      ItemsSource="{Binding Accounts, Mode=OneWay}">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <WrapPanel />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Button AutomationProperties.Name="{Binding Name, Mode=OneWay}"
+                            Command="{Binding DataContext.ToggleCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                            CommandParameter="{Binding Mode=OneWay}"
+                            Style="{StaticResource AccountCard}">
+                        <StackPanel Orientation="Horizontal">
+                            <Grid Width="24"
+                                  Height="24"
+                                  Margin="0,0,10,0">
+                                <Ellipse Fill="{Binding AvatarBrush, Mode=OneWay}" />
+                                <!--  头像底色固定为浅色，因此文字固定为深色  -->
+                                <TextBlock HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="#1F1F1F"
+                                           Text="{Binding AvatarText, Mode=OneWay}" />
+                            </Grid>
+                            <StackPanel>
+                                <TextBlock MaxWidth="140"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                           Text="{Binding Name, Mode=OneWay}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <StackPanel Margin="0,2,0,0" Orientation="Horizontal">
+                                    <ui:SymbolIcon Margin="0,0,4,0"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                   Symbol="{Binding PlaceIcon, Mode=OneWay}" />
+                                    <TextBlock FontSize="12"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                               Text="{Binding PlaceName, Mode=OneWay}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Button>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!--  选了多个账号时才需要决定先后  -->
+        <DockPanel Margin="0,2,0,10" Visibility="{Binding HasMultipleSelected, Mode=OneWay, Converter={StaticResource SelectionVisibility}}">
+            <Border Margin="12,0,0,0"
+                    Padding="1"
+                    VerticalAlignment="Center"
+                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="5"
+                    DockPanel.Dock="Right">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton Content="{i18n:T 同时运行}"
+                                 IsChecked="{Binding IsParallel, Mode=TwoWay}"
+                                 Style="{StaticResource ModeOption}" />
+                    <RadioButton Content="{i18n:T 依次运行}"
+                                 IsChecked="{Binding IsSequential, Mode=TwoWay}"
+                                 Style="{StaticResource ModeOption}" />
+                </StackPanel>
+            </Border>
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="{i18n:T 运行方式}" />
+                <TextBlock Margin="0,2,0,0"
+                           FontSize="12"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           Text="{i18n:T 同一个地方玩的账号总是依次运行}"
+                           TextWrapping="Wrap" />
+            </StackPanel>
+        </DockPanel>
+    </StackPanel>
+</UserControl>

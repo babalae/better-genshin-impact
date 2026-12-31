@@ -20,23 +20,17 @@ public sealed class PuloniaTaskRunView
     /// </summary>
     private readonly Lazy<string>? _snapshotJson;
 
-    /// <summary>指定账户的运行在执行前核验的实际 UID；跟随当前账户、未确定运行账户或纯计算运行时为空。</summary>
+    /// <summary>运行开始时在游戏里读到的完整 UID；没有读到、尚未确定运行账号或不含游戏节点时为空。</summary>
     public string? VerifiedUid => _record.VerifiedUid;
 
-    /// <summary>运行账户 ID；不含游戏节点或尚未确定时为空。</summary>
+    /// <summary>运行账号 ID；不含游戏节点或尚未确定时为空。</summary>
     public string? AccountId => _record.AccountId;
 
-    /// <summary>运行账户的来源：实例当前账户或计划指定；未确定时为空。</summary>
-    public PuloniaTaskAccountSource? AccountSource => _record.AccountSource;
-
-    /// <summary>跟随当前账户的运行开始时的 UID 比对结果；指定账户或未确定时为空。</summary>
-    public PuloniaTaskUidCheck? UidCheck => _record.UidCheck;
-
-    /// <summary>UID 比对不一致时游戏中读到的 UID；其他情况为空。</summary>
-    public string? ObservedUid => _record.ObservedUid;
+    /// <summary>正在等用户在游戏里登录要运行的账号，<see cref="Message"/> 是给用户的说明。</summary>
+    public bool IsWaitingForLogin => _record.IsWaitingForLogin;
 
     /// <summary>
-    /// 本次运行 ID，提交时生成；查询、取消、历史和续跑都使用此身份关联。
+    /// 本次运行 ID，提交时生成；查询、取消和历史都使用此身份关联。
     /// </summary>
     public string RunId => _record.RunId;
 
@@ -58,6 +52,8 @@ public sealed class PuloniaTaskRunView
     public string? TriggerId => _record.Request.TriggerId;
     /// <summary>本次请求限定的子树。</summary>
     public string? TargetTaskId => _record.Request.TargetTaskId;
+    /// <summary>从哪个任务开始运行；为空时从头运行。</summary>
+    public string? StartTaskAddress => _record.Request.StartTaskAddress;
     /// <summary>定时/热键实际发生时刻。</summary>
     public DateTimeOffset? OccurrenceUtc => _record.Request.OccurrenceUtc;
     /// <summary>自动请求的最晚开始时间。</summary>
@@ -111,16 +107,6 @@ public sealed class PuloniaTaskRunView
     public IReadOnlyList<PuloniaRouteCompletion> RouteCompletions { get; }
 
     /// <summary>
-    /// 来源历史运行 ID。
-    /// </summary>
-    public string? ResumedFromRunId => _record.ResumedFromRunId;
-
-    /// <summary>
-    /// 显式续跑起点。
-    /// </summary>
-    public string? ResumeFromTaskAddress => _record.ResumeFromTaskAddress;
-
-    /// <summary>
     /// 是否已经写入不可变历史。
     /// </summary>
     public bool IsHistorical { get; }
@@ -131,12 +117,7 @@ public sealed class PuloniaTaskRunView
     public string Instance => _record.Instance;
 
     /// <summary>
-    /// 是否为主实例一步下发到本实例的运行（来源为 <see cref="PuloniaTaskRequest.DispatchSource"/>）。
-    /// </summary>
-    public bool IsDispatched => _record.Request.Source == PuloniaTaskRequest.DispatchSource;
-
-    /// <summary>
-    /// 固定后的调用请求，供服务内部（触发反馈、续跑）读取；调用方不能修改。
+    /// 固定后的调用请求，供服务内部（触发反馈）读取；调用方不能修改。
     /// </summary>
     internal PuloniaTaskRequest Request => _record.Request;
 

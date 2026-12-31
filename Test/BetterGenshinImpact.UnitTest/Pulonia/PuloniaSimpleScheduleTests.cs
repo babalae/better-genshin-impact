@@ -1,9 +1,8 @@
 using BetterGenshinImpact.Pulonia.Services;
-using BetterGenshinImpact.ViewModel.Pages.Pulonia;
 
 namespace BetterGenshinImpact.UnitTest.Pulonia;
 
-/// <summary>简单日程与 Cron 的双向转换、普通话描述及执行时间编辑器的模式切换。</summary>
+/// <summary>简单日程与 Cron 的双向转换和普通话描述。</summary>
 public sealed class PuloniaSimpleScheduleTests
 {
     /// <summary>简单设置生成的 Cron 能原样识别回来，描述符合直觉。</summary>
@@ -50,63 +49,8 @@ public sealed class PuloniaSimpleScheduleTests
         Assert.Equal(description, PuloniaCronDescriber.Describe(cron));
     }
 
-    /// <summary>非法 Cron 原样返回，不给出误导性的描述。</summary>
-    [Fact]
-    public void Describer_ReturnsInvalidCronUnchanged() => Assert.Equal("0 4 ? * 1", PuloniaCronDescriber.Describe("0 4 ? * 1"));
-
     /// <summary>每周未选择任何一天时拒绝生成表达式。</summary>
     [Fact]
     public void Weekly_RequiresAtLeastOneDay()
         => Assert.Throws<FormatException>(() => new PuloniaSimpleSchedule { Repeat = PuloniaSimpleRepeat.Weekly, Weekdays = [] }.ToCron());
-
-    /// <summary>编辑器：可识别的 Cron 打开简单设置，修改选项即时生成表达式；取消全部星期时给出错误并保留旧表达式。</summary>
-    [Fact]
-    public void Editor_SimpleModeGeneratesCron()
-    {
-        var editor = new PuloniaScheduleEditorViewModel("0 4 * * *");
-        Assert.False(editor.IsAdvanced);
-        Assert.Equal(PuloniaSimpleRepeat.Daily, editor.Repeat);
-
-        editor.Repeat = PuloniaSimpleRepeat.Weekly;
-        Assert.Equal("0 4 * * 1", editor.Expression);
-        editor.WeekdayOptions.Single(option => option.Value == 5).IsSelected = true;
-        editor.Minute = 30;
-        Assert.Equal("30 4 * * 1,5", editor.Expression);
-
-        foreach (var option in editor.WeekdayOptions)
-            option.IsSelected = false;
-        // 逐个取消：取消周一后仍是“每周五”，再取消周五才出错，表达式保留最后一次有效值
-        Assert.NotNull(editor.ValidationError);
-        Assert.Equal("30 4 * * 5", editor.Expression);
-    }
-
-    /// <summary>编辑器：复杂 Cron 打开 Cron 模式；切回简单设置时提示替换，切到 Cron 时带出当前表达式。</summary>
-    [Fact]
-    public void Editor_SwitchesBetweenModes()
-    {
-        var editor = new PuloniaScheduleEditorViewModel("*/15 4,20 * * *");
-        Assert.True(editor.IsAdvanced);
-        Assert.False(editor.IsCronInvalid);
-
-        editor.UseSimpleCommand.Execute(null);
-        Assert.False(editor.IsAdvanced);
-        Assert.True(editor.HasReplaceNotice);
-        Assert.Equal("0 4 * * *", editor.Expression);
-
-        editor.Hour = 5;
-        editor.UseAdvancedCommand.Execute(null);
-        Assert.True(editor.IsAdvanced);
-        Assert.Equal("0 5 * * *", editor.Expression);
-        Assert.Equal("含义：每天 05:00", editor.CronMeaning);
-
-        editor.Expression = "0 25 * * *";
-        Assert.True(editor.IsCronInvalid);
-        editor.ApplyCronExampleCommand.Execute("0 9 * * 1-5");
-        Assert.False(editor.IsCronInvalid);
-
-        editor.UseSimpleCommand.Execute(null);
-        Assert.False(editor.HasReplaceNotice);
-        Assert.Equal(PuloniaSimpleRepeat.Weekly, editor.Repeat);
-        Assert.Equal("0 9 * * 1-5", editor.Expression);
-    }
 }

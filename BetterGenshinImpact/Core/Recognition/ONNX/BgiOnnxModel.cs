@@ -20,11 +20,7 @@ public class BgiOnnxModel
 
     // 模型注册在这里，这样可以方便预先对模型预热和缓存管理等操作，避免冲突。
     // 硬编码虽然不那么优雅，但是也没想到什么好的解决办法
-    /// <summary>
-    /// yap文字识别
-    /// </summary>
-    public static readonly BgiOnnxModel YapModelTraining =
-        Register("YapModelTraining", @"Assets\Model\Yap\model_training.onnx");
+    // Yap 拾取文字识别模型已移入插件 yap_pick（bettergi-plugins 仓库）
 
     /// <summary>
     /// 钓鱼模型
@@ -81,6 +77,18 @@ public class BgiOnnxModel
     /// </summary>
     public static readonly BgiOnnxModel ItemIcon =
         Register("ItemIcon", @"Assets\Model\ItemV2\item.onnx");
+
+    /// <summary>
+    /// 小地图区域分类模型，固定使用 CPU。与 minimap_routes.json 成对更新。
+    /// </summary>
+    public static readonly BgiOnnxModel MiniMapClassify =
+        Register("MiniMapClassify", @"Assets\Model\Map\minimap_classify.onnx");
+
+    /// <summary>
+    /// 小地图位置检测模型，用于在攻略视频的画面中找到小地图（视频跟跑）
+    /// </summary>
+    public static readonly BgiOnnxModel MiniMapDetect =
+        Register("MiniMapDetect", @"Assets\Model\Common\minimap_detect_sim.onnx");
 
     /// <summary>
     /// Silero 人声检测模型

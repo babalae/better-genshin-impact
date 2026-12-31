@@ -35,6 +35,16 @@ public class RewardResultRecognizer
     private static readonly Scalar RewardMaskUpper = new(179, 20, 249);
 
     /// <summary>
+    /// 默认奖励条带（1080P）：秘境、首领等奖励结果页的卡片所在区域。
+    /// </summary>
+    internal static readonly Rect DefaultCardBand = new(220, 444, 1480, 220);
+
+    /// <summary>
+    /// 邮件“获得”弹窗的奖励条带（1080P）。卡片顶边约在 y=434，比默认条带的上边界高，用默认条带会因卡片不完整而被丢弃。
+    /// </summary>
+    internal static readonly Rect MailCardBand = new(220, 424, 1480, 220);
+
+    /// <summary>
     /// 单张奖励卡片的识别中间结果。
     /// </summary>
     /// <param name="Name">奖励名称。</param>
@@ -66,10 +76,12 @@ public class RewardResultRecognizer
     /// <param name="maxPages">最大识别页数。</param>
     /// <param name="requireReliableCounts">是否要求奖励数量可靠。</param>
     /// <param name="allowUnreliableCount">严格模式下允许忽略数量失败的奖励；默认无例外。识别成功的数量仍计入汇总。</param>
+    /// <param name="cardBand">奖励卡片所在的条带（1080P 坐标）；为空时使用 <see cref="DefaultCardBand"/>。</param>
     /// <returns>奖励名称到总数量的映射。</returns>
     public Dictionary<string, int> RecognizeMultiPage(GameRuntime runtime, int maxPages = 3, bool requireReliableCounts = false,
-        Func<string, bool>? allowUnreliableCount = null)
+        Func<string, bool>? allowUnreliableCount = null, Rect? cardBand = null)
     {
+        var band = cardBand ?? DefaultCardBand;
         if (!IsSupportedRewardResolution(runtime))
         {
             return new Dictionary<string, int>();
@@ -99,8 +111,8 @@ public class RewardResultRecognizer
             using var screen = CaptureRewardPageScreen(runtime);
             if (requireReliableCounts)
                 TrainingGuideDiagnostics.Detail("培养领奖：开始识别第 {Page} 页", currentPage);
-            var pageResult = RecognizeRewardPage(screen, iconRecognizer, requireReliableCounts);
-            SaveRewardDebugImage(currentPage, screen.SrcMat, pageResult, ref rewardDebugRunId);
+            var pageResult = RecognizeRewardPage(screen, iconRecognizer, band, requireReliableCounts);
+            SaveRewardDebugImage(currentPage, screen.SrcMat, band, pageResult, ref rewardDebugRunId);
 
             // 培养严格模式失败时先保留证据，再按原有逻辑返回或抛异常。
             if (requireReliableCounts && TrainingGuideDiagnostics.Enabled && (pageResult.Rewards.Count == 0 ||
@@ -228,10 +240,12 @@ public class RewardResultRecognizer
     /// </summary>
     /// <param name="screen">当前页全屏截图。</param>
     /// <param name="iconRecognizer">物品图标识别器。</param>
+    /// <param name="band">奖励卡片所在的条带。</param>
+    /// <param name="requireReliableCounts">是否要求奖励数量可靠。</param>
     /// <returns>本页奖励与卡片位置。</returns>
-    private RewardPageRecognitionResult RecognizeRewardPage(ImageRegion screen, IItemIconRecognizer iconRecognizer, bool requireReliableCounts = false)
+    private RewardPageRecognitionResult RecognizeRewardPage(ImageRegion screen, IItemIconRecognizer iconRecognizer, Rect band, bool requireReliableCounts = false)
     {
-        using var bandMat = new Mat(screen.SrcMat, new Rect(220, 444, 1480, 220));
+        using var bandMat = new Mat(screen.SrcMat, band);
         var cardRects = DetectCardRects(bandMat);
         var recognizedRewards = RecognizeRewards(bandMat, cardRects, iconRecognizer, requireReliableCounts: requireReliableCounts);
         return new RewardPageRecognitionResult(recognizedRewards, cardRects);
@@ -271,9 +285,10 @@ public class RewardResultRecognizer
     /// </summary>
     /// <param name="page">当前页码。</param>
     /// <param name="screenMat">全屏截图。</param>
+    /// <param name="band">奖励卡片所在的条带。</param>
     /// <param name="pageResult">本页奖励识别结果与卡片矩形。</param>
     /// <param name="rewardDebugRunId">本轮识别共用的时间戳；首次保存时生成。</param>
-    private void SaveRewardDebugImage(int page, Mat screenMat, RewardPageRecognitionResult pageResult, ref string? rewardDebugRunId)
+    private void SaveRewardDebugImage(int page, Mat screenMat, Rect band, RewardPageRecognitionResult pageResult, ref string? rewardDebugRunId)
     {
         var commonConfig = Config.CommonConfig;
         if (!commonConfig.ScreenshotEnabled || !commonConfig.RewardRecognitionScreenshotEnabled)
@@ -292,7 +307,7 @@ public class RewardResultRecognizer
             const int labelHeight = 22;
             const int labelTopPadding = labelHeight + 4;
 
-            using var bandMat = new Mat(screenMat, new Rect(220, 444, 1480, 220));
+            using var bandMat = new Mat(screenMat, band);
             using var debugMat = new Mat();
             Cv2.CopyMakeBorder(bandMat, debugMat, labelTopPadding, 0, 0, 0, BorderTypes.Constant, Scalar.Black);
 

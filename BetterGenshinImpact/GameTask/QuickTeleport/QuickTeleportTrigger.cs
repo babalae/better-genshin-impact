@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Core.Input;
 using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.Core.Recognition.OpenCv;
 using BetterGenshinImpact.GameTask.Common;
@@ -13,6 +14,7 @@ using System.Linq;
 using System.Windows.Forms;
 using BetterGenshinImpact.GameTask.Common.BgiVision;
 using BetterGenshinImpact.GameTask.Runtime;
+using Vanara.PInvoke;
 
 namespace BetterGenshinImpact.GameTask.QuickTeleport;
 
@@ -45,7 +47,7 @@ internal class QuickTeleportTrigger : ITaskTrigger
     /// <summary>
     /// 快速传送配置
     /// </summary>
-    private readonly QuickTeleportConfig _teleportConfig;
+    private QuickTeleportConfig _teleportConfig => _config.QuickTeleportConfig;
     private readonly HotKeyConfig _hotkeyConfig;
 
     /// <summary>
@@ -57,7 +59,6 @@ internal class QuickTeleportTrigger : ITaskTrigger
     {
         _runtime = runtime;
         _config = config;
-        _teleportConfig = config.QuickTeleportConfig;
         _hotkeyConfig = config.HotKeyConfig;
     }
 
@@ -127,12 +128,18 @@ internal class QuickTeleportTrigger : ITaskTrigger
         }
     }
 
+    /// <summary>
+    /// 检查是否出现传送按钮，出现时按 F 确认传送
+    /// </summary>
+    /// <param name="imageRegion">大地图截图</param>
+    /// <returns>是否识别到传送按钮</returns>
     private bool CheckTeleportButton(ImageRegion imageRegion)
     {
         var hasTeleportButton = false;
-        imageRegion.Find(GetRecognitionObject("TeleportButton", imageRegion), ra =>
+        imageRegion.Find(GetRecognitionObject("TeleportButton", imageRegion), _ =>
         {
-            ra.Click();
+            // 用 F 代替点击传送按钮，不移动鼠标；与 TpTask 的传送确认方式一致
+            InputHub.Foreground.Keyboard.KeyPress(User32.VK.VK_F);
             hasTeleportButton = true;
             // if ((DateTime.Now - _prevClickTeleportButtonTime).TotalSeconds > 1)
             // {

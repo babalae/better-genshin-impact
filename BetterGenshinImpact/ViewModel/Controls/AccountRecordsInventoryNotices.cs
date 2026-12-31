@@ -20,7 +20,7 @@ public partial class AccountRecordsInventoryViewModel
     private void RefreshNoticeCards()
     {
         NoticeCards.Clear();
-        if (NoticeRow != null && _noticeUid == Uid)
+        if (NoticeRow != null && _noticeAccountId == AccountId)
             foreach (var card in AccountRecordsNoticeCard.Build(_workspace, NoticeRow.Name)) NoticeCards.Add(card);
         OnPropertyChanged(nameof(HasNoticeCards));
         OnPropertyChanged(nameof(ShowStatusMessage));
@@ -28,20 +28,20 @@ public partial class AccountRecordsInventoryViewModel
     }
 
     /// <summary>拒绝来自旧账号、旧悬停目标或已被刷新替换的按钮请求。</summary>
-    private bool IsCurrentCard(AccountRecordsNoticeCard? card) => card != null && card.Uid == Uid &&
-        card.Uid == _noticeUid && NoticeRow?.Name == card.Name && NoticeCards.Contains(card);
+    private bool IsCurrentCard(AccountRecordsNoticeCard? card) => card != null && card.AccountId == AccountId &&
+        card.AccountId == _noticeAccountId && NoticeRow?.Name == card.Name && NoticeCards.Contains(card);
 
     /// <summary>打开本张卡片对应的物品事件并定位到组内最新事件。</summary>
     [RelayCommand]
     private Task OpenNoticeCardEvents(AccountRecordsNoticeCard? card) => IsCurrentCard(card)
-        ? OpenEventRecordsAsync(card!.Uid, card.Name, card.EventIds.FirstOrDefault()) : Task.CompletedTask;
+        ? OpenEventRecordsAsync(card!.AccountId, card.Name, card.EventIds.FirstOrDefault()) : Task.CompletedTask;
 
     /// <summary>错误合并卡片使用当前库存异常的明确舍弃入口。</summary>
     [RelayCommand]
     private async Task ResolveNoticeCard(AccountRecordsNoticeCard? card)
     {
         if (!IsCurrentCard(card) || !card!.CanResolve) return;
-        await RunManualAsync(() => _store.ResolveAsync(card.Uid, card.Name, card.ErrorId!, false,
+        await RunManualAsync(() => _store.ResolveAsync(card.AccountId, card.Name, card.ErrorId!, false,
             card.EventVersions));
     }
 
@@ -52,10 +52,10 @@ public partial class AccountRecordsInventoryViewModel
         if (!IsCurrentCard(card) || !card!.CanArchive) return;
         if (card.State == "Completed")
         {
-            await RunManualAsync(() => _store.ArchiveCompletedEventsAsync(card.Uid, card.Kind, card.EventIds));
+            await RunManualAsync(() => _store.ArchiveCompletedEventsAsync(card.AccountId, card.Kind, card.EventIds));
             return;
         }
-        await RunManualAsync(() => _store.ArchiveNoticeEventsAsync(card.Uid, card.Name, card.EventVersions));
+        await RunManualAsync(() => _store.ArchiveNoticeEventsAsync(card.AccountId, card.Name, card.EventVersions));
     }
 
     /// <summary>批量归档仍使用服务端同类完成资格，不被卡片展开解除原有阻塞条件。</summary>
@@ -63,6 +63,6 @@ public partial class AccountRecordsInventoryViewModel
     private async Task ArchiveNoticeCardBatch(AccountRecordsNoticeCard? card)
     {
         if (!IsCurrentCard(card) || !card!.CanBatchArchive) return;
-        await RunManualAsync(() => _store.ArchiveCompletedEventsAsync(card.Uid, card.Kind, card.BatchArchiveIds));
+        await RunManualAsync(() => _store.ArchiveCompletedEventsAsync(card.AccountId, card.Kind, card.BatchArchiveIds));
     }
 }

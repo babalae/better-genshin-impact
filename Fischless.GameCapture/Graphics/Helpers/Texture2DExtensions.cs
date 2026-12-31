@@ -31,7 +31,9 @@ public static class Texture2DExtensions
             {
                 using var mat = Mat.FromPixelData(staging.Description.Height, staging.Description.Width,
                     MatType.CV_8UC4, dataBox.DataPointer, dataBox.RowPitch);
-                return mat.CvtColor(ColorConversionCodes.BGRA2BGR);
+                var bgr = new Mat(mat.Rows, mat.Cols, MatType.CV_8UC3);
+                BgraToBgrConverter.Convert(mat, bgr);
+                return bgr;
             }
             finally
             {

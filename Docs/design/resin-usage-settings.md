@@ -1,7 +1,7 @@
 # 树脂使用设置统一：弹窗界面、参数合同与任务适配
 
 状态：第 3 版（2026-10-25），已按第 2 版实施，编译通过，待界面与游戏内验收；实施中的调整与验证情况见[第 12 节](#12-实施记录)。  
-相关文档：[独立任务合同](task-contract.md) · [自动战斗策略统一](auto-fight-strategy.md) · [Pulonia 体力计划提案](pulonia/proposals/resin-plan.md)
+相关文档：[独立任务合同](task-contract.md) · [自动战斗策略统一](auto-fight-strategy.md) · [Pulonia 体力计划](pulonia/roadmap.md#体力计划步骤-11)
 
 版本记录：
 
@@ -876,7 +876,7 @@ View/Windows/
   - 独立任务页与旧一条龙页修改同一份秘境设置后，两处显示一致；
   - 旧配置升级后各任务行为不变（秘境混用 20 / 40 除外）。
 
-已同步维护：本目录 [README](README.md) 的文档列表、[独立任务合同](task-contract.md)（JS 合同、奖励数据、5.7 节、任务清单）、[体力计划提案](pulonia/proposals/resin-plan.md) 3.3 节的改写字段表。
+已同步维护：本目录 [README](README.md) 的文档列表、[独立任务合同](task-contract.md)（JS 合同、奖励数据、5.7 节、任务清单）、体力计划提案 3.3 节的改写字段表（提案已于 2026-12-18 合并到 [Pulonia 进度](pulonia/roadmap.md)）。
 
 ## 12. 实施记录
 

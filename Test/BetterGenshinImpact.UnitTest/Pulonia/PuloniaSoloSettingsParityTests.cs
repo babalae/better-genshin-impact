@@ -42,7 +42,7 @@ public sealed class PuloniaSoloSettingsParityTests
     }
 
     /// <summary>
-    /// 累计按账户存放在各账户的 boss-rewards.json，跨存储实例持久化，并按任务与清空批次分别统计；清空仅生成草稿。
+    /// 累计按账号存放在各账号的 boss-rewards.json，跨存储实例持久化，并按任务与清空批次分别统计；清空仅生成草稿。
     /// 新写入的条目带计划、节点与批次，键与旧文件名的哈希算法相同。
     /// </summary>
     [Fact]
@@ -73,17 +73,17 @@ public sealed class PuloniaSoloSettingsParityTests
             Assert.Equal(PuloniaTaskStore.GetBossRewardKey("plan", "task", ""), entry.Value<string>("key"));
             Assert.Equal(("plan", "task", ""), (entry.Value<string>("plan_id"), entry.Value<string>("task_id"), entry.Value<string>("reset_id")));
 
-            // 以界面显示路线 CD 的账户为主：第一行写明该账户（0 次也显示），其他有记录的账户另列
+            // 以界面显示路线 CD 的账号为主：第一行写明该账号（0 次也显示），其他有记录的账号另列
             var settings = new AutoBossSettingsViewModel(new JObject(), reopened);
             await settings.SetProgressScopeAsync("plan", "task", accountB);
-            Assert.Equal($"小号：1 次{Environment.NewLine}其他账户：主号 2 次", settings.CompletedRunCountText);
+            Assert.Equal($"小号：1 次{Environment.NewLine}其他账号：主号 2 次", settings.CompletedRunCountText);
             await settings.SetProgressScopeAsync("plan", "other-task", accountB);
             Assert.Equal("小号：0 次", settings.CompletedRunCountText);
-            // 主账户未知时按账户目录顺序列出有记录的账户
+            // 主账号未知时按账号目录顺序列出有记录的账号
             await settings.SetProgressScopeAsync("plan", "task", null);
             Assert.Equal($"主号：2 次{Environment.NewLine}小号：1 次", settings.CompletedRunCountText);
             await settings.SetProgressScopeAsync("plan", "task", accountA);
-            Assert.Equal($"主号：2 次{Environment.NewLine}其他账户：小号 1 次", settings.CompletedRunCountText);
+            Assert.Equal($"主号：2 次{Environment.NewLine}其他账号：小号 1 次", settings.CompletedRunCountText);
             settings.ResetProgressCommand.Execute(null);
             var changes = new JObject();
             settings.CollectChanges(changes);

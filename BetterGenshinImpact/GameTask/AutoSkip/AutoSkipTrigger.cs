@@ -72,16 +72,19 @@ public partial class AutoSkipTrigger : ITaskTrigger
     private readonly AllConfig _allConfig;
 
     /// <summary>
-    /// 构造时指定的配置：不传自定义配置时为全局配置，内部调用方可以传入自定义配置
+    /// 构造时指定的自定义配置，只由内部调用方传入；为 null 时使用用户的自动剧情设置
     /// </summary>
-    private readonly AutoSkipConfig _defaultConfig;
-
-    private readonly bool _isDefaultCustomConfiguration;
+    private readonly AutoSkipConfig? _defaultCustomConfig;
 
     /// <summary>
-    /// 本次启用期间生效的配置。脚本通过 AddTrigger 传入 AutoSkipConfig 时使用它，否则使用 _defaultConfig
+    /// 本次启用期间的自定义配置：脚本通过 AddTrigger 传入的，或构造时指定的
     /// </summary>
-    private AutoSkipConfig _config;
+    private AutoSkipConfig? _customConfig;
+
+    /// <summary>
+    /// 现在生效的配置。没有自定义配置时每次读取用户设置，切换账号后使用新账号的设置
+    /// </summary>
+    private AutoSkipConfig _config => _customConfig ?? _allConfig.AutoSkipConfig;
 
     private readonly DialogueOptionAudioWaiter _dialogueOptionAudioWaiter;
 
@@ -122,8 +125,6 @@ public partial class AutoSkipTrigger : ITaskTrigger
         _runtime = runtime;
         _allConfig = config;
         _dialogueOptionAudioWaiter = new DialogueOptionAudioWaiter(runtime);
-        _defaultConfig = config.AutoSkipConfig;
-        _config = _defaultConfig;
     }
     
     /// <summary>
@@ -137,9 +138,8 @@ public partial class AutoSkipTrigger : ITaskTrigger
         _runtime = runtime;
         _allConfig = config;
         _dialogueOptionAudioWaiter = new DialogueOptionAudioWaiter(runtime);
-        _defaultConfig = autoSkipConfig;
-        _isDefaultCustomConfiguration = true;
-        _config = autoSkipConfig;
+        _defaultCustomConfig = autoSkipConfig;
+        _customConfig = autoSkipConfig;
     }
 
     /// <summary>
@@ -148,8 +148,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
     /// <param name="options">脚本传入的 AutoSkipConfig，没有则为 null</param>
     public void OnEnabled(object? options)
     {
-        var customConfig = options as AutoSkipConfig;
-        _config = customConfig ?? _defaultConfig;
+        _customConfig = options as AutoSkipConfig ?? _defaultCustomConfig;
         // IsUseInteractionKey = _config.SelectChatOptionType == SelectChatOptionTypes.UseInteractionKey;
 
         _prevPlayingTime = DateTime.MinValue;
@@ -160,13 +159,14 @@ public partial class AutoSkipTrigger : ITaskTrigger
         _prevBringToFrontTime = DateTime.MinValue;
         _chooseOptionDelayUntil = DateTime.MinValue;
         _chooseOptionWaitRecheckUntil = DateTime.MinValue;
+        _chooseOptionWaitCompleted = false;
         _pendingBringToFront = false;
         ResetPageCloseRecognition();
 
         _defaultPauseList = [];
         _pauseList = [];
         _selectList = [];
-        if (customConfig == null && !_isDefaultCustomConfiguration)
+        if (_customConfig == null)
         {
             InitKeyword();
         }
@@ -174,7 +174,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
         if (_config.SynopsisEnabled)
         {
             // 初始化简介展示器
-            _synopsisDisplayer = new SynopsisDisplayer(_config, _allConfig.MaskWindowConfig, _runtime); 
+            _synopsisDisplayer = new SynopsisDisplayer(() => _config, _allConfig.MaskWindowConfig, _runtime); 
         }
     }
 
@@ -245,12 +245,16 @@ public partial class AutoSkipTrigger : ITaskTrigger
     private DateTime _prevClickTime = DateTime.MinValue;
     private DateTime _prevBringToFrontTime = DateTime.MinValue;
     private DateTime _chooseOptionDelayUntil = DateTime.MinValue;
+    // 等待结果仅在重新识别开始前的有效期内保留。
     private DateTime _chooseOptionWaitRecheckUntil = DateTime.MinValue;
+    // 当前截图处理轮次已通过有效期及目标检查，允许消费一次等待结果。
+    private bool _chooseOptionWaitCompleted;
     private DateTime _pageCloseRecognitionStartTime = DateTime.MinValue;
     private bool _pendingBringToFront;
 
     public void OnCapture(CaptureContent content)
     {
+        var captureStartedAt = DateTime.Now;
         if (_config.SynopsisEnabled)
         {
             _synopsisDisplayer?.UpdateShow(); // 更新展示状态，性能开销极小
@@ -259,7 +263,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
             {
                 // 检查是否需要做简介风格切换，仅当用户手动变更风格选项时才触发
                 _synopsisDisplayer?.OffShow();
-                _synopsisDisplayer = new SynopsisDisplayer(_config, _allConfig.MaskWindowConfig, _runtime);
+                _synopsisDisplayer = new SynopsisDisplayer(() => _config, _allConfig.MaskWindowConfig, _runtime);
             }
         }
         else
@@ -299,13 +303,37 @@ public partial class AutoSkipTrigger : ITaskTrigger
             }
         }
 
+        // 在本轮识别开始时判断等待结果是否仍然有效。处理耗时不影响已通过检查的等待结果。
+        if (_chooseOptionWaitRecheckUntil != DateTime.MinValue
+            && (captureStartedAt > _chooseOptionWaitRecheckUntil
+                || !HasDialogueAdvanceTarget(content.CaptureRectArea, isPlaying)))
+        {
+            _chooseOptionWaitRecheckUntil = DateTime.MinValue;
+        }
+
         if ((DateTime.Now - _prevExecute).TotalMilliseconds <= 200)
         {
             return;
         }
 
         _prevExecute = DateTime.Now;
+        _chooseOptionWaitCompleted = _chooseOptionWaitRecheckUntil != DateTime.MinValue;
 
+        try
+        {
+            ProcessCapture(content, isPlaying);
+        }
+        finally
+        {
+            _chooseOptionWaitCompleted = false;
+        }
+    }
+
+    /// <summary>
+    /// 处理通过节流检查的当前截图，并根据最新识别结果推进剧情。
+    /// </summary>
+    private void ProcessCapture(CaptureContent content, bool isPlaying)
+    {
         GetDailyRewardsEsc(_config, content);
 
         if (isPlaying && UseBackgroundOperation)
@@ -369,7 +397,8 @@ public partial class AutoSkipTrigger : ITaskTrigger
                 _synopsisDisplayer?.CatchDialogue(content.CaptureRectArea);
             }
 
-            if (_config.QuicklySkipConversationsEnabled)
+            // 等待完成后，先重新识别并选择选项，避免预先按键推进对话。
+            if (_config.QuicklySkipConversationsEnabled && !_chooseOptionWaitCompleted)
             {
                 if (_config.BeforeClickConfirmDelay > 0)
                 {
@@ -990,8 +1019,10 @@ public partial class AutoSkipTrigger : ITaskTrigger
     private bool PrepareBeforeChooseOption()
     {
         RefreshOperationMode();
-        if (DateTime.Now <= _chooseOptionWaitRecheckUntil)
+        if (_chooseOptionWaitCompleted)
         {
+            _chooseOptionWaitCompleted = false;
+            _chooseOptionWaitRecheckUntil = DateTime.MinValue;
             return true;
         }
 
@@ -1059,6 +1090,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
         _dialogueOptionAudioWaiter.Cancel();
         _chooseOptionDelayUntil = DateTime.MinValue;
         _chooseOptionWaitRecheckUntil = DateTime.MinValue;
+        _chooseOptionWaitCompleted = false;
         _logger.LogDebug("自动剧情：选项等待取消，原因：{Reason}", reason);
     }
 
@@ -1069,6 +1101,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
         _dialogueOptionAudioWaiter.ReleaseDetector();
         _chooseOptionDelayUntil = DateTime.MinValue;
         _chooseOptionWaitRecheckUntil = DateTime.MinValue;
+        _chooseOptionWaitCompleted = false;
         if (hadWait)
         {
             _logger.LogDebug("自动剧情：选项等待取消，原因：{Reason}", reason);
@@ -1341,7 +1374,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
 
             if (UseBackgroundOperation && !_runtime.Window.IsForeground)
             {
-                content.CaptureRectArea.Derive(bbox).BackgroundClick();
+                content.CaptureRectArea.Derive(100, 100).BackgroundClick(); // 点击角色横幅外的区域才能跳过
             }
             else
             {

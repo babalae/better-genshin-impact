@@ -84,6 +84,7 @@ namespace BetterGenshinImpact.GameTask.Model.GameUI
             /// 单次滚动得到的页面
             /// </summary>
             /// <param name="ImageRegion">供枚举输出的队列</param>
+            /// <param name="ItemRects">本页待输出的格子</param>
             private record Page(ImageRegion PageRegion, Queue<Rect> ItemRects);
             private Page? currentPage;
             private Tuple<ImageRegion, Rect>? current;
@@ -510,7 +511,7 @@ namespace BetterGenshinImpact.GameTask.Model.GameUI
                         {
                             using var ra4 = this._runtime.CaptureToRectArea();
                             ra4.MoveTo(this.roi.X + this.roi.Width / 2, this.roi.Y + this.roi.Height / 2);
-                            await this._runtime.Delay(300, ct);
+                            await this._runtime.Delay(100, ct);
 
                             owner.OnBeforeScroll?.Invoke();
                             if (!await this.gridScroller.TryVerticalScollDown((src, columns) => GetGridItems(src, columns)))
@@ -527,17 +528,20 @@ namespace BetterGenshinImpact.GameTask.Model.GameUI
                             imageRegion = ra.DeriveCrop(this.roi);
                         }
 
-                        var rects = GetGridItems(imageRegion.SrcMat, this.columns);
-                        var cells = PostProcess(imageRegion.SrcMat, rects, (int)(0.025 * this.roi.Height));
+                        List<Rect> rects = GetGridItems(imageRegion.SrcMat, this.columns).ToList();
+                        List<GridCell> cells = PostProcess(imageRegion.SrcMat, rects, (int)(0.025 * this.roi.Height)).ToList();
 
-                        if (!cells.Any())
+                        if (cells.Count == 0)
                         {
                             imageRegion.Dispose();
                             return false;
                         }
 
+                        // 翻页后不按画面相似度删除与上一屏外观相同的行：不同物品可能图标相同但内容不同，
+                        // 重复返回的行由调用方按自身状态处理（如圣遗物分解靠选中状态跳过已处理项）。
                         this.currentPage?.PageRegion?.Dispose();
-                        this.currentPage = new Page(imageRegion, new Queue<Rect>(cells.OrderBy(c => c.RowNum).ThenBy(c => c.ColNum).Select(c => c.Rect)));
+                        this.currentPage = new Page(imageRegion,
+                            new Queue<Rect>(cells.OrderBy(c => c.RowNum).ThenBy(c => c.ColNum).Select(c => c.Rect)));
 
                         owner.OnAfterTurnToNewPage?.Invoke(Tuple.Create(imageRegion, cells.Select(c => Tuple.Create(c.Rect, c.IsPhantom))));
                     }

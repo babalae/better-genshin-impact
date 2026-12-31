@@ -36,11 +36,6 @@ public enum PuloniaTaskRunStatus
     Cancelled,
 
     /// <summary>
-    /// 计划总运行时限耗尽，并已确认当前执行器退出。
-    /// </summary>
-    TimedOut,
-
-    /// <summary>
     /// 应用退出或崩溃时仍在执行，不能推断副作用是否发生。
     /// </summary>
     Interrupted,

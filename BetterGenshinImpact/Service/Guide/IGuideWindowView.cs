@@ -1,4 +1,5 @@
 using System;
+using BetterGenshinImpact.GuideRoute.Capture;
 using Vanara.PInvoke;
 
 namespace BetterGenshinImpact.Service.Guide;
@@ -13,6 +14,11 @@ public interface IGuideWindowView
     /// 窗口内的网页播放器
     /// </summary>
     IGuidePlayer Player { get; }
+
+    /// <summary>
+    /// 网页视频的画面来源，供视频跟跑使用
+    /// </summary>
+    IGuideFrameSource Frames { get; }
 
     /// <summary>
     /// 窗口句柄，调用时会确保句柄已创建

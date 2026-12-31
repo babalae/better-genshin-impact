@@ -75,28 +75,14 @@ public sealed partial class PuloniaTaskStore : IDisposable
         => await ReadPlanAsync(GetPath("plans", id), id, ct).ConfigureAwait(false);
 
     /// <summary>
-    /// 读取设置方案；缺失返回 null，不替换为空方案。
-    /// </summary>
-    public async Task<PuloniaSettingsProfile?> LoadProfileAsync(string id, CancellationToken ct = default)
-    {
-        var path = GetPath("profiles", id);
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            return await ReadProfileAsync(path, id, ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    /// <summary>
     /// 保存独立副本并返回新修订；调用者仅在成功后替换编辑模型。
     /// </summary>
     public async Task<PuloniaTaskPlan> SavePlanAsync(PuloniaTaskPlan plan, CancellationToken ct = default)
     {
         var candidate = PuloniaTaskJson.ClonePlan(plan);
+        // 快速运行的执行历史集中在这个 ID 下，保存同 ID 的计划会混在一起
+        if (candidate.Id == PuloniaId.QuickRunPlanId)
+            throw new InvalidDataException($"计划 ID {PuloniaId.QuickRunPlanId} 由快速运行使用，请换一个。");
         var path = GetPath("plans", candidate.Id);
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -163,74 +149,6 @@ public sealed partial class PuloniaTaskStore : IDisposable
     private static bool ReferencesPlan(PuloniaTask task, string planId)
         => task.Source is { Kind: "plan" } source && source.PlanId == planId
            || task.Children.Any(child => ReferencesPlan(child, planId));
-
-    /// <summary>
-    /// 保存设置方案，使用与计划相同的修订检查和完整文件替换；返回保存后的新修订副本。
-    /// </summary>
-    public async Task<PuloniaSettingsProfile> SaveProfileAsync(PuloniaSettingsProfile profile, CancellationToken ct = default)
-    {
-        var candidate = PuloniaTaskJson.CloneProfile(profile);
-        var path = GetPath("profiles", candidate.Id);
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            using var writerLock = await AcquireWriterLockAsync(ct).ConfigureAwait(false);
-            var current = await ReadProfileAsync(path, candidate.Id, ct).ConfigureAwait(false);
-            CheckRevision(candidate.Revision, current?.Revision, candidate.Id);
-            candidate.Revision = checked(candidate.Revision + 1);
-            await WriteAtomicallyAsync(path, PuloniaTaskJson.WriteProfile(candidate), ct).ConfigureAwait(false);
-            return candidate;
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    /// <summary>
-    /// 删除指定修订的设置方案；仍被已保存计划引用时拒绝删除，并列出引用的计划。
-    /// </summary>
-    public async Task DeleteProfileAsync(string id, long expectedRevision, CancellationToken ct = default)
-    {
-        var path = GetPath("profiles", id);
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            using var writerLock = await AcquireWriterLockAsync(ct).ConfigureAwait(false);
-            var current = await ReadProfileAsync(path, id, ct).ConfigureAwait(false);
-            CheckRevision(expectedRevision, current?.Revision, id);
-
-            // 检查和删除共用写锁；读不出的计划无法确认引用，按“明确报错即可”拒绝删除。
-            var directory = Path.Combine(RootDirectory, "plans");
-            if (Directory.Exists(directory))
-            {
-                var users = new List<string>();
-                foreach (var planPath in Directory.EnumerateFiles(directory, "*.json"))
-                {
-                    var planId = Path.GetFileNameWithoutExtension(planPath);
-                    var plan = await ReadPlanAsync(planPath, planId, ct).ConfigureAwait(false);
-                    if (plan is not null && UsesProfile(plan.RootTask, id))
-                        users.Add("“" + plan.Name + "”");
-                }
-                if (users.Count > 0)
-                    throw new PuloniaTaskValidationException(id,
-                        $"计划 {string.Join("、", users)} 仍在使用此方案，请先改掉这些引用后再删除。");
-            }
-
-            ct.ThrowIfCancellationRequested();
-            File.Delete(path);
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    /// <summary>
-    /// 检查全部节点（包括禁用节点）是否使用了指定方案。
-    /// </summary>
-    private static bool UsesProfile(PuloniaTask task, string profileId)
-        => task.ProfileId == profileId || task.Children.Any(child => UsesProfile(child, profileId));
 
     /// <summary>
     /// 计划目录的修改标记，由各计划文件的名称、长度和最后写入时间组成；新增、删除或替换计划后都会变化。
@@ -313,45 +231,6 @@ public sealed partial class PuloniaTaskStore : IDisposable
             using var writerLock = await AcquireWriterLockAsync(ct).ConfigureAwait(false);
             var path = Path.Combine(RootDirectory, "plan-order.json");
             await WriteAtomicallyAsync(path, PuloniaTaskJson.Write(catalog), ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    /// <summary>
-    /// 列出设置方案的独立编辑副本（按名称排序）；损坏的方案文件被跳过并记入失败，文件保留在磁盘上。
-    /// </summary>
-    public async Task<PuloniaTaskFileListResult<PuloniaSettingsProfile>> ListProfilesAsync(CancellationToken ct = default)
-    {
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            var directory = Path.Combine(RootDirectory, "profiles");
-            if (!Directory.Exists(directory))
-                return PuloniaTaskFileListResult<PuloniaSettingsProfile>.Empty;
-            var result = new List<PuloniaSettingsProfile>();
-            var failures = new List<PuloniaTaskFileLoadFailure>();
-            foreach (var path in Directory.EnumerateFiles(directory, "*.json"))
-            {
-                ct.ThrowIfCancellationRequested();
-                var id = Path.GetFileNameWithoutExtension(path);
-                try
-                {
-                    PuloniaTaskValidator.ValidateId(id, path);
-                    if (await ReadProfileAsync(path, id, ct).ConfigureAwait(false) is { } profile)
-                        result.Add(profile);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    failures.Add(new PuloniaTaskFileLoadFailure(path, AsValidId(id), ex.Message));
-                }
-            }
-            result.Sort((a, b) => StringComparer.CurrentCulture.Compare(a.Name, b.Name) is var byName and not 0
-                ? byName
-                : StringComparer.Ordinal.Compare(a.Id, b.Id));
-            return new PuloniaTaskFileListResult<PuloniaSettingsProfile>(result.AsReadOnly(), failures.AsReadOnly());
         }
         finally
         {
@@ -520,19 +399,6 @@ public sealed partial class PuloniaTaskStore : IDisposable
     }
 
     /// <summary>
-    /// 按计划与运行 ID 读取一份完整历史（含快照），供续跑等按需读取。不等待写入门。
-    /// </summary>
-    /// <param name="planId">历史所属计划 ID。</param>
-    /// <param name="runId">运行 ID。</param>
-    /// <param name="ct">取消令牌。</param>
-    /// <returns>历史记录；文件不存在时为 null，损坏时抛出。</returns>
-    public async Task<PuloniaTaskRunRecord?> LoadHistoryRecordAsync(string planId, string runId, CancellationToken ct = default)
-    {
-        var path = GetHistoryPath(planId, runId);
-        return await ReadIfExistsAsync(path, ct).ConfigureAwait(false) is { } json ? ReadHistoryJson(path, json) : null;
-    }
-
-    /// <summary>
     /// 共享历史目录中是否已有这份历史文件 <c>history/&lt;计划ID&gt;/&lt;运行ID&gt;.json</c>；只检查文件是否存在，不读取内容、不等待写入门。
     /// 各实例生成运行 ID 时据此避开其他实例已经写入的运行。
     /// </summary>
@@ -542,7 +408,7 @@ public sealed partial class PuloniaTaskStore : IDisposable
     public bool HistoryExists(string planId, string runId) => File.Exists(GetHistoryPath(planId, runId));
 
     /// <summary>
-    /// 同步读取一份完整历史，供运行视图首次访问快照时按需加载；与 <see cref="LoadHistoryRecordAsync"/> 读取同一文件。
+    /// 同步读取一份完整历史（含快照），供运行视图首次访问快照时按需加载。不等待写入门。
     /// </summary>
     /// <param name="planId">历史所属计划 ID。</param>
     /// <param name="runId">运行 ID。</param>
@@ -576,7 +442,7 @@ public sealed partial class PuloniaTaskStore : IDisposable
     /// <summary>
     /// 历史文件路径：文件名直接使用可读运行 ID，<c>history\&lt;计划ID&gt;\run_yyyyMMdd-HHmmss-xxxx.json</c>。
     /// </summary>
-    private string GetHistoryPath(string planId, string runId)
+    internal string GetHistoryPath(string planId, string runId)
     {
         PuloniaTaskValidator.ValidateId(planId, "history/plan_id");
         PuloniaTaskValidator.ValidateId(runId, "history/run_id");
@@ -609,7 +475,7 @@ public sealed partial class PuloniaTaskStore : IDisposable
     }
 
     /// <summary>
-    /// 跨存储对象或进程排斥同时写入共享文件（计划、设置方案、账户目录与账户进度、实例设置、运行历史、迁移）。
+    /// 跨存储对象或进程排斥同时写入共享文件（计划、账号目录与账号进度、实例设置、运行历史、迁移）。
     /// 多个实例可能同时写入，锁被其他存储对象或进程占用时按递增间隔短时重试，总等待不超过 <see cref="WriterLockTimeout"/>；
     /// 超时仍占用时抛出 <see cref="IOException"/>，其他打开失败（权限、磁盘错误等）立即抛出。
     /// </summary>
@@ -641,7 +507,7 @@ public sealed partial class PuloniaTaskStore : IDisposable
             var delay = WriterLockRetryDelaysMilliseconds[Math.Min(attempt, WriterLockRetryDelaysMilliseconds.Length - 1)];
             if (Environment.TickCount64 - startedAt + delay > WriterLockTimeout.TotalMilliseconds)
                 throw new IOException(
-                    $"Pulonia 存储写锁被其他实例或程序占用超过 {WriterLockTimeout.TotalSeconds:0} 秒，本次写入未执行，请稍后重试。", busy);
+                    $"Pulonia 存储写锁被其他程序占用超过 {WriterLockTimeout.TotalSeconds:0} 秒，本次写入未执行，请稍后重试。", busy);
             await Task.Delay(delay, ct).ConfigureAwait(false);
         }
     }
@@ -665,7 +531,7 @@ public sealed partial class PuloniaTaskStore : IDisposable
     private static void CheckRevision(long expected, long? actual, string id)
     {
         if (expected != (actual ?? 0))
-            throw new PuloniaTaskValidationException(id, $"保存冲突：编辑修订为 {expected}，文件修订为 {actual?.ToString() ?? "不存在"}。请重新读取并保留当前编辑内容。");
+            throw new PuloniaRevisionConflictException(id, $"保存冲突：编辑修订为 {expected}，文件修订为 {actual?.ToString() ?? "不存在"}。请重新读取并保留当前编辑内容。");
     }
 
     /// <summary>
@@ -680,20 +546,6 @@ public sealed partial class PuloniaTaskStore : IDisposable
         if (plan.Id != id)
             throw new PuloniaTaskValidationException(path, "文件名与计划 ID 不一致。");
         return plan;
-    }
-
-    /// <summary>
-    /// 读取并检查设置方案文件的身份。
-    /// </summary>
-    private static async Task<PuloniaSettingsProfile?> ReadProfileAsync(string path, string id, CancellationToken ct)
-    {
-        var json = await ReadIfExistsAsync(path, ct).ConfigureAwait(false);
-        if (json is null)
-            return null;
-        var profile = PuloniaTaskJson.ReadProfile(json);
-        if (profile.Id != id)
-            throw new PuloniaTaskValidationException(path, "文件名与方案 ID 不一致。");
-        return profile;
     }
 
     /// <summary>

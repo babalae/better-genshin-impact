@@ -35,11 +35,11 @@ namespace BetterGenshinImpact.GameTask.Model.GameUI
         /// <param name="assetScale">素材缩放比例，取运行环境的 SystemInfo.AssetScale 或截图区域的 GetAssetScale()</param>
         internal Rect GetRoi(double assetScale) => Roi1080P.Multiply(assetScale);
 
-        private static readonly GridParams weapons = new GridParams(new Rect(106, 110, 1171, 845), 8, 3, 40, 32, 0.024);
+        private static readonly GridParams weapons = new GridParams(new Rect(106, 110, 1171, 845), 8, 3, 1, 35, 0.024);
 
         internal static FrozenDictionary<GridScreenName, GridParams> Templates { get; } = new Dictionary<GridScreenName, GridParams>() {
             { GridScreenName.Weapons, weapons },
-            { GridScreenName.Artifacts, new GridParams(new Rect(106, 162, 1171, 783), 8, 3, 40, 32, 0.024)},
+            { GridScreenName.Artifacts, new GridParams(new Rect(106, 162, 1171, 783), 8, 3, 1, 32, 0.024)},
             { GridScreenName.CharacterDevelopmentItems, weapons },
             { GridScreenName.Food, weapons },
             { GridScreenName.Materials, weapons },
@@ -47,9 +47,9 @@ namespace BetterGenshinImpact.GameTask.Model.GameUI
             { GridScreenName.Quest, weapons },
             { GridScreenName.PreciousItems, weapons },
             { GridScreenName.Furnishings, weapons },
-            { GridScreenName.ArtifactSalvage, new GridParams(new Rect(48, 106, 1267, 768), 9, 3, 40, 28, 0.018) },
-            { GridScreenName.Crafting, new GridParams(new Rect(45, 170, 705, 790), 5, 3, 40, 32, 0.024)},
-            { GridScreenName.PartySetupCharacters, new GridParams(new Rect(24, 86, 766, 743), 5, 3, 40, 28, 0.018)}
+            { GridScreenName.ArtifactSalvage, new GridParams(new Rect(48, 106, 1267, 768), 9, 3, 1, 28, 0.018) },
+            { GridScreenName.Crafting, new GridParams(new Rect(45, 175, 705, 780), 5, 3, 1, 32, 0.024)},
+            { GridScreenName.PartySetupCharacters, new GridParams(new Rect(24, 86, 766, 743), 5, 3, 1, 28, 0.018)}
         }.ToFrozenDictionary();
     }
 }

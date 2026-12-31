@@ -8,11 +8,23 @@ using BetterGenshinImpact.Pulonia.Services;
 
 namespace BetterGenshinImpact.ViewModel.Pages.Pulonia;
 
-/// <summary>任务树展开状态的读取与延迟保存；展开或折叠不修改计划、不进入撤销，也不触发计划保存。</summary>
+/// <summary>任务树展开状态和一条龙选中配置的读取与延迟保存；展开或折叠不修改计划、不进入撤销，也不触发计划保存。</summary>
 public partial class PuloniaPlanEditingSession
 {
     /// <summary>等待写入展开状态的防抖延迟；连续展开或折叠只写最后一次。</summary>
     private CancellationTokenSource? _viewStateSaveDelay;
+
+    /// <summary>新一条龙页上次选中的配置 ID；加载会话时读取，换配置后随展开状态一起保存。</summary>
+    internal string? SelectedOneDragonId { get; private set; }
+
+    /// <summary>记住新一条龙页选中的配置，供下次启动恢复。</summary>
+    /// <param name="planId">配置 ID。</param>
+    internal void RememberOneDragonSelection(string planId)
+    {
+        if (SelectedOneDragonId == planId) return;
+        SelectedOneDragonId = planId;
+        ScheduleViewStateSave();
+    }
 
     /// <summary>读取展开状态；文件损坏或不可读时回退为全部展开，不阻止计划加载。</summary>
     private async Task<PuloniaTaskPlanViewState> LoadViewStateAsync()
@@ -47,7 +59,7 @@ public partial class PuloniaPlanEditingSession
         try
         {
             await Task.Delay(AutoSaveDelayMilliseconds, cancellation.Token);
-            var state = new PuloniaTaskPlanViewState();
+            var state = new PuloniaTaskPlanViewState { SelectedOneDragonId = SelectedOneDragonId };
             foreach (var document in AllDocuments.Where(document => !document.IsDeleted))
             {
                 var collapsed = document.GetCollapsedNodeIds();

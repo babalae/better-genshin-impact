@@ -158,6 +158,11 @@ public interface IGuideWindowService
     void ToggleSubtitle();
 
     /// <summary>
+    /// 视频跟跑开关
+    /// </summary>
+    void ToggleRoute();
+
+    /// <summary>
     /// 不透明度增加（1）或降低（-1），步长 10%
     /// </summary>
     void ChangeOpacity(int direction);

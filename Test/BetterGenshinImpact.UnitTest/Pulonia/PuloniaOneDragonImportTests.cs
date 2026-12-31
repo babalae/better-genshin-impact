@@ -1,6 +1,7 @@
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask.Common.Job;
 using BetterGenshinImpact.Pulonia.Executors;
+using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using Newtonsoft.Json.Linq;
 
@@ -26,7 +27,7 @@ public sealed class PuloniaOneDragonImportTests : IDisposable
         dragon.TaskOrder = ["first", "second", "third", "fourth", "fifth"];
         dragon.TaskDefinitions = new()
         {
-            ["first"] = "领取邮件", ["second"] = "合成树脂", ["third"] = "领取邮件",
+            ["first"] = "领取邮件", ["second"] = "合成树脂", ["third"] = "领取兑换码与邮件",
             ["fourth"] = "领取每日奖励", ["fifth"] = "领取尘歌壶奖励"
         };
         dragon.TaskEnabledList = new() { ["first"] = true, ["second"] = false, ["third"] = true, ["fourth"] = true, ["fifth"] = true };
@@ -38,11 +39,11 @@ public sealed class PuloniaOneDragonImportTests : IDisposable
         var result = await Importer().PrepareAsync([file], new AllConfig());
         var plan = Assert.Single(result.Plans);
         var nodes = plan.RootTask.Children;
-        Assert.Equal(new[] { "领取邮件", "合成树脂", "领取邮件", "领取每日奖励", "领取尘歌壶奖励" }, nodes.Select(n => n.Name));
+        Assert.Equal(new[] { "领取兑换码与邮件", "合成树脂", "领取兑换码与邮件", "领取每日奖励", "领取尘歌壶奖励" }, nodes.Select(n => n.Name));
         Assert.Equal(new[]
         {
-            PuloniaSoloTaskExecutor.ToTaskType(ClaimMailRewardsTask.TaskId), PuloniaSoloTaskExecutor.ToTaskType(GoToCraftingBenchTask.TaskId),
-            PuloniaSoloTaskExecutor.ToTaskType(ClaimMailRewardsTask.TaskId), PuloniaSoloTaskExecutor.ToTaskType(ClaimDailyRewardsTask.TaskId),
+            PuloniaSoloTaskExecutor.ToTaskType(ClaimRedeemCodeAndMailTask.TaskId), PuloniaSoloTaskExecutor.ToTaskType(GoToCraftingBenchTask.TaskId),
+            PuloniaSoloTaskExecutor.ToTaskType(ClaimRedeemCodeAndMailTask.TaskId), PuloniaSoloTaskExecutor.ToTaskType(ClaimDailyRewardsTask.TaskId),
             PuloniaSoloTaskExecutor.ToTaskType(GoToSereniteaPotTask.TaskId)
         }, nodes.Select(n => n.TaskType));
         Assert.False(nodes[1].IsEnabled);
@@ -56,6 +57,7 @@ public sealed class PuloniaOneDragonImportTests : IDisposable
         Assert.Equal(new[] { "每天重复", "精锻用魔矿" }, nodes[4].Parameters["secret_treasure_objects"]!.Values<string>());
         // 一条龙自有字段直接写入节点任务参数
         Assert.Contains(result.Differences, d => d.Contains("关机"));
+        Assert.Equal(new PuloniaPlanCompletion { Action = PuloniaCompletionAction.Shutdown, CheckRewards = true, Notify = true }, result.Plans[0].Completion);
         Assert.Contains(result.Differences, d => d.Contains("断点"));
         Assert.Contains(result.Differences, d => d.Contains("保留原粹树脂数"));
         Assert.Equal(json, await File.ReadAllTextAsync(file));
@@ -86,25 +88,6 @@ public sealed class PuloniaOneDragonImportTests : IDisposable
         Assert.Contains(result.Differences, d => d.Contains("Daily"));
     }
 
-    /// <summary>d-v3 未注册反射方法保留原始参数并禁用，不变成任意反射执行入口。</summary>
-    [Fact]
-    public async Task GearImport_PreservesUnsupportedReflectionAsDisabledData()
-    {
-        var source = new JObject { ["name"] = "d-v3 计划", ["root_task"] = new JObject
-        {
-            ["name"] = "根", ["task_type"] = "group", ["is_enabled"] = true, ["children"] = new JArray(new JObject
-            {
-                ["name"] = "旧反射", ["task_type"] = "csharpreflection", ["parameters"] = "{\"MethodPath\":\"Legacy.Run\",\"Args\":[false,0]}"
-            })
-        } };
-        var result = await Importer().PrepareAsync([await WriteAsync("gear.json", source.ToString())], new AllConfig());
-        var node = Assert.Single(Assert.Single(result.Plans).RootTask.Children);
-        Assert.False(node.IsEnabled);
-        Assert.Equal("legacy.unsupported", node.TaskType);
-        Assert.Equal(source["root_task"]!["children"]![0]!.ToString(), node.Parameters["legacy_data"]!.ToString());
-        Assert.Contains(result.Differences, d => d.Contains("反射"));
-    }
-
     /// <summary>旧配置组设置导入为分组共享设置，只保留与默认值不同的项，运行准备可以直接使用。</summary>
     [Fact]
     public async Task GroupImport_ConvertsGroupConfigToSharedSettings()
@@ -124,13 +107,13 @@ public sealed class PuloniaOneDragonImportTests : IDisposable
     }
 
     /// <summary>
-    /// 使用资源类执行器的真实能力定义与测试用独立任务定义转换，资源失败路径也经过正式指纹服务。
+    /// 使用资源类执行器的真实能力定义与测试用独立任务定义转换，资源缺失时停用对应任务。
     /// 独立任务没有外部资源，导入时不读取它们的定义。
     /// </summary>
     private static PuloniaTaskLegacyImporter Importer() => new(
         [.. PuloniaSoloTestDefinitions.OneDragonCandidates(),
             .. new PuloniaJavaScriptTaskExecutor().Definitions, .. new PuloniaPathingTaskExecutor(new AllConfig()).Definitions,
-            .. new PuloniaKeyMouseTaskExecutor().Definitions, .. new PuloniaShellTaskExecutor().Definitions], new PuloniaTaskResourceCatalog());
+            .. new PuloniaKeyMouseTaskExecutor().Definitions, .. new PuloniaShellTaskExecutor().Definitions]);
 
     /// <summary>只写本测试的独占源文件。</summary>
     private async Task<string> WriteAsync(string name, string json)

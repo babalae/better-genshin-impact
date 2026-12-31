@@ -30,6 +30,19 @@ body:
       placeholder: e.g. 0.58.0
     validations:
       required: true
+  - type: dropdown
+    id: patch_plugins
+    attributes:
+      label: 补丁插件
+      description: |-
+        补丁插件会修改 BetterGI 的内部代码（插件页的卡片上有“补丁”标记）。启用了补丁插件时，请先停用它们并重启，或用命令行参数 `--safe-mode` 启动，再确认问题是否仍然出现。
+        Patch plugins modify BetterGI's internal code. If you use any, disable them and restart, or start with `--safe-mode`, then check whether the problem still occurs.
+      options:
+        - 没有使用补丁插件 / I do not use patch plugins
+        - 使用了，停用后问题仍然出现 / I use them, and the problem still occurs without them
+        - 使用了，停用后问题消失（请反馈给插件作者） / I use them, and the problem disappears without them (please report it to the plugin author)
+    validations:
+      required: true
   - type: textarea
     id: description
     attributes:

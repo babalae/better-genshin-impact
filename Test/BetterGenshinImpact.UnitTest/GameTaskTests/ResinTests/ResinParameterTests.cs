@@ -1,5 +1,6 @@
 using BetterGenshinImpact.GameTask.AutoBoss;
 using BetterGenshinImpact.GameTask.AutoDomain;
+using BetterGenshinImpact.GameTask.AutoFight;
 using BetterGenshinImpact.GameTask.AutoLeyLineOutcrop;
 using BetterGenshinImpact.GameTask.AutoStygianOnslaught;
 using BetterGenshinImpact.GameTask.Common.Resin;
@@ -136,13 +137,13 @@ public sealed class ResinParameterTests
 
         var stygianConfig = new AutoStygianOnslaughtConfig { StrategyName = "根据队伍自动选择", SpecifyResinUse = true, CondensedResinUseCount = 2 };
         var stygian = ResinParameterTestFactory.Stygian();
-        stygian.SetAutoStygianOnslaughtConfig(stygianConfig);
+        stygian.SetAutoStygianOnslaughtConfig(stygianConfig, new AutoFightConfig());
         stygian.CondensedResinUseCount = 8;
         Assert.Equal(2, stygianConfig.EnsureResinUsage().Counts.Condensed);
 
         var bossConfig = new AutoBossConfig { SpecifyRunCount = true, RunCount = 6 };
         var boss = ResinParameterTestFactory.Boss();
-        boss.SetAutoBossConfig(bossConfig);
+        boss.SetAutoBossConfig(bossConfig, new AutoFightConfig());
         boss.RunCount = 9;
         boss.UseFragileResin = true;
         Assert.Equal(6, bossConfig.EnsureResinUsage().RunCount);
@@ -150,7 +151,7 @@ public sealed class ResinParameterTests
 
         var leyConfig = new AutoLeyLineOutcropConfig { Count = 6 };
         var ley = ResinParameterTestFactory.LeyLine();
-        ley.SetAutoLeyLineOutcropConfig(leyConfig);
+        ley.SetAutoLeyLineOutcropConfig(leyConfig, new AutoFightConfig());
         ley.Count = 9;
         ley.UseTransientResin = true;
         ley.ResolveResinUsage();

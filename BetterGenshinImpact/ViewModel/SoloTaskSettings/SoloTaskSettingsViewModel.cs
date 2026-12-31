@@ -1,11 +1,9 @@
-using BetterGenshinImpact.GameTask.AutoFight.Strategy;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.IO;
 using System.Linq;
-using BetterGenshinImpact.Core.Config;
-using BetterGenshinImpact.GameTask.AutoFight;
+using BetterGenshinImpact.GameTask.Common.Combat;
+using BetterGenshinImpact.ViewModel.Combat;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Newtonsoft.Json.Linq;
 
@@ -29,6 +27,12 @@ public abstract class SoloTaskSettingsViewModel : ObservableObject
     /// </summary>
     public event EventHandler? Edited;
 
+    /// <summary>战斗设置在任务参数中的键。</summary>
+    protected const string CombatKey = "combat";
+
+    /// <summary>战斗队伍卡片；任务不使用战斗队伍时为 null。</summary>
+    public CombatTeamEntryViewModel? CombatTeam { get; private set; }
+
     /// <summary>保存当前有效参数快照，具体字段由派生类填充。</summary>
     /// <param name="original">当前有效参数；内部保存独立副本，调用方后续修改不影响快照。</param>
     protected SoloTaskSettingsViewModel(JObject original)
@@ -39,11 +43,47 @@ public abstract class SoloTaskSettingsViewModel : ObservableObject
 
     /// <summary>把子行的属性变化也转发为 <see cref="Edited"/>，派生类在填充子行后调用一次。</summary>
     /// <param name="items">可编辑的子行。</param>
-    protected void TrackEdits(IEnumerable<INotifyPropertyChanged> items)
+    /// <param name="displayProperty">只用于显示的属性名，它的变化不是用户输入，不转发。</param>
+    protected void TrackEdits(IEnumerable<INotifyPropertyChanged> items, string? displayProperty = null)
     {
         foreach (var item in items)
-            item.PropertyChanged += (_, _) => Edited?.Invoke(this, EventArgs.Empty);
+            item.PropertyChanged += (_, e) =>
+            {
+                if (displayProperty is null || e.PropertyName != displayProperty)
+                    Edited?.Invoke(this, EventArgs.Empty);
+            };
     }
+
+    /// <summary>建立战斗队伍卡片并跟踪其选择，需要战斗队伍的派生类在构造时调用一次。</summary>
+    /// <param name="capability">任务支持的战斗设置范围。</param>
+    /// <param name="service">战斗队伍目录与窗口入口；隔离环境可以为空。</param>
+    /// <param name="check">任务自己的附加检查，返回警示文字。</param>
+    protected void InitializeCombatTeam(CombatSetupCapability capability, ICombatTeamService? service,
+        Func<CombatSetup, string?>? check = null)
+    {
+        var entry = new CombatTeamEntryViewModel(capability, Original[CombatKey], service, check);
+        // 目录或计划默认变化只刷新显示，不是用户输入，不能触发提交
+        entry.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(CombatTeamEntryViewModel.Value))
+                Edited?.Invoke(this, EventArgs.Empty);
+        };
+        CombatTeam = entry;
+    }
+
+    /// <summary>战斗队伍有变化时写入变更；改回默认写入 null，使宿主能覆盖节点原来的选择。</summary>
+    /// <param name="changes">接收变化的对象。</param>
+    protected void WriteCombatTeam(JObject changes)
+    {
+        if (CombatTeam is { HasChanges: true } entry)
+            changes[CombatKey] = entry.Value?.DeepClone() ?? JValue.CreateNull();
+    }
+
+    /// <summary>
+    /// 宿主提供计划默认战斗队伍：建立设置后调用一次，计划默认或战斗队伍目录变化后再次调用；只刷新显示。
+    /// </summary>
+    /// <param name="planTeamId">计划默认战斗队伍；没有设置时为 null。</param>
+    public virtual void SetPlanCombatTeam(string? planTeamId) => CombatTeam?.SetPlanTeam(planTeamId);
 
     /// <summary>把输入相对快照的真实变化写入 changes；由宿主的“应用设置”统一校验提交。</summary>
     /// <param name="changes">接收变化字段的对象，键为参数类的 snake_case 名称。</param>
@@ -115,19 +155,6 @@ public abstract class SoloTaskSettingsViewModel : ObservableObject
     protected static void WriteInt(JObject changes, string name, int original, int current)
     {
         if (original != current) changes[name] = current;
-    }
-
-    /// <summary>
-    /// 把参数里的战斗策略名或路径转换为选择器使用的规范值：
-    /// 自动战斗根目录转为“根据队伍自动选择”，子目录转为 auto: 范围；
-    /// 文件按统一规则省略扩展名，存在歧义时保留扩展名，根目录外的路径保持绝对路径。
-    /// </summary>
-    /// <param name="nameOrPath">参数中的策略名或路径；为空时视为自动选择，与任务的解析规则一致。</param>
-    /// <returns>策略规范值。</returns>
-    protected static string ToStrategyName(string? nameOrPath)
-    {
-        // 非绝对路径的策略名和固定项也经过同一规则，避免同名 txt/json 混淆。
-        return CombatStrategyResolver.Parse(nameOrPath).Value;
     }
 
     /// <summary>当前值不在选项中时追加到末尾，外部导入的暂不可用选项仍能显示，用户可以主动改选。</summary>

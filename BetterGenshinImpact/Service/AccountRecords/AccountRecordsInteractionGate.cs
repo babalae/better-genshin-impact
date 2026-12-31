@@ -17,7 +17,7 @@ public sealed class AccountRecordsInteractionGate : ObservableObject
     /// <summary>任务运行期间禁止人工更改账号数据。</summary>
     public bool IsLocked => Volatile.Read(ref _taskCount) > 0;
     /// <summary>统一向人工操作说明拒绝原因。</summary>
-    public const string LockedMessage = "任务正在运行，暂不能人工修改狛荷屋数据；任务上报不受影响。";
+    public const string LockedMessage = "任务正在运行，暂不能人工修改库存；任务上报不受影响。";
 
     /// <summary>任务启动时持有，结束、取消或异常时释放；支持多个调用者重叠。</summary>
     public async Task<IDisposable> LockForTaskAsync(CancellationToken cancellationToken = default)

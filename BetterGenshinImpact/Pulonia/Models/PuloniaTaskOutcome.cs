@@ -1,6 +1,3 @@
-using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.Linq;
 using Newtonsoft.Json.Linq;
 
 namespace BetterGenshinImpact.Pulonia.Models;
@@ -32,11 +29,6 @@ public sealed class PuloniaTaskOutcome
     public JObject Data { get; }
 
     /// <summary>
-    /// 执行器随最终结果返回的结构化证据。
-    /// </summary>
-    public IReadOnlyList<PuloniaTaskEvidence> Evidence { get; }
-
-    /// <summary>
     /// 机器可读的原因码，来自独立任务结果；成功或执行器未提供时为 null。
     /// </summary>
     public string? ReasonCode { get; }
@@ -45,40 +37,35 @@ public sealed class PuloniaTaskOutcome
     /// 建立不可变执行结果，并复制调用方提供的数据。
     /// </summary>
     public PuloniaTaskOutcome(PuloniaTaskOutcomeKind kind, string message, JObject? data = null,
-        IEnumerable<PuloniaTaskEvidence>? evidence = null, string? reasonCode = null)
+        string? reasonCode = null)
     {
         Kind = kind;
         Message = message;
         ReasonCode = reasonCode;
         Data = data is null ? new JObject() : (JObject)data.DeepClone();
-        Evidence = new ReadOnlyCollection<PuloniaTaskEvidence>((evidence ?? []).ToArray());
     }
 
     /// <summary>
     /// 建立成功结果。
     /// </summary>
-    public static PuloniaTaskOutcome Success(string message, JObject? data = null,
-        IEnumerable<PuloniaTaskEvidence>? evidence = null)
-        => new(PuloniaTaskOutcomeKind.Succeeded, message, data, evidence);
+    public static PuloniaTaskOutcome Success(string message, JObject? data = null)
+        => new(PuloniaTaskOutcomeKind.Succeeded, message, data);
 
     /// <summary>
     /// 建立“执行结束但副作用未核验”的结果。
     /// </summary>
-    public static PuloniaTaskOutcome ExecutedUnverified(string message, JObject? data = null,
-        IEnumerable<PuloniaTaskEvidence>? evidence = null)
-        => new(PuloniaTaskOutcomeKind.ExecutedUnverified, message, data, evidence);
+    public static PuloniaTaskOutcome ExecutedUnverified(string message, JObject? data = null)
+        => new(PuloniaTaskOutcomeKind.ExecutedUnverified, message, data);
 
     /// <summary>
     /// 建立只确认部分副作用的结果。
     /// </summary>
-    public static PuloniaTaskOutcome Partial(string message, JObject? data = null,
-        IEnumerable<PuloniaTaskEvidence>? evidence = null)
-        => new(PuloniaTaskOutcomeKind.PartiallySucceeded, message, data, evidence);
+    public static PuloniaTaskOutcome Partial(string message, JObject? data = null)
+        => new(PuloniaTaskOutcomeKind.PartiallySucceeded, message, data);
 
     /// <summary>
     /// 建立失败结果。
     /// </summary>
-    public static PuloniaTaskOutcome Failure(string message, JObject? data = null,
-        IEnumerable<PuloniaTaskEvidence>? evidence = null, string? reasonCode = null)
-        => new(PuloniaTaskOutcomeKind.Failed, message, data, evidence, reasonCode);
+    public static PuloniaTaskOutcome Failure(string message, JObject? data = null, string? reasonCode = null)
+        => new(PuloniaTaskOutcomeKind.Failed, message, data, reasonCode);
 }

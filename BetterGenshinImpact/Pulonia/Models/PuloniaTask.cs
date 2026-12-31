@@ -35,19 +35,13 @@ public sealed class PuloniaTask
     [JsonProperty("path")]
     public string? Path { get; set; }
 
-    /// <summary>远程资源的明确来源与已确认仓库版本；旧 path 引用继续兼容读取。</summary>
+    /// <summary>仓库资源的定位，执行时读取本机仓库的当前内容；本地文件使用 path。</summary>
     [JsonProperty("resource", NullValueHandling = NullValueHandling.Ignore)]
     public ScriptResourceReference? Resource { get; set; }
 
     /// <summary>能力说明匹配使用的资源身份，远程来源包含仓库 ID。</summary>
     [JsonIgnore]
     public string? ResourceKey => Resource?.ScopeKey ?? Path;
-
-    /// <summary>
-    /// 创建或显式更新时固定的资源内容指纹；资源发生变化时拒绝静默执行。
-    /// </summary>
-    [JsonProperty("resource_version")]
-    public string? ResourceVersion { get; set; }
 
     /// <summary>
     /// 节点自身开关；关闭父组不修改子节点开关。
@@ -66,12 +60,6 @@ public sealed class PuloniaTask
     /// </summary>
     [JsonProperty("settings", Required = Required.DisallowNull)]
     public JObject Settings { get; set; } = new();
-
-    /// <summary>
-    /// 本节点使用的设置方案 ID；方案在设置链中先于本节点自身的 <see cref="Settings"/> 生效。
-    /// </summary>
-    [JsonProperty("profile_id", NullValueHandling = NullValueHandling.Ignore)]
-    public string? ProfileId { get; set; }
 
     /// <summary>
     /// 子任务顺序即执行顺序，叶子任务必须为空。

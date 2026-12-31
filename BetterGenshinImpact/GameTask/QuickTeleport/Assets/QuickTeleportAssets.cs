@@ -38,6 +38,16 @@ public sealed class QuickTeleportAssets
             BuildMapChooseIconRo("TheCatsTail.png", captureSize),
             BuildMapChooseIconRo("Train.png", captureSize),
             BuildMapChooseIconRo("Novokitezhgrad.png", captureSize),
+            BuildMapChooseIconRo("SnezhnayaReputation.png", captureSize),
+            BuildMapChooseIconRo("FirmamentMnemo.png", captureSize),
+            BuildMapChooseIconRo("FDBook.png", captureSize),
+            BuildMapChooseIconRo("Alcor.png", captureSize),
+            BuildMapChooseIconRo("NatlanWq_TKC.png", captureSize),
+            BuildMapChooseIconRo("OfferingNatlanTemple.png", captureSize),
+            BuildMapChooseIconRo("Prison.png", captureSize),
+            BuildMapChooseIconRo("Qunyuge.png", captureSize),
+            BuildMapChooseIconRo("Recluse.png", captureSize),
+            BuildMapChooseIconRo("ZapolyarnyPalace.png", captureSize),
         ];
         MapChooseIconRoList = mapChooseIconRoList.AsReadOnly();
         MapChooseIconGreyMatList = mapChooseIconRoList.ConvertAll(x => x.TemplateImageGreyMat ?? new Mat()).AsReadOnly();

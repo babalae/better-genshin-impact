@@ -9,9 +9,6 @@ namespace BetterGenshinImpact.ViewModel.Windows.Pulonia;
 /// </summary>
 public partial class PuloniaOneDragonSettingsDialogViewModel : ObservableObject, IDisposable
 {
-    /// <summary>编辑会话，提供更新资源和设置方案命令。</summary>
-    public PuloniaPlanEditingSession Session { get; }
-
     /// <summary>被编辑的清单步骤。</summary>
     public PuloniaTaskNodeViewModel Node { get; }
 
@@ -28,7 +25,6 @@ public partial class PuloniaOneDragonSettingsDialogViewModel : ObservableObject,
     public PuloniaOneDragonSettingsDialogViewModel(PuloniaPlanEditingSession session, PuloniaTaskNodeViewModel node,
         IPuloniaTaskSettingsDialogs? dialogs = null)
     {
-        Session = session;
         Node = node;
         Advanced = new PuloniaTaskNodeAdvancedSettingsViewModel(node.Document, node, dialogs, session);
     }

@@ -233,7 +233,7 @@ public sealed record MaskWindowDrawingEntry(MaskWindowDrawingGroup Group, IReadO
 ```csharp
 public interface IMaskWindowHost
 {
-    void Attach(nint gameHandle);                  // UI 线程。首次调用时创建窗口，绑定游戏窗口并显示
+    void Attach(RECT gameBounds);                  // UI 线程。首次调用时创建窗口，贴到游戏画面上并显示
     void Detach();                                 // UI 线程。隐藏窗口并解除绑定，窗口实例保留复用
     void Close();                                  // UI 线程。关闭并释放窗口（程序退出时）
     void ReportGameWindow(GameWindowState state);  // 任意线程，每帧可调；宿主去重后决定显隐、置顶、跟随
@@ -274,15 +274,19 @@ public readonly record struct MaskWindowState(bool IsVisible, Rect Bounds);
 public interface IMaskWindowMapState
 {
     /// 任意线程调用。字段为 null 表示不修改；多次调用合并为一个快照
-    void Update(bool? isInBigMap = null, Rect? bigMapViewport = null, Rect? miniMapViewport = null);
+    void Update(bool? isInBigMap = null, MaskMapViewport? bigMapViewport = null, MaskMapViewport? miniMapViewport = null);
 
     /// 退出大地图并清空两个视口。在任务开始、地图遮罩关闭时调用
     void Reset();
 }
 
-public sealed record MaskWindowMapSnapshot(bool IsInBigMap, Rect BigMapViewport, Rect MiniMapViewport);
+public sealed record MaskWindowMapSnapshot(bool IsInBigMap, MaskMapViewport BigMapViewport, MaskMapViewport MiniMapViewport);
+
+/// 视口及其所属地图，两者一起更新
+public readonly record struct MaskMapViewport(MapTypes MapType, Rect Rect);
 ```
 
+- 视口带有所属地图，ViewModel 据此切换点位，见[地图遮罩支持独立地图设计](map-mask-scenes.md)。
 - `MaskWindowMapState` 同时实现 `IMaskWindowSnapshotSource<MaskWindowMapSnapshot>`。
 - `MapMaskTrigger` 现有的合并逻辑（`PendingUiUpdate`、`TryScheduleUiApply`）拆成两部分：字段合并移到 `MaskWindowMapState.Update`，UI 调度交给 VM 的 `UiCoalescer`。
 - `PointsCanvas` 和 `MiniMapPointsCanvas` 新增 `Viewport` 依赖属性，绑定到 VM。`UpdateViewport` 改为私有方法，在依赖属性的回调中调用。
@@ -378,7 +382,7 @@ DI 容器
 | 技能 CD | `PutOrRemoveTextList("SkillCdText", list)`，由 `OnRender` 特判样式 | `SkillCdOverlayRenderer.Update(board, key, cds)`，分组类型为 `Feature`，颜色和字号由生产方写进 `MaskWindowDrawingTextStyle` |
 | 任务期间的提示 | 临时改写用户配置，再设置 `Topmost`、调用 `BringToTop`、`Refresh()` | `using var scope = capture.DrawingBoard.Scope(group)`，分组类型为 `Feature`；游戏在前台时遮罩本来就显示 |
 | 跟随与显隐 | `maskWindow.Invoke(HideSelf)`、`BeginInvoke(Show)`、`RefreshPosition()` | `_maskWindowHost.ReportGameWindow(state)` |
-| 启动 / 停止 | `new MaskWindow()`、`Show()`、`Hide()`、`Close()` | `GameRuntimeService.Started / Stopped` 中 `_maskWindowHost.Attach(handle)`、`Detach()` |
+| 启动 / 停止 | `new MaskWindow()`、`Show()`、`Hide()`、`Close()` | `GameRuntimeService.Started / Stopped` 中 `_maskWindowHost.Attach(画面区域)`、`Detach()` |
 | 大地图状态 | `vm.IsInBigMapUi = x`、`window.PointsCanvasControl.UpdateViewport(...)` | `Runtime?.MaskWindowMapState.Update(isInBigMap: x, bigMapViewport: r)` |
 | 任务开始 | `UIDispatcherHelper.Invoke(() => vm.IsInBigMapUi = false)`、`maskWindow.Invoke(Show)` | `Runtime?.MaskWindowMapState.Reset()`，显示交给下一帧的 `ReportGameWindow` |
 | 样式变更后刷新 | `MaskWindow.InstanceNullable()?.Refresh()` | 删除，由绑定自动重绘 |

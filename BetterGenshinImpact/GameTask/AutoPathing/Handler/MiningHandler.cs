@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.GameTask.AutoGeniusInvokation.Exception;
@@ -30,7 +32,10 @@ public class MiningHandler : IActionHandler
     /// </summary>
     private readonly AllConfig _config;
 
-    private readonly string[] _miningActions =
+    /// <summary>
+    /// 能挖矿的角色及其动作，按优先顺序排列，每项以角色名开头
+    /// </summary>
+    private static readonly string[] _miningActions =
     [
         "莉奈娅 moveby(0,2000),wait(0.5),charge(0.6),wait(0.5),click(middle),wait(0.1)",
         "爱诺 attack(1.5)",
@@ -55,6 +60,11 @@ public class MiningHandler : IActionHandler
         "凝光 attack(4.0)",
         "钟离 e(hold,wait)"
     ];
+
+    /// <summary>
+    /// 能挖矿的角色名，用于路线开始前检查队伍
+    /// </summary>
+    public static IReadOnlyList<string> AvatarNames { get; } = [.. _miningActions.Select(action => action.Split(' ')[0])];
     
 
     private readonly ScanPickTask _scanPickTask;

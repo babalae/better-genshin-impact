@@ -17,14 +17,14 @@ public static class PuloniaTaskFieldNames
         // 1. 独立任务常用参数
         { "resin_usage", "树脂使用" },
         { "domain_name", "秘境" }, { "boss_name", "首领" },
-        { "strategy_name", "战斗策略名称" }, { "combat_strategy_path", "战斗策略" },
-        { "team_name", "队伍名称" }, { "team", "队伍" }, { "fight_team_name", "队伍" },
+        { "combat", "战斗队伍" }, { "team_id", "战斗队伍" }, { "strategy", "战斗策略" },
+        { "strategy_name", "战斗策略名称" },
         { "revive_retry_count", "死亡重试次数" }, { "timeout", "战斗超时（秒）" },
         { "boss_num", "幽境首领序号" },
-        { "one_dragon_mode", "地脉花一条龙模式" }, { "max_artifact_star", "分解最大星级" },
+        { "one_dragon_mode", "开始前不传送回七天神像" }, { "max_artifact_star", "分解最大星级" },
         { "auto_artifact_salvage", "结束后分解圣遗物" }, { "reward_recognition_enabled", "识别奖励" },
         { "sunday_selected_value", "周日奖励序号" }, { "ley_line_outcrop_type", "地脉花类型" },
-        { "fight_config", "战斗设置" }, { "return_to_statue_after_each_round", "每轮结束回神像" },
+        { "return_to_statue_after_each_round", "每轮结束回神像" },
         { "friendship_team", "好感队伍" },
         { "scan_drops_after_reward_enabled", "领奖后扫描掉落物" },
         { "scan_drops_after_reward_seconds", "扫描掉落物时长（秒）" }, { "fight_end_delay", "战斗结束后等待（秒）" },
@@ -60,8 +60,8 @@ public static class PuloniaTaskFieldNames
         { "budget", "体力预算" }, { "steps", "执行步骤" },
 
         // 2. 战斗与结束检测子设置（一条龙设置卡片展开的战斗对象）
-        { "team_names", "战斗队伍" }, { "fight_finish_detect_enabled", "检测战斗结束" },
-        { "finish_detect_config", "战斗结束检测" }, { "action_scheduler_by_cd", "按冷却调度动作" },
+        { "fight_finish_detect_enabled", "检测战斗结束" },
+        { "finish_detect_config", "战斗结束检测" }, { "action_scheduler_by_cd", "按 CD 跳过出招" },
         { "only_pick_elite_drops_mode", "精英掉落拾取模式" }, { "pick_drops_after_fight_enabled", "战斗后拾取掉落物" },
         { "pick_drops_after_fight_seconds", "战斗后拾取时长（秒）" }, { "fast_check_enabled", "快速结束检测" },
         { "rotate_find_enemy_enabled", "旋转寻找敌人" }, { "fast_check_params", "快速检测参数" },
@@ -72,8 +72,9 @@ public static class PuloniaTaskFieldNames
         { "block_check_before_battle_seconds", "战斗开始后暂缓检测（秒）" },
         { "paimon_end_check_enabled", "派蒙图标辅助结束检测" }, { "paimon_end_check_delay", "派蒙检测延时（秒）" },
         { "battle_threshold_for_loot", "拾取前战斗次数" }, { "kazuha_pickup_enabled", "万叶辅助拾取" },
-        { "qin_double_pick_up", "琴二次拾取" }, { "guardian_avatar", "保护角色" },
-        { "guardian_combat_skip", "保护角色跳过战斗" }, { "guardian_avatar_hold", "保护角色长按技能" },
+        { "qin_double_pick_up", "琴二次拾取" }, { "guardian_avatar", "盾奶位" },
+        { "guardian_combat_skip", "盾奶位自动释放元素战技" }, { "guardian_avatar_hold", "盾奶位长按元素战技" },
+        { "guardian_burst_enabled", "盾奶位自动释放元素爆发" },
         { "burst_enabled", "使用元素爆发" }, { "kazuha_party_name", "万叶拾取队伍" },
         { "swimming_enabled", "游泳辅助" }, { "exp_based_pickup_enabled", "根据经验识别拾取" },
         { "enable_combat_targeting", "战斗目标锁定" }, { "lock_lost_wait_time", "目标丢失等待（秒）" },
@@ -82,18 +83,15 @@ public static class PuloniaTaskFieldNames
         { "damage_number_recognition_mode", "伤害数字识别方式" }, { "draw_recognition_results", "显示识别结果边框" },
 
         // 3. 地图追踪、JS 与录制回放的宿主设置
-        { "settings", "JS 脚本设置" }, { "party_name", "队伍名称" }, { "skip_party_switch", "跳过队伍切换" },
+        { "settings", "JS 脚本设置" }, { "party_name", "队伍名称" }, { "party_source", "队伍来源" }, { "party_team_id", "战斗队伍编号" }, { "skip_party_switch", "跳过队伍切换" },
         { "auto_pick_enabled", "自动拾取" }, { "auto_fight_enabled", "自动战斗" }, { "auto_skip_enabled", "自动跳过剧情" },
         { "with_delay", "按录制延时回放" }, { "country", "国家" },
 
-        // 4. Shell 与进程内 C# 参数
+        // 4. Shell 参数
         { "file_name", "程序或命令" }, { "arguments", "参数列表" }, { "working_directory", "工作目录" },
-        { "operation", "C# 操作名" }, { "values", "计算输入" }, { "delay_milliseconds", "延时（毫秒）" },
-        { "units", "额度单位" }, { "event_key", "事件键" }, { "occurred_at", "事件发生时间" },
-        { "report_twice", "重复报告事件（验收用）" },
 
         // 5. 运行记录与路线 CD 结果字段（时间字段按本机时间展示）
-        { "resource_version", "执行资源版本" }, { "run_id", "运行 ID" },
+        { "run_id", "运行 ID" },
         { "route_cd", "路线 CD 配置" }, { "route_material", "识别的材料或类别" },
         { "route_rule", "本次 CD 规则" }, { "route_rule_source", "规则依据" },
         { "route_last_success_at", "上次成功时间" }, { "route_next_eligible_at", "下次可执行时间" },

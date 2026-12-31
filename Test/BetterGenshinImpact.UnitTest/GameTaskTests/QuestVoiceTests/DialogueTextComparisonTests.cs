@@ -68,15 +68,4 @@ public sealed class DialogueTextComparisonTests
     [InlineData("KK晚安啦小可爱", false)]
     public void Initial_noise_requires_evidence(string raw, bool expected)
         => Assert.Equal(expected, DialogueTextComparison.RequiresInitialConfirmation(raw));
-
-    /// <summary>比较键规范化独立于 raw，内部标点与疑似噪声均保留。</summary>
-    [Fact]
-    public void Key_is_separate_from_raw_and_preserves_meaningful_characters()
-    {
-        const string raw = "Ｋ晚安啦， 小可爱！";
-        Assert.Equal("K晚安啦,小可爱!", DialogueTextComparison.CreateComparisonKey(raw));
-        Assert.Equal("Ｋ晚安啦， 小可爱！", raw);
-        Assert.NotEqual(DialogueTextComparison.CreateComparisonKey("不，行！"), DialogueTextComparison.CreateComparisonKey("不行！"));
-        Assert.Equal("", DialogueTextComparison.CreateComparisonKey(null));
-    }
 }

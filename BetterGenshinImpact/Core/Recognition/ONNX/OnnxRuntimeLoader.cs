@@ -139,7 +139,7 @@ public sealed class OnnxRuntimeLoader : IOnnxRuntimeSelection
                 FailureReason = $"{directoryName} 运行库版本为 {version}，与当前程序编译使用的 ONNX Runtime {RequiredVersion} 不一致。" +
                                 (deleted
                                     ? "已自动删除该插件并恢复默认 CPU 设置，如需继续使用请重新下载。"
-                                    : "插件可能正被其他进程占用，无法自动删除；已恢复默认 CPU 设置，请关闭其他实例后手动删除。");
+                                    : "插件可能正被其他进程占用，无法自动删除；已恢复默认 CPU 设置，请退出 BetterGI 后手动删除。");
             }
             else
             {

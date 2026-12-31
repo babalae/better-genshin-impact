@@ -441,6 +441,21 @@
                                 </ui:SymbolIcon.Style>
                             </ui:SymbolIcon>
                         </ui:Button>
+                        <ui:Button Command="{Binding ToggleRouteCommand}"
+                                   Style="{StaticResource GuideBarButton}"
+                                   ToolTip="{Binding RouteToolTip, Mode=OneWay}">
+                            <ui:SymbolIcon Symbol="Directions24">
+                                <ui:SymbolIcon.Style>
+                                    <Style BasedOn="{StaticResource ActiveIconBase}" TargetType="ui:SymbolIcon">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Config.RouteEnabled, Mode=OneWay}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ui:SymbolIcon.Style>
+                            </ui:SymbolIcon>
+                        </ui:Button>
                         <ui:Button Command="{Binding ToggleImmersiveCommand}"
                                    Style="{StaticResource GuideBarButton}"
                                    ToolTip="{Binding ImmersiveToolTip, Mode=OneWay}">
@@ -606,6 +621,11 @@
                                 <ui:MenuItem Command="{Binding ToggleDanmakuCommand}"
                                              Header="{i18n:T 弹幕（B 站）}"
                                              IsChecked="{Binding State.Danmaku, Mode=OneWay, TargetNullValue=False}" />
+                                <ui:MenuItem Command="{Binding ToggleGenerateRouteCommand}"
+                                             Header="{Binding RouteState.GenerateText, Mode=OneWay}"
+                                             Icon="{ui:SymbolIcon Directions24}"
+                                             IsEnabled="{Binding RouteState.CanGenerate, Mode=OneWay}"
+                                             ToolTip="{i18n:T 提前识别整个视频，以后打开时直接显示全程路线（B 站视频）}" />
                                 <ui:MenuItem Header="{i18n:T 网页缩放}" Icon="{ui:SymbolIcon Search24}">
                                     <b:Interaction.Behaviors>
                                         <behavior:MenuOptionsBehavior Options="{Binding ZoomOptions}" />
@@ -659,6 +679,11 @@
                                              Header="{i18n:T 字幕浮窗}"
                                              Icon="{ui:SymbolIcon ClosedCaption24}"
                                              IsChecked="{Binding Config.SubtitleWindowEnabled, Mode=OneWay}"
+                                             Visibility="{Binding ShowPlayExtras, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                                <ui:MenuItem Command="{Binding ToggleRouteCommand}"
+                                             Header="{i18n:T 视频跟跑}"
+                                             Icon="{ui:SymbolIcon Directions24}"
+                                             IsChecked="{Binding Config.RouteEnabled, Mode=OneWay}"
                                              Visibility="{Binding ShowPlayExtras, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
                                 <ui:MenuItem Command="{Binding ToggleInteractionCommand}"
                                              Header="{i18n:T 交互模式（在网页中输入文字）}"

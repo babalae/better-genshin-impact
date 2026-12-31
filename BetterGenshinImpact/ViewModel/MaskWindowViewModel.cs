@@ -1,8 +1,9 @@
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Mask;
-using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.AutoSkip;
 using BetterGenshinImpact.GameTask.SkillCd;
+using BetterGenshinImpact.GuideRoute.Mask;
+using BetterGenshinImpact.GuideRoute.Pointer;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.Ui;
 using System.ComponentModel;
@@ -27,6 +28,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
 using BetterGenshinImpact.GameTask.Common.Element.Assets;
+using BetterGenshinImpact.GameTask.Common.Map.Maps.Base;
 using BetterGenshinImpact.Service;
 using BetterGenshinImpact.Model.MaskMap;
 using BetterGenshinImpact.Service.Model;
@@ -73,7 +75,7 @@ namespace BetterGenshinImpact.ViewModel
         [ObservableProperty] private MaskWindowDrawingStyle _drawingStyle = MaskWindowDrawingStyle.Default;
 
         /// <summary>
-        /// 大地图点位视口（2048 级地图坐标）
+        /// 大地图点位视口（<see cref="_pointsMapType"/> 的底图坐标）
         /// </summary>
         [ObservableProperty] private Rect _bigMapViewport;
 
@@ -81,6 +83,26 @@ namespace BetterGenshinImpact.ViewModel
         /// 小地图点位视口
         /// </summary>
         [ObservableProperty] private Rect _miniMapViewport;
+
+        /// <summary>
+        /// 视频跟跑的路线
+        /// </summary>
+        [ObservableProperty] private MapRouteScene _routeScene = MapRouteScene.Empty;
+
+        /// <summary>
+        /// 路线使用的大地图视口，不在大地图界面时为空
+        /// </summary>
+        [ObservableProperty] private MaskMapViewport _routeBigMapViewport;
+
+        /// <summary>
+        /// 路线使用的小地图视口，在大地图界面时为空
+        /// </summary>
+        [ObservableProperty] private MaskMapViewport _routeMiniMapViewport;
+
+        /// <summary>
+        /// 屏幕指引：视频人物的方向和距离
+        /// </summary>
+        [ObservableProperty] private VideoPointerScene _pointerScene = VideoPointerScene.Hidden;
 
         /// <summary>
         /// 布局编辑模式或大地图界面需要交互，其余时候鼠标穿透到游戏
@@ -106,6 +128,11 @@ namespace BetterGenshinImpact.ViewModel
         /// 大地图点位遮罩（点位、点位选择器）：处于大地图界面且不在遮罩布局编辑模式时显示
         /// </summary>
         public bool IsBigMapMaskVisible => IsInBigMapUi && !Config.MaskWindowConfig.OverlayLayoutEditEnabled;
+
+        /// <summary>
+        /// 视频跟跑的路线和屏幕指引：遮罩布局编辑模式下隐藏。与地图遮罩是否开启无关
+        /// </summary>
+        public bool IsRouteVisible => !Config.MaskWindowConfig.OverlayLayoutEditEnabled;
 
         /// <summary>
         /// 点位加载提示：遮罩布局编辑模式下隐藏
@@ -156,6 +183,9 @@ namespace BetterGenshinImpact.ViewModel
         /// </summary>
         [ObservableProperty] private double _displayDpiScale = 1.0;
 
+        /// <summary>
+        /// 是否处于大地图界面，且需要显示大地图遮罩。地图遮罩或大地图遮罩关闭时始终为 false，鼠标保持穿透
+        /// </summary>
         [ObservableProperty] private bool _isInBigMapUi;
 
         [ObservableProperty] private bool _isMapPointPickerOpen;
@@ -234,6 +264,12 @@ namespace BetterGenshinImpact.ViewModel
         private CancellationTokenSource? _mapPointListCts;
         private int _mapLabelItemsLoadVersion;
         private int _mapPointsLoadVersion;
+
+        /// <summary>
+        /// <see cref="MapPoints"/> 所属的地图。跟随当前界面的视口切换，只在 UI 线程上读写
+        /// </summary>
+        private MapTypes _pointsMapType = MapTypes.Teyvat;
+
         private readonly HashSet<string> _hiddenMapPointIds = new(StringComparer.Ordinal);
         private readonly SemaphoreSlim _iconLoadSemaphore = new(10, 10);
         private bool _isRestoringMapMaskState;
@@ -270,11 +306,14 @@ namespace BetterGenshinImpact.ViewModel
             IMaskMapPointService maskMapPointService,
             IMaskWindowSnapshotSource<MaskWindowDrawingSnapshot> drawingSource,
             IMaskWindowSnapshotSource<MaskWindowMapSnapshot> mapSource,
+            IMaskWindowSnapshotSource<MapRouteScene> routeSource,
+            IMaskWindowSnapshotSource<VideoPointerScene> pointerSource,
             ILogger<MaskWindowViewModel> logger,
             GameRuntimeService runtimeService,
             IMaskWindowDrawingBoard drawingBoard)
         {
-            Config = configService.Get();
+            // 遮罩反映正在运行的触发器，任务运行期间不随界面切换账号
+            Config = configService.Runtime;
             _overlayMetricsService = overlayMetricsService;
             _maskMapPointService = maskMapPointService;
             _drawingSource = drawingSource;
@@ -291,10 +330,15 @@ namespace BetterGenshinImpact.ViewModel
             _metricsCoalescer = new UiCoalescer(ApplyPendingMetrics, priority: DispatcherPriority.Background);
             _drawingSource.Changed += _drawingCoalescer.Request;
             _mapSource.Changed += _mapCoalescer.Request;
+            // 路线由跟跑服务限频写入，这里只切换到界面线程
+            var routeCoalescer = new UiCoalescer(() => RouteScene = routeSource.Current);
+            routeSource.Changed += routeCoalescer.Request;
+            var pointerCoalescer = new UiCoalescer(() => PointerScene = pointerSource.Current);
+            pointerSource.Changed += pointerCoalescer.Request;
             Config.MaskWindowConfig.PropertyChanged += OnMaskWindowConfigPropertyChanged;
-            Config.AutoSkipConfig.PropertyChanged += OnAutoSkipConfigPropertyChanged;
-            Config.SkillCdConfig.PropertyChanged += OnSkillCdConfigPropertyChanged;
-            Config.MapMaskConfig.PropertyChanged += OnMapMaskConfigPropertyChanged;
+            Config.ObserveAccount(account => account.AutoSkipConfig, OnAutoSkipConfigPropertyChanged);
+            Config.ObserveAccount(account => account.SkillCdConfig, OnSkillCdConfigPropertyChanged);
+            Config.ObserveAccount(account => account.MapMaskConfig, OnMapMaskConfigPropertyChanged);
             DrawingStyle = CreateDrawingStyle();
 
             PointInfoPopup.ToggleHiddenRequested += (_, point) => ToggleMapPointHidden(point);
@@ -314,10 +358,50 @@ namespace BetterGenshinImpact.ViewModel
 
         private void ApplyMapSnapshot()
         {
-            var snapshot = _mapSource.Current;
+            var located = _mapSource.Current;
+            RouteBigMapViewport = located.IsInBigMap ? located.BigMapViewport : default;
+            RouteMiniMapViewport = located.IsInBigMap ? default : located.MiniMapViewport;
+
+            // 只开启视频跟跑时也有定位结果，此时不显示点位，也不能让点位选择器拦截鼠标
+            // 大地图遮罩关闭时，在大地图界面同样按没有定位结果处理
+            var mapMaskConfig = Config.MapMaskConfig;
+            var isMaskEnabled = mapMaskConfig.Enabled && (mapMaskConfig.BigMapMaskEnabled || !located.IsInBigMap);
+            var snapshot = isMaskEnabled ? located : MaskWindowMapSnapshot.Empty;
             IsInBigMapUi = snapshot.IsInBigMap;
-            BigMapViewport = snapshot.BigMapViewport;
-            MiniMapViewport = snapshot.MiniMapViewport;
+
+            // 没有定位结果时保留原来的点位，避免识别偶尔失败时反复加载
+            var active = snapshot.ActiveViewport;
+            if (active.HasArea && active.MapType != _pointsMapType)
+            {
+                SwitchPointsMap(active.MapType);
+            }
+
+            BigMapViewport = GetViewportOnPointsMap(snapshot.BigMapViewport);
+            MiniMapViewport = GetViewportOnPointsMap(snapshot.MiniMapViewport);
+        }
+
+        /// <summary>
+        /// 切换点位所属的地图：先清空旧地图的点位，再按已勾选的类型重新加载
+        /// </summary>
+        private void SwitchPointsMap(MapTypes mapType)
+        {
+            _pointsMapType = mapType;
+            PointInfoPopup.Close();
+            ReplaceMapPoints([]);
+            if (SelectedMapLabelItems.Count > 0)
+            {
+                StartRefreshSelectedMapPoints();
+            }
+
+            _ = RefreshMapLabelPointCountsAsync();
+        }
+
+        /// <summary>
+        /// 大、小地图共用一份点位，视口与点位不在同一张地图时返回空矩形
+        /// </summary>
+        private Rect GetViewportOnPointsMap(MaskMapViewport viewport)
+        {
+            return viewport.MapType == _pointsMapType ? viewport.Rect : default;
         }
 
         private void OnMaskWindowConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -354,7 +438,7 @@ namespace BetterGenshinImpact.ViewModel
         /// </summary>
         private void OnAutoSkipConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(AutoSkipConfig.SynopsisEnabled))
+            if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(AutoSkipConfig.SynopsisEnabled))
             {
                 OnPropertyChanged(nameof(IsSynopsisLayoutVisible));
             }
@@ -367,6 +451,7 @@ namespace BetterGenshinImpact.ViewModel
         {
             OnPropertyChanged(nameof(IsMiniMapMaskVisible));
             OnPropertyChanged(nameof(IsBigMapMaskVisible));
+            OnPropertyChanged(nameof(IsRouteVisible));
             OnPropertyChanged(nameof(IsMapPointsLoadingVisible));
 
             if (Config.MaskWindowConfig.OverlayLayoutEditEnabled)
@@ -377,13 +462,24 @@ namespace BetterGenshinImpact.ViewModel
         }
 
         /// <summary>
-        /// 小地图点位遮罩开关变化时刷新可见性
+        /// 小地图点位遮罩开关变化时刷新可见性；地图遮罩、大地图遮罩开关变化时重新决定是否显示点位
         /// </summary>
         private void OnMapMaskConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(MapMaskConfig.MiniMapMaskEnabled))
+            if (string.IsNullOrEmpty(e.PropertyName))
+            {
+                // 换了账号；可能在任务线程上触发，点位随合并刷新在界面线程上重新决定
+                OnPropertyChanged(nameof(IsMiniMapMaskVisible));
+                _mapCoalescer.Request();
+            }
+            else if (e.PropertyName == nameof(MapMaskConfig.MiniMapMaskEnabled))
             {
                 OnPropertyChanged(nameof(IsMiniMapMaskVisible));
+                RestoreMapPointsForMiniMap();
+            }
+            else if (e.PropertyName is nameof(MapMaskConfig.Enabled) or nameof(MapMaskConfig.BigMapMaskEnabled))
+            {
+                _mapCoalescer.Request();
             }
         }
 
@@ -399,6 +495,10 @@ namespace BetterGenshinImpact.ViewModel
         {
             switch (e.PropertyName)
             {
+                case null or "":
+                    OnPropertyChanged(nameof(IsSkillCdLayoutVisible));
+                    UpdateSkillCdLayout();
+                    break;
                 case nameof(SkillCdConfig.Enabled):
                     OnPropertyChanged(nameof(IsSkillCdLayoutVisible));
                     break;
@@ -467,11 +567,11 @@ namespace BetterGenshinImpact.ViewModel
             // VM 是单例，窗口重建后 Loaded 会再次触发，避免重复添加
             if (StatusList.Count == 0)
             {
-                StatusList.Add(new StatusItem("\uf256 拾取", Config.AutoPickConfig));
-                StatusList.Add(new StatusItem("\uf075 剧情", Config.AutoSkipConfig));
-                StatusList.Add(new StatusItem("\ue5c8 邀约", Config.AutoSkipConfig, "AutoHangoutEventEnabled"));
-                StatusList.Add(new StatusItem("\uf578 钓鱼", Config.AutoFishingConfig));
-                StatusList.Add(new StatusItem("\uf3c5 传送", Config.QuickTeleportConfig));
+                StatusList.Add(new StatusItem("\uf256 拾取", Config, account => account.AutoPickConfig));
+                StatusList.Add(new StatusItem("\uf075 剧情", Config, account => account.AutoSkipConfig));
+                StatusList.Add(new StatusItem("\ue5c8 邀约", Config, account => account.AutoSkipConfig, "AutoHangoutEventEnabled"));
+                StatusList.Add(new StatusItem("\uf578 钓鱼", Config, account => account.AutoFishingConfig));
+                StatusList.Add(new StatusItem("\uf3c5 传送", Config, account => account.QuickTeleportConfig));
             }
         }
 
@@ -496,6 +596,7 @@ namespace BetterGenshinImpact.ViewModel
             if (IsMapPointPickerOpen)
             {
                 await EnsureLabelTreeLoadedAsync();
+                await RefreshMapLabelPointCountsAsync();
             }
         }
 
@@ -584,9 +685,8 @@ namespace BetterGenshinImpact.ViewModel
         /// </summary>
         private void RecalculateScaleTo1080PRatio()
         {
-            // 截图器未启动时句柄为 0，取不到客户区，保留上次的值
-            var gameScreenRect = SystemControl.GetGameScreenRect(_runtimeService.Current?.Window.Handle ?? 0);
-            if (gameScreenRect.Width > 0 && gameScreenRect.Height > 0)
+            // 截图器未启动时没有游戏窗口，保留上次的值
+            if (_runtimeService.Current?.Window.Viewport is { Width: > 0, Height: > 0 } gameScreenRect)
             {
                 // 取宽高缩放比中的较小值，与 SystemInfo.ScaleTo1080PRatio / GameCaptureRegion.DeriveTo1080P 保持一致
                 ScaleTo1080PRatio = Math.Min(gameScreenRect.Width / 1920d, gameScreenRect.Height / 1080d);
@@ -949,6 +1049,36 @@ namespace BetterGenshinImpact.ViewModel
                 return;
             }
 
+            RestoreSavedMapPoints();
+        }
+
+        /// <summary>
+        /// 小地图从没有定位结果变为有结果时，加载已勾选的点位
+        /// </summary>
+        partial void OnMiniMapViewportChanged(Rect oldValue, Rect newValue)
+        {
+            if (oldValue.Width <= 0)
+            {
+                RestoreMapPointsForMiniMap();
+            }
+        }
+
+        /// <summary>
+        /// 小地图需要显示点位时加载已勾选的点位。大地图遮罩关闭时不会进入大地图的加载流程，只能由小地图触发
+        /// </summary>
+        private void RestoreMapPointsForMiniMap()
+        {
+            if (Config.MapMaskConfig.MiniMapMaskEnabled && MiniMapViewport.Width > 0)
+            {
+                RestoreSavedMapPoints();
+            }
+        }
+
+        /// <summary>
+        /// 程序启动后首次需要显示点位时，恢复上次勾选的点位。没有勾选过则不请求数据
+        /// </summary>
+        private void RestoreSavedMapPoints()
+        {
             if (!_isMapLabelTreeLoaded && HasSavedMapLabelSelection())
             {
                 _ = EnsureLabelTreeLoadedAsync();
@@ -998,6 +1128,8 @@ namespace BetterGenshinImpact.ViewModel
                 await SelectMapLabelCategory(MapLabelCategories.FirstOrDefault());
                 await RestoreSelectedMapLabelItemsFromStorageAsync();
                 _isMapLabelTreeLoaded = true;
+                // 加载期间用户可能已经打开选择列表
+                _ = RefreshMapLabelPointCountsAsync();
             }
             catch (Exception ex)
             {
@@ -1010,6 +1142,38 @@ namespace BetterGenshinImpact.ViewModel
                 // {
                 //     _ = EnsureLabelTreeLoadedAsync();
                 // }
+            }
+        }
+
+        /// <summary>
+        /// 把选择列表中的点位数刷新为当前地图的数量。选择列表打开时才查询
+        /// </summary>
+        private async Task RefreshMapLabelPointCountsAsync()
+        {
+            if (!_isMapLabelTreeLoaded || !IsMapPointPickerOpen)
+            {
+                return;
+            }
+
+            var mapType = _pointsMapType;
+            var loadVersion = _mapLabelTreeLoadVersion;
+            try
+            {
+                var counts = await _maskMapPointService.GetPointCountsAsync(mapType);
+                // 查询期间切换了地图或数据源，结果作废
+                if (mapType != _pointsMapType || loadVersion != _mapLabelTreeLoadVersion)
+                {
+                    return;
+                }
+
+                foreach (var item in MapLabelCategories.SelectMany(x => x.Items))
+                {
+                    item.PointCount = item.LabelIds.Sum(id => counts.GetValueOrDefault(id));
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "查询地图 {MapType} 的点位数时发生异常", mapType);
             }
         }
 
@@ -1070,9 +1234,10 @@ namespace BetterGenshinImpact.ViewModel
                 return null;
             }
 
-            return MapLabelCategories
-                .SelectMany(x => x.Items)
-                .FirstOrDefault(x => x.Id == id);
+            // 空荧酒馆的合并项以组内最小的物品 ID 为标识，新增地区后标识可能变小，此时按组内包含的 ID 查找
+            var items = MapLabelCategories.SelectMany(x => x.Items).ToList();
+            return items.FirstOrDefault(x => x.Id == id)
+                   ?? items.FirstOrDefault(x => x.LabelIds.Contains(id));
         }
 
         private void SaveSelectedMapLabelItemsToStorage()
@@ -1102,10 +1267,10 @@ namespace BetterGenshinImpact.ViewModel
             _mapPointListCts?.Cancel();
             _mapPointListCts = new CancellationTokenSource();
             var ct = _mapPointListCts.Token;
-            _ = RefreshSelectedMapPointsAsync(loadVersion, ct);
+            _ = RefreshSelectedMapPointsAsync(_pointsMapType, loadVersion, ct);
         }
 
-        private async Task RefreshSelectedMapPointsAsync(int loadVersion, CancellationToken ct)
+        private async Task RefreshSelectedMapPointsAsync(MapTypes mapType, int loadVersion, CancellationToken ct)
         {
             try
             {
@@ -1135,11 +1300,17 @@ namespace BetterGenshinImpact.ViewModel
                 }
 
                 var selectedModels = selectedItems.Select(x => x.ToModel()).ToList();
-                var result = await service.GetPointsAsync(selectedModels, ct);
+                var result = await service.GetPointsAsync(mapType, selectedModels, ct);
                 ct.ThrowIfCancellationRequested();
 
                 await Application.Current.Dispatcher.InvokeAsync(() =>
                 {
+                    // 排队等待 UI 线程期间可能又切换了地图或勾选，旧结果不能覆盖新点位
+                    if (ct.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
                     MapPointLabels = new ObservableCollection<MaskMapPointLabel>(result.Labels);
                     ReplaceMapPoints(result.Points);
                 }, DispatcherPriority.Background);
@@ -1522,8 +1693,12 @@ namespace BetterGenshinImpact.ViewModel
         public IReadOnlyList<string> LabelIds { get; }
         public string Name { get; }
         public string IconUrl { get; }
-        public int PointCount { get; }
         public string ParentId { get; }
+
+        /// <summary>
+        /// 当前地图上的点位数
+        /// </summary>
+        [ObservableProperty] private int _pointCount;
 
         [ObservableProperty] private ImageSource? _iconImage;
 

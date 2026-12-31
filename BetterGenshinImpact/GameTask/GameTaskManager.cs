@@ -14,6 +14,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using BetterGenshinImpact.GameTask.MapMask;
+using BetterGenshinImpact.GameTask.MapMask.Track;
 using BetterGenshinImpact.GameTask.SkillCd;
 using BetterGenshinImpact.GameTask.Runtime;
 using System;
@@ -27,7 +28,8 @@ internal class GameTaskManager
     /// </summary>
     /// <param name="runtime">本次截图会话绑定的运行环境，触发器在整个会话内只使用它</param>
     /// <param name="config">配置根</param>
-    public static List<ITaskTrigger> CreateTriggers(GameRuntime runtime, AllConfig config)
+    /// <param name="mapTrackRecorder">移动轨迹记录，由地图遮罩触发器使用</param>
+    public static List<ITaskTrigger> CreateTriggers(GameRuntime runtime, AllConfig config, MapTrackRecorder mapTrackRecorder)
     {
         List<ITaskTrigger> triggers =
         [
@@ -38,7 +40,7 @@ internal class GameTaskManager
             new AutoSkip.AutoSkipTrigger(runtime, config),
             new AutoFishing.AutoFishingTrigger(runtime, config),
             new AutoEat.AutoEatTrigger(runtime, config),
-            new MapMaskTrigger(runtime, config),
+            new MapMaskTrigger(runtime, config, mapTrackRecorder),
             new SkillCdTrigger(runtime, config),
         ];
 

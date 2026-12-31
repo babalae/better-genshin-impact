@@ -71,30 +71,6 @@ public sealed partial class ScriptRepositoryStore
         return Task.FromResult(GetRegistration(id));
     }
 
-    /// <summary>重新读取用户维护的本地仓库并发布当前版本；不会访问远端或修改任何任务引用。</summary>
-    public async Task RefreshLocalRepositoryAsync(string id, CancellationToken ct = default)
-    {
-        var registration = GetRegistration(id);
-        if (!registration.IsEnabled || registration.IsRemote)
-            throw new InvalidOperationException("只有已启用的本地仓库可以刷新目录。");
-        using var sourceAccess = await EnterSourceAccessAsync(registration.Directory, ct).ConfigureAwait(false);
-        await Task.Run(() =>
-        {
-            ct.ThrowIfCancellationRequested();
-            if (Repository.IsValid(registration.Directory))
-            {
-                using var repository = new Repository(registration.Directory);
-                if (repository.Head.Tip?.Tree["repo.json"]?.Target is not Blob)
-                    throw new IOException("本地 Git 仓库的当前提交没有 repo.json 索引。");
-            }
-            else
-            {
-                _ = ReadFileSourceInventory(registration.Directory, ct);
-            }
-        }, ct).ConfigureAwait(false);
-        NotifyUpdated(registration.Directory);
-    }
-
     /// <summary>导入前校验 ZIP 中唯一的仓库根、repo 目录和 repo.json 索引协议，不写入任何仓库目录。</summary>
     public async Task ValidateRepositoryZipAsync(string zipFilePath, CancellationToken ct = default)
     {

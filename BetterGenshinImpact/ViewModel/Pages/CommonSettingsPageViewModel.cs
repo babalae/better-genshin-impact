@@ -1,3 +1,6 @@
+using Wpf.Ui.Violeta.Controls;
+using BetterGenshinImpact.Pulonia.Services;
+using BetterGenshinImpact.ViewModel.Pages.Pulonia;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -56,6 +59,11 @@ namespace BetterGenshinImpact.ViewModel.Pages;
 public partial class CommonSettingsPageViewModel : ViewModel
 {
     private readonly IConfigService _configService;
+
+    /// <summary>
+    /// 账号资料，服务器时区保存在其中
+    /// </summary>
+    private readonly IPuloniaAccountService _accounts;
     private readonly INavigationService _navigationService;
 
     private readonly NotificationService _notificationService;
@@ -110,7 +118,8 @@ public partial class CommonSettingsPageViewModel : ViewModel
     [ObservableProperty]
     private string _storageSummaryText = "正在计算占用…";
 
-    private readonly TpConfig _tpConfig;
+    /// <summary>当前账号的传送设置。</summary>
+    private TpConfig _tpConfig => Config.TpConfig;
 
     private string _selectedArea = string.Empty;
 
@@ -132,13 +141,27 @@ public partial class CommonSettingsPageViewModel : ViewModel
             [ItemIconRecognitionMode.GridIcon] = "GridIcon"
         };
 
+    /// <summary>
+    /// “管理账号”窗口的入口
+    /// </summary>
+    private readonly IPuloniaWindowService _windows;
+
+    /// <summary>
+    /// 打开“管理账号”；只有一个账号时标题栏没有切换器，从这里添加第二个账号
+    /// </summary>
+    [RelayCommand]
+    private void ManageAccounts() => _windows.ShowAccounts();
+
     public CommonSettingsPageViewModel(IConfigService configService, INavigationService navigationService,
         NotificationService notificationService, CustomHtmlMaskService customHtmlMaskService,
         RecognitionTemplateEditorService recognitionTemplateEditorService, I18nService i18nService,
         ExternalAccessState externalAccessState, ExternalAccessTokenService externalAccessTokenService,
         IStorageService storageService, Func<StorageManagementWindow> storageManagementWindowFactory,
-        NetworkSettingsViewModel networkSettings, PluggableRegistry pluggables, GameTextService gameTextService)
+        NetworkSettingsViewModel networkSettings, PluggableRegistry pluggables, GameTextService gameTextService,
+        IPuloniaAccountService accounts, IPuloniaWindowService windows)
     {
+        _accounts = accounts;
+        _windows = windows;
         NetworkSettings = networkSettings;
         // OCR 模型是可插拔能力：可选项为内置的 PP-OCRv6 和已启用的 OCR 插件，与插件页“功能选择”保持同步
         OcrModel = new PluggableItemViewModel(pluggables, pluggables.GetDescriptor<IOcrService>());
@@ -146,7 +169,6 @@ public partial class CommonSettingsPageViewModel : ViewModel
         _storageManagementWindowFactory = storageManagementWindowFactory;
         Config = configService.Get();
         _configService = configService;
-        _tpConfig = Config.TpConfig;
         Config.MaskWindowConfig.EnsureOverlayMetricItems();
         _navigationService = navigationService;
         _notificationService = notificationService;
@@ -156,13 +178,8 @@ public partial class CommonSettingsPageViewModel : ViewModel
         _gameTextService = gameTextService;
         ExternalAccessState = externalAccessState;
         _externalAccessTokenService = externalAccessTokenService;
-        Config.ExternalAccessConfig.PropertyChanged += (_, args) =>
-        {
-            if (args.PropertyName == nameof(ExternalAccessConfig.AccessToken))
-            {
-                OnPropertyChanged(nameof(MaskedExternalAccessToken));
-            }
-        };
+        // 令牌在服务启动时才生成，状态变化后刷新显示
+        externalAccessState.PropertyChanged += (_, _) => OnPropertyChanged(nameof(MaskedExternalAccessToken));
         // 设置页需要可绑定对象，避免把 Dictionary<string, bool> 直接暴露给 XAML 并丢失固定枚举顺序。
         OverlayMetricItems = new ObservableCollection<OverlayMetricSettingItem>(
             OverlayMetricItemDefaults.AllItems.Select(item => new OverlayMetricSettingItem(Config.MaskWindowConfig, item, OnRefreshMaskSettings)));
@@ -170,6 +187,7 @@ public partial class CommonSettingsPageViewModel : ViewModel
         WeakReferenceMessenger.Default.Register<OverlaySettingsFocusMessage>(this, (_, message) => FocusOverlayStyleGroup(message.Kind));
         InitializeCountries();
         InitializeMiyousheCookie();
+        Config.AccountChanged += _ => LoadAccountSettings();
         // 界面语言、游戏语言列表随插件启用、停用变化
         RebuildUiLanguageOptions();
         _i18nService.LanguagesChanged += (_, _) => RebuildUiLanguageOptions();
@@ -206,7 +224,7 @@ public partial class CommonSettingsPageViewModel : ViewModel
     {
         get
         {
-            var token = Config.ExternalAccessConfig.AccessToken;
+            var token = _externalAccessTokenService.Token;
             if (string.IsNullOrEmpty(token))
             {
                 return "尚未生成";
@@ -282,7 +300,7 @@ public partial class CommonSettingsPageViewModel : ViewModel
         //            Owner = this,
         WebpageWindow cookieWin = new()
         {
-            Title = "日志分析",
+            Title = I18nService.Instance.Translate("日志分析"),
             Width = 800,
             Height = 600,
 
@@ -298,31 +316,76 @@ public partial class CommonSettingsPageViewModel : ViewModel
     [RelayCommand]
     private void CopyExternalAccessToken()
     {
-        var token = Config.ExternalAccessConfig.AccessToken;
+        var token = _externalAccessTokenService.Token;
         if (string.IsNullOrEmpty(token))
         {
-            ThemedMessageBox.Warning("访问令牌尚未生成。请先启用 HTTP API 或 MCP 后重启，或者点击“重新生成”。");
+            ThemedMessageBox.Warning(I18nService.Instance.Translate("访问令牌尚未生成。请先启用任意一项功能，或者点击“重新生成”。"));
             return;
         }
 
         Clipboard.SetDataObject(token);
-        ThemedMessageBox.Information("访问令牌已复制到剪贴板。");
+        ThemedMessageBox.Information(I18nService.Instance.Translate("访问令牌已复制到剪贴板。"));
     }
 
     /// <summary>
-    /// 重新生成访问令牌并立即使 HTTP API 与 MCP 使用新令牌。
+    /// 重新生成访问令牌；所有实例的 HTTP API、MCP 和实时日志立即使用新令牌。
     /// </summary>
     [RelayCommand]
     private void RegenerateExternalAccessToken()
     {
         _externalAccessTokenService.RegenerateToken();
         OnPropertyChanged(nameof(MaskedExternalAccessToken));
-        ThemedMessageBox.Information("访问令牌已重新生成，旧令牌立即失效。");
+        ThemedMessageBox.Information(I18nService.Instance.Translate("访问令牌已重新生成，旧令牌立即失效。"));
+    }
+
+    /// <summary>
+    /// 当前账号的服务器时区。保存在账号资料中，与“管理账号”窗口中的是同一项
+    /// </summary>
+    public TimeSpan ServerTimeZoneOffset
+    {
+        get => Config.Account.ServerTimeZoneOffset;
+        set
+        {
+            if (value != ServerTimeZoneOffset)
+            {
+                _ = SaveServerTimeZoneAsync(value);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 把服务器时区保存到当前账号的资料
+    /// </summary>
+    private async Task SaveServerTimeZoneAsync(TimeSpan offset)
+    {
+        try
+        {
+            await _accounts.SetServerTimeZoneAsync(_configService.Get().Software.CurrentAccountId, PuloniaServerTime.ToServerTimeZone(offset));
+        }
+        catch (Exception e)
+        {
+            Toast.Error(string.Format(I18nService.Instance.Translate("服务器时区保存失败：{0}"), e.Message));
+        }
+
+        OnPropertyChanged(nameof(ServerTimeZoneOffset));
+    }
+
+    /// <summary>
+    /// 切换账号后重新读取不能直接绑定到设置的部分
+    /// </summary>
+    private void LoadAccountSettings()
+    {
+        InitializeCountries();
+        OnPropertyChanged(nameof(SelectedCountry));
+        OnPropertyChanged(nameof(SelectedArea));
+        InitializeMiyousheCookie();
+        OnPropertyChanged(nameof(ServerTimeZoneOffset));
+        OverlayStyleSettingGroups.First(group => group.IsSynopsisGroup).ChangeSwitchOwner(Config.AutoSkipConfig);
     }
 
     private void InitializeMiyousheCookie()
     {
-        OtherConfig.Miyoushe mcfg = Config.OtherConfig.MiyousheConfig;
+        var mcfg = Config.AccountGeneralConfig.MiyousheConfig;
         if (mcfg.Cookie == string.Empty &&
             mcfg.LogSyncCookie)
         {
@@ -606,7 +669,7 @@ public partial class CommonSettingsPageViewModel : ViewModel
 
         var dialog = new OpenFileDialog
         {
-            Title = "选择脚本仓库压缩包",
+            Title = I18nService.Instance.Translate("选择脚本仓库压缩包"),
             Filter = "Zip Files (*.zip)|*.zip",
             Multiselect = false
         };
@@ -616,11 +679,11 @@ public partial class CommonSettingsPageViewModel : ViewModel
             try
             {
                 await ScriptRepoUpdater.Instance.ImportLocalRepoZip(dialog.FileName);
-                ThemedMessageBox.Information("脚本仓库离线包导入成功！");
+                ThemedMessageBox.Information(I18nService.Instance.Translate("脚本仓库离线包导入成功！"));
             }
             catch (Exception ex)
             {
-                ThemedMessageBox.Error($"脚本仓库离线包导入失败：{ex.Message}");
+                ThemedMessageBox.Error(string.Format(I18nService.Instance.Translate("脚本仓库离线包导入失败：{0}"), ex.Message));
             }
         }
     }
@@ -655,7 +718,7 @@ public partial class CommonSettingsPageViewModel : ViewModel
     [RelayCommand]
     private async Task CheckUpdateAlphaAsync()
     {
-        var result = await ThemedMessageBox.ShowAsync("测试版本非常不稳定！\n测试版本非常不稳定！\n测试版本非常不稳定！\n\n是否继续检查更新？", "警告", MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning);
+        var result = await ThemedMessageBox.ShowAsync(I18nService.Instance.Translate("测试版本非常不稳定！\n测试版本非常不稳定！\n测试版本非常不稳定！\n\n是否继续检查更新？"), I18nService.Instance.Translate("警告"), MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning);
         if (result != MessageBoxResult.Yes)
         {
             return;
@@ -797,7 +860,7 @@ public partial class CommonSettingsPageViewModel : ViewModel
         var dialog = new OpenFileDialog
         {
             Filter = "图片文件|*.png;*.jpg;*.jpeg;*.bmp;*.gif",
-            Title = "选择准星图片"
+            Title = I18nService.Instance.Translate("选择准星图片")
         };
         if (dialog.ShowDialog() == true)
         {
@@ -812,7 +875,7 @@ public partial class CommonSettingsPageViewModel : ViewModel
         {
             // 注意：不声明 *.webp —— WPF BitmapImage 原生不支持 WebP 解码，声明了会导致用户选中后加载失败
             Filter = "图片文件|*.png;*.jpg;*.jpeg;*.bmp;*.gif",
-            Title = "选择主窗口背景图片"
+            Title = I18nService.Instance.Translate("选择主窗口背景图片")
         };
         if (dialog.ShowDialog() == true)
         {
@@ -842,7 +905,7 @@ public partial class CommonSettingsPageViewModel : ViewModel
 public sealed class OverlayStyleSettingGroup : ObservableObject
 {
     // 开关所在的配置对象，通常是 MaskWindowConfig；剧情简介的开关在 AutoSkipConfig 上
-    private readonly object? _config;
+    private object? _config;
     private readonly System.Reflection.PropertyInfo? _switchProperty;
     private readonly Action? _onSwitchChanged;
     private bool _isExpanded;
@@ -865,13 +928,34 @@ public sealed class OverlayStyleSettingGroup : ObservableObject
         // 开关可能在其他页面被修改（如剧情简介开关），配置变化时同步刷新
         if (_switchProperty != null && config is INotifyPropertyChanged notifier)
         {
-            notifier.PropertyChanged += (_, e) =>
-            {
-                if (e.PropertyName == _switchProperty.Name)
-                {
-                    OnPropertyChanged(nameof(SwitchValue));
-                }
-            };
+            notifier.PropertyChanged += OnConfigPropertyChanged;
+        }
+    }
+
+    /// <summary>
+    /// 开关改为读写另一个账号的同一段设置
+    /// </summary>
+    /// <param name="config">新账号的设置，类型与原来相同</param>
+    public void ChangeSwitchOwner(INotifyPropertyChanged config)
+    {
+        if (_config is INotifyPropertyChanged previous)
+        {
+            previous.PropertyChanged -= OnConfigPropertyChanged;
+        }
+
+        _config = config;
+        config.PropertyChanged += OnConfigPropertyChanged;
+        OnPropertyChanged(nameof(SwitchValue));
+    }
+
+    /// <summary>
+    /// 开关在其他页面修改后刷新
+    /// </summary>
+    private void OnConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == _switchProperty?.Name)
+        {
+            OnPropertyChanged(nameof(SwitchValue));
         }
     }
 

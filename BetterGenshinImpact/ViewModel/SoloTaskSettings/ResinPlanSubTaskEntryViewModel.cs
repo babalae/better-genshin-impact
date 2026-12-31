@@ -1,5 +1,4 @@
-using System.Linq;
-using BetterGenshinImpact.GameTask.Common.Resin;
+using BetterGenshinImpact.ViewModel.Combat;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Newtonsoft.Json.Linq;
@@ -24,6 +23,12 @@ public sealed partial class ResinPlanSubTaskEntryViewModel : ObservableObject
     /// <summary>可选的子任务设置弹窗；隔离环境下只显示摘要。</summary>
     private readonly IResinPlanSettingsDialogs? _dialogs;
 
+    /// <summary>可选的战斗队伍目录，用于摘要显示队伍名。</summary>
+    private readonly ICombatTeamService? _combatTeams;
+
+    /// <summary>计划默认战斗队伍；为空时使用全局默认。</summary>
+    private string? _planTeamId;
+
     /// <summary>子任务设置说明。</summary>
     public ResinPlanSubTaskSpec Spec { get; }
 
@@ -41,25 +46,8 @@ public sealed partial class ResinPlanSubTaskEntryViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(Summary))]
     private JObject _param;
 
-    /// <summary>卡片摘要：列出已填写的关键设置。</summary>
-    public string Summary
-    {
-        get
-        {
-            var parts = Spec.SummaryFields
-                .Select(item => (item.Label, Value: Param[item.Field] is JValue { Value: not null } value ? value.ToString() : string.Empty))
-                .Where(item => item.Value.Length > 0)
-                .Select(item => $"{item.Label}：{item.Value}")
-                .ToList();
-            // 树脂使用由子任务自己决定时（首领），摘要同时显示次数，卡片上即可看到讨伐几次
-            if (Spec.ReadResinUsage(Param) is { } resin && Spec.ResinCapability is { } capability)
-            {
-                parts.Add("树脂：" + ResinUsageText.Summary(resin, capability));
-            }
-
-            return parts.Count == 0 ? "使用默认设置" : string.Join(" · ", parts);
-        }
-    }
+    /// <summary>实际使用的战斗队伍，例如“主队（默认）”。</summary>
+    public string Summary => CombatTeamText.Describe(Param["combat"], _planTeamId, _combatTeams?.Teams);
 
     /// <summary>是否可以打开子任务设置弹窗。</summary>
     public bool CanEdit => _dialogs is not null;
@@ -69,11 +57,13 @@ public sealed partial class ResinPlanSubTaskEntryViewModel : ObservableObject
     /// <param name="original">体力计划的当前有效参数。</param>
     /// <param name="defaultEnabled">参数缺失时的参与开关。</param>
     /// <param name="dialogs">可选的子任务设置弹窗。</param>
+    /// <param name="combatTeams">可选的战斗队伍目录。</param>
     public ResinPlanSubTaskEntryViewModel(ResinPlanSubTaskSpec spec, JObject original, bool defaultEnabled,
-        IResinPlanSettingsDialogs? dialogs)
+        IResinPlanSettingsDialogs? dialogs, ICombatTeamService? combatTeams = null)
     {
         Spec = spec;
         _dialogs = dialogs;
+        _combatTeams = combatTeams;
         _original = original[spec.Key] as JObject;
         _originalEnabled = _original?["enabled"] is { Type: JTokenType.Boolean } enabled ? enabled.Value<bool>() : defaultEnabled;
         _originalParam = _original?["param"] as JObject ?? new JObject();
@@ -81,11 +71,39 @@ public sealed partial class ResinPlanSubTaskEntryViewModel : ObservableObject
         _param = (JObject)_originalParam.DeepClone();
     }
 
+    /// <summary>读取一个文本或数字参数，供设置页直接展示。</summary>
+    /// <param name="field">参数名。</param>
+    /// <returns>参数文字；缺失或为 null 时为空字符串。</returns>
+    public string GetText(string field) => Param[field] is JValue { Value: { } value } ? value.ToString() ?? string.Empty : string.Empty;
+
+    /// <summary>修改一个参数；值没有变化时不产生编辑。</summary>
+    /// <param name="field">参数名。</param>
+    /// <param name="value">新值。</param>
+    public void SetValue(string field, JToken value)
+    {
+        if (JToken.DeepEquals(Param[field], value))
+        {
+            return;
+        }
+
+        var edited = (JObject)Param.DeepClone();
+        edited[field] = value;
+        Param = edited;
+    }
+
+    /// <summary>计划默认战斗队伍或战斗队伍目录变化后刷新摘要。</summary>
+    /// <param name="planTeamId">计划默认战斗队伍；没有设置时为 null。</param>
+    public void SetPlanCombatTeam(string? planTeamId)
+    {
+        _planTeamId = planTeamId;
+        OnPropertyChanged(nameof(Summary));
+    }
+
     /// <summary>打开子任务设置弹窗；确定后只更新本页草稿，提交仍由宿主负责。</summary>
     [RelayCommand(CanExecute = nameof(CanEdit))]
     private void Edit()
     {
-        if (_dialogs?.EditSubTask(Spec, Param) is { } edited)
+        if (_dialogs?.EditSubTask(Spec, Param, _planTeamId) is { } edited)
         {
             Param = edited;
         }

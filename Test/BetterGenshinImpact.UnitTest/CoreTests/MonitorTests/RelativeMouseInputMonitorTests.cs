@@ -121,38 +121,6 @@ public class RelativeMouseInputMonitorTests
     }
 
     [Fact]
-    public void RawInputParser_ShouldReturnSignedRelativeMovement()
-    {
-        var rawInput = CreateMouseRawInput(
-            User32.MouseState.MOUSE_MOVE_RELATIVE,
-            -7,
-            11);
-
-        var result = RawInputMonitor.TryGetRelativeMovement(
-            rawInput,
-            out int deltaX,
-            out int deltaY);
-
-        Assert.True(result);
-        Assert.Equal(-7, deltaX);
-        Assert.Equal(11, deltaY);
-    }
-
-    [Fact]
-    public void RawInputParser_ShouldIgnoreAbsoluteMovement()
-    {
-        var rawInput = CreateMouseRawInput(
-            User32.MouseState.MOUSE_MOVE_ABSOLUTE,
-            100,
-            200);
-
-        Assert.False(RawInputMonitor.TryGetRelativeMovement(
-            rawInput,
-            out _,
-            out _));
-    }
-
-    [Fact]
     public void RawInputParser_ShouldIgnoreNonMouseAndZeroMovement()
     {
         var keyboardInput = new User32.RAWINPUT

@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+﻿using System.Collections.Concurrent;
 using BetterGenshinImpact.GameTask.Common.Map.Maps.Base;
 using BetterGenshinImpact.Service;
 
@@ -6,7 +6,8 @@ namespace BetterGenshinImpact.GameTask.Common.Map.Maps;
 
 public static class MapManager
 {
-    private static readonly Dictionary<string, ISceneMap> _maps = new();
+    // 遮罩的后台线程、点位加载和寻路会同时取不同的地图，锁外也有读取，因此用并发字典
+    private static readonly ConcurrentDictionary<string, ISceneMap> _maps = new();
     private static readonly object LockObject = new();
 
     public static ISceneMap GetMap(string mapName, string matchingMethod)

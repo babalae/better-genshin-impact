@@ -1,7 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.Linq;
 using Newtonsoft.Json.Linq;
 
 namespace BetterGenshinImpact.Pulonia.Models;
@@ -62,11 +59,6 @@ public sealed class PuloniaTaskNodeResult
     public PuloniaTaskOutcomeKind OutcomeKind { get; }
 
     /// <summary>
-    /// 本次尝试保留的结构化证据。
-    /// </summary>
-    public IReadOnlyList<PuloniaTaskEvidence> Evidence { get; }
-
-    /// <summary>
     /// 执行器给出的机器可读原因码；没有时为 null。
     /// </summary>
     public string? ReasonCode { get; }
@@ -76,8 +68,7 @@ public sealed class PuloniaTaskNodeResult
     /// </summary>
     public PuloniaTaskNodeResult(string taskAddress, string taskName, string taskType, int attempt,
         PuloniaTaskNodeStatus status, string message, DateTimeOffset startedAt, DateTimeOffset finishedAt,
-        JObject? data = null, PuloniaTaskOutcomeKind? outcomeKind = null,
-        IEnumerable<PuloniaTaskEvidence>? evidence = null, string? reasonCode = null)
+        JObject? data = null, PuloniaTaskOutcomeKind? outcomeKind = null, string? reasonCode = null)
     {
         ReasonCode = reasonCode;
         TaskAddress = taskAddress;
@@ -97,6 +88,5 @@ public sealed class PuloniaTaskNodeResult
             PuloniaTaskNodeStatus.NeedsAttention => PuloniaTaskOutcomeKind.NeedsAttention,
             _ => PuloniaTaskOutcomeKind.Failed
         };
-        Evidence = new ReadOnlyCollection<PuloniaTaskEvidence>((evidence ?? []).ToArray());
     }
 }

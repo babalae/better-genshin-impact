@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640" viewBox="0 0 1200 640" role="img" aria-label="视频跟跑示意图">
+<style>text { font-family: 'Microsoft YaHei UI', 'Segoe UI', 'Noto Sans CJK SC', sans-serif; }</style>
+<rect width="1200" height="640" fill="#F3F3F3"/>
+<text x="24" y="34" font-size="15" fill="#1A1A1A" font-weight="600" text-anchor="start">1. 位置都按视频时间保存</text>
+<rect x="40" y="104" width="1120" height="14" rx="7" fill="#DADDE0"/>
+<rect x="40" y="104" width="380.8" height="14" rx="7" fill="#8E9AA6"/>
+<rect x="413.8" y="104" width="499.8" height="14" fill="#35D0FF"/>
+<rect x="419.3" y="96" width="3" height="30" fill="#1A1A1A"/>
+<text x="420.8" y="88" font-size="13" fill="#1A1A1A" font-weight="400" text-anchor="middle">你的进度（按你的位置算出）</text>
+<circle cx="566.4" cy="111" r="9" fill="#FFB020" stroke="#10202C" stroke-width="2"/>
+<text x="566.4" y="144" font-size="13" fill="#1A1A1A" font-weight="400" text-anchor="middle">播放头（小窗正在放的画面）</text>
+<rect x="912.1" y="96" width="3" height="30" fill="#0B6E93"/>
+<text x="913.6" y="88" font-size="13" fill="#0B6E93" font-weight="400" text-anchor="middle">已识别到这里，最多提前约 70 秒</text>
+<text x="208.0" y="144" font-size="13" fill="#5B6670" font-weight="400" text-anchor="middle">走过的</text>
+<text x="768.0" y="144" font-size="13" fill="#0B6E93" font-weight="400" text-anchor="middle">接下来的路线</text>
+<text x="1048.0" y="144" font-size="13" fill="#7A7A7A" font-weight="400" text-anchor="middle">还没缓冲</text>
+<text x="24" y="196" font-size="15" fill="#1A1A1A" font-weight="600" text-anchor="start">2. 小地图遮罩</text>
+<circle cx="126" cy="330" r="96" fill="#5E7F63" stroke="#E9E2CF" stroke-width="4"/>
+<clipPath id="c126"><circle cx="126" cy="330" r="93"/></clipPath>
+<g clip-path="url(#c126)"><path d="M16 300 Q96 270 116 350 T236 390 L236 440 L16 440 Z" fill="#4F8EA0"/><path d="M136 230 Q186 260 236 250 L236 220 Z" fill="#7C9A6B"/></g>
+<text x="126" y="456" font-size="14" fill="#1A1A1A" font-weight="600" text-anchor="middle">跟着路线走</text>
+<text x="126" y="478" font-size="12.5" fill="#555" font-weight="400" text-anchor="middle">灰色是走过的，蓝色是接下来的</text>
+<text x="126" y="497" font-size="12.5" fill="#555" font-weight="400" text-anchor="middle">橙点是视频里的人</text>
+<g clip-path="url(#c126)">
+<path d="M106 440 Q80 380 126 330" fill="none" stroke="#10202C" stroke-opacity=".55" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M106 440 Q80 380 126 330" fill="none" stroke="#8E9AA6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M126 330 Q152 300 146 270 T198 220" fill="none" stroke="#10202C" stroke-opacity=".55" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M126 330 Q152 300 146 270 T198 220" fill="none" stroke="#35D0FF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<path d="M-5 3 L0 -4 L5 3" transform="translate(145 300) rotate(8)" fill="none" stroke="#0A3344" stroke-width="2"/>
+<circle cx="147" cy="256" r="7" fill="#FFB020" stroke="#10202C" stroke-width="2"/>
+<path d="M126 320 L133 338 L126 334 L119 338 Z" fill="#FFFFFF" stroke="#10202C" stroke-width="1.5"/>
+<circle cx="352" cy="330" r="96" fill="#5E7F63" stroke="#E9E2CF" stroke-width="4"/>
+<clipPath id="c352"><circle cx="352" cy="330" r="93"/></clipPath>
+<g clip-path="url(#c352)"><path d="M242 300 Q322 270 342 350 T462 390 L462 440 L242 440 Z" fill="#4F8EA0"/><path d="M362 230 Q412 260 462 250 L462 220 Z" fill="#7C9A6B"/></g>
+<text x="352" y="456" font-size="14" fill="#1A1A1A" font-weight="600" text-anchor="middle">路线不在画面内</text>
+<text x="352" y="478" font-size="12.5" fill="#555" font-weight="400" text-anchor="middle">边缘箭头指向该去的位置</text>
+<text x="352" y="497" font-size="12.5" fill="#555" font-weight="400" text-anchor="middle">并显示距离</text>
+<path d="M352 320 L359 338 L352 334 L345 338 Z" fill="#FFFFFF" stroke="#10202C" stroke-width="1.5"/>
+<g transform="translate(352 330) rotate(58)"><path d="M0 -86 L11 -65 L0 -71 L-11 -65 Z" fill="#35D0FF" stroke="#10202C" stroke-width="2"/></g>
+<rect x="356" y="296" width="52" height="21" rx="10.5" fill="#10202C" fill-opacity=".8"/>
+<text x="382" y="311" font-size="12.5" fill="#FFFFFF" font-weight="600" text-anchor="middle">240 m</text>
+<circle cx="578" cy="330" r="96" fill="#5E7F63" stroke="#E9E2CF" stroke-width="4"/>
+<clipPath id="c578"><circle cx="578" cy="330" r="93"/></clipPath>
+<g clip-path="url(#c578)"><path d="M468 300 Q548 270 568 350 T688 390 L688 440 L468 440 Z" fill="#4F8EA0"/><path d="M588 230 Q638 260 688 250 L688 220 Z" fill="#7C9A6B"/></g>
+<text x="578" y="456" font-size="14" fill="#1A1A1A" font-weight="600" text-anchor="middle">本段走完，视频传送了</text>
+<text x="578" y="478" font-size="12.5" fill="#555" font-weight="400" text-anchor="middle">显示传送图标</text>
+<text x="578" y="497" font-size="12.5" fill="#555" font-weight="400" text-anchor="middle">打开大地图看下一段起点</text>
+<g clip-path="url(#c578)">
+<path d="M488 372 Q538 350 578 330" fill="none" stroke="#10202C" stroke-opacity=".55" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M488 372 Q538 350 578 330" fill="none" stroke="#8E9AA6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<circle cx="614" cy="300" r="15" fill="#FFFFFF" stroke="#0B6E93" stroke-width="2.5"/><path d="M614 290 L621 300 L614 310 L607 300 Z" fill="#0B6E93"/>
+<path d="M578 320 L585 338 L578 334 L571 338 Z" fill="#FFFFFF" stroke="#10202C" stroke-width="1.5"/>
+<text x="716" y="196" font-size="15" fill="#1A1A1A" font-weight="600" text-anchor="start">3. 大地图遮罩</text>
+<clipPath id="b"><rect x="716" y="214" width="460" height="306" rx="8"/></clipPath>
+<g clip-path="url(#b)"><rect x="716" y="214" width="460" height="306" fill="#5E7F63"/><path d="M700 440 Q820 380 900 460 T1100 440 T1200 400 L1200 540 L700 540 Z" fill="#4F8EA0"/><path d="M980 200 Q1010 270 1090 270 T1200 320 L1200 200 Z" fill="#8DA374"/></g>
+<path d="M760 400 Q790 330 850 340" fill="none" stroke="#10202C" stroke-opacity=".55" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M760 400 Q790 330 850 340" fill="none" stroke="#8E9AA6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M850 340 Q900 350 905 300 T960 256" fill="none" stroke="#10202C" stroke-opacity=".55" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M850 340 Q900 350 905 300 T960 256" fill="none" stroke="#35D0FF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M960 256 Q1040 300 1040 380" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-dasharray="3 6"/>
+<path d="M1040 380 Q1090 360 1100 400 T1150 440" fill="none" stroke="#10202C" stroke-opacity=".55" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1040 380 Q1090 360 1100 400 T1150 440" fill="none" stroke="#35D0FF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="760" cy="400" r="11" fill="#FFFFFF" stroke="#0B6E93" stroke-width="2"/>
+<text x="760" y="404.5" font-size="12.5" fill="#0B6E93" font-weight="700" text-anchor="middle">1</text>
+<circle cx="1040" cy="380" r="11" fill="#FFFFFF" stroke="#0B6E93" stroke-width="2"/>
+<text x="1040" y="384.5" font-size="12.5" fill="#0B6E93" font-weight="700" text-anchor="middle">2</text>
+<circle cx="898" cy="325" r="7" fill="#FFB020" stroke="#10202C" stroke-width="2"/>
+<path d="M850 330 L857 348 L850 344 L843 348 Z" fill="#FFFFFF" stroke="#10202C" stroke-width="1.5"/>
+<rect x="962" y="316" width="62" height="21" rx="10.5" fill="#10202C" fill-opacity=".8"/>
+<text x="993" y="331" font-size="12.5" fill="#FFFFFF" font-weight="600" text-anchor="middle">传送</text>
+<text x="946" y="546" font-size="12.5" fill="#555" font-weight="400" text-anchor="middle">画出全部已识别的路线，每段起点有编号</text>
+<text x="24" y="606" font-size="13" fill="#1A1A1A" font-weight="600" text-anchor="start">图例</text>
+<path d="M70 601 L110 601" fill="none" stroke="#10202C" stroke-opacity=".55" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M70 601 L110 601" fill="none" stroke="#8E9AA6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="120" y="606" font-size="13" fill="#1A1A1A" font-weight="400" text-anchor="start">走过的</text>
+<path d="M190 601 L230 601" fill="none" stroke="#10202C" stroke-opacity=".55" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M190 601 L230 601" fill="none" stroke="#35D0FF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="240" y="606" font-size="13" fill="#1A1A1A" font-weight="400" text-anchor="start">接下来的</text>
+<circle cx="330" cy="601" r="7" fill="#FFB020" stroke="#10202C" stroke-width="2"/>
+<text x="344" y="606" font-size="13" fill="#1A1A1A" font-weight="400" text-anchor="start">视频播放到的位置</text>
+<path d="M484 592 L491 610 L484 606 L477 610 Z" fill="#FFFFFF" stroke="#10202C" stroke-width="1.5"/>
+<text x="498" y="606" font-size="13" fill="#1A1A1A" font-weight="400" text-anchor="start">你的位置（游戏自带）</text>
+<circle cx="666" cy="601" r="11" fill="#FFFFFF" stroke="#0B6E93" stroke-width="2"/>
+<text x="666" y="605.5" font-size="12.5" fill="#0B6E93" font-weight="700" text-anchor="middle">1</text>
+<text x="684" y="606" font-size="13" fill="#1A1A1A" font-weight="400" text-anchor="start">路段起点</text>
+</svg>

@@ -14,11 +14,13 @@ public sealed class PuloniaTaskPlan
     /// 当前支持的文件格式版本。
     /// </summary>
     /// <remarks>
-    /// 版本 3 以共享设置（settings、profile_id）取代预设和分组公共参数；
-    /// 版本 4 以单值运行账户设置 <c>account_id</c> 取代账号绑定列表 <c>accounts</c>，并删除触发器的 <c>account_id</c>。
+    /// 版本 3 以共享设置（settings）取代预设和分组公共参数；
+    /// 版本 4 以单值运行账号设置 <c>account_id</c> 取代账号绑定列表 <c>accounts</c>，并删除触发器的 <c>account_id</c>；
+    /// 版本 5 删除资源版本字段（<c>resource_version</c>、<c>source.version</c>、<c>resource.approved_revision</c>），任务总是使用本机仓库的当前内容；
+    /// 版本 6 增加计划默认战斗队伍 <c>combat_team_id</c>，秘境、首领、幽境危战和地脉花的队伍、策略与战斗配置字段合并为 <c>combat</c>。
     /// 开发期不转换也不读取旧版本，旧计划文件需要删除后重建。
     /// </remarks>
-    public const int CurrentSchemaVersion = 4;
+    public const int CurrentSchemaVersion = 6;
 
     /// <summary>
     /// 稳定计划 ID，同时作为存储文件名。
@@ -51,7 +53,7 @@ public sealed class PuloniaTaskPlan
     public string? Description { get; set; }
 
     /// <summary>
-    /// 计划用途标记，仅用于界面归属分组，不参与执行逻辑；旧文件缺省时按普通计划读取。
+    /// 计划用途标记，用于界面归属分组和选择通知事件，不影响任务执行；旧文件缺省时按普通计划读取。
     /// </summary>
     [JsonProperty("purpose", Required = Required.DisallowNull)]
     public PuloniaTaskPlanPurpose Purpose { get; set; } = PuloniaTaskPlanPurpose.General;
@@ -69,9 +71,27 @@ public sealed class PuloniaTaskPlan
     public List<PuloniaTaskTrigger> Triggers { get; set; } = [];
 
     /// <summary>
-    /// 运行账户设置：为空（默认）表示跟随实例当前账户，不切换；<c>acc_…</c> 表示指定账户，必要时先切换到该账户。
-    /// 普通计划和一条龙都支持；只能指定填写了 UID 的账户，由运行准备检查。
+    /// 旧版本保存的运行账号。计划由全部账号共用，为谁运行在开始时或触发器中选择；只为能读取旧计划而保留，保存时不写出。
     /// </summary>
     [JsonProperty("account_id")]
-    public string? AccountId { get; set; }
+    private string? LegacyAccountId
+    {
+        set { }
+    }
+
+    /// <summary>
+    /// 计划默认战斗队伍 <c>cbt_…</c>，计划内没有自己选择队伍的战斗任务都使用它。
+    /// 为空时依次使用引用本计划的外层计划的默认队伍和全局默认队伍；队伍是否存在由运行准备检查。
+    /// </summary>
+    [JsonProperty("combat_team_id")]
+    public string? CombatTeamId { get; set; }
+
+    /// <summary>
+    /// “完成后”设置：通知、检查每日奖励和关闭操作。只对直接运行的计划生效，被引用时忽略。
+    /// </summary>
+    [JsonProperty("completion", Required = Required.DisallowNull)]
+    public PuloniaPlanCompletion Completion { get; set; } = new();
+
+    /// <summary>没有设置“完成后”时不写出，已有计划文件的内容不变。</summary>
+    public bool ShouldSerializeCompletion() => Completion != new PuloniaPlanCompletion();
 }

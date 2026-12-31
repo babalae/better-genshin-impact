@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using BetterGenshinImpact.GuideRoute.Capture;
 using BetterGenshinImpact.Infrastructure.WebView;
 using BetterGenshinImpact.Service.Guide;
 using BetterGenshinImpact.View.Controls.Guide;
@@ -78,6 +79,9 @@ public partial class GuideWindow : Window, IGuideWindowView
 
     /// <inheritdoc />
     public IGuidePlayer Player => _bridge;
+
+    /// <inheritdoc />
+    public IGuideFrameSource Frames => _bridge.Frames;
 
     /// <inheritdoc />
     public nint Handle => new WindowInteropHelper(this).EnsureHandle();
