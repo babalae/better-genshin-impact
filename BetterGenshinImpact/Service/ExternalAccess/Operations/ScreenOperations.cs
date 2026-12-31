@@ -125,7 +125,7 @@ public sealed class ScreenOperations(GameRuntimeService runtimeService, OcrFacto
     private const int MaxResultCount = 100;
 
     /// <summary>取得窗口和界面状态。</summary>
-    [ExternalOperation("screen.getState", ExternalAccessLevel.Read,
+    [ExternalOperation("screen.getState", ExternalPermission.Read,
         "查看游戏窗口和当前界面：是否在前台、是否最小化、画面大小，以及处于主界面（main）、对话（talk）、大地图（bigMap）还是其他界面（unknown）", Exposure = ExternalExposure.Public, RunsInGame = true)]
     public ScreenStateDto GetState()
     {
@@ -142,13 +142,13 @@ public sealed class ScreenOperations(GameRuntimeService runtimeService, OcrFacto
     }
 
     /// <summary>识别画面中的文字。</summary>
-    [ExternalOperation("screen.readText", ExternalAccessLevel.Read,
+    [ExternalOperation("screen.readText", ExternalPermission.Read,
         "识别游戏画面中的文字及其位置，点击时用 centerX、centerY；可以只识别一块区域、只找指定的文字，或等待文字出现。没有找到时返回空列表", Exposure = ExternalExposure.Public, RunsInGame = true)]
     public Task<IReadOnlyList<ScreenText>> ReadTextAsync(ReadScreenTextRequest request, CancellationToken ct)
         => LookAsync(frame => frame.ReadText(ocrFactory.PaddleOcr, request.GetArea(frame), request.Text), request.WaitSeconds, ct);
 
     /// <summary>在画面中找图。</summary>
-    [ExternalOperation("screen.findImage", ExternalAccessLevel.Read,
+    [ExternalOperation("screen.findImage", ExternalPermission.Read,
         "在游戏画面中查找模板图片，返回相似程度和位置，最相似的在前；可以等待图片出现。没有找到时返回空列表。自带模板默认只在它平时出现的位置查找，填写区域后按区域查找", Exposure = ExternalExposure.Public, RunsInGame = true)]
     public Task<IReadOnlyList<ScreenMatch>> FindImageAsync(FindScreenImageRequest request, CancellationToken ct)
     {
@@ -158,7 +158,7 @@ public sealed class ScreenOperations(GameRuntimeService runtimeService, OcrFacto
     }
 
     /// <summary>列出模板。</summary>
-    [ExternalOperation("screen.listTemplates", ExternalAccessLevel.Read, "列出可以用来找图的模板：软件自带的界面按钮和图标，以及用 screen.saveTemplate 保存的",
+    [ExternalOperation("screen.listTemplates", ExternalPermission.Read, "列出可以用来找图的模板：软件自带的界面按钮和图标，以及用 screen.saveTemplate 保存的",
         Exposure = ExternalExposure.Public, RunsInGame = true)]
     public ScreenTemplatesDto ListTemplates(ListScreenTemplatesRequest request)
     {
@@ -169,7 +169,7 @@ public sealed class ScreenOperations(GameRuntimeService runtimeService, OcrFacto
     }
 
     /// <summary>保存模板。</summary>
-    [ExternalOperation("screen.saveTemplate", ExternalAccessLevel.Control, "保存一张模板图片，供 screen.findImage 使用；只能用于这个账号，关闭游戏或退出软件后清除",
+    [ExternalOperation("screen.saveTemplate", ExternalPermission.Control, "保存一张模板图片，供 screen.findImage 使用；只能用于这个账号，关闭游戏或退出软件后清除",
         Exposure = ExternalExposure.Public, RunsInGame = true)]
     public void SaveTemplate(SaveScreenTemplateRequest request)
     {
@@ -185,7 +185,7 @@ public sealed class ScreenOperations(GameRuntimeService runtimeService, OcrFacto
     }
 
     /// <summary>取得一个位置的颜色。</summary>
-    [ExternalOperation("screen.getColor", ExternalAccessLevel.Read, "取得游戏画面中一个位置的颜色", Exposure = ExternalExposure.Public, RunsInGame = true)]
+    [ExternalOperation("screen.getColor", ExternalPermission.Read, "取得游戏画面中一个位置的颜色", Exposure = ExternalExposure.Public, RunsInGame = true)]
     public ScreenColorDto GetColor(GetScreenColorRequest request)
     {
         using var frame = GameScreenFrame.Capture(runtimeService.RequireCurrent());
@@ -193,7 +193,7 @@ public sealed class ScreenOperations(GameRuntimeService runtimeService, OcrFacto
     }
 
     /// <summary>查找颜色。</summary>
-    [ExternalOperation("screen.findColor", ExternalAccessLevel.Read, "在游戏画面中查找颜色相近的部分，返回所占比例和各块的位置，最大的在前；用来判断按钮是否亮起、进度到哪里",
+    [ExternalOperation("screen.findColor", ExternalPermission.Read, "在游戏画面中查找颜色相近的部分，返回所占比例和各块的位置，最大的在前；用来判断按钮是否亮起、进度到哪里",
         Exposure = ExternalExposure.Public, RunsInGame = true)]
     public ScreenColorBlocksDto FindColor(FindScreenColorRequest request)
     {

@@ -31,7 +31,7 @@ public sealed class AgentTool(IExternalOperationInvoker operations, ExternalOper
     public string OperationId => operation.Id;
 
     /// <summary>操作类别。</summary>
-    public AgentOperationCategory Category { get; } = AgentApprovalPolicy.GetCategory(operation.Id, operation.Info.Level);
+    public AgentOperationCategory Category { get; } = AgentApprovalPolicy.GetCategory(operation.Id, operation.Info.Permission);
 
     /// <summary>请求类型；没有参数时为 null。</summary>
     public Type? RequestType => operation.RequestType;

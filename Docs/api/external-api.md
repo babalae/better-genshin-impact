@@ -6,7 +6,7 @@ BetterGI 在本机提供 HTTP API、事件流、实时日志和 MCP，供网页�
 
 ### 1. 启用接口
 
-在软件“设置”页的外部访问服务中启用 HTTP API（需要 MCP 或实时日志时一并启用），立即生效，然后按用途复制[令牌](#令牌与级别)：网页版用完全访问令牌，机器人等程序用受限令牌。
+在软件“设置”页的外部访问服务中启用 HTTP API（需要 MCP 或实时日志时一并启用），立即生效，然后按用途复制[令牌](#令牌与权限)：网页版用完全访问令牌，机器人等程序用受限令牌。
 
 - 默认地址：`http://127.0.0.1:30648/api/v1`，下文的路径都相对这个地址。
 - 接口只监听本机，其他设备不能直接访问。
@@ -91,7 +91,7 @@ curl -X POST http://127.0.0.1:30648/api/v1/runs \
 | --- | --- | --- | --- |
 | `invalid_argument` | 400 | 参数不正确 | 修改请求 |
 | `unauthorized` | 401 | 令牌缺失或错误 | 重新复制令牌；重新生成后旧令牌立即失效 |
-| `forbidden` | 403 | 受限令牌使用了管理级接口，或操作被禁止，例如新增 Shell 任务 | 改用完全访问令牌，或在软件中操作 |
+| `forbidden` | 403 | 受限令牌没有这项权限，或操作被禁止，例如新增 Shell 任务 | 在设置中打开权限，或在软件中操作 |
 | `not_found` | 404 | 账号、计划、运行等不存在，或地址写错 | 重新查询列表 |
 | `busy` | 409 | 已有任务在运行、同一计划还没跑完，或打开游戏时有冲突，见下表 | 等待，或先停止 |
 | `runtime_not_running` | 409 | 游戏没有打开，或还不能截图和操作 | 先调用 `POST /runtime/start` |
@@ -110,18 +110,21 @@ curl -X POST http://127.0.0.1:30648/api/v1/runs \
 | `kind`、`id`、`name`、`paused` | 已有任务在运行，不能演奏或操作键鼠 | `POST /activity/stop`；操作键鼠前暂停也可以 |
 | `account`、`place` | 账号正开在别处，或要用的地方正开着别的账号 | 对 `account` 调用 `POST /runtime/close-game` |
 
-### 令牌与级别
+### 令牌与权限
 
-接口分为三级，两种令牌能使用的级别不同：
+每个接口需要一项权限。完全访问令牌拥有全部权限；受限令牌的权限在软件“设置 → 本机外部访问服务”中勾选，修改后立即生效：
 
-| 级别 | 包括 | 完全访问令牌 | 受限令牌 |
+| 权限 | `x-permission` | 包括 | 受限令牌默认 |
 | --- | --- | --- | --- |
-| 只读 | 查询状态和列表、截图、识别画面、事件流、实时日志 | 可以 | 可以 |
-| 控制 | 开始、停止和暂停任务，打开和关闭游戏，开关功能 | 可以 | 可以 |
-| 管理 | 修改或删除保存的数据、直接操作键鼠、退出软件 | 可以 | 返回 `forbidden` |
+| 查看 | `read` | 查询状态和列表、截图、识别画面、事件流、实时日志 | 总是允许 |
+| 运行任务 | `control` | 开始、停止和暂停任务，打开和关闭游戏，开关功能 | 允许 |
+| 修改计划和设置 | `manage` | 修改或删除保存的数据，包括战斗队伍、按键宏、插件和存储 | 允许 |
+| 操作键鼠 | `input` | 直接在游戏中点击和按键 | 允许 |
+| 退出 BetterGI | `shutdown` | 退出软件 | 不允许 |
 
+- 没有权限时返回 `forbidden`，`message` 说明缺少哪一项。
 - 两种令牌各有一个，可以分别重新生成，互不影响。
-- 使用受限令牌连接 MCP 时，工具列表中没有管理级的工具。
+- 连接 MCP 时，工具列表中没有令牌不能使用的工具。
 
 ### 公开与不公开
 
@@ -171,7 +174,7 @@ data: {"type":"run.changed","time":"2026-12-27T20:30:01+08:00","account":"acc_ma
 
 ## 接口描述
 
-`GET /openapi.json` 返回 OpenAPI 3.1 描述，由程序中的接口声明直接生成，始终与当前版本一致，可以导入接口调试工具或用来生成代码。需要令牌，没有对应的 MCP 工具。`x-level` 是级别，`x-exposure` 说明是否公开。有类型为 `string` 的 `account` 参数的操作针对一个账号，类型还可以是 `null` 的是筛选条件。
+`GET /openapi.json` 返回 OpenAPI 3.1 描述，由程序中的接口声明直接生成，始终与当前版本一致，可以导入接口调试工具或用来生成代码。需要令牌，没有对应的 MCP 工具。`x-permission` 是需要的[权限](#令牌与权限)，`x-exposure` 说明是否公开。有类型为 `string` 的 `account` 参数的操作针对一个账号，类型还可以是 `null` 的是筛选条件。
 
 ## 实时日志
 
@@ -191,7 +194,7 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 
 ## MCP
 
-地址为 `http://127.0.0.1:30648/mcp`，使用 Streamable HTTP，令牌与 HTTP 接口相同。需要 AI 操作键鼠时用完全访问令牌，否则用受限令牌：
+地址为 `http://127.0.0.1:30648/mcp`，使用 Streamable HTTP，令牌与 HTTP 接口相同：
 
 ```json
 {
@@ -213,150 +216,150 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 
 **账号**
 
-| 接口 | 说明 | 级别 | 公开 |
+| 接口 | 说明 | 权限 | 公开 |
 | --- | --- | --- | --- |
-| [`GET /accounts`](#get-accounts) | 列出全部账号：在哪里玩、游戏是否打开、正在做什么 | 只读 | 是 |
-| [`GET /accounts/{account}/route-completions`](#get-accountsaccountroute-completions) | 列出账号各条路线最近一次完成的时间 | 只读 | 否 |
-| [`DELETE /accounts/{account}/route-completions`](#delete-accountsaccountroute-completions) | 清除指定路线的完成记录 | 管理 | 否 |
-| [`GET /accounts/{account}/inventory`](#get-accountsaccountinventory) | 取得账号各种物品最近一次记录的数量 | 只读 | 是 |
+| [`GET /accounts`](#get-accounts) | 列出全部账号：在哪里玩、游戏是否打开、正在做什么 | 查看 | 是 |
+| [`GET /accounts/{account}/route-completions`](#get-accountsaccountroute-completions) | 列出账号各条路线最近一次完成的时间 | 查看 | 否 |
+| [`DELETE /accounts/{account}/route-completions`](#delete-accountsaccountroute-completions) | 清除指定路线的完成记录 | 修改计划和设置 | 否 |
+| [`GET /accounts/{account}/inventory`](#get-accountsaccountinventory) | 取得账号各种物品最近一次记录的数量 | 查看 | 是 |
 
 **游戏**
 
-| 接口 | 说明 | 级别 | 公开 |
+| 接口 | 说明 | 权限 | 公开 |
 | --- | --- | --- | --- |
-| [`POST /runtime/start`](#post-runtimestart) | 打开账号的游戏 | 控制 | 是 |
-| [`POST /runtime/stop`](#post-runtimestop) | 停止操作在本机玩的账号，不关闭游戏 | 控制 | 否 |
-| [`POST /runtime/close-game`](#post-runtimeclose-game) | 关闭账号的游戏，或取消正在打开 | 控制 | 是 |
-| [`POST /runtime/activate-window`](#post-runtimeactivate-window) | 显示账号的游戏画面，例如让用户登录 | 控制 | 是 |
-| [`GET /runtime/screenshot`](#get-runtimescreenshot) | 截取当前游戏画面，可以只截取一块区域 | 只读 | 是 |
-| [`POST /activity/stop`](#post-activitystop) | 停止账号正在运行的任务 | 控制 | 是 |
-| [`POST /activity/pause`](#post-activitypause) | 暂停正在运行的任务 | 控制 | 是 |
-| [`POST /activity/resume`](#post-activityresume) | 继续已暂停的任务 | 控制 | 是 |
+| [`POST /runtime/start`](#post-runtimestart) | 打开账号的游戏 | 运行任务 | 是 |
+| [`POST /runtime/stop`](#post-runtimestop) | 停止操作在本机玩的账号，不关闭游戏 | 运行任务 | 否 |
+| [`POST /runtime/close-game`](#post-runtimeclose-game) | 关闭账号的游戏，或取消正在打开 | 运行任务 | 是 |
+| [`POST /runtime/activate-window`](#post-runtimeactivate-window) | 显示账号的游戏画面，例如让用户登录 | 运行任务 | 是 |
+| [`GET /runtime/screenshot`](#get-runtimescreenshot) | 截取当前游戏画面，可以只截取一块区域 | 查看 | 是 |
+| [`POST /activity/stop`](#post-activitystop) | 停止账号正在运行的任务 | 运行任务 | 是 |
+| [`POST /activity/pause`](#post-activitypause) | 暂停正在运行的任务 | 运行任务 | 是 |
+| [`POST /activity/resume`](#post-activityresume) | 继续已暂停的任务 | 运行任务 | 是 |
 
 **软件与日志**
 
-| 接口 | 说明 | 级别 | 公开 |
+| 接口 | 说明 | 权限 | 公开 |
 | --- | --- | --- | --- |
-| [`GET /health`](#get-health) | 检查 BetterGI 是否正常运行 | 只读 | 是 |
-| [`GET /version`](#get-version) | 取得 BetterGI 版本和接口版本 | 只读 | 是 |
-| [`GET /system/update`](#get-systemupdate) | 检查 BetterGI 是否有新的稳定版本 | 只读 | 否 |
-| [`POST /system/shutdown`](#post-systemshutdown) | 退出 BetterGI | 管理 | 是 |
-| [`GET /logs`](#get-logs) | 查询最近的日志 | 只读 | 是 |
+| [`GET /health`](#get-health) | 检查 BetterGI 是否正常运行 | 查看 | 是 |
+| [`GET /version`](#get-version) | 取得 BetterGI 版本和接口版本 | 查看 | 是 |
+| [`GET /system/update`](#get-systemupdate) | 检查 BetterGI 是否有新的稳定版本 | 查看 | 否 |
+| [`POST /system/shutdown`](#post-systemshutdown) | 退出 BetterGI | 退出 BetterGI | 是 |
+| [`GET /logs`](#get-logs) | 查询最近的日志 | 查看 | 是 |
 
 **看画面和操作键鼠**
 
-| 接口 | 说明 | 级别 | 公开 |
+| 接口 | 说明 | 权限 | 公开 |
 | --- | --- | --- | --- |
-| [`GET /screen/state`](#get-screenstate) | 查看游戏窗口和当前界面 | 只读 | 是 |
-| [`GET /screen/texts`](#get-screentexts) | 识别画面中的文字及其位置 | 只读 | 是 |
-| [`GET /screen/images`](#get-screenimages) | 在画面中查找模板图片 | 只读 | 是 |
-| [`GET /screen/templates`](#get-screentemplates) | 列出可以用来找图的模板 | 只读 | 是 |
-| [`PUT /screen/templates/{name}`](#put-screentemplatesname) | 保存一张模板图片 | 控制 | 是 |
-| [`GET /screen/color`](#get-screencolor) | 取得一个位置的颜色 | 只读 | 是 |
-| [`GET /screen/color-blocks`](#get-screencolor-blocks) | 查找颜色相近的部分 | 只读 | 是 |
-| [`POST /input`](#post-input) | 依次执行一组键盘和鼠标动作 | 管理 | 是 |
+| [`GET /screen/state`](#get-screenstate) | 查看游戏窗口和当前界面 | 查看 | 是 |
+| [`GET /screen/texts`](#get-screentexts) | 识别画面中的文字及其位置 | 查看 | 是 |
+| [`GET /screen/images`](#get-screenimages) | 在画面中查找模板图片 | 查看 | 是 |
+| [`GET /screen/templates`](#get-screentemplates) | 列出可以用来找图的模板 | 查看 | 是 |
+| [`PUT /screen/templates/{name}`](#put-screentemplatesname) | 保存一张模板图片 | 运行任务 | 是 |
+| [`GET /screen/color`](#get-screencolor) | 取得一个位置的颜色 | 查看 | 是 |
+| [`GET /screen/color-blocks`](#get-screencolor-blocks) | 查找颜色相近的部分 | 查看 | 是 |
+| [`POST /input`](#post-input) | 依次执行一组键盘和鼠标动作 | 操作键鼠 | 是 |
 
 **实时触发**
 
-| 接口 | 说明 | 级别 | 公开 |
+| 接口 | 说明 | 权限 | 公开 |
 | --- | --- | --- | --- |
-| [`GET /triggers`](#get-triggers) | 列出自动拾取、自动剧情等实时触发功能及其开关 | 只读 | 是 |
-| [`PATCH /triggers/{id}`](#patch-triggersid) | 开启或关闭一个实时触发功能 | 控制 | 是 |
+| [`GET /triggers`](#get-triggers) | 列出自动拾取、自动剧情等实时触发功能及其开关 | 查看 | 是 |
+| [`PATCH /triggers/{id}`](#patch-triggersid) | 开启或关闭一个实时触发功能 | 运行任务 | 是 |
 
 **快速运行**
 
-| 接口 | 说明 | 级别 | 公开 |
+| 接口 | 说明 | 权限 | 公开 |
 | --- | --- | --- | --- |
-| [`GET /quick-run/items`](#get-quick-runitems) | 按名称搜索可以快速运行的内容 | 只读 | 是 |
-| [`POST /quick-run/runs`](#post-quick-runruns) | 为账号运行一项内容 | 控制 | 是 |
+| [`GET /quick-run/items`](#get-quick-runitems) | 按名称搜索可以快速运行的内容 | 查看 | 是 |
+| [`POST /quick-run/runs`](#post-quick-runruns) | 为账号运行一项内容 | 运行任务 | 是 |
 
 **任务计划与运行**
 
-| 接口 | 说明 | 级别 | 公开 |
+| 接口 | 说明 | 权限 | 公开 |
 | --- | --- | --- | --- |
-| [`GET /plans`](#get-plans) | 列出已保存的任务计划 | 只读 | 是 |
-| [`GET /plans/{planId}`](#get-plansplanid) | 取得一个任务计划的完整内容 | 只读 | 否 |
-| [`GET /plans/{planId}/preview`](#get-plansplanidpreview) | 预测为账号运行一次计划时哪些任务会执行、哪些会跳过 | 只读 | 否 |
-| [`PATCH /plans/{planId}/triggers/{triggerId}`](#patch-plansplanidtriggerstriggerid) | 启用或停用计划的一个定时或快捷键触发器 | 控制 | 否 |
-| [`GET /plan-triggers`](#get-plan-triggers) | 列出全部计划的定时和快捷键触发器：为谁运行，下次什么时候运行，上次是否按时运行 | 只读 | 否 |
-| [`POST /plans`](#post-plans) | 新建任务计划 | 管理 | 否 |
-| [`PUT /plans/{planId}`](#put-plansplanid) | 用完整内容替换一个任务计划 | 管理 | 否 |
-| [`DELETE /plans/{planId}`](#delete-plansplanid) | 删除一个任务计划 | 管理 | 否 |
-| [`GET /task-types`](#get-task-types) | 列出可以放进计划的任务类型，包括各独立任务、路线、JS 脚本和键鼠脚本 | 只读 | 否 |
-| [`GET /task-types/{taskType}`](#get-task-typestasktype) | 取得一种任务的参数和共享设置说明，包括中文名、默认值和可选内容 | 只读 | 否 |
-| [`POST /plan-tasks`](#post-plan-tasks) | 按任务类型或脚本生成一个计划任务并返回，不会保存；放进计划内容的 children 后用 plans.create 或 plans.update 保存 | 控制 | 否 |
-| [`POST /runs`](#post-runs) | 为一个或多个账号运行一个已保存的任务计划 | 控制 | 是 |
-| [`GET /runs`](#get-runs) | 列出全部账号的计划运行 | 只读 | 是 |
-| [`GET /runs/{runId}`](#get-runsrunid) | 取得一次计划运行的状态和各任务的结果 | 只读 | 是 |
-| [`POST /runs/{runId}/cancel`](#post-runsrunidcancel) | 取消一次计划运行 | 控制 | 是 |
+| [`GET /plans`](#get-plans) | 列出已保存的任务计划 | 查看 | 是 |
+| [`GET /plans/{planId}`](#get-plansplanid) | 取得一个任务计划的完整内容 | 查看 | 否 |
+| [`GET /plans/{planId}/preview`](#get-plansplanidpreview) | 预测为账号运行一次计划时哪些任务会执行、哪些会跳过 | 查看 | 否 |
+| [`PATCH /plans/{planId}/triggers/{triggerId}`](#patch-plansplanidtriggerstriggerid) | 启用或停用计划的一个定时或快捷键触发器 | 运行任务 | 否 |
+| [`GET /plan-triggers`](#get-plan-triggers) | 列出全部计划的定时和快捷键触发器：为谁运行，下次什么时候运行，上次是否按时运行 | 查看 | 否 |
+| [`POST /plans`](#post-plans) | 新建任务计划 | 修改计划和设置 | 否 |
+| [`PUT /plans/{planId}`](#put-plansplanid) | 用完整内容替换一个任务计划 | 修改计划和设置 | 否 |
+| [`DELETE /plans/{planId}`](#delete-plansplanid) | 删除一个任务计划 | 修改计划和设置 | 否 |
+| [`GET /task-types`](#get-task-types) | 列出可以放进计划的任务类型，包括各独立任务、路线、JS 脚本和键鼠脚本 | 查看 | 否 |
+| [`GET /task-types/{taskType}`](#get-task-typestasktype) | 取得一种任务的参数和共享设置说明，包括中文名、默认值和可选内容 | 查看 | 否 |
+| [`POST /plan-tasks`](#post-plan-tasks) | 按任务类型或脚本生成一个计划任务并返回，不会保存；放进计划内容的 children 后用 plans.create 或 plans.update 保存 | 运行任务 | 否 |
+| [`POST /runs`](#post-runs) | 为一个或多个账号运行一个已保存的任务计划 | 运行任务 | 是 |
+| [`GET /runs`](#get-runs) | 列出全部账号的计划运行 | 查看 | 是 |
+| [`GET /runs/{runId}`](#get-runsrunid) | 取得一次计划运行的状态和各任务的结果 | 查看 | 是 |
+| [`POST /runs/{runId}/cancel`](#post-runsrunidcancel) | 取消一次计划运行 | 运行任务 | 是 |
 
 **独立任务**
 
-| 接口 | 说明 | 级别 | 公开 |
+| 接口 | 说明 | 权限 | 公开 |
 | --- | --- | --- | --- |
-| [`GET /solo-tasks`](#get-solo-tasks) | 列出自动秘境、自动伐木等可以单独运行的任务 | 只读 | 是 |
-| [`GET /solo-tasks/{taskId}`](#get-solo-taskstaskid) | 取得一个独立任务的参数说明 | 只读 | 是 |
-| [`POST /solo-runs`](#post-solo-runs) | 启动一个独立任务 | 控制 | 是 |
-| [`GET /solo-runs`](#get-solo-runs) | 列出账号正在运行和最近结束的独立任务，包括从软件界面启动的，最近开始的在前 | 只读 | 是 |
-| [`GET /solo-runs/{runId}`](#get-solo-runsrunid) | 查询一次独立任务运行的状态和结果 | 只读 | 是 |
-| [`POST /solo-runs/{runId}/stop`](#post-solo-runsrunidstop) | 停止一次独立任务运行 | 控制 | 是 |
+| [`GET /solo-tasks`](#get-solo-tasks) | 列出自动秘境、自动伐木等可以单独运行的任务 | 查看 | 是 |
+| [`GET /solo-tasks/{taskId}`](#get-solo-taskstaskid) | 取得一个独立任务的参数说明 | 查看 | 是 |
+| [`POST /solo-runs`](#post-solo-runs) | 启动一个独立任务 | 运行任务 | 是 |
+| [`GET /solo-runs`](#get-solo-runs) | 列出账号正在运行和最近结束的独立任务，包括从软件界面启动的，最近开始的在前 | 查看 | 是 |
+| [`GET /solo-runs/{runId}`](#get-solo-runsrunid) | 查询一次独立任务运行的状态和结果 | 查看 | 是 |
+| [`POST /solo-runs/{runId}/stop`](#post-solo-runsrunidstop) | 停止一次独立任务运行 | 运行任务 | 是 |
 
 **脚本与仓库**
 
-| 接口 | 说明 | 级别 | 公开 |
+| 接口 | 说明 | 权限 | 公开 |
 | --- | --- | --- | --- |
-| [`GET /repositories`](#get-repositories) | 列出脚本仓库 | 只读 | 否 |
-| [`POST /repositories/{id}/sync`](#post-repositoriesidsync) | 从网络同步一个脚本仓库 | 控制 | 否 |
-| [`GET /scripts`](#get-scripts) | 浏览或搜索路线、JS 脚本和键鼠脚本 | 只读 | 是 |
-| [`GET /scripts/detail`](#get-scriptsdetail) | 取得一个脚本的说明；JS 脚本还包括 README 和可以填写的设置项 | 只读 | 是 |
-| [`POST /script-runs`](#post-script-runs) | 为账号直接运行一个脚本或一个路线目录 | 控制 | 是 |
+| [`GET /repositories`](#get-repositories) | 列出脚本仓库 | 查看 | 否 |
+| [`POST /repositories/{id}/sync`](#post-repositoriesidsync) | 从网络同步一个脚本仓库 | 运行任务 | 否 |
+| [`GET /scripts`](#get-scripts) | 浏览或搜索路线、JS 脚本和键鼠脚本 | 查看 | 是 |
+| [`GET /scripts/detail`](#get-scriptsdetail) | 取得一个脚本的说明；JS 脚本还包括 README 和可以填写的设置项 | 查看 | 是 |
+| [`POST /script-runs`](#post-script-runs) | 为账号直接运行一个脚本或一个路线目录 | 运行任务 | 是 |
 
 **设置与战斗队伍**
 
-| 接口 | 说明 | 级别 | 公开 |
+| 接口 | 说明 | 权限 | 公开 |
 | --- | --- | --- | --- |
-| [`GET /settings`](#get-settings) | 列出可以读取和修改的设置分类 | 只读 | 否 |
-| [`GET /settings/{section}`](#get-settingssection) | 读取账号在一个分类中的全部设置 | 只读 | 否 |
-| [`GET /settings/{section}/schema`](#get-settingssectionschema) | 取得一个分类的全部设置说明：类型、默认值、可选内容、名称和说明 | 只读 | 否 |
-| [`PATCH /settings/{section}`](#patch-settingssection) | 修改账号在一个分类中的若干设置 | 管理 | 否 |
-| [`GET /combat-teams`](#get-combat-teams) | 取得账号的全部战斗队伍和默认队伍 | 只读 | 否 |
-| [`PUT /combat-teams`](#put-combat-teams) | 用完整内容替换账号的全部战斗队伍 | 管理 | 否 |
+| [`GET /settings`](#get-settings) | 列出可以读取和修改的设置分类 | 查看 | 否 |
+| [`GET /settings/{section}`](#get-settingssection) | 读取账号在一个分类中的全部设置 | 查看 | 否 |
+| [`GET /settings/{section}/schema`](#get-settingssectionschema) | 取得一个分类的全部设置说明：类型、默认值、可选内容、名称和说明 | 查看 | 否 |
+| [`PATCH /settings/{section}`](#patch-settingssection) | 修改账号在一个分类中的若干设置 | 修改计划和设置 | 否 |
+| [`GET /combat-teams`](#get-combat-teams) | 取得账号的全部战斗队伍和默认队伍 | 查看 | 否 |
+| [`PUT /combat-teams`](#put-combat-teams) | 用完整内容替换账号的全部战斗队伍 | 修改计划和设置 | 否 |
 
 **按键宏**
 
-| 接口 | 说明 | 级别 | 公开 |
+| 接口 | 说明 | 权限 | 公开 |
 | --- | --- | --- | --- |
-| [`GET /key-macros`](#get-key-macros) | 列出按键宏 | 只读 | 是 |
-| [`GET /key-macros/{name}`](#get-key-macrosname) | 取得一个按键宏 | 只读 | 否 |
-| [`POST /key-macros`](#post-key-macros) | 新建按键宏 | 管理 | 否 |
-| [`PATCH /key-macros/{name}`](#patch-key-macrosname) | 修改按键宏的名称、脚本、触发方式或是否启用 | 管理 | 否 |
-| [`DELETE /key-macros/{name}`](#delete-key-macrosname) | 删除按键宏 | 管理 | 否 |
-| [`POST /key-macros/{name}/run`](#post-key-macrosnamerun) | 把按键宏执行一遍 | 控制 | 是 |
+| [`GET /key-macros`](#get-key-macros) | 列出按键宏 | 查看 | 是 |
+| [`GET /key-macros/{name}`](#get-key-macrosname) | 取得一个按键宏 | 查看 | 否 |
+| [`POST /key-macros`](#post-key-macros) | 新建按键宏 | 修改计划和设置 | 否 |
+| [`PATCH /key-macros/{name}`](#patch-key-macrosname) | 修改按键宏的名称、脚本、触发方式或是否启用 | 修改计划和设置 | 否 |
+| [`DELETE /key-macros/{name}`](#delete-key-macrosname) | 删除按键宏 | 修改计划和设置 | 否 |
+| [`POST /key-macros/{name}/run`](#post-key-macrosnamerun) | 把按键宏执行一遍 | 运行任务 | 是 |
 
 **自动演奏**
 
-| 接口 | 说明 | 级别 | 公开 |
+| 接口 | 说明 | 权限 | 公开 |
 | --- | --- | --- | --- |
-| [`GET /music/scores`](#get-musicscores) | 列出曲库目录中的曲谱 | 只读 | 否 |
-| [`GET /music/playback`](#get-musicplayback) | 取得正在演奏的曲目和进度 | 只读 | 否 |
-| [`POST /music/play`](#post-musicplay) | 从一首曲谱开始演奏 | 控制 | 否 |
-| [`POST /music/pause`](#post-musicpause) | 暂停演奏 | 控制 | 否 |
-| [`POST /music/resume`](#post-musicresume) | 继续演奏 | 控制 | 否 |
-| [`POST /music/next`](#post-musicnext) | 切换到下一首 | 控制 | 否 |
-| [`POST /music/previous`](#post-musicprevious) | 切换到上一首 | 控制 | 否 |
-| [`POST /music/stop`](#post-musicstop) | 停止演奏 | 控制 | 否 |
+| [`GET /music/scores`](#get-musicscores) | 列出曲库目录中的曲谱 | 查看 | 否 |
+| [`GET /music/playback`](#get-musicplayback) | 取得正在演奏的曲目和进度 | 查看 | 否 |
+| [`POST /music/play`](#post-musicplay) | 从一首曲谱开始演奏 | 运行任务 | 否 |
+| [`POST /music/pause`](#post-musicpause) | 暂停演奏 | 运行任务 | 否 |
+| [`POST /music/resume`](#post-musicresume) | 继续演奏 | 运行任务 | 否 |
+| [`POST /music/next`](#post-musicnext) | 切换到下一首 | 运行任务 | 否 |
+| [`POST /music/previous`](#post-musicprevious) | 切换到上一首 | 运行任务 | 否 |
+| [`POST /music/stop`](#post-musicstop) | 停止演奏 | 运行任务 | 否 |
 
 **插件、通知、下载与存储**
 
-| 接口 | 说明 | 级别 | 公开 |
+| 接口 | 说明 | 权限 | 公开 |
 | --- | --- | --- | --- |
-| [`GET /plugins`](#get-plugins) | 列出已安装的插件和状态 | 只读 | 否 |
-| [`PATCH /plugins/{id}`](#patch-pluginsid) | 启用或停用一个已安装的插件；补丁插件在重启后生效 | 管理 | 否 |
-| [`GET /notifications/channels`](#get-notificationschannels) | 列出通知渠道和是否启用 | 只读 | 否 |
-| [`POST /notifications/channels/{id}/test`](#post-notificationschannelsidtest) | 通过一个已启用的渠道发送测试通知 | 控制 | 否 |
-| [`GET /downloads`](#get-downloads) | 列出本次启动后的下载任务和进度 | 只读 | 否 |
-| [`GET /storage`](#get-storage) | 列出软件各部分占用的磁盘空间 | 只读 | 否 |
-| [`POST /storage/{id}/cleanup`](#post-storageidcleanup) | 清理一块磁盘空间 | 管理 | 否 |
+| [`GET /plugins`](#get-plugins) | 列出已安装的插件和状态 | 查看 | 否 |
+| [`PATCH /plugins/{id}`](#patch-pluginsid) | 启用或停用一个已安装的插件；补丁插件在重启后生效 | 修改计划和设置 | 否 |
+| [`GET /notifications/channels`](#get-notificationschannels) | 列出通知渠道和是否启用 | 查看 | 否 |
+| [`POST /notifications/channels/{id}/test`](#post-notificationschannelsidtest) | 通过一个已启用的渠道发送测试通知 | 运行任务 | 否 |
+| [`GET /downloads`](#get-downloads) | 列出本次启动后的下载任务和进度 | 查看 | 否 |
+| [`GET /storage`](#get-storage) | 列出软件各部分占用的磁盘空间 | 查看 | 否 |
+| [`POST /storage/{id}/cleanup`](#post-storageidcleanup) | 清理一块磁盘空间 | 修改计划和设置 | 否 |
 
 ## 账号
 
@@ -364,7 +367,7 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 
 列出全部账号：在哪里玩、游戏是否打开、正在做什么、有多少计划在排队；不包含登录资料。省略 account 参数的操作使用其中第一个账号。
 
-操作 ID `accounts.list` · MCP 工具 `accounts_list` · 级别：只读
+操作 ID `accounts.list` · MCP 工具 `accounts_list` · 权限：查看
 
 请求：
 
@@ -421,7 +424,7 @@ GET /accounts
 
 列出账号各条路线最近一次完成的时间。
 
-操作 ID `accounts.listRouteCompletions` · 不公开，没有 MCP 工具 · 级别：只读
+操作 ID `accounts.listRouteCompletions` · 不公开，没有 MCP 工具 · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -451,7 +454,7 @@ GET /accounts/acc_main/route-completions
 
 清除指定路线的完成记录，下次运行时会重新执行这些路线。
 
-操作 ID `accounts.clearRouteCompletions` · 不公开，没有 MCP 工具 · 级别：管理
+操作 ID `accounts.clearRouteCompletions` · 不公开，没有 MCP 工具 · 权限：修改计划和设置
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -482,7 +485,7 @@ DELETE /accounts/acc_main/route-completions
 
 取得账号各种物品最近一次记录的数量。
 
-操作 ID `accounts.getInventory` · MCP 工具 `accounts_get_inventory` · 级别：只读
+操作 ID `accounts.getInventory` · MCP 工具 `accounts_get_inventory` · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -511,7 +514,7 @@ GET /accounts/acc_main/inventory
 
 打开账号的游戏，在它所选的地方（本机、桌面分身或云原神）启动，直到能够截图和操作；已经打开时不做任何事。立即返回，用 accounts.list 查看是否已打开、是否需要登录，失败原因在 error 中。
 
-操作 ID `runtime.start` · MCP 工具 `runtime_start` · 级别：控制
+操作 ID `runtime.start` · MCP 工具 `runtime_start` · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -533,7 +536,7 @@ POST /runtime/start
 
 停止截图和正在运行的任务，不关闭游戏；立即返回。只用于在本机玩的账号，在桌面分身和云原神里玩的请用 activity.stop 停止任务，或用 runtime.closeGame 关闭。
 
-操作 ID `runtime.stop` · 不公开，没有 MCP 工具 · 级别：控制
+操作 ID `runtime.stop` · 不公开，没有 MCP 工具 · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -553,7 +556,7 @@ POST /runtime/stop
 
 关闭账号的游戏，正在运行的任务随之停止，正在打开时取消打开；立即返回。
 
-操作 ID `runtime.closeGame` · MCP 工具 `runtime_close_game` · 级别：控制
+操作 ID `runtime.closeGame` · MCP 工具 `runtime_close_game` · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -573,7 +576,7 @@ POST /runtime/close-game
 
 显示账号的游戏画面：在本机玩的切到前台，在桌面分身和云原神里玩的打开它的窗口。需要登录时，显示后由用户在窗口中登录。操作键鼠前不需要调用。
 
-操作 ID `runtime.activateWindow` · MCP 工具 `runtime_activate_window` · 级别：控制
+操作 ID `runtime.activateWindow` · MCP 工具 `runtime_activate_window` · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -593,7 +596,7 @@ POST /runtime/activate-window
 
 截取当前游戏画面，返回 JPEG 图片，UID 会被遮住；可以只截取一块区域，看清小字。
 
-操作 ID `runtime.screenshot` · MCP 工具 `runtime_screenshot` · 级别：只读
+操作 ID `runtime.screenshot` · MCP 工具 `runtime_screenshot` · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -618,7 +621,7 @@ GET /runtime/screenshot?maxWidth=1280
 
 停止账号正在运行的任务，与停止快捷键相同；排队的计划用 runs.cancel 取消。
 
-操作 ID `activity.stop` · MCP 工具 `activity_stop` · 级别：控制
+操作 ID `activity.stop` · MCP 工具 `activity_stop` · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -638,7 +641,7 @@ POST /activity/stop
 
 暂停正在运行的任务，与暂停快捷键相同。
 
-操作 ID `activity.pause` · MCP 工具 `activity_pause` · 级别：控制
+操作 ID `activity.pause` · MCP 工具 `activity_pause` · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -658,7 +661,7 @@ POST /activity/pause
 
 继续已暂停的任务。
 
-操作 ID `activity.resume` · MCP 工具 `activity_resume` · 级别：控制
+操作 ID `activity.resume` · MCP 工具 `activity_resume` · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -678,7 +681,7 @@ POST /activity/resume
 
 检查 BetterGI 是否正常运行，返回进程标识和运行时长。
 
-操作 ID `system.health` · MCP 工具 `system_health` · 级别：只读
+操作 ID `system.health` · MCP 工具 `system_health` · 权限：查看
 
 请求：
 
@@ -701,7 +704,7 @@ GET /health
 
 取得 BetterGI 版本和接口版本。
 
-操作 ID `system.version` · MCP 工具 `system_version` · 级别：只读
+操作 ID `system.version` · MCP 工具 `system_version` · 权限：查看
 
 请求：
 
@@ -719,7 +722,7 @@ GET /version
 
 检查 BetterGI 是否有新的稳定版本，只查询，不会更新。
 
-操作 ID `system.checkUpdate` · 不公开，没有 MCP 工具 · 级别：只读
+操作 ID `system.checkUpdate` · 不公开，没有 MCP 工具 · 权限：查看
 
 请求：
 
@@ -739,7 +742,7 @@ GET /system/update
 
 退出 BetterGI，全部账号正在运行的任务也会停止，云原神和桌面分身会一并关闭。
 
-操作 ID `system.shutdown` · MCP 工具 `system_shutdown` · 级别：管理
+操作 ID `system.shutdown` · MCP 工具 `system_shutdown` · 权限：退出 BetterGI
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -765,7 +768,7 @@ POST /system/shutdown
 
 查询 BetterGI 最近的日志，按时间从旧到新，包括桌面分身和云原神中产生的。
 
-操作 ID `logs.list` · MCP 工具 `logs_list` · 级别：只读
+操作 ID `logs.list` · MCP 工具 `logs_list` · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -826,7 +829,7 @@ Content-Type: application/json
 
 查看游戏窗口和当前界面：是否在前台、是否最小化、画面大小，以及处于主界面、对话、大地图还是其他界面。
 
-操作 ID `screen.getState` · MCP 工具 `screen_get_state` · 级别：只读
+操作 ID `screen.getState` · MCP 工具 `screen_get_state` · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -850,7 +853,7 @@ GET /screen/state
 
 识别游戏画面中的文字及其位置；可以只识别一块区域、只找指定的文字，或等待文字出现。
 
-操作 ID `screen.readText` · MCP 工具 `screen_read_text` · 级别：只读
+操作 ID `screen.readText` · MCP 工具 `screen_read_text` · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -880,7 +883,7 @@ GET /screen/texts?text=圣原&x=960&width=960
 
 在游戏画面中查找模板图片，返回相似程度和位置，最相似的在前；可以等待图片出现。
 
-操作 ID `screen.findImage` · MCP 工具 `screen_find_image` · 级别：只读
+操作 ID `screen.findImage` · MCP 工具 `screen_find_image` · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -912,7 +915,7 @@ GET /screen/images?template=QuickTeleport/MapCloseButton
 
 列出可以用来找图的模板：软件自带的界面按钮和图标，以及保存的模板。
 
-操作 ID `screen.listTemplates` · MCP 工具 `screen_list_templates` · 级别：只读
+操作 ID `screen.listTemplates` · MCP 工具 `screen_list_templates` · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -936,7 +939,7 @@ GET /screen/templates?query=close
 
 保存一张模板图片，供 `GET /screen/images` 使用；只能用于这个账号，关闭游戏或退出软件后清除。
 
-操作 ID `screen.saveTemplate` · MCP 工具 `screen_save_template` · 级别：控制
+操作 ID `screen.saveTemplate` · MCP 工具 `screen_save_template` · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -968,7 +971,7 @@ PUT /screen/templates/活动关闭按钮
 
 取得游戏画面中一个位置的颜色。
 
-操作 ID `screen.getColor` · MCP 工具 `screen_get_color` · 级别：只读
+操作 ID `screen.getColor` · MCP 工具 `screen_get_color` · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -992,7 +995,7 @@ GET /screen/color?x=960&y=540
 
 在游戏画面中查找颜色相近的部分，返回所占比例和各块的位置，最大的在前；用来判断按钮是否亮起、进度到哪里。
 
-操作 ID `screen.findColor` · MCP 工具 `screen_find_color` · 级别：只读
+操作 ID `screen.findColor` · MCP 工具 `screen_find_color` · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -1022,7 +1025,7 @@ GET /screen/color-blocks?color=FFCC32&x=0&y=900&width=960&height=180
 
 操作游戏的键盘和鼠标：依次执行一组动作，全部做完才返回。
 
-操作 ID `input.perform` · MCP 工具 `input_perform` · 级别：管理
+操作 ID `input.perform` · MCP 工具 `input_perform` · 权限：操作键鼠
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -1064,7 +1067,7 @@ POST /input
 
 列出自动拾取、自动剧情等实时触发功能及其开关。
 
-操作 ID `triggers.list` · MCP 工具 `triggers_list` · 级别：只读
+操作 ID `triggers.list` · MCP 工具 `triggers_list` · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -1094,7 +1097,7 @@ GET /triggers
 
 开启或关闭一个实时触发功能。
 
-操作 ID `triggers.update` · MCP 工具 `triggers_update` · 级别：控制
+操作 ID `triggers.update` · MCP 工具 `triggers_update` · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -1130,7 +1133,7 @@ PATCH /triggers/auto_pick
 
 按名称搜索可以快速运行的内容；搜索角色或武器时返回它们需要的材料。
 
-操作 ID `quickRun.search` · MCP 工具 `quick_run_search` · 级别：只读
+操作 ID `quickRun.search` · MCP 工具 `quick_run_search` · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -1175,7 +1178,7 @@ GET /quick-run/items?q=绮良良&limit=5
 
 为账号运行一项内容，返回运行 ID；游戏没有打开时自动打开，已有任务时排队，之后用 runs.get 查看进度。
 
-操作 ID `quickRun.start` · MCP 工具 `quick_run_start` · 级别：控制
+操作 ID `quickRun.start` · MCP 工具 `quick_run_start` · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -1213,7 +1216,7 @@ POST /quick-run/runs
 
 列出已保存的任务计划；purpose 为 oneDragon 的是一条龙配置。
 
-操作 ID `plans.list` · MCP 工具 `plans_list` · 级别：只读
+操作 ID `plans.list` · MCP 工具 `plans_list` · 权限：查看
 
 请求：
 
@@ -1244,7 +1247,7 @@ GET /plans
 
 取得一个任务计划的完整内容，包括任务树和触发器。
 
-操作 ID `plans.get` · 不公开，没有 MCP 工具 · 级别：只读
+操作 ID `plans.get` · 不公开，没有 MCP 工具 · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -1330,7 +1333,7 @@ GET /plans/pln_q8x7nenty5j5ze13
 
 预测为账号运行一次计划时哪些任务会执行、哪些会跳过，不会实际运行。
 
-操作 ID `plans.preview` · 不公开，没有 MCP 工具 · 级别：只读
+操作 ID `plans.preview` · 不公开，没有 MCP 工具 · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -1369,7 +1372,7 @@ GET /plans/pln_q8x7nenty5j5ze13/preview
 
 启用或停用计划的一个定时或快捷键触发器。
 
-操作 ID `plans.updateTrigger` · 不公开，没有 MCP 工具 · 级别：控制
+操作 ID `plans.updateTrigger` · 不公开，没有 MCP 工具 · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -1464,7 +1467,7 @@ PATCH /plans/pln_q8x7nenty5j5ze13/triggers/trg_fbbef67w1tj5hy67
 
 列出全部计划的定时和快捷键触发器：为谁运行，下次什么时候运行，上次是否按时运行。
 
-操作 ID `plans.listTriggers` · 不公开，没有 MCP 工具 · 级别：只读
+操作 ID `plans.listTriggers` · 不公开，没有 MCP 工具 · 权限：查看
 
 请求：
 
@@ -1501,7 +1504,7 @@ GET /plan-triggers
 
 新建任务计划；最简单的做法是读取一个相近的计划，修改后提交。
 
-操作 ID `plans.create` · 不公开，没有 MCP 工具 · 级别：管理
+操作 ID `plans.create` · 不公开，没有 MCP 工具 · 权限：修改计划和设置
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -1595,7 +1598,7 @@ POST /plans
 
 用完整内容替换一个任务计划。
 
-操作 ID `plans.update` · 不公开，没有 MCP 工具 · 级别：管理
+操作 ID `plans.update` · 不公开，没有 MCP 工具 · 权限：修改计划和设置
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -1748,7 +1751,7 @@ PUT /plans/pln_q8x7nenty5j5ze13
 
 删除一个任务计划，保留执行记录；仍被其他计划引用时拒绝。
 
-操作 ID `plans.delete` · 不公开，没有 MCP 工具 · 级别：管理
+操作 ID `plans.delete` · 不公开，没有 MCP 工具 · 权限：修改计划和设置
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -1769,7 +1772,7 @@ DELETE /plans/pln_q8x7nenty5j5ze13?revision=2
 
 列出可以放进计划的任务类型，包括各独立任务、路线、JS 脚本和键鼠脚本。
 
-操作 ID `taskTypes.list` · 不公开，没有 MCP 工具 · 级别：只读
+操作 ID `taskTypes.list` · 不公开，没有 MCP 工具 · 权限：查看
 
 请求：
 
@@ -1804,7 +1807,7 @@ GET /task-types
 
 取得一种任务的参数和共享设置说明，包括中文名、默认值和可选内容。
 
-操作 ID `taskTypes.get` · 不公开，没有 MCP 工具 · 级别：只读
+操作 ID `taskTypes.get` · 不公开，没有 MCP 工具 · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -1871,7 +1874,7 @@ GET /task-types/solo.auto_ley_line_outcrop
 
 按任务类型或脚本生成一个计划任务并返回，不会保存；放进计划内容的 children 后用 plans.create 或 plans.update 保存。
 
-操作 ID `plans.createTask` · 不公开，没有 MCP 工具 · 级别：控制
+操作 ID `plans.createTask` · 不公开，没有 MCP 工具 · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -1929,7 +1932,7 @@ POST /plan-tasks
 
 为一个或多个账号运行一个已保存的任务计划，返回每个账号的运行 ID；游戏没有打开时自动打开，已有任务时排队等待。
 
-操作 ID `runs.start` · MCP 工具 `runs_start` · 级别：控制
+操作 ID `runs.start` · MCP 工具 `runs_start` · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -1973,7 +1976,7 @@ POST /runs
 
 列出全部账号的计划运行，最近提交的在前。
 
-操作 ID `runs.list` · MCP 工具 `runs_list` · 级别：只读
+操作 ID `runs.list` · MCP 工具 `runs_list` · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2016,7 +2019,7 @@ GET /runs?active=true&limit=20
 
 取得一次计划运行的状态和各任务的结果。
 
-操作 ID `runs.get` · MCP 工具 `runs_get` · 级别：只读
+操作 ID `runs.get` · MCP 工具 `runs_get` · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2070,7 +2073,7 @@ GET /runs/run_20261227-203000-ab12
 
 取消一次计划运行，不等待它退出。
 
-操作 ID `runs.cancel` · MCP 工具 `runs_cancel` · 级别：控制
+操作 ID `runs.cancel` · MCP 工具 `runs_cancel` · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2092,7 +2095,7 @@ POST /runs/run_20261227-203000-ab12/cancel
 
 列出自动秘境、自动伐木等可以单独运行的任务。
 
-操作 ID `soloTasks.list` · MCP 工具 `solo_tasks_list` · 级别：只读
+操作 ID `soloTasks.list` · MCP 工具 `solo_tasks_list` · 权限：查看
 
 请求：
 
@@ -2110,7 +2113,7 @@ GET /solo-tasks
 
 取得一个独立任务的参数说明，以及按账号当前设置生成的参数；在桌面分身或云原神里玩的账号，打开游戏后才有生成的参数。
 
-操作 ID `soloTasks.get` · MCP 工具 `solo_tasks_get` · 级别：只读
+操作 ID `soloTasks.get` · MCP 工具 `solo_tasks_get` · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2151,7 +2154,7 @@ GET /solo-tasks/auto_wood
 
 启动一个独立任务，没有写的参数使用账号的当前设置；游戏没有打开时先打开，等到能够操作才返回；已有任务在运行时返回 busy。
 
-操作 ID `soloRuns.start` · MCP 工具 `solo_runs_start` · 级别：控制
+操作 ID `soloRuns.start` · MCP 工具 `solo_runs_start` · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2196,7 +2199,7 @@ POST /solo-runs
 
 列出账号正在运行和最近结束的独立任务，包括从软件界面启动的，最近开始的在前；关闭桌面分身、云原神或重启软件后不再保留。
 
-操作 ID `soloRuns.list` · MCP 工具 `solo_runs_list` · 级别：只读
+操作 ID `soloRuns.list` · MCP 工具 `solo_runs_list` · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2231,7 +2234,7 @@ GET /solo-runs
 
 查询一次独立任务运行的状态和结果；关闭桌面分身、云原神或重启软件后不再保留。
 
-操作 ID `soloRuns.get` · MCP 工具 `solo_runs_get` · 级别：只读
+操作 ID `soloRuns.get` · MCP 工具 `solo_runs_get` · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2265,7 +2268,7 @@ GET /solo-runs/3f0c9a52-6f0e-4b43-9d0e-7a7e3c1c2b10
 
 停止一次独立任务运行，不等待它退出。
 
-操作 ID `soloRuns.stop` · MCP 工具 `solo_runs_stop` · 级别：控制
+操作 ID `soloRuns.stop` · MCP 工具 `solo_runs_stop` · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2286,7 +2289,7 @@ POST /solo-runs/3f0c9a52-6f0e-4b43-9d0e-7a7e3c1c2b10/stop
 
 列出脚本仓库，以及是否正在同步。
 
-操作 ID `repositories.list` · 不公开，没有 MCP 工具 · 级别：只读
+操作 ID `repositories.list` · 不公开，没有 MCP 工具 · 权限：查看
 
 请求：
 
@@ -2315,7 +2318,7 @@ GET /repositories
 
 从网络同步一个脚本仓库；立即返回，用 repositories.list 查看是否完成。
 
-操作 ID `repositories.sync` · 不公开，没有 MCP 工具 · 级别：控制
+操作 ID `repositories.sync` · 不公开，没有 MCP 工具 · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2335,7 +2338,7 @@ POST /repositories/official/sync
 
 浏览或搜索路线、JS 脚本和键鼠脚本。
 
-操作 ID `scripts.list` · MCP 工具 `scripts_list` · 级别：只读
+操作 ID `scripts.list` · MCP 工具 `scripts_list` · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2373,7 +2376,7 @@ GET /scripts?type=pathing&path=official/地方特产
 
 取得一个脚本的说明；JS 脚本还包括 README 和可以填写的设置项。
 
-操作 ID `scripts.get` · MCP 工具 `scripts_get` · 级别：只读
+操作 ID `scripts.get` · MCP 工具 `scripts_get` · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2421,7 +2424,7 @@ GET /scripts/detail?type=javascript&path=official/AutoHoeingOneDragon
 
 为账号直接运行一个脚本或一个路线目录，返回运行 ID；游戏没有打开时自动打开，已有任务时排队，之后用 runs.get 查看进度。
 
-操作 ID `scripts.run` · MCP 工具 `scripts_run` · 级别：控制
+操作 ID `scripts.run` · MCP 工具 `scripts_run` · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2456,7 +2459,7 @@ POST /script-runs
 
 列出可以读取和修改的设置分类。
 
-操作 ID `settings.list` · 不公开，没有 MCP 工具 · 级别：只读
+操作 ID `settings.list` · 不公开，没有 MCP 工具 · 权限：查看
 
 请求：
 
@@ -2495,7 +2498,7 @@ GET /settings
 
 读取账号在一个分类中的全部设置。
 
-操作 ID `settings.get` · 不公开，没有 MCP 工具 · 级别：只读
+操作 ID `settings.get` · 不公开，没有 MCP 工具 · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2520,7 +2523,7 @@ GET /settings/quick_teleport
 
 取得一个分类的全部设置说明，格式为 JSON Schema，包括类型、默认值、可选内容，以及软件设置页上的名称和说明。
 
-操作 ID `settings.describe` · 不公开，没有 MCP 工具 · 级别：只读
+操作 ID `settings.describe` · 不公开，没有 MCP 工具 · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2581,7 +2584,7 @@ GET /settings/quick_teleport/schema
 
 修改账号在一个分类中的若干设置，立即生效，返回修改后的全部设置；每个账号各有一份设置。
 
-操作 ID `settings.update` · 不公开，没有 MCP 工具 · 级别：管理
+操作 ID `settings.update` · 不公开，没有 MCP 工具 · 权限：修改计划和设置
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2613,7 +2616,7 @@ PATCH /settings/quick_teleport
 
 取得账号的全部战斗队伍和默认队伍。
 
-操作 ID `combatTeams.get` · 不公开，没有 MCP 工具 · 级别：只读
+操作 ID `combatTeams.get` · 不公开，没有 MCP 工具 · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2656,7 +2659,7 @@ GET /combat-teams
 
 用完整内容替换账号的全部战斗队伍；仍在使用的队伍不能移除。
 
-操作 ID `combatTeams.update` · 不公开，没有 MCP 工具 · 级别：管理
+操作 ID `combatTeams.update` · 不公开，没有 MCP 工具 · 权限：修改计划和设置
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2729,7 +2732,7 @@ PUT /combat-teams
 
 列出按键宏。
 
-操作 ID `keyMacros.list` · MCP 工具 `key_macros_list` · 级别：只读
+操作 ID `keyMacros.list` · MCP 工具 `key_macros_list` · 权限：查看
 
 请求：
 
@@ -2749,7 +2752,7 @@ GET /key-macros
 
 取得一个按键宏，包括脚本。
 
-操作 ID `keyMacros.get` · 不公开，没有 MCP 工具 · 级别：只读
+操作 ID `keyMacros.get` · 不公开，没有 MCP 工具 · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2778,7 +2781,7 @@ GET /key-macros/重击取消
 
 新建按键宏，不设置快捷键。
 
-操作 ID `keyMacros.create` · 不公开，没有 MCP 工具 · 级别：管理
+操作 ID `keyMacros.create` · 不公开，没有 MCP 工具 · 权限：修改计划和设置
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2821,7 +2824,7 @@ POST /key-macros
 
 修改按键宏的名称、脚本、触发方式或是否启用。
 
-操作 ID `keyMacros.update` · 不公开，没有 MCP 工具 · 级别：管理
+操作 ID `keyMacros.update` · 不公开，没有 MCP 工具 · 权限：修改计划和设置
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2862,7 +2865,7 @@ PATCH /key-macros/重击取消
 
 删除按键宏，文件移到回收站。
 
-操作 ID `keyMacros.delete` · 不公开，没有 MCP 工具 · 级别：管理
+操作 ID `keyMacros.delete` · 不公开，没有 MCP 工具 · 权限：修改计划和设置
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2880,7 +2883,7 @@ DELETE /key-macros/重击取消
 
 把按键宏执行一遍，不论它的触发方式；要求游戏窗口在前台，用 activity.stop 中止。
 
-操作 ID `keyMacros.run` · MCP 工具 `key_macros_run` · 级别：控制
+操作 ID `keyMacros.run` · MCP 工具 `key_macros_run` · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2903,7 +2906,7 @@ POST /key-macros/重击取消/run
 
 列出曲库目录中的曲谱。
 
-操作 ID `music.listScores` · 不公开，没有 MCP 工具 · 级别：只读
+操作 ID `music.listScores` · 不公开，没有 MCP 工具 · 权限：查看
 
 请求：
 
@@ -2923,7 +2926,7 @@ GET /music/scores
 
 取得正在演奏的曲目和进度。
 
-操作 ID `music.getPlayback` · 不公开，没有 MCP 工具 · 级别：只读
+操作 ID `music.getPlayback` · 不公开，没有 MCP 工具 · 权限：查看
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2945,7 +2948,7 @@ GET /music/playback
 
 从一首曲谱开始演奏，之后按播放方式继续演奏曲库中的其他曲谱；需要先在游戏中打开乐器。
 
-操作 ID `music.play` · 不公开，没有 MCP 工具 · 级别：控制
+操作 ID `music.play` · 不公开，没有 MCP 工具 · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2973,7 +2976,7 @@ POST /music/play
 
 暂停演奏。
 
-操作 ID `music.pause` · 不公开，没有 MCP 工具 · 级别：控制
+操作 ID `music.pause` · 不公开，没有 MCP 工具 · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -2993,7 +2996,7 @@ POST /music/pause
 
 继续演奏。
 
-操作 ID `music.resume` · 不公开，没有 MCP 工具 · 级别：控制
+操作 ID `music.resume` · 不公开，没有 MCP 工具 · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -3011,7 +3014,7 @@ POST /music/resume
 
 切换到下一首。
 
-操作 ID `music.next` · 不公开，没有 MCP 工具 · 级别：控制
+操作 ID `music.next` · 不公开，没有 MCP 工具 · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -3029,7 +3032,7 @@ POST /music/next
 
 切换到上一首。
 
-操作 ID `music.previous` · 不公开，没有 MCP 工具 · 级别：控制
+操作 ID `music.previous` · 不公开，没有 MCP 工具 · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -3047,7 +3050,7 @@ POST /music/previous
 
 停止演奏。
 
-操作 ID `music.stop` · 不公开，没有 MCP 工具 · 级别：控制
+操作 ID `music.stop` · 不公开，没有 MCP 工具 · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -3067,7 +3070,7 @@ POST /music/stop
 
 列出已安装的插件和状态。
 
-操作 ID `plugins.list` · 不公开，没有 MCP 工具 · 级别：只读
+操作 ID `plugins.list` · 不公开，没有 MCP 工具 · 权限：查看
 
 请求：
 
@@ -3099,7 +3102,7 @@ GET /plugins
 
 启用或停用一个已安装的插件。补丁插件（`patch` 为 `true`）在重启后生效：响应中的 `state` 仍是重启前的状态，`restartRequired` 为 `true`。
 
-操作 ID `plugins.update` · 不公开，没有 MCP 工具 · 级别：管理
+操作 ID `plugins.update` · 不公开，没有 MCP 工具 · 权限：修改计划和设置
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -3138,7 +3141,7 @@ PATCH /plugins/bettergi.example
 
 列出通知渠道和是否启用，不包含令牌和密钥。
 
-操作 ID `notifications.listChannels` · 不公开，没有 MCP 工具 · 级别：只读
+操作 ID `notifications.listChannels` · 不公开，没有 MCP 工具 · 权限：查看
 
 请求：
 
@@ -3162,7 +3165,7 @@ GET /notifications/channels
 
 通过一个已启用的渠道发送测试通知。
 
-操作 ID `notifications.test` · 不公开，没有 MCP 工具 · 级别：控制
+操作 ID `notifications.test` · 不公开，没有 MCP 工具 · 权限：运行任务
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -3182,7 +3185,7 @@ POST /notifications/channels/qq/test
 
 列出本次启动后的下载任务和进度。
 
-操作 ID `downloads.list` · 不公开，没有 MCP 工具 · 级别：只读
+操作 ID `downloads.list` · 不公开，没有 MCP 工具 · 权限：查看
 
 请求：
 
@@ -3210,7 +3213,7 @@ GET /downloads
 
 列出软件各部分占用的磁盘空间；需要统计文件大小，可能较慢。
 
-操作 ID `storage.list` · 不公开，没有 MCP 工具 · 级别：只读
+操作 ID `storage.list` · 不公开，没有 MCP 工具 · 权限：查看
 
 请求：
 
@@ -3243,7 +3246,7 @@ GET /storage
 
 清理一块磁盘空间；部分空间在下次启动时才清理。
 
-操作 ID `storage.cleanup` · 不公开，没有 MCP 工具 · 级别：管理
+操作 ID `storage.cleanup` · 不公开，没有 MCP 工具 · 权限：修改计划和设置
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |

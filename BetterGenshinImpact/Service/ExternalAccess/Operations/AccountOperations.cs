@@ -70,24 +70,24 @@ public sealed record InventoryItemDto(string Name, string? Category, long Quanti
 public sealed class AccountOperations(AccountReader reader, IPuloniaAccountService accounts, InventoryStore inventory) : IExternalOperations
 {
     /// <summary>列出账号。</summary>
-    [ExternalOperation("accounts.list", ExternalAccessLevel.Read,
+    [ExternalOperation("accounts.list", ExternalPermission.Read,
         "列出全部账号：在哪里玩、游戏是否打开、正在做什么、有多少计划在排队；不包含登录资料。省略 account 参数的操作使用其中第一个账号", Exposure = ExternalExposure.Public)]
     public Task<IReadOnlyList<AccountDto>> ListAsync(CancellationToken ct) => reader.ListAsync(ct);
 
     /// <summary>列出路线完成记录。</summary>
-    [ExternalOperation("accounts.listRouteCompletions", ExternalAccessLevel.Read, "列出账号各条路线最近一次完成的时间", Exposure = ExternalExposure.FirstParty)]
+    [ExternalOperation("accounts.listRouteCompletions", ExternalPermission.Read, "列出账号各条路线最近一次完成的时间", Exposure = ExternalExposure.FirstParty)]
     public async Task<IReadOnlyList<RouteCompletionDto>> ListRouteCompletionsAsync(ExternalAccount account, CancellationToken ct)
         => (await accounts.ListRouteCompletionsAsync(account.Id, ct).ConfigureAwait(false))
             .OrderByDescending(item => item.CompletedAt)
             .Select(item => new RouteCompletionDto(item.Route, item.CompletedAt, item.RunId)).ToArray();
 
     /// <summary>清除路线完成记录。</summary>
-    [ExternalOperation("accounts.clearRouteCompletions", ExternalAccessLevel.Manage, "清除指定路线的完成记录，下次运行时会重新执行这些路线", Exposure = ExternalExposure.FirstParty)]
+    [ExternalOperation("accounts.clearRouteCompletions", ExternalPermission.Manage, "清除指定路线的完成记录，下次运行时会重新执行这些路线", Exposure = ExternalExposure.FirstParty)]
     public async Task<ClearRouteCompletionsDto> ClearRouteCompletionsAsync(ClearRouteCompletionsRequest request, ExternalAccount account, CancellationToken ct)
         => new(await accounts.ClearRouteCompletionsAsync(account.Id, request.Routes, ct).ConfigureAwait(false));
 
     /// <summary>取得库存。</summary>
-    [ExternalOperation("accounts.getInventory", ExternalAccessLevel.Read, "取得账号各种物品最近一次记录的数量", Exposure = ExternalExposure.Public)]
+    [ExternalOperation("accounts.getInventory", ExternalPermission.Read, "取得账号各种物品最近一次记录的数量", Exposure = ExternalExposure.Public)]
     public async Task<InventoryDto> GetInventoryAsync(ExternalAccount account, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();

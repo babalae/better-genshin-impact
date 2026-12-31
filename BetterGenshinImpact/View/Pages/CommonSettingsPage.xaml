@@ -261,6 +261,10 @@
                 </Grid>
                 <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
                 <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
@@ -268,7 +272,7 @@
                     <StackPanel Grid.Column="0">
                         <ui:TextBlock FontTypography="Body" Text="{i18n:T 受限令牌}" />
                         <ui:TextBlock Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                      Text="{i18n:T 供 QQ 机器人等程序使用：可以查看状态、开始和停止任务，不能修改计划和设置、操作键鼠或退出软件}"
+                                      Text="{i18n:T 供 QQ 机器人等程序使用，除了查看，只能做下面勾选的事}"
                                       TextWrapping="Wrap" />
                         <ui:TextBlock Margin="0,4,0,0"
                                       FontFamily="Consolas"
@@ -286,6 +290,25 @@
                                    CommandParameter="{x:Static externalAccess:ExternalAccessTokenKind.Limited}"
                                    Content="{i18n:T 重新生成}" />
                     </StackPanel>
+                    <!-- 抵消勾选框自带的左侧留白，与上方文字对齐 -->
+                    <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="-11,8,0,0">
+                        <CheckBox Margin="0,0,8,0"
+                                  Content="{i18n:T 运行任务}"
+                                  IsChecked="{Binding Config.ExternalAccessConfig.LimitedTokenCanControl, Mode=TwoWay}"
+                                  ToolTip="{i18n:T 开始、停止和暂停任务，打开和关闭游戏，开关实时触发功能}" />
+                        <CheckBox Margin="0,0,8,0"
+                                  Content="{i18n:T 修改计划和设置}"
+                                  IsChecked="{Binding Config.ExternalAccessConfig.LimitedTokenCanManage, Mode=TwoWay}"
+                                  ToolTip="{i18n:T 也包括战斗队伍、按键宏、插件和清理存储空间}" />
+                        <CheckBox Margin="0,0,8,0"
+                                  Content="{i18n:T 操作键鼠}"
+                                  IsChecked="{Binding Config.ExternalAccessConfig.LimitedTokenCanInput, Mode=TwoWay}"
+                                  ToolTip="{i18n:T 直接在游戏中点击和按键，可以做任何操作}" />
+                        <CheckBox Margin="0,0,8,0"
+                                  Content="{i18n:T 退出 BetterGI}"
+                                  IsChecked="{Binding Config.ExternalAccessConfig.LimitedTokenCanShutdown, Mode=TwoWay}"
+                                  ToolTip="{i18n:T 退出后，要在电脑上重新打开才能继续使用}" />
+                    </WrapPanel>
                 </Grid>
                 <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
                 <Grid Margin="16">

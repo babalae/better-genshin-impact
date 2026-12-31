@@ -52,9 +52,10 @@ internal static class ExternalHttpEndpoints
     {
         try
         {
-            if (operation.Info.Level > context.GetAccessLevel())
+            if (!context.GetPermissions().HasFlag(operation.Info.Permission))
             {
-                throw new ExternalAccessException(ExternalErrorCodes.Forbidden, "受限令牌不能使用这个操作，请改用完全访问令牌。");
+                throw new ExternalAccessException(ExternalErrorCodes.Forbidden,
+                    $"受限令牌没有“{GetPermissionName(operation.Info.Permission)}”的权限，可以在软件的“设置 → 本机外部访问服务”中打开。");
             }
 
             var arguments = await ReadArgumentsAsync(context.Request, context.RequestAborted);
@@ -171,6 +172,16 @@ internal static class ExternalHttpEndpoints
             // 调用方断开或服务停止，属于正常结束
         }
     }
+
+    /// <summary>权限的名称，与设置页一致。</summary>
+    private static string GetPermissionName(ExternalPermission permission) => permission switch
+    {
+        ExternalPermission.Control => "运行任务",
+        ExternalPermission.Manage => "修改计划和设置",
+        ExternalPermission.Input => "操作键鼠",
+        ExternalPermission.Shutdown => "退出 BetterGI",
+        _ => "查看"
+    };
 
     /// <summary>错误码对应的 HTTP 状态码。</summary>
     private static int GetStatusCode(string code) => code switch

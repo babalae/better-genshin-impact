@@ -40,8 +40,8 @@ public class AgentToolTests
         var actual = typeof(IExternalOperations).Assembly.GetTypes()
             .Where(type => type.IsClass && type.IsAssignableTo(typeof(IExternalOperations)))
             .SelectMany(type => type.GetMethods()).Select(method => method.GetCustomAttribute<ExternalOperationAttribute>()).OfType<ExternalOperationAttribute>()
-            .Where(info => info.Level != ExternalAccessLevel.Read && AgentApprovalPolicy.IsOffered(info.Id))
-            .GroupBy(info => AgentApprovalPolicy.GetCategory(info.Id, info.Level)).ToDictionary(group => group.Key, group => group.Select(info => info.Id).Order().ToArray());
+            .Where(info => info.Permission != ExternalPermission.Read && AgentApprovalPolicy.IsOffered(info.Id))
+            .GroupBy(info => AgentApprovalPolicy.GetCategory(info.Id, info.Permission)).ToDictionary(group => group.Key, group => group.Select(info => info.Id).Order().ToArray());
         foreach (var (category, ids) in ExpectedCategories)
         {
             Assert.Equal(ids.Order(), actual[category]);
@@ -70,12 +70,12 @@ public class AgentToolTests
 
     /// <summary>逐项确认时，截图和识别文字虽然是只读操作也要问，因为画面内容会发给模型；操作键鼠单独问，允许启动任务不等于允许操作键鼠。</summary>
     [Theory]
-    [InlineData("runtime.screenshot", ExternalAccessLevel.Read, AgentOperationCategory.Screen)]
-    [InlineData("screen.readText", ExternalAccessLevel.Read, AgentOperationCategory.Screen)]
-    [InlineData("input.perform", ExternalAccessLevel.Manage, AgentOperationCategory.Input)]
-    public void ScreenAndInput_ShouldAskInConfirmMode(string operationId, ExternalAccessLevel level, AgentOperationCategory expected)
+    [InlineData("runtime.screenshot", ExternalPermission.Read, AgentOperationCategory.Screen)]
+    [InlineData("screen.readText", ExternalPermission.Read, AgentOperationCategory.Screen)]
+    [InlineData("input.perform", ExternalPermission.Input, AgentOperationCategory.Input)]
+    public void ScreenAndInput_ShouldAskInConfirmMode(string operationId, ExternalPermission permission, AgentOperationCategory expected)
     {
-        var category = AgentApprovalPolicy.GetCategory(operationId, level);
+        var category = AgentApprovalPolicy.GetCategory(operationId, permission);
         Assert.Equal(expected, category);
         Assert.True(RequiresApproval(operationId, category, AgentPermissionMode.Confirm, AgentOperationCategory.Control));
     }

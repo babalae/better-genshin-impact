@@ -8,13 +8,13 @@ using System.Text.Json;
 
 namespace BetterGenshinImpact.Service.ExternalAccess;
 
-/// <summary>访问令牌的种类，决定调用方能使用哪些操作。</summary>
+/// <summary>访问令牌的种类。</summary>
 public enum ExternalAccessTokenKind
 {
-    /// <summary>完全访问：可以使用全部操作，网页版使用。</summary>
+    /// <summary>完全访问：拥有全部权限，网页版使用。</summary>
     Full,
 
-    /// <summary>受限：不能使用管理级操作，发给机器人等程序。</summary>
+    /// <summary>受限：总是可以查看，其他权限由用户在设置中选择，发给机器人等程序。</summary>
     Limited
 }
 
@@ -23,7 +23,8 @@ public enum ExternalAccessTokenKind
 /// 令牌单独存放并按文件修改时间重新读取，任一实例重新生成后，其他实例的旧令牌立即失效。
 /// </summary>
 /// <param name="filePath">令牌文件路径。</param>
-public sealed class ExternalAccessTokenService(string filePath)
+/// <param name="config">受限令牌的权限，修改后立即生效。</param>
+public sealed class ExternalAccessTokenService(string filePath, ExternalAccessConfig config)
 {
     /// <summary>保护缓存的令牌。</summary>
     private readonly object _locker = new();
@@ -35,7 +36,8 @@ public sealed class ExternalAccessTokenService(string filePath)
     private DateTime _lastWriteTimeUtc;
 
     /// <summary>使用默认位置的令牌文件。</summary>
-    public ExternalAccessTokenService() : this(Global.Absolute(@"User\ExternalAccess\token.json"))
+    /// <param name="config">受限令牌的权限。</param>
+    public ExternalAccessTokenService(ExternalAccessConfig config) : this(Global.Absolute(@"User\ExternalAccess\token.json"), config)
     {
     }
 
@@ -85,8 +87,8 @@ public sealed class ExternalAccessTokenService(string filePath)
     /// 校验 Bearer 请求头。
     /// </summary>
     /// <param name="authorizationHeader">完整的 Authorization 请求头。</param>
-    /// <returns>最高能使用哪一级操作；令牌缺失或无效时为 null。</returns>
-    public ExternalAccessLevel? AuthorizeHeader(string? authorizationHeader)
+    /// <returns>令牌拥有的权限；令牌缺失或无效时为 null。</returns>
+    public ExternalPermission? AuthorizeHeader(string? authorizationHeader)
     {
         const string bearerPrefix = "Bearer ";
         return authorizationHeader is not null && authorizationHeader.StartsWith(bearerPrefix, StringComparison.OrdinalIgnoreCase)
@@ -96,14 +98,22 @@ public sealed class ExternalAccessTokenService(string filePath)
 
     /// <summary>校验令牌。</summary>
     /// <param name="suppliedToken">调用方提供的令牌。</param>
-    /// <returns>最高能使用哪一级操作；令牌缺失或无效时为 null。</returns>
-    public ExternalAccessLevel? Authorize(string? suppliedToken)
+    /// <returns>令牌拥有的权限；令牌缺失或无效时为 null。</returns>
+    public ExternalPermission? Authorize(string? suppliedToken)
     {
         var tokens = ReadTokens();
-        return IsMatch(tokens.Token, suppliedToken) ? ExternalAccessLevel.Manage
-            : IsMatch(tokens.LimitedToken, suppliedToken) ? ExternalAccessLevel.Control
+        return IsMatch(tokens.Token, suppliedToken) ? ExternalPermission.All
+            : IsMatch(tokens.LimitedToken, suppliedToken) ? GetLimitedPermissions()
             : null;
     }
+
+    /// <summary>受限令牌现在拥有的权限；总是可以查看。</summary>
+    private ExternalPermission GetLimitedPermissions()
+        => ExternalPermission.Read
+           | (config.LimitedTokenCanControl ? ExternalPermission.Control : 0)
+           | (config.LimitedTokenCanManage ? ExternalPermission.Manage : 0)
+           | (config.LimitedTokenCanInput ? ExternalPermission.Input : 0)
+           | (config.LimitedTokenCanShutdown ? ExternalPermission.Shutdown : 0);
 
     /// <summary>使用固定时间比较令牌；还没有生成的令牌不与任何内容相等。</summary>
     private static bool IsMatch(string? expected, string? supplied)

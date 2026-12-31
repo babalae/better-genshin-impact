@@ -30,7 +30,7 @@ public sealed class AgentRunOperations(IExternalOperationInvoker operations)
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
 
     /// <summary>等待一次运行结束。</summary>
-    [ExternalOperation("runs.wait", ExternalAccessLevel.Read, "等待一次任务运行结束并返回结果，计划运行和独立任务都可以；只在用户要求等到跑完时使用")]
+    [ExternalOperation("runs.wait", ExternalPermission.Read, "等待一次任务运行结束并返回结果，计划运行和独立任务都可以；只在用户要求等到跑完时使用")]
     public async Task<object?> WaitAsync(WaitRunRequest request, CancellationToken ct)
     {
         // 独立任务的运行 ID 是 GUID，计划运行的不是

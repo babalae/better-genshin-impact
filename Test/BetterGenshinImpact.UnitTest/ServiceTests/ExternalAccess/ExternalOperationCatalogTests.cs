@@ -61,7 +61,7 @@ public class ExternalOperationCatalogTests
     {
         foreach (var route in ExternalHttpRoutes.All)
         {
-            var isRead = Operations.Single(item => item.Info.Id == route.OperationId).Info.Level == ExternalAccessLevel.Read;
+            var isRead = Operations.Single(item => item.Info.Id == route.OperationId).Info.Permission == ExternalPermission.Read;
             Assert.True(isRead == (route.Method == "GET"), route.OperationId);
         }
     }

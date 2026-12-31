@@ -44,7 +44,7 @@ public sealed record CleanupStorageRequest([property: Description("标识，取�
 public sealed class StorageOperations(IDownloadMonitor downloads, IStorageService storage) : IExternalOperations
 {
     /// <summary>列出下载任务。</summary>
-    [ExternalOperation("downloads.list", ExternalAccessLevel.Read, "列出本次启动后的下载任务和进度", Exposure = ExternalExposure.FirstParty)]
+    [ExternalOperation("downloads.list", ExternalPermission.Read, "列出本次启动后的下载任务和进度", Exposure = ExternalExposure.FirstParty)]
     public IReadOnlyList<DownloadDto> ListDownloads() => downloads.Tasks.Select(task =>
     {
         var progress = task.Progress;
@@ -53,7 +53,7 @@ public sealed class StorageOperations(IDownloadMonitor downloads, IStorageServic
     }).ToArray();
 
     /// <summary>列出磁盘空间。</summary>
-    [ExternalOperation("storage.list", ExternalAccessLevel.Read, "列出软件各部分占用的磁盘空间；需要统计文件大小，可能较慢", Exposure = ExternalExposure.FirstParty)]
+    [ExternalOperation("storage.list", ExternalPermission.Read, "列出软件各部分占用的磁盘空间；需要统计文件大小，可能较慢", Exposure = ExternalExposure.FirstParty)]
     public async Task<IReadOnlyList<StorageAreaDto>> ListStorageAsync(CancellationToken ct)
     {
         List<StorageAreaDto> result = [];
@@ -70,7 +70,7 @@ public sealed class StorageOperations(IDownloadMonitor downloads, IStorageServic
     }
 
     /// <summary>清理磁盘空间。</summary>
-    [ExternalOperation("storage.cleanup", ExternalAccessLevel.Manage, "清理一块磁盘空间；部分空间在下次启动时才清理", Exposure = ExternalExposure.FirstParty)]
+    [ExternalOperation("storage.cleanup", ExternalPermission.Manage, "清理一块磁盘空间；部分空间在下次启动时才清理", Exposure = ExternalExposure.FirstParty)]
     public Task<StorageCleanupResult> CleanupAsync(CleanupStorageRequest request, CancellationToken ct)
     {
         var area = storage.GetAreas().FirstOrDefault(item => item.Id == request.Id)

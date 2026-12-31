@@ -94,11 +94,11 @@ internal sealed class ExternalWebServer(
             builder.Services.AddMcpServer().WithHttpTransport(options =>
             {
                 options.SessionMode = HttpServerSessionMode.Stateless;
-                // 无状态时每个请求都会执行；令牌不能使用的工具既不列出，也不能调用
+                // 无状态时每个请求都会执行；令牌没有权限的工具既不列出，也不能调用
                 options.ConfigureSessionOptions = (context, server, _) =>
                 {
                     server.ToolCollection = [];
-                    foreach (var tool in tools.Where(tool => tool.Level <= context.GetAccessLevel()))
+                    foreach (var tool in tools.Where(tool => context.GetPermissions().HasFlag(tool.Permission)))
                     {
                         server.ToolCollection.Add(tool);
                     }

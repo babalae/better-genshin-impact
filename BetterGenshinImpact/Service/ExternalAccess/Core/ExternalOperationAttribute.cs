@@ -2,17 +2,27 @@ using System;
 
 namespace BetterGenshinImpact.Service.ExternalAccess.Core;
 
-/// <summary>对外操作的权限级别，从低到高；受限令牌不能使用管理级操作。</summary>
-public enum ExternalAccessLevel
+/// <summary>使用对外操作需要的权限。每个操作只需要一项，令牌可以有多项。</summary>
+[Flags]
+public enum ExternalPermission
 {
-    /// <summary>只读。</summary>
-    Read,
+    /// <summary>查看状态、列表、日志和画面。</summary>
+    Read = 1,
 
-    /// <summary>启动、停止、开关。</summary>
-    Control,
+    /// <summary>开始和停止任务、打开和关闭游戏、开关功能。</summary>
+    Control = 2,
 
-    /// <summary>修改或删除保存的数据、直接操作键鼠、退出软件。</summary>
-    Manage
+    /// <summary>修改或删除保存的数据。</summary>
+    Manage = 4,
+
+    /// <summary>直接操作键盘和鼠标。</summary>
+    Input = 8,
+
+    /// <summary>退出软件。</summary>
+    Shutdown = 16,
+
+    /// <summary>全部权限。</summary>
+    All = Read | Control | Manage | Input | Shutdown
 }
 
 /// <summary>操作对谁开放。</summary>
@@ -32,16 +42,16 @@ public enum ExternalExposure
 /// 把一个方法声明为对外操作。方法最多接收一个请求对象、一个 <see cref="ExternalAccount"/> 和一个取消令牌，不涉及具体的传输方式。
 /// </summary>
 /// <param name="id">操作 ID，例如 <c>runs.start</c>。</param>
-/// <param name="level">权限级别。</param>
+/// <param name="permission">需要的权限。</param>
 /// <param name="description">面向调用方的说明，同时用作 MCP 工具说明。</param>
 [AttributeUsage(AttributeTargets.Method)]
-public sealed class ExternalOperationAttribute(string id, ExternalAccessLevel level, string description) : Attribute
+public sealed class ExternalOperationAttribute(string id, ExternalPermission permission, string description) : Attribute
 {
     /// <summary>操作 ID。</summary>
     public string Id { get; } = id;
 
-    /// <summary>权限级别。</summary>
-    public ExternalAccessLevel Level { get; } = level;
+    /// <summary>需要的权限。</summary>
+    public ExternalPermission Permission { get; } = permission;
 
     /// <summary>面向调用方的说明。</summary>
     public string Description { get; } = description;

@@ -35,4 +35,28 @@ public partial class ExternalAccessConfig : ObservableValidator
     [NotifyDataErrorInfo]
     [Range(1024, 65535, ErrorMessage = "端口必须在 1024 到 65535 之间。")]
     private int _port = 30648;
+
+    /// <summary>
+    /// 受限令牌能否运行任务：开始和停止任务、打开和关闭游戏、开关功能。
+    /// </summary>
+    [ObservableProperty]
+    private bool _limitedTokenCanControl = true;
+
+    /// <summary>
+    /// 受限令牌能否修改或删除计划、设置等保存的数据。
+    /// </summary>
+    [ObservableProperty]
+    private bool _limitedTokenCanManage = true;
+
+    /// <summary>
+    /// 受限令牌能否直接操作键盘和鼠标。
+    /// </summary>
+    [ObservableProperty]
+    private bool _limitedTokenCanInput = true;
+
+    /// <summary>
+    /// 受限令牌能否退出软件。退出后只能在电脑上重新打开，因此默认不允许。
+    /// </summary>
+    [ObservableProperty]
+    private bool _limitedTokenCanShutdown;
 }

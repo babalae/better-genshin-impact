@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text.Json.Nodes;
+using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Service.ExternalAccess;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
 using BetterGenshinImpact.Service.ExternalAccess.Events;
@@ -20,6 +21,9 @@ public sealed class ExternalWebServerTests : IDisposable
     /// <summary>令牌文件所在的临时目录。</summary>
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "bgi-external-" + Guid.NewGuid().ToString("N"));
 
+    /// <summary>受限令牌的权限。</summary>
+    private readonly ExternalAccessConfig _config = new();
+
     /// <summary>访问令牌。</summary>
     private readonly ExternalAccessTokenService _tokens;
 
@@ -28,7 +32,7 @@ public sealed class ExternalWebServerTests : IDisposable
 
     public ExternalWebServerTests()
     {
-        _tokens = new ExternalAccessTokenService(Path.Combine(_directory, "token.json"));
+        _tokens = new ExternalAccessTokenService(Path.Combine(_directory, "token.json"), _config);
         _tokens.EnsureTokens();
     }
 
@@ -54,29 +58,29 @@ public sealed class ExternalWebServerTests : IDisposable
         Assert.Equal(HttpStatusCode.Unauthorized, (await server.Client.GetAsync("scripts")).StatusCode);
     }
 
-    /// <summary>受限令牌可以查看和控制，不能使用管理级操作；MCP 中看不到也不能调用这些工具。</summary>
+    /// <summary>受限令牌默认除了退出软件都能用；改变权限后立即生效，MCP 中看不到也不能调用没有权限的工具。</summary>
     [Fact]
-    public async Task LimitedToken_ShouldNotUseManageOperations()
+    public async Task LimitedToken_ShouldFollowConfiguredPermissions()
     {
         await using var server = await StartAsync();
-        Assert.Equal(HttpStatusCode.NoContent, (await server.Client.PostAsync("input", null)).StatusCode);
-        Assert.Contains("input_perform", await ListToolsAsync());
-
         server.Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _tokens.GetToken(ExternalAccessTokenKind.Limited));
         Assert.Equal(HttpStatusCode.OK, (await server.Client.GetAsync("scripts")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await server.Client.PostAsync("activity/resume", null)).StatusCode);
-        var denied = await server.Client.PostAsync("input", null);
+        Assert.Equal(HttpStatusCode.NoContent, (await server.Client.PostAsync("input", null)).StatusCode);
+        var denied = await server.Client.PostAsync("system/shutdown", null);
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         Assert.Equal(ExternalErrorCodes.Forbidden, await ReadErrorCodeAsync(denied));
 
-        var tools = await ListToolsAsync();
-        Assert.Contains("activity_resume", tools);
+        _config.LimitedTokenCanInput = false;
+        _config.LimitedTokenCanShutdown = true;
+        Assert.Equal(HttpStatusCode.Forbidden, (await server.Client.PostAsync("input", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await server.Client.PostAsync("system/shutdown", null)).StatusCode);
+
+        var tools = (await CallMcpAsync(server.Client, "tools/list", new JsonObject()))["tools"]!.AsArray().Select(item => (string)item!["name"]!).ToArray();
+        Assert.Contains("system_shutdown", tools);
         Assert.DoesNotContain("input_perform", tools);
         await Assert.ThrowsAsync<InvalidOperationException>(() => CallMcpAsync(server.Client, "tools/call",
             new JsonObject { ["name"] = "input_perform", ["arguments"] = new JsonObject() }));
-
-        async Task<string[]> ListToolsAsync() => (await CallMcpAsync(server.Client, "tools/list", new JsonObject()))["tools"]!
-            .AsArray().Select(item => (string)item!["name"]!).ToArray();
     }
 
     /// <summary>拒绝非本机 Host，允许网页跨域调用。</summary>
@@ -305,33 +309,38 @@ public sealed class ExternalWebServerTests : IDisposable
     /// <summary>覆盖各种结果和异常的替身操作，ID 取自真实路由。</summary>
     private sealed class FakeOperations : IExternalOperations
     {
-        [ExternalOperation("scripts.list", ExternalAccessLevel.Read, "正常的结果", Exposure = ExternalExposure.Public)]
+        [ExternalOperation("scripts.list", ExternalPermission.Read, "正常的结果", Exposure = ExternalExposure.Public)]
         public object ListScripts() => new { ok = true };
 
-        [ExternalOperation("system.version", ExternalAccessLevel.Read, "未预期的错误", Exposure = ExternalExposure.Public)]
+        [ExternalOperation("system.version", ExternalPermission.Read, "未预期的错误", Exposure = ExternalExposure.Public)]
         public object GetVersion() => throw new NotSupportedException("内部细节");
 
-        [ExternalOperation("triggers.update", ExternalAccessLevel.Control, "回显参数", Exposure = ExternalExposure.Public)]
+        [ExternalOperation("triggers.update", ExternalPermission.Control, "回显参数", Exposure = ExternalExposure.Public)]
         public Task<FakeTrigger> UpdateAsync(FakeTrigger request) => Task.FromResult(request);
 
-        [ExternalOperation("runs.list", ExternalAccessLevel.Read, "回显查询", Exposure = ExternalExposure.Public)]
+        [ExternalOperation("runs.list", ExternalPermission.Read, "回显查询", Exposure = ExternalExposure.Public)]
         public FakeQuery List(FakeQuery request, CancellationToken ct) => request;
 
-        [ExternalOperation("plans.get", ExternalAccessLevel.Read, "不存在", Exposure = ExternalExposure.FirstParty)]
+        [ExternalOperation("plans.get", ExternalPermission.Read, "不存在", Exposure = ExternalExposure.FirstParty)]
         public Task<object> GetPlanAsync(FakePlan request) => throw new KeyNotFoundException("没有计划。");
 
-        [ExternalOperation("activity.resume", ExternalAccessLevel.Control, "没有返回数据", Exposure = ExternalExposure.Public)]
+        [ExternalOperation("activity.resume", ExternalPermission.Control, "没有返回数据", Exposure = ExternalExposure.Public)]
         public Task ResumeAsync() => Task.CompletedTask;
 
-        [ExternalOperation("activity.pause", ExternalAccessLevel.Control, "状态不允许", Exposure = ExternalExposure.Public)]
+        [ExternalOperation("activity.pause", ExternalPermission.Control, "状态不允许", Exposure = ExternalExposure.Public)]
         public void Pause() => throw new InvalidOperationException("没有正在运行的任务。");
 
-        [ExternalOperation("input.perform", ExternalAccessLevel.Manage, "受限令牌不能使用", Exposure = ExternalExposure.Public)]
+        [ExternalOperation("input.perform", ExternalPermission.Input, "操作键鼠", Exposure = ExternalExposure.Public)]
         public void PerformInput()
         {
         }
 
-        [ExternalOperation("runtime.start", ExternalAccessLevel.Control, "后台工作", Exposure = ExternalExposure.Public, StartsBackgroundWork = true)]
+        [ExternalOperation("system.shutdown", ExternalPermission.Shutdown, "退出软件", Exposure = ExternalExposure.Public)]
+        public void Shutdown()
+        {
+        }
+
+        [ExternalOperation("runtime.start", ExternalPermission.Control, "后台工作", Exposure = ExternalExposure.Public, StartsBackgroundWork = true)]
         public void Start()
         {
         }

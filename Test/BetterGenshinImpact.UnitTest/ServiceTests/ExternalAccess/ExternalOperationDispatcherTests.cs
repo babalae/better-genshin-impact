@@ -73,16 +73,16 @@ public sealed class ExternalOperationDispatcherTests
     /// <summary>几种不同范围的操作。</summary>
     private sealed class FakeOperations : IExternalOperations
     {
-        [ExternalOperation("system.version", ExternalAccessLevel.Read, "与账号无关")]
+        [ExternalOperation("system.version", ExternalPermission.Read, "与账号无关")]
         public string GetVersion() => "1";
 
-        [ExternalOperation("settings.get", ExternalAccessLevel.Read, "账号的数据")]
+        [ExternalOperation("settings.get", ExternalPermission.Read, "账号的数据")]
         public string Get(FakeRequest request, ExternalAccount account) => $"{account.Id} {request.Value}";
 
-        [ExternalOperation("activity.stop", ExternalAccessLevel.Control, "需要游戏", RunsInGame = true)]
+        [ExternalOperation("activity.stop", ExternalPermission.Control, "需要游戏", RunsInGame = true)]
         public void Stop() => throw new NotSupportedException();
 
-        [ExternalOperation("soloRuns.start", ExternalAccessLevel.Control, "先打开游戏", RunsInGame = true, OpensGame = true)]
+        [ExternalOperation("soloRuns.start", ExternalPermission.Control, "先打开游戏", RunsInGame = true, OpensGame = true)]
         public void Start(FakeRequest request) => throw new NotSupportedException();
     }
 

@@ -13,7 +13,7 @@ internal static class ExternalHttpPipeline
     public const string LogSocketPath = "/ws/v1/logs";
 
     /// <summary>在请求中保存令牌权限时使用的键。</summary>
-    private static readonly object AccessLevelKey = new();
+    private static readonly object PermissionsKey = new();
 
     /// <summary>按顺序加入请求检查；必须在路由之前调用。</summary>
     /// <param name="app">服务。</param>
@@ -39,9 +39,9 @@ internal static class ExternalHttpPipeline
         // 3. 令牌；只确定调用方是谁，能不能使用某个操作由各接入方式判断
         app.Use(async (context, next) =>
         {
-            if (Authorize(context.Request, tokens) is { } level)
+            if (Authorize(context.Request, tokens) is { } permissions)
             {
-                context.Items[AccessLevelKey] = level;
+                context.Items[PermissionsKey] = permissions;
                 await next(context);
                 return;
             }
@@ -52,9 +52,9 @@ internal static class ExternalHttpPipeline
         });
     }
 
-    /// <summary>本次请求的令牌最高能使用哪一级操作。</summary>
+    /// <summary>本次请求的令牌拥有的权限。</summary>
     /// <param name="context">已经通过令牌检查的请求。</param>
-    public static ExternalAccessLevel GetAccessLevel(this HttpContext context) => (ExternalAccessLevel)context.Items[AccessLevelKey]!;
+    public static ExternalPermission GetPermissions(this HttpContext context) => (ExternalPermission)context.Items[PermissionsKey]!;
 
     /// <summary>判断请求 Host 是否为 localhost 或 loopback IP。</summary>
     /// <param name="host">HTTP Host 中不含端口的主机部分。</param>
@@ -62,8 +62,8 @@ internal static class ExternalHttpPipeline
         => host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
            || IPAddress.TryParse(host.Trim('[', ']'), out var address) && IPAddress.IsLoopback(address);
 
-    /// <summary>校验请求中的令牌，返回最高能使用哪一级操作；没有通过时为 null。</summary>
-    private static ExternalAccessLevel? Authorize(HttpRequest request, ExternalAccessTokenService tokens)
+    /// <summary>校验请求中的令牌，返回它拥有的权限；没有通过时为 null。</summary>
+    private static ExternalPermission? Authorize(HttpRequest request, ExternalAccessTokenService tokens)
         => tokens.AuthorizeHeader(request.Headers.Authorization)
            ?? (request.Path.Equals(LogSocketPath, StringComparison.OrdinalIgnoreCase) ? tokens.Authorize(request.Query["access_token"]) : null);
 }

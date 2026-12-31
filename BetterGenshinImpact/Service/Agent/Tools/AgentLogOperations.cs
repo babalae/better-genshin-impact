@@ -56,7 +56,7 @@ public sealed partial class AgentLogOperations(string directory)
     private const int MaxEntryLength = 1500;
 
     /// <summary>读取日志。</summary>
-    [ExternalOperation("logs.read", ExternalAccessLevel.Read, "读取 BetterGI 的日志文件，按时间从旧到新；日志保留最近 21 天。先用较小的范围或关键字查找，再按时间读取前后内容")]
+    [ExternalOperation("logs.read", ExternalPermission.Read, "读取 BetterGI 的日志文件，按时间从旧到新；日志保留最近 21 天。先用较小的范围或关键字查找，再按时间读取前后内容")]
     public string Read(ReadLogsRequest request, CancellationToken ct)
     {
         // 1. 找到当天的文件；超过大小上限时会有带序号的后续文件
