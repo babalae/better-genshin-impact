@@ -89,7 +89,7 @@ internal static partial class ExternalOpenApi
             ["summary"] = operation.Info.Description,
             ["tags"] = new JsonArray(operation.Id[..operation.Id.IndexOf('.')]),
             ["x-permission"] = JsonSerializer.SerializeToNode(operation.Info.Permission, ExternalAccessJson.WriteOptions),
-            ["x-exposure"] = JsonSerializer.SerializeToNode(operation.Info.Exposure, ExternalAccessJson.WriteOptions),
+            ["x-effect"] = JsonSerializer.SerializeToNode(operation.Info.Effect, ExternalAccessJson.WriteOptions),
             ["parameters"] = parameters
         };
 

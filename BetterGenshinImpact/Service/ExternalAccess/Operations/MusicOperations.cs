@@ -45,12 +45,12 @@ public sealed class MusicOperations(
     ILogger<MusicOperations> logger) : IExternalOperations
 {
     /// <summary>列出曲库。</summary>
-    [ExternalOperation("music.listScores", ExternalPermission.Read, "列出曲库目录中的曲谱", Exposure = ExternalExposure.FirstParty)]
+    [ExternalOperation("music.listScores", ExternalEffect.Read, "列出曲库目录中的曲谱", Permission = ExternalPermission.Tasks)]
     public async Task<IReadOnlyList<MusicScoreDto>> ListAsync(CancellationToken ct) => (await ScanAsync(ct).ConfigureAwait(false))
         .Select(score => new MusicScoreDto(score.RelativePath, score.Name, score.Author, score.Instrument, score.Error)).ToArray();
 
     /// <summary>取得演奏状态。</summary>
-    [ExternalOperation("music.getPlayback", ExternalPermission.Read, "取得正在演奏的曲目和进度", Exposure = ExternalExposure.FirstParty, RunsInGame = true)]
+    [ExternalOperation("music.getPlayback", ExternalEffect.Read, "取得正在演奏的曲目和进度", Permission = ExternalPermission.Tasks, RunsInGame = true)]
     public MusicPlaybackDto GetPlayback()
     {
         var snapshot = playback.Snapshot;
@@ -58,8 +58,8 @@ public sealed class MusicOperations(
     }
 
     /// <summary>从一首曲谱开始演奏。</summary>
-    [ExternalOperation("music.play", ExternalPermission.Control, "从一首曲谱开始演奏，之后按播放方式继续演奏曲库中的其他曲谱；需要先在游戏中打开乐器",
-        Exposure = ExternalExposure.FirstParty, StartsBackgroundWork = true, RunsInGame = true)]
+    [ExternalOperation("music.play", ExternalEffect.Control, "从一首曲谱开始演奏，之后按播放方式继续演奏曲库中的其他曲谱；需要先在游戏中打开乐器",
+        Permission = ExternalPermission.Tasks, StartsBackgroundWork = true, RunsInGame = true)]
     public async Task PlayAsync(PlayMusicRequest request, CancellationToken ct)
     {
         await activityReader.RequireIdleAsync(ct).ConfigureAwait(false);
@@ -76,23 +76,23 @@ public sealed class MusicOperations(
     }
 
     /// <summary>暂停演奏。</summary>
-    [ExternalOperation("music.pause", ExternalPermission.Control, "暂停演奏", Exposure = ExternalExposure.FirstParty, RunsInGame = true)]
+    [ExternalOperation("music.pause", ExternalEffect.Control, "暂停演奏", Permission = ExternalPermission.Tasks, RunsInGame = true)]
     public void Pause() => Control(playback.Pause);
 
     /// <summary>继续演奏。</summary>
-    [ExternalOperation("music.resume", ExternalPermission.Control, "继续演奏", Exposure = ExternalExposure.FirstParty, RunsInGame = true)]
+    [ExternalOperation("music.resume", ExternalEffect.Control, "继续演奏", Permission = ExternalPermission.Tasks, RunsInGame = true)]
     public void Resume() => Control(playback.Resume);
 
     /// <summary>下一首。</summary>
-    [ExternalOperation("music.next", ExternalPermission.Control, "切换到下一首", Exposure = ExternalExposure.FirstParty, RunsInGame = true)]
+    [ExternalOperation("music.next", ExternalEffect.Control, "切换到下一首", Permission = ExternalPermission.Tasks, RunsInGame = true)]
     public void Next() => Control(playback.Next);
 
     /// <summary>上一首。</summary>
-    [ExternalOperation("music.previous", ExternalPermission.Control, "切换到上一首", Exposure = ExternalExposure.FirstParty, RunsInGame = true)]
+    [ExternalOperation("music.previous", ExternalEffect.Control, "切换到上一首", Permission = ExternalPermission.Tasks, RunsInGame = true)]
     public void Previous() => Control(playback.Previous);
 
     /// <summary>停止演奏。</summary>
-    [ExternalOperation("music.stop", ExternalPermission.Control, "停止演奏", Exposure = ExternalExposure.FirstParty, RunsInGame = true)]
+    [ExternalOperation("music.stop", ExternalEffect.Control, "停止演奏", Permission = ExternalPermission.Tasks, RunsInGame = true)]
     public void Stop() => Control(playback.Stop);
 
     /// <summary>控制正在进行的演奏。</summary>

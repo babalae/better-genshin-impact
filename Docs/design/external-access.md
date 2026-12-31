@@ -25,7 +25,7 @@
 | `WebSocketEnabled` | `false` | 立即 |
 | `McpEnabled` | `false` | 立即 |
 | `Port` | `30648` | 立即 |
-| `LimitedTokenCanControl`、`LimitedTokenCanManage`、`LimitedTokenCanInput` | `true` | 下一个请求 |
+| `LimitedTokenCanRunTasks`、`LimitedTokenCanOperateGame`、`LimitedTokenCanEditPlans`、`LimitedTokenCanChangeSettings`、`LimitedTokenCanManageSoftware` | `true` | 下一个请求 |
 | `LimitedTokenCanShutdown` | `false` | 下一个请求 |
 
 打开第一个开关时开始监听，关闭最后一个开关时停止监听并断开全部连接。三项功能共用一个端口，因此切换其中一项或修改端口时会重新监听，已有连接会短暂断开，由调用方重新连接。未完成的请求最多等待 2 秒。启动失败（例如端口被占用）时开关保持打开，再次修改开关或端口会重试。
@@ -36,14 +36,14 @@
 
 ## MCP
 
-MCP 使用 `ModelContextProtocol.AspNetCore` 的无状态 Streamable HTTP 传输，挂载在 `/mcp`，不提供旧式 SSE 端点。工具由操作注册表生成，只包括公开的操作，见[对谁开放](external-api.md#38-对谁开放)。未启用 MCP 时不映射该路由。
+MCP 使用 `ModelContextProtocol.AspNetCore` 的无状态 Streamable HTTP 传输，挂载在 `/mcp`，不提供旧式 SSE 端点。工具由操作注册表生成，只列出令牌有权限使用的，见[权限和令牌](external-api.md#34-权限和令牌)。未启用 MCP 时不映射该路由。
 
 ## 鉴权、CORS 与本机边界
 
 - HTTP API（包括接口描述 `/api/v1/openapi.json`）与 MCP 要求 `Authorization: Bearer <token>`，缺失或错误时返回 `401`，受限令牌没有权限时返回 `403`。
 - 令牌通过固定时间比较校验，服务日志不得记录令牌。
 - CORS 允许任意 Origin、Header 和 Method，不允许 Cookie 或 credentials；预检 `OPTIONS` 不要求鉴权。在线的网页版因此可以直接访问本机接口，BetterGI 自身不提供网页。
-- WebSocket 日志同样需要令牌，两种都可以。浏览器不能为 WebSocket 设置请求头，因此只有这个地址另外接受 `?access_token=<token>`。日志可能包含路径、脚本名、异常堆栈等信息。
+- WebSocket 日志同样需要令牌，受限令牌还需要“管理软件”权限，否则返回 `403`。浏览器不能为 WebSocket 设置请求头，因此只有这个地址另外接受 `?access_token=<token>`。日志可能包含路径、脚本名、异常堆栈等信息。
 - Kestrel 只监听 loopback；额外的 Host 校验只接受 `localhost` 或 loopback IP，降低 DNS rebinding 风险。
 
 ## WebSocket 日志协议

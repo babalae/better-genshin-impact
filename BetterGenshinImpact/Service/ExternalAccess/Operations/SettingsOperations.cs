@@ -60,11 +60,11 @@ public sealed class SettingsOperations(IAccountConfigService configs, IConfigSer
     ];
 
     /// <summary>列出分类。</summary>
-    [ExternalOperation("settings.list", ExternalPermission.Read, "列出可以读取和修改的设置分类", Exposure = ExternalExposure.FirstParty)]
+    [ExternalOperation("settings.list", ExternalEffect.Read, "列出可以读取和修改的设置分类", Permission = ExternalPermission.Settings)]
     public IReadOnlyList<SettingsSectionDto> List() => Sections.Select(section => new SettingsSectionDto(section.Id, section.Name)).ToArray();
 
     /// <summary>读取一个分类。</summary>
-    [ExternalOperation("settings.get", ExternalPermission.Read, "读取账号在一个分类中的全部设置", Exposure = ExternalExposure.FirstParty)]
+    [ExternalOperation("settings.get", ExternalEffect.Read, "读取账号在一个分类中的全部设置", Permission = ExternalPermission.Settings)]
     public Task<JsonNode?> GetAsync(SettingsRequest request, ExternalAccount account)
     {
         var section = Find(request.Section);
@@ -72,8 +72,8 @@ public sealed class SettingsOperations(IAccountConfigService configs, IConfigSer
     }
 
     /// <summary>取得一个分类的说明。</summary>
-    [ExternalOperation("settings.describe", ExternalPermission.Read, "取得一个分类的全部设置说明，格式为 JSON Schema，包括类型、默认值、可选内容，以及软件设置页上的名称和说明",
-        Exposure = ExternalExposure.FirstParty)]
+    [ExternalOperation("settings.describe", ExternalEffect.Read, "取得一个分类的全部设置说明，格式为 JSON Schema，包括类型、默认值、可选内容，以及软件设置页上的名称和说明",
+        Permission = ExternalPermission.Settings)]
     public async Task<JsonNode?> DescribeAsync(SettingsRequest request, CancellationToken ct)
     {
         var section = Find(request.Section);
@@ -83,7 +83,7 @@ public sealed class SettingsOperations(IAccountConfigService configs, IConfigSer
     }
 
     /// <summary>修改一个分类中的设置。</summary>
-    [ExternalOperation("settings.update", ExternalPermission.Manage, "修改账号在一个分类中的若干设置，立即生效，返回修改后的全部设置；每个账号各有一份设置", Exposure = ExternalExposure.FirstParty)]
+    [ExternalOperation("settings.update", ExternalEffect.Manage, "修改账号在一个分类中的若干设置，立即生效，返回修改后的全部设置；每个账号各有一份设置", Permission = ExternalPermission.Settings)]
     public Task<JsonNode?> UpdateAsync(UpdateSettingsRequest request, ExternalAccount account)
     {
         var section = Find(request.Section);

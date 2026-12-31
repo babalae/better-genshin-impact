@@ -22,7 +22,7 @@ public sealed record ListLogsRequest(
 public sealed class LogOperations(LogHub logs, ExternalAccountFinder accounts) : IExternalOperations
 {
     /// <summary>查询最近的日志。</summary>
-    [ExternalOperation("logs.list", ExternalPermission.Read, "查询 BetterGI 最近的日志，按时间从旧到新，包括桌面分身和云原神中产生的", Exposure = ExternalExposure.Public)]
+    [ExternalOperation("logs.list", ExternalEffect.Read, "查询 BetterGI 最近的日志，按时间从旧到新，包括桌面分身和云原神中产生的", Permission = ExternalPermission.Software)]
     public async Task<IReadOnlyList<ExternalLogEvent>> ListAsync(ListLogsRequest request, CancellationToken ct)
     {
         if (!ExternalLogWebSocketHandler.TryParseMinimumLevel(request.MinimumLevel, out var minimumLevel))

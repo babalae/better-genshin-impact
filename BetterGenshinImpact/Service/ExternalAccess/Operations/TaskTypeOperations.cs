@@ -96,12 +96,12 @@ public sealed class TaskTypeOperations(
     private const string GroupTaskType = "group";
 
     /// <summary>列出任务类型。</summary>
-    [ExternalOperation("taskTypes.list", ExternalPermission.Read, "列出可以放进计划的任务类型，包括各独立任务、路线、JS 脚本和键鼠脚本", Exposure = ExternalExposure.FirstParty)]
+    [ExternalOperation("taskTypes.list", ExternalEffect.Read, "列出可以放进计划的任务类型，包括各独立任务、路线、JS 脚本和键鼠脚本", Permission = ExternalPermission.Plans)]
     public IReadOnlyList<TaskTypeDto> List() => tasks.Definitions.Where(definition => definition.TaskType != ShellTaskType)
         .OrderBy(definition => definition.IsSoloTask).ThenBy(definition => definition.Order).Select(ToDto).ToArray();
 
     /// <summary>取得一种任务的参数和设置说明。</summary>
-    [ExternalOperation("taskTypes.get", ExternalPermission.Read, "取得一种任务的参数和共享设置说明，包括中文名、默认值和可选内容", Exposure = ExternalExposure.FirstParty)]
+    [ExternalOperation("taskTypes.get", ExternalEffect.Read, "取得一种任务的参数和共享设置说明，包括中文名、默认值和可选内容", Permission = ExternalPermission.Plans)]
     public async Task<TaskTypeDetailDto> GetAsync(TaskTypeRequest request, CancellationToken ct)
     {
         var definition = Find(request.TaskType);
@@ -122,8 +122,8 @@ public sealed class TaskTypeOperations(
     }
 
     /// <summary>建立一个任务，不保存。</summary>
-    [ExternalOperation("plans.createTask", ExternalPermission.Control, "按任务类型或脚本生成一个计划任务并返回，不会保存；放进计划内容的 children 后用 plans.create 或 plans.update 保存",
-        Exposure = ExternalExposure.FirstParty)]
+    [ExternalOperation("plans.createTask", ExternalEffect.Control, "按任务类型或脚本生成一个计划任务并返回，不会保存；放进计划内容的 children 后用 plans.create 或 plans.update 保存",
+        Permission = ExternalPermission.Plans)]
     public async Task<JsonNode?> CreateTaskAsync(CreatePlanTaskRequest request, CancellationToken ct)
     {
         var task = request.TaskType == GroupTaskType

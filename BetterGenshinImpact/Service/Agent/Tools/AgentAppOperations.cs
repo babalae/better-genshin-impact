@@ -26,7 +26,7 @@ public sealed class AgentAppOperations(IAgentNavigator navigator)
     private const int MaxCount = 6;
 
     /// <summary>打开页面或设置。</summary>
-    [ExternalOperation("app.open", ExternalPermission.Read, "在 BetterGI 窗口中打开一个页面，或找到一项设置并高亮，给用户看或让用户自己操作；返回打开了什么，以及名称相近的其他内容")]
+    [ExternalOperation("app.open", ExternalEffect.Read, "在 BetterGI 窗口中打开一个页面，或找到一项设置并高亮，给用户看或让用户自己操作；返回打开了什么，以及名称相近的其他内容")]
     public Task<OpenedAppDto> OpenAsync(OpenAppRequest request) => ExternalDispatch.OnUiAsync(async () =>
     {
         var entries = await navigator.SearchAsync(request.Target, MaxCount);

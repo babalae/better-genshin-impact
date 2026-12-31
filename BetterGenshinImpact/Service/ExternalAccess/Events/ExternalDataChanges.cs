@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.ExternalAccess.Core;
 using System;
 using System.Collections.Concurrent;
 using System.Threading.Tasks;
@@ -57,6 +58,17 @@ public sealed class ExternalDataChanges(ExternalEventHub events)
     {
         await Task.Delay(MergeInterval).ConfigureAwait(false);
         _pending.TryRemove(kind, out _);
-        events.Publish("data.changed", new ExternalDataChangedDto(kind));
+        events.Publish("data.changed", new ExternalDataChangedDto(kind), permissions: GetPermissions(kind));
     }
+
+    /// <summary>能够读取这类数据的权限，与对应的查询操作一致。</summary>
+    private static ExternalPermission GetPermissions(ExternalDataKind kind) => kind switch
+    {
+        ExternalDataKind.Accounts => ExternalPermission.Basic,
+        ExternalDataKind.Plans => ExternalPermission.Tasks | ExternalPermission.Plans,
+        ExternalDataKind.Repositories => ExternalPermission.Tasks | ExternalPermission.Software,
+        ExternalDataKind.Music => ExternalPermission.Tasks,
+        ExternalDataKind.Settings => ExternalPermission.Settings,
+        _ => ExternalPermission.Software
+    };
 }

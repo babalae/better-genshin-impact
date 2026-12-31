@@ -71,10 +71,12 @@ public sealed class ExternalWebServerTests : IDisposable
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         Assert.Equal(ExternalErrorCodes.Forbidden, await ReadErrorCodeAsync(denied));
 
-        _config.LimitedTokenCanInput = false;
+        _config.LimitedTokenCanOperateGame = false;
+        _config.LimitedTokenCanManageSoftware = false;
         _config.LimitedTokenCanShutdown = true;
         Assert.Equal(HttpStatusCode.Forbidden, (await server.Client.PostAsync("input", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await server.Client.PostAsync("system/shutdown", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await server.Client.GetAsync("/ws/v1/logs")).StatusCode);
 
         var tools = (await CallMcpAsync(server.Client, "tools/list", new JsonObject()))["tools"]!.AsArray().Select(item => (string)item!["name"]!).ToArray();
         Assert.Contains("system_shutdown", tools);
@@ -185,11 +187,13 @@ public sealed class ExternalWebServerTests : IDisposable
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync(new Uri(client.BaseAddress!, "/mcp"), null)).StatusCode);
     }
 
-    /// <summary>事件以 SSE 推送。</summary>
+    /// <summary>事件以 SSE 推送，令牌没有权限查看的不推送。</summary>
     [Fact]
     public async Task Events_ShouldBeStreamed()
     {
+        _config.LimitedTokenCanChangeSettings = false;
         await using var server = await StartAsync();
+        server.Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _tokens.GetToken(ExternalAccessTokenKind.Limited));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var response = await server.Client.GetAsync("events", HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
@@ -197,6 +201,7 @@ public sealed class ExternalWebServerTests : IDisposable
         Assert.Equal(": connected", await reader.ReadLineAsync(timeout.Token));
         await reader.ReadLineAsync(timeout.Token);
 
+        _events.Publish("data.changed", new { kind = "settings" }, permissions: ExternalPermission.Settings);
         _events.Publish("account.changed", new { state = "ready" }, "acc_1");
         Assert.Equal("event: account.changed", await reader.ReadLineAsync(timeout.Token));
         var data = JsonNode.Parse((await reader.ReadLineAsync(timeout.Token))!["data: ".Length..])!;
@@ -215,15 +220,15 @@ public sealed class ExternalWebServerTests : IDisposable
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("openapi.json")).StatusCode);
     }
 
-    /// <summary>MCP 只提供公开的操作，错误内容与 HTTP 相同。</summary>
+    /// <summary>MCP 提供令牌有权限的全部操作，错误内容与 HTTP 相同。</summary>
     [Fact]
-    public async Task Mcp_ShouldExposePublicOperations()
+    public async Task Mcp_ShouldExposeOperations()
     {
         await using var server = await StartAsync();
         var tools = await CallMcpAsync(server.Client, "tools/list", new JsonObject());
         var tool = tools["tools"]!.AsArray().Single(item => (string?)item!["name"] == "triggers_update")!;
         Assert.Equal(["id", "enabled"], tool["inputSchema"]!["required"]!.AsArray().Select(item => (string)item!));
-        Assert.DoesNotContain(tools["tools"]!.AsArray(), item => (string?)item!["name"] == "plans_get");
+        Assert.Contains(tools["tools"]!.AsArray(), item => (string?)item!["name"] == "plans_get");
 
         var result = await CallMcpAsync(server.Client, "tools/call", new JsonObject
         {
@@ -309,38 +314,38 @@ public sealed class ExternalWebServerTests : IDisposable
     /// <summary>覆盖各种结果和异常的替身操作，ID 取自真实路由。</summary>
     private sealed class FakeOperations : IExternalOperations
     {
-        [ExternalOperation("scripts.list", ExternalPermission.Read, "正常的结果", Exposure = ExternalExposure.Public)]
+        [ExternalOperation("scripts.list", ExternalEffect.Read, "正常的结果", Permission = ExternalPermission.Tasks)]
         public object ListScripts() => new { ok = true };
 
-        [ExternalOperation("system.version", ExternalPermission.Read, "未预期的错误", Exposure = ExternalExposure.Public)]
+        [ExternalOperation("system.version", ExternalEffect.Read, "未预期的错误", Permission = ExternalPermission.Basic)]
         public object GetVersion() => throw new NotSupportedException("内部细节");
 
-        [ExternalOperation("triggers.update", ExternalPermission.Control, "回显参数", Exposure = ExternalExposure.Public)]
+        [ExternalOperation("triggers.update", ExternalEffect.Control, "回显参数", Permission = ExternalPermission.Settings)]
         public Task<FakeTrigger> UpdateAsync(FakeTrigger request) => Task.FromResult(request);
 
-        [ExternalOperation("runs.list", ExternalPermission.Read, "回显查询", Exposure = ExternalExposure.Public)]
+        [ExternalOperation("runs.list", ExternalEffect.Read, "回显查询", Permission = ExternalPermission.Basic)]
         public FakeQuery List(FakeQuery request, CancellationToken ct) => request;
 
-        [ExternalOperation("plans.get", ExternalPermission.Read, "不存在", Exposure = ExternalExposure.FirstParty)]
+        [ExternalOperation("plans.get", ExternalEffect.Read, "不存在", Permission = ExternalPermission.Plans)]
         public Task<object> GetPlanAsync(FakePlan request) => throw new KeyNotFoundException("没有计划。");
 
-        [ExternalOperation("activity.resume", ExternalPermission.Control, "没有返回数据", Exposure = ExternalExposure.Public)]
+        [ExternalOperation("activity.resume", ExternalEffect.Control, "没有返回数据", Permission = ExternalPermission.Tasks)]
         public Task ResumeAsync() => Task.CompletedTask;
 
-        [ExternalOperation("activity.pause", ExternalPermission.Control, "状态不允许", Exposure = ExternalExposure.Public)]
+        [ExternalOperation("activity.pause", ExternalEffect.Control, "状态不允许", Permission = ExternalPermission.Tasks)]
         public void Pause() => throw new InvalidOperationException("没有正在运行的任务。");
 
-        [ExternalOperation("input.perform", ExternalPermission.Input, "操作键鼠", Exposure = ExternalExposure.Public)]
+        [ExternalOperation("input.perform", ExternalEffect.Manage, "操作键鼠", Permission = ExternalPermission.Game)]
         public void PerformInput()
         {
         }
 
-        [ExternalOperation("system.shutdown", ExternalPermission.Shutdown, "退出软件", Exposure = ExternalExposure.Public)]
+        [ExternalOperation("system.shutdown", ExternalEffect.Manage, "退出软件", Permission = ExternalPermission.Shutdown)]
         public void Shutdown()
         {
         }
 
-        [ExternalOperation("runtime.start", ExternalPermission.Control, "后台工作", Exposure = ExternalExposure.Public, StartsBackgroundWork = true)]
+        [ExternalOperation("runtime.start", ExternalEffect.Control, "后台工作", Permission = ExternalPermission.Game, StartsBackgroundWork = true)]
         public void Start()
         {
         }

@@ -23,8 +23,8 @@ internal sealed partial class ExternalMcpTool(IExternalOperationInvoker operatio
         InputSchema = JsonSerializer.SerializeToElement(ExternalAccessJson.CreateSchema(operation)),
         Annotations = new ToolAnnotations
         {
-            ReadOnlyHint = operation.Info.Permission == ExternalPermission.Read,
-            DestructiveHint = operation.Info.Permission is not (ExternalPermission.Read or ExternalPermission.Control)
+            ReadOnlyHint = operation.Info.Effect == ExternalEffect.Read,
+            DestructiveHint = operation.Info.Effect == ExternalEffect.Manage
         }
     };
 

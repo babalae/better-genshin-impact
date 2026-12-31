@@ -1,6 +1,6 @@
 # 外部接口（HTTP / MCP）对接范围
 
-状态：第 9 版，已实现，编译和单元测试通过，未在真实环境验收。
+状态：第 10 版，已实现，编译和单元测试通过，未在真实环境验收。
 
 对接时请看[外部接口文档](../api/external-api.md)，其中有全部接口的参数和示例 JSON；本文说明范围和设计原因。
 
@@ -13,7 +13,8 @@
 - 第 6 版：只有一个地址，用 `account` 参数区分账号，见[多账号、多开与多配置](account-first.md#3-进程与通信)。与第 5 版不兼容，改动见第 10 节。
 - 第 7 版：操作分为内部、自家程序、公开三档，MCP 只提供公开的；删除旧调度器的接口，见 3.8 节。
 - 第 8 版：令牌分为完全访问和受限两种。
-- 第 9 版（本版）：只读、控制、管理三级改为五项权限，受限令牌的权限由用户勾选，见 3.4 节。
+- 第 9 版：只读、控制、管理三级改为五项权限，受限令牌的权限由用户勾选。
+- 第 10 版（本版）：权限改为按功能划分的 7 类；不再区分自家程序和公开，对外的操作都有 MCP 工具，见 3.4 和 3.8 节。
 
 监听、令牌和日志协议见 [外部访问服务设计](external-access.md)。
 
@@ -25,7 +26,7 @@
 - **开始运行就够了**：游戏没有打开时自动打开，不需要先启动、再等待就绪。
 - **其余能力全部纳入范围**，少数除外，见第 6 节。
 - **接口与 HTTP 无关**：先定义“操作”，HTTP、MCP、AI 助手和以后的其他接入方式都只是操作的入口。
-- **默认不对外**：新增的操作只在内部使用，写明对谁开放后才有地址和工具。
+- **默认不对外**：新增的操作只在内部使用，写明权限后才有地址和工具。
 
 典型流程（QQ 机器人让还没有打开游戏的“小号”去刷材料）：
 
@@ -53,7 +54,7 @@ HTTP 路由     MCP 工具     以后的接入方式（例如中转服务）
 规则：
 
 1. **一个能力只实现一次。** 操作类接收一个请求 DTO，返回一个响应 DTO，不出现 `HttpContext`、状态码或 MCP 类型。
-2. **每个操作自带说明**：操作 ID、需要的权限、说明文字、对谁开放，以及是否在游戏所在的进程执行。MCP 工具和以后的接入方式直接从注册表生成。
+2. **每个操作自带说明**：操作 ID、影响、说明文字、需要的权限，以及是否在游戏所在的进程执行。MCP 工具和以后的接入方式直接从注册表生成。
 3. **HTTP 路由单独列表**，把方法和路径对应到操作 ID，不从操作 ID 推导。
 4. **操作类不访问 ViewModel，不弹窗，不发 Toast。** 缺少参数或需要确认时返回错误码，由调用方询问用户。
 5. **操作类不关心账号怎么找。** 需要账号的方法声明一个 `ExternalAccount` 参数，由 `ExternalOperationDispatcher` 找到后传入；接口描述和 MCP 工具自动多出 `account` 参数。
@@ -65,11 +66,11 @@ HTTP 路由     MCP 工具     以后的接入方式（例如中转服务）
 public sealed class RuntimeOperations(...) : IExternalOperations
 {
     /// <summary>打开账号的游戏。</summary>
-    [ExternalOperation("runtime.start", ExternalAccessLevel.Control, "打开账号的游戏……", Exposure = ExternalExposure.Public, StartsBackgroundWork = true)]
+    [ExternalOperation("runtime.start", ExternalEffect.Control, "打开账号的游戏……", Permission = ExternalPermission.Game, StartsBackgroundWork = true)]
     public Task StartAsync(ExternalAccount account, CancellationToken ct);
 
     /// <summary>截取当前画面。</summary>
-    [ExternalOperation("runtime.screenshot", ExternalAccessLevel.Read, "截取当前游戏画面……", Exposure = ExternalExposure.Public, RunsInGame = true)]
+    [ExternalOperation("runtime.screenshot", ExternalEffect.Read, "截取当前游戏画面……", Permission = ExternalPermission.Game, RunsInGame = true)]
     public ExternalImage Capture(ScreenshotRequest request);
 }
 ```
@@ -106,20 +107,30 @@ public sealed class RuntimeOperations(...) : IExternalOperations
 
 ### 3.4 权限和令牌
 
-每个操作用 `ExternalPermission` 标明需要哪一项权限，各项互不包含：
+权限按功能划分，用户看名称就知道给了程序什么能力。每个操作用 `ExternalPermission` 标明属于哪一类，只属于一类：
 
-| 权限 | 设置页名称 | 例子 | 受限令牌默认 |
+| 权限 | 设置页名称 | 包括 | 受限令牌默认 |
 | --- | --- | --- | --- |
-| `read` | （总是允许，不显示） | 状态、列表、截图、日志 | 允许 |
-| `control` | 运行任务 | 运行计划、停止任务、关闭游戏 | 允许 |
-| `manage` | 修改计划和设置 | 编辑计划、修改设置、清理存储 | 允许 |
-| `input` | 操作键鼠 | `input.perform` | 允许 |
+| `basic` | （总是允许，不显示） | 软件和账号的状态、物品数量、运行记录和结果 | 允许 |
+| `tasks` | 运行任务 | 快速运行、脚本、独立任务、运行计划、自动演奏、停止和暂停 | 允许 |
+| `game` | 操作游戏 | 打开和关闭游戏、截图和识别画面、键鼠、按键宏 | 允许 |
+| `plans` | 编辑计划 | 计划的内容、触发器、任务类型 | 允许 |
+| `settings` | 修改账号设置 | 各项设置、在哪里玩、实时触发开关、战斗队伍、路线完成记录 | 允许 |
+| `software` | 管理软件 | 日志、插件、脚本仓库、通知、下载、存储、检查更新 | 允许 |
 | `shutdown` | 退出 BetterGI | `system.shutdown` | 不允许 |
+
+划分的依据：
+
+- **同一功能的查看和修改放在一起**，只勾选一类也能完成一件事。例如“运行任务”包括搜索和列表，运行时会自动打开游戏。
+- **运行任务**是让 BetterGI 自动去做，**操作游戏**是调用方自己看画面、自己操作。按键宏属于后者：它可以执行任意键鼠动作，放在别处就能绕过“操作游戏”。
+- **基本信息**只有对方必然需要的内容。日志含有文件路径和报错，属于“管理软件”；截图属于“操作游戏”。
+
+只查看还是会修改，由 `ExternalEffect` 说明（`read`、`control`、`manage`），用于 MCP 的只读和破坏性标记、AI 助手的确认方式，与权限无关。
 
 令牌有两种，各有一个，可以分别重新生成：**完全访问令牌**拥有全部权限，给网页版使用；**受限令牌**给 QQ 机器人等程序使用，权限由用户在设置页勾选，修改后立即生效。
 
 - 默认只关掉“退出 BetterGI”：机器人应该能做软件的其他任何事，但退出后只能到电脑前重新打开。
-- 令牌只在 `ExternalHttpPipeline` 中校验一次，得到它拥有的权限。HTTP 在执行操作前检查，没有权限时返回 `forbidden` 并说明缺少哪一项；MCP 不列出也不能调用没有权限的工具，外部 AI 不会去尝试用不了的工具。
+- 令牌只在 `ExternalHttpPipeline` 中校验一次，得到它拥有的权限。HTTP 在执行操作前检查，没有权限时返回 `forbidden` 并说明缺少哪一项；MCP 不列出也不能调用没有权限的工具，外部 AI 不会去尝试用不了的工具；事件流不推送没有权限查看的事件。
 - 外部访问的设置不对外开放，受限令牌不能给自己增加权限。
 - AI 助手的确认方式按自己的分类判断，不受令牌权限影响。
 - 暂不支持为每个程序单独发令牌：现在的用途只有这两类，需要单独停用某个程序时再做。
@@ -159,25 +170,17 @@ public sealed class RuntimeOperations(...) : IExternalOperations
 
 `message` 是可以直接展示给用户的中文；程序判断只用 `code`。
 
-### 3.8 对谁开放
+### 3.8 哪些操作对外
 
-每个操作用 `Exposure` 写明对谁开放：
+写明 `Permission` 的操作对外提供，同时有 HTTP 地址和 MCP 工具；没有写的只在软件内部使用，例如 AI 助手自己的源码和日志工具。现有 83 个对外操作。
 
-| `Exposure` | 谁能用 | HTTP | MCP | 稳定性 |
-| --- | --- | --- | --- | --- |
-| `Internal`（默认） | 软件内部，例如 AI 助手自己的源码和日志工具 | 无 | 无 | 随时可改 |
-| `FirstParty` | 网页版和 AI 助手 | 有 | 无 | 跟着内部结构变化 |
-| `Public` | 任何外部程序 | 有 | 有 | 发布后保持兼容 |
-
-现有 83 个操作中 41 个公开。选择的依据：
-
-- **公开**：外部程序真正要做的事——看账号状态、启动、停止、看结果、看画面和操作键鼠。
-- **自家程序**：编辑计划、设置、战斗队伍、按键宏等，它们直接使用内部字段和文件格式；以及演奏、存储、通知测试等对外部程序用处很小的功能。
-- 公开操作的说明不能提到不公开的操作，否则外部 AI 会找不到对应的工具。
+- 第 7 版曾把对外的操作分为“自家程序”和“公开”，后者才有 MCP 工具。它与权限是两套划分，会出现令牌有权限、AI 却没有工具的情况，所以取消。
+- 工具说明会占用外部 AI 的上下文，需要减少工具时，用受限令牌只勾选需要的权限。
+- 计划、设置和战斗队伍直接使用软件保存的格式，可能随版本变化，在接口文档中说明。
 
 各接入方式的定位：
 
-- **HTTP 与 MCP** 是仅有的正式接口。对谁开放不是权限控制：`FirstParty` 的操作也能经 HTTP 调用，只是不承诺稳定；能不能调用由令牌决定，见 3.4 节。
+- **HTTP 与 MCP** 是仅有的正式接口，提供同样的操作；能不能调用由令牌决定，见 3.4 节。
 - **命令行和 `bettergi://`** 只用来启动任务，供计划任务和快捷方式使用。链接任何网页都能触发，不支持带参数。
 - **命名管道** 只用于主程序与后台进程通信，不对外。
 
@@ -191,14 +194,14 @@ public sealed class RuntimeOperations(...) : IExternalOperations
 
 | 操作 ID | HTTP | 权限 | 说明 |
 | --- | --- | --- | --- |
-| `accounts.list` | `GET /accounts` | read | 每个账号在哪里玩、游戏的状态、正在做什么、排队数量 |
-| `runtime.start` | `POST /runtime/start` | control | 打开账号的游戏，需要时启动桌面分身或云原神 |
-| `runtime.stop` | `POST /runtime/stop` | control | 停止操作在本机玩的账号，不关闭游戏 |
-| `runtime.closeGame` | `POST /runtime/close-game` | control | 关闭账号的游戏，或取消正在打开 |
-| `runtime.activateWindow` | `POST /runtime/activate-window` | control | 显示账号的游戏画面，例如让用户登录 |
-| `runtime.screenshot` | `GET /runtime/screenshot` | read | 当前画面，JPEG；始终遮住 UID，避免发到群里泄露 |
-| `activity.stop` | `POST /activity/stop` | control | 停止账号正在运行的任务，与停止快捷键相同 |
-| `activity.pause`、`activity.resume` | `POST /activity/pause`、`/resume` | control | 与暂停快捷键相同 |
+| `accounts.list` | `GET /accounts` | 基本信息 | 每个账号在哪里玩、游戏的状态、正在做什么、排队数量 |
+| `runtime.start` | `POST /runtime/start` | 操作游戏 | 打开账号的游戏，需要时启动桌面分身或云原神 |
+| `runtime.stop` | `POST /runtime/stop` | 操作游戏 | 停止操作在本机玩的账号，不关闭游戏 |
+| `runtime.closeGame` | `POST /runtime/close-game` | 操作游戏 | 关闭账号的游戏，或取消正在打开 |
+| `runtime.activateWindow` | `POST /runtime/activate-window` | 操作游戏 | 显示账号的游戏画面，例如让用户登录 |
+| `runtime.screenshot` | `GET /runtime/screenshot` | 操作游戏 | 当前画面，JPEG；始终遮住 UID，避免发到群里泄露 |
+| `activity.stop` | `POST /activity/stop` | 运行任务 | 停止账号正在运行的任务，与停止快捷键相同 |
+| `activity.pause`、`activity.resume` | `POST /activity/pause`、`/resume` | 运行任务 | 与暂停快捷键相同 |
 
 `GET /accounts` 是查看状态的唯一入口：
 
@@ -224,18 +227,18 @@ public sealed class RuntimeOperations(...) : IExternalOperations
 
 | 操作 ID | HTTP | 权限 | 说明 |
 | --- | --- | --- | --- |
-| `system.health` | `GET /health` | read | 检查软件是否正常运行 |
-| `system.version` | `GET /version` | read | 版本 |
-| `system.shutdown` | `POST /system/shutdown` | shutdown | 退出软件，全部账号的游戏一起停止；还有任务在运行时返回 `needs_confirm` |
-| `logs.list` | `GET /logs` | read | 主程序和后台进程最近的日志，每个进程最多保留 1000 条 |
-| 不是操作 | `WS /ws/v1/logs` | read | 实时日志 |
+| `system.health` | `GET /health` | 基本信息 | 检查软件是否正常运行 |
+| `system.version` | `GET /version` | 基本信息 | 版本 |
+| `system.shutdown` | `POST /system/shutdown` | 退出 BetterGI | 退出软件，全部账号的游戏一起停止；还有任务在运行时返回 `needs_confirm` |
+| `logs.list` | `GET /logs` | 管理软件 | 主程序和后台进程最近的日志，每个进程最多保留 1000 条 |
+| 不是操作 | `WS /ws/v1/logs` | 管理软件 | 实时日志 |
 
 ### 4.3 实时触发
 
 | 操作 ID | HTTP | 权限 | 说明 |
 | --- | --- | --- | --- |
-| `triggers.list` | `GET /triggers` | read | 名称、是否开启 |
-| `triggers.update` | `PATCH /triggers/{id}` | control | `{ "enabled": true }` |
+| `triggers.list` | `GET /triggers` | 修改账号设置 | 名称、是否开启 |
+| `triggers.update` | `PATCH /triggers/{id}` | 修改账号设置 | `{ "enabled": true }` |
 
 `id` 为 `auto_pick`、`auto_skip`、`quick_teleport`、`auto_fishing`、`auto_eat`、`map_mask`、`skill_cd`。
 
@@ -247,8 +250,8 @@ public sealed class RuntimeOperations(...) : IExternalOperations
 
 | 操作 ID | HTTP | 权限 | 对应现有入口 |
 | --- | --- | --- | --- |
-| `quickRun.search` | `GET /quick-run/items?q=` | read | `QuickRunIndex.Search`；每项带 `key`、名称、来源、能否运行 |
-| `quickRun.start` | `POST /quick-run/runs` | control | `QuickRunService.PrepareAsync` + `StartAsync` |
+| `quickRun.search` | `GET /quick-run/items?q=` | 运行任务 | `QuickRunIndex.Search`；每项带 `key`、名称、来源、能否运行 |
+| `quickRun.start` | `POST /quick-run/runs` | 运行任务 | `QuickRunService.PrepareAsync` + `StartAsync` |
 
 ```json
 { "key": "...", "ignoresCooldown": false, "skipsCharacterRoutes": false, "confirmed": false }
@@ -262,13 +265,13 @@ public sealed class RuntimeOperations(...) : IExternalOperations
 
 | 操作 ID | HTTP | 权限 | 对应现有入口 |
 | --- | --- | --- | --- |
-| `plans.list` | `GET /plans` | read | `PuloniaTaskStore.ListPlansWithFailuresAsync` |
-| `plans.get` | `GET /plans/{planId}` | read | 含任务树和触发器 |
-| `plans.listTriggers` | `GET /plan-triggers` | read | 全部触发器、下次时间和最近一次的结果 |
-| `runs.start` | `POST /runs` | control | `AccountRunScheduler`；可以一次为多个账号运行 |
-| `runs.list` | `GET /runs?active=&limit=&before=` | read | 全部账号的运行，可以用 `account` 筛选 |
-| `runs.get` | `GET /runs/{runId}` | read | 状态、进度、账户、各节点结果（含获得物和关键结果） |
-| `runs.cancel` | `POST /runs/{runId}/cancel` | control | `RequestCancelAsync`，不等待退出 |
+| `plans.list` | `GET /plans` | 运行任务 | `PuloniaTaskStore.ListPlansWithFailuresAsync` |
+| `plans.get` | `GET /plans/{planId}` | 编辑计划 | 含任务树和触发器 |
+| `plans.listTriggers` | `GET /plan-triggers` | 编辑计划 | 全部触发器、下次时间和最近一次的结果 |
+| `runs.start` | `POST /runs` | 运行任务 | `AccountRunScheduler`；可以一次为多个账号运行 |
+| `runs.list` | `GET /runs?active=&limit=&before=` | 基本信息 | 全部账号的运行，可以用 `account` 筛选 |
+| `runs.get` | `GET /runs/{runId}` | 基本信息 | 状态、进度、账户、各节点结果（含获得物和关键结果） |
+| `runs.cancel` | `POST /runs/{runId}/cancel` | 运行任务 | `RequestCancelAsync`，不等待退出 |
 
 ```json
 { "planId": "...", "accounts": ["大号", "小号"], "mode": "parallel", "allowDuplicate": false }
@@ -284,12 +287,12 @@ public sealed class RuntimeOperations(...) : IExternalOperations
 
 | 操作 ID | HTTP | 权限 | 对应现有入口 |
 | --- | --- | --- | --- |
-| `soloTasks.list` | `GET /solo-tasks` | read | `SoloTaskRegistry.GetByScope(Standalone)` |
-| `soloTasks.get` | `GET /solo-tasks/{taskId}` | read | 参数的 JSON Schema 和当前设置下的参数 |
-| `soloRuns.start` | `POST /solo-runs` | control | `SoloTaskExecutionService.StartAsync` |
-| `soloRuns.list` | `GET /solo-runs` | read | 最近 20 次，包括从界面启动的 |
-| `soloRuns.get` | `GET /solo-runs/{runId}` | read | 状态、起止时间和结果 |
-| `soloRuns.stop` | `POST /solo-runs/{runId}/stop` | control | `SoloTaskExecutionService.StopAsync` |
+| `soloTasks.list` | `GET /solo-tasks` | 运行任务 | `SoloTaskRegistry.GetByScope(Standalone)` |
+| `soloTasks.get` | `GET /solo-tasks/{taskId}` | 运行任务 | 参数的 JSON Schema 和当前设置下的参数 |
+| `soloRuns.start` | `POST /solo-runs` | 运行任务 | `SoloTaskExecutionService.StartAsync` |
+| `soloRuns.list` | `GET /solo-runs` | 基本信息 | 最近 20 次，包括从界面启动的 |
+| `soloRuns.get` | `GET /solo-runs/{runId}` | 基本信息 | 状态、起止时间和结果 |
+| `soloRuns.stop` | `POST /solo-runs/{runId}/stop` | 运行任务 | `SoloTaskExecutionService.StopAsync` |
 
 ```json
 { "taskId": "redeem_code", "parameters": { "codes": ["ABC123"] }, "runId": null }
@@ -326,35 +329,35 @@ public sealed class RuntimeOperations(...) : IExternalOperations
 
 | 能力 | HTTP | 权限 |
 | --- | --- | --- |
-| 预测一次计划运行 | `GET /plans/{planId}/preview` | read |
-| 开关计划的触发器 | `PATCH /plans/{planId}/triggers/{triggerId}` | control |
-| 账号的路线完成记录 | `GET /accounts/{account}/route-completions` | read |
-| 账号库存 | `GET /accounts/{account}/inventory` | read |
-| 脚本仓库列表、同步 | `GET /repositories`、`POST /repositories/{id}/sync` | read / control |
-| 浏览 JS、路线、键鼠脚本 | `GET /scripts?type=&path=` | read |
-| 直接运行一个脚本 | `POST /script-runs`，返回 `runId` | control |
+| 预测一次计划运行 | `GET /plans/{planId}/preview` | 编辑计划 |
+| 开关计划的触发器 | `PATCH /plans/{planId}/triggers/{triggerId}` | 编辑计划 |
+| 账号的路线完成记录 | `GET /accounts/{account}/route-completions` | 修改账号设置 |
+| 账号库存 | `GET /accounts/{account}/inventory` | 基本信息 |
+| 脚本仓库列表、同步 | `GET /repositories`、`POST /repositories/{id}/sync` | 管理软件 |
+| 浏览 JS、路线、键鼠脚本 | `GET /scripts?type=&path=` | 运行任务 |
+| 直接运行一个脚本 | `POST /script-runs`，返回 `runId` | 运行任务 |
 
 ### 5.2 第三批：编辑和其他功能
 
 | 能力 | HTTP | 权限 |
 | --- | --- | --- |
-| 新建、修改、删除计划 | `POST /plans`、`PUT` / `DELETE /plans/{planId}`，修改和删除须带修订号 | manage |
-| 清除路线完成记录 | `DELETE /accounts/{account}/route-completions` | manage |
-| 改变账号在哪里玩 | `PUT /accounts/{account}/place`，下次打开游戏时生效 | manage |
-| 读取、修改设置 | `GET` / `PATCH /settings/{section}`，只开放登记过的分类 | manage |
-| 战斗队伍 | `/combat-teams` | manage |
-| 按键宏 | `/key-macros`，列表、运行一次、编辑 | control / manage |
-| 自动演奏 | `/music`，曲库、播放、暂停、切歌 | control |
-| 插件 | `/plugins`，列表、启用、停用 | manage |
-| 通知 | `/notifications`，渠道列表、发送测试 | control |
-| 下载、存储空间 | `/downloads`、`/storage` | read / manage |
-| 检查更新（只查询） | `GET /system/update` | read |
+| 新建、修改、删除计划 | `POST /plans`、`PUT` / `DELETE /plans/{planId}`，修改和删除须带修订号 | 编辑计划 |
+| 清除路线完成记录 | `DELETE /accounts/{account}/route-completions` | 修改账号设置 |
+| 改变账号在哪里玩 | `PUT /accounts/{account}/place`，下次打开游戏时生效 | 修改账号设置 |
+| 读取、修改设置 | `GET` / `PATCH /settings/{section}`，只开放登记过的分类 | 修改账号设置 |
+| 战斗队伍 | `/combat-teams` | 修改账号设置 |
+| 按键宏 | `/key-macros`，列表、运行一次、编辑 | 操作游戏 |
+| 自动演奏 | `/music`，曲库、播放、暂停、切歌 | 运行任务 |
+| 插件 | `/plugins`，列表、启用、停用 | 管理软件 |
+| 通知 | `/notifications`，渠道列表、发送测试 | 管理软件 |
+| 下载、存储空间 | `/downloads`、`/storage` | 管理软件 |
+| 检查更新（只查询） | `GET /system/update` | 管理软件 |
 
 ## 6. 不对外
 
 | 内容 | 原因 |
 | --- | --- |
-| 新建、改名、删除账号，修改在哪里玩 | 删除会丢失登录状态和进度，只在“管理账号”窗口操作 |
+| 新建、改名、删除账号 | 删除会丢失登录状态和进度，只在“管理账号”窗口操作 |
 | 账号登录密码、各通知渠道的令牌和密钥 | 不能读取，也不能写入；设置接口只返回“是否已填写” |
 | 访问令牌、端口和外部访问开关 | 避免调用方把自己锁在外面，或自行扩大权限 |
 | 新增或修改 Shell 节点 | 等于允许在电脑上执行任意命令。已有计划中的 Shell 节点可以照常运行 |
@@ -366,9 +369,9 @@ public sealed class RuntimeOperations(...) : IExternalOperations
 ## 7. MCP
 
 - 只有一个端点 `/mcp`，针对账号的工具有可选的 `account` 参数。
-- 只有公开的操作有工具，因为工具说明会占用外部 AI 的上下文。
+- 每个对外的操作有一个工具，只列出令牌有权限使用的。
 - 工具由操作注册表生成，名称为操作 ID 转成下划线形式，例如 `runs.start` → `runs_start`。现有的 `get_bgi_health`、`get_bgi_version` 改为 `system_health`、`system_version`。
-- `read` 操作标记为只读；`manage`、`input`、`shutdown` 操作标记为有破坏性。
+- 影响为 `read` 的操作标记为只读，`manage` 标记为有破坏性。
 - 截图以图片内容返回，后面附一句说明，写明图片位置怎样换算为坐标；事件流不提供工具，AI 用 `runs_get` 查询。
 
 ## 8. 对接方须知
@@ -404,7 +407,7 @@ public sealed class RuntimeOperations(...) : IExternalOperations
 新增一个接口的步骤：
 
 1. 在 `Operations` 中的类里写一个带 `[ExternalOperation]` 的方法；新建的类实现 `IExternalOperations` 即可，不需要注册。针对账号的加一个 `ExternalAccount` 参数；直接操作游戏的标明 `RunsInGame`。
-2. 需要对外时，按 3.8 节写明 `Exposure`，并在 `ExternalHttpRoutes` 中加一条路由。公开的操作自动有 MCP 工具。
+2. 需要对外时，按 3.4 节写明 `Permission`，并在 `ExternalHttpRoutes` 中加一条路由，MCP 工具自动提供。
 3. 更新[外部接口文档](../api/external-api.md)。
 
 单元测试位于 `Test/BetterGenshinImpact.UnitTest/ServiceTests/ExternalAccess/`，检查路由与操作一一对应、鉴权、错误码、按名称和 UID 找账号、事件流、MCP、修订冲突，以及 Shell 任务的限制。

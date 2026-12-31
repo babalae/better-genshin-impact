@@ -67,7 +67,7 @@ public static class AgentApprovalPolicy
         "system.health", "logs.list"
     ];
 
-    /// <summary>影响与声明的权限不同的操作。</summary>
+    /// <summary>按声明的影响划分不够准确的操作。</summary>
     private static readonly Dictionary<string, AgentOperationCategory> SpecialCategories = new()
     {
         // 只生成任务内容，不保存也不执行
@@ -103,12 +103,12 @@ public static class AgentApprovalPolicy
 
     /// <summary>取得操作的类别。</summary>
     /// <param name="operationId">操作 ID。</param>
-    /// <param name="permission">操作声明的权限。</param>
-    public static AgentOperationCategory GetCategory(string operationId, ExternalPermission permission)
-        => SpecialCategories.TryGetValue(operationId, out var category) ? category : permission switch
+    /// <param name="effect">操作声明的影响。</param>
+    public static AgentOperationCategory GetCategory(string operationId, ExternalEffect effect)
+        => SpecialCategories.TryGetValue(operationId, out var category) ? category : effect switch
         {
-            ExternalPermission.Read => AgentOperationCategory.View,
-            ExternalPermission.Control => AgentOperationCategory.Control,
+            ExternalEffect.Read => AgentOperationCategory.View,
+            ExternalEffect.Control => AgentOperationCategory.Control,
             _ => AgentOperationCategory.Change
         };
 

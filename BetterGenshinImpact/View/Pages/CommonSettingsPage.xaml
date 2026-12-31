@@ -272,7 +272,7 @@
                     <StackPanel Grid.Column="0">
                         <ui:TextBlock FontTypography="Body" Text="{i18n:T 受限令牌}" />
                         <ui:TextBlock Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                      Text="{i18n:T 供 QQ 机器人等程序使用，除了查看，只能做下面勾选的事}"
+                                      Text="{i18n:T 供 QQ 机器人等程序使用，除了账号状态和运行结果，只能使用下面勾选的功能}"
                                       TextWrapping="Wrap" />
                         <ui:TextBlock Margin="0,4,0,0"
                                       FontFamily="Consolas"
@@ -294,16 +294,24 @@
                     <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="-11,8,0,0">
                         <CheckBox Margin="0,0,8,0"
                                   Content="{i18n:T 运行任务}"
-                                  IsChecked="{Binding Config.ExternalAccessConfig.LimitedTokenCanControl, Mode=TwoWay}"
-                                  ToolTip="{i18n:T 开始、停止和暂停任务，打开和关闭游戏，开关实时触发功能}" />
+                                  IsChecked="{Binding Config.ExternalAccessConfig.LimitedTokenCanRunTasks, Mode=TwoWay}"
+                                  ToolTip="{i18n:T 快速运行、脚本、独立任务、计划和自动演奏，以及停止和暂停；运行时会自动打开游戏}" />
                         <CheckBox Margin="0,0,8,0"
-                                  Content="{i18n:T 修改计划和设置}"
-                                  IsChecked="{Binding Config.ExternalAccessConfig.LimitedTokenCanManage, Mode=TwoWay}"
-                                  ToolTip="{i18n:T 也包括战斗队伍、按键宏、插件和清理存储空间}" />
+                                  Content="{i18n:T 操作游戏}"
+                                  IsChecked="{Binding Config.ExternalAccessConfig.LimitedTokenCanOperateGame, Mode=TwoWay}"
+                                  ToolTip="{i18n:T 打开和关闭游戏，查看游戏画面，直接点击和按键，使用按键宏}" />
                         <CheckBox Margin="0,0,8,0"
-                                  Content="{i18n:T 操作键鼠}"
-                                  IsChecked="{Binding Config.ExternalAccessConfig.LimitedTokenCanInput, Mode=TwoWay}"
-                                  ToolTip="{i18n:T 直接在游戏中点击和按键，可以做任何操作}" />
+                                  Content="{i18n:T 编辑计划}"
+                                  IsChecked="{Binding Config.ExternalAccessConfig.LimitedTokenCanEditPlans, Mode=TwoWay}"
+                                  ToolTip="{i18n:T 查看、新建、修改和删除任务计划，包括定时和快捷键触发}" />
+                        <CheckBox Margin="0,0,8,0"
+                                  Content="{i18n:T 修改账号设置}"
+                                  IsChecked="{Binding Config.ExternalAccessConfig.LimitedTokenCanChangeSettings, Mode=TwoWay}"
+                                  ToolTip="{i18n:T 查看和修改各项设置、在哪里玩、实时触发功能、战斗队伍和路线完成记录}" />
+                        <CheckBox Margin="0,0,8,0"
+                                  Content="{i18n:T 管理软件}"
+                                  IsChecked="{Binding Config.ExternalAccessConfig.LimitedTokenCanManageSoftware, Mode=TwoWay}"
+                                  ToolTip="{i18n:T 查看日志和下载，管理插件、脚本仓库、通知和存储空间}" />
                         <CheckBox Margin="0,0,8,0"
                                   Content="{i18n:T 退出 BetterGI}"
                                   IsChecked="{Binding Config.ExternalAccessConfig.LimitedTokenCanShutdown, Mode=TwoWay}"

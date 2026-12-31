@@ -119,8 +119,8 @@ public sealed class RunOperations(AccountRunScheduler scheduler, PuloniaRunOverv
     private const int MaxLimit = 100;
 
     /// <summary>运行一个已保存的计划。</summary>
-    [ExternalOperation("runs.start", ExternalPermission.Control,
-        "为一个或多个账号运行一个已保存的任务计划，返回每个账号的运行 ID；游戏没有打开时自动打开，已有任务时排队等待", Exposure = ExternalExposure.Public, StartsBackgroundWork = true)]
+    [ExternalOperation("runs.start", ExternalEffect.Control,
+        "为一个或多个账号运行一个已保存的任务计划，返回每个账号的运行 ID；游戏没有打开时自动打开，已有任务时排队等待", Permission = ExternalPermission.Tasks, StartsBackgroundWork = true)]
     public async Task<RunsStartedDto> StartAsync(StartRunRequest request, ExternalAccount account, CancellationToken ct)
     {
         IReadOnlyList<ExternalAccount> targets = request.Accounts is { Length: > 0 } names
@@ -142,7 +142,7 @@ public sealed class RunOperations(AccountRunScheduler scheduler, PuloniaRunOverv
     }
 
     /// <summary>列出运行，最近提交的在前。</summary>
-    [ExternalOperation("runs.list", ExternalPermission.Read, "列出全部账号的计划运行，最近提交的在前", Exposure = ExternalExposure.Public)]
+    [ExternalOperation("runs.list", ExternalEffect.Read, "列出全部账号的计划运行，最近提交的在前", Permission = ExternalPermission.Basic)]
     public async Task<IReadOnlyList<RunDto>> ListAsync(ListRunsRequest request, CancellationToken ct)
     {
         var runs = (await overview.ListAsync(ct).ConfigureAwait(false)).Runs.OrderByDescending(run => run.SubmittedAt).AsEnumerable();
@@ -158,12 +158,12 @@ public sealed class RunOperations(AccountRunScheduler scheduler, PuloniaRunOverv
     }
 
     /// <summary>取得一次运行及各任务的结果。</summary>
-    [ExternalOperation("runs.get", ExternalPermission.Read, "取得一次计划运行的状态和各任务的结果", Exposure = ExternalExposure.Public)]
+    [ExternalOperation("runs.get", ExternalEffect.Read, "取得一次计划运行的状态和各任务的结果", Permission = ExternalPermission.Basic)]
     public async Task<RunDto> GetAsync(RunRequest request, CancellationToken ct)
         => reader.Read(await FindAsync(request.RunId, ct).ConfigureAwait(false), includesResults: true);
 
     /// <summary>取消一次运行，不等待它退出。</summary>
-    [ExternalOperation("runs.cancel", ExternalPermission.Control, "取消一次计划运行，不等待它退出", Exposure = ExternalExposure.Public, StartsBackgroundWork = true)]
+    [ExternalOperation("runs.cancel", ExternalEffect.Control, "取消一次计划运行，不等待它退出", Permission = ExternalPermission.Tasks, StartsBackgroundWork = true)]
     public async Task CancelAsync(RunRequest request, CancellationToken ct)
     {
         await FindAsync(request.RunId, ct).ConfigureAwait(false);

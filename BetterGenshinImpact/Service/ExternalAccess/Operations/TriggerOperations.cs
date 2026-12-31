@@ -38,7 +38,7 @@ public sealed class TriggerOperations(IAccountConfigService configs) : IExternal
     ];
 
     /// <summary>列出全部功能。</summary>
-    [ExternalOperation("triggers.list", ExternalPermission.Read, "列出自动拾取、自动剧情等实时触发功能及其开关", Exposure = ExternalExposure.Public)]
+    [ExternalOperation("triggers.list", ExternalEffect.Read, "列出自动拾取、自动剧情等实时触发功能及其开关", Permission = ExternalPermission.Settings)]
     public IReadOnlyList<TriggerDto> List(ExternalAccount account)
     {
         var config = configs.GetFor(account.Id);
@@ -46,7 +46,7 @@ public sealed class TriggerOperations(IAccountConfigService configs) : IExternal
     }
 
     /// <summary>开关一个功能。</summary>
-    [ExternalOperation("triggers.update", ExternalPermission.Control, "开启或关闭一个实时触发功能", Exposure = ExternalExposure.Public)]
+    [ExternalOperation("triggers.update", ExternalEffect.Control, "开启或关闭一个实时触发功能", Permission = ExternalPermission.Settings)]
     public async Task<TriggerDto> UpdateAsync(UpdateTriggerRequest request, ExternalAccount account)
     {
         var trigger = Triggers.FirstOrDefault(item => item.Id == request.Id)

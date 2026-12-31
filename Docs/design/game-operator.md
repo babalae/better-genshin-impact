@@ -39,16 +39,16 @@
 
 | 操作 | HTTP | 权限 | 用途 |
 | --- | --- | --- | --- |
-| `runtime.screenshot` | `GET /runtime/screenshot` | 查看 | 截图，新增只截一块区域 |
-| `screen.getState` | `GET /screen/state` | 查看 | 是否在前台、画面大小、在哪个界面 |
-| `screen.readText` | `GET /screen/texts` | 查看 | 识别文字和位置，可等待文字出现 |
-| `screen.findImage` | `GET /screen/images` | 查看 | 找图，可等待图片出现 |
-| `screen.listTemplates` | `GET /screen/templates` | 查看 | 列出模板；软件自带的识别图可以直接用 |
-| `screen.saveTemplate` | `PUT /screen/templates/{name}` | 运行任务 | 从画面截取或上传一张模板 |
-| `screen.getColor` | `GET /screen/color` | 查看 | 一个位置的颜色 |
-| `screen.findColor` | `GET /screen/color-blocks` | 查看 | 颜色相近的部分及其比例 |
-| `runtime.activateWindow` | `POST /runtime/activate-window` | 运行任务 | 切到前台 |
-| `input.perform` | `POST /input` | 操作键鼠 | 依次执行一组键鼠动作 |
+| `runtime.screenshot` | `GET /runtime/screenshot` | 操作游戏 | 截图，新增只截一块区域 |
+| `screen.getState` | `GET /screen/state` | 操作游戏 | 是否在前台、画面大小、在哪个界面 |
+| `screen.readText` | `GET /screen/texts` | 操作游戏 | 识别文字和位置，可等待文字出现 |
+| `screen.findImage` | `GET /screen/images` | 操作游戏 | 找图，可等待图片出现 |
+| `screen.listTemplates` | `GET /screen/templates` | 操作游戏 | 列出模板；软件自带的识别图可以直接用 |
+| `screen.saveTemplate` | `PUT /screen/templates/{name}` | 操作游戏 | 从画面截取或上传一张模板 |
+| `screen.getColor` | `GET /screen/color` | 操作游戏 | 一个位置的颜色 |
+| `screen.findColor` | `GET /screen/color-blocks` | 操作游戏 | 颜色相近的部分及其比例 |
+| `runtime.activateWindow` | `POST /runtime/activate-window` | 操作游戏 | 切到前台 |
+| `input.perform` | `POST /input` | 操作游戏 | 依次执行一组键鼠动作 |
 
 参数和示例见[外部接口文档](../api/external-api.md#看画面和操作键鼠)。
 

@@ -14,7 +14,7 @@ public enum ExternalAccessTokenKind
     /// <summary>完全访问：拥有全部权限，网页版使用。</summary>
     Full,
 
-    /// <summary>受限：总是可以查看，其他权限由用户在设置中选择，发给机器人等程序。</summary>
+    /// <summary>受限：总是可以查看基本信息，其他权限由用户在设置中选择，发给机器人等程序。</summary>
     Limited
 }
 
@@ -107,12 +107,14 @@ public sealed class ExternalAccessTokenService(string filePath, ExternalAccessCo
             : null;
     }
 
-    /// <summary>受限令牌现在拥有的权限；总是可以查看。</summary>
+    /// <summary>受限令牌现在拥有的权限；总是可以查看基本信息。</summary>
     private ExternalPermission GetLimitedPermissions()
-        => ExternalPermission.Read
-           | (config.LimitedTokenCanControl ? ExternalPermission.Control : 0)
-           | (config.LimitedTokenCanManage ? ExternalPermission.Manage : 0)
-           | (config.LimitedTokenCanInput ? ExternalPermission.Input : 0)
+        => ExternalPermission.Basic
+           | (config.LimitedTokenCanRunTasks ? ExternalPermission.Tasks : 0)
+           | (config.LimitedTokenCanOperateGame ? ExternalPermission.Game : 0)
+           | (config.LimitedTokenCanEditPlans ? ExternalPermission.Plans : 0)
+           | (config.LimitedTokenCanChangeSettings ? ExternalPermission.Settings : 0)
+           | (config.LimitedTokenCanManageSoftware ? ExternalPermission.Software : 0)
            | (config.LimitedTokenCanShutdown ? ExternalPermission.Shutdown : 0);
 
     /// <summary>使用固定时间比较令牌；还没有生成的令牌不与任何内容相等。</summary>

@@ -126,7 +126,7 @@ internal sealed class AgentTestEnvironment : IDisposable
         public Func<CancellationToken, Task>? OnStatus { get; set; }
 
         /// <summary>查询状态。</summary>
-        [ExternalOperation("system.status", ExternalPermission.Read, "取得状态", Exposure = ExternalExposure.Public)]
+        [ExternalOperation("system.status", ExternalEffect.Read, "取得状态", Permission = ExternalPermission.Basic)]
         public async Task<string> GetStatusAsync(CancellationToken ct)
         {
             Calls.Add("status");
@@ -135,7 +135,7 @@ internal sealed class AgentTestEnvironment : IDisposable
         }
 
         /// <summary>截取画面，每次的内容不同。</summary>
-        [ExternalOperation("runtime.screenshot", ExternalPermission.Read, "截取画面", Exposure = ExternalExposure.Public)]
+        [ExternalOperation("runtime.screenshot", ExternalEffect.Read, "截取画面", Permission = ExternalPermission.Game)]
         public ExternalImage Capture()
         {
             Calls.Add("screenshot");
@@ -143,16 +143,16 @@ internal sealed class AgentTestEnvironment : IDisposable
         }
 
         /// <summary>列出账号。</summary>
-        [ExternalOperation("accounts.list", ExternalPermission.Read, "列出账号", Exposure = ExternalExposure.Public)]
+        [ExternalOperation("accounts.list", ExternalEffect.Read, "列出账号", Permission = ExternalPermission.Basic)]
         public async Task<IEnumerable<object>> ListAccountsAsync()
             => (await accounts.LoadAccountsAsync()).Accounts.Select(account => new { account.Id, account.Name });
 
         /// <summary>列出计划。</summary>
-        [ExternalOperation("plans.list", ExternalPermission.Read, "列出计划", Exposure = ExternalExposure.Public)]
+        [ExternalOperation("plans.list", ExternalEffect.Read, "列出计划", Permission = ExternalPermission.Tasks)]
         public PlanListDto ListPlans() => new([new PlanDto("pln_1", "每日任务", null, default, 1)], []);
 
         /// <summary>运行计划。</summary>
-        [ExternalOperation("runs.start", ExternalPermission.Control, "运行一个计划", Exposure = ExternalExposure.Public)]
+        [ExternalOperation("runs.start", ExternalEffect.Control, "运行一个计划", Permission = ExternalPermission.Tasks)]
         public string Start(FakeStartRequest request)
         {
             Calls.Add("start " + request.PlanId);
@@ -160,7 +160,7 @@ internal sealed class AgentTestEnvironment : IDisposable
         }
 
         /// <summary>删除计划。</summary>
-        [ExternalOperation("plans.delete", ExternalPermission.Manage, "删除一个计划", Exposure = ExternalExposure.Public)]
+        [ExternalOperation("plans.delete", ExternalEffect.Manage, "删除一个计划", Permission = ExternalPermission.Plans)]
         public void Delete(FakeStartRequest request) => Calls.Add("delete " + request.PlanId);
     }
 
