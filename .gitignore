@@ -17,6 +17,7 @@ Build/*
 !Build/Scripts/
 Build/Scripts/*
 !Build/Scripts/i18n-sync.ps1
+!Build/Scripts/update-cultivation-data.ps1
 [Dd]ebug/
 [Dd]ebugPublic/
 [Rr]elease/
