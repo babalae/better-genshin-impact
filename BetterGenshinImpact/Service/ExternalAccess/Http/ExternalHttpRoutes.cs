@@ -23,6 +23,7 @@ public static class ExternalHttpRoutes
 
         // 账号、路线完成记录与库存
         new("GET", "/accounts", "accounts.list"),
+        new("PUT", "/accounts/{account}/place", "accounts.setPlace"),
         new("GET", "/accounts/{account}/route-completions", "accounts.listRouteCompletions"),
         new("DELETE", "/accounts/{account}/route-completions", "accounts.clearRouteCompletions"),
         new("GET", "/accounts/{account}/inventory", "accounts.getInventory"),

@@ -37,7 +37,7 @@ public sealed record SettingsSectionDto(string Id, string Name);
 public sealed class SettingsOperations(IAccountConfigService configs, IConfigService files) : IExternalOperations
 {
     /// <summary>开放的分类。</summary>
-    private readonly Section[] _sections =
+    private static readonly Section[] Sections =
     [
         new("auto_pick", "自动拾取", nameof(AllConfig.AutoPickConfig)),
         new("auto_skip", "自动剧情", nameof(AllConfig.AutoSkipConfig)),
@@ -61,7 +61,7 @@ public sealed class SettingsOperations(IAccountConfigService configs, IConfigSer
 
     /// <summary>列出分类。</summary>
     [ExternalOperation("settings.list", ExternalPermission.Read, "列出可以读取和修改的设置分类", Exposure = ExternalExposure.FirstParty)]
-    public IReadOnlyList<SettingsSectionDto> List() => _sections.Select(section => new SettingsSectionDto(section.Id, section.Name)).ToArray();
+    public IReadOnlyList<SettingsSectionDto> List() => Sections.Select(section => new SettingsSectionDto(section.Id, section.Name)).ToArray();
 
     /// <summary>读取一个分类。</summary>
     [ExternalOperation("settings.get", ExternalPermission.Read, "读取账号在一个分类中的全部设置", Exposure = ExternalExposure.FirstParty)]
@@ -101,8 +101,12 @@ public sealed class SettingsOperations(IAccountConfigService configs, IConfigSer
         });
     }
 
+    /// <summary>分类在 <see cref="AllConfig"/> 中的属性名；没有这个分类时为 null。</summary>
+    /// <param name="id">分类 ID。</param>
+    public static string? FindConfigName(string id) => Sections.FirstOrDefault(section => section.Id == id)?.PropertyName;
+
     /// <summary>查找分类。</summary>
-    private Section Find(string id) => _sections.FirstOrDefault(section => section.Id == id)
+    private static Section Find(string id) => Sections.FirstOrDefault(section => section.Id == id)
         ?? throw new KeyNotFoundException($"没有可以访问的设置分类 {id}。");
 
     /// <summary>按配置文件的格式输出。</summary>

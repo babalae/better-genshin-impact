@@ -11,6 +11,7 @@ using BetterGenshinImpact.Service.Agent.Tools;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
 using BetterGenshinImpact.Service.ExternalAccess.Operations;
 using BetterGenshinImpact.Service.Interface;
+using BetterGenshinImpact.Service.Logging;
 using BetterGenshinImpact.UnitTest.ServiceTests.ExternalAccess;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -91,8 +92,10 @@ internal sealed class AgentTestEnvironment : IDisposable
         var connections = new AgentConnectionService(Config);
         var privacy = new AgentPrivacyFilter(_accounts, Config, connections);
         var images = new AgentImageStore();
-        var toolbox = new AgentToolbox(() => _operations, privacy, images, _directory, NullLogger<ExternalOperationRegistry>.Instance);
-        return new AgentService(Config, connections, toolbox, new AgentApprovalDescriber(() => _operations), CreateUndo(), privacy, images, Store,
+        var toolbox = new AgentToolbox(() => _operations, privacy, images, _directory, () => null!, NullLogger<ExternalOperationRegistry>.Instance);
+        var gameLog = new AgentGameLog(new LogHub(), _ => true, NullLogger<AgentGameLog>.Instance);
+        return new AgentService(Config, connections, toolbox, new AgentApprovalDescriber(() => _operations), CreateUndo(), privacy, images,
+            new AgentRunTracker(() => _operations, gameLog), gameLog, Store,
             createClient ?? (_ => Client), NullLogger<AgentService>.Instance);
     }
 

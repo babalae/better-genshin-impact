@@ -2,6 +2,7 @@ using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Llm;
 using BetterGenshinImpact.Service.Agent.Model;
 using BetterGenshinImpact.Service.Agent.Tools;
+using BetterGenshinImpact.Service.ExternalAccess.Core;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
@@ -17,7 +18,7 @@ using System.Threading.Tasks;
 namespace BetterGenshinImpact.Service.Agent;
 
 /// <summary>
-/// AI 助手的对话：发送、停止、确认、撤销和保存。一次只处理一个对话，见 Docs/design/ai-agent.md。
+/// AI 助手的对话：发送、插话、停止、确认、撤销和保存。一次只处理一个对话，见 Docs/design/ai-agent.md。
 /// 对话内容直接绑定到界面，所有方法都要在界面线程调用。
 /// </summary>
 /// <param name="config">全部设置。</param>
@@ -27,11 +28,13 @@ namespace BetterGenshinImpact.Service.Agent;
 /// <param name="undo">撤销修改。</param>
 /// <param name="privacy">个人信息的替换。</param>
 /// <param name="images">截取的画面。</param>
+/// <param name="runs">更新运行卡片。</param>
+/// <param name="gameLog">把助手做的事写进账号的日志。</param>
 /// <param name="store">对话文件。</param>
 /// <param name="createClient">创建模型客户端。</param>
 /// <param name="logger">日志。</param>
 public sealed partial class AgentService(AllConfig config, AgentConnectionService connections, AgentToolbox toolbox, AgentApprovalDescriber describer,
-    AgentChangeUndo undo, AgentPrivacyFilter privacy, AgentImageStore images, AgentConversationStore store, Func<LlmConnection, IChatClient> createClient, ILogger<AgentService> logger) : ObservableObject
+    AgentChangeUndo undo, AgentPrivacyFilter privacy, AgentImageStore images, AgentRunTracker runs, AgentGameLog gameLog, AgentConversationStore store, Func<LlmConnection, IChatClient> createClient, ILogger<AgentService> logger) : ObservableObject
 {
     /// <summary>标题的最大长度。</summary>
     private const int MaxTitleLength = 30;
@@ -53,6 +56,18 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
 
     /// <summary>停止当前回复。</summary>
     private CancellationTokenSource? _cancellation;
+
+    /// <summary>当前或最近一次回复，插话时等它停下。</summary>
+    private Task _reply = Task.CompletedTask;
+
+    /// <summary>当前回复是否因为用户插话而停下；此时不显示“已停止”。</summary>
+    private bool _isInterrupted;
+
+    /// <summary>更新当前对话中的运行卡片，换成别的对话时取消。</summary>
+    private CancellationTokenSource _following = new();
+
+    /// <summary>完成一次会产生影响的操作后触发，界面据此带用户看到改动。</summary>
+    public event Action<AgentApproval>? Performed;
 
     /// <summary>当前对话使用的模式。</summary>
     public AgentPermissionMode Mode => Conversation.IsUnrestricted ? AgentPermissionMode.Unrestricted : config.AgentConfig.Mode;
@@ -105,11 +120,45 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
     /// <summary>停止当前回复，不影响已经开始的任务。</summary>
     public void Stop() => _cancellation?.Cancel();
 
-    /// <summary>发送一条消息。有操作等待确认时，直接回复等于不允许。</summary>
+    /// <summary>换成另一个对话：停止更新原来的运行卡片，接着更新新对话中还没有结束的。</summary>
+    partial void OnConversationChanged(AgentConversation value)
+    {
+        _following.Cancel();
+        _following = new CancellationTokenSource();
+        foreach (var run in value.Items.OfType<AgentRun>().Where(run => run.IsActive).ToArray())
+        {
+            _ = FollowAsync(value, run);
+        }
+    }
+
+    /// <summary>更新一张运行卡片，结束后保存。</summary>
+    private async Task FollowAsync(AgentConversation conversation, AgentRun run)
+    {
+        try
+        {
+            await runs.FollowAsync(run, _following.Token);
+            store.Save(conversation);
+        }
+        catch (OperationCanceledException)
+        {
+            // 换成了别的对话，再次打开时继续
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "更新运行卡片失败");
+        }
+    }
+
+    /// <summary>停止卡片上的运行。</summary>
+    public Task StopRunAsync(AgentRun run) => runs.StopAsync(run);
+
+    /// <summary>
+    /// 发送一条消息。有操作等待确认时，直接回复等于不允许；正在回复时停下，再按新的话继续，已经开始的任务不受影响。
+    /// </summary>
     public async Task SendAsync(string text)
     {
         text = text.Trim();
-        if (IsBusy || text.Length == 0)
+        if (text.Length == 0)
         {
             return;
         }
@@ -126,17 +175,25 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
             Conversation.Title = title.Length > MaxTitleLength ? title[..MaxTitleLength] + "…" : title;
         }
 
-        Conversation.Items.Add(new AgentUserMessage { Text = text });
-        await RunAsync(() =>
+        var message = new AgentUserMessage { Text = text, IsPending = true };
+        Conversation.Items.Add(message);
+
+        // 连续插话时，后面的话可能已经随前面的一起交给模型，不用再停下
+        while (IsBusy && message.IsPending)
         {
-            var messages = CreateApprovalAnswers();
-            messages.Add(new ChatMessage(ChatRole.User, privacy.Mask(text)));
-            return messages;
-        });
+            _isInterrupted = true;
+            Stop();
+            await _reply;
+        }
+
+        if (message.IsPending)
+        {
+            await RunAsync();
+        }
     }
 
     /// <summary>从中断的地方继续。</summary>
-    public Task RetryAsync() => IsBusy || PendingApprovals.Any() ? Task.CompletedTask : RunAsync(CreateApprovalAnswers);
+    public Task RetryAsync() => IsBusy || PendingApprovals.Any() ? Task.CompletedTask : RunAsync();
 
     /// <summary>
     /// 切换模式。完全放行只对当前对话有效，其余对之后的对话也有效。
@@ -201,7 +258,7 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
             return;
         }
 
-        await RunAsync(CreateApprovalAnswers);
+        await RunAsync();
     }
 
     /// <summary>这个操作现在执行前是否要问用户。</summary>
@@ -236,13 +293,16 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
         store.Save(Conversation);
     }
 
+    /// <summary>请求模型回复，并记下这次回复，供插话时等待。</summary>
+    private Task RunAsync() => _reply = ReplyAsync();
+
     /// <summary>
     /// 请求模型回复，直到它说完，或有操作要等用户确认。停止和出错都不抛出异常，写成对话中的一条提示。
     /// </summary>
-    /// <param name="createMessages">生成这次新增的消息；个人信息的替换规则更新后才调用。</param>
-    private async Task RunAsync(Func<List<ChatMessage>> createMessages)
+    private async Task ReplyAsync()
     {
         IsBusy = true;
+        _isInterrupted = false;
         using var cancellation = _cancellation = new CancellationTokenSource();
         var conversation = Conversation;
         foreach (var notice in conversation.Items.OfType<AgentNotice>())
@@ -262,10 +322,10 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
                 ? await agent.DeserializeSessionAsync(saved, cancellationToken: cancellation.Token)
                 : await agent.CreateSessionAsync(cancellation.Token);
 
-            // 2. 对话：模型提出的操作由程序判断能否直接执行，能执行的立即答复并继续
+            // 2. 对话：模型提出的操作由程序判断能否直接执行，能执行的立即答复并继续。个人信息的替换规则已经更新，现在才生成消息
             try
             {
-                for (var messages = createMessages(); messages.Count > 0 || NeedsReply(history, session);)
+                for (var messages = CreateMessages(cancellation.Token); messages.Count > 0 || NeedsReply(history, session);)
                 {
                     var requests = await StreamAsync(agent, session, history, messages, conversation, cancellation.Token);
                     if (requests.Count == 0)
@@ -279,8 +339,15 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
                         break;
                     }
 
-                    messages = CreateApprovalAnswers();
+                    messages = CreateMessages(cancellation.Token);
                 }
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+                // 刚提出、还没有开始的操作不再执行，否则会在用户说出新的要求之后才执行
+                DropUnstarted(conversation);
+                history.SetMessages(session, AgentHistory.Repair(history.GetMessages(session)));
+                throw;
             }
             finally
             {
@@ -289,7 +356,10 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            conversation.Items.Add(new AgentNotice { Text = "已停止。", CanRetry = true });
+            if (!_isInterrupted)
+            {
+                conversation.Items.Add(new AgentNotice { Text = "已停止。", CanRetry = true });
+            }
         }
         catch (Exception exception)
         {
@@ -388,7 +458,7 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
                 break;
 
             case FunctionCallContent call when FindApproval(conversation, call.CallId) is null && FindStep(conversation, call.CallId) is null:
-                AddStep(conversation, call);
+                await AddStepAsync(conversation, call);
                 break;
 
             case FunctionResultContent result:
@@ -398,7 +468,7 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
     }
 
     /// <summary>添加一个直接执行的步骤，与前面连续的步骤放在一起。</summary>
-    private void AddStep(AgentConversation conversation, FunctionCallContent call)
+    private async Task AddStepAsync(AgentConversation conversation, FunctionCallContent call)
     {
         if (conversation.Items.LastOrDefault() is not AgentStepGroup group)
         {
@@ -407,14 +477,22 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
         }
 
         var tool = toolbox.Tools.GetValueOrDefault(call.Name);
+        var title = tool is null ? call.Name : AgentApprovalDescriber.GetTitle(tool.OperationId, tool.Description);
+        var arguments = AgentTool.ReadArguments(call.Arguments, privacy);
         group.Steps.Add(new AgentStep
         {
             CallId = call.CallId,
-            Title = tool is null ? call.Name : AgentApprovalDescriber.GetTitle(tool.OperationId, tool.Description),
-            Arguments = AgentApprovalDescriber.FormatArguments(tool?.OperationId, AgentTool.ReadArguments(call.Arguments, privacy))
+            Title = title,
+            Arguments = AgentApprovalDescriber.FormatArguments(tool?.OperationId, arguments)
         });
         group.IsRunning = true;
         group.Summary = string.Join("、", group.Steps.Select(step => step.Title).Distinct());
+
+        // 停止和暂停不用确认，但会影响游戏，也写进日志
+        if (tool is { Category: AgentOperationCategory.Halt })
+        {
+            gameLog.Write(await FindAccountIdAsync(tool, arguments), title);
+        }
     }
 
     /// <summary>记录一个步骤或已确认操作的结果。</summary>
@@ -430,10 +508,15 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
                 approval.Status = isFailed ? AgentApprovalStatus.Failed : AgentApprovalStatus.Completed;
                 approval.Message = isFailed ? ReadFailure(text) : null;
                 approval.Image = image;
-                if (!isFailed && approval.Backup is { } backup)
+                if (!isFailed)
                 {
-                    approval.Backup = await undo.CompleteAsync(approval.OperationId, backup);
-                    store.Save(conversation);
+                    AddRuns(conversation, approval, text);
+                    Performed?.Invoke(approval);
+                    if (approval.Backup is { } backup)
+                    {
+                        approval.Backup = await undo.CompleteAsync(approval.OperationId, backup);
+                        store.Save(conversation);
+                    }
                 }
             }
 
@@ -445,6 +528,38 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
             step.Result = text.Length > MaxStepResultLength ? text[..MaxStepResultLength] + "…" : text;
             step.Image = image;
             step.Status = isFailed ? AgentStepStatus.Failed : AgentStepStatus.Completed;
+        }
+    }
+
+    /// <summary>为刚启动的运行添加卡片，放在启动它的操作之后。</summary>
+    private void AddRuns(AgentConversation conversation, AgentApproval approval, string result)
+    {
+        var index = conversation.Items.IndexOf(approval);
+        foreach (var run in AgentRunTracker.ReadRuns(approval, result))
+        {
+            conversation.Items.Insert(++index, run);
+            if (conversation == Conversation)
+            {
+                _ = FollowAsync(conversation, run);
+            }
+        }
+    }
+
+    /// <summary>找到操作针对的账号；与账号无关或找不到时为 null。</summary>
+    private async Task<string?> FindAccountIdAsync(AgentTool? tool, JsonObject arguments)
+    {
+        if (tool is not { TakesAccount: true })
+        {
+            return null;
+        }
+
+        try
+        {
+            return (await toolbox.Operations.FindAccountAsync(arguments[ExternalOperationDispatcher.AccountArgument]?.ToString())).Id;
+        }
+        catch (Exception exception) when (exception is KeyNotFoundException or ArgumentException)
+        {
+            return null;
         }
     }
 
@@ -463,11 +578,13 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
             var arguments = AgentTool.ReadArguments(call.Arguments, privacy);
             var rows = tool is null ? [] : await describer.DescribeAsync(tool, arguments, ct);
             var backup = await undo.BackupAsync(operationId, arguments, ct);
+            var accountId = await FindAccountIdAsync(tool, arguments);
             // 准备卡片时用户可能切换模式，所以最后才判断
             var needsApproval = RequiresApproval(operationId, category);
             conversation.Items.Add(new AgentApproval
             {
                 CallId = call.CallId,
+                AccountId = accountId,
                 OperationId = operationId,
                 Category = category,
                 Title = tool is null ? call.Name : AgentApprovalDescriber.GetTitle(tool.OperationId, tool.Description),
@@ -477,14 +594,28 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
                 OffersAuto = Mode == AgentPermissionMode.Confirm
                     && AgentApprovalPolicy.GetApproval(operationId, category, AgentPermissionMode.Auto, config.AgentConfig) == AgentApprovalMode.Direct,
                 Backup = backup,
-                // 看画面和操作键鼠会反复进行，不用问时只占一行，不刷屏
-                IsCompact = !needsApproval && category is (AgentOperationCategory.Screen or AgentOperationCategory.Input),
+                // 看画面和操作键鼠会反复进行，不用问时只占一行，不刷屏；启动的运行另有卡片，也只占一行
+                IsCompact = !needsApproval && (category is AgentOperationCategory.Screen or AgentOperationCategory.Input || AgentRunTracker.IsStart(operationId)),
                 Status = needsApproval ? AgentApprovalStatus.Pending : AgentApprovalStatus.Approved
             });
         }
     }
 
-    /// <summary>把用户已经作出的决定交还给对话框架，每个决定只交一次。</summary>
+    /// <summary>生成要交给模型的消息：用户的决定和说的话，每项只交一次。已经要求停下时不再生成，留给下一次回复。</summary>
+    private List<ChatMessage> CreateMessages(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var messages = CreateApprovalAnswers();
+        foreach (var message in Conversation.Items.OfType<AgentUserMessage>().Where(item => item.IsPending))
+        {
+            messages.Add(new ChatMessage(ChatRole.User, privacy.Mask(message.Text)));
+            message.IsPending = false;
+        }
+
+        return messages;
+    }
+
+    /// <summary>把用户已经作出的决定交还给对话框架，允许的操作随后执行。</summary>
     private List<ChatMessage> CreateApprovalAnswers()
     {
         var answers = new List<AIContent>();
@@ -493,9 +624,24 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
             var request = (ToolApprovalRequestContent)approval.Request.Deserialize<AIContent>(AgentAbstractionsJsonUtilities.DefaultOptions)!;
             answers.Add(approval.Status == AgentApprovalStatus.Approved ? request.CreateResponse(true) : request.CreateResponse(false, RejectedReason));
             approval.IsAnswered = true;
+            // 看画面不影响游戏，不写进日志
+            if (approval is { Status: AgentApprovalStatus.Approved, Category: not AgentOperationCategory.Screen })
+            {
+                gameLog.Write(approval);
+            }
         }
 
         return answers.Count == 0 ? [] : [new ChatMessage(ChatRole.User, answers)];
+    }
+
+    /// <summary>放弃还没有交给对话框架的操作。</summary>
+    private static void DropUnstarted(AgentConversation conversation)
+    {
+        foreach (var approval in conversation.Items.OfType<AgentApproval>().Where(item => !item.IsAnswered))
+        {
+            approval.Status = AgentApprovalStatus.Rejected;
+            approval.IsAnswered = true;
+        }
     }
 
     /// <summary>结束正在显示的回复和步骤；没有得到结果的标记为失败。</summary>

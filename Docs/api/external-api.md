@@ -219,6 +219,7 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 | 接口 | 说明 | 权限 | 公开 |
 | --- | --- | --- | --- |
 | [`GET /accounts`](#get-accounts) | 列出全部账号：在哪里玩、游戏是否打开、正在做什么 | 查看 | 是 |
+| [`PUT /accounts/{account}/place`](#put-accountsaccountplace) | 改变账号在哪里玩，下次打开游戏时生效 | 修改计划和设置 | 否 |
 | [`GET /accounts/{account}/route-completions`](#get-accountsaccountroute-completions) | 列出账号各条路线最近一次完成的时间 | 查看 | 否 |
 | [`DELETE /accounts/{account}/route-completions`](#delete-accountsaccountroute-completions) | 清除指定路线的完成记录 | 修改计划和设置 | 否 |
 | [`GET /accounts/{account}/inventory`](#get-accountsaccountinventory) | 取得账号各种物品最近一次记录的数量 | 查看 | 是 |
@@ -419,6 +420,37 @@ GET /accounts
 - 按软件中的顺序排列，第一个就是省略 `account` 时使用的账号。
 - `state` 的含义见 [GameState](#gamestate)。等待登录时，用 `POST /runtime/activate-window` 在电脑上显示登录画面，由用户登录，之后自动继续。
 - `activity.loginRequest` 不为 `null` 时，任务正在等用户在游戏里登录这个账号。
+
+### PUT /accounts/{account}/place
+
+改变账号在哪里玩：本机、桌面分身或云原神；下次打开游戏时生效，不影响已经打开的游戏。
+
+操作 ID `accounts.setPlace` · 不公开，没有 MCP 工具 · 权限：修改计划和设置
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `account` | 路径 | 字符串 | 是 | 账号的名称、UID 或 ID，取自 accounts.list |
+| `place` | 请求体 | [GamePlace](#gameplace) | 是 | 在哪里玩：local 本机，会占用鼠标键盘；desktop 桌面分身，不占用鼠标键盘；cloud 云原神，不用安装游戏 |
+
+请求：
+
+```http
+PUT /accounts/acc_main/place
+```
+
+请求体：
+
+```json
+{"place": "desktop"}
+```
+
+响应：`200 OK`，[AccountPlace](#accountplace)
+
+```json
+{"place": "desktop", "needsReopen": true}
+```
+
+`needsReopen` 为 `true` 时游戏还开在原来的地方，用 `POST /runtime/close-game` 关闭后再打开才会换过去。
 
 ### GET /accounts/{account}/route-completions
 
@@ -3293,6 +3325,15 @@ POST /storage/cache:inference/cleanup
 | `queuedRuns` | 整数 |  | 在排队、还没有开始的计划数量。 |
 | `error` | 字符串 | 是 | 最近一次打开失败的原因；重新打开后清除。 |
 | `reconnecting` | 布尔 |  | 是否正在重新连接后台进程；此时游戏和任务可能仍在继续，但不能操作。 |
+
+### AccountPlace
+
+改变“在哪里玩”的结果。
+
+| 字段 | 类型 | 可为 null | 说明 |
+| --- | --- | --- | --- |
+| `place` | [GamePlace](#gameplace) |  | 账号所选的地方。 |
+| `needsReopen` | 布尔 |  | 游戏是否还开在原来的地方；为 true 时要关闭后重新打开才会换过去。 |
 
 ### GamePlace
 

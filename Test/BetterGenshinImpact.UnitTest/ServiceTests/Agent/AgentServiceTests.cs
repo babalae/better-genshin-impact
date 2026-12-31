@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Windows.Threading;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.Agent;
@@ -398,6 +399,66 @@ public sealed class AgentServiceTests : IDisposable
             Service.Stop();
             await Task.Delay(Timeout.Infinite, ct);
         }
+    }
+
+    /// <summary>回复途中可以插话：停下当前回复，按新的话继续，不显示“已停止”；连续插话合并成一次回复。</summary>
+    [Fact]
+    public Task Interjection_ShouldInterruptReply() => RunOnUiThread(async () =>
+    {
+        var started = new TaskCompletionSource();
+        Client.Reply(ReplyThenWaitAsync).Reply(new TextContent("改跑秘境。"));
+        var first = Service.SendAsync("跑每日任务");
+        await started.Task;
+        await Task.WhenAll(Service.SendAsync("算了"), Service.SendAsync("改跑秘境"), first);
+
+        Assert.Equal(["跑每日任务", "好的，", "算了", "改跑秘境"],
+            Client.Requests[^1].Where(message => message.Role != ChatRole.System).Select(message => message.Text));
+        Assert.Equal(2, Client.Requests.Count);
+        Assert.Empty(Service.Conversation.Items.OfType<AgentNotice>());
+        Assert.Equal("改跑秘境。", Assert.IsType<AgentReply>(Service.Conversation.Items[^1]).Text);
+        return;
+
+        async IAsyncEnumerable<AIContent> ReplyThenWaitAsync([EnumeratorCancellation] CancellationToken ct)
+        {
+            yield return new TextContent("好的，");
+            started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+        }
+    });
+
+    /// <summary>服务要求在界面线程使用；同时发送几句话的用例需要真正的单线程环境。</summary>
+    private static async Task RunOnUiThread(Func<Task> action)
+    {
+        var thread = new TaskCompletionSource<Dispatcher>(TaskCreationOptions.RunContinuationsAsynchronously);
+        new Thread(() =>
+        {
+            thread.SetResult(Dispatcher.CurrentDispatcher);
+            Dispatcher.Run();
+        }) { IsBackground = true }.Start();
+        var dispatcher = await thread.Task;
+        try
+        {
+            await await dispatcher.InvokeAsync(action);
+        }
+        finally
+        {
+            dispatcher.InvokeShutdown();
+        }
+    }
+
+    /// <summary>启动运行后显示卡片，由程序更新到结束，不再请求模型。</summary>
+    [Theory]
+    [InlineData("quickRun.start", "{\"runId\":\"run_1\"}", 1, false)]
+    [InlineData("soloRuns.start", "{\"runId\":\"0f8fad5b-d9cb-469f-a165-70867728950e\",\"taskName\":\"自动秘境\"}", 1, true)]
+    [InlineData("runs.start", "{\"runs\":[{\"accountId\":\"a\",\"runId\":\"run_1\"},{\"accountId\":\"b\",\"runId\":\"run_2\"}]}", 2, false)]
+    [InlineData("settings.update", "{\"runId\":\"run_1\"}", 0, false)]
+    public void StartedRuns_ShouldBeRecognized(string operationId, string result, int count, bool isSolo)
+    {
+        var approval = new AgentApproval { CallId = "c1", OperationId = operationId, Category = AgentOperationCategory.Control, Title = "运行", AccountId = "a" };
+        var runs = AgentRunTracker.ReadRuns(approval, result);
+        Assert.Equal(count, runs.Count);
+        Assert.All(runs, run => Assert.Equal(isSolo, run.IsSolo));
+        Assert.Equal(new[] { "a", "b" }.Take(count), runs.Select(run => run.AccountId));
     }
 
     /// <summary>执行操作时停止，再继续时不会重复执行已经允许的操作。</summary>

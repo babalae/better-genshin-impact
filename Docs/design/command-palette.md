@@ -12,7 +12,7 @@
 - 标题栏右侧加一个放大镜按钮，在任何页面都能打开「快速查找」。
 - 窗口出现在主窗口上方居中的位置。输入后立即列出结果，选中一条就关闭窗口并打开它。
 - 首期内容是**设置项、页面和快捷键**。选中设置项时，切到对应页面、展开卡片、滚动到那一行并高亮约 3 秒。
-- **用自己的话也能搜到**。搜“黑屏”找到「截图模式」，搜“砍树”找到「自动伐木」。
+- **用自己的话也能搜到**。搜“黑屏”找到「截图方式」，搜“砍树”找到「自动伐木」。
 - 设置项清单从现有页面的 XAML 自动读取，新增设置项不需要登记。
 
 ![快速查找窗口](images/command-palette.png)
@@ -93,7 +93,7 @@
 ```text
 标题栏按钮、快捷键 → ICommandPaletteService → CommandPaletteWindow → CommandPaletteViewModel
                                                                       → ICommandPaletteSource（每种内容一个）
-SettingPaletteSource → SettingSearchIndex（读 XAML）、SettingSearchMatcher（匹配）
+SettingPaletteSource → SettingFinder（与 AI 助手共用）→ SettingSearchIndex（读 XAML）、SettingSearchMatcher（匹配）
                      → ISettingNavigator（切页、展开、滚动、高亮）
 ```
 

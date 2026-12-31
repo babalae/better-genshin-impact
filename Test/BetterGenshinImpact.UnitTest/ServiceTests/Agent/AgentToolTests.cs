@@ -24,7 +24,8 @@ public class AgentToolTests
         ],
         [AgentOperationCategory.Change] =
         [
-            "combatTeams.update", "keyMacros.create", "keyMacros.update", "plans.create", "plans.update", "plugins.update", "settings.update"
+            "accounts.setPlace", "combatTeams.update", "keyMacros.create", "keyMacros.update", "plans.create", "plans.update", "plugins.update",
+            "settings.update"
         ],
         [AgentOperationCategory.Destructive] =
         [

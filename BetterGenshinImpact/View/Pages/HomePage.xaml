@@ -490,7 +490,7 @@
                             Icon="{ui:SymbolIcon Screenshot24}">
                 <ui:CardControl.Header>
                     <StackPanel Margin="0,0,16,0">
-                        <ui:TextBlock Style="{StaticResource SettingTitle}" behavior:SettingSearch.Keywords="黑屏 截图失败 找不到游戏 识别不到 显卡 HDR" Text="{i18n:T 截图方式}" />
+                        <ui:TextBlock Style="{StaticResource SettingTitle}" behavior:SettingSearch.Keywords="截图设置 截图模式 黑屏 截图失败 找不到游戏 识别不到 显卡 HDR" Text="{i18n:T 截图方式}" />
                         <ui:TextBlock Style="{StaticResource SettingDescription}" Text="{i18n:T 推荐选择 BitBlt，问题较少}" />
                     </StackPanel>
                 </ui:CardControl.Header>

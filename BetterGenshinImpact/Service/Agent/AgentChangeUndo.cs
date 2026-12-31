@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,10 +14,10 @@ using System.Threading.Tasks;
 namespace BetterGenshinImpact.Service.Agent;
 
 /// <summary>
-/// 撤销助手的修改：执行前记下原来的内容，撤销时写回；之后又被改过的不覆盖。支持设置、任务计划和战斗队伍。
+/// 撤销助手的修改：执行前记下原来的内容，撤销时写回；之后又被改过的不覆盖。支持设置、在哪里玩、任务计划和战斗队伍。
 /// </summary>
 /// <param name="getOperations">取得执行对外操作的入口，用来读写设置。</param>
-/// <param name="store">任务计划和战斗队伍的存储。</param>
+/// <param name="store">账号、任务计划和战斗队伍的存储。</param>
 /// <param name="logger">日志。</param>
 public sealed class AgentChangeUndo(Func<ExternalOperationDispatcher> getOperations, PuloniaTaskStore store, ILogger<AgentChangeUndo> logger)
 {
@@ -27,7 +28,10 @@ public sealed class AgentChangeUndo(Func<ExternalOperationDispatcher> getOperati
     private const string UpdateCombatTeamsId = "combatTeams.update";
 
     /// <summary>可以撤销的操作。</summary>
-    public static IReadOnlySet<string> SupportedOperations { get; } = new HashSet<string> { AgentApprovalDescriber.UpdateSettingsId, UpdatePlanId, UpdateCombatTeamsId };
+    public static IReadOnlySet<string> SupportedOperations { get; } = new HashSet<string>
+    {
+        AgentApprovalDescriber.UpdateSettingsId, AgentApprovalDescriber.SetPlaceId, UpdatePlanId, UpdateCombatTeamsId
+    };
 
     /// <summary>执行前记下原来的内容；操作不能撤销或参数不正确时返回 null。</summary>
     /// <param name="operationId">操作 ID。</param>
@@ -91,6 +95,11 @@ public sealed class AgentChangeUndo(Func<ExternalOperationDispatcher> getOperati
             case UpdateCombatTeamsId:
                 await store.SaveCombatTeamsAsync(PuloniaTaskJson.Read<PuloniaCombatTeamSettings>(CreateContent(backup)), accountId: backup.Account).ConfigureAwait(false);
                 break;
+            case AgentApprovalDescriber.SetPlaceId:
+                var request = backup.Before.DeepClone().AsObject();
+                request[ExternalOperationDispatcher.AccountArgument] = backup.Account;
+                await InvokeAsync(operationId, request, CancellationToken.None).ConfigureAwait(false);
+                break;
             default:
                 await InvokeAsync(operationId, new JsonObject
                 {
@@ -124,6 +133,10 @@ public sealed class AgentChangeUndo(Func<ExternalOperationDispatcher> getOperati
                 return await store.LoadPlanAsync(target, ct).ConfigureAwait(false) is { } plan ? Parse(PuloniaTaskJson.WritePlan(plan)) : null;
             case UpdateCombatTeamsId:
                 return Parse(PuloniaTaskJson.Write(await store.LoadCombatTeamsAsync(ct, account).ConfigureAwait(false)));
+            case AgentApprovalDescriber.SetPlaceId:
+                // 对外操作给出的是游戏现在开着的地方，这里要的是账号所选的地方
+                var profile = (await store.LoadAccountSettingsAsync(ct).ConfigureAwait(false)).Accounts.Find(item => item.Id == account);
+                return profile is null ? null : new JsonObject { ["place"] = JsonNamingPolicy.CamelCase.ConvertName(profile.Place.ToString()) };
             default:
                 return null;
         }

@@ -1,8 +1,10 @@
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.Agent;
 using BetterGenshinImpact.Service.Agent.Model;
 using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.View.Controls.Markdown;
+using BetterGenshinImpact.View.Pages;
 using BetterGenshinImpact.View.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -51,6 +53,7 @@ public sealed partial class AgentChatViewModel : ObservableObject
     /// <summary>输入框中的文字。</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SendCommand))]
+    [NotifyPropertyChangedFor(nameof(ShowsSend))]
     private string _input = string.Empty;
 
     /// <summary>对话是否还没有内容；此时显示示例。</summary>
@@ -68,13 +71,30 @@ public sealed partial class AgentChatViewModel : ObservableObject
     /// <summary>当前模式。</summary>
     public AgentModeOption CurrentMode => Modes.First(option => option.IsSelected);
 
+    /// <summary>是否显示发送按钮；正在回复而且没有输入内容时，只需要停止按钮。</summary>
+    public bool ShowsSend => !Service.IsBusy || CanSend();
+
+    /// <summary>窗口当前的账号。</summary>
+    private readonly IPuloniaAccountService _accounts;
+
+    /// <summary>打开页面和设置。</summary>
+    private readonly AgentNavigator _navigator;
+
+    /// <summary>右侧的对话和当前页面。</summary>
+    private readonly AgentSidePanel _panel;
+
     /// <summary>正在监听的对话内容。</summary>
     private INotifyCollectionChanged? _items;
 
     /// <summary>建立对话区。</summary>
-    public AgentChatViewModel(AgentService service, AllConfig config)
+    public AgentChatViewModel(AgentService service, AllConfig config, IPuloniaAccountService accounts, AgentNavigator navigator, AgentSidePanel panel)
     {
         Service = service;
+        _accounts = accounts;
+        _navigator = navigator;
+        _panel = panel;
+        accounts.CurrentAccountChanged += (_, _) => UpdateElsewhere(Service.Conversation.Items);
+        service.Performed += approval => _ = ShowChangeAsync(approval);
         Settings = config.AgentConfig;
         service.PropertyChanged += (_, args) =>
         {
@@ -84,7 +104,7 @@ public sealed partial class AgentChatViewModel : ObservableObject
             }
             else if (args.PropertyName == nameof(AgentService.IsBusy))
             {
-                SendCommand.NotifyCanExecuteChanged();
+                OnPropertyChanged(nameof(ShowsSend));
             }
             else if (args.PropertyName == nameof(AgentService.Mode))
             {
@@ -95,8 +115,8 @@ public sealed partial class AgentChatViewModel : ObservableObject
         UpdateMode();
     }
 
-    /// <summary>发送输入框中的内容。</summary>
-    [RelayCommand(CanExecute = nameof(CanSend))]
+    /// <summary>发送输入框中的内容。正在回复时也能发送，助手会停下来先处理新的话，所以要允许同时执行。</summary>
+    [RelayCommand(CanExecute = nameof(CanSend), AllowConcurrentExecutions = true)]
     private Task SendAsync()
     {
         var text = Input;
@@ -104,8 +124,8 @@ public sealed partial class AgentChatViewModel : ObservableObject
         return Service.SendAsync(text);
     }
 
-    /// <summary>有内容并且没有在回复时才能发送。</summary>
-    private bool CanSend() => !Service.IsBusy && !string.IsNullOrWhiteSpace(Input);
+    /// <summary>有内容时才能发送。</summary>
+    private bool CanSend() => !string.IsNullOrWhiteSpace(Input);
 
     /// <summary>停止当前回复。</summary>
     [RelayCommand]
@@ -147,6 +167,57 @@ public sealed partial class AgentChatViewModel : ObservableObject
     [RelayCommand]
     private Task UndoAsync(AgentApproval approval) => Service.UndoAsync(approval);
 
+    /// <summary>停止卡片上的运行，不影响对话。</summary>
+    [RelayCommand]
+    private Task StopRunAsync(AgentRun run) => Service.StopRunAsync(run);
+
+    /// <summary>让助手查明运行失败的原因。</summary>
+    [RelayCommand]
+    private Task AskReasonAsync(AgentRun run)
+    {
+        var account = run.AccountName is { } name ? string.Format(I18nService.Instance.Translate("（账号：{0}）"), name) : string.Empty;
+        return Service.SendAsync(string.Format(I18nService.Instance.Translate("“{0}”{1}没有跑成功，帮我查明原因。运行 ID：{2}"), run.Title, account, run.RunId));
+    }
+
+    /// <summary>窗口切换到助手正在操作的账号；与游戏有关时同时打开启动页看画面。</summary>
+    [RelayCommand]
+    private void ShowAccount(AgentAccountItem item)
+    {
+        _accounts.SelectAccount(item.AccountId!);
+        if (item is not AgentApproval { Category: AgentOperationCategory.Change })
+        {
+            _panel.OpenBeside(typeof(HomePage));
+        }
+    }
+
+    /// <summary>在设置页上找到改过的设置。</summary>
+    [RelayCommand]
+    private async Task LocateAsync(AgentApprovalRow row)
+    {
+        if (row.Setting is { } path && await _navigator.FindSettingAsync(path) is { } entry)
+        {
+            await _navigator.OpenAsync(entry);
+        }
+    }
+
+    /// <summary>改动的设置正好在旁边的页面上时，滚动到它并高亮；在别的页面时不跳转，避免打断用户看画面。</summary>
+    private async Task ShowChangeAsync(AgentApproval approval)
+    {
+        if (_panel.CurrentPage is not { } page || approval.AccountId != _accounts.CurrentAccountId)
+        {
+            return;
+        }
+
+        foreach (var path in approval.Rows.Select(row => row.Setting).OfType<string>())
+        {
+            if (await _navigator.FindSettingAsync(path) is { } entry && entry.PageType == page)
+            {
+                await _navigator.OpenAsync(entry);
+                return;
+            }
+        }
+    }
+
     /// <summary>从中断的地方继续。</summary>
     [RelayCommand]
     private Task RetryAsync() => Service.RetryAsync();
@@ -183,8 +254,22 @@ public sealed partial class AgentChatViewModel : ObservableObject
         _items = Service.Conversation.Items;
         _items.CollectionChanged += OnItemsChanged;
         IsEmpty = Service.Conversation.Items.Count == 0;
+        UpdateElsewhere(Service.Conversation.Items);
     }
 
-    /// <summary>更新是否还没有内容。</summary>
-    private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs args) => IsEmpty = Service.Conversation.Items.Count == 0;
+    /// <summary>更新是否还没有内容，以及新内容是否属于别的账号。</summary>
+    private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs args)
+    {
+        IsEmpty = Service.Conversation.Items.Count == 0;
+        UpdateElsewhere(args.NewItems?.OfType<AgentChatItem>() ?? []);
+    }
+
+    /// <summary>标出不属于窗口当前账号的内容。</summary>
+    private void UpdateElsewhere(IEnumerable<AgentChatItem> items)
+    {
+        foreach (var item in items.OfType<AgentAccountItem>())
+        {
+            item.IsElsewhere = item.AccountId is { } accountId && accountId != _accounts.CurrentAccountId;
+        }
+    }
 }

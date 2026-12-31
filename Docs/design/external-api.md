@@ -169,7 +169,7 @@ public sealed class RuntimeOperations(...) : IExternalOperations
 | `FirstParty` | 网页版和 AI 助手 | 有 | 无 | 跟着内部结构变化 |
 | `Public` | 任何外部程序 | 有 | 有 | 发布后保持兼容 |
 
-现有 82 个操作中 41 个公开。选择的依据：
+现有 83 个操作中 41 个公开。选择的依据：
 
 - **公开**：外部程序真正要做的事——看账号状态、启动、停止、看结果、看画面和操作键鼠。
 - **自家程序**：编辑计划、设置、战斗队伍、按键宏等，它们直接使用内部字段和文件格式；以及演奏、存储、通知测试等对外部程序用处很小的功能。
@@ -340,6 +340,7 @@ public sealed class RuntimeOperations(...) : IExternalOperations
 | --- | --- | --- |
 | 新建、修改、删除计划 | `POST /plans`、`PUT` / `DELETE /plans/{planId}`，修改和删除须带修订号 | manage |
 | 清除路线完成记录 | `DELETE /accounts/{account}/route-completions` | manage |
+| 改变账号在哪里玩 | `PUT /accounts/{account}/place`，下次打开游戏时生效 | manage |
 | 读取、修改设置 | `GET` / `PATCH /settings/{section}`，只开放登记过的分类 | manage |
 | 战斗队伍 | `/combat-teams` | manage |
 | 按键宏 | `/key-macros`，列表、运行一次、编辑 | control / manage |
