@@ -428,7 +428,7 @@ public partial class AutoPickTrigger : ITaskTrigger
             if (config.BlacklistModePickEnabled && _whiteList.Contains(text))
             {
                 LogPick(content, text);
-                InputHub.Foreground.Keyboard.KeyPress(_autoPickAssets.PickVk);
+                Interact(content, text);
                 return;
             }
 
@@ -456,7 +456,7 @@ public partial class AutoPickTrigger : ITaskTrigger
             speedTimer.Record("黑名单判断");
 
             LogPick(content, text);
-            InputHub.Foreground.Keyboard.KeyPress(_autoPickAssets.PickVk);
+            Interact(content, text);
         }
 
         speedTimer.DebugPrint();
@@ -591,7 +591,14 @@ public partial class AutoPickTrigger : ITaskTrigger
             LogFuzzyPick(content, fuzzyRule, text);
         }
 
+        Interact(content, fuzzyRule?.Text ?? text);
+    }
+
+    /// <summary>仅在实际发出按键后传递已识别的交互名，包括滚轮白名单纠正后的名称。</summary>
+    private void Interact(CaptureContent content, string text)
+    {
         InputHub.Foreground.Keyboard.KeyPress(_autoPickAssets.PickVk);
+        content.AutoPickText = text;
     }
 
     private bool DoNotPick(string text)

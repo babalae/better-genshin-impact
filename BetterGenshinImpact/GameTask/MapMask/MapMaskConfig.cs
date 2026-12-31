@@ -1,11 +1,12 @@
 using System;
+using BetterGenshinImpact.Service;
 using CommunityToolkit.Mvvm.ComponentModel;
 using System.Text.Json.Serialization;
 
 namespace BetterGenshinImpact.GameTask.MapMask;
 
 /// <summary>
-/// 自动吃药配置
+/// 地图遮罩配置
 /// </summary>
 [Serializable]
 public partial class MapMaskConfig : ObservableObject
@@ -37,6 +38,15 @@ public partial class MapMaskConfig : ObservableObject
     /// </summary>
     [ObservableProperty]
     private bool _pathAutoRecordEnabled = false;
+
+    /// <summary>自动识别神瞳拾取与宝箱交互，默认关闭。</summary>
+    [ObservableProperty]
+    private bool _autoRecordPickupsEnabled;
+
+    /// <summary>点位数据源的存储键，HoYoLAB 各语言沿用遮罩原有的独立状态。</summary>
+    internal string GetDataSourceKey() => MapPointApiProvider == MapPointApiProvider.HoYoLab
+        ? $"{MapPointApiProvider}_{HoYoLabMapApiService.NormalizeLanguage(HoYoLabLanguage)}"
+        : MapPointApiProvider.ToString();
 
     private MapPointApiProvider _mapPointApiProvider = MapPointApiProvider.MihoyoMap;
 

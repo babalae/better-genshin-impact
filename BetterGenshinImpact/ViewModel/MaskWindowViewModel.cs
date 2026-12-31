@@ -9,6 +9,7 @@ using BetterGenshinImpact.Helpers.Ui;
 using System.ComponentModel;
 using BetterGenshinImpact.Model;
 using BetterGenshinImpact.Service.Interface;
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.View.Controls.Overlay;
 using BetterGenshinImpact.GameTask.MapMask;
 using BetterGenshinImpact.GameTask.Runtime;
@@ -50,6 +51,12 @@ namespace BetterGenshinImpact.ViewModel
         private readonly ILogger<MaskWindowViewModel> _logger;
         private readonly OverlayMetricsService _overlayMetricsService;
         private readonly IMaskMapPointService _maskMapPointService;
+
+        /// <summary>当前账号的拾取记录。</summary>
+        private readonly MapPickupService _mapPickups;
+
+        /// <summary>将拾取通知和账号切换合并到界面线程。</summary>
+        private readonly UiCoalescer _pickupCoalescer;
         private readonly IMaskWindowSnapshotSource<MaskWindowDrawingSnapshot> _drawingSource;
         private readonly IMaskWindowSnapshotSource<MaskWindowMapSnapshot> _mapSource;
         private readonly UiCoalescer _drawingCoalescer;
@@ -304,6 +311,7 @@ namespace BetterGenshinImpact.ViewModel
             IConfigService configService,
             OverlayMetricsService overlayMetricsService,
             IMaskMapPointService maskMapPointService,
+            MapPickupService mapPickups,
             IMaskWindowSnapshotSource<MaskWindowDrawingSnapshot> drawingSource,
             IMaskWindowSnapshotSource<MaskWindowMapSnapshot> mapSource,
             IMaskWindowSnapshotSource<MapRouteScene> routeSource,
@@ -327,6 +335,9 @@ namespace BetterGenshinImpact.ViewModel
 
             _drawingCoalescer = new UiCoalescer(() => Drawing = _drawingSource.Current, DrawingRefreshInterval);
             _mapCoalescer = new UiCoalescer(ApplyMapSnapshot);
+            _mapPickups = mapPickups;
+            _pickupCoalescer = new UiCoalescer(RefreshPickupStates);
+            _mapPickups.Changed += _pickupCoalescer.Request;
             _metricsCoalescer = new UiCoalescer(ApplyPendingMetrics, priority: DispatcherPriority.Background);
             _drawingSource.Changed += _drawingCoalescer.Request;
             _mapSource.Changed += _mapCoalescer.Request;
@@ -470,6 +481,7 @@ namespace BetterGenshinImpact.ViewModel
             {
                 // 换了账号；可能在任务线程上触发，点位随合并刷新在界面线程上重新决定
                 OnPropertyChanged(nameof(IsMiniMapMaskVisible));
+                _pickupCoalescer.Request();
                 _mapCoalescer.Request();
             }
             else if (e.PropertyName == nameof(MapMaskConfig.MiniMapMaskEnabled))
@@ -1484,12 +1496,8 @@ namespace BetterGenshinImpact.ViewModel
         private string ResolvePointTitle(MaskMapPoint point)
         {
             var labelName = MapPointLabels.FirstOrDefault(x => x.LabelId == point.LabelId)?.Name;
-            if (!string.IsNullOrWhiteSpace(labelName))
-            {
-                return labelName;
-            }
-
-            return $"点位 {point.Id}";
+            var title = string.IsNullOrWhiteSpace(labelName) ? $"点位 {point.Id}" : labelName;
+            return point.PickupStatus.Length == 0 ? title : $"{title} · {point.PickupStatus}";
         }
 
         [RelayCommand]
@@ -1562,13 +1570,30 @@ namespace BetterGenshinImpact.ViewModel
             SyncPointInfoPopupHiddenState();
         }
 
+        /// <summary>本地记录变更后刷新已加载的点位，无需重新请求地图数据。</summary>
+        private void RefreshPickupStates()
+        {
+            if (MapPoints.Count > 0)
+            {
+                ReplaceMapPoints(MapPoints);
+            }
+        }
+
         private void ReplaceMapPoints(IEnumerable<MaskMapPoint> points)
         {
             LoadHiddenMapPointKeysFromStorage();
             var pointList = points.ToList();
+            var records = pointList.Count > 0 ? _mapPickups.GetRecords(Config.Account, _pointsMapType) : [];
             foreach (var point in pointList)
             {
                 point.IsHidden = IsMapPointHidden(point);
+                point.PickupStatus = records.TryGetValue(point.Id, out var record)
+                    ? record.IsChest ? I18nService.Instance.Translate("已开启") : I18nService.Instance.Translate("已拾取")
+                    : string.Empty;
+                if (PointInfoPopup.CurrentPoint == point)
+                {
+                    PointInfoPopup.Title = ResolvePointTitle(point);
+                }
             }
 
             MapPoints = new ObservableCollection<MaskMapPoint>(pointList);
@@ -1606,18 +1631,7 @@ namespace BetterGenshinImpact.ViewModel
             return $"{provider}:{language}:{point.Id}";
         }
 
-        private string GetMapMaskDataSourceKey()
-        {
-            var mapMaskConfig = Config.MapMaskConfig;
-            var provider = mapMaskConfig.MapPointApiProvider.ToString();
-            if (mapMaskConfig.MapPointApiProvider != MapPointApiProvider.HoYoLab)
-            {
-                return provider;
-            }
-
-            var language = HoYoLabMapApiService.NormalizeLanguage(mapMaskConfig.HoYoLabLanguage);
-            return $"{provider}_{language}";
-        }
+        private string GetMapMaskDataSourceKey() => Config.MapMaskConfig.GetDataSourceKey();
 
         private void LoadHiddenMapPointKeysFromStorage()
         {

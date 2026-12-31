@@ -59,8 +59,14 @@ public class MapMaskTrigger : ITaskTrigger
     /// </summary>
     private readonly MapTrackRecorder _trackRecorder;
 
+    /// <summary>按账号保存地图拾取记录。</summary>
+    private readonly MapPickupService? _mapPickups;
+
+    /// <summary>截图线程创建，停用或切换账号时使待处理识别失效。</summary>
+    private volatile MapPickupSession? _pickupSession;
+
     /// <summary>
-    /// 只为记录轨迹而定位时的间隔。轨迹最多每 0.5 秒一个点，不需要像遮罩那样每帧定位
+    /// 只为记录轨迹或拾取而定位时的间隔，无需像小地图遮罩那样每帧定位
     /// </summary>
     private static readonly TimeSpan TrackLocateInterval = TimeSpan.FromMilliseconds(250);
 
@@ -122,9 +128,11 @@ public class MapMaskTrigger : ITaskTrigger
     /// <param name="runtime">本触发器所属的运行环境</param>
     /// <param name="config">配置根</param>
     /// <param name="trackRecorder">移动轨迹记录</param>
-    public MapMaskTrigger(GameRuntime runtime, AllConfig config, MapTrackRecorder trackRecorder)
+    /// <param name="mapPickups">地图拾取记录服务。</param>
+    public MapMaskTrigger(GameRuntime runtime, AllConfig config, MapTrackRecorder trackRecorder, MapPickupService? mapPickups = null)
     {
         _trackRecorder = trackRecorder;
+        _mapPickups = mapPickups;
         _runtime = runtime;
         _config = config;
     }
@@ -136,6 +144,9 @@ public class MapMaskTrigger : ITaskTrigger
 
         /// <summary>截图时间。定位在后台执行，完成时已经过去了一段时间</summary>
         public TimeSpan CapturedAt { get; init; }
+
+        /// <summary>入队时所属的拾取会话，防止旧截图写入新账号。</summary>
+        public MapPickupSession? Pickups { get; init; }
 
         public Mat? Mat { get; set; }
 
@@ -167,6 +178,7 @@ public class MapMaskTrigger : ITaskTrigger
     public void OnDisabled()
     {
         _active = false;
+        _pickupSession = null;
 
         var pendingBigMapCompute = Interlocked.Exchange(ref _pendingBigMapCompute, null);
         pendingBigMapCompute?.Dispose();
@@ -185,6 +197,21 @@ public class MapMaskTrigger : ITaskTrigger
     public void OnCapture(CaptureContent content)
     {
         var now = _trackRecorder.Now;
+        // 自动拾取的优先级更高，当前帧已包含交互结果；先接收再做定位节流。
+        if (_mapPickups != null && _maskConfig.Enabled && _maskConfig.AutoRecordPickupsEnabled)
+        {
+            if (_pickupSession == null || !_pickupSession.Matches(_config))
+            {
+                _pickupSession = _mapPickups.CreateSession(_config);
+            }
+
+            _pickupSession.OnCapture(content.AutoPickText, now);
+        }
+        else
+        {
+            _pickupSession = null;
+        }
+
         var isTrackEnabled = _trackRecorder.IsEnabled;
         if (isTrackEnabled)
         {
@@ -243,9 +270,9 @@ public class MapMaskTrigger : ITaskTrigger
             else
             {
                 // 主界面上展示小地图
-                // 只为记录轨迹时降低定位频率
+                // 只为记录轨迹或拾取时降低定位频率
                 if (_maskConfig.MiniMapMaskEnabled || _runtime.MaskWindowMapState.IsPositionRequested
-                    || (isTrackEnabled && IsElapsed(_prevMiniMapEnqueue, now, TrackLocateInterval)))
+                    || ((isTrackEnabled || _pickupSession != null) && IsElapsed(_prevMiniMapEnqueue, now, TrackLocateInterval)))
                 {
                     if (Bv.IsInMainUi(region))
                     {
@@ -255,6 +282,7 @@ public class MapMaskTrigger : ITaskTrigger
                         {
                             MapMatchingMethod = mapMatchingMethod,
                             CapturedAt = now,
+                            Pickups = _pickupSession,
                             Mat = srcMat
                         });
                     }
@@ -414,6 +442,15 @@ public class MapMaskTrigger : ITaskTrigger
 
             // 自动记录路径
             RecordTrack(imageRegion, located.MapType, located.Match, sceneMap, workItem.CapturedAt);
+
+            // 用同一帧角色坐标匹配拾取，不使用玩家正在浏览的大地图中心。
+            if (workItem.Pickups is { } pickups && pickups == _pickupSession
+                && sceneMap.ConvertImageCoordinatesToGenshinMapCoordinates(located.Match.ImagePosition) is { } player)
+            {
+                pickups.OnLocated(imageRegion.SrcMat, located.MapType, player, workItem.CapturedAt,
+                    () => _active && !_runtime.IsStopping && pickups == _pickupSession && pickups.Matches(_config)
+                        && _maskConfig.Enabled && _maskConfig.AutoRecordPickupsEnabled);
+            }
         }
         else
         {

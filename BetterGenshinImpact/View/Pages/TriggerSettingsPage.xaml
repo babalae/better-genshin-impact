@@ -1592,7 +1592,7 @@
                                      IsChecked="{Binding Config.MapMaskConfig.Enabled, Mode=TwoWay}" />
                 </Grid>
             </ui:CardExpander.Header>
-            <StackPanel IsEnabled="{Binding Config.MapMaskConfig.Enabled}">
+            <StackPanel>
                 <Grid Margin="16">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -1616,6 +1616,7 @@
                                      Grid.RowSpan="2"
                                      Grid.Column="1"
                                      Margin="0,0,8,0"
+                                     IsEnabled="{Binding Config.MapMaskConfig.Enabled, Mode=OneWay}"
                                      IsChecked="{Binding Config.MapMaskConfig.BigMapMaskEnabled, Mode=TwoWay}" />
                 </Grid>
                 <Grid Margin="16">
@@ -1641,6 +1642,7 @@
                                      Grid.RowSpan="2"
                                      Grid.Column="1"
                                      Margin="0,0,8,0"
+                                     IsEnabled="{Binding Config.MapMaskConfig.Enabled, Mode=OneWay}"
                                      IsChecked="{Binding Config.MapMaskConfig.MiniMapMaskEnabled, Mode=TwoWay}" />
                 </Grid>
                 <Grid Margin="16">
@@ -1674,7 +1676,37 @@
                                      Grid.RowSpan="2"
                                      Grid.Column="2"
                                      Margin="0,0,8,0"
+                                     IsEnabled="{Binding Config.MapMaskConfig.Enabled, Mode=OneWay}"
                                      IsChecked="{Binding Config.MapMaskConfig.PathAutoRecordEnabled, Mode=TwoWay}" />
+                </Grid>
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:TextBlock FontTypography="Body"
+                                  Text="{i18n:T 自动记录神瞳与宝箱}"
+                                  TextWrapping="Wrap" />
+                    <ui:TextBlock Grid.Row="1"
+                                  Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
+                                  Text="{i18n:T 识别左侧神瞳获得提示和自动拾取的宝箱交互，在大地图标记最近的同类点位。记录按账号保存，宝箱需开启自动拾取。}"
+                                  TextWrapping="Wrap" />
+                    <ui:Button Grid.RowSpan="2"
+                               Grid.Column="1"
+                               Margin="10,0,16,0"
+                               Command="{Binding ExportMapPickupsCommand}"
+                               Content="{i18n:T 导出记录}"
+                               Icon="{ui:SymbolIcon ArrowDownload24}" />
+                    <ui:ToggleSwitch Grid.RowSpan="2"
+                                     Grid.Column="2"
+                                     Margin="0,0,8,0"
+                                     IsEnabled="{Binding Config.MapMaskConfig.Enabled, Mode=OneWay}"
+                                     IsChecked="{Binding Config.MapMaskConfig.AutoRecordPickupsEnabled, Mode=TwoWay}" />
                 </Grid>
             </StackPanel>
         </ui:CardExpander>

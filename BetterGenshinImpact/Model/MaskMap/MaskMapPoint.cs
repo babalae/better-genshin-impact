@@ -34,6 +34,9 @@ public class MaskMapPoint
 
     public bool IsHidden { get; set; }
 
+    /// <summary>自动记录的拾取或开启状态，独立于手动隐藏。未记录为空。</summary>
+    public string PickupStatus { get; set; } = string.Empty;
+
     public bool Contains(double px, double py)
     {
         return px >= X - MaskMapPointStatic.Width / 2 && px <= X + MaskMapPointStatic.Width / 2 &&

@@ -376,6 +376,17 @@ public class PointsCanvas : FrameworkElement
             dc.DrawEllipse(brush, null, new Point(centerX, centerY), width / 2.0, height / 2.0);
         }
 
+        if (point.PickupStatus.Length > 0)
+        {
+            // 保留原物品图标，右下角画完成标记；手动隐藏时一起淡化。
+            var badge = new Point(centerX + radius * 0.7, centerY + radius * 0.7);
+            dc.DrawEllipse(Brushes.SeaGreen, new Pen(Brushes.White, 1), badge, 7, 7);
+            var check = new Pen(Brushes.White, 2);
+            var corner = new Point(badge.X - 1, badge.Y + 2.5);
+            dc.DrawLine(check, new Point(badge.X - 4, badge.Y - 0.5), corner);
+            dc.DrawLine(check, corner, new Point(badge.X + 4, badge.Y - 3));
+        }
+
         if (point.IsHidden)
         {
             dc.Pop();
@@ -555,6 +566,10 @@ public class PointsCanvas : FrameworkElement
             header.Children.Add(new TextBlock { Text = title, MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis });
             // 同类点位也要可区分；隐藏点位仍能选中，以便恢复显示。
             var status = point.IsHidden ? $" · {i18n.Translate("已隐藏")}" : string.Empty;
+            if (point.PickupStatus.Length > 0)
+            {
+                status += $" · {point.PickupStatus}";
+            }
             header.Children.Add(new TextBlock
             {
                 Text = $"#{point.Id}{status}",

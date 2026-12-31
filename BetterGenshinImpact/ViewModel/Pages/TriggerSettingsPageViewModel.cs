@@ -20,7 +20,9 @@ using System.Linq;
 using System.Windows;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.Common;
+using BetterGenshinImpact.GameTask.MapMask;
 using BetterGenshinImpact.GameTask.MapMask.Track;
+using Microsoft.Win32;
 using BetterGenshinImpact.GameTask.SkillCd;
 using Microsoft.Extensions.Logging;
 using Wpf.Ui;
@@ -54,6 +56,9 @@ public partial class TriggerSettingsPageViewModel : ViewModel
 
     private readonly INavigationService _navigationService;
 
+    /// <summary>当前账号的地图拾取记录导出服务。</summary>
+    private readonly MapPickupService _mapPickups;
+
     [ObservableProperty] private List<string> _hangoutCharacters;
 
     [ObservableProperty] private List<string> _hangoutEndings = [];
@@ -67,10 +72,12 @@ public partial class TriggerSettingsPageViewModel : ViewModel
         IConfigService configService,
         INavigationService navigationService,
         DialogueOptionVoiceDiagnosticState voiceDiagnosticState,
-        QuestVoiceCardViewModel questVoice)
+        QuestVoiceCardViewModel questVoice,
+        MapPickupService mapPickups)
     {
         Config = configService.Get();
         QuestVoice = questVoice;
+        _mapPickups = mapPickups;
         VoiceDiagnosticState = voiceDiagnosticState;
         _navigationService = navigationService;
         _hangoutCharacters = HangoutConfig.Instance.HangoutCharacters;
@@ -216,6 +223,31 @@ public partial class TriggerSettingsPageViewModel : ViewModel
     private void OnResetSkillCdLayout()
     {
         Config.SkillCdConfig.ResetLayout();
+    }
+
+    /// <summary>选择导出位置，保存当前账号的全部神瞳与宝箱记录。</summary>
+    [RelayCommand]
+    private void ExportMapPickups()
+    {
+        var i18n = I18nService.Instance;
+        var dialog = new SaveFileDialog
+        {
+            Title = i18n.Translate("导出神瞳与宝箱记录"),
+            Filter = "JSON (*.json)|*.json",
+            FileName = $"MapPickups-{DateTime.Now:yyyyMMdd-HHmmss}.json",
+            DefaultExt = ".json"
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        try
+        {
+            var count = _mapPickups.Export(Config.Account, dialog.FileName);
+            Toast.Success(string.Format(i18n.Translate("已导出 {0} 条拾取记录"), count));
+        }
+        catch (Exception ex)
+        {
+            Toast.Error(string.Format(i18n.Translate("导出拾取记录失败：{0}"), ex.Message));
+        }
     }
 
     /// <summary>
