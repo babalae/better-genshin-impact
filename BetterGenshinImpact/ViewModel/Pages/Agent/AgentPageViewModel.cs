@@ -1,5 +1,4 @@
 using BetterGenshinImpact.Core.Config;
-using BetterGenshinImpact.Core.Llm;
 using BetterGenshinImpact.Service.Agent;
 using BetterGenshinImpact.Service.Agent.Model;
 using BetterGenshinImpact.Service.I18n;
@@ -8,7 +7,6 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 
@@ -20,9 +18,6 @@ public enum AgentPageSection
     /// <summary>对话。</summary>
     Chat,
 
-    /// <summary>连接模型。</summary>
-    Connection,
-
     /// <summary>助手设置。</summary>
     Settings
 }
@@ -32,7 +27,7 @@ public enum AgentPageSection
 /// <param name="Name">名称。</param>
 public sealed record AgentApprovalOption(AgentApprovalMode Mode, string Name);
 
-/// <summary>AI 助手页：在对话、连接模型和设置之间切换，打开历史对话。</summary>
+/// <summary>AI 助手页：在对话和设置之间切换，打开历史对话。</summary>
 public sealed partial class AgentPageViewModel : ViewModel
 {
     /// <summary>对话服务。</summary>
@@ -40,9 +35,6 @@ public sealed partial class AgentPageViewModel : ViewModel
 
     /// <summary>对话区。</summary>
     public AgentChatViewModel Chat { get; }
-
-    /// <summary>连接模型的表单。</summary>
-    public AgentConnectionViewModel Connection { get; }
 
     /// <summary>助手设置。</summary>
     public AgentConfig Settings { get; }
@@ -68,40 +60,21 @@ public sealed partial class AgentPageViewModel : ViewModel
     /// <summary>页面标题。</summary>
     public string Title => Section switch
     {
-        AgentPageSection.Connection => I18nService.Instance.Translate("连接模型"),
         AgentPageSection.Settings => I18nService.Instance.Translate("助手设置"),
         _ => _service.Conversation.Title is { Length: > 0 } title ? title : I18nService.Instance.Translate("新对话")
     };
 
-    /// <summary>能否返回对话；第一次使用时要先连接模型。</summary>
-    public bool CanReturn => Section != AgentPageSection.Chat && Settings.IsConnected;
-
-    /// <summary>已连接的服务和模型能否看图。</summary>
-    public string ServiceDescription => string.Join(I18nService.Instance.Translate("，"),
-        new[] { ServiceName, Settings.SupportsImages ? I18nService.Instance.Translate("能看图") : I18nService.Instance.Translate("不能看图，或连接时没有测试过") }.Where(text => text.Length > 0));
-
-    /// <summary>已连接的服务，显示域名。</summary>
-    private string ServiceName => Uri.TryCreate(Settings.Endpoint, UriKind.Absolute, out var uri) ? uri.Host
-        : Settings.Provider == LlmProvider.Anthropic ? "Anthropic" : string.Empty;
+    /// <summary>能否返回对话。</summary>
+    public bool CanReturn => Section != AgentPageSection.Chat;
 
     /// <summary>建立页面。</summary>
-    public AgentPageViewModel(AgentService service, AgentChatViewModel chat, AgentConnectionViewModel connection, AllConfig config)
+    public AgentPageViewModel(AgentService service, AgentChatViewModel chat, AllConfig config)
     {
         _service = service;
         Chat = chat;
-        Connection = connection;
         Settings = config.AgentConfig;
-        connection.Saved += (_, _) =>
-        {
-            OnPropertyChanged(nameof(ServiceDescription));
-            ReturnToChat();
-        };
         // 标题在发送第一句话时确定，换对话时也会改变
         service.PropertyChanged += (_, _) => OnPropertyChanged(nameof(Title));
-        if (!Settings.IsConnected)
-        {
-            ShowConnection();
-        }
     }
 
     /// <summary>新开对话。</summary>
@@ -110,14 +83,6 @@ public sealed partial class AgentPageViewModel : ViewModel
     {
         _service.StartNew();
         ReturnToChat();
-    }
-
-    /// <summary>显示连接模型的表单。</summary>
-    [RelayCommand]
-    private void ShowConnection()
-    {
-        Connection.Load();
-        Section = AgentPageSection.Connection;
     }
 
     /// <summary>显示设置。</summary>
@@ -144,7 +109,6 @@ public sealed partial class AgentPageViewModel : ViewModel
     [RelayCommand]
     private void ReturnToChat()
     {
-        Connection.Close();
         IsHistoryOpen = false;
         Section = AgentPageSection.Chat;
     }

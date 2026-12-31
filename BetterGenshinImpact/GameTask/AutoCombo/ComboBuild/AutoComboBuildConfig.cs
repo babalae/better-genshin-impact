@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Core.Llm;
 using CommunityToolkit.Mvvm.ComponentModel;
 using System.Collections.ObjectModel;
 
@@ -9,31 +10,10 @@ namespace BetterGenshinImpact.GameTask.AutoCombo.ComboBuild;
 public partial class AutoComboBuildConfig : ObservableObject
 {
     /// <summary>
-    /// 建树使用的 LLM 服务商，取值见 <see cref="AutoComboLlmProvider"/>。
-    /// 旧配置没有这个字段，反序列化后保持默认值，仍按 OpenAI 兼容端点处理。
+    /// 建树使用的模型；没有选择时使用第一个，见 <see cref="LlmConfig.Find"/>。供应商和模型在 <see cref="LlmConfig"/> 中统一管理
     /// </summary>
     [ObservableProperty]
-    private string _provider = AutoComboLlmProvider.Default;
-
-    /// <summary>
-    /// 决策模型的服务地址。
-    /// OpenAI 兼容端点必填；Anthropic 可留空，留空时使用官方地址（不含 /v1）。
-    /// </summary>
-    [ObservableProperty]
-    private string _planningLlmEndpoint = "";
-
-    /// <summary>
-    /// 向服务请求的模型名
-    /// To learn more about the available models, see https://platform.openai.com/docs/models.
-    /// </summary>
-    [ObservableProperty]
-    private string _modelName = "";
-
-    /// <summary>
-    /// llm服务密钥
-    /// </summary>
-    [ObservableProperty]
-    private string _apiKey = "";
+    private LlmModelReference? _selectedModel;
 
     /// <summary>
     /// 注入给建树 LLM 的额外提示词（追加在系统指令末尾），留空则不注入

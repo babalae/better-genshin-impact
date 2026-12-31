@@ -48,6 +48,9 @@ internal sealed class AgentTestEnvironment : IDisposable
     /// <summary>配置。</summary>
     public AllConfig Config { get; } = new();
 
+    /// <summary>对话使用的模型。</summary>
+    public LlmModel Model { get; } = new() { Name = "test", SupportsTools = true };
+
     /// <summary>模拟的操作。</summary>
     public FakeOperations Operations { get; }
 
@@ -78,23 +81,30 @@ internal sealed class AgentTestEnvironment : IDisposable
                 [Operations, new SettingsOperations(configs, configs), new CombatTeamOperations(TaskStore)], NullLogger<ExternalOperationRegistry>.Instance),
             null!, new ExternalAccountFinder(_accounts), NullLogger<ExternalOperationDispatcher>.Instance).WithDefaultAccount(() => CurrentAccountId);
         Store = new AgentConversationStore(_directory, NullLogger<AgentConversationStore>.Instance);
-        Config.AgentConfig.Endpoint = "http://127.0.0.1:1/v1";
-        Config.AgentConfig.Model = "test";
+        AddModel(Model);
         // 多数用例检查确认流程；自动模式的用例自己切换
         Config.AgentConfig.Mode = AgentPermissionMode.Confirm;
         Service = CreateService();
+    }
+
+    /// <summary>加入一个供应商和它的模型。</summary>
+    /// <returns>用来选择这个模型。</returns>
+    public LlmModelReference AddModel(LlmModel model)
+    {
+        var provider = new LlmProvider { Endpoint = "http://127.0.0.1:1/v1", Models = [model] };
+        Config.LlmConfig.Providers.Add(provider);
+        return new LlmModelReference(provider.Id, model.Name);
     }
 
     /// <summary>建立服务，再次调用相当于重启软件。</summary>
     /// <param name="createClient">创建模型客户端；为空时使用模拟的模型。</param>
     public AgentService CreateService(Func<LlmConnection, IChatClient>? createClient = null)
     {
-        var connections = new AgentConnectionService(Config);
-        var privacy = new AgentPrivacyFilter(_accounts, Config, connections);
+        var privacy = new AgentPrivacyFilter(_accounts, Config);
         var images = new AgentImageStore();
         var toolbox = new AgentToolbox(() => _operations, privacy, images, _directory, () => null!, NullLogger<ExternalOperationRegistry>.Instance);
         var gameLog = new AgentGameLog(new LogHub(), _ => true, NullLogger<AgentGameLog>.Instance);
-        return new AgentService(Config, connections, toolbox, new AgentApprovalDescriber(() => _operations), CreateUndo(), privacy, images,
+        return new AgentService(Config, toolbox, new AgentApprovalDescriber(() => _operations), CreateUndo(), privacy, images,
             new AgentRunTracker(() => _operations, gameLog), gameLog, Store,
             createClient ?? (_ => Client), NullLogger<AgentService>.Instance);
     }

@@ -4,6 +4,7 @@
              xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
+             xmlns:llm="clr-namespace:BetterGenshinImpact.View.Controls.Llm"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:pages="clr-namespace:BetterGenshinImpact.ViewModel.Pages.Agent"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
@@ -58,13 +59,25 @@
             <HeaderedContentControl Header="{i18n:T 模型}" Style="{StaticResource SettingSection}" />
             <Border Style="{StaticResource SettingCard}">
                 <DockPanel Style="{StaticResource Row}">
-                    <ui:Button VerticalAlignment="Center"
-                               Command="{Binding ShowConnectionCommand, Mode=OneWay}"
-                               Content="{i18n:T 更改}"
-                               DockPanel.Dock="Right" />
+                    <llm:LlmModelPicker DataContext="{Binding Chat.Models, Mode=OneWay}">
+                        <llm:LlmModelPicker.Style>
+                            <Style TargetType="llm:LlmModelPicker">
+                                <Setter Property="Width" Value="260" />
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                                <Setter Property="DockPanel.Dock" Value="Right" />
+                                <Style.Triggers>
+                                    <Trigger Property="behavior:NarrowLayout.IsNarrow" Value="True">
+                                        <Setter Property="Width" Value="Auto" />
+                                        <Setter Property="Margin" Value="0,8,0,0" />
+                                        <Setter Property="DockPanel.Dock" Value="Bottom" />
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </llm:LlmModelPicker.Style>
+                    </llm:LlmModelPicker>
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="{Binding Settings.Model, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Style="{StaticResource RowDescription}" Text="{Binding ServiceDescription, Mode=OneWay}" />
+                        <TextBlock Text="{i18n:T 对话使用的模型}" />
+                        <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 也可以在输入框右下角切换}" />
                     </StackPanel>
                 </DockPanel>
             </Border>

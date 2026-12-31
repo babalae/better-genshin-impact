@@ -59,30 +59,7 @@
             </Border>
 
             <Grid>
-                <agent:AgentChatView DataContext="{Binding Page.Chat, Mode=OneWay}"
-                                     Visibility="{Binding Settings.IsConnected, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                <!--  还没有连接模型  -->
-                <StackPanel Margin="24,0" VerticalAlignment="Center">
-                    <StackPanel.Style>
-                        <Style TargetType="StackPanel">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding Page.Settings.IsConnected, Mode=OneWay}" Value="False">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </StackPanel.Style>
-                    <TextBlock HorizontalAlignment="Center"
-                               Text="{i18n:T 先连接一个模型，就可以开始对话}"
-                               TextAlignment="Center"
-                               TextWrapping="Wrap" />
-                    <ui:Button Margin="0,14,0,0"
-                               HorizontalAlignment="Center"
-                               Appearance="Primary"
-                               Command="{Binding ExpandCommand, Mode=OneWay}"
-                               Content="{i18n:T 去连接}" />
-                </StackPanel>
+                <agent:AgentChatView DataContext="{Binding Page.Chat, Mode=OneWay}" />
                 <agent:AgentHistoryDrawer DataContext="{Binding Page, Mode=OneWay}" />
             </Grid>
         </DockPanel>

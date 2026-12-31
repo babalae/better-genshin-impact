@@ -3,43 +3,42 @@ using System;
 
 namespace BetterGenshinImpact.Core.Llm;
 
-/// <summary>一个大模型连接：服务商、地址、密钥和模型。</summary>
-/// <param name="Provider">服务商，取自 <see cref="LlmProvider"/>。</param>
-/// <param name="Endpoint">服务地址；Anthropic 可以为空，表示官方地址。</param>
-/// <param name="ApiKey">密钥；本机服务可以为空。</param>
-/// <param name="Model">模型名称。</param>
-public sealed record LlmConnection(string Provider, string Endpoint, string ApiKey, string Model)
+/// <summary>一个大模型连接：接口、地址、密钥和模型。</summary>
+/// <param name="Api">使用的接口。</param>
+/// <param name="Endpoint">服务地址。</param>
+/// <param name="ApiKey">密钥；本机服务和发鱼站可以为空。</param>
+/// <param name="Model">模型名称；只获取模型列表时可以为空。</param>
+public sealed record LlmConnection(LlmApi Api, string Endpoint, string ApiKey, string Model)
 {
+    /// <summary>模型回复时是否带有思考内容，见 <see cref="LlmModel.ReturnsReasoning"/>。</summary>
+    public bool ReturnsReasoning { get; init; }
+
     /// <summary>检查地址和密钥。</summary>
-    /// <returns>服务地址；使用 Anthropic 官方地址时为 null。</returns>
+    /// <returns>服务地址。</returns>
     /// <exception cref="Exception">填写的内容不能使用，说明可以直接展示。</exception>
-    public Uri? ResolveEndpoint()
+    public Uri ResolveEndpoint()
     {
-        Uri? endpoint = null;
-        var isLoopback = false;
-        if (!string.IsNullOrWhiteSpace(Endpoint))
-        {
-            endpoint = LlmEndpoint.Parse(Endpoint, out isLoopback);
-        }
-        else if (Provider != LlmProvider.Anthropic)
+        if (string.IsNullOrWhiteSpace(Endpoint))
         {
             throw new Exception("请填写服务地址");
         }
 
-        return string.IsNullOrWhiteSpace(ApiKey) && !isLoopback ? throw new Exception("请填写密钥") : endpoint;
+        // 发鱼站不携带密钥，所以允许不加密的地址
+        var isFishRelief = Api == LlmApi.FishRelief;
+        var endpoint = LlmEndpoint.Parse(Endpoint, out var isLoopback, allowsInsecure: isFishRelief);
+        return string.IsNullOrWhiteSpace(ApiKey) && !isLoopback && !isFishRelief ? throw new Exception("请填写密钥") : endpoint;
     }
 
     /// <summary>创建客户端。</summary>
     /// <exception cref="Exception">填写的内容不能使用，说明可以直接展示。</exception>
     public IChatClient CreateClient()
     {
-        var endpoint = ResolveEndpoint();
-        if (string.IsNullOrWhiteSpace(Model))
+        var client = LlmClientFactory.Create(Api, ResolveEndpoint(), ApiKey.Trim(), Model);
+        return Api switch
         {
-            throw new Exception("请填写或选择模型");
-        }
-
-        var client = LlmClientFactory.Create(Provider, endpoint, ApiKey.Trim(), Model.Trim());
-        return Provider == LlmProvider.Anthropic ? client : new ReasoningChatClient(client);
+            LlmApi.OpenAi => new ReasoningChatClient(client, ReturnsReasoning),
+            LlmApi.Anthropic => new ToolCallIdChatClient(client),
+            _ => client
+        };
     }
 }

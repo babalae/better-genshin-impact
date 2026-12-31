@@ -67,9 +67,19 @@
             <TextBlock Margin="8,0,8,8"
                        FontSize="12.5"
                        Foreground="{DynamicResource SystemFillColorCautionBrush}"
-                       Text="{i18n:T 当前模型不能调用工具，只能聊天。可以在助手设置中更换模型。}"
-                       TextWrapping="Wrap"
-                       Visibility="{Binding Settings.SupportsTools, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                       Text="{i18n:T 当前模型不能调用工具，只能聊天。可以在输入框右下角换一个模型。}"
+                       TextWrapping="Wrap">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Models.Current.Model.SupportsTools, Mode=OneWay}" Value="False">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
             <!--  图片没能附上的原因  -->
             <TextBlock Margin="8,0,8,8"
                        FontSize="12.5"
@@ -96,6 +106,29 @@
                                FontSize="24"
                                FontWeight="SemiBold"
                                Text="{i18n:T 要做什么？}" />
+                    <!--  第一次使用  -->
+                    <StackPanel Margin="0,0,0,24">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Models.Current, Mode=OneWay}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <TextBlock HorizontalAlignment="Center"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Text="{i18n:T 先添加一个模型，就可以开始对话。}"
+                                   TextAlignment="Center"
+                                   TextWrapping="Wrap" />
+                        <ui:Button Margin="0,12,0,0"
+                                   HorizontalAlignment="Center"
+                                   Appearance="Primary"
+                                   Command="{Binding Models.ManageCommand, Mode=OneWay}"
+                                   Content="{i18n:T 添加模型}" />
+                    </StackPanel>
                     <!--  示例自带间隔，抵消最外面的一圈，与输入框对齐  -->
                     <UniformGrid Margin="-4,0,-4,12">
                         <UniformGrid.Style>

@@ -17,7 +17,7 @@
              FontFamily="{StaticResource TextThemeFontFamily}"
              Foreground="{DynamicResource TextFillColorPrimaryBrush}"
              mc:Ignorable="d">
-    <!--  AI 助手：对话、连接模型、设置三选一显示，历史对话从左侧滑出，见 Docs/design/ai-agent.md  -->
+    <!--  AI 助手：显示对话或设置，历史对话从左侧滑出，见 Docs/design/ai-agent.md  -->
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -57,25 +57,6 @@
                            ToolTip="{i18n:T 返回对话}"
                            Visibility="{Binding CanReturn, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 <StackPanel DockPanel.Dock="Right" Style="{StaticResource ChatOnly}">
-                    <TextBlock MaxWidth="240"
-                               Margin="12,0,8,0"
-                               VerticalAlignment="Center"
-                               FontSize="12.5"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="{Binding Settings.Model, Mode=OneWay}"
-                               TextTrimming="CharacterEllipsis"
-                               ToolTip="{Binding Settings.Model, Mode=OneWay}">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Style.Triggers>
-                                    <!--  窄的地方留给标题  -->
-                                    <Trigger Property="behavior:NarrowLayout.IsNarrow" Value="True">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                    </Trigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
                     <ui:Button Command="{Binding StartNewCommand, Mode=OneWay}"
                                Icon="{ui:SymbolIcon Add24}"
                                IsEnabled="{Binding Chat.Service.IsBusy, Mode=OneWay, Converter={StaticResource InverseBooleanConverter}}"
@@ -109,20 +90,6 @@
                     </Style>
                 </agent:AgentChatView.Style>
             </agent:AgentChatView>
-
-            <agent:AgentConnectionView DataContext="{Binding Connection, Mode=OneWay}">
-                <agent:AgentConnectionView.Style>
-                    <Style TargetType="agent:AgentConnectionView">
-                        <Setter Property="Visibility" Value="Collapsed" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding DataContext.Section, Mode=OneWay, RelativeSource={RelativeSource AncestorType=DockPanel}}"
-                                         Value="{x:Static pages:AgentPageSection.Connection}">
-                                <Setter Property="Visibility" Value="Visible" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </agent:AgentConnectionView.Style>
-            </agent:AgentConnectionView>
 
             <agent:AgentSettingsView>
                 <agent:AgentSettingsView.Style>

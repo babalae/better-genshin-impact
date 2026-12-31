@@ -174,7 +174,7 @@ public class AgentToolTests
     [Fact]
     public void Privacy_ShouldMaskAndRestore()
     {
-        var filter = new AgentPrivacyFilter(null!, null!, null!);
+        var filter = new AgentPrivacyFilter(null!, null!);
         filter.SetRules([("我的账号", "123456789"), ("小号甲", null), ("main", null)], ["my-secret-key"], @"C:\Users\zhangsan", "zhangsan");
         const string text = """123456789 0123456789 我的账号 小号甲 main domain my-secret-key {"path":"C:\\Users\\zhangsan\\BetterGI"} zhangsan sk-abcdefghijklmnopqrst""";
         var masked = filter.Mask(text);

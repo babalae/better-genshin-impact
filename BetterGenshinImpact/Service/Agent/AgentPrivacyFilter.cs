@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Core.Llm;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using System;
@@ -14,7 +15,7 @@ namespace BetterGenshinImpact.Service.Agent;
 /// 发送给模型之前去掉个人信息：UID 和账号名换成代号，Windows 用户名、用户目录和密钥换成固定文字。
 /// 代号在显示和执行操作时换回原来的内容，所以用户照常说账号名即可。
 /// </summary>
-public sealed partial class AgentPrivacyFilter(IPuloniaAccountService accounts, AllConfig config, AgentConnectionService connection)
+public sealed partial class AgentPrivacyFilter(IPuloniaAccountService accounts, AllConfig config)
 {
     /// <summary>替换用户目录的文字。</summary>
     private const string UserDirectoryText = "%USERPROFILE%";
@@ -38,9 +39,11 @@ public sealed partial class AgentPrivacyFilter(IPuloniaAccountService accounts, 
     /// <summary>按当前的账号和密钥更新规则，每次发送前调用。</summary>
     public async Task RefreshAsync(CancellationToken ct)
     {
+        // 供应商只能在界面线程读取，所以放在等待之前
+        var secrets = config.LlmConfig.Providers.Select(provider => LlmApiKeyStore.Read(provider.Id)).ToArray();
         var profiles = (await accounts.LoadAccountsAsync(ct).ConfigureAwait(false)).Accounts;
         SetRules(profiles.Select(profile => (profile.Name, profile.Uid)).ToArray(),
-            [connection.Load().ApiKey, config.AutoComboBuildConfig.ApiKey],
+            secrets,
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Environment.UserName);
     }
 

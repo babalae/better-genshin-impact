@@ -23,7 +23,6 @@ public static class AgentServiceCollectionExtensions
         services.AddSingleton<Func<ExternalOperationDispatcher>>(provider => () => provider.GetRequiredService<ExternalOperationDispatcher>()
             .WithDefaultAccount(() => provider.GetRequiredService<IAccountConfigService>().CurrentAccountId));
         services.AddSingleton<Func<LlmConnection, IChatClient>>(_ => connection => connection.CreateClient());
-        services.AddSingleton<AgentConnectionService>();
         services.AddSingleton<AgentPrivacyFilter>();
         services.AddSingleton<AgentApprovalDescriber>();
         services.AddSingleton<AgentChangeUndo>();

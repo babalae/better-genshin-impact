@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Core.Llm;
 using BetterGenshinImpact.GameTask.AutoArtifactSalvage;
 using BetterGenshinImpact.GameTask.AutoBoss;
 using BetterGenshinImpact.GameTask.AutoCombo.ComboBuild;
@@ -284,6 +285,13 @@ public sealed class AllConfig : ObservableObject
     {
         get => Software.GenshinStartConfig;
         set => Software.GenshinStartConfig = value;
+    }
+
+    /// <inheritdoc cref="SoftwareConfig.LlmConfig"/>
+    public LlmConfig LlmConfig
+    {
+        get => Software.LlmConfig;
+        set => Software.LlmConfig = value;
     }
 
     /// <inheritdoc cref="SoftwareConfig.AutoComboBuildConfig"/>

@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Core.Llm;
 using BetterGenshinImpact.GameTask.AutoCombo.ComboBuild;
 using BetterGenshinImpact.GameTask.Runtime.WebPage;
 using BetterGenshinImpact.GameTask.UseRedeemCode;
@@ -117,6 +118,11 @@ public partial class SoftwareConfig : ObservableObject
     ///     原神启动配置
     /// </summary>
     public GenshinStartConfig GenshinStartConfig { get; set; } = new();
+
+    /// <summary>
+    /// 供应商和模型，AI 助手和自动连招共用
+    /// </summary>
+    public LlmConfig LlmConfig { get; set; } = new();
 
     /// <summary>
     ///     自动连招配置

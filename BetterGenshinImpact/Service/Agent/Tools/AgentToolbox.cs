@@ -37,8 +37,8 @@ public sealed class AgentToolbox(Func<ExternalOperationDispatcher> getOperations
     /// 会产生影响的工具不论什么模式都加上确认要求，由 <see cref="AgentService"/> 在每次执行前判断是否真的要问：
     /// 这样回复途中切换模式也有效，直接执行的操作也有卡片，可以查看和撤销。
     /// </summary>
-    /// <param name="config">助手设置。</param>
-    public IList<AITool> CreateModelTools(AgentConfig config) => Tools.Values.Where(tool => config.SupportsImages || !tool.ReturnsImage).Select(AITool (tool)
+    /// <param name="supportsImages">模型能否看图。</param>
+    public IList<AITool> CreateModelTools(bool supportsImages) => Tools.Values.Where(tool => supportsImages || !tool.ReturnsImage).Select(AITool (tool)
         => AgentApprovalPolicy.IsAlwaysDirect(tool.Category) ? tool : new ApprovalRequiredAIFunction(tool)).ToArray();
 
     /// <summary>建立全部工具。</summary>

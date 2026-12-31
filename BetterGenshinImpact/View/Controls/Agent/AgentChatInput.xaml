@@ -6,6 +6,7 @@
              xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
+             xmlns:llm="clr-namespace:BetterGenshinImpact.View.Controls.Llm"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:pages="clr-namespace:BetterGenshinImpact.ViewModel.Pages.Agent"
              xmlns:service="clr-namespace:BetterGenshinImpact.Service.Agent"
@@ -177,7 +178,7 @@
                            Icon="{ui:SymbolIcon Camera24}"
                            Style="{StaticResource RoundButton}"
                            ToolTip="{i18n:T 附上现在的游戏画面。其他图片可以直接粘贴到输入框}"
-                           Visibility="{Binding Settings.SupportsImages, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                           Visibility="{Binding Models.Current.Model.SupportsImages, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}" />
 
                 <!--  2. 文字：回车发送，Shift+回车换行  -->
                 <TextBox Style="{StaticResource InputText}"
@@ -192,7 +193,7 @@
                     </b:Interaction.Behaviors>
                 </TextBox>
 
-                <!--  3. 右侧：模式、停止、发送  -->
+                <!--  3. 右侧：模式、模型、停止、发送  -->
                 <StackPanel Orientation="Horizontal">
                     <!--  模式：哪些操作直接执行，哪些先问用户  -->
                     <ui:DropDownButton Height="34"
@@ -222,6 +223,8 @@
                                          ItemsSource="{Binding Modes, Mode=OneWay}" />
                         </ui:DropDownButton.Flyout>
                     </ui:DropDownButton>
+                    <!--  模型：从下一次回复开始使用  -->
+                    <llm:LlmModelPicker DataContext="{Binding Models, Mode=OneWay}" IsInline="True" />
                     <!--  正在回复时也能发送，助手会停下来先处理新的话  -->
                     <ui:Button Margin="4,0,0,0"
                                Background="{DynamicResource ControlAltFillColorQuarternaryBrush}"

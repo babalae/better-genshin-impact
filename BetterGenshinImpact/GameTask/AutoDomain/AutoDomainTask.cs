@@ -349,9 +349,8 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
                 var avatars = await AutoComboBuildTask.EnsureMainUiAndRecognizeTeamAsync(_runtime, _allConfig, Logger, ct);
                 Logger.LogInformation("自动秘境：识别队伍：{Avatars}，后台启动 LLM 建树", string.Join("、", avatars.Select(a => a.Name)));
 
-                var config = _allConfig.AutoComboBuildConfig;
                 _comboBuildCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                _comboBuildTask = AutoComboBuildTask.BuildComboTreeAsync(avatars, config, Logger, _comboBuildCts.Token);
+                _comboBuildTask = AutoComboBuildTask.BuildComboTreeAsync(avatars, _allConfig, Logger, _comboBuildCts.Token);
             }
         }
 
@@ -444,9 +443,8 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
                     var avatars = await AutoComboBuildTask.EnsureMainUiAndRecognizeTeamAsync(_runtime, _allConfig, Logger, _ct);
                     Logger.LogInformation("自动秘境：识别队伍：{Avatars}，启动 LLM 建树", string.Join("、", avatars.Select(a => a.Name)));
 
-                    var config = _allConfig.AutoComboBuildConfig;
                     _comboBuildCts = CancellationTokenSource.CreateLinkedTokenSource(_ct);
-                    _comboBuildTask = AutoComboBuildTask.BuildComboTreeAsync(avatars, config, Logger, _comboBuildCts!.Token);
+                    _comboBuildTask = AutoComboBuildTask.BuildComboTreeAsync(avatars, _allConfig, Logger, _comboBuildCts!.Token);
                 }
 
                 if (!_comboBuildTask.IsCompleted)

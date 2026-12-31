@@ -22,7 +22,6 @@ namespace BetterGenshinImpact.Service.Agent;
 /// 对话内容直接绑定到界面，所有方法都要在界面线程调用。
 /// </summary>
 /// <param name="config">全部设置。</param>
-/// <param name="connections">模型连接。</param>
 /// <param name="toolbox">工具。</param>
 /// <param name="describer">生成确认卡片的内容。</param>
 /// <param name="undo">撤销修改。</param>
@@ -33,7 +32,7 @@ namespace BetterGenshinImpact.Service.Agent;
 /// <param name="store">对话文件。</param>
 /// <param name="createClient">创建模型客户端。</param>
 /// <param name="logger">日志。</param>
-public sealed partial class AgentService(AllConfig config, AgentConnectionService connections, AgentToolbox toolbox, AgentApprovalDescriber describer,
+public sealed partial class AgentService(AllConfig config, AgentToolbox toolbox, AgentApprovalDescriber describer,
     AgentChangeUndo undo, AgentPrivacyFilter privacy, AgentImageStore images, AgentRunTracker runs, AgentGameLog gameLog, AgentConversationStore store, Func<LlmConnection, IChatClient> createClient, ILogger<AgentService> logger) : ObservableObject
 {
     /// <summary>标题的最大长度。</summary>
@@ -327,16 +326,25 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
 
         try
         {
-            // 1. 准备：每次都按当前设置建立，修改模型和确认方式后立即生效
+            // 1. 准备：每次都按当前设置建立，切换模型和确认方式后立即生效
+            var selection = config.LlmConfig.Find(config.AgentConfig.SelectedModel)
+                ?? throw new InvalidOperationException("还没有添加模型，请在输入框右下角添加。");
+            var supportsImages = selection.Model.SupportsImages == true;
             images.Open(store.GetImageDirectory(conversation.Id));
             await privacy.RefreshAsync(cancellation.Token);
-            var modelClient = new AgentAccountChatClient(createClient(connections.Load()), toolbox, privacy);
-            using IChatClient client = config.AgentConfig.SupportsImages ? new AgentImageChatClient(modelClient, images) : modelClient;
+            var modelClient = new AgentAccountChatClient(createClient(selection.Connect()), toolbox, privacy);
+            using IChatClient client = supportsImages ? new AgentImageChatClient(modelClient, images) : modelClient;
             var history = new InMemoryChatHistoryProvider();
-            var agent = CreateAgent(client, history);
+            var agent = CreateAgent(client, history, selection.Model);
             var session = conversation.Session is { } saved
                 ? await agent.DeserializeSessionAsync(saved, cancellationToken: cancellation.Token)
                 : await agent.CreateSessionAsync(cancellation.Token);
+            if (conversation.Model is { } previous && previous != selection.Reference)
+            {
+                history.SetMessages(session, AgentHistory.RemoveReasoning(history.GetMessages(session)));
+            }
+
+            conversation.Model = selection.Reference;
 
             // 2. 对话：模型提出的操作由程序判断能否直接执行，能执行的立即答复并继续。个人信息的替换规则已经更新，现在才生成消息
             try
@@ -393,15 +401,15 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
         }
     }
 
-    /// <summary>建立对话框架的助手；不能调用工具的模型只聊天。</summary>
-    private ChatClientAgent CreateAgent(IChatClient client, ChatHistoryProvider history) => new(client, new ChatClientAgentOptions
+    /// <summary>建立对话框架的助手；不能调用工具的模型只聊天，没有测试过的按能调用工具、不能看图处理。</summary>
+    private ChatClientAgent CreateAgent(IChatClient client, ChatHistoryProvider history, LlmModel model) => new(client, new ChatClientAgentOptions
     {
         Name = "BetterGI",
         ChatHistoryProvider = history,
         ChatOptions = new ChatOptions
         {
-            Instructions = AgentPrompt.Create(DateTimeOffset.Now, config.AgentConfig.SupportsImages, Mode),
-            Tools = config.AgentConfig.SupportsTools ? toolbox.CreateModelTools(config.AgentConfig) : null
+            Instructions = AgentPrompt.Create(DateTimeOffset.Now, model.SupportsImages == true, Mode),
+            Tools = model.SupportsTools != false ? toolbox.CreateModelTools(model.SupportsImages == true) : null
         }
     });
 

@@ -67,6 +67,7 @@ using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.Service.KeyMacro;
+using BetterGenshinImpact.Service.Llm;
 using BetterGenshinImpact.Service.Logging;
 using BetterGenshinImpact.Service.Notification;
 using BetterGenshinImpact.Service.Notifier;
@@ -403,9 +404,9 @@ public partial class App : Application
                 services.AddView<KeyBindingsSettingsPage, KeyBindingsSettingsPageViewModel>();
                 services.AddView<GuideWindowSettingsPage, GuideWindowSettingsPageViewModel>();
                 services.AddView<PluginsPage, PluginsPageViewModel>();
+                services.AddSingleton<LlmModelCatalog>();
                 services.AddSingleton<AgentWaitingHint>();
                 services.AddSingleton<AgentChatViewModel>();
-                services.AddSingleton<AgentConnectionViewModel>();
                 services.AddSingleton<AgentSidePanel>();
                 services.AddSingleton<AgentSidePanelViewModel>();
                 services.AddView<AgentPage, AgentPageViewModel>();

@@ -5,9 +5,11 @@ using BetterGenshinImpact.Service.Agent;
 using BetterGenshinImpact.Service.Agent.Model;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
 using BetterGenshinImpact.Service.I18n;
+using BetterGenshinImpact.Service.Llm;
 using BetterGenshinImpact.View.Controls.Markdown;
 using BetterGenshinImpact.View.Pages;
 using BetterGenshinImpact.View.Windows;
+using BetterGenshinImpact.ViewModel.Controls.Llm;
 using BetterGenshinImpact.ViewModel.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -54,8 +56,8 @@ public sealed partial class AgentChatViewModel : ObservableObject
     /// <summary>对话服务，消息直接绑定它的当前对话。</summary>
     public AgentService Service { get; }
 
-    /// <summary>助手设置，用来提示模型不能调用工具。</summary>
-    public AgentConfig Settings { get; }
+    /// <summary>选择模型；也从这里取得当前模型能否看图、调用工具。</summary>
+    public LlmModelPickerViewModel Models { get; }
 
     /// <summary>等待回复时的一句话。</summary>
     public AgentWaitingHint Waiting { get; }
@@ -107,7 +109,7 @@ public sealed partial class AgentChatViewModel : ObservableObject
     private INotifyCollectionChanged? _items;
 
     /// <summary>建立对话区。</summary>
-    public AgentChatViewModel(AgentService service, AllConfig config, IPuloniaAccountService accounts, AgentNavigator navigator, AgentSidePanel panel, AgentWaitingHint waiting)
+    public AgentChatViewModel(AgentService service, AllConfig config, IPuloniaAccountService accounts, AgentNavigator navigator, AgentSidePanel panel, AgentWaitingHint waiting, LlmModelCatalog catalog)
     {
         Service = service;
         Waiting = waiting;
@@ -116,7 +118,7 @@ public sealed partial class AgentChatViewModel : ObservableObject
         _panel = panel;
         accounts.CurrentAccountChanged += (_, _) => UpdateElsewhere(Service.Conversation.Items);
         service.Performed += approval => _ = ShowChangeAsync(approval);
-        Settings = config.AgentConfig;
+        Models = new LlmModelPickerViewModel(catalog, () => config.AgentConfig.SelectedModel, value => config.AgentConfig.SelectedModel = value);
         Attachments.CollectionChanged += (_, _) =>
         {
             SendCommand.NotifyCanExecuteChanged();
@@ -141,10 +143,16 @@ public sealed partial class AgentChatViewModel : ObservableObject
         UpdateMode();
     }
 
-    /// <summary>发送输入框中的内容。正在回复时也能发送，助手会停下来先处理新的话，所以要允许同时执行。</summary>
+    /// <summary>发送输入框中的内容；还没有模型时先打开模型管理，保留输入的内容。正在回复时也能发送，助手会停下来先处理新的话，所以要允许同时执行。</summary>
     [RelayCommand(CanExecute = nameof(CanSend), AllowConcurrentExecutions = true)]
     private Task SendAsync()
     {
+        if (Models.Current is null)
+        {
+            LlmModelManagerWindow.Open();
+            return Task.CompletedTask;
+        }
+
         var text = Input;
         var images = Attachments.ToArray();
         Input = string.Empty;
@@ -161,9 +169,11 @@ public sealed partial class AgentChatViewModel : ObservableObject
     [RelayCommand]
     private void PasteImages(IDataObject data)
     {
-        if (!Settings.SupportsImages)
+        if (Models.Current?.Model is not { SupportsImages: true })
         {
-            AttachmentError = I18nService.Instance.Translate("当前模型不能看图，或连接时没有测试过。可以在助手设置中更换模型或重新测试。");
+            AttachmentError = Models.Current?.Model.IsTesting == true
+                ? I18nService.Instance.Translate("正在测试当前模型能不能看图，请稍后再粘贴。")
+                : I18nService.Instance.Translate("当前模型不能看图。可以换一个模型，或在模型管理中重新测试。");
             return;
         }
 

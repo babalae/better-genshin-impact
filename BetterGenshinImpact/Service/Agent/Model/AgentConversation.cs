@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Core.Llm;
 using CommunityToolkit.Mvvm.ComponentModel;
 using System;
 using System.Collections.Generic;
@@ -33,6 +34,9 @@ public sealed partial class AgentConversation : ObservableObject
         AgentApproval { Image: { } image } => [image],
         _ => []
     });
+
+    /// <summary>最近一次回复使用的模型，用来判断是否换过模型；还没有回复过时为 null。</summary>
+    public LlmModelReference? Model { get; set; }
 
     /// <summary>用户允许后不再询问的操作类别。</summary>
     public HashSet<AgentOperationCategory> GrantedCategories { get; init; } = [];

@@ -48,4 +48,14 @@ internal static class AgentHistory
 
         return repaired;
     }
+
+    /// <summary>去掉思考内容，中途换成另一个模型时使用：它只对产生它的模型有意义，其他服务可能因此拒绝请求。</summary>
+    /// <param name="messages">对话记录。</param>
+    public static List<ChatMessage> RemoveReasoning(IEnumerable<ChatMessage> messages) => messages
+        .Select(message => new ChatMessage(message.Role, message.Contents.Where(content => content is not TextReasoningContent).ToArray())
+        {
+            AuthorName = message.AuthorName,
+            MessageId = message.MessageId
+        })
+        .Where(message => message.Contents.Count > 0).ToList();
 }

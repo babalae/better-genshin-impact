@@ -77,7 +77,7 @@ public sealed class AgentServiceTests : IDisposable
     [Fact]
     public async Task Screenshot_ShouldBeSentToModelAndSaved()
     {
-        _environment.Config.AgentConfig.SupportsImages = true;
+        _environment.Model.SupportsImages = true;
         Client.Reply(Call("c1", "runtime_screenshot"), Call("c2", "system_status")).Reply(new TextContent("在大世界。")).Reply(new TextContent("左上角是小地图。"));
         await Service.SendAsync("看看现在的画面");
         Assert.Empty(_environment.Operations.Calls);
@@ -111,7 +111,7 @@ public sealed class AgentServiceTests : IDisposable
     [Fact]
     public async Task UserImages_ShouldBeSentAndSaved()
     {
-        _environment.Config.AgentConfig.SupportsImages = true;
+        _environment.Model.SupportsImages = true;
         _environment.Config.AgentConfig.Mode = AgentPermissionMode.Auto;
         for (var i = 1; i <= 4; i++)
         {
@@ -138,7 +138,7 @@ public sealed class AgentServiceTests : IDisposable
         await restarted.SendAsync(string.Empty, new ExternalImage([3, 3], "image/jpeg"));
         Assert.Equal(3 + 3, FindImages(Client.Requests[^1]).Length);
 
-        _environment.Config.AgentConfig.SupportsImages = false;
+        _environment.Model.SupportsImages = false;
         Client.Reply(new TextContent("看不到。"));
         await restarted.SendAsync("这是什么");
         Assert.Empty(FindImages(Client.Requests[^1]));
@@ -149,7 +149,7 @@ public sealed class AgentServiceTests : IDisposable
     [Fact]
     public async Task GrantedScreenshot_ShouldBeCompact()
     {
-        _environment.Config.AgentConfig.SupportsImages = true;
+        _environment.Model.SupportsImages = true;
         Client.Reply(Call("c1", "runtime_screenshot")).Reply(Call("c2", "runtime_screenshot")).Reply(new TextContent("看完了。"));
         await Service.SendAsync("看两次");
         await Service.DecideAsync(Assert.Single(Approvals), true);
@@ -319,7 +319,7 @@ public sealed class AgentServiceTests : IDisposable
     [Fact]
     public async Task Screenshots_ShouldSendOnlyRecent()
     {
-        _environment.Config.AgentConfig.SupportsImages = true;
+        _environment.Model.SupportsImages = true;
         _environment.Config.AgentConfig.Mode = AgentPermissionMode.Auto;
         for (var i = 1; i <= 5; i++)
         {
@@ -339,7 +339,7 @@ public sealed class AgentServiceTests : IDisposable
     [InlineData(false)]
     public async Task Screenshot_ShouldRequireImageSupport(bool supportsImages)
     {
-        _environment.Config.AgentConfig.SupportsImages = supportsImages;
+        _environment.Model.SupportsImages = supportsImages;
         Client.Reply(new TextContent("你好。"));
         await Service.SendAsync("你好");
         Assert.Equal(supportsImages, Client.Options!.Tools!.Any(tool => tool.Name == "runtime_screenshot"));

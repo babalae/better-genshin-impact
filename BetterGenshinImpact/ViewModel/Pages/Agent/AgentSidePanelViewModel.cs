@@ -28,7 +28,7 @@ public sealed partial class AgentSidePanelViewModel(AgentPageViewModel page, Age
     [RelayCommand]
     private void ChangePage(NavigatedEventArgs args) => Panel.ChangePage(args);
 
-    /// <summary>在当前页面旁边向助手提问；还没有连接模型时只填进输入框。</summary>
+    /// <summary>在当前页面旁边向助手提问；还没有添加模型时只填进输入框。</summary>
     /// <param name="text">问题。</param>
     public Task AskAsync(string text)
     {
@@ -37,7 +37,7 @@ public sealed partial class AgentSidePanelViewModel(AgentPageViewModel page, Age
             Panel.IsOpen = true;
         }
 
-        if (Page.Settings.IsConnected)
+        if (Page.Chat.Models.Current is not null)
         {
             return Page.Chat.Service.SendAsync(text);
         }
