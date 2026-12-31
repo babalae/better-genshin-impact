@@ -67,11 +67,12 @@ flowchart TD
 
 `MapInferenceWorkers.Shared` 统一登记大地图定位、小地图定位和神瞳 OCR，涵盖已退役的截图会话。投递和停止共用一把锁，已排队但尚未执行的任务也计入在途数量。停止后拒绝新任务，调用方立即释放未交给后台的截图或裁剪图。
 
-`App.OnExit` 在第一次 `await` 前同步完成以下步骤。
+`App.OnExit` 在第一次 `await` 前同步停表并排空推理任务。
 
 1. `TaskTriggerDispatcher.StopForApplicationExit` 停表，等待当前帧释放锁，并禁止排队中的 tick 再次进入识别。
 2. `StopAndWait` 关闭投递入口，等待在途地图定位和 OCR 释放图像并退出。点位查询不执行推理，退出时会话失效，无需等待网络。
-3. 收尾阶段再销毁 ncnn GPU 实例。`ProcessExit` 兜底路径在销毁前也会调用可重复执行的 `StopAndWait`。
+
+**第一次 `await` 之后**，`App.OnExit` 在收尾的 `finally` 中调用 `TryDestroyGpuInstance` 销毁 ncnn GPU 实例。由于 `OnExit` 是 `async void`，进程关闭时不保证执行到这段代码。`ProcessExit` 因此提供同步兜底，先调用 `StopAndWait`，再调用 `TryDestroyGpuInstance`。两者都可重复调用。
 
 ## 3. 地图数据与最近点算法
 
@@ -156,7 +157,7 @@ flowchart TD
 
 写入成功后，`MapPickupService.Changed` 通知 `MaskWindowViewModel`。`UiCoalescer` 将通知合并到 UI 线程，`ReplaceMapPoints` 按当前账号、来源和地图读取记录，再用点位 ID 回填 `PickupStatus`。同一来源下切换账号可复用地图点位，进度随账号刷新。点位的实际来源保存在 `_pointsSource` 中，与账号来源不符时读取结果为空。
 
-切换到不同来源或 HoYoLAB 语言时，遮罩取消旧请求，关闭详情，清空旧点位，再按新来源恢复勾选。结果进入 UI 队列后仍检查来源、地图和请求版本。相同来源及地图内重载点位时，详情按 ID 绑定新对象，同时更新标题与隐藏状态。点位已移除时关闭详情。
+切换到不同来源或 HoYoLAB 语言时，遮罩取消旧请求，关闭详情，清空旧点位，再按新来源恢复勾选。结果进入 UI 队列后仍检查来源、地图和请求版本。当前请求失败时只保留仍勾选类别的已有点位和标签，过期请求的失败不会改动新结果。相同来源及地图内重载点位时，详情按 ID 绑定新对象，同时更新标题与隐藏状态。点位已移除时关闭详情。
 
 大地图图标、重叠点位菜单和详情标题分别显示对勾或状态文字。手动隐藏由 `IsHidden` 控制，继续使用 `User/MapMask/` 下的来源状态文件。隐藏时图标和对勾一起淡化。恢复显示保留拾取记录。小地图负责定位，绿色对勾只绘制在大地图。
 

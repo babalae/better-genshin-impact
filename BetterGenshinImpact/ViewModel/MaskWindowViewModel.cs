@@ -1345,12 +1345,22 @@ namespace BetterGenshinImpact.ViewModel
                     ReplaceMapPoints(result.Points);
                 }, DispatcherPriority.Background);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "刷新地图点位列表时发生异常");
+                if (Application.Current?.Dispatcher is not { HasShutdownStarted: false } dispatcher) return;
+
+                await dispatcher.InvokeAsync(() =>
+                {
+                    // 旧请求可能在新结果显示后才失败。只保留当前勾选项及其合并标签的已有点位。
+                    if (!IsCurrent()) return;
+                    var selectedIds = SelectedMapLabelItems.SelectMany(item => item.LabelIds).ToHashSet(StringComparer.Ordinal);
+                    MapPointLabels = [.. MapPointLabels.Where(label => selectedIds.Contains(label.LabelId))];
+                    ReplaceMapPoints(MapPoints.Where(point => selectedIds.Contains(point.LabelId)));
+                }, DispatcherPriority.Background);
             }
             finally
             {
