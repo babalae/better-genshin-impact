@@ -543,6 +543,9 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
         {
             step.Result = text.Length > MaxStepResultLength ? text[..MaxStepResultLength] + "…" : text;
             step.Status = isFailed ? AgentStepStatus.Failed : AgentStepStatus.Completed;
+            // 步骤都有结果后，等的是模型思考，这一行不再显示为正在执行
+            var group = conversation.Items.OfType<AgentStepGroup>().Last(item => item.Steps.Contains(step));
+            group.IsRunning = group.Steps.Any(item => item.Status == AgentStepStatus.Running);
         }
     }
 

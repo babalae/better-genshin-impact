@@ -121,6 +121,15 @@
             <Setter Property="TextTrimming" Value="CharacterEllipsis" />
         </Style>
 
+        <!--  正在进行：静止的圆点，与完成后的图标一样宽，换成图标时文字不移动。会转的只有对话末尾那一个  -->
+        <Style x:Key="ActiveDot" TargetType="Ellipse">
+            <Setter Property="Width" Value="6" />
+            <Setter Property="Height" Value="6" />
+            <Setter Property="Margin" Value="4,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Fill" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+        </Style>
+
         <!--  用户的话：靠右，浅色强调底；图片在文字上面  -->
         <DataTemplate DataType="{x:Type model:AgentUserMessage}">
             <StackPanel Margin="0,4,0,16">
@@ -214,10 +223,7 @@
             <StackPanel Margin="0,0,0,12">
                 <ToggleButton IsChecked="{Binding IsExpanded, Mode=TwoWay}" Style="{StaticResource FoldButton}">
                     <DockPanel>
-                        <ui:ProgressRing Width="14"
-                                         Height="14"
-                                         IsIndeterminate="True"
-                                         Visibility="{Binding IsRunning, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <Ellipse Style="{StaticResource ActiveDot}" Visibility="{Binding IsRunning, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                         <ui:SymbolIcon FontSize="14"
                                        Foreground="{DynamicResource SystemFillColorSuccessBrush}"
                                        Symbol="Checkmark24"
@@ -311,11 +317,9 @@
                               Style="{StaticResource FoldButton}"
                               Visibility="{Binding IsCompact, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <DockPanel>
-                        <ui:ProgressRing x:Name="LineRunning"
-                                         Width="14"
-                                         Height="14"
-                                         IsIndeterminate="True"
-                                         Visibility="Collapsed" />
+                        <Ellipse x:Name="LineRunning"
+                                 Style="{StaticResource ActiveDot}"
+                                 Visibility="Collapsed" />
                         <ui:SymbolIcon x:Name="LineStatus"
                                        FontSize="14"
                                        Foreground="{DynamicResource SystemFillColorSuccessBrush}"
@@ -591,11 +595,14 @@
                                    DockPanel.Dock="Right"
                                    FontSize="12.5"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                        <ui:ProgressRing Width="14"
-                                         Height="14"
-                                         Margin="0,0,8,0"
-                                         IsIndeterminate="True"
-                                         Visibility="{Binding IsActive, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <!--  颜色与启动页、账号列表的状态一致：运行中为绿色，准备和停止为强调色  -->
+                        <Ellipse x:Name="RunDot"
+                                 Width="8"
+                                 Height="8"
+                                 Margin="0,0,8,0"
+                                 VerticalAlignment="Center"
+                                 Fill="{DynamicResource AccentFillColorDefaultBrush}"
+                                 Visibility="{Binding IsActive, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                         <TextBlock VerticalAlignment="Center"
                                    FontWeight="SemiBold"
                                    Text="{Binding Title, Mode=OneWay}"
@@ -641,6 +648,7 @@
                 </DataTrigger>
                 <DataTrigger Binding="{Binding State, Mode=OneWay}" Value="{x:Static model:AgentRunState.Running}">
                     <Setter TargetName="RunState" Property="Text" Value="{i18n:T 运行中}" />
+                    <Setter TargetName="RunDot" Property="Fill" Value="{DynamicResource SystemFillColorSuccessBrush}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding State, Mode=OneWay}" Value="{x:Static model:AgentRunState.Stopping}">
                     <Setter TargetName="RunState" Property="Text" Value="{i18n:T 停止中}" />
@@ -894,10 +902,12 @@
                         </Style>
                     </StackPanel.Style>
                     <ItemsControl Focusable="False" ItemsSource="{Binding Service.Conversation.Items, Mode=OneWay}" />
-                    <!--  正在回复：转圈，旁边是一句随进展变化的话  -->
+                    <!--  正在回复：整个对话只有这里转圈，旁边是一句随进展变化的话。默认样式的最小宽度比图标大，改小后与上面的步骤对齐  -->
                     <DockPanel Margin="0,0,0,12" Visibility="{Binding Service.IsBusy, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <ui:ProgressRing Width="14"
                                          Height="14"
+                                         MinWidth="14"
+                                         MinHeight="14"
                                          Margin="0,2,0,0"
                                          VerticalAlignment="Top"
                                          IsIndeterminate="True" />
