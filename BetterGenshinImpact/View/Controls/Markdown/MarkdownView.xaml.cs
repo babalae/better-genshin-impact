@@ -30,6 +30,13 @@ public partial class MarkdownView : UserControl
         typeof(MarkdownView),
         new PropertyMetadata(false));
 
+    /// <summary><see cref="HasResult"/> 的依赖属性。</summary>
+    private static readonly DependencyPropertyKey HasResultPropertyKey = DependencyProperty.RegisterReadOnly(
+        nameof(HasResult),
+        typeof(bool),
+        typeof(MarkdownView),
+        new PropertyMetadata(false));
+
     private static readonly DependencyPropertyKey LastErrorPropertyKey = DependencyProperty.RegisterReadOnly(
         nameof(LastError),
         typeof(MarkdownRenderException),
@@ -148,6 +155,10 @@ public partial class MarkdownView : UserControl
     public static readonly DependencyProperty StateProperty = StatePropertyKey.DependencyProperty;
     public static readonly DependencyProperty IsLoadingProperty = IsLoadingPropertyKey.DependencyProperty;
     public static readonly DependencyProperty LastErrorProperty = LastErrorPropertyKey.DependencyProperty;
+
+    /// <summary><see cref="HasResult"/> 的依赖属性。</summary>
+    public static readonly DependencyProperty HasResultProperty = HasResultPropertyKey.DependencyProperty;
+
     public static readonly DependencyProperty DiagnosticsProperty = DiagnosticsPropertyKey.DependencyProperty;
     public static readonly DependencyProperty OutlineProperty = OutlinePropertyKey.DependencyProperty;
 
@@ -286,6 +297,12 @@ public partial class MarkdownView : UserControl
     public bool IsLoading => (bool)GetValue(IsLoadingProperty);
 
     public MarkdownRenderException? LastError => (MarkdownRenderException?)GetValue(LastErrorProperty);
+
+    /// <summary>
+    /// 是否已经有可以显示的结果：排好的文档，或失败的原因。之后重新排版时仍显示原来的结果，所以不会变回 false。
+    /// 第一次排版需要一点时间，使用的地方可以据此先显示别的内容。
+    /// </summary>
+    public bool HasResult => (bool)GetValue(HasResultProperty);
 
     public IReadOnlyList<MarkdownDiagnostic> Diagnostics =>
         (IReadOnlyList<MarkdownDiagnostic>)GetValue(DiagnosticsProperty);
@@ -493,6 +510,7 @@ public partial class MarkdownView : UserControl
             SetValue(DiagnosticsPropertyKey, result.Diagnostics);
             SetValue(OutlinePropertyKey, result.Outline);
             SetValue(StatePropertyKey, MarkdownViewState.Ready);
+            SetValue(HasResultPropertyKey, true);
             ConfigureFileWatcher();
             RaiseEvent(new MarkdownRenderCompletedEventArgs(RenderCompletedEvent, this, result));
         }
@@ -510,6 +528,7 @@ public partial class MarkdownView : UserControl
                                   ?? new MarkdownRenderException("无法渲染 Markdown 文档。", ex);
             SetValue(LastErrorPropertyKey, renderException);
             SetValue(StatePropertyKey, MarkdownViewState.Failed);
+            SetValue(HasResultPropertyKey, true);
             SetValue(DiagnosticsPropertyKey, new[]
             {
                 new MarkdownDiagnostic(MarkdownDiagnosticSeverity.Error, renderException.Message)

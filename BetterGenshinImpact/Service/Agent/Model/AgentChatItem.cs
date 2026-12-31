@@ -54,6 +54,16 @@ public sealed partial class AgentReply : AgentChatItem
     [ObservableProperty]
     [property: JsonIgnore]
     private bool _isStreaming;
+
+    /// <summary>界面是否正在逐字显示；生成完毕后，可能还有文字没有显示出来。</summary>
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private bool _isTyping;
+
+    /// <summary>逐字显示时已经出现的文字。</summary>
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private string _typedText = string.Empty;
 }
 
 /// <summary>软件给出的提示，例如已停止或连接失败。</summary>

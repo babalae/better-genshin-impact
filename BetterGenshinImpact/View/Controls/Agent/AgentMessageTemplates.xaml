@@ -122,21 +122,33 @@
         </StackPanel>
     </DataTemplate>
 
-    <!--  助手的回复：生成时显示原文，说完后按 Markdown 显示，避免反复重排  -->
+    <!--
+        助手的回复：先逐字显示原文，全部显示出来后才交给 MarkdownView 排版，排好后换过去。
+        输出时不能把文字交给它：每来一小段都会重新开始排版，会让界面卡住
+    -->
     <DataTemplate DataType="{x:Type model:AgentReply}">
         <Grid Margin="0,0,0,12">
-            <TextBlock LineHeight="22"
-                       Text="{Binding Text, Mode=OneWay}"
-                       TextWrapping="Wrap"
-                       Visibility="{Binding IsStreaming, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            <TextBlock x:Name="Typed"
+                       LineHeight="22"
+                       Text="{Binding TypedText, Mode=OneWay}"
+                       TextWrapping="Wrap" />
             <!--  模型按 GFM 书写，不启用额外的扩展语法，避免把普通符号当成格式  -->
-            <markdown:MarkdownView HtmlPolicy="Disabled"
+            <markdown:MarkdownView x:Name="Formatted"
+                                   HtmlPolicy="Disabled"
                                    Layout="Reply"
                                    LinkCommand="{Binding DataContext.OpenLinkCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                   Markdown="{Binding Text, Mode=OneWay, Converter={StaticResource WithoutImages}}"
                                    Profile="Gfm"
-                                   Visibility="{Binding IsStreaming, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                                   Visibility="Collapsed" />
         </Grid>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsTyping, Mode=OneWay}" Value="False">
+                <Setter TargetName="Formatted" Property="Markdown" Value="{Binding Text, Mode=OneWay, Converter={StaticResource WithoutImages}}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding HasResult, ElementName=Formatted, Mode=OneWay}" Value="True">
+                <Setter TargetName="Typed" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="Formatted" Property="Visibility" Value="Visible" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
     </DataTemplate>
 
     <!--  直接执行的步骤：折叠成一行，展开看参数和结果  -->

@@ -100,6 +100,9 @@ public sealed partial class AgentChatViewModel : ObservableObject
     /// <summary>右侧的对话和当前页面。</summary>
     private readonly AgentSidePanel _panel;
 
+    /// <summary>逐字显示正在生成的回复。</summary>
+    private readonly AgentReplyTyping _typing = new();
+
     /// <summary>正在监听的对话内容。</summary>
     private INotifyCollectionChanged? _items;
 
@@ -328,15 +331,26 @@ public sealed partial class AgentChatViewModel : ObservableObject
             _items.CollectionChanged -= OnItemsChanged;
         }
 
+        _typing.Finish();
         _items = Service.Conversation.Items;
         _items.CollectionChanged += OnItemsChanged;
         IsEmpty = Service.Conversation.Items.Count == 0;
         UpdateElsewhere(Service.Conversation.Items);
     }
 
-    /// <summary>更新是否还没有内容，以及新内容是否属于别的账号。</summary>
+    /// <summary>更新是否还没有内容，以及新内容是否属于别的账号；新的回复开始逐字显示。</summary>
     private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs args)
     {
+        if (args.NewItems?.OfType<AgentReply>().LastOrDefault(reply => reply.IsStreaming) is { } reply)
+        {
+            _typing.Start(reply);
+        }
+        else
+        {
+            // 后面有了别的内容：上面的文字不再变长，否则会推着下面的按钮移动，容易点错
+            _typing.Finish();
+        }
+
         IsEmpty = Service.Conversation.Items.Count == 0;
         UpdateElsewhere(args.NewItems?.OfType<AgentChatItem>() ?? []);
     }
