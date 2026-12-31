@@ -44,6 +44,15 @@ public interface IBgiExternalCapabilityService
     Task<BgiQuickRunStartResultDto> StartQuickRunAsync(BgiQuickRunStartRequest request, CancellationToken cancellationToken);
 
     /// <summary>
+    /// 批量提交快速运行；单项失败不影响其他项。
+    /// </summary>
+    /// <param name="request">批量请求，含每项与单次提交相同的请求。</param>
+    /// <param name="cancellationToken">取消操作的令牌。</param>
+    /// <returns>逐项提交结果。</returns>
+    Task<BgiQuickRunBatchStartResultDto> StartQuickRunsBatchAsync(BgiQuickRunBatchStartRequest request,
+        CancellationToken cancellationToken);
+
+    /// <summary>
     /// 等待一次快速运行进入最终状态；超时或取消时返回当前状态。
     /// </summary>
     /// <param name="runId">运行 ID。</param>

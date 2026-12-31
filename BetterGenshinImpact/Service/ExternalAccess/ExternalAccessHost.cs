@@ -243,7 +243,7 @@ public sealed class ExternalAccessHost : IHostedService
         }
 
         var app = builder.Build();
-        ConfigurePipeline(app, httpApiEnabled, webSocketEnabled, mcpEnabled);
+        ConfigurePipeline(app, port, httpApiEnabled, webSocketEnabled, mcpEnabled);
         return app;
     }
 
@@ -251,11 +251,13 @@ public sealed class ExternalAccessHost : IHostedService
     /// 配置 Host 校验、CORS、Bearer 鉴权及已启用的协议端点。
     /// </summary>
     /// <param name="app">外部访问子 WebApplication。</param>
+    /// <param name="port">外部访问服务监听端口，写入 OpenAPI 描述的服务地址。</param>
     /// <param name="httpApiEnabled">是否映射 HTTP API。</param>
     /// <param name="webSocketEnabled">是否映射 WebSocket 日志。</param>
     /// <param name="mcpEnabled">是否映射 MCP。</param>
     private void ConfigurePipeline(
         WebApplication app,
+        int port,
         bool httpApiEnabled,
         bool webSocketEnabled,
         bool mcpEnabled)
@@ -288,6 +290,11 @@ public sealed class ExternalAccessHost : IHostedService
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 context.Response.Headers["WWW-Authenticate"] = "Bearer";
+                await context.Response.WriteAsJsonAsync(new BgiErrorDto
+                {
+                    Code = BgiExternalErrorCodes.Unauthorized,
+                    Error = "缺少或无效的访问令牌。"
+                }, JsonSerializerOptions.Web, context.RequestAborted).ConfigureAwait(false);
                 return;
             }
 
@@ -301,6 +308,9 @@ public sealed class ExternalAccessHost : IHostedService
                 .RequireCors("ExternalAccess");
             app.MapGet("/api/v1/version", async (CancellationToken cancellationToken) =>
                     Results.Ok(await _capabilityService.GetVersionAsync(cancellationToken).ConfigureAwait(false)))
+                .RequireCors("ExternalAccess");
+            // 接口描述同样要求 Bearer 令牌，与 /api 下其他路由保持一致
+            app.MapGet("/api/v1/openapi.json", () => Results.Text(BgiOpenApiDocument.Build(port, Global.Version), "application/json"))
                 .RequireCors("ExternalAccess");
             MapQuickRunRoutes(app);
             MapPlanRoutes(app);
@@ -334,10 +344,20 @@ public sealed class ExternalAccessHost : IHostedService
             {
                 return Results.Ok(await _capabilityService.StartQuickRunAsync(request, cancellationToken).ConfigureAwait(false));
             }
-            catch (Exception exception) when (exception is KeyNotFoundException or InvalidOperationException or ArgumentException
-                or IOException or UnauthorizedAccessException)
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                return Results.BadRequest(new { error = exception.Message });
+                return ToErrorResult(exception);
+            }
+        }).RequireCors("ExternalAccess");
+        app.MapPost("/api/v1/quick-run/runs/batch", async (BgiQuickRunBatchStartRequest request, CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                return Results.Ok(await _capabilityService.StartQuickRunsBatchAsync(request, cancellationToken).ConfigureAwait(false));
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                return ToErrorResult(exception);
             }
         }).RequireCors("ExternalAccess");
         app.MapGet("/api/v1/quick-run/teams", async (CancellationToken cancellationToken) =>
@@ -349,10 +369,9 @@ public sealed class ExternalAccessHost : IHostedService
             {
                 return Results.Ok(await _capabilityService.UpdateQuickRunTeamAsync(request, cancellationToken).ConfigureAwait(false));
             }
-            catch (Exception exception) when (exception is KeyNotFoundException or InvalidOperationException or ArgumentException
-                or IOException or UnauthorizedAccessException)
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                return Results.BadRequest(new { error = exception.Message });
+                return ToErrorResult(exception);
             }
         }).RequireCors("ExternalAccess");
         app.MapPost("/api/v1/quick-run/repository/sync", async (CancellationToken cancellationToken) =>
@@ -361,10 +380,9 @@ public sealed class ExternalAccessHost : IHostedService
             {
                 return Results.Ok(await _capabilityService.SyncQuickRunRepositoriesAsync(cancellationToken).ConfigureAwait(false));
             }
-            catch (Exception exception) when (exception is InvalidOperationException or ArgumentException
-                or IOException or UnauthorizedAccessException)
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                return Results.BadRequest(new { error = exception.Message });
+                return ToErrorResult(exception);
             }
         }).RequireCors("ExternalAccess");
         app.MapGet("/api/v1/quick-run/runs", async (int? limit, CancellationToken cancellationToken) =>
@@ -382,9 +400,9 @@ public sealed class ExternalAccessHost : IHostedService
                     : await _capabilityService.GetQuickRunAsync(runId, cancellationToken).ConfigureAwait(false);
                 return Results.Ok(result);
             }
-            catch (KeyNotFoundException exception)
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                return Results.NotFound(new { error = exception.Message });
+                return ToErrorResult(exception);
             }
         }).RequireCors("ExternalAccess");
         app.MapPost("/api/v1/quick-run/runs/{runId}/stop", async (string runId, CancellationToken cancellationToken) =>
@@ -394,9 +412,9 @@ public sealed class ExternalAccessHost : IHostedService
                 await _capabilityService.StopQuickRunAsync(runId, cancellationToken).ConfigureAwait(false);
                 return Results.Ok(new BgiQuickRunStopResultDto { RunId = runId });
             }
-            catch (KeyNotFoundException exception)
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                return Results.NotFound(new { error = exception.Message });
+                return ToErrorResult(exception);
             }
         }).RequireCors("ExternalAccess");
     }
@@ -416,13 +434,9 @@ public sealed class ExternalAccessHost : IHostedService
             {
                 return Results.Ok(await _capabilityService.GetPlanAsync(planId, cancellationToken).ConfigureAwait(false));
             }
-            catch (KeyNotFoundException exception)
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                return Results.NotFound(new { error = exception.Message });
-            }
-            catch (Exception exception) when (IsBadRequest(exception))
-            {
-                return Results.BadRequest(new { error = exception.Message });
+                return ToErrorResult(exception);
             }
         }).RequireCors("ExternalAccess");
         app.MapPost("/api/v1/plans/{planId}/preview", async (string planId, HttpRequest request, CancellationToken cancellationToken) =>
@@ -433,13 +447,9 @@ public sealed class ExternalAccessHost : IHostedService
                 var body = await ReadOptionalBodyAsync<BgiPlanPreviewRequest>(request, cancellationToken).ConfigureAwait(false);
                 return Results.Ok(await _capabilityService.PreviewPlanAsync(planId, body, cancellationToken).ConfigureAwait(false));
             }
-            catch (KeyNotFoundException exception)
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                return Results.NotFound(new { error = exception.Message });
-            }
-            catch (Exception exception) when (IsBadRequest(exception))
-            {
-                return Results.BadRequest(new { error = exception.Message });
+                return ToErrorResult(exception);
             }
         }).RequireCors("ExternalAccess");
         app.MapPost("/api/v1/plans/{planId}/runs", async (string planId, HttpRequest request, CancellationToken cancellationToken) =>
@@ -450,13 +460,9 @@ public sealed class ExternalAccessHost : IHostedService
                 var body = await ReadOptionalBodyAsync<BgiPlanRunRequest>(request, cancellationToken).ConfigureAwait(false);
                 return Results.Ok(await _capabilityService.RunPlanAsync(planId, body, cancellationToken).ConfigureAwait(false));
             }
-            catch (KeyNotFoundException exception)
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                return Results.NotFound(new { error = exception.Message });
-            }
-            catch (Exception exception) when (IsBadRequest(exception))
-            {
-                return Results.BadRequest(new { error = exception.Message });
+                return ToErrorResult(exception);
             }
         }).RequireCors("ExternalAccess");
         app.MapGet("/api/v1/runs/{runId}", async (string runId, bool? wait, int? timeoutSeconds, CancellationToken cancellationToken) =>
@@ -468,9 +474,9 @@ public sealed class ExternalAccessHost : IHostedService
                     : await _capabilityService.GetPlanRunAsync(runId, cancellationToken).ConfigureAwait(false);
                 return Results.Ok(result);
             }
-            catch (KeyNotFoundException exception)
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                return Results.NotFound(new { error = exception.Message });
+                return ToErrorResult(exception);
             }
         }).RequireCors("ExternalAccess");
         app.MapPost("/api/v1/runs/{runId}/stop", async (string runId, CancellationToken cancellationToken) =>
@@ -480,9 +486,9 @@ public sealed class ExternalAccessHost : IHostedService
                 await _capabilityService.StopPlanRunAsync(runId, cancellationToken).ConfigureAwait(false);
                 return Results.Ok(new BgiTaskRunStopResultDto { RunId = runId });
             }
-            catch (KeyNotFoundException exception)
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                return Results.NotFound(new { error = exception.Message });
+                return ToErrorResult(exception);
             }
         }).RequireCors("ExternalAccess");
         app.MapGet("/api/v1/triggers/status", async (CancellationToken cancellationToken) =>
@@ -494,27 +500,55 @@ public sealed class ExternalAccessHost : IHostedService
             {
                 return Results.Ok(await _capabilityService.FirePlanHotkeyAsync(planId, triggerId, cancellationToken).ConfigureAwait(false));
             }
-            catch (KeyNotFoundException exception)
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                return Results.NotFound(new { error = exception.Message });
-            }
-            catch (Exception exception) when (IsBadRequest(exception))
-            {
-                return Results.BadRequest(new { error = exception.Message });
+                return ToErrorResult(exception);
             }
         }).RequireCors("ExternalAccess");
     }
 
     /// <summary>
-    /// 判断能力层抛出的异常是否属于请求内容无效，应返回 400。
+    /// 把能力层抛出的异常转换为统一的错误响应：稳定的错误码、可读说明与对应状态码。
     /// </summary>
-    /// <param name="exception">能力层抛出的异常。</param>
-    /// <returns>是否按无效请求处理。</returns>
-    private static bool IsBadRequest(Exception exception)
-        => exception is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException;
+    /// <param name="exception">能力层或请求解析抛出的异常。</param>
+    /// <returns>错误响应。</returns>
+    private IResult ToErrorResult(Exception exception)
+    {
+        if (exception is BgiExternalException external)
+            return Results.Json(new BgiErrorDto { Code = external.Code, Error = external.Message },
+                statusCode: StatusCodeFor(external.Code));
+        if (exception is KeyNotFoundException notFound)
+            return Results.Json(new BgiErrorDto { Code = BgiExternalErrorCodes.NotFound, Error = notFound.Message },
+                statusCode: StatusCodes.Status404NotFound);
+        if (exception is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException)
+            return Results.Json(new BgiErrorDto { Code = BgiExternalErrorCodes.InvalidRequest, Error = exception.Message },
+                statusCode: StatusCodes.Status400BadRequest);
+
+        // 未预期的异常不向调用方暴露内部细节，完整信息写入日志
+        _logger.LogError(exception, "外部访问接口处理请求时发生未预期的异常");
+        return Results.Json(new BgiErrorDto
+        {
+            Code = BgiExternalErrorCodes.InternalError,
+            Error = "服务内部错误，请查看 BetterGI 日志。"
+        }, statusCode: StatusCodes.Status500InternalServerError);
+    }
 
     /// <summary>
-    /// 读取可选的 JSON 请求体；空请求体返回 null，不是合法 JSON 时抛出 <see cref="InvalidOperationException"/>。
+    /// 根据稳定错误码选择 HTTP 状态码：未细分的错误按 400 处理，找不到类错误返回 404，内部错误返回 500。
+    /// </summary>
+    /// <param name="code">稳定错误码。</param>
+    /// <returns>HTTP 状态码。</returns>
+    private static int StatusCodeFor(string code) => code switch
+    {
+        BgiExternalErrorCodes.Unauthorized => StatusCodes.Status401Unauthorized,
+        BgiExternalErrorCodes.NotFound or BgiExternalErrorCodes.ItemNotFound or BgiExternalErrorCodes.RunNotFound
+            or BgiExternalErrorCodes.PlanNotFound or BgiExternalErrorCodes.TriggerNotFound => StatusCodes.Status404NotFound,
+        BgiExternalErrorCodes.InternalError => StatusCodes.Status500InternalServerError,
+        _ => StatusCodes.Status400BadRequest
+    };
+
+    /// <summary>
+    /// 读取可选的 JSON 请求体；空请求体返回 null，不是合法 JSON 时抛出 invalid_request 错误。
     /// </summary>
     /// <typeparam name="T">请求体类型。</typeparam>
     /// <param name="request">HTTP 请求。</param>
@@ -533,7 +567,7 @@ public sealed class ExternalAccessHost : IHostedService
         }
         catch (JsonException ex)
         {
-            throw new InvalidOperationException("请求体不是有效的 JSON：" + ex.Message, ex);
+            throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest, "请求体不是有效的 JSON：" + ex.Message, ex);
         }
     }
 

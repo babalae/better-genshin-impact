@@ -52,6 +52,11 @@ public sealed class BgiExternalCapabilityService(InstanceService instanceService
         => quickRunCapability.StartAsync(request, cancellationToken);
 
     /// <inheritdoc />
+    public Task<BgiQuickRunBatchStartResultDto> StartQuickRunsBatchAsync(BgiQuickRunBatchStartRequest request,
+        CancellationToken cancellationToken)
+        => quickRunCapability.StartBatchAsync(request, cancellationToken);
+
+    /// <inheritdoc />
     public Task<BgiQuickRunRunDto> WaitForQuickRunAsync(string runId, int timeoutSeconds, CancellationToken cancellationToken)
         => quickRunCapability.WaitForRunAsync(runId, timeoutSeconds, cancellationToken);
 

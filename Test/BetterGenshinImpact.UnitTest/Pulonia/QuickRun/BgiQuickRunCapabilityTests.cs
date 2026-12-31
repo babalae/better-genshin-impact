@@ -56,15 +56,18 @@ public sealed class BgiQuickRunCapabilityTests : IAsyncLifetime
     [Fact]
     public async Task Start_RejectsUnavailableItems()
     {
-        await Assert.ThrowsAsync<KeyNotFoundException>(() =>
-            _capability.StartAsync(new BgiQuickRunStartRequest { ItemKey = "specialty:不存在" }, CancellationToken.None));
+        await AssertErrorAsync(() =>
+            _capability.StartAsync(new BgiQuickRunStartRequest { ItemKey = "specialty:不存在" }, CancellationToken.None),
+            BgiExternalErrorCodes.ItemNotFound);
 
-        var open = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            _capability.StartAsync(new BgiQuickRunStartRequest { ItemKey = "solo:solo.auto_boss" }, CancellationToken.None));
+        var open = await AssertErrorAsync(() =>
+            _capability.StartAsync(new BgiQuickRunStartRequest { ItemKey = "solo:solo.auto_boss" }, CancellationToken.None),
+            BgiExternalErrorCodes.QuickRunUnavailable);
         Assert.Contains("独立任务", open.Message);
 
-        var gap = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            _capability.StartAsync(new BgiQuickRunStartRequest { ItemKey = "specialty:幽光星星" }, CancellationToken.None));
+        var gap = await AssertErrorAsync(() =>
+            _capability.StartAsync(new BgiQuickRunStartRequest { ItemKey = "specialty:幽光星星" }, CancellationToken.None),
+            BgiExternalErrorCodes.QuickRunTeamMissing);
         Assert.Contains("纳西妲", gap.Message);
         Assert.Contains("skipsCharacterRoutes", gap.Message);
     }
@@ -91,8 +94,9 @@ public sealed class BgiQuickRunCapabilityTests : IAsyncLifetime
         // 2. 全部没刷新：状态变为需要确认，没有确认时拒绝并说明
         var refreshed = await _capability.SearchAsync("幽光星星", null, 20, CancellationToken.None);
         Assert.Equal("NeedsConfirm", Assert.Single(refreshed.Items).Availability);
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            _capability.StartAsync(new BgiQuickRunStartRequest { ItemKey = "specialty:幽光星星" }, CancellationToken.None));
+        var refused = await AssertErrorAsync(() =>
+            _capability.StartAsync(new BgiQuickRunStartRequest { ItemKey = "specialty:幽光星星" }, CancellationToken.None),
+            BgiExternalErrorCodes.QuickRunNeedsConfirm);
         Assert.Contains("confirm=true", refused.Message);
 
         // 3. 确认后忽略刷新，三条路线再次全部执行
@@ -127,8 +131,8 @@ public sealed class BgiQuickRunCapabilityTests : IAsyncLifetime
         var stopped = await _capability.GetRunAsync(started.RunId, CancellationToken.None);
         Assert.Equal(("Stopped", false), (stopped.State, stopped.IsActive));
 
-        await Assert.ThrowsAsync<KeyNotFoundException>(() => _capability.GetRunAsync("missing", CancellationToken.None));
-        await Assert.ThrowsAsync<KeyNotFoundException>(() => _capability.StopAsync("missing", CancellationToken.None));
+        await AssertErrorAsync(() => _capability.GetRunAsync("missing", CancellationToken.None), BgiExternalErrorCodes.RunNotFound);
+        await AssertErrorAsync(() => _capability.StopAsync("missing", CancellationToken.None), BgiExternalErrorCodes.RunNotFound);
     }
 
     /// <summary>队伍查询与修改：初始未选队伍，修改后可保存并可被运行使用；非法用途、角色和队伍被拒绝。</summary>
@@ -175,22 +179,22 @@ public sealed class BgiQuickRunCapabilityTests : IAsyncLifetime
         Assert.Contains(named.Teams, team => team.Id == named.Collect.TeamId && team.PartyName == "采集队");
 
         // 5. 非法请求被拒绝
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.UpdateTeamAsync(new BgiQuickRunTeamUpdateRequest
+        await AssertErrorAsync(() => _capability.UpdateTeamAsync(new BgiQuickRunTeamUpdateRequest
         {
             Purpose = "Unknown", Mode = "Current"
-        }, CancellationToken.None));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.UpdateTeamAsync(new BgiQuickRunTeamUpdateRequest
+        }, CancellationToken.None), BgiExternalErrorCodes.InvalidRequest);
+        await AssertErrorAsync(() => _capability.UpdateTeamAsync(new BgiQuickRunTeamUpdateRequest
         {
             Purpose = "Characters", Character = "Fight", Mode = "Current"
-        }, CancellationToken.None));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.UpdateTeamAsync(new BgiQuickRunTeamUpdateRequest
+        }, CancellationToken.None), BgiExternalErrorCodes.InvalidRequest);
+        await AssertErrorAsync(() => _capability.UpdateTeamAsync(new BgiQuickRunTeamUpdateRequest
         {
             Purpose = "Collect", Mode = "Team", TeamId = "missing"
-        }, CancellationToken.None));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.UpdateTeamAsync(new BgiQuickRunTeamUpdateRequest
+        }, CancellationToken.None), BgiExternalErrorCodes.InvalidRequest);
+        await AssertErrorAsync(() => _capability.UpdateTeamAsync(new BgiQuickRunTeamUpdateRequest
         {
             Purpose = "Collect", Mode = "Condition"
-        }, CancellationToken.None));
+        }, CancellationToken.None), BgiExternalErrorCodes.InvalidRequest);
     }
 
     /// <summary>运行历史列表包括已经结束的运行，按提交时间从新到旧排列，并按 limit 截断。</summary>
@@ -248,7 +252,7 @@ public sealed class BgiQuickRunCapabilityTests : IAsyncLifetime
         Assert.Equal("Completed", (await _capability.WaitForRunAsync(started.RunId, 30, CancellationToken.None)).State);
 
         // 4. 未知运行 ID 抛出找不到
-        await Assert.ThrowsAsync<KeyNotFoundException>(() => _capability.WaitForRunAsync("missing", 1, CancellationToken.None));
+        await AssertErrorAsync(() => _capability.WaitForRunAsync("missing", 1, CancellationToken.None), BgiExternalErrorCodes.RunNotFound);
     }
 
     /// <summary>临时路线方案与临时队伍只对本次运行生效：不保存设置，按所选方案执行。</summary>
@@ -315,51 +319,51 @@ public sealed class BgiQuickRunCapabilityTests : IAsyncLifetime
         var script = Assert.Single((await _capability.SearchAsync(null, "Scripts", 20, CancellationToken.None)).Items);
 
         // 1. 未知路线方案、方案用于非路线
-        var unknownRoute = await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.StartAsync(new BgiQuickRunStartRequest
+        var unknownRoute = await AssertErrorAsync(() => _capability.StartAsync(new BgiQuickRunStartRequest
         {
             ItemKey = route.Key, RouteOption = "missing"
-        }, CancellationToken.None));
+        }, CancellationToken.None), BgiExternalErrorCodes.InvalidRequest);
         Assert.Contains("没有路线方案", unknownRoute.Message);
-        var scriptRoute = await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.StartAsync(new BgiQuickRunStartRequest
+        var scriptRoute = await AssertErrorAsync(() => _capability.StartAsync(new BgiQuickRunStartRequest
         {
             ItemKey = script.Key, RouteOption = "missing"
-        }, CancellationToken.None));
+        }, CancellationToken.None), BgiExternalErrorCodes.InvalidRequest);
         Assert.Contains("不是路线", scriptRoute.Message);
 
         // 2. 队伍：脚本不接受、来源未知、来源与队伍 ID 不匹配、队伍不存在
-        var scriptTeam = await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.StartAsync(new BgiQuickRunStartRequest
+        var scriptTeam = await AssertErrorAsync(() => _capability.StartAsync(new BgiQuickRunStartRequest
         {
             ItemKey = script.Key, Team = new BgiQuickRunTeamChoiceDto { Mode = "Current" }
-        }, CancellationToken.None));
+        }, CancellationToken.None), BgiExternalErrorCodes.InvalidRequest);
         Assert.Contains("脚本设置里决定队伍", scriptTeam.Message);
-        var unknownMode = await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.StartAsync(new BgiQuickRunStartRequest
+        var unknownMode = await AssertErrorAsync(() => _capability.StartAsync(new BgiQuickRunStartRequest
         {
             ItemKey = route.Key, Team = new BgiQuickRunTeamChoiceDto { Mode = "Bogus" }
-        }, CancellationToken.None));
+        }, CancellationToken.None), BgiExternalErrorCodes.InvalidRequest);
         Assert.Contains("未知的队伍来源", unknownMode.Message);
-        var mismatch = await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.StartAsync(new BgiQuickRunStartRequest
+        var mismatch = await AssertErrorAsync(() => _capability.StartAsync(new BgiQuickRunStartRequest
         {
             ItemKey = route.Key, Team = new BgiQuickRunTeamChoiceDto { Mode = "Current", TeamId = "x" }
-        }, CancellationToken.None));
+        }, CancellationToken.None), BgiExternalErrorCodes.InvalidRequest);
         Assert.Contains("只有 mode=Team", mismatch.Message);
-        var missingTeam = await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.StartAsync(new BgiQuickRunStartRequest
+        var missingTeam = await AssertErrorAsync(() => _capability.StartAsync(new BgiQuickRunStartRequest
         {
             ItemKey = route.Key, Team = new BgiQuickRunTeamChoiceDto { Mode = "Team", TeamId = "missing" }
-        }, CancellationToken.None));
+        }, CancellationToken.None), BgiExternalErrorCodes.InvalidRequest);
         Assert.Contains("不存在", missingTeam.Message);
 
         // 3. 参数：必须是对象，路线没有可覆盖的参数
         using var array = System.Text.Json.JsonDocument.Parse("[]");
-        var notObject = await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.StartAsync(new BgiQuickRunStartRequest
+        var notObject = await AssertErrorAsync(() => _capability.StartAsync(new BgiQuickRunStartRequest
         {
             ItemKey = route.Key, Parameters = array.RootElement.Clone()
-        }, CancellationToken.None));
+        }, CancellationToken.None), BgiExternalErrorCodes.InvalidRequest);
         Assert.Contains("必须是 JSON 对象", notObject.Message);
         using var empty = System.Text.Json.JsonDocument.Parse("{}");
-        var routeParameters = await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.StartAsync(new BgiQuickRunStartRequest
+        var routeParameters = await AssertErrorAsync(() => _capability.StartAsync(new BgiQuickRunStartRequest
         {
             ItemKey = route.Key, Parameters = empty.RootElement.Clone()
-        }, CancellationToken.None));
+        }, CancellationToken.None), BgiExternalErrorCodes.InvalidRequest);
         Assert.Contains("没有可以临时覆盖的参数", routeParameters.Message);
 
         // 4. 秘境和首领：不能覆盖目标；临时队伍写入战斗设置
@@ -402,6 +406,99 @@ public sealed class BgiQuickRunCapabilityTests : IAsyncLifetime
         Assert.Contains(thirdParty.Id, called);
         Assert.DoesNotContain(called, id => id != "official" && id != thirdParty.Id);
         Assert.True(Service.IsIndexReady);
+    }
+
+    /// <summary>批量提交：逐项提交，失败项返回稳定错误码与原因，成功项返回运行 ID；空列表与超过上限被拒绝。</summary>
+    [Fact]
+    public async Task Batch_SubmitsItemsAndReportsFailures()
+    {
+        await Service.UpdateAsync(settings => settings.Teams.Collect = new QuickRunTeamChoice(QuickRunTeamMode.Current));
+
+        // 1. 一项成功、一项条目不存在、一项缺少特定角色队伍
+        var result = await _capability.StartBatchAsync(new BgiQuickRunBatchStartRequest
+        {
+            Runs =
+            [
+                new BgiQuickRunStartRequest { ItemKey = "specialty:幽光星星", SkipsCharacterRoutes = true },
+                new BgiQuickRunStartRequest { ItemKey = "specialty:不存在" },
+                new BgiQuickRunStartRequest { ItemKey = "specialty:幽光星星" }
+            ]
+        }, CancellationToken.None);
+        Assert.Equal((3, 1, 2), (result.Total, result.Succeeded, result.Failed));
+        Assert.Equal([0, 1, 2], result.Results.Select(item => item.Index).ToArray());
+
+        var ok = result.Results[0];
+        Assert.True(ok.Ok);
+        Assert.Equal("幽光星星", ok.Name);
+        Assert.NotNull(ok.RunId);
+        Assert.Null(ok.Code);
+        var missing = result.Results[1];
+        Assert.Equal((false, "specialty:不存在", BgiExternalErrorCodes.ItemNotFound),
+            (missing.Ok, missing.ItemKey, missing.Code));
+        Assert.NotNull(missing.Error);
+        var gap = result.Results[2];
+        Assert.Equal((false, BgiExternalErrorCodes.QuickRunTeamMissing), (gap.Ok, gap.Code));
+
+        // 2. 成功的项可以等待结束
+        var run = await _capability.WaitForRunAsync(ok.RunId!, 30, CancellationToken.None);
+        Assert.Equal("Completed", run.State);
+
+        // 3. 空列表与超过上限被拒绝
+        await AssertErrorAsync(() => _capability.StartBatchAsync(new BgiQuickRunBatchStartRequest(), CancellationToken.None),
+            BgiExternalErrorCodes.InvalidRequest);
+        await AssertErrorAsync(() => _capability.StartBatchAsync(new BgiQuickRunBatchStartRequest
+        {
+            Runs = Enumerable.Range(0, 51).Select(_ => new BgiQuickRunStartRequest { ItemKey = "specialty:幽光星星" }).ToArray()
+        }, CancellationToken.None), BgiExternalErrorCodes.InvalidRequest);
+    }
+
+    /// <summary>OpenAPI 描述是合法 JSON，覆盖全部 HTTP 路由且服务地址使用当前端口。</summary>
+    [Fact]
+    public void OpenApi_DescribesAllRoutes()
+    {
+        var document = System.Text.Json.Nodes.JsonNode.Parse(BgiOpenApiDocument.Build(30648, "1.2.3"));
+        Assert.NotNull(document);
+        Assert.Equal("3.0.3", document["openapi"]!.GetValue<string>());
+        Assert.Equal("http://127.0.0.1:30648", document["servers"]![0]!["url"]!.GetValue<string>());
+        Assert.Equal("1.2.3", document["info"]!["version"]!.GetValue<string>());
+
+        var paths = document["paths"]!.AsObject();
+        var expected = new Dictionary<string, string[]>
+        {
+            ["/api/v1/health"] = ["get"],
+            ["/api/v1/version"] = ["get"],
+            ["/api/v1/openapi.json"] = ["get"],
+            ["/api/v1/quick-run/items"] = ["get"],
+            ["/api/v1/quick-run/runs"] = ["get", "post"],
+            ["/api/v1/quick-run/runs/batch"] = ["post"],
+            ["/api/v1/quick-run/teams"] = ["get", "put"],
+            ["/api/v1/quick-run/repository/sync"] = ["post"],
+            ["/api/v1/quick-run/runs/active"] = ["get"],
+            ["/api/v1/quick-run/runs/{runId}"] = ["get"],
+            ["/api/v1/quick-run/runs/{runId}/stop"] = ["post"],
+            ["/api/v1/plans"] = ["get"],
+            ["/api/v1/plans/{planId}"] = ["get"],
+            ["/api/v1/plans/{planId}/preview"] = ["post"],
+            ["/api/v1/plans/{planId}/runs"] = ["post"],
+            ["/api/v1/runs/{runId}"] = ["get"],
+            ["/api/v1/runs/{runId}/stop"] = ["post"],
+            ["/api/v1/triggers/status"] = ["get"],
+            ["/api/v1/plans/{planId}/triggers/{triggerId}/fire"] = ["post"]
+        };
+        Assert.Equal(expected.Keys.OrderBy(path => path), paths.Select(property => property.Key).OrderBy(path => path));
+        foreach (var (path, methods) in expected)
+        {
+            var operations = paths[path]!.AsObject();
+            Assert.Equal(methods.OrderBy(method => method), operations.Select(property => property.Key).OrderBy(method => method));
+        }
+    }
+
+    /// <summary>断言抛出指定错误码的外部访问业务错误。</summary>
+    private static async Task<BgiExternalException> AssertErrorAsync(Func<Task> action, string code)
+    {
+        var exception = await Assert.ThrowsAsync<BgiExternalException>(action);
+        Assert.Equal(code, exception.Code);
+        return exception;
     }
 
     /// <summary>等待条件成立，最多 20 秒。</summary>

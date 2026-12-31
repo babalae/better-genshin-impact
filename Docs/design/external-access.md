@@ -37,8 +37,10 @@ HTTP JSON 使用 `System.Text.Json` 和 camelCase 属性名。未启用 HTTP 时
 |---|---|---|
 | `GET /api/v1/health` | 查询进程健康状态 | `status`、`instanceRole`、`processId`、`startedAtUtc`、`uptimeSeconds` |
 | `GET /api/v1/version` | 查询版本 | `product`、`version`、`apiVersion` |
+| `GET /api/v1/openapi.json` | 获取 OpenAPI 3.0 接口描述 | OpenAPI JSON 文档 |
 | `GET /api/v1/quick-run/items` | 搜索或浏览快速运行条目 | `query`、`category`、`hasRepository`、`items` |
 | `POST /api/v1/quick-run/runs` | 提交一次快速运行 | `runId`、`itemKey`、`name` |
+| `POST /api/v1/quick-run/runs/batch` | 批量提交快速运行 | `total`、`succeeded`、`failed`、`results` |
 | `GET /api/v1/quick-run/teams` | 查询快速运行各用途的队伍选择与可选队伍 | 各用途当前队伍、可选战斗队伍 |
 | `PUT /api/v1/quick-run/teams` | 修改某一用途的队伍选择 | 修改后的队伍选择与可选队伍 |
 | `POST /api/v1/quick-run/repository/sync` | 同步启用的远程脚本仓库并重建快速运行索引 | `total`、`updated`、`failures`、`hasRepository` |
@@ -63,6 +65,8 @@ HTTP JSON 使用 `System.Text.Json` 和 camelCase 属性名。未启用 HTTP 时
 - `team`：`mode` 为 `Team`（使用 `teamId` 指定的战斗队伍，省略 `teamId` 时使用默认战斗队伍）、`Current`（用当前队伍不切换）或 `Condition`（按地图追踪条件配置换队，仅路线且条件配置里有换队规则时可用）；只对路线以及秘境和首领有效，脚本在脚本设置里决定队伍，不接受临时队伍。
 - `parameters`：JSON 对象，与条目已保存的参数同结构（秘境和首领为任务参数，脚本为脚本设置），合并到已保存参数后生效；值为 `null` 表示移除该项，数组整体替换，不能覆盖由条目决定的 `domain_name`、`boss_name`、`sunday_selected_value`；路线没有可覆盖的参数。
 
+`POST /api/v1/quick-run/runs/batch` 的请求体为 `runs` 数组（每项与单次提交的请求体相同，最多 50 项）。按顺序逐项提交，单项失败不影响其他项；返回 `total`、`succeeded`、`failed` 与 `results`，每项含序号 `index`、`itemKey`、是否成功 `ok`，成功时带 `runId` 与 `name`，失败时带稳定错误码 `code` 与原因 `error`。空数组或超过上限返回 `400`。
+
 `PUT /api/v1/quick-run/teams` 的请求体为 `purpose`（`Combat`、`RouteCombat`、`Collect` 或 `Characters`）、`character`（`purpose` 为 `Characters` 时必填，如 `Nahida`）、`mode`（`Team`、`Current` 或 `Condition`，留空表示清除选择）、`teamId` 与 `partyName`（填写时自动登记为战斗队伍并使用它，不能与 `mode`、`teamId` 混用）；未知用途、队伍不存在或不符合规则返回 `400`。
 
 `POST /api/v1/quick-run/repository/sync` 没有请求体，逐个同步已启用的远程仓库（包括官方仓库，本地引用不参与），单个仓库失败时继续同步其他仓库并在 `failures` 中返回仓库 ID、名称和失败原因；同步完成后重建快速运行索引，`hasRepository` 表示重建后是否有可用的脚本仓库。该操作会访问网络，可能耗时较长。
@@ -85,6 +89,29 @@ Host: 127.0.0.1:30648
 Authorization: Bearer <token>
 ```
 
+`GET /api/v1/openapi.json` 返回手工维护的 OpenAPI 3.0.3 描述，包含全部 HTTP 路由、参数、请求体与 DTO 结构；`servers` 使用当前监听端口。新增或修改路由、DTO 或错误码时需同步更新 `BgiOpenApiDocument` 与本节文档。
+
+### 错误响应与错误码
+
+错误响应统一为 `{ "code": "...", "error": "..." }`：`code` 是稳定的机器可读错误码，客户端应按它判断错误类型；`error` 是可读说明，不保证跨版本稳定。状态码按错误码决定：找不到类返回 `404`，内部错误返回 `500`，其余返回 `400`；缺少或无效令牌返回 `401`（`code` 为 `unauthorized`）。
+
+| 错误码 | HTTP 状态 | 含义 |
+|---|---:|---|
+| `invalid_request` | 400 | 请求内容不合法、参数无效、计划或临时选择无法准备、请求体不是合法 JSON |
+| `quick_run_unavailable` | 400 | 快速运行条目当前不能运行，或是不能在快速运行中提交的独立任务 |
+| `quick_run_needs_confirm` | 400 | 快速运行条目需要确认（`confirm=true`）才能运行 |
+| `quick_run_team_missing` | 400 | 快速运行缺少队伍选择，需要先在 BetterGI 中选好队伍 |
+| `repository_missing` | 400 | 还没有可用的脚本仓库 |
+| `trigger_not_hotkey` | 400 | 触发器不是热键触发器，不能手动触发 |
+| `trigger_disabled` | 400 | 触发器已停用 |
+| `unauthorized` | 401 | 缺少或无效的访问令牌 |
+| `item_not_found` | 404 | 快速运行条目不存在 |
+| `run_not_found` | 404 | 运行不存在 |
+| `plan_not_found` | 404 | 计划不存在 |
+| `trigger_not_found` | 404 | 触发器不存在 |
+| `not_found` | 404 | 未细分的资源不存在 |
+| `internal_error` | 500 | 服务内部错误，详细信息记录在 BetterGI 日志中 |
+
 ## MCP
 
 MCP 使用 `ModelContextProtocol.AspNetCore` 的无状态 Streamable HTTP 传输，挂载在 `/mcp`，不提供旧式 SSE 端点。未启用 MCP 时不映射该路由。
@@ -95,6 +122,7 @@ MCP 使用 `ModelContextProtocol.AspNetCore` 的无状态 Streamable HTTP 传输
 | `get_bgi_version` | 与 `GET /api/v1/version` 相同 |
 | `search_quick_run_items` | 与 `GET /api/v1/quick-run/items` 相同 |
 | `start_quick_run` | 与 `POST /api/v1/quick-run/runs` 相同 |
+| `start_quick_run_batch` | 与 `POST /api/v1/quick-run/runs/batch` 相同 |
 | `get_quick_run_teams` | 与 `GET /api/v1/quick-run/teams` 相同 |
 | `update_quick_run_team` | 与 `PUT /api/v1/quick-run/teams` 相同 |
 | `sync_quick_run_repositories` | 与 `POST /api/v1/quick-run/repository/sync` 相同 |

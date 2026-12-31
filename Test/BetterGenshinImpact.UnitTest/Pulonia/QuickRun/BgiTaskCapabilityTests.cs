@@ -87,8 +87,8 @@ public sealed class BgiTaskCapabilityTests : IAsyncLifetime
         Assert.Equal((plan.Id, 2), (detail.Id, detail.TaskCount));
 
         // 3. 缺失计划与非法 ID
-        await Assert.ThrowsAsync<KeyNotFoundException>(() => _capability.GetPlanAsync("missing", CancellationToken.None));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.GetPlanAsync("BAD ID", CancellationToken.None));
+        await AssertErrorAsync(() => _capability.GetPlanAsync("missing", CancellationToken.None), BgiExternalErrorCodes.PlanNotFound);
+        await AssertErrorAsync(() => _capability.GetPlanAsync("BAD ID", CancellationToken.None), BgiExternalErrorCodes.InvalidRequest);
     }
 
     /// <summary>运行预览：按计划逐项预测叶子任务，可限定子分组，无效起始任务、账户或计划被拒绝。</summary>
@@ -112,13 +112,13 @@ public sealed class BgiTaskCapabilityTests : IAsyncLifetime
             limited.Items.Select(item => (item.Name, item.Outcome)).ToArray());
 
         // 3. 无效起始任务、账户与缺失计划
-        var badStart = await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.PreviewAsync(plan.Id,
-            new BgiPlanPreviewRequest { StartTaskAddress = "plan/missing" }, CancellationToken.None));
+        var badStart = await AssertErrorAsync(() => _capability.PreviewAsync(plan.Id,
+            new BgiPlanPreviewRequest { StartTaskAddress = "plan/missing" }, CancellationToken.None), BgiExternalErrorCodes.InvalidRequest);
         Assert.Contains("起始任务", badStart.Message);
-        var badAccount = await Assert.ThrowsAsync<InvalidOperationException>(() => _capability.PreviewAsync(plan.Id,
-            new BgiPlanPreviewRequest { AccountId = "acc_missing" }, CancellationToken.None));
+        var badAccount = await AssertErrorAsync(() => _capability.PreviewAsync(plan.Id,
+            new BgiPlanPreviewRequest { AccountId = "acc_missing" }, CancellationToken.None), BgiExternalErrorCodes.InvalidRequest);
         Assert.Contains("账户", badAccount.Message);
-        await Assert.ThrowsAsync<KeyNotFoundException>(() => _capability.PreviewAsync("missing", null, CancellationToken.None));
+        await AssertErrorAsync(() => _capability.PreviewAsync("missing", null, CancellationToken.None), BgiExternalErrorCodes.PlanNotFound);
     }
 
     /// <summary>提交运行：等待结束返回成功状态与节点结果；超时返回进行中的状态且不取消运行；缺失计划或运行抛出找不到。</summary>
@@ -147,9 +147,9 @@ public sealed class BgiTaskCapabilityTests : IAsyncLifetime
         Assert.Equal("Succeeded", (await waiting).State);
 
         // 3. 缺失计划与运行
-        await Assert.ThrowsAsync<KeyNotFoundException>(() => _capability.RunAsync("missing", null, CancellationToken.None));
-        await Assert.ThrowsAsync<KeyNotFoundException>(() => _capability.GetRunAsync("missing", CancellationToken.None));
-        await Assert.ThrowsAsync<KeyNotFoundException>(() => _capability.WaitForRunAsync("missing", 1, CancellationToken.None));
+        await AssertErrorAsync(() => _capability.RunAsync("missing", null, CancellationToken.None), BgiExternalErrorCodes.PlanNotFound);
+        await AssertErrorAsync(() => _capability.GetRunAsync("missing", CancellationToken.None), BgiExternalErrorCodes.RunNotFound);
+        await AssertErrorAsync(() => _capability.WaitForRunAsync("missing", 1, CancellationToken.None), BgiExternalErrorCodes.RunNotFound);
     }
 
     /// <summary>停止运行：请求取消后执行器退出，运行状态为已取消；缺失运行抛出找不到。</summary>
@@ -172,7 +172,7 @@ public sealed class BgiTaskCapabilityTests : IAsyncLifetime
         Assert.Equal(("Cancelled", false), (stopped.State, stopped.IsActive));
 
         // 3. 缺失运行
-        await Assert.ThrowsAsync<KeyNotFoundException>(() => _capability.StopRunAsync("missing", CancellationToken.None));
+        await AssertErrorAsync(() => _capability.StopRunAsync("missing", CancellationToken.None), BgiExternalErrorCodes.RunNotFound);
     }
 
     /// <summary>热键触发：已启用的热键提交运行并记录状态；定时触发器、停用触发器与不存在的计划或触发器被拒绝。</summary>
@@ -197,13 +197,23 @@ public sealed class BgiTaskCapabilityTests : IAsyncLifetime
             (status.PlanId, status.Outcome, status.RunId, status.RunStatus));
 
         // 3. 定时触发器、停用触发器、缺失触发器与缺失计划
-        var scheduled = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            _capability.FireHotkeyAsync(plan.Id, schedule.Id, CancellationToken.None));
+        var scheduled = await AssertErrorAsync(() =>
+            _capability.FireHotkeyAsync(plan.Id, schedule.Id, CancellationToken.None), BgiExternalErrorCodes.TriggerNotHotkey);
         Assert.Contains("定时触发器", scheduled.Message);
-        var stopped = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            _capability.FireHotkeyAsync(plan.Id, disabled.Id, CancellationToken.None));
+        var stopped = await AssertErrorAsync(() =>
+            _capability.FireHotkeyAsync(plan.Id, disabled.Id, CancellationToken.None), BgiExternalErrorCodes.TriggerDisabled);
         Assert.Contains("已停用", stopped.Message);
-        await Assert.ThrowsAsync<KeyNotFoundException>(() => _capability.FireHotkeyAsync(plan.Id, "trg_missing", CancellationToken.None));
-        await Assert.ThrowsAsync<KeyNotFoundException>(() => _capability.FireHotkeyAsync("missing", hotkey.Id, CancellationToken.None));
+        await AssertErrorAsync(() => _capability.FireHotkeyAsync(plan.Id, "trg_missing", CancellationToken.None),
+            BgiExternalErrorCodes.TriggerNotFound);
+        await AssertErrorAsync(() => _capability.FireHotkeyAsync("missing", hotkey.Id, CancellationToken.None),
+            BgiExternalErrorCodes.PlanNotFound);
+    }
+
+    /// <summary>断言抛出指定错误码的外部访问业务错误。</summary>
+    private static async Task<BgiExternalException> AssertErrorAsync(Func<Task> action, string code)
+    {
+        var exception = await Assert.ThrowsAsync<BgiExternalException>(action);
+        Assert.Equal(code, exception.Code);
+        return exception;
     }
 }

@@ -39,8 +39,7 @@ public sealed class BgiTaskCapability(IPuloniaTaskService taskService, PuloniaTa
     /// <param name="planId">计划 ID。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>计划概要。</returns>
-    /// <exception cref="KeyNotFoundException">计划不存在。</exception>
-    /// <exception cref="InvalidOperationException">计划 ID 不合法或计划文件无法读取。</exception>
+    /// <exception cref="BgiExternalException">计划不存在（plan_not_found），或计划 ID 不合法、文件无法读取（invalid_request）。</exception>
     public async Task<BgiPlanDto> GetPlanAsync(string planId, CancellationToken cancellationToken)
     {
         var plan = await LoadPlanOrThrowAsync(planId, cancellationToken).ConfigureAwait(false);
@@ -54,8 +53,7 @@ public sealed class BgiTaskCapability(IPuloniaTaskService taskService, PuloniaTa
     /// <param name="request">预览请求；为空时预测整个计划。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>逐项预测结果。</returns>
-    /// <exception cref="KeyNotFoundException">计划不存在。</exception>
-    /// <exception cref="InvalidOperationException">请求不合法或计划无法准备。</exception>
+    /// <exception cref="BgiExternalException">计划不存在（plan_not_found），或请求不合法、计划无法准备（invalid_request）。</exception>
     public async Task<BgiPlanPreviewDto> PreviewAsync(string planId, BgiPlanPreviewRequest? request,
         CancellationToken cancellationToken)
     {
@@ -93,8 +91,7 @@ public sealed class BgiTaskCapability(IPuloniaTaskService taskService, PuloniaTa
     /// <param name="request">运行请求；为空时运行整个计划。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>新提交的运行 ID。</returns>
-    /// <exception cref="KeyNotFoundException">计划不存在。</exception>
-    /// <exception cref="InvalidOperationException">请求不合法或计划无法准备。</exception>
+    /// <exception cref="BgiExternalException">计划不存在（plan_not_found），或请求不合法、计划无法准备（invalid_request）。</exception>
     public async Task<BgiPlanRunResultDto> RunAsync(string planId, BgiPlanRunRequest? request,
         CancellationToken cancellationToken)
     {
@@ -116,11 +113,17 @@ public sealed class BgiTaskCapability(IPuloniaTaskService taskService, PuloniaTa
     /// <param name="runId">运行 ID。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>运行状态与节点结果。</returns>
-    /// <exception cref="KeyNotFoundException">运行不存在。</exception>
+    /// <exception cref="BgiExternalException">运行不存在（run_not_found）。</exception>
     public async Task<BgiTaskRunDto> GetRunAsync(string runId, CancellationToken cancellationToken)
     {
-        var view = await taskService.GetRunAsync(runId, cancellationToken).ConfigureAwait(false);
-        return ToDto(view);
+        try
+        {
+            return ToDto(await taskService.GetRunAsync(runId, cancellationToken).ConfigureAwait(false));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            throw new BgiExternalException(BgiExternalErrorCodes.RunNotFound, ex.Message, ex);
+        }
     }
 
     /// <summary>
@@ -130,7 +133,7 @@ public sealed class BgiTaskCapability(IPuloniaTaskService taskService, PuloniaTa
     /// <param name="timeoutSeconds">最长等待秒数，超出范围时按 1～300 截断。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>运行状态与节点结果。</returns>
-    /// <exception cref="KeyNotFoundException">运行不存在。</exception>
+    /// <exception cref="BgiExternalException">运行不存在（run_not_found）。</exception>
     public async Task<BgiTaskRunDto> WaitForRunAsync(string runId, int timeoutSeconds, CancellationToken cancellationToken)
     {
         timeoutSeconds = Math.Clamp(timeoutSeconds, 1, 300);
@@ -138,12 +141,19 @@ public sealed class BgiTaskCapability(IPuloniaTaskService taskService, PuloniaTa
         timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
         try
         {
-            return ToDto(await taskService.WaitForCompletionAsync(runId, timeout.Token).ConfigureAwait(false));
+            try
+            {
+                return ToDto(await taskService.WaitForCompletionAsync(runId, timeout.Token).ConfigureAwait(false));
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // 等待超时后返回当前状态，调用方可继续等待
+                return ToDto(await taskService.GetRunAsync(runId, cancellationToken).ConfigureAwait(false));
+            }
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (KeyNotFoundException ex)
         {
-            // 等待超时后返回当前状态，调用方可继续等待
-            return ToDto(await taskService.GetRunAsync(runId, cancellationToken).ConfigureAwait(false));
+            throw new BgiExternalException(BgiExternalErrorCodes.RunNotFound, ex.Message, ex);
         }
     }
 
@@ -152,9 +162,18 @@ public sealed class BgiTaskCapability(IPuloniaTaskService taskService, PuloniaTa
     /// </summary>
     /// <param name="runId">运行 ID。</param>
     /// <param name="cancellationToken">取消令牌。</param>
-    /// <exception cref="KeyNotFoundException">运行不存在。</exception>
-    public Task StopRunAsync(string runId, CancellationToken cancellationToken)
-        => taskService.RequestCancelAsync(runId, cancellationToken);
+    /// <exception cref="BgiExternalException">运行不存在（run_not_found）。</exception>
+    public async Task StopRunAsync(string runId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await taskService.RequestCancelAsync(runId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            throw new BgiExternalException(BgiExternalErrorCodes.RunNotFound, ex.Message, ex);
+        }
+    }
 
     /// <summary>
     /// 查询各启用触发器最近一次处理结果。
@@ -185,8 +204,7 @@ public sealed class BgiTaskCapability(IPuloniaTaskService taskService, PuloniaTa
     /// <param name="triggerId">热键触发器 ID。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>触发处理结果。</returns>
-    /// <exception cref="KeyNotFoundException">计划或触发器不存在。</exception>
-    /// <exception cref="InvalidOperationException">触发器不是热键或已停用。</exception>
+    /// <exception cref="BgiExternalException">计划不存在（plan_not_found）、触发器不存在（trigger_not_found）、触发器不是热键（trigger_not_hotkey）或已停用（trigger_disabled）。</exception>
     public async Task<BgiPlanTriggerFireResultDto> FireHotkeyAsync(string planId, string triggerId,
         CancellationToken cancellationToken)
     {
@@ -194,11 +212,14 @@ public sealed class BgiTaskCapability(IPuloniaTaskService taskService, PuloniaTa
 
         // 1. 只允许触发已启用的热键触发器；定时触发器由日程自动提交，不能手动触发
         var trigger = plan.Triggers.FirstOrDefault(item => item.Id == triggerId)
-                      ?? throw new KeyNotFoundException($"计划“{plan.Name}”没有触发器“{triggerId}”。");
+                      ?? throw new BgiExternalException(BgiExternalErrorCodes.TriggerNotFound,
+                          $"计划“{plan.Name}”没有触发器“{triggerId}”。");
         if (trigger.Kind != PuloniaTaskTriggerKind.Hotkey)
-            throw new InvalidOperationException($"触发器“{trigger.DisplayText}”是定时触发器，由日程自动触发，不能手动触发。");
+            throw new BgiExternalException(BgiExternalErrorCodes.TriggerNotHotkey,
+                $"触发器“{trigger.DisplayText}”是定时触发器，由日程自动触发，不能手动触发。");
         if (!trigger.Enabled)
-            throw new InvalidOperationException($"热键触发器“{trigger.Hotkey}”已停用，请先在 BetterGI 中启用。");
+            throw new BgiExternalException(BgiExternalErrorCodes.TriggerDisabled,
+                $"热键触发器“{trigger.Hotkey}”已停用，请先在 BetterGI 中启用。");
 
         // 2. 交给任务服务按忙碌策略提交；准备失败会记录在触发器状态中，不抛异常
         await taskService.FireHotkeyAsync(plan.Id, trigger.Id, cancellationToken).ConfigureAwait(false);
@@ -231,13 +252,13 @@ public sealed class BgiTaskCapability(IPuloniaTaskService taskService, PuloniaTa
         }
         catch (PuloniaTaskValidationException ex)
         {
-            throw new InvalidOperationException(ex.Message, ex);
+            throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest, ex.Message, ex);
         }
         catch (JsonException ex)
         {
-            throw new InvalidOperationException($"计划“{planId}”的文件无法读取：{ex.Message}", ex);
+            throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest, $"计划“{planId}”的文件无法读取：{ex.Message}", ex);
         }
-        return plan ?? throw new KeyNotFoundException($"计划“{planId}”不存在。");
+        return plan ?? throw new BgiExternalException(BgiExternalErrorCodes.PlanNotFound, $"计划“{planId}”不存在。");
     }
 
     /// <summary>
@@ -246,7 +267,7 @@ public sealed class BgiTaskCapability(IPuloniaTaskService taskService, PuloniaTa
     /// <typeparam name="T">返回类型。</typeparam>
     /// <param name="action">调用任务服务的操作。</param>
     /// <returns>操作结果。</returns>
-    /// <exception cref="InvalidOperationException">计划或请求校验失败。</exception>
+    /// <exception cref="BgiExternalException">计划或请求校验失败（invalid_request）。</exception>
     private static async Task<T> RunValidationAsync<T>(Func<Task<T>> action)
     {
         try
@@ -255,7 +276,7 @@ public sealed class BgiTaskCapability(IPuloniaTaskService taskService, PuloniaTa
         }
         catch (PuloniaTaskValidationException ex)
         {
-            throw new InvalidOperationException(ex.Message, ex);
+            throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest, ex.Message, ex);
         }
     }
 

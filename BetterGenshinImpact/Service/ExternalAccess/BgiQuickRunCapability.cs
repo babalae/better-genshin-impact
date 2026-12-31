@@ -3,6 +3,7 @@ using BetterGenshinImpact.Service.ExternalAccess.Models;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
@@ -95,7 +96,8 @@ public sealed class BgiQuickRunCapability(QuickRunService quickRunService)
     {
         await quickRunService.EnsureReadyAsync(cancellationToken).ConfigureAwait(false);
         var item = quickRunService.Index.Find(request.ItemKey)
-                   ?? throw new KeyNotFoundException($"快速运行条目“{request.ItemKey}”不存在，请先搜索确认条目唯一键。");
+                   ?? throw new BgiExternalException(BgiExternalErrorCodes.ItemNotFound,
+                       $"快速运行条目“{request.ItemKey}”不存在，请先搜索确认条目唯一键。");
 
         // 临时选择只影响这一次运行：路线方案、临时队伍与临时参数都不写回已保存的设置
         var routeOption = string.IsNullOrWhiteSpace(request.RouteOption) ? null : request.RouteOption.Trim();
@@ -103,29 +105,50 @@ public sealed class BgiQuickRunCapability(QuickRunService quickRunService)
         var parameters = ParseTemporaryParameters(request.Parameters);
 
         // 与快速运行页面一致：只有 Ready 直接运行，NeedsConfirm 需要确认，其余不能从这里提交；状态按临时路线方案计算
-        var status = quickRunService.GetStatus(item, new QuickRunOptions(false, request.SkipsCharacterRoutes, routeOption, team, parameters));
+        QuickRunStatus status;
+        try
+        {
+            status = quickRunService.GetStatus(item, new QuickRunOptions(false, request.SkipsCharacterRoutes, routeOption, team, parameters));
+        }
+        catch (InvalidOperationException ex)
+        {
+            // 临时路线方案、队伍或参数不合法属于请求错误
+            throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest, ex.Message, ex);
+        }
         switch (status.Availability)
         {
             case QuickRunAvailability.Unavailable:
-                throw new InvalidOperationException($"条目“{item.Name}”现在不能运行：{status.Text}。");
+                throw new BgiExternalException(BgiExternalErrorCodes.QuickRunUnavailable,
+                    $"条目“{item.Name}”现在不能运行：{status.Text}。");
             case QuickRunAvailability.NeedsRepository:
-                throw new InvalidOperationException("还没有可用的脚本仓库，请先在 BetterGI 中同步脚本仓库。");
+                throw new BgiExternalException(BgiExternalErrorCodes.RepositoryMissing,
+                    "还没有可用的脚本仓库，请先在 BetterGI 中同步脚本仓库。");
             case QuickRunAvailability.Open:
-                throw new InvalidOperationException($"条目“{item.Name}”是独立任务，请在 BetterGI 的独立任务页打开，不能通过快速运行提交。");
+                throw new BgiExternalException(BgiExternalErrorCodes.QuickRunUnavailable,
+                    $"条目“{item.Name}”是独立任务，请在 BetterGI 的独立任务页打开，不能通过快速运行提交。");
             case QuickRunAvailability.NeedsConfirm when !request.Confirm:
-                throw new InvalidOperationException(
+                throw new BgiExternalException(BgiExternalErrorCodes.QuickRunNeedsConfirm,
                     $"条目“{item.Name}”需要确认：{status.ConfirmText ?? status.Text}确认仍要运行请传 confirm=true。");
         }
 
         // 确认路线时与页面“忽略刷新，全部再跑”相同；秘境和首领确认后照常进入
         var ignoresCooldown = request.IgnoresCooldown
                               || (request.Confirm && item.IsRoute && status.Availability == QuickRunAvailability.NeedsConfirm);
-        var preparation = await quickRunService.PrepareAsync(item,
-            new QuickRunOptions(ignoresCooldown, request.SkipsCharacterRoutes, routeOption, team, parameters),
-            cancellationToken).ConfigureAwait(false);
+        QuickRunPreparation preparation;
+        try
+        {
+            preparation = await quickRunService.PrepareAsync(item,
+                new QuickRunOptions(ignoresCooldown, request.SkipsCharacterRoutes, routeOption, team, parameters),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // 临时路线方案、队伍或参数不合法属于请求错误
+            throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest, ex.Message, ex);
+        }
         if (preparation.Plan is null)
         {
-            throw new InvalidOperationException(DescribeTeamGap(preparation));
+            throw new BgiExternalException(BgiExternalErrorCodes.QuickRunTeamMissing, DescribeTeamGap(preparation));
         }
 
         var runId = await quickRunService.StartAsync(preparation, cancellationToken).ConfigureAwait(false);
@@ -147,13 +170,15 @@ public sealed class BgiQuickRunCapability(QuickRunService quickRunService)
     {
         if (team is null) return null;
         if (string.IsNullOrWhiteSpace(team.Mode))
-            throw new InvalidOperationException("传 team 时必须同时传 mode，可用值：Team、Current、Condition。");
+            throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest,
+                "传 team 时必须同时传 mode，可用值：Team、Current、Condition。");
         if (!Enum.TryParse<QuickRunTeamMode>(team.Mode, true, out var mode) || !Enum.IsDefined(mode)
             || int.TryParse(team.Mode, out _))
-            throw new InvalidOperationException($"未知的队伍来源“{team.Mode}”，可用值：Team、Current、Condition。");
+            throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest,
+                $"未知的队伍来源“{team.Mode}”，可用值：Team、Current、Condition。");
         var hasTeamId = !string.IsNullOrWhiteSpace(team.TeamId);
         if (hasTeamId && mode != QuickRunTeamMode.Team)
-            throw new InvalidOperationException("只有 mode=Team 时才能传 teamId。");
+            throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest, "只有 mode=Team 时才能传 teamId。");
         return new QuickRunTeamChoice(mode, mode == QuickRunTeamMode.Team && hasTeamId ? team.TeamId : null);
     }
 
@@ -167,16 +192,91 @@ public sealed class BgiQuickRunCapability(QuickRunService quickRunService)
     {
         if (parameters is not { } value || value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return null;
         if (value.ValueKind != JsonValueKind.Object)
-            throw new InvalidOperationException("parameters 必须是 JSON 对象。");
+            throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest, "parameters 必须是 JSON 对象。");
         try
         {
             return JObject.Parse(value.GetRawText());
         }
         catch (Newtonsoft.Json.JsonException ex)
         {
-            throw new InvalidOperationException("parameters 不是有效的 JSON 对象：" + ex.Message, ex);
+            throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest, "parameters 不是有效的 JSON 对象：" + ex.Message, ex);
         }
     }
+
+    /// <summary>
+    /// 批量提交快速运行：按顺序逐项提交，单项失败不影响其他项，在结果中逐项说明。
+    /// </summary>
+    /// <param name="request">批量请求，含每项与单次提交相同的请求。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>逐项提交结果与成功、失败数量。</returns>
+    /// <exception cref="BgiExternalException">没有请求或数量超过上限。</exception>
+    public async Task<BgiQuickRunBatchStartResultDto> StartBatchAsync(BgiQuickRunBatchStartRequest request,
+        CancellationToken cancellationToken)
+    {
+        var runs = request.Runs ?? [];
+        if (runs.Count == 0)
+            throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest, "runs 至少需要一个快速运行请求。");
+        if (runs.Count > MaxBatchSize)
+            throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest, $"一次最多提交 {MaxBatchSize} 个快速运行请求。");
+
+        // 1. 索引只需就绪一次；逐项提交时仍按单项规则校验
+        await quickRunService.EnsureReadyAsync(cancellationToken).ConfigureAwait(false);
+        var results = new List<BgiQuickRunBatchItemResultDto>(runs.Count);
+        var succeeded = 0;
+        for (var index = 0; index < runs.Count; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var run = runs[index];
+            try
+            {
+                var started = await StartAsync(run, cancellationToken).ConfigureAwait(false);
+                succeeded++;
+                results.Add(new BgiQuickRunBatchItemResultDto
+                {
+                    Index = index,
+                    ItemKey = run.ItemKey,
+                    Ok = true,
+                    RunId = started.RunId,
+                    Name = started.Name
+                });
+            }
+            catch (BgiExternalException ex)
+            {
+                results.Add(new BgiQuickRunBatchItemResultDto
+                {
+                    Index = index,
+                    ItemKey = run.ItemKey,
+                    Ok = false,
+                    Code = ex.Code,
+                    Error = ex.Message
+                });
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException)
+            {
+                results.Add(new BgiQuickRunBatchItemResultDto
+                {
+                    Index = index,
+                    ItemKey = run.ItemKey,
+                    Ok = false,
+                    Code = BgiExternalErrorCodes.InvalidRequest,
+                    Error = ex.Message
+                });
+            }
+        }
+
+        return new BgiQuickRunBatchStartResultDto
+        {
+            Total = runs.Count,
+            Succeeded = succeeded,
+            Failed = runs.Count - succeeded,
+            Results = results
+        };
+    }
+
+    /// <summary>
+    /// 单次批量提交允许的最大条目数。
+    /// </summary>
+    private const int MaxBatchSize = 50;
 
     /// <summary>
     /// 同步启用的远程脚本仓库，并在同步后重建快速运行索引；单个仓库失败时在结果中说明。
@@ -234,7 +334,14 @@ public sealed class BgiQuickRunCapability(QuickRunService quickRunService)
     public async Task<BgiQuickRunRunDto> GetRunAsync(string runId, CancellationToken cancellationToken)
     {
         await quickRunService.EnsureIndexAsync(cancellationToken).ConfigureAwait(false);
-        return ToDto(await quickRunService.GetRunAsync(runId, cancellationToken).ConfigureAwait(false));
+        try
+        {
+            return ToDto(await quickRunService.GetRunAsync(runId, cancellationToken).ConfigureAwait(false));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            throw new BgiExternalException(BgiExternalErrorCodes.RunNotFound, ex.Message, ex);
+        }
     }
 
     /// <summary>
@@ -252,12 +359,19 @@ public sealed class BgiQuickRunCapability(QuickRunService quickRunService)
         timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
         try
         {
-            return ToDto(await quickRunService.WaitForRunAsync(runId, timeout.Token).ConfigureAwait(false));
+            try
+            {
+                return ToDto(await quickRunService.WaitForRunAsync(runId, timeout.Token).ConfigureAwait(false));
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // 等待超时后返回当前状态，调用方可继续等待
+                return ToDto(await quickRunService.GetRunAsync(runId, cancellationToken).ConfigureAwait(false));
+            }
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (KeyNotFoundException ex)
         {
-            // 等待超时后返回当前状态，调用方可继续等待
-            return ToDto(await quickRunService.GetRunAsync(runId, cancellationToken).ConfigureAwait(false));
+            throw new BgiExternalException(BgiExternalErrorCodes.RunNotFound, ex.Message, ex);
         }
     }
 
@@ -285,22 +399,31 @@ public sealed class BgiQuickRunCapability(QuickRunService quickRunService)
 
         // 1. 解析用途
         if (!Enum.TryParse<QuickRunTeamSlot>(request.Purpose, true, out var slot) || !Enum.IsDefined(slot))
-            throw new InvalidOperationException($"未知的队伍用途“{request.Purpose}”，可用值：Combat、RouteCombat、Collect、Characters。");
+            throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest,
+                $"未知的队伍用途“{request.Purpose}”，可用值：Combat、RouteCombat、Collect、Characters。");
 
         // 2. 解析特定角色要求
         var character = QuickRunNeeds.None;
         if (slot == QuickRunTeamSlot.Characters)
         {
             if (!TryParseCharacter(request.Character, out character))
-                throw new InvalidOperationException($"未知的特定角色要求“{request.Character}”，可用值："
+                throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest,
+                    $"未知的特定角色要求“{request.Character}”，可用值："
                     + string.Join("、", QuickRunNeedsExtensions.AllCharacters) + "。");
         }
 
         // 3. 解析新的队伍选择
         var choice = await ResolveTeamChoiceAsync(request, slot, cancellationToken).ConfigureAwait(false);
 
-        // 4. 保存后返回最新状态
-        await quickRunService.SetTeamAsync(slot, character, choice, cancellationToken).ConfigureAwait(false);
+        // 4. 保存后返回最新状态；队伍不存在或选择不合法属于请求错误
+        try
+        {
+            await quickRunService.SetTeamAsync(slot, character, choice, cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest, ex.Message, ex);
+        }
         return BuildTeamsDto();
     }
 
@@ -363,18 +486,28 @@ public sealed class BgiQuickRunCapability(QuickRunService quickRunService)
         var hasMode = !string.IsNullOrWhiteSpace(request.Mode);
         var hasTeamId = !string.IsNullOrWhiteSpace(request.TeamId);
         if (hasPartyName && (hasMode || hasTeamId))
-            throw new InvalidOperationException("填写 partyName 时不能同时传 mode 或 teamId。");
+            throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest, "填写 partyName 时不能同时传 mode 或 teamId。");
         if (hasPartyName)
-            return await quickRunService.GetOrAddPartyChoiceAsync(request.PartyName!, slot == QuickRunTeamSlot.Combat, cancellationToken)
-                .ConfigureAwait(false);
+        {
+            try
+            {
+                return await quickRunService.GetOrAddPartyChoiceAsync(request.PartyName!, slot == QuickRunTeamSlot.Combat, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (InvalidOperationException ex)
+            {
+                throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest, ex.Message, ex);
+            }
+        }
         if (!hasMode && !hasTeamId) return null;
         if (!hasMode)
-            throw new InvalidOperationException("传 teamId 时必须同时传 mode=Team。");
+            throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest, "传 teamId 时必须同时传 mode=Team。");
         if (!Enum.TryParse<QuickRunTeamMode>(request.Mode, true, out var mode) || !Enum.IsDefined(mode)
             || int.TryParse(request.Mode, out _))
-            throw new InvalidOperationException($"未知的队伍来源“{request.Mode}”，可用值：Team、Current、Condition。");
+            throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest,
+                $"未知的队伍来源“{request.Mode}”，可用值：Team、Current、Condition。");
         if (hasTeamId && mode != QuickRunTeamMode.Team)
-            throw new InvalidOperationException("只有 mode=Team 时才能传 teamId。");
+            throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest, "只有 mode=Team 时才能传 teamId。");
         return new QuickRunTeamChoice(mode, mode == QuickRunTeamMode.Team ? request.TeamId : null);
     }
 
@@ -399,7 +532,14 @@ public sealed class BgiQuickRunCapability(QuickRunService quickRunService)
     public async Task StopAsync(string runId, CancellationToken cancellationToken)
     {
         await quickRunService.EnsureIndexAsync(cancellationToken).ConfigureAwait(false);
-        await quickRunService.StopAsync(runId, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await quickRunService.StopAsync(runId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            throw new BgiExternalException(BgiExternalErrorCodes.RunNotFound, ex.Message, ex);
+        }
     }
 
     /// <summary>

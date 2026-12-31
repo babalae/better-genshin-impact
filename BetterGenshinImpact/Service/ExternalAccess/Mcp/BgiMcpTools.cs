@@ -113,6 +113,32 @@ public sealed class BgiMcpTools
     }
 
     /// <summary>
+    /// 批量提交快速运行；单项失败不影响其他项。
+    /// </summary>
+    /// <param name="runs">快速运行请求数组，每项字段与 start_quick_run 相同。</param>
+    /// <param name="cancellationToken">MCP 请求取消令牌。</param>
+    /// <returns>逐项提交结果。</returns>
+    [McpServerTool(Name = "start_quick_run_batch", UseStructuredContent = true)]
+    [Description("批量提交多次 BetterGI“快速运行”，按顺序逐项提交，单项失败不影响其他项，最多 50 项。runs 是 JSON 数组，每项字段与 start_quick_run 相同（itemKey 必填，其余可选）。返回每项的 runId 或失败错误码与原因。")]
+    public Task<BgiQuickRunBatchStartResultDto> StartQuickRunBatchAsync(
+        [Description("快速运行请求数组，每项字段与 start_quick_run 相同：itemKey 必填，可选 ignoresCooldown、skipsCharacterRoutes、confirm、routeOption、teamMode、teamId、parameters")] JsonElement runs,
+        CancellationToken cancellationToken)
+    {
+        if (runs.ValueKind != JsonValueKind.Array)
+            throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest, "runs 必须是 JSON 数组。");
+        IReadOnlyList<BgiQuickRunStartRequest> requests;
+        try
+        {
+            requests = JsonSerializer.Deserialize<List<BgiQuickRunStartRequest>>(runs.GetRawText(), JsonSerializerOptions.Web) ?? [];
+        }
+        catch (JsonException ex)
+        {
+            throw new BgiExternalException(BgiExternalErrorCodes.InvalidRequest, "runs 不是有效的快速运行请求数组：" + ex.Message, ex);
+        }
+        return _capabilityService.StartQuickRunsBatchAsync(new BgiQuickRunBatchStartRequest { Runs = requests }, cancellationToken);
+    }
+
+    /// <summary>
     /// 同步启用的远程脚本仓库，并在同步后重建快速运行索引。
     /// </summary>
     /// <param name="cancellationToken">MCP 请求取消令牌。</param>
