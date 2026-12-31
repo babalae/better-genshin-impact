@@ -5,6 +5,7 @@ using BetterGenshinImpact.Service.Agent;
 using BetterGenshinImpact.Service.Agent.Source;
 using BetterGenshinImpact.Service.Agent.Tools;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
+using BetterGenshinImpact.ViewModel.Pages.Agent;
 
 namespace BetterGenshinImpact.UnitTest.ServiceTests.Agent;
 
@@ -49,6 +50,17 @@ public class AgentToolTests
         }
 
         Assert.Equal(ExpectedCategories.Count, actual.Count);
+    }
+
+    /// <summary>等待文案对应的操作都存在：写错或操作改名后，文案不会出现，也没有报错。</summary>
+    [Fact]
+    public void WaitingTexts_ShouldMatchExistingOperations()
+    {
+        // 包括助手自带的工具，它们不对外提供
+        var ids = typeof(AgentService).Assembly.GetTypes().Where(type => type.Namespace?.StartsWith("BetterGenshinImpact.Service.", StringComparison.Ordinal) == true)
+            .SelectMany(type => type.GetMethods()).Select(method => method.GetCustomAttribute<ExternalOperationAttribute>()?.Id).OfType<string>().ToArray();
+        Assert.All(AgentWaitingTexts.Operations.SelectMany(item => item.Operations),
+            prefix => Assert.Contains(ids, id => id.StartsWith(prefix, StringComparison.Ordinal)));
     }
 
     /// <summary>默认使用自动模式：只有删除、退出和不能撤销的修改要问。新增修改类操作时在这里登记，确认它要不要问。</summary>

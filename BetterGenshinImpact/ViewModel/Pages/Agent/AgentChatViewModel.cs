@@ -50,6 +50,9 @@ public sealed partial class AgentChatViewModel : ObservableObject
     /// <summary>助手设置，用来提示模型不能调用工具。</summary>
     public AgentConfig Settings { get; }
 
+    /// <summary>等待回复时的一句话。</summary>
+    public AgentWaitingHint Waiting { get; }
+
     /// <summary>输入框中的文字。</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SendCommand))]
@@ -87,9 +90,10 @@ public sealed partial class AgentChatViewModel : ObservableObject
     private INotifyCollectionChanged? _items;
 
     /// <summary>建立对话区。</summary>
-    public AgentChatViewModel(AgentService service, AllConfig config, IPuloniaAccountService accounts, AgentNavigator navigator, AgentSidePanel panel)
+    public AgentChatViewModel(AgentService service, AllConfig config, IPuloniaAccountService accounts, AgentNavigator navigator, AgentSidePanel panel, AgentWaitingHint waiting)
     {
         Service = service;
+        Waiting = waiting;
         _accounts = accounts;
         _navigator = navigator;
         _panel = panel;

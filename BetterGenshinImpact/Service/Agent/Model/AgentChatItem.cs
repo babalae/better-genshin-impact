@@ -87,6 +87,9 @@ public sealed partial class AgentStep : ObservableObject
     /// <summary>调用标识，用来对应结果。</summary>
     public required string CallId { get; init; }
 
+    /// <summary>操作 ID。</summary>
+    public string OperationId { get; init; } = string.Empty;
+
     /// <summary>名称。</summary>
     public required string Title { get; init; }
 

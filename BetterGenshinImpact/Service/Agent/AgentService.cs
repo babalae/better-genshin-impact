@@ -482,6 +482,7 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
         group.Steps.Add(new AgentStep
         {
             CallId = call.CallId,
+            OperationId = tool?.OperationId ?? call.Name,
             Title = title,
             Arguments = AgentApprovalDescriber.FormatArguments(tool?.OperationId, arguments)
         });

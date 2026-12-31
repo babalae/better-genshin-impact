@@ -741,12 +741,19 @@
                         </Style>
                     </StackPanel.Style>
                     <ItemsControl Focusable="False" ItemsSource="{Binding Service.Conversation.Items, Mode=OneWay}" />
-                    <ui:ProgressRing Width="18"
-                                     Height="18"
-                                     Margin="0,0,0,12"
-                                     HorizontalAlignment="Left"
-                                     IsIndeterminate="True"
-                                     Visibility="{Binding Service.IsBusy, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    <!--  正在回复：转圈，旁边是一句随进展变化的话  -->
+                    <DockPanel Margin="0,0,0,12" Visibility="{Binding Service.IsBusy, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <ui:ProgressRing Width="14"
+                                         Height="14"
+                                         Margin="0,2,0,0"
+                                         VerticalAlignment="Top"
+                                         IsIndeterminate="True" />
+                        <TextBlock Margin="8,0,0,0"
+                                   FontSize="12.5"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Text="{Binding Waiting.Text, Mode=OneWay}"
+                                   TextWrapping="Wrap" />
+                    </DockPanel>
                 </StackPanel>
             </ScrollViewer>
         </Grid>

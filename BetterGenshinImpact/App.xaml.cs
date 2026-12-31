@@ -403,6 +403,7 @@ public partial class App : Application
                 services.AddView<KeyBindingsSettingsPage, KeyBindingsSettingsPageViewModel>();
                 services.AddView<GuideWindowSettingsPage, GuideWindowSettingsPageViewModel>();
                 services.AddView<PluginsPage, PluginsPageViewModel>();
+                services.AddSingleton<AgentWaitingHint>();
                 services.AddSingleton<AgentChatViewModel>();
                 services.AddSingleton<AgentConnectionViewModel>();
                 services.AddSingleton<AgentSidePanel>();
