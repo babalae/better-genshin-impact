@@ -29,7 +29,7 @@ public sealed class ExternalWebServerTests : IDisposable
     public ExternalWebServerTests()
     {
         _tokens = new ExternalAccessTokenService(Path.Combine(_directory, "token.json"));
-        _tokens.EnsureToken();
+        _tokens.EnsureTokens();
     }
 
     /// <inheritdoc />
@@ -45,11 +45,38 @@ public sealed class ExternalWebServerTests : IDisposable
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Equal(ExternalErrorCodes.Unauthorized, await ReadErrorCodeAsync(response));
         // 只有日志 WebSocket 接受地址中的令牌
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"scripts?access_token={_tokens.Token}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"scripts?access_token={_tokens.GetToken(ExternalAccessTokenKind.Full)}")).StatusCode);
 
         Assert.Equal(HttpStatusCode.OK, (await server.Client.GetAsync("scripts")).StatusCode);
-        _tokens.RegenerateToken();
+        _tokens.RegenerateToken(ExternalAccessTokenKind.Limited);
+        Assert.Equal(HttpStatusCode.OK, (await server.Client.GetAsync("scripts")).StatusCode);
+        _tokens.RegenerateToken(ExternalAccessTokenKind.Full);
         Assert.Equal(HttpStatusCode.Unauthorized, (await server.Client.GetAsync("scripts")).StatusCode);
+    }
+
+    /// <summary>受限令牌可以查看和控制，不能使用管理级操作；MCP 中看不到也不能调用这些工具。</summary>
+    [Fact]
+    public async Task LimitedToken_ShouldNotUseManageOperations()
+    {
+        await using var server = await StartAsync();
+        Assert.Equal(HttpStatusCode.NoContent, (await server.Client.PostAsync("input", null)).StatusCode);
+        Assert.Contains("input_perform", await ListToolsAsync());
+
+        server.Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _tokens.GetToken(ExternalAccessTokenKind.Limited));
+        Assert.Equal(HttpStatusCode.OK, (await server.Client.GetAsync("scripts")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await server.Client.PostAsync("activity/resume", null)).StatusCode);
+        var denied = await server.Client.PostAsync("input", null);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal(ExternalErrorCodes.Forbidden, await ReadErrorCodeAsync(denied));
+
+        var tools = await ListToolsAsync();
+        Assert.Contains("activity_resume", tools);
+        Assert.DoesNotContain("input_perform", tools);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CallMcpAsync(server.Client, "tools/call",
+            new JsonObject { ["name"] = "input_perform", ["arguments"] = new JsonObject() }));
+
+        async Task<string[]> ListToolsAsync() => (await CallMcpAsync(server.Client, "tools/list", new JsonObject()))["tools"]!
+            .AsArray().Select(item => (string)item!["name"]!).ToArray();
     }
 
     /// <summary>拒绝非本机 Host，允许网页跨域调用。</summary>
@@ -142,7 +169,7 @@ public sealed class ExternalWebServerTests : IDisposable
         var port = GetFreePort();
         var first = await CreateServer().StartAsync(port, default);
         using var client = new HttpClient { BaseAddress = GetBaseAddress(port) };
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _tokens.Token);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _tokens.GetToken(ExternalAccessTokenKind.Full));
         using var stream = await client.GetAsync("events", HttpCompletionOption.ResponseHeadersRead);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await first.StopAsync(timeout.Token);
@@ -240,7 +267,7 @@ public sealed class ExternalWebServerTests : IDisposable
         var port = GetFreePort();
         var application = await CreateServer().StartAsync(port, default);
         var client = new HttpClient { BaseAddress = GetBaseAddress(port) };
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _tokens.Token);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _tokens.GetToken(ExternalAccessTokenKind.Full));
         return new TestServer(application, client);
     }
 
@@ -298,6 +325,11 @@ public sealed class ExternalWebServerTests : IDisposable
 
         [ExternalOperation("activity.pause", ExternalAccessLevel.Control, "状态不允许", Exposure = ExternalExposure.Public)]
         public void Pause() => throw new InvalidOperationException("没有正在运行的任务。");
+
+        [ExternalOperation("input.perform", ExternalAccessLevel.Manage, "受限令牌不能使用", Exposure = ExternalExposure.Public)]
+        public void PerformInput()
+        {
+        }
 
         [ExternalOperation("runtime.start", ExternalAccessLevel.Control, "后台工作", Exposure = ExternalExposure.Public, StartsBackgroundWork = true)]
         public void Start()

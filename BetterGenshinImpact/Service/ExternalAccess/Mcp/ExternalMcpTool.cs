@@ -31,6 +31,9 @@ internal sealed partial class ExternalMcpTool(IExternalOperationInvoker operatio
     /// <inheritdoc />
     public override IReadOnlyList<object> Metadata => [];
 
+    /// <summary>操作的权限级别。</summary>
+    public ExternalAccessLevel Level => operation.Info.Level;
+
     /// <summary>操作 ID 转换为工具名，例如 <c>quickRun.start</c> 转换为 <c>quick_run_start</c>。</summary>
     internal static string ToToolName(string operationId)
         => UpperCaseLetter().Replace(operationId.Replace('.', '_'), match => "_" + match.Value.ToLowerInvariant());

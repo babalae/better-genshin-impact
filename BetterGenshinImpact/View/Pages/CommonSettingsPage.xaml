@@ -7,6 +7,7 @@
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:pages="clr-namespace:BetterGenshinImpact.ViewModel.Pages"
       xmlns:config="clr-namespace:BetterGenshinImpact.Core.Config"
+      xmlns:externalAccess="clr-namespace:BetterGenshinImpact.Service.ExternalAccess"
       xmlns:media="clr-namespace:System.Windows.Media;assembly=PresentationCore"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
@@ -204,7 +205,7 @@
                     <ui:TextBlock Grid.Row="0" FontTypography="Body" Text="MCP Streamable HTTP" />
                     <ui:TextBlock Grid.Row="1"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="{i18n:T 在 /mcp 暴露与 HTTP API 相同的共享能力}"
+                                  Text="{i18n:T 供 AI 客户端查看状态和执行任务，地址为 /mcp}"
                                   TextWrapping="Wrap" />
                     <ui:ToggleSwitch Grid.Row="0"
                                      Grid.RowSpan="2"
@@ -237,13 +238,13 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0">
-                        <ui:TextBlock FontTypography="Body" Text="{i18n:T 访问令牌}" />
+                        <ui:TextBlock FontTypography="Body" Text="{i18n:T 完全访问令牌}" />
                         <ui:TextBlock Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                      Text="{i18n:T HTTP API、MCP 和实时日志共用；令牌等于本机 BetterGI 的控制权，请勿泄露}"
+                                      Text="{i18n:T 可以使用全部功能，网页版使用；等于本机 BetterGI 的控制权，请勿泄露}"
                                       TextWrapping="Wrap" />
                         <ui:TextBlock Margin="0,4,0,0"
                                       FontFamily="Consolas"
-                                      Text="{Binding MaskedExternalAccessToken}" />
+                                      Text="{Binding MaskedExternalAccessToken, Mode=OneWay}" />
                     </StackPanel>
                     <StackPanel Grid.Column="1"
                                 Margin="16,0,24,0"
@@ -251,8 +252,38 @@
                                 Orientation="Horizontal">
                         <ui:Button Margin="0,0,8,0"
                                    Command="{Binding CopyExternalAccessTokenCommand}"
+                                   CommandParameter="{x:Static externalAccess:ExternalAccessTokenKind.Full}"
                                    Content="{i18n:T 复制}" />
                         <ui:Button Command="{Binding RegenerateExternalAccessTokenCommand}"
+                                   CommandParameter="{x:Static externalAccess:ExternalAccessTokenKind.Full}"
+                                   Content="{i18n:T 重新生成}" />
+                    </StackPanel>
+                </Grid>
+                <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+                <Grid Margin="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <ui:TextBlock FontTypography="Body" Text="{i18n:T 受限令牌}" />
+                        <ui:TextBlock Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
+                                      Text="{i18n:T 供 QQ 机器人等程序使用：可以查看状态、开始和停止任务，不能修改计划和设置、操作键鼠或退出软件}"
+                                      TextWrapping="Wrap" />
+                        <ui:TextBlock Margin="0,4,0,0"
+                                      FontFamily="Consolas"
+                                      Text="{Binding MaskedLimitedAccessToken, Mode=OneWay}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1"
+                                Margin="16,0,24,0"
+                                VerticalAlignment="Center"
+                                Orientation="Horizontal">
+                        <ui:Button Margin="0,0,8,0"
+                                   Command="{Binding CopyExternalAccessTokenCommand}"
+                                   CommandParameter="{x:Static externalAccess:ExternalAccessTokenKind.Limited}"
+                                   Content="{i18n:T 复制}" />
+                        <ui:Button Command="{Binding RegenerateExternalAccessTokenCommand}"
+                                   CommandParameter="{x:Static externalAccess:ExternalAccessTokenKind.Limited}"
                                    Content="{i18n:T 重新生成}" />
                     </StackPanel>
                 </Grid>

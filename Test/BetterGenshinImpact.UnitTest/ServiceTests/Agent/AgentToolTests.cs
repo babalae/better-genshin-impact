@@ -72,7 +72,7 @@ public class AgentToolTests
     [Theory]
     [InlineData("runtime.screenshot", ExternalAccessLevel.Read, AgentOperationCategory.Screen)]
     [InlineData("screen.readText", ExternalAccessLevel.Read, AgentOperationCategory.Screen)]
-    [InlineData("input.perform", ExternalAccessLevel.Control, AgentOperationCategory.Input)]
+    [InlineData("input.perform", ExternalAccessLevel.Manage, AgentOperationCategory.Input)]
     public void ScreenAndInput_ShouldAskInConfirmMode(string operationId, ExternalAccessLevel level, AgentOperationCategory expected)
     {
         var category = AgentApprovalPolicy.GetCategory(operationId, level);

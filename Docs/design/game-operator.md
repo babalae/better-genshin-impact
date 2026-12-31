@@ -48,7 +48,7 @@
 | `screen.getColor` | `GET /screen/color` | 只读 | 一个位置的颜色 |
 | `screen.findColor` | `GET /screen/color-blocks` | 只读 | 颜色相近的部分及其比例 |
 | `runtime.activateWindow` | `POST /runtime/activate-window` | 控制 | 切到前台 |
-| `input.perform` | `POST /input` | 控制 | 依次执行一组键鼠动作 |
+| `input.perform` | `POST /input` | 管理 | 依次执行一组键鼠动作 |
 
 参数和示例见[外部接口文档](../api/external-api.md#看画面和操作键鼠)。
 

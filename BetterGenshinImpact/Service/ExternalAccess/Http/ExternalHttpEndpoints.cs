@@ -52,6 +52,11 @@ internal static class ExternalHttpEndpoints
     {
         try
         {
+            if (operation.Info.Level > context.GetAccessLevel())
+            {
+                throw new ExternalAccessException(ExternalErrorCodes.Forbidden, "受限令牌不能使用这个操作，请改用完全访问令牌。");
+            }
+
             var arguments = await ReadArgumentsAsync(context.Request, context.RequestAborted);
             var result = await operations.InvokeAsync(operation.Id, arguments, context.RequestAborted);
             await WriteResultAsync(context, result, operation.Info.StartsBackgroundWork);

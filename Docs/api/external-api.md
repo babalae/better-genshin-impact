@@ -6,11 +6,11 @@ BetterGI 在本机提供 HTTP API、事件流、实时日志和 MCP，供网页�
 
 ### 1. 启用接口
 
-在软件“设置”页的外部访问服务中启用 HTTP API（需要 MCP 或实时日志时一并启用），立即生效，然后复制访问令牌。
+在软件“设置”页的外部访问服务中启用 HTTP API（需要 MCP 或实时日志时一并启用），立即生效，然后按用途复制[令牌](#令牌与级别)：网页版用完全访问令牌，机器人等程序用受限令牌。
 
 - 默认地址：`http://127.0.0.1:30648/api/v1`，下文的路径都相对这个地址。
 - 接口只监听本机，其他设备不能直接访问。
-- 令牌等于这台电脑上 BetterGI 的控制权，不要公开。机器人必须自己限制哪些用户和群可以发指令。
+- 令牌不要公开。BetterGI 不认识 QQ 用户，机器人必须自己限制哪些用户和群可以发指令。
 
 ### 2. 发送请求
 
@@ -91,7 +91,7 @@ curl -X POST http://127.0.0.1:30648/api/v1/runs \
 | --- | --- | --- | --- |
 | `invalid_argument` | 400 | 参数不正确 | 修改请求 |
 | `unauthorized` | 401 | 令牌缺失或错误 | 重新复制令牌；重新生成后旧令牌立即失效 |
-| `forbidden` | 403 | 操作被禁止，例如新增 Shell 任务 | 在软件中操作 |
+| `forbidden` | 403 | 受限令牌使用了管理级接口，或操作被禁止，例如新增 Shell 任务 | 改用完全访问令牌，或在软件中操作 |
 | `not_found` | 404 | 账号、计划、运行等不存在，或地址写错 | 重新查询列表 |
 | `busy` | 409 | 已有任务在运行、同一计划还没跑完，或打开游戏时有冲突，见下表 | 等待，或先停止 |
 | `runtime_not_running` | 409 | 游戏没有打开，或还不能截图和操作 | 先调用 `POST /runtime/start` |
@@ -110,14 +110,23 @@ curl -X POST http://127.0.0.1:30648/api/v1/runs \
 | `kind`、`id`、`name`、`paused` | 已有任务在运行，不能演奏或操作键鼠 | `POST /activity/stop`；操作键鼠前暂停也可以 |
 | `account`、`place` | 账号正开在别处，或要用的地方正开着别的账号 | 对 `account` 调用 `POST /runtime/close-game` |
 
-### 级别
+### 令牌与级别
 
-接口分为只读、控制、管理三级。目前只有一个令牌，拥有全部权限；MCP 用级别标记工具是否只读、是否有破坏性。
+接口分为三级，两种令牌能使用的级别不同：
+
+| 级别 | 包括 | 完全访问令牌 | 受限令牌 |
+| --- | --- | --- | --- |
+| 只读 | 查询状态和列表、截图、识别画面、事件流、实时日志 | 可以 | 可以 |
+| 控制 | 开始、停止和暂停任务，打开和关闭游戏，开关功能 | 可以 | 可以 |
+| 管理 | 修改或删除保存的数据、直接操作键鼠、退出软件 | 可以 | 返回 `forbidden` |
+
+- 两种令牌各有一个，可以分别重新生成，互不影响。
+- 使用受限令牌连接 MCP 时，工具列表中没有管理级的工具。
 
 ### 公开与不公开
 
 - **公开**的接口供任何外部程序使用，发布后保持兼容，有对应的 MCP 工具。
-- **不公开**的接口供网页版和软件内的 AI 助手使用，例如编辑计划、修改设置。令牌相同，也能调用，但参数和返回内容直接使用软件的内部结构，会随版本变化，也没有 MCP 工具。机器人等程序不要依赖它们。
+- **不公开**的接口供网页版和软件内的 AI 助手使用，例如编辑计划、修改设置。其他程序也能调用，但参数和返回内容直接使用软件的内部结构，会随版本变化，也没有 MCP 工具。机器人等程序不要依赖它们。
 
 [接口描述](#接口描述)中的 `x-exposure` 为 `public` 或 `firstParty`，对应这两类。
 
@@ -182,7 +191,7 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 
 ## MCP
 
-地址为 `http://127.0.0.1:30648/mcp`，使用 Streamable HTTP，令牌与 HTTP 接口相同：
+地址为 `http://127.0.0.1:30648/mcp`，使用 Streamable HTTP，令牌与 HTTP 接口相同。需要 AI 操作键鼠时用完全访问令牌，否则用受限令牌：
 
 ```json
 {
@@ -231,7 +240,7 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 | [`GET /health`](#get-health) | 检查 BetterGI 是否正常运行 | 只读 | 是 |
 | [`GET /version`](#get-version) | 取得 BetterGI 版本和接口版本 | 只读 | 是 |
 | [`GET /system/update`](#get-systemupdate) | 检查 BetterGI 是否有新的稳定版本 | 只读 | 否 |
-| [`POST /system/shutdown`](#post-systemshutdown) | 退出 BetterGI | 控制 | 是 |
+| [`POST /system/shutdown`](#post-systemshutdown) | 退出 BetterGI | 管理 | 是 |
 | [`GET /logs`](#get-logs) | 查询最近的日志 | 只读 | 是 |
 
 **看画面和操作键鼠**
@@ -245,7 +254,7 @@ ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 | [`PUT /screen/templates/{name}`](#put-screentemplatesname) | 保存一张模板图片 | 控制 | 是 |
 | [`GET /screen/color`](#get-screencolor) | 取得一个位置的颜色 | 只读 | 是 |
 | [`GET /screen/color-blocks`](#get-screencolor-blocks) | 查找颜色相近的部分 | 只读 | 是 |
-| [`POST /input`](#post-input) | 依次执行一组键盘和鼠标动作 | 控制 | 是 |
+| [`POST /input`](#post-input) | 依次执行一组键盘和鼠标动作 | 管理 | 是 |
 
 **实时触发**
 
@@ -730,7 +739,7 @@ GET /system/update
 
 退出 BetterGI，全部账号正在运行的任务也会停止，云原神和桌面分身会一并关闭。
 
-操作 ID `system.shutdown` · MCP 工具 `system_shutdown` · 级别：控制
+操作 ID `system.shutdown` · MCP 工具 `system_shutdown` · 级别：管理
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -1013,7 +1022,7 @@ GET /screen/color-blocks?color=FFCC32&x=0&y=900&width=960&height=180
 
 操作游戏的键盘和鼠标：依次执行一组动作，全部做完才返回。
 
-操作 ID `input.perform` · MCP 工具 `input_perform` · 级别：控制
+操作 ID `input.perform` · MCP 工具 `input_perform` · 级别：管理
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |

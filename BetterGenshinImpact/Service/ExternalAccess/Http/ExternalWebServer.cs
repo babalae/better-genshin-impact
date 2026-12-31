@@ -89,10 +89,23 @@ internal sealed class ExternalWebServer(
         if (features.Mcp)
         {
             // 工具说明会占用外部 AI 的上下文，只提供公开的操作
-            builder.Services.AddMcpServer()
-                .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
-                .WithTools(operations.Available.Where(operation => operation.Info.Exposure == ExternalExposure.Public)
-                    .Select(operation => new ExternalMcpTool(operations, operation)));
+            var tools = operations.Available.Where(operation => operation.Info.Exposure == ExternalExposure.Public)
+                .Select(operation => new ExternalMcpTool(operations, operation)).ToArray();
+            builder.Services.AddMcpServer().WithHttpTransport(options =>
+            {
+                options.SessionMode = HttpServerSessionMode.Stateless;
+                // 无状态时每个请求都会执行；令牌不能使用的工具既不列出，也不能调用
+                options.ConfigureSessionOptions = (context, server, _) =>
+                {
+                    server.ToolCollection = [];
+                    foreach (var tool in tools.Where(tool => tool.Level <= context.GetAccessLevel()))
+                    {
+                        server.ToolCollection.Add(tool);
+                    }
+
+                    return Task.CompletedTask;
+                };
+            });
         }
 
         var app = builder.Build();

@@ -28,7 +28,7 @@
 
 打开第一个开关时开始监听，关闭最后一个开关时停止监听并断开全部连接。三项功能共用一个端口，因此切换其中一项或修改端口时会重新监听，已有连接会短暂断开，由调用方重新连接。未完成的请求最多等待 2 秒。启动失败（例如端口被占用）时开关保持打开，再次修改开关或端口会重试。
 
-访问令牌单独保存在 `User/ExternalAccess/token.json`。任一功能启用且没有令牌时，服务会生成 256-bit 随机值，转换为无填充的 Base64Url 字符串并立即保存。重新生成后旧令牌立即失效。设置页只显示脱敏值，提供复制和重新生成操作。BetterGI 不向 WebView2 页面自动注入令牌，调用页面必须自行提供。
+访问令牌单独保存在 `User/ExternalAccess/token.json`。令牌分为完全访问和受限两种，权限见[权限级别和令牌](external-api.md#34-权限级别和令牌)。任一功能启用且缺少某种令牌时，服务会生成 256-bit 随机值，转换为无填充的 Base64Url 字符串并立即保存。两种令牌分别重新生成，重新生成后旧令牌立即失效。设置页只显示脱敏值，提供复制和重新生成操作。BetterGI 不向 WebView2 页面自动注入令牌，调用页面必须自行提供。
 
 服务在其他后台服务全部启动后才开始监听，接口可用时软件已经能响应操作。
 
@@ -38,10 +38,10 @@ MCP 使用 `ModelContextProtocol.AspNetCore` 的无状态 Streamable HTTP 传输
 
 ## 鉴权、CORS 与本机边界
 
-- HTTP API（包括接口描述 `/api/v1/openapi.json`）与 MCP 要求 `Authorization: Bearer <token>`，缺失或错误时返回 `401`。
+- HTTP API（包括接口描述 `/api/v1/openapi.json`）与 MCP 要求 `Authorization: Bearer <token>`，缺失或错误时返回 `401`，受限令牌使用管理级操作时返回 `403`。
 - 令牌通过固定时间比较校验，服务日志不得记录令牌。
 - CORS 允许任意 Origin、Header 和 Method，不允许 Cookie 或 credentials；预检 `OPTIONS` 不要求鉴权。在线的网页版因此可以直接访问本机接口，BetterGI 自身不提供网页。
-- WebSocket 日志同样需要令牌。浏览器不能为 WebSocket 设置请求头，因此只有这个地址另外接受 `?access_token=<token>`。日志可能包含路径、脚本名、异常堆栈等信息。
+- WebSocket 日志同样需要令牌，两种都可以。浏览器不能为 WebSocket 设置请求头，因此只有这个地址另外接受 `?access_token=<token>`。日志可能包含路径、脚本名、异常堆栈等信息。
 - Kestrel 只监听 loopback；额外的 Host 校验只接受 `localhost` 或 loopback IP，降低 DNS rebinding 风险。
 
 ## WebSocket 日志协议

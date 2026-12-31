@@ -2,7 +2,7 @@ using System;
 
 namespace BetterGenshinImpact.Service.ExternalAccess.Core;
 
-/// <summary>对外操作的权限级别。</summary>
+/// <summary>对外操作的权限级别，从低到高；受限令牌不能使用管理级操作。</summary>
 public enum ExternalAccessLevel
 {
     /// <summary>只读。</summary>
@@ -11,7 +11,7 @@ public enum ExternalAccessLevel
     /// <summary>启动、停止、开关。</summary>
     Control,
 
-    /// <summary>修改或删除保存的数据。</summary>
+    /// <summary>修改或删除保存的数据、直接操作键鼠、退出软件。</summary>
     Manage
 }
 
