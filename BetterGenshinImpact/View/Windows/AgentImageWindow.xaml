@@ -7,7 +7,7 @@
                  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  xmlns:vm="clr-namespace:BetterGenshinImpact.ViewModel.Windows"
-                 Title="{i18n:T 截取的画面}"
+                 Title="{i18n:T 查看图片}"
                  Width="1000"
                  Height="680"
                  MinWidth="480"
@@ -23,7 +23,7 @@
                  WindowBackdropType="Mica"
                  WindowStartupLocation="CenterOwner"
                  mc:Ignorable="d">
-    <!--  放大查看助手截取的画面：左右方向键切换，Esc 关闭  -->
+    <!--  放大查看对话中的图片：左右方向键切换，Esc 关闭  -->
     <ui:FluentWindow.Resources>
         <converters:ImageFileConverter x:Key="ImageFile" />
         <Style x:Key="SwitchButton" BasedOn="{StaticResource {x:Type ui:Button}}" TargetType="ui:Button">
@@ -48,12 +48,12 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <ui:TitleBar Title="{i18n:T 截取的画面}" ShowMinimize="False" />
+        <ui:TitleBar Title="{i18n:T 查看图片}" ShowMinimize="False" />
         <Image Grid.Row="1"
                Margin="16,4"
                RenderOptions.BitmapScalingMode="HighQuality"
                Source="{Binding Current.Path, Mode=OneWay, Converter={StaticResource ImageFile}, TargetNullValue={x:Null}}" />
-        <!--  截取时间在左，切换按钮居中  -->
+        <!--  保存时间在左，切换按钮居中  -->
         <Grid Grid.Row="2" Margin="16,6,16,12">
             <TextBlock HorizontalAlignment="Left"
                        VerticalAlignment="Center"

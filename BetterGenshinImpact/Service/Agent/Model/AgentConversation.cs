@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -23,6 +24,15 @@ public sealed partial class AgentConversation : ObservableObject
 
     /// <summary>界面上显示的内容。</summary>
     public ObservableCollection<AgentChatItem> Items { get; init; } = [];
+
+    /// <summary>对话中的全部图片，最早的在前。</summary>
+    [JsonIgnore]
+    public IEnumerable<AgentImage> Images => Items.SelectMany(item => item switch
+    {
+        AgentUserMessage message => message.Images,
+        AgentApproval { Image: { } image } => [image],
+        _ => []
+    });
 
     /// <summary>用户允许后不再询问的操作类别。</summary>
     public HashSet<AgentOperationCategory> GrantedCategories { get; init; } = [];

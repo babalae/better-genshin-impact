@@ -33,8 +33,11 @@ public abstract partial class AgentAccountItem : AgentChatItem
 /// <summary>用户发送的内容。</summary>
 public sealed class AgentUserMessage : AgentChatItem
 {
-    /// <summary>文字。</summary>
+    /// <summary>文字；只发送图片时为空。</summary>
     public required string Text { get; init; }
+
+    /// <summary>一起发送的图片。</summary>
+    public IReadOnlyList<AgentImage> Images { get; set; } = [];
 
     /// <summary>是否还没有交给模型。</summary>
     public bool IsPending { get; set; }

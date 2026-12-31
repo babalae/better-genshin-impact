@@ -6,6 +6,7 @@ using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.Agent;
 using BetterGenshinImpact.Service.Agent.Model;
+using BetterGenshinImpact.Service.ExternalAccess.Core;
 using Microsoft.Extensions.AI;
 using static BetterGenshinImpact.UnitTest.ServiceTests.Agent.ScriptedChatClient;
 
@@ -104,6 +105,44 @@ public sealed class AgentServiceTests : IDisposable
 
         restarted.Delete(restarted.Conversation.Id);
         Assert.False(Directory.Exists(Path.GetDirectoryName(Path.GetDirectoryName(path))));
+    }
+
+    /// <summary>用户发送的图片附在说的话后面，不受截取画面的数量限制，重新打开后仍然有；换成不能看图的模型时只发送说明。</summary>
+    [Fact]
+    public async Task UserImages_ShouldBeSentAndSaved()
+    {
+        _environment.Config.AgentConfig.SupportsImages = true;
+        _environment.Config.AgentConfig.Mode = AgentPermissionMode.Auto;
+        for (var i = 1; i <= 4; i++)
+        {
+            Client.Reply(Call("c" + i, "runtime_screenshot"));
+        }
+
+        Client.Reply(new TextContent("找到了。"));
+        await Service.SendAsync("找到这两个地方", new ExternalImage([1, 1], "image/jpeg"), new ExternalImage([2, 2], "image/png"));
+        foreach (var request in Client.Requests)
+        {
+            var contents = Assert.Single(request, message => message.Text.StartsWith("找到这两个地方", StringComparison.Ordinal)).Contents;
+            Assert.Equal([new byte[] { 1, 1 }, [2, 2]], contents.OfType<DataContent>().Select(image => image.Data.ToArray()));
+            Assert.Equal(["image/jpeg", "image/png"], contents.OfType<DataContent>().Select(image => image.MediaType));
+        }
+
+        Assert.Equal(2 + 3, FindImages(Client.Requests[^1]).Length);
+        Assert.Equal(2 + 4, Service.Conversation.Images.Count());
+
+        // 重新打开后只发送图片
+        Client.Reply(new TextContent("又一张。"));
+        var restarted = _environment.CreateService();
+        Assert.True(await restarted.OpenAsync(Service.Conversation.Id));
+        Assert.Equal(Service.Conversation.Images, restarted.Conversation.Images);
+        await restarted.SendAsync(string.Empty, new ExternalImage([3, 3], "image/jpeg"));
+        Assert.Equal(3 + 3, FindImages(Client.Requests[^1]).Length);
+
+        _environment.Config.AgentConfig.SupportsImages = false;
+        Client.Reply(new TextContent("看不到。"));
+        await restarted.SendAsync("这是什么");
+        Assert.Empty(FindImages(Client.Requests[^1]));
+        Assert.Contains(Client.Requests[^1], message => message.Text.Contains(restarted.Conversation.Images.Last().Name));
     }
 
     /// <summary>截图允许过之后不再询问，只显示成一行。</summary>

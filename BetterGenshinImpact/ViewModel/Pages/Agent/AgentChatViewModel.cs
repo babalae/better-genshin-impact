@@ -1,7 +1,9 @@
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.Agent;
 using BetterGenshinImpact.Service.Agent.Model;
+using BetterGenshinImpact.Service.ExternalAccess.Core;
 using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.View.Controls.Markdown;
 using BetterGenshinImpact.View.Pages;
@@ -11,6 +13,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Linq;
@@ -45,6 +48,9 @@ public sealed partial class AgentChatViewModel : ObservableObject
     /// <summary>切换到完全放行前的说明。</summary>
     private static string UnrestrictedWarning => I18nService.Instance.Translate("之后所有操作都不再询问，包括正在等你确认的，以及删除计划、清理空间、关闭游戏和退出软件，执行后可能无法恢复。\n\n助手读到的日志、脚本说明和游戏画面中，可能有诱导它做其他事情的内容。\n\n只对当前对话有效，新开或重新打开对话后恢复为平时的模式。");
 
+    /// <summary>粘贴的图片的最大边长；多数模型会自己缩小更大的图片，发送原图只会更慢。</summary>
+    private const int MaxImageSize = 2000;
+
     /// <summary>对话服务，消息直接绑定它的当前对话。</summary>
     public AgentService Service { get; }
 
@@ -59,6 +65,13 @@ public sealed partial class AgentChatViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(SendCommand))]
     [NotifyPropertyChangedFor(nameof(ShowsSend))]
     private string _input = string.Empty;
+
+    /// <summary>随输入框中的文字一起发送的图片。</summary>
+    public ObservableCollection<ExternalImage> Attachments { get; } = [];
+
+    /// <summary>图片没能附上的原因；没有问题时为 null。</summary>
+    [ObservableProperty]
+    private string? _attachmentError;
 
     /// <summary>对话是否还没有内容；此时显示示例。</summary>
     [ObservableProperty]
@@ -101,6 +114,11 @@ public sealed partial class AgentChatViewModel : ObservableObject
         accounts.CurrentAccountChanged += (_, _) => UpdateElsewhere(Service.Conversation.Items);
         service.Performed += approval => _ = ShowChangeAsync(approval);
         Settings = config.AgentConfig;
+        Attachments.CollectionChanged += (_, _) =>
+        {
+            SendCommand.NotifyCanExecuteChanged();
+            OnPropertyChanged(nameof(ShowsSend));
+        };
         service.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(AgentService.Conversation))
@@ -125,12 +143,62 @@ public sealed partial class AgentChatViewModel : ObservableObject
     private Task SendAsync()
     {
         var text = Input;
+        var images = Attachments.ToArray();
         Input = string.Empty;
-        return Service.SendAsync(text);
+        Attachments.Clear();
+        AttachmentError = null;
+        return Service.SendAsync(text, images);
     }
 
-    /// <summary>有内容时才能发送。</summary>
-    private bool CanSend() => !string.IsNullOrWhiteSpace(Input);
+    /// <summary>有文字或图片时才能发送。</summary>
+    private bool CanSend() => !string.IsNullOrWhiteSpace(Input) || Attachments.Count > 0;
+
+    /// <summary>附上剪贴板中的图片。</summary>
+    /// <param name="data">剪贴板内容。</param>
+    [RelayCommand]
+    private void PasteImages(IDataObject data)
+    {
+        if (!Settings.SupportsImages)
+        {
+            AttachmentError = I18nService.Instance.Translate("当前模型不能看图，或连接时没有测试过。可以在助手设置中更换模型或重新测试。");
+            return;
+        }
+
+        try
+        {
+            foreach (var image in DataObjectImages.ReadAsJpeg(data, MaxImageSize))
+            {
+                Attachments.Add(new ExternalImage(image, "image/jpeg"));
+            }
+
+            AttachmentError = null;
+        }
+        catch (Exception exception)
+        {
+            AttachmentError = string.Format(I18nService.Instance.Translate("读取图片失败：{0}"), exception.Message);
+        }
+    }
+
+    /// <summary>附上窗口当前账号的游戏画面。</summary>
+    [RelayCommand]
+    private async Task AttachScreenAsync()
+    {
+        try
+        {
+            Attachments.Add(await Service.CaptureScreenAsync());
+            AttachmentError = null;
+        }
+        catch (ExternalAccessException exception)
+        {
+            AttachmentError = exception.Code == ExternalErrorCodes.RuntimeNotRunning
+                ? I18nService.Instance.Translate("游戏没有打开，没有画面可以附上。")
+                : string.Format(I18nService.Instance.Translate("截取画面失败：{0}"), exception.Message);
+        }
+    }
+
+    /// <summary>去掉一张还没有发送的图片。</summary>
+    [RelayCommand]
+    private void RemoveAttachment(ExternalImage image) => Attachments.Remove(image);
 
     /// <summary>停止当前回复。</summary>
     [RelayCommand]
@@ -172,10 +240,9 @@ public sealed partial class AgentChatViewModel : ObservableObject
     [RelayCommand]
     private Task UndoAsync(AgentApproval approval) => Service.UndoAsync(approval);
 
-    /// <summary>放大查看截取的画面，可以切换到对话中的其他画面。</summary>
+    /// <summary>放大查看一张图片，可以切换到对话中的其他图片。</summary>
     [RelayCommand]
-    private void ShowImage(AgentImage image) => AgentImageWindow.Show(
-        new AgentImageWindowViewModel(Service.Conversation.Items.OfType<AgentApproval>().Select(item => item.Image).OfType<AgentImage>(), image));
+    private void ShowImage(AgentImage image) => AgentImageWindow.Show(new AgentImageWindowViewModel(Service.Conversation.Images, image));
 
     /// <summary>停止卡片上的运行，不影响对话。</summary>
     [RelayCommand]

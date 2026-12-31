@@ -48,12 +48,12 @@
             </Setter>
         </Style>
 
-        <!--  截取的画面，与发给模型的相同：直接显示小图，点击看大图；图片已经删除时不显示  -->
-        <Style x:Key="ScreenImage" TargetType="Button">
+        <!--  发给模型的图片，DataContext 为 AgentImage：直接显示小图，点击看大图；图片已经删除时不显示  -->
+        <Style x:Key="Thumbnail" TargetType="Button">
             <Setter Property="HorizontalAlignment" Value="Left" />
-            <Setter Property="AutomationProperties.Name" Value="{i18n:T 放大查看截取的画面}" />
+            <Setter Property="AutomationProperties.Name" Value="{i18n:T 放大查看}" />
             <Setter Property="Command" Value="{Binding DataContext.ShowImageCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=agent:AgentChatView}}" />
-            <Setter Property="CommandParameter" Value="{Binding Image, Mode=OneWay}" />
+            <Setter Property="CommandParameter" Value="{Binding Mode=OneWay}" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="FocusVisualStyle" Value="{DynamicResource DefaultControlFocusVisualStyle}" />
             <Setter Property="Template">
@@ -71,7 +71,7 @@
                                    MaxWidth="320"
                                    MaxHeight="96"
                                    Opacity="0"
-                                   Source="{Binding Image.Path, Mode=OneWay, Converter={StaticResource ImageFile}, ConverterParameter=192}"
+                                   Source="{Binding Path, Mode=OneWay, Converter={StaticResource ImageFile}, ConverterParameter=192}"
                                    StretchDirection="DownOnly" />
                         </Border>
                         <ControlTemplate.Triggers>
@@ -121,13 +121,74 @@
             <Setter Property="TextTrimming" Value="CharacterEllipsis" />
         </Style>
 
-        <!--  用户的话：靠右，浅色强调底  -->
+        <!--  用户的话：靠右，浅色强调底；图片在文字上面  -->
         <DataTemplate DataType="{x:Type model:AgentUserMessage}">
-            <Grid MaxWidth="520" Margin="60,4,0,16" HorizontalAlignment="Right">
-                <Border Background="{DynamicResource AccentFillColorDefaultBrush}" CornerRadius="8" Opacity="0.14" />
-                <TextBlock Margin="14,9"
-                           Text="{Binding Text, Mode=OneWay}"
-                           TextWrapping="Wrap" />
+            <StackPanel Margin="0,4,0,16">
+                <ItemsControl HorizontalAlignment="Right" Focusable="False" ItemsSource="{Binding Images, Mode=OneWay}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Margin="8,0,0,8" Style="{StaticResource Thumbnail}" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Grid MaxWidth="520"
+                      Margin="60,0,0,0"
+                      HorizontalAlignment="Right"
+                      Visibility="{Binding Text, Mode=OneWay, Converter={StaticResource HideEmpty}}">
+                    <Border Background="{DynamicResource AccentFillColorDefaultBrush}" CornerRadius="8" Opacity="0.14" />
+                    <TextBlock Margin="14,9"
+                               Text="{Binding Text, Mode=OneWay}"
+                               TextWrapping="Wrap" />
+                </Grid>
+            </StackPanel>
+        </DataTemplate>
+
+        <!--  还没有发送的图片：方形小图，右上角可以去掉  -->
+        <DataTemplate x:Key="Attachment">
+            <!--  下面的间距留给横向滚动条  -->
+            <Grid Width="60" Height="60" Margin="0,0,8,10">
+                <Grid.Clip>
+                    <RectangleGeometry RadiusX="8" RadiusY="8" Rect="0,0,60,60" />
+                </Grid.Clip>
+                <Image HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       Source="{Binding Bytes, Mode=OneWay}"
+                       Stretch="UniformToFill" />
+                <Border BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" />
+                <Button Margin="3"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Top"
+                        AutomationProperties.Name="{i18n:T 去掉这张图片}"
+                        Command="{Binding DataContext.RemoveAttachmentCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=agent:AgentChatView}}"
+                        CommandParameter="{Binding Mode=OneWay}"
+                        Cursor="Hand"
+                        FocusVisualStyle="{DynamicResource DefaultControlFocusVisualStyle}"
+                        ToolTip="{i18n:T 去掉这张图片}">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <!--  压在图片上，深色底白色图标在任何画面上都看得清  -->
+                            <Border x:Name="Back"
+                                    Width="18"
+                                    Height="18"
+                                    Background="#A0000000"
+                                    CornerRadius="9">
+                                <ui:SymbolIcon FontSize="11"
+                                               Foreground="White"
+                                               Symbol="Dismiss16" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Back" Property="Background" Value="#E0000000" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
             </Grid>
         </DataTemplate>
 
@@ -267,7 +328,8 @@
                 <!--  与标题的文字对齐  -->
                 <Button x:Name="LineImage"
                         Margin="22,-4,0,14"
-                        Style="{StaticResource ScreenImage}"
+                        DataContext="{Binding Image, Mode=OneWay}"
+                        Style="{StaticResource Thumbnail}"
                         Visibility="Collapsed" />
                 <Border x:Name="Card"
                         Margin="0,0,0,16"
@@ -400,7 +462,10 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <Button x:Name="CardImage" Margin="16,0,16,14" Style="{StaticResource ScreenImage}" />
+                        <Button x:Name="CardImage"
+                                Margin="16,0,16,14"
+                                DataContext="{Binding Image, Mode=OneWay}"
+                                Style="{StaticResource Thumbnail}" />
                         <TextBlock Margin="16,0,16,11"
                                    FontSize="12.5"
                                    Foreground="{DynamicResource SystemFillColorCautionBrush}"
@@ -639,54 +704,99 @@
                        Text="{i18n:T 当前模型不能调用工具，只能聊天。可以在助手设置中更换模型。}"
                        TextWrapping="Wrap"
                        Visibility="{Binding Settings.SupportsTools, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+            <!--  图片没能附上的原因  -->
+            <TextBlock Margin="2,0,0,8"
+                       FontSize="12.5"
+                       Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                       Text="{Binding AttachmentError, Mode=OneWay}"
+                       TextWrapping="Wrap"
+                       Visibility="{Binding AttachmentError, Mode=OneWay, Converter={StaticResource HideEmpty}}" />
             <Grid>
-                <!--  下方留出一行，放模式和发送按钮  -->
-                <ui:TextBox MinHeight="100"
-                            MaxHeight="230"
-                            Padding="12,10,12,50"
-                            VerticalContentAlignment="Top"
+                <ui:TextBox VerticalContentAlignment="Top"
                             AcceptsReturn="True"
                             ClearButtonEnabled="False"
                             PlaceholderText="{i18n:T 说说你想做什么，或者遇到了什么问题}"
                             Text="{Binding Input, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                             TextWrapping="Wrap"
                             VerticalScrollBarVisibility="Auto">
+                    <ui:TextBox.Style>
+                        <!--  上方留出图片的位置，下方留出一行，放按钮  -->
+                        <Style BasedOn="{StaticResource {x:Type ui:TextBox}}" TargetType="ui:TextBox">
+                            <Setter Property="MinHeight" Value="170" />
+                            <Setter Property="MaxHeight" Value="300" />
+                            <Setter Property="Padding" Value="12,82,12,50" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Attachments.Count, Mode=OneWay}" Value="0">
+                                    <Setter Property="MinHeight" Value="100" />
+                                    <Setter Property="MaxHeight" Value="230" />
+                                    <Setter Property="Padding" Value="12,10,12,50" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ui:TextBox.Style>
                     <ui:TextBox.InputBindings>
                         <!--  回车发送，Shift+回车换行  -->
                         <KeyBinding Key="Return" Command="{Binding SendCommand, Mode=OneWay}" />
                     </ui:TextBox.InputBindings>
                     <b:Interaction.Behaviors>
                         <behavior:FocusWhenVisibleBehavior />
+                        <behavior:PasteImageBehavior Command="{Binding PasteImagesCommand, Mode=OneWay}" />
                     </b:Interaction.Behaviors>
                 </ui:TextBox>
-                <!--  模式：哪些操作直接执行，哪些先问用户  -->
-                <ui:DropDownButton Height="32"
-                                   Margin="6,0,0,10"
-                                   Padding="8,0"
-                                   HorizontalAlignment="Left"
-                                   VerticalAlignment="Bottom"
-                                   Appearance="Transparent"
-                                   AutomationProperties.Name="{i18n:T 模式}"
-                                   BorderThickness="0"
-                                   Content="{Binding CurrentMode.Name, Mode=OneWay}"
-                                   FontSize="12.5"
-                                   ToolTip="{i18n:T 哪些操作直接执行，哪些先问你}">
-                    <ui:DropDownButton.Style>
-                        <Style BasedOn="{StaticResource {x:Type ui:DropDownButton}}" TargetType="ui:DropDownButton">
-                            <Style.Triggers>
-                                <!--  完全放行时一直提醒  -->
-                                <DataTrigger Binding="{Binding CurrentMode.Mode, Mode=OneWay}" Value="{x:Static service:AgentPermissionMode.Unrestricted}">
-                                    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </ui:DropDownButton.Style>
-                    <ui:DropDownButton.Flyout>
-                        <ContextMenu DataContext="{Binding PlacementTarget.DataContext, Mode=OneWay, RelativeSource={RelativeSource Self}}"
-                                     ItemContainerStyle="{StaticResource ModeItem}"
-                                     ItemsSource="{Binding Modes, Mode=OneWay}" />
-                    </ui:DropDownButton.Flyout>
-                </ui:DropDownButton>
+                <ScrollViewer Margin="12,12,12,0"
+                              VerticalAlignment="Top"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Disabled">
+                    <ItemsControl Focusable="False"
+                                  ItemTemplate="{StaticResource Attachment}"
+                                  ItemsSource="{Binding Attachments, Mode=OneWay}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                </ScrollViewer>
+                <StackPanel Margin="6,0,0,10"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Bottom"
+                            Orientation="Horizontal">
+                    <ui:Button Height="32"
+                               Padding="8,0"
+                               Appearance="Transparent"
+                               BorderThickness="0"
+                               Command="{Binding AttachScreenCommand, Mode=OneWay}"
+                               Content="{i18n:T 附上画面}"
+                               FontSize="12.5"
+                               Icon="{ui:SymbolIcon Screenshot24}"
+                               ToolTip="{i18n:T 附上现在的游戏画面。其他图片可以直接粘贴到输入框}"
+                               Visibility="{Binding Settings.SupportsImages, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    <!--  模式：哪些操作直接执行，哪些先问用户  -->
+                    <ui:DropDownButton Height="32"
+                                       Padding="8,0"
+                                       Appearance="Transparent"
+                                       AutomationProperties.Name="{i18n:T 模式}"
+                                       BorderThickness="0"
+                                       Content="{Binding CurrentMode.Name, Mode=OneWay}"
+                                       FontSize="12.5"
+                                       ToolTip="{i18n:T 哪些操作直接执行，哪些先问你}">
+                        <ui:DropDownButton.Style>
+                            <Style BasedOn="{StaticResource {x:Type ui:DropDownButton}}" TargetType="ui:DropDownButton">
+                                <Style.Triggers>
+                                    <!--  完全放行时一直提醒  -->
+                                    <DataTrigger Binding="{Binding CurrentMode.Mode, Mode=OneWay}" Value="{x:Static service:AgentPermissionMode.Unrestricted}">
+                                        <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ui:DropDownButton.Style>
+                        <ui:DropDownButton.Flyout>
+                            <ContextMenu DataContext="{Binding PlacementTarget.DataContext, Mode=OneWay, RelativeSource={RelativeSource Self}}"
+                                         ItemContainerStyle="{StaticResource ModeItem}"
+                                         ItemsSource="{Binding Modes, Mode=OneWay}" />
+                        </ui:DropDownButton.Flyout>
+                    </ui:DropDownButton>
+                </StackPanel>
                 <!--  正在回复时也能发送，助手会停下来先处理新的话  -->
                 <StackPanel Margin="0,0,10,10"
                             HorizontalAlignment="Right"

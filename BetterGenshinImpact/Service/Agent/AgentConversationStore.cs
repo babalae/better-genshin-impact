@@ -13,7 +13,7 @@ using System.Threading.Tasks;
 
 namespace BetterGenshinImpact.Service.Agent;
 
-/// <summary>保存对话，每个对话一个目录：对话内容和截取的画面，以后还可以放助手写出的文件。</summary>
+/// <summary>保存对话，每个对话一个目录：对话内容和图片，以后还可以放助手写出的文件。</summary>
 /// <param name="directory">保存全部对话的目录。</param>
 /// <param name="logger">日志。</param>
 public sealed class AgentConversationStore(string directory, ILogger<AgentConversationStore> logger)
@@ -24,7 +24,7 @@ public sealed class AgentConversationStore(string directory, ILogger<AgentConver
     /// <summary>对话内容的文件名。</summary>
     private const string FileName = "conversation.json";
 
-    /// <summary>保存截取画面的子目录。</summary>
+    /// <summary>保存图片的子目录。</summary>
     private const string ImageDirectoryName = "images";
 
     /// <summary>JSON 选项；类型标记可能不在最前面，读取时要允许。</summary>
@@ -52,10 +52,18 @@ public sealed class AgentConversationStore(string directory, ILogger<AgentConver
         conversation.Id = id;
         foreach (var approval in conversation.Items.OfType<AgentApproval>().Where(item => item.Image is not null))
         {
-            approval.Image = approval.Image! with { Path = Path.Combine(GetImageDirectory(id), approval.Image.Name) };
+            approval.Image = Locate(approval.Image!);
+        }
+
+        foreach (var message in conversation.Items.OfType<AgentUserMessage>())
+        {
+            message.Images = message.Images.Select(Locate).ToArray();
         }
 
         return conversation;
+
+        // 按现在的目录写明图片的位置
+        AgentImage Locate(AgentImage image) => image with { Path = Path.Combine(GetImageDirectory(id), image.Name) };
     });
 
     /// <summary>保存对话。</summary>
@@ -81,7 +89,7 @@ public sealed class AgentConversationStore(string directory, ILogger<AgentConver
         }
     }
 
-    /// <summary>对话保存截取画面的目录，不一定已经建立。</summary>
+    /// <summary>对话保存图片的目录，不一定已经建立。</summary>
     public string GetImageDirectory(string id) => Path.Combine(GetDirectory(id), ImageDirectoryName);
 
     /// <summary>读取一个目录中的对话的标题和时间；不是对话的目录为 null。</summary>

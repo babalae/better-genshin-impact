@@ -27,7 +27,7 @@ namespace BetterGenshinImpact.Service.Agent;
 /// <param name="describer">生成确认卡片的内容。</param>
 /// <param name="undo">撤销修改。</param>
 /// <param name="privacy">个人信息的替换。</param>
-/// <param name="images">截取的画面。</param>
+/// <param name="images">对话中的图片。</param>
 /// <param name="runs">更新运行卡片。</param>
 /// <param name="gameLog">把助手做的事写进账号的日志。</param>
 /// <param name="store">对话文件。</param>
@@ -41,6 +41,9 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
 
     /// <summary>步骤中保留的结果长度，只用于显示。</summary>
     private const int MaxStepResultLength = 2000;
+
+    /// <summary>用户附上的游戏画面的最大宽度，看得清小字，又不会太大。</summary>
+    private const int MaxScreenWidth = 1920;
 
     /// <summary>用户没有允许时告诉模型的原因。</summary>
     private const string RejectedReason = "用户没有允许这个操作。";
@@ -155,14 +158,18 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
     /// <summary>
     /// 发送一条消息。有操作等待确认时，直接回复等于不允许；正在回复时停下，再按新的话继续，已经开始的任务不受影响。
     /// </summary>
-    public async Task SendAsync(string text)
+    /// <param name="text">文字；有图片时可以为空。</param>
+    /// <param name="attachments">一起发送的图片。</param>
+    public async Task SendAsync(string text, params IReadOnlyList<ExternalImage> attachments)
     {
         text = text.Trim();
-        if (text.Length == 0)
+        if (text.Length == 0 && attachments.Count == 0)
         {
             return;
         }
 
+        images.Open(store.GetImageDirectory(Conversation.Id));
+        var message = new AgentUserMessage { Text = text, Images = attachments.Select(images.Save).ToArray(), IsPending = true };
         var approvals = PendingApprovals.ToArray();
         foreach (var approval in approvals)
         {
@@ -171,11 +178,10 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
 
         if (Conversation.Title.Length == 0)
         {
-            var title = text.ReplaceLineEndings(" ");
+            var title = text.Length > 0 ? text.ReplaceLineEndings(" ") : "图片";
             Conversation.Title = title.Length > MaxTitleLength ? title[..MaxTitleLength] + "…" : title;
         }
 
-        var message = new AgentUserMessage { Text = text, IsPending = true };
         Conversation.Items.Add(message);
 
         // 连续插话时，后面的话可能已经随前面的一起交给模型，不用再停下
@@ -190,6 +196,15 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
         {
             await RunAsync();
         }
+    }
+
+    /// <summary>截取窗口当前账号的游戏画面，由用户随下一句话发送。</summary>
+    /// <exception cref="ExternalAccessException">游戏没有打开，或现在看不到画面。</exception>
+    public async Task<ExternalImage> CaptureScreenAsync()
+    {
+        // 入口第一次使用时要在界面线程建立；截取本身放到后台，不影响界面
+        var operations = toolbox.Operations;
+        return (ExternalImage)(await Task.Run(() => operations.InvokeAsync("runtime.screenshot", new JsonObject { ["maxWidth"] = MaxScreenWidth })))!;
     }
 
     /// <summary>从中断的地方继续。</summary>
@@ -608,7 +623,9 @@ public sealed partial class AgentService(AllConfig config, AgentConnectionServic
         var messages = CreateApprovalAnswers();
         foreach (var message in Conversation.Items.OfType<AgentUserMessage>().Where(item => item.IsPending))
         {
-            messages.Add(new ChatMessage(ChatRole.User, privacy.Mask(message.Text)));
+            // 图片只写说明，发送时再附上，对话记录中没有图片内容
+            var contents = message.Images.Select(AIContent (image) => new TextContent(AgentImageStore.Describe(image)));
+            messages.Add(new ChatMessage(ChatRole.User, message.Text.Length > 0 ? [new TextContent(privacy.Mask(message.Text)), .. contents] : [.. contents]));
             message.IsPending = false;
         }
 

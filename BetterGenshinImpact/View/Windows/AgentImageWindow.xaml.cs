@@ -6,7 +6,7 @@ using System.Windows.Input;
 
 namespace BetterGenshinImpact.View.Windows;
 
-/// <summary>放大查看助手截取的画面。</summary>
+/// <summary>放大查看对话中的图片。</summary>
 public partial class AgentImageWindow
 {
     /// <summary>建立窗口。</summary>
@@ -16,7 +16,7 @@ public partial class AgentImageWindow
         SourceInitialized += (_, _) => WindowHelper.TryApplySystemBackdrop(this);
     }
 
-    /// <summary>显示画面；窗口已经打开时换成新的内容。不阻止操作主窗口，助手正在运行时可以一边看一边停止。</summary>
+    /// <summary>显示图片；窗口已经打开时换成新的内容。不阻止操作主窗口，助手正在运行时可以一边看一边停止。</summary>
     /// <param name="viewModel">要显示的内容。</param>
     public static void Show(AgentImageWindowViewModel viewModel)
     {
