@@ -377,6 +377,33 @@ public sealed class BgiQuickRunCapabilityTests : IAsyncLifetime
             defaultTeam.Plan!.RootTask.Children[0].Parameters["combat"]!.Value<string>("team_id"));
     }
 
+    /// <summary>仓库同步：只同步启用的远程仓库，单个失败不影响其他仓库，完成后重建索引。</summary>
+    [Fact]
+    public async Task Repositories_SyncsRemotesAndReportsFailures()
+    {
+        // 1. 增加一个第三方远程仓库；本地引用不参与同步
+        var store = _environment.Resources.Repositories;
+        var thirdParty = await store.AddRemoteRepositoryAsync("第三方", "https://example.com/repo.git");
+        var called = new List<string>();
+        Service.UpdateRepositoryAsync = (repository, _) =>
+        {
+            called.Add(repository.Id);
+            return repository.Id == thirdParty.Id
+                ? Task.FromException<bool>(new IOException("网络不可用"))
+                : Task.FromResult(true);
+        };
+
+        // 2. 同步：官方仓库成功，第三方失败，本地仓库跳过
+        var result = await _capability.SyncRepositoriesAsync(CancellationToken.None);
+        Assert.Equal((2, 1, true), (result.Total, result.Updated, result.HasRepository));
+        var failure = Assert.Single(result.Failures);
+        Assert.Equal((thirdParty.Id, "第三方", "网络不可用"), (failure.Id, failure.Name, failure.Message));
+        Assert.Contains("official", called);
+        Assert.Contains(thirdParty.Id, called);
+        Assert.DoesNotContain(called, id => id != "official" && id != thirdParty.Id);
+        Assert.True(Service.IsIndexReady);
+    }
+
     /// <summary>等待条件成立，最多 20 秒。</summary>
     private static async Task<T> WaitUntilAsync<T>(Func<Task<T?>> condition) where T : class
     {

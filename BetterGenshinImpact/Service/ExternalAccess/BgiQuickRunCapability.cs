@@ -179,6 +179,28 @@ public sealed class BgiQuickRunCapability(QuickRunService quickRunService)
     }
 
     /// <summary>
+    /// 同步启用的远程脚本仓库，并在同步后重建快速运行索引；单个仓库失败时在结果中说明。
+    /// </summary>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>同步结果。</returns>
+    public async Task<BgiQuickRunRepositorySyncResultDto> SyncRepositoriesAsync(CancellationToken cancellationToken)
+    {
+        var result = await quickRunService.SyncRepositoriesAsync(cancellationToken).ConfigureAwait(false);
+        return new BgiQuickRunRepositorySyncResultDto
+        {
+            Total = result.Total,
+            Updated = result.Updated,
+            Failures = result.Failures.Select(failure => new BgiQuickRunRepositoryFailureDto
+            {
+                Id = failure.Id,
+                Name = failure.Name,
+                Message = failure.Message
+            }).ToArray(),
+            HasRepository = result.HasRepository
+        };
+    }
+
+    /// <summary>
     /// 查询当前未结束的快速运行。
     /// </summary>
     /// <param name="cancellationToken">取消令牌。</param>

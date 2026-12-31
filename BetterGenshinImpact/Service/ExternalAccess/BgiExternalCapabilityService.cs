@@ -11,7 +11,8 @@ namespace BetterGenshinImpact.Service.ExternalAccess;
 /// <summary>
 /// 提供可由多种外部传输协议复用的 BetterGI 基础能力。
 /// </summary>
-public sealed class BgiExternalCapabilityService(InstanceService instanceService, BgiQuickRunCapability quickRunCapability) : IBgiExternalCapabilityService
+public sealed class BgiExternalCapabilityService(InstanceService instanceService, BgiQuickRunCapability quickRunCapability,
+    BgiTaskCapability taskCapability) : IBgiExternalCapabilityService
 {
     /// <inheritdoc />
     public Task<BgiHealthDto> GetHealthAsync(CancellationToken cancellationToken)
@@ -63,6 +64,10 @@ public sealed class BgiExternalCapabilityService(InstanceService instanceService
         => quickRunCapability.UpdateTeamAsync(request, cancellationToken);
 
     /// <inheritdoc />
+    public Task<BgiQuickRunRepositorySyncResultDto> SyncQuickRunRepositoriesAsync(CancellationToken cancellationToken)
+        => quickRunCapability.SyncRepositoriesAsync(cancellationToken);
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<BgiQuickRunRunDto>> GetActiveQuickRunsAsync(CancellationToken cancellationToken)
         => quickRunCapability.GetActiveRunsAsync(cancellationToken);
 
@@ -77,4 +82,40 @@ public sealed class BgiExternalCapabilityService(InstanceService instanceService
     /// <inheritdoc />
     public Task StopQuickRunAsync(string runId, CancellationToken cancellationToken)
         => quickRunCapability.StopAsync(runId, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<BgiPlanDto>> ListPlansAsync(CancellationToken cancellationToken)
+        => taskCapability.ListPlansAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public Task<BgiPlanDto> GetPlanAsync(string planId, CancellationToken cancellationToken)
+        => taskCapability.GetPlanAsync(planId, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<BgiPlanPreviewDto> PreviewPlanAsync(string planId, BgiPlanPreviewRequest? request, CancellationToken cancellationToken)
+        => taskCapability.PreviewAsync(planId, request, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<BgiPlanRunResultDto> RunPlanAsync(string planId, BgiPlanRunRequest? request, CancellationToken cancellationToken)
+        => taskCapability.RunAsync(planId, request, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<BgiTaskRunDto> GetPlanRunAsync(string runId, CancellationToken cancellationToken)
+        => taskCapability.GetRunAsync(runId, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<BgiTaskRunDto> WaitForPlanRunAsync(string runId, int timeoutSeconds, CancellationToken cancellationToken)
+        => taskCapability.WaitForRunAsync(runId, timeoutSeconds, cancellationToken);
+
+    /// <inheritdoc />
+    public Task StopPlanRunAsync(string runId, CancellationToken cancellationToken)
+        => taskCapability.StopRunAsync(runId, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<BgiTaskTriggerStatusDto>> GetTriggerStatusesAsync(CancellationToken cancellationToken)
+        => taskCapability.GetTriggerStatusesAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public Task<BgiPlanTriggerFireResultDto> FirePlanHotkeyAsync(string planId, string triggerId, CancellationToken cancellationToken)
+        => taskCapability.FireHotkeyAsync(planId, triggerId, cancellationToken);
 }

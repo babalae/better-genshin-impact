@@ -2,7 +2,7 @@
 
 ## 目标与边界
 
-外部访问服务为本机程序和 BetterGI 内部 WebView2 页面提供统一的 HTTP、WebSocket 与 MCP 入口。首个版本只公开健康状态、版本信息和实时日志；后续版本增加快速运行的搜索、提交、查询与停止能力，所有业务能力都通过同一能力服务提供。
+外部访问服务为本机程序和 BetterGI 内部 WebView2 页面提供统一的 HTTP、WebSocket 与 MCP 入口。首个版本只公开健康状态、版本信息和实时日志；后续版本增加快速运行的搜索、提交、查询与停止能力，以及普通计划的列表、预览、运行、停止、触发器状态查询与热键触发能力，所有业务能力都通过同一能力服务提供。
 
 服务只属于 Primary 实例，只监听 loopback 地址。HTTP、WebSocket 和 MCP 共用一个端口，默认端口为 `30648`。三项功能默认关闭；全部关闭或当前进程不是 Primary 实例时，不创建监听器。端口被占用或宿主启动失败只会更新设置页状态并写入日志，不影响 WPF 主程序继续运行。
 
@@ -41,10 +41,19 @@ HTTP JSON 使用 `System.Text.Json` 和 camelCase 属性名。未启用 HTTP 时
 | `POST /api/v1/quick-run/runs` | 提交一次快速运行 | `runId`、`itemKey`、`name` |
 | `GET /api/v1/quick-run/teams` | 查询快速运行各用途的队伍选择与可选队伍 | 各用途当前队伍、可选战斗队伍 |
 | `PUT /api/v1/quick-run/teams` | 修改某一用途的队伍选择 | 修改后的队伍选择与可选队伍 |
+| `POST /api/v1/quick-run/repository/sync` | 同步启用的远程脚本仓库并重建快速运行索引 | `total`、`updated`、`failures`、`hasRepository` |
 | `GET /api/v1/quick-run/runs/active` | 查询未结束的快速运行 | 运行说明数组 |
 | `GET /api/v1/quick-run/runs?limit=20` | 查询最近的快速运行，包括已经结束的 | 运行说明数组 |
 | `GET /api/v1/quick-run/runs/{runId}` | 查询一次快速运行的进度或结果；`wait=true` 时等待运行结束或超时 | 运行说明 |
 | `POST /api/v1/quick-run/runs/{runId}/stop` | 停止或取消一次快速运行 | `runId` |
+| `GET /api/v1/plans` | 列出全部可读取的普通计划（含一条龙计划） | 计划概要数组 |
+| `GET /api/v1/plans/{planId}` | 读取一份计划的概要 | 计划概要 |
+| `POST /api/v1/plans/{planId}/preview` | 按计划当前配置预测一次运行；不入队、不写运行状态 | 逐项预测结果 |
+| `POST /api/v1/plans/{planId}/runs` | 提交一次计划运行 | `runId`、`planId`、`name` |
+| `GET /api/v1/runs/{runId}` | 查询一次计划运行的进度或结果；`wait=true` 时等待运行结束或超时 | 运行状态与节点结果 |
+| `POST /api/v1/runs/{runId}/stop` | 请求停止一次计划运行 | `runId` |
+| `GET /api/v1/triggers/status` | 查询各启用触发器最近一次处理结果 | 触发器状态数组 |
+| `POST /api/v1/plans/{planId}/triggers/{triggerId}/fire` | 手动触发一次已启用的热键触发器 | `planId`、`triggerId`、`outcome`、`message`、`runId` |
 
 `POST /api/v1/quick-run/runs` 的请求体为 `itemKey`、`ignoresCooldown`、`skipsCharacterRoutes`、`confirm`，以及可选的临时选择 `routeOption`、`team`（`mode`、`teamId`）、`parameters`；条目不存在、状态不可运行、缺少队伍选择或临时选择不合法等错误返回 `400`，`runId` 不存在返回 `404`。状态为 `NeedsConfirm` 的条目需要传 `confirm=true`（路线确认等同页面的“忽略刷新，全部再跑”）。
 
@@ -56,7 +65,17 @@ HTTP JSON 使用 `System.Text.Json` 和 camelCase 属性名。未启用 HTTP 时
 
 `PUT /api/v1/quick-run/teams` 的请求体为 `purpose`（`Combat`、`RouteCombat`、`Collect` 或 `Characters`）、`character`（`purpose` 为 `Characters` 时必填，如 `Nahida`）、`mode`（`Team`、`Current` 或 `Condition`，留空表示清除选择）、`teamId` 与 `partyName`（填写时自动登记为战斗队伍并使用它，不能与 `mode`、`teamId` 混用）；未知用途、队伍不存在或不符合规则返回 `400`。
 
+`POST /api/v1/quick-run/repository/sync` 没有请求体，逐个同步已启用的远程仓库（包括官方仓库，本地引用不参与），单个仓库失败时继续同步其他仓库并在 `failures` 中返回仓库 ID、名称和失败原因；同步完成后重建快速运行索引，`hasRepository` 表示重建后是否有可用的脚本仓库。该操作会访问网络，可能耗时较长。
+
 `GET /api/v1/quick-run/runs/{runId}` 支持 `wait=true` 与 `timeoutSeconds`（默认 30，范围 1～300）：等待运行结束或超时后返回当前状态，等待只取消等待、不取消运行。
+
+`GET /api/v1/plans` 与 `GET /api/v1/plans/{planId}` 返回计划 ID、名称、说明、用途（`General` 或 `OneDragon`）、修订号、指定账户、默认战斗队伍、叶子任务数量与定时/热键触发器；损坏的计划文件在列表中被跳过，计划不存在返回 `404`。
+
+`POST /api/v1/plans/{planId}/preview` 与 `POST /api/v1/plans/{planId}/runs` 的请求体均可省略（省略时作用于整个计划），可传 `targetTaskId`（编辑树子任务或分组 ID）与 `startTaskAddress`（从哪个任务开始，之前的任务跳过）；预览还可传 `accountId` 临时指定读取完成记录的账户。计划不存在返回 `404`，请求不合法或计划无法准备返回 `400`。预览返回 `planName`、`accountId`、`accountName`、`accountNotice`、`executeCount`、`cooldownSkipCount`、`unmatchedCount`、`preparedAt` 与 `items`（每项的 `taskAddress`、`name`、`taskType`、`outcome`、`repeatedTaskName`）；限定子树时范围外的节点仍列出并标记为 `Disabled`。
+
+`GET /api/v1/runs/{runId}` 返回运行状态（`Queued`、`Running`、`Cancelling`、`Succeeded`、`Failed`、`Cancelled`、`Interrupted`、`NeedsAttention` 或 `Expired`）、是否未结束、当前节点地址、说明、时间与已结束节点的结果 `nodes`；支持与快速运行相同的 `wait=true` 与 `timeoutSeconds`。`POST /api/v1/runs/{runId}/stop` 只发出取消请求，排队中的立即取消，执行中的由执行器随后退出。运行不存在返回 `404`。
+
+`GET /api/v1/triggers/status` 返回各启用触发器最近一次处理结果（`Waiting`、`Submitted`、`Missed`、`Merged` 或 `PrepareFailed`）、关联的运行 ID 与状态、下一个日程时刻。`POST /api/v1/plans/{planId}/triggers/{triggerId}/fire` 只接受已启用的热键触发器，与在游戏里按下热键使用相同的准入和忙碌策略；定时触发器或已停用的触发器返回 `400`，计划或触发器不存在返回 `404`，结果中的 `runId` 在被合并或准备失败时为空。
 
 示例请求：
 
@@ -78,10 +97,19 @@ MCP 使用 `ModelContextProtocol.AspNetCore` 的无状态 Streamable HTTP 传输
 | `start_quick_run` | 与 `POST /api/v1/quick-run/runs` 相同 |
 | `get_quick_run_teams` | 与 `GET /api/v1/quick-run/teams` 相同 |
 | `update_quick_run_team` | 与 `PUT /api/v1/quick-run/teams` 相同 |
+| `sync_quick_run_repositories` | 与 `POST /api/v1/quick-run/repository/sync` 相同 |
 | `get_active_quick_runs` | 与 `GET /api/v1/quick-run/runs/active` 相同 |
 | `list_quick_run_runs` | 与 `GET /api/v1/quick-run/runs` 相同 |
 | `get_quick_run` | 与 `GET /api/v1/quick-run/runs/{runId}` 相同 |
 | `stop_quick_run` | 与 `POST /api/v1/quick-run/runs/{runId}/stop` 相同 |
+| `list_plans` | 与 `GET /api/v1/plans` 相同 |
+| `get_plan` | 与 `GET /api/v1/plans/{planId}` 相同 |
+| `preview_plan` | 与 `POST /api/v1/plans/{planId}/preview` 相同 |
+| `start_plan` | 与 `POST /api/v1/plans/{planId}/runs` 相同 |
+| `get_plan_run` | 与 `GET /api/v1/runs/{runId}` 相同 |
+| `stop_plan_run` | 与 `POST /api/v1/runs/{runId}/stop` 相同 |
+| `get_trigger_statuses` | 与 `GET /api/v1/triggers/status` 相同 |
+| `fire_plan_hotkey` | 与 `POST /api/v1/plans/{planId}/triggers/{triggerId}/fire` 相同 |
 
 ## 鉴权、CORS 与本机边界
 

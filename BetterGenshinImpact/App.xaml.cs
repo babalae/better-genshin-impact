@@ -297,6 +297,7 @@ public partial class App : Application
                 services.AddSingleton<ExternalAccessState>();
                 services.AddSingleton<ExternalAccessTokenService>();
                 services.AddSingleton<BgiQuickRunCapability>();
+                services.AddSingleton<BgiTaskCapability>();
                 services.AddSingleton<IBgiExternalCapabilityService, BgiExternalCapabilityService>();
                 services.AddSingleton<ExternalLogWebSocketHandler>();
                 services.AddSingleton<ExternalAccessHost>();

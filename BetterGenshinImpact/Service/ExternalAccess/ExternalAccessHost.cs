@@ -69,6 +69,11 @@ public sealed class ExternalAccessHost : IHostedService
     private readonly ILogger<ExternalAccessHost> _logger;
 
     /// <summary>
+    /// 可选 JSON 请求体使用的序列化配置，与框架默认的 Web 选项一致（camelCase、忽略大小写）。
+    /// </summary>
+    private static readonly JsonSerializerOptions RequestBodyJsonOptions = new(JsonSerializerDefaults.Web);
+
+    /// <summary>
     /// 实际承载外部协议端点的子 WebApplication。
     /// </summary>
     private WebApplication? _webApplication;
@@ -298,6 +303,7 @@ public sealed class ExternalAccessHost : IHostedService
                     Results.Ok(await _capabilityService.GetVersionAsync(cancellationToken).ConfigureAwait(false)))
                 .RequireCors("ExternalAccess");
             MapQuickRunRoutes(app);
+            MapPlanRoutes(app);
         }
 
         if (webSocketEnabled)
@@ -349,6 +355,18 @@ public sealed class ExternalAccessHost : IHostedService
                 return Results.BadRequest(new { error = exception.Message });
             }
         }).RequireCors("ExternalAccess");
+        app.MapPost("/api/v1/quick-run/repository/sync", async (CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                return Results.Ok(await _capabilityService.SyncQuickRunRepositoriesAsync(cancellationToken).ConfigureAwait(false));
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or ArgumentException
+                or IOException or UnauthorizedAccessException)
+            {
+                return Results.BadRequest(new { error = exception.Message });
+            }
+        }).RequireCors("ExternalAccess");
         app.MapGet("/api/v1/quick-run/runs", async (int? limit, CancellationToken cancellationToken) =>
                 Results.Ok(await _capabilityService.ListQuickRunRunsAsync(limit ?? 20, cancellationToken).ConfigureAwait(false)))
             .RequireCors("ExternalAccess");
@@ -381,6 +399,142 @@ public sealed class ExternalAccessHost : IHostedService
                 return Results.NotFound(new { error = exception.Message });
             }
         }).RequireCors("ExternalAccess");
+    }
+
+    /// <summary>
+    /// 映射普通计划与触发器相关的 HTTP 路由：计划列表与详情、运行预览、提交运行、查询或停止运行、触发器状态与手动触发热键。
+    /// </summary>
+    /// <param name="app">外部访问子 WebApplication。</param>
+    private void MapPlanRoutes(WebApplication app)
+    {
+        app.MapGet("/api/v1/plans", async (CancellationToken cancellationToken) =>
+                Results.Ok(await _capabilityService.ListPlansAsync(cancellationToken).ConfigureAwait(false)))
+            .RequireCors("ExternalAccess");
+        app.MapGet("/api/v1/plans/{planId}", async (string planId, CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                return Results.Ok(await _capabilityService.GetPlanAsync(planId, cancellationToken).ConfigureAwait(false));
+            }
+            catch (KeyNotFoundException exception)
+            {
+                return Results.NotFound(new { error = exception.Message });
+            }
+            catch (Exception exception) when (IsBadRequest(exception))
+            {
+                return Results.BadRequest(new { error = exception.Message });
+            }
+        }).RequireCors("ExternalAccess");
+        app.MapPost("/api/v1/plans/{planId}/preview", async (string planId, HttpRequest request, CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                // 请求体可选：不传时按计划当前配置预测整个计划
+                var body = await ReadOptionalBodyAsync<BgiPlanPreviewRequest>(request, cancellationToken).ConfigureAwait(false);
+                return Results.Ok(await _capabilityService.PreviewPlanAsync(planId, body, cancellationToken).ConfigureAwait(false));
+            }
+            catch (KeyNotFoundException exception)
+            {
+                return Results.NotFound(new { error = exception.Message });
+            }
+            catch (Exception exception) when (IsBadRequest(exception))
+            {
+                return Results.BadRequest(new { error = exception.Message });
+            }
+        }).RequireCors("ExternalAccess");
+        app.MapPost("/api/v1/plans/{planId}/runs", async (string planId, HttpRequest request, CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                // 请求体可选：不传时运行整个计划
+                var body = await ReadOptionalBodyAsync<BgiPlanRunRequest>(request, cancellationToken).ConfigureAwait(false);
+                return Results.Ok(await _capabilityService.RunPlanAsync(planId, body, cancellationToken).ConfigureAwait(false));
+            }
+            catch (KeyNotFoundException exception)
+            {
+                return Results.NotFound(new { error = exception.Message });
+            }
+            catch (Exception exception) when (IsBadRequest(exception))
+            {
+                return Results.BadRequest(new { error = exception.Message });
+            }
+        }).RequireCors("ExternalAccess");
+        app.MapGet("/api/v1/runs/{runId}", async (string runId, bool? wait, int? timeoutSeconds, CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                var result = wait == true
+                    ? await _capabilityService.WaitForPlanRunAsync(runId, timeoutSeconds ?? 30, cancellationToken).ConfigureAwait(false)
+                    : await _capabilityService.GetPlanRunAsync(runId, cancellationToken).ConfigureAwait(false);
+                return Results.Ok(result);
+            }
+            catch (KeyNotFoundException exception)
+            {
+                return Results.NotFound(new { error = exception.Message });
+            }
+        }).RequireCors("ExternalAccess");
+        app.MapPost("/api/v1/runs/{runId}/stop", async (string runId, CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                await _capabilityService.StopPlanRunAsync(runId, cancellationToken).ConfigureAwait(false);
+                return Results.Ok(new BgiTaskRunStopResultDto { RunId = runId });
+            }
+            catch (KeyNotFoundException exception)
+            {
+                return Results.NotFound(new { error = exception.Message });
+            }
+        }).RequireCors("ExternalAccess");
+        app.MapGet("/api/v1/triggers/status", async (CancellationToken cancellationToken) =>
+                Results.Ok(await _capabilityService.GetTriggerStatusesAsync(cancellationToken).ConfigureAwait(false)))
+            .RequireCors("ExternalAccess");
+        app.MapPost("/api/v1/plans/{planId}/triggers/{triggerId}/fire", async (string planId, string triggerId, CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                return Results.Ok(await _capabilityService.FirePlanHotkeyAsync(planId, triggerId, cancellationToken).ConfigureAwait(false));
+            }
+            catch (KeyNotFoundException exception)
+            {
+                return Results.NotFound(new { error = exception.Message });
+            }
+            catch (Exception exception) when (IsBadRequest(exception))
+            {
+                return Results.BadRequest(new { error = exception.Message });
+            }
+        }).RequireCors("ExternalAccess");
+    }
+
+    /// <summary>
+    /// 判断能力层抛出的异常是否属于请求内容无效，应返回 400。
+    /// </summary>
+    /// <param name="exception">能力层抛出的异常。</param>
+    /// <returns>是否按无效请求处理。</returns>
+    private static bool IsBadRequest(Exception exception)
+        => exception is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException;
+
+    /// <summary>
+    /// 读取可选的 JSON 请求体；空请求体返回 null，不是合法 JSON 时抛出 <see cref="InvalidOperationException"/>。
+    /// </summary>
+    /// <typeparam name="T">请求体类型。</typeparam>
+    /// <param name="request">HTTP 请求。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>反序列化后的请求体；空请求体时为 null。</returns>
+    private static async Task<T?> ReadOptionalBodyAsync<T>(HttpRequest request, CancellationToken cancellationToken)
+        where T : class
+    {
+        using var reader = new StreamReader(request.Body, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true,
+            bufferSize: 1024, leaveOpen: true);
+        var text = await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<T>(text, RequestBodyJsonOptions);
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidOperationException("请求体不是有效的 JSON：" + ex.Message, ex);
+        }
     }
 
     /// <summary>

@@ -68,6 +68,13 @@ public interface IBgiExternalCapabilityService
     Task<BgiQuickRunTeamsDto> UpdateQuickRunTeamAsync(BgiQuickRunTeamUpdateRequest request, CancellationToken cancellationToken);
 
     /// <summary>
+    /// 同步启用的远程脚本仓库，并在同步后重建快速运行索引。
+    /// </summary>
+    /// <param name="cancellationToken">取消操作的令牌。</param>
+    /// <returns>同步结果。</returns>
+    Task<BgiQuickRunRepositorySyncResultDto> SyncQuickRunRepositoriesAsync(CancellationToken cancellationToken);
+
+    /// <summary>
     /// 查询当前未结束的快速运行。
     /// </summary>
     /// <param name="cancellationToken">取消操作的令牌。</param>
@@ -96,4 +103,77 @@ public interface IBgiExternalCapabilityService
     /// <param name="runId">运行 ID。</param>
     /// <param name="cancellationToken">取消操作的令牌。</param>
     Task StopQuickRunAsync(string runId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 列出全部可读取的普通计划。
+    /// </summary>
+    /// <param name="cancellationToken">取消操作的令牌。</param>
+    /// <returns>计划概要。</returns>
+    Task<IReadOnlyList<BgiPlanDto>> ListPlansAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 读取一份普通计划的概要。
+    /// </summary>
+    /// <param name="planId">计划 ID。</param>
+    /// <param name="cancellationToken">取消操作的令牌。</param>
+    /// <returns>计划概要。</returns>
+    Task<BgiPlanDto> GetPlanAsync(string planId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 按计划当前配置预测一次运行。
+    /// </summary>
+    /// <param name="planId">计划 ID。</param>
+    /// <param name="request">预览请求；为空时预测整个计划。</param>
+    /// <param name="cancellationToken">取消操作的令牌。</param>
+    /// <returns>逐项预测结果。</returns>
+    Task<BgiPlanPreviewDto> PreviewPlanAsync(string planId, BgiPlanPreviewRequest? request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 提交一次普通计划运行。
+    /// </summary>
+    /// <param name="planId">计划 ID。</param>
+    /// <param name="request">运行请求；为空时运行整个计划。</param>
+    /// <param name="cancellationToken">取消操作的令牌。</param>
+    /// <returns>新提交的运行 ID。</returns>
+    Task<BgiPlanRunResultDto> RunPlanAsync(string planId, BgiPlanRunRequest? request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 查询一次普通计划运行的进度或结果。
+    /// </summary>
+    /// <param name="runId">运行 ID。</param>
+    /// <param name="cancellationToken">取消操作的令牌。</param>
+    /// <returns>运行状态与节点结果。</returns>
+    Task<BgiTaskRunDto> GetPlanRunAsync(string runId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 等待一次普通计划运行进入最终状态；超时或取消时返回当前状态。
+    /// </summary>
+    /// <param name="runId">运行 ID。</param>
+    /// <param name="timeoutSeconds">最长等待秒数。</param>
+    /// <param name="cancellationToken">取消操作的令牌。</param>
+    /// <returns>运行状态与节点结果。</returns>
+    Task<BgiTaskRunDto> WaitForPlanRunAsync(string runId, int timeoutSeconds, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 请求停止一次普通计划运行。
+    /// </summary>
+    /// <param name="runId">运行 ID。</param>
+    /// <param name="cancellationToken">取消操作的令牌。</param>
+    Task StopPlanRunAsync(string runId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 查询各启用触发器最近一次处理结果。
+    /// </summary>
+    /// <param name="cancellationToken">取消操作的令牌。</param>
+    /// <returns>触发器处理结果。</returns>
+    Task<IReadOnlyList<BgiTaskTriggerStatusDto>> GetTriggerStatusesAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 手动触发一次计划热键。
+    /// </summary>
+    /// <param name="planId">计划 ID。</param>
+    /// <param name="triggerId">热键触发器 ID。</param>
+    /// <param name="cancellationToken">取消操作的令牌。</param>
+    /// <returns>触发处理结果。</returns>
+    Task<BgiPlanTriggerFireResultDto> FirePlanHotkeyAsync(string planId, string triggerId, CancellationToken cancellationToken);
 }

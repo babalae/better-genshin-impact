@@ -70,6 +70,40 @@ public sealed class QuickRunService(PuloniaTaskStore store, IPuloniaTaskService 
     /// <summary>按当前设置取队伍。</summary>
     public QuickRunTeamResolver TeamResolver => new(Settings.Teams, Teams, HasPartyConditions);
 
+    /// <summary>同步单个远程仓库的方法；默认通过仓库管理服务拉取，测试可以替换为不访问网络的实现。</summary>
+    internal Func<ScriptRepositoryRegistration, CancellationToken, Task<bool>> UpdateRepositoryAsync { get; set; } =
+        (repository, ct) => new PuloniaRepositoryManagementService(resources.Repositories).UpdateAsync(repository.Id, null, ct);
+
+    /// <summary>
+    /// 同步全部启用的远程仓库，并重建条目索引；单个仓库失败时继续同步其他仓库，在结果中列出原因。
+    /// </summary>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>同步结果。</returns>
+    public async Task<QuickRunRepositorySyncResult> SyncRepositoriesAsync(CancellationToken ct = default)
+    {
+        // 1. 逐个同步启用的远程仓库；本地引用和已移除的仓库不能同步
+        var repositories = await resources.Repositories.GetRepositoriesAsync(ct).ConfigureAwait(false);
+        var remotes = repositories.Where(repository => repository.IsEnabled && repository.IsRemote).ToArray();
+        var updated = 0;
+        var failures = new List<QuickRunRepositorySyncFailure>();
+        foreach (var repository in remotes)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                if (await UpdateRepositoryAsync(repository, ct).ConfigureAwait(false)) updated++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                failures.Add(new QuickRunRepositorySyncFailure(repository.Id, repository.Name, ex.Message));
+            }
+        }
+
+        // 2. 重建索引，让搜索结果和后续运行使用同步后的仓库内容
+        await RefreshIndexAsync(updateCultivation: false, ct).ConfigureAwait(false);
+        return new QuickRunRepositorySyncResult(remotes.Length, updated, failures, Index.HasRepository);
+    }
+
     /// <summary>读取用户的选择、战斗队伍、设置方案和所显示账户的路线完成记录；每次进入页面或运行结束后调用。</summary>
     /// <param name="ct">取消令牌。</param>
     public async Task RefreshStateAsync(CancellationToken ct = default)
