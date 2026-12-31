@@ -24,7 +24,7 @@ using System.Windows;
 
 namespace BetterGenshinImpact.ViewModel.Pages.Agent;
 
-/// <summary>模式菜单中的一项。</summary>
+/// <summary>可以选择的一种模式，在助手设置中切换。</summary>
 /// <param name="mode">模式。</param>
 /// <param name="name">名称。</param>
 /// <param name="description">说明哪些操作会先问用户。</param>
@@ -322,7 +322,7 @@ public sealed partial class AgentChatViewModel : ObservableObject
         }
     }
 
-    /// <summary>更新菜单中选中的模式。</summary>
+    /// <summary>更新选中的模式。</summary>
     private void UpdateMode()
     {
         foreach (var option in Modes)

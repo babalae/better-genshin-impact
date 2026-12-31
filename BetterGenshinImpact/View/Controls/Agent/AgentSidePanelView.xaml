@@ -25,23 +25,39 @@
 
     <Border BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="1,1,0,0">
         <DockPanel>
-            <!--  标题与操作  -->
+            <!--  标题与操作：左侧为历史对话或返回，与整页一致  -->
             <Border Height="44"
                     Padding="6,0"
                     BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
                     BorderThickness="0,0,0,1"
                     DockPanel.Dock="Top">
                 <DockPanel>
-                    <ui:Button Command="{Binding Page.ToggleHistoryCommand, Mode=OneWay}"
-                               Icon="{ui:SymbolIcon History24}"
-                               Style="{StaticResource IconButton}"
-                               ToolTip="{i18n:T 历史对话}" />
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                        <ui:Button Command="{Binding Page.StartNewCommand, Mode=OneWay}"
-                                   Icon="{ui:SymbolIcon Add24}"
-                                   IsEnabled="{Binding Page.Chat.Service.IsBusy, Mode=OneWay, Converter={StaticResource InverseBooleanConverter}}"
+                    <Border DataContext="{Binding Page, Mode=OneWay}" Style="{StaticResource ChatOnly}">
+                        <ui:Button Command="{Binding ToggleHistoryCommand, Mode=OneWay}"
+                                   Icon="{ui:SymbolIcon History24}"
                                    Style="{StaticResource IconButton}"
-                                   ToolTip="{i18n:T 新对话}" />
+                                   ToolTip="{i18n:T 历史对话}" />
+                    </Border>
+                    <ui:Button Command="{Binding Page.ReturnToChatCommand, Mode=OneWay}"
+                               Icon="{ui:SymbolIcon ArrowLeft24}"
+                               Style="{StaticResource IconButton}"
+                               ToolTip="{i18n:T 返回对话}"
+                               Visibility="{Binding Page.CanReturn, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <StackPanel DataContext="{Binding Page, Mode=OneWay}"
+                                    Orientation="Horizontal"
+                                    Style="{StaticResource ChatOnly}">
+                            <ui:Button Style="{StaticResource UnrestrictedButton}" />
+                            <ui:Button Command="{Binding StartNewCommand, Mode=OneWay}"
+                                       Icon="{ui:SymbolIcon Add24}"
+                                       IsEnabled="{Binding Chat.Service.IsBusy, Mode=OneWay, Converter={StaticResource InverseBooleanConverter}}"
+                                       Style="{StaticResource IconButton}"
+                                       ToolTip="{i18n:T 新对话}" />
+                            <ui:Button Command="{Binding ShowSettingsCommand, Mode=OneWay}"
+                                       Icon="{ui:SymbolIcon Settings24}"
+                                       Style="{StaticResource IconButton}"
+                                       ToolTip="{i18n:T 助手设置}" />
+                        </StackPanel>
                         <ui:Button Command="{Binding ExpandCommand, Mode=OneWay}"
                                    Icon="{ui:SymbolIcon ArrowMaximize24}"
                                    Style="{StaticResource IconButton}"
@@ -54,13 +70,27 @@
                     <TextBlock Margin="6,0"
                                VerticalAlignment="Center"
                                FontWeight="SemiBold"
-                               Text="{i18n:T AI 助手}" />
+                               TextTrimming="CharacterEllipsis">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Text" Value="{i18n:T AI 助手}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Page.Section, Mode=OneWay}" Value="{x:Static pages:AgentPageSection.Settings}">
+                                        <Setter Property="Text" Value="{i18n:T 助手设置}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                 </DockPanel>
             </Border>
 
-            <Grid>
-                <agent:AgentChatView DataContext="{Binding Page.Chat, Mode=OneWay}" />
-                <agent:AgentHistoryDrawer DataContext="{Binding Page, Mode=OneWay}" />
+            <Grid DataContext="{Binding Page, Mode=OneWay}">
+                <Grid Style="{StaticResource ChatOnly}">
+                    <agent:AgentChatView DataContext="{Binding Chat, Mode=OneWay}" />
+                </Grid>
+                <agent:AgentSettingsView Style="{StaticResource SettingsOnly}" />
+                <agent:AgentHistoryDrawer />
             </Grid>
         </DockPanel>
     </Border>

@@ -14,7 +14,7 @@ using System.Windows.Threading;
 namespace BetterGenshinImpact.ViewModel.Pages.Agent;
 
 /// <summary>
-/// 等待助手回复时，显示在转圈旁边的一句话。文案和场景都在 <see cref="AgentWaitingTexts"/> 中，这里只负责挑选和更换。
+/// 等待助手回复时，显示在转圈旁边的一句话，以及做到第几步、用了多久。文案和场景都在 <see cref="AgentWaitingTexts"/> 中，这里只负责挑选和更换。
 /// 做法是定时查看对话进行到哪一步，不需要对话服务通知。
 /// </summary>
 public sealed partial class AgentWaitingHint : ObservableObject
@@ -25,8 +25,8 @@ public sealed partial class AgentWaitingHint : ObservableObject
     /// <summary>同一个场景中，一句话显示多久。</summary>
     private static readonly TimeSpan SentenceDuration = TimeSpan.FromSeconds(8);
 
-    /// <summary>一步等了多久后显示时间，让用户知道没有卡住。</summary>
-    private static readonly TimeSpan ElapsedDelay = TimeSpan.FromSeconds(10);
+    /// <summary>等了多久后显示用时；很快就能回复时不显示。</summary>
+    private static readonly TimeSpan ElapsedDelay = TimeSpan.FromSeconds(3);
 
     /// <summary>想了多久算有点久。</summary>
     private static readonly TimeSpan LongWait = TimeSpan.FromSeconds(20);
@@ -37,9 +37,13 @@ public sealed partial class AgentWaitingHint : ObservableObject
     /// <summary>平均几句“思考中”里有一句与时段或节日有关。</summary>
     private const int OccasionOdds = 8;
 
-    /// <summary>要显示的文字；为空时只显示转圈。</summary>
+    /// <summary>要显示的一句话；为空时不显示。</summary>
     [ObservableProperty]
     private string _text = string.Empty;
+
+    /// <summary>接在这句话后面的步数和用时，例如“第 3 步 · 12 秒”；还没有内容时为空。</summary>
+    [ObservableProperty]
+    private string _progress = string.Empty;
 
     /// <summary>对话服务。</summary>
     private readonly AgentService _service;
@@ -50,7 +54,10 @@ public sealed partial class AgentWaitingHint : ObservableObject
     /// <summary>定时查看对话，只在回复期间运行。</summary>
     private readonly DispatcherTimer _timer;
 
-    /// <summary>当前这一步用了多久。</summary>
+    /// <summary>这次回复一共用了多久，换到下一步时不重新计时，用户才能看到一直在进行。</summary>
+    private readonly Stopwatch _replyTime = new();
+
+    /// <summary>当前这一步用了多久，用来判断是不是想得太久。</summary>
     private readonly Stopwatch _stepTime = new();
 
     /// <summary>当前这句话显示了多久。</summary>
@@ -58,6 +65,9 @@ public sealed partial class AgentWaitingHint : ObservableObject
 
     /// <summary>已经用过的文案，一个场景的全部用过一遍后才重复。</summary>
     private readonly HashSet<string> _used = [];
+
+    /// <summary>这次回复从哪里开始：用户的话或“已停止”等提示，见 <see cref="IsReplyStart"/>。</summary>
+    private AgentChatItem? _replyStart;
 
     /// <summary>当前这一步的操作；还没有执行操作时为 null。</summary>
     private Activity? _activity;
@@ -107,6 +117,15 @@ public sealed partial class AgentWaitingHint : ObservableObject
     /// <summary>开始回复。</summary>
     private void Start()
     {
+        // 用户确认操作后是接着回复，用时继续累计，不包括等待用户确认的时间
+        var replyStart = _service.Conversation.Items.LastOrDefault(IsReplyStart);
+        if (replyStart != _replyStart)
+        {
+            _replyStart = replyStart;
+            _replyTime.Reset();
+        }
+
+        _replyTime.Start();
         _activity = null;
         _choices = null;
         _stepTime.Restart();
@@ -118,7 +137,8 @@ public sealed partial class AgentWaitingHint : ObservableObject
     private void Stop()
     {
         _timer.Stop();
-        Text = string.Empty;
+        _replyTime.Stop();
+        Text = Progress = string.Empty;
         // 用户插话时，先停下当前回复，再处理还没有交给模型的话
         _isRedirected = _service.Conversation.Items.LastOrDefault() is AgentUserMessage { IsPending: true };
     }
@@ -129,12 +149,13 @@ public sealed partial class AgentWaitingHint : ObservableObject
         // 1. 正在输出文字，不需要再说明
         if (_service.Conversation.Items.LastOrDefault() is AgentReply { IsStreaming: true })
         {
-            Text = string.Empty;
+            Text = Progress = string.Empty;
             return;
         }
 
-        // 2. 进行到下一步时重新计时
-        var activity = FindActivity();
+        // 2. 进行到下一步时，这一步重新计时
+        var activities = FindActivities();
+        var activity = activities.LastOrDefault(item => item.IsRunning) ?? activities.FirstOrDefault();
         if (activity != _activity)
         {
             _activity = activity;
@@ -150,17 +171,27 @@ public sealed partial class AgentWaitingHint : ObservableObject
             _sentenceTime.Restart();
         }
 
-        // 4. 等得久时加上时间
-        var text = Localize(_sentence);
-        Text = text.Length > 0 && _stepTime.Elapsed >= ElapsedDelay ? $"{text} · {PuloniaTaskHistoryText.Duration(_stepTime.Elapsed)}" : text;
+        // 4. 后面接着步数和用时，不开玩笑的操作也显示
+        Text = Localize(_sentence);
+        Progress = FormatProgress(activities.Length);
     }
 
-    /// <summary>找到这次回复中正在执行的操作；都已完成时为最近一个。</summary>
-    private Activity? FindActivity()
+    /// <summary>做到第几步、一共用了多久；还没有内容时为空。</summary>
+    /// <param name="stepCount">已经开始了几步。</param>
+    private string FormatProgress(int stepCount)
     {
-        // 从新到旧，到用户的话或“已停止”等提示为止
-        var activities = _service.Conversation.Items.Reverse()
-            .TakeWhile(item => item is not (AgentUserMessage or AgentNotice))
+        var steps = stepCount > 0 ? string.Format(I18nService.Instance.Translate("第 {0} 步"), stepCount) : string.Empty;
+        var elapsed = _replyTime.Elapsed >= ElapsedDelay ? PuloniaTaskHistoryText.Duration(_replyTime.Elapsed) : string.Empty;
+        return steps.Length > 0 && elapsed.Length > 0 ? $"{steps} · {elapsed}" : steps + elapsed;
+    }
+
+    /// <summary>是否为一次回复的起点：用户的话，或“已停止”等提示。</summary>
+    private static bool IsReplyStart(AgentChatItem item) => item is AgentUserMessage or AgentNotice;
+
+    /// <summary>找到这次回复中执行的操作，从新到旧；不包括用户没有允许的。</summary>
+    private Activity[] FindActivities()
+        => _service.Conversation.Items.Reverse()
+            .TakeWhile(item => !IsReplyStart(item))
             .SelectMany(item => item switch
             {
                 AgentStepGroup group => group.Steps.Reverse().Select(step => new Activity(step.CallId, step.OperationId, step.Status == AgentStepStatus.Running)),
@@ -168,8 +199,6 @@ public sealed partial class AgentWaitingHint : ObservableObject
                     [new Activity(approval.CallId, approval.OperationId, approval.Status == AgentApprovalStatus.Approved, approval.AccountId, approval.Category)],
                 _ => Enumerable.Empty<Activity>()
             }).ToArray();
-        return activities.LastOrDefault(item => item.IsRunning) ?? activities.FirstOrDefault();
-    }
 
     /// <summary>选择现在的场景。</summary>
     /// <returns>这个场景的文案；为空时不显示。</returns>

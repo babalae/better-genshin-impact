@@ -23,17 +23,6 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/BetterGI;component/View/Controls/Agent/AgentStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
-
-            <!--  只在对话时显示的按钮  -->
-            <Style x:Key="ChatOnly" TargetType="StackPanel">
-                <Setter Property="Orientation" Value="Horizontal" />
-                <Setter Property="Visibility" Value="Collapsed" />
-                <Style.Triggers>
-                    <DataTrigger Binding="{Binding Section, Mode=OneWay}" Value="{x:Static pages:AgentPageSection.Chat}">
-                        <Setter Property="Visibility" Value="Visible" />
-                    </DataTrigger>
-                </Style.Triggers>
-            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -45,18 +34,21 @@
                 BorderThickness="0,0,0,1"
                 DockPanel.Dock="Top">
             <DockPanel>
-                <StackPanel Style="{StaticResource ChatOnly}">
+                <Border Style="{StaticResource ChatOnly}">
                     <ui:Button Command="{Binding ToggleHistoryCommand, Mode=OneWay}"
                                Icon="{ui:SymbolIcon History24}"
                                Style="{StaticResource IconButton}"
                                ToolTip="{i18n:T 历史对话}" />
-                </StackPanel>
+                </Border>
                 <ui:Button Command="{Binding ReturnToChatCommand, Mode=OneWay}"
                            Icon="{ui:SymbolIcon ArrowLeft24}"
                            Style="{StaticResource IconButton}"
                            ToolTip="{i18n:T 返回对话}"
                            Visibility="{Binding CanReturn, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                <StackPanel DockPanel.Dock="Right" Style="{StaticResource ChatOnly}">
+                <StackPanel DockPanel.Dock="Right"
+                            Orientation="Horizontal"
+                            Style="{StaticResource ChatOnly}">
+                    <ui:Button Style="{StaticResource UnrestrictedButton}" />
                     <ui:Button Command="{Binding StartNewCommand, Mode=OneWay}"
                                Icon="{ui:SymbolIcon Add24}"
                                IsEnabled="{Binding Chat.Service.IsBusy, Mode=OneWay, Converter={StaticResource InverseBooleanConverter}}"
@@ -77,33 +69,10 @@
         </Border>
 
         <Grid>
-            <agent:AgentChatView DataContext="{Binding Chat, Mode=OneWay}">
-                <agent:AgentChatView.Style>
-                    <Style TargetType="agent:AgentChatView">
-                        <Setter Property="Visibility" Value="Collapsed" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding DataContext.Section, Mode=OneWay, RelativeSource={RelativeSource AncestorType=DockPanel}}"
-                                         Value="{x:Static pages:AgentPageSection.Chat}">
-                                <Setter Property="Visibility" Value="Visible" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </agent:AgentChatView.Style>
-            </agent:AgentChatView>
-
-            <agent:AgentSettingsView>
-                <agent:AgentSettingsView.Style>
-                    <Style TargetType="agent:AgentSettingsView">
-                        <Setter Property="Visibility" Value="Collapsed" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding Section, Mode=OneWay}" Value="{x:Static pages:AgentPageSection.Settings}">
-                                <Setter Property="Visibility" Value="Visible" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </agent:AgentSettingsView.Style>
-            </agent:AgentSettingsView>
-
+            <Grid Style="{StaticResource ChatOnly}">
+                <agent:AgentChatView DataContext="{Binding Chat, Mode=OneWay}" />
+            </Grid>
+            <agent:AgentSettingsView Style="{StaticResource SettingsOnly}" />
             <agent:AgentHistoryDrawer />
         </Grid>
     </DockPanel>

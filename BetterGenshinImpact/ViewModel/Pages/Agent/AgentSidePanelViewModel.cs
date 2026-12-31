@@ -16,9 +16,16 @@ public sealed partial class AgentSidePanelViewModel(AgentPageViewModel page, Age
     /// <summary>是否打开和当前页面。</summary>
     public AgentSidePanel Panel { get; } = panel;
 
-    /// <summary>打开或收起。</summary>
+    /// <summary>打开或收起；每次打开都先显示对话，不停在上次的设置上。</summary>
     [RelayCommand]
-    private void Toggle() => Panel.Toggle();
+    private void Toggle()
+    {
+        Panel.Toggle();
+        if (Panel.IsOpen)
+        {
+            Page.ReturnToChatCommand.Execute(null);
+        }
+    }
 
     /// <summary>展开成整页。</summary>
     [RelayCommand]
@@ -36,6 +43,9 @@ public sealed partial class AgentSidePanelViewModel(AgentPageViewModel page, Age
         {
             Panel.IsOpen = true;
         }
+
+        // 可能正在看设置
+        Page.ReturnToChatCommand.Execute(null);
 
         if (Page.Chat.Models.Current is not null)
         {

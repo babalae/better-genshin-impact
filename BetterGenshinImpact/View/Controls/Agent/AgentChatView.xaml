@@ -170,7 +170,7 @@
                 </b:Interaction.Behaviors>
                 <StackPanel Style="{StaticResource ChatColumn}">
                     <ItemsControl Margin="0,16,0,0" Focusable="False" ItemsSource="{Binding Service.Conversation.Items, Mode=OneWay}" />
-                    <!--  正在回复：整个对话只有这里转圈，旁边是一句随进展变化的话。默认样式的最小宽度比图标大，改小后与上面的步骤对齐  -->
+                    <!--  正在回复：整个对话只有这里转圈，旁边是一句随进展变化的话，后面是步数和用时。默认样式的最小宽度比图标大，改小后与上面的步骤对齐  -->
                     <DockPanel Margin="0,0,0,12" Visibility="{Binding Service.IsBusy, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <ui:ProgressRing Width="14"
                                          Height="14"
@@ -179,11 +179,32 @@
                                          Margin="0,2,0,0"
                                          VerticalAlignment="Top"
                                          IsIndeterminate="True" />
-                        <TextBlock Margin="8,0,0,0"
-                                   FontSize="12.5"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                   Text="{Binding Waiting.Text, Mode=OneWay}"
-                                   TextWrapping="Wrap" />
+                        <!--  一行放不下时，步数和用时整段换到下一行，分隔点留在上一行  -->
+                        <WrapPanel Margin="8,0,0,0">
+                            <agent:AgentWaitingTextBlock FontSize="12.5"
+                                                         Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                                         Text="{Binding Waiting.Text, Mode=OneWay}"
+                                                         TextWrapping="Wrap" />
+                            <TextBlock FontSize="12.5"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text=" · ">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Waiting.Text, Mode=OneWay}" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Waiting.Progress, Mode=OneWay}" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock FontSize="12.5"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text="{Binding Waiting.Progress, Mode=OneWay}" />
+                        </WrapPanel>
                     </DockPanel>
                 </StackPanel>
             </ScrollViewer>

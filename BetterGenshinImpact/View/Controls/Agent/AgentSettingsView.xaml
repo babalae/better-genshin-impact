@@ -7,6 +7,7 @@
              xmlns:llm="clr-namespace:BetterGenshinImpact.View.Controls.Llm"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:pages="clr-namespace:BetterGenshinImpact.ViewModel.Pages.Agent"
+             xmlns:service="clr-namespace:BetterGenshinImpact.Service.Agent"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              d:DataContext="{d:DesignInstance Type=pages:AgentPageViewModel}"
              mc:Ignorable="d">
@@ -45,6 +46,46 @@
                     </Trigger>
                 </Style.Triggers>
             </Style>
+            <!--
+                一种模式：左侧圆点表示是否选中，右侧为名称和说明。
+                不用 RadioButton：它点击后立即选中，而切换到完全放行可能在确认时取消
+            -->
+            <DataTemplate x:Key="ModeRow" DataType="{x:Type pages:AgentModeOption}">
+                <ui:Button Padding="16,10"
+                           HorizontalAlignment="Stretch"
+                           HorizontalContentAlignment="Left"
+                           Appearance="Transparent"
+                           AutomationProperties.Name="{Binding Name, Mode=OneWay}"
+                           BorderThickness="0"
+                           Command="{Binding DataContext.Chat.SetModeCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                           CommandParameter="{Binding Mode, Mode=OneWay}">
+                    <DockPanel>
+                        <Border Width="18"
+                                Height="18"
+                                Margin="0,1,12,0"
+                                VerticalAlignment="Top"
+                                CornerRadius="9"
+                                DockPanel.Dock="Left">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="BorderBrush" Value="{DynamicResource ControlStrongStrokeColorDefaultBrush}" />
+                                    <Setter Property="BorderThickness" Value="1" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsSelected, Mode=OneWay}" Value="True">
+                                            <Setter Property="BorderBrush" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                            <Setter Property="BorderThickness" Value="5" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                        </Border>
+                        <StackPanel>
+                            <TextBlock Text="{Binding Name, Mode=OneWay}" />
+                            <TextBlock Style="{StaticResource RowDescription}" Text="{Binding Description, Mode=OneWay}" />
+                        </StackPanel>
+                    </DockPanel>
+                </ui:Button>
+            </DataTemplate>
             <!--  不能更改的设置  -->
             <Style x:Key="FixedValue" TargetType="TextBlock">
                 <Setter Property="VerticalAlignment" Value="Center" />
@@ -82,59 +123,81 @@
                 </DockPanel>
             </Border>
 
-            <!--  模式在对话的输入框中切换；逐项确认和完全放行的规则固定，这里只调整自动模式  -->
-            <HeaderedContentControl Header="{i18n:T 自动模式下，哪些操作要先问你}" Style="{StaticResource SettingSection}" />
+            <!--  逐项确认和完全放行的规则固定，自动模式可以在下面调整  -->
+            <HeaderedContentControl Content="{i18n:T 哪些操作直接执行，哪些先问你}"
+                                    Header="{i18n:T 操作权限}"
+                                    Style="{StaticResource SettingSection}" />
             <Border Style="{StaticResource SettingCard}">
-                <StackPanel>
-                    <DockPanel Style="{StaticResource Row}">
-                        <ComboBox ItemsSource="{Binding ApprovalOptions, Mode=OneWay}"
-                                  SelectedValue="{Binding Settings.AutoScreenApproval, Mode=TwoWay}"
-                                  Style="{StaticResource ApprovalBox}" />
-                        <StackPanel>
-                            <TextBlock Text="{i18n:T 查看游戏画面}" />
-                            <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 截图、识别文字、找图；内容会发给模型，右下角的 UID 会遮住}" />
-                        </StackPanel>
-                    </DockPanel>
-                    <Border Style="{StaticResource RowDivider}" />
-                    <DockPanel Style="{StaticResource Row}">
-                        <ComboBox ItemsSource="{Binding ApprovalOptions, Mode=OneWay}"
-                                  SelectedValue="{Binding Settings.AutoInputApproval, Mode=TwoWay}"
-                                  Style="{StaticResource ApprovalBox}" />
-                        <StackPanel>
-                            <TextBlock Text="{i18n:T 操作键鼠}" />
-                            <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 把游戏切到前台，替你按键、点击和移动鼠标}" />
-                        </StackPanel>
-                    </DockPanel>
-                    <Border Style="{StaticResource RowDivider}" />
-                    <DockPanel Style="{StaticResource Row}">
-                        <ComboBox ItemsSource="{Binding ApprovalOptions, Mode=OneWay}"
-                                  SelectedValue="{Binding Settings.AutoControlApproval, Mode=TwoWay}"
-                                  Style="{StaticResource ApprovalBox}" />
-                        <StackPanel>
-                            <TextBlock Text="{i18n:T 启动和停止}" />
-                            <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 运行任务、开关实时触发；停止和暂停任务始终直接执行}" />
-                        </StackPanel>
-                    </DockPanel>
-                    <Border Style="{StaticResource RowDivider}" />
-                    <DockPanel Style="{StaticResource Row}">
-                        <ComboBox ItemsSource="{Binding ApprovalOptions, Mode=OneWay}"
-                                  SelectedValue="{Binding Settings.AutoChangeApproval, Mode=TwoWay}"
-                                  Style="{StaticResource ApprovalBox}" />
-                        <StackPanel>
-                            <TextBlock Text="{i18n:T 修改}" />
-                            <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 设置、任务计划、战斗队伍；启用插件、修改按键宏和设置方案始终先问}" />
-                        </StackPanel>
-                    </DockPanel>
-                    <Border Style="{StaticResource RowDivider}" />
-                    <DockPanel Style="{StaticResource Row}">
-                        <TextBlock Style="{StaticResource FixedValue}" Text="{i18n:T 每次都问}" />
-                        <StackPanel>
-                            <TextBlock Text="{i18n:T 删除和退出}" />
-                            <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 删除计划、清理空间、关闭游戏、退出软件}" />
-                        </StackPanel>
-                    </DockPanel>
-                </StackPanel>
+                <ItemsControl Focusable="False"
+                              ItemTemplate="{StaticResource ModeRow}"
+                              ItemsSource="{Binding Chat.Modes, Mode=OneWay}" />
             </Border>
+
+            <!--  只在自动模式下有效，其他模式不显示  -->
+            <StackPanel>
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Chat.CurrentMode.Mode, Mode=OneWay}" Value="{x:Static service:AgentPermissionMode.Auto}">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <HeaderedContentControl Header="{i18n:T 自动模式下，哪些操作要先问你}" Style="{StaticResource SettingSection}" />
+                <Border Style="{StaticResource SettingCard}">
+                    <StackPanel>
+                        <DockPanel Style="{StaticResource Row}">
+                            <ComboBox ItemsSource="{Binding ApprovalOptions, Mode=OneWay}"
+                                      SelectedValue="{Binding Settings.AutoScreenApproval, Mode=TwoWay}"
+                                      Style="{StaticResource ApprovalBox}" />
+                            <StackPanel>
+                                <TextBlock Text="{i18n:T 查看游戏画面}" />
+                                <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 截图、识别文字、找图；内容会发给模型，右下角的 UID 会遮住}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <Border Style="{StaticResource RowDivider}" />
+                        <DockPanel Style="{StaticResource Row}">
+                            <ComboBox ItemsSource="{Binding ApprovalOptions, Mode=OneWay}"
+                                      SelectedValue="{Binding Settings.AutoInputApproval, Mode=TwoWay}"
+                                      Style="{StaticResource ApprovalBox}" />
+                            <StackPanel>
+                                <TextBlock Text="{i18n:T 操作键鼠}" />
+                                <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 把游戏切到前台，替你按键、点击和移动鼠标}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <Border Style="{StaticResource RowDivider}" />
+                        <DockPanel Style="{StaticResource Row}">
+                            <ComboBox ItemsSource="{Binding ApprovalOptions, Mode=OneWay}"
+                                      SelectedValue="{Binding Settings.AutoControlApproval, Mode=TwoWay}"
+                                      Style="{StaticResource ApprovalBox}" />
+                            <StackPanel>
+                                <TextBlock Text="{i18n:T 启动和停止}" />
+                                <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 运行任务、开关实时触发；停止和暂停任务始终直接执行}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <Border Style="{StaticResource RowDivider}" />
+                        <DockPanel Style="{StaticResource Row}">
+                            <ComboBox ItemsSource="{Binding ApprovalOptions, Mode=OneWay}"
+                                      SelectedValue="{Binding Settings.AutoChangeApproval, Mode=TwoWay}"
+                                      Style="{StaticResource ApprovalBox}" />
+                            <StackPanel>
+                                <TextBlock Text="{i18n:T 修改}" />
+                                <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 设置、任务计划、战斗队伍；启用插件、修改按键宏和设置方案始终先问}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <Border Style="{StaticResource RowDivider}" />
+                        <DockPanel Style="{StaticResource Row}">
+                            <TextBlock Style="{StaticResource FixedValue}" Text="{i18n:T 每次都问}" />
+                            <StackPanel>
+                                <TextBlock Text="{i18n:T 删除和退出}" />
+                                <TextBlock Style="{StaticResource RowDescription}" Text="{i18n:T 删除计划、清理空间、关闭游戏、退出软件}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
 
             <HeaderedContentControl Header="{i18n:T 发送给模型的内容}" Style="{StaticResource SettingSection}" />
             <Border Style="{StaticResource SettingCard}">

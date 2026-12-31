@@ -9,7 +9,6 @@
              xmlns:llm="clr-namespace:BetterGenshinImpact.View.Controls.Llm"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:pages="clr-namespace:BetterGenshinImpact.ViewModel.Pages.Agent"
-             xmlns:service="clr-namespace:BetterGenshinImpact.Service.Agent"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              d:DataContext="{d:DesignInstance Type=pages:AgentChatViewModel}"
              d:DesignWidth="360"
@@ -100,35 +99,6 @@
                     </Button>
                 </Grid>
             </DataTemplate>
-
-            <!--  模式菜单中的一项：名称、说明，当前模式打勾  -->
-            <Style x:Key="ModeItem" BasedOn="{StaticResource {x:Type MenuItem}}" TargetType="MenuItem">
-                <Setter Property="CommandParameter" Value="{Binding Mode, Mode=OneWay}" />
-                <Setter Property="Command" Value="{Binding DataContext.SetModeCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <Setter Property="AutomationProperties.Name" Value="{Binding Name, Mode=OneWay}" />
-                <Setter Property="HeaderTemplate">
-                    <Setter.Value>
-                        <DataTemplate DataType="{x:Type pages:AgentModeOption}">
-                            <DockPanel Width="280" Margin="0,4">
-                                <ui:SymbolIcon Margin="12,0,0,0"
-                                               DockPanel.Dock="Right"
-                                               FontSize="16"
-                                               Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
-                                               Symbol="Checkmark24"
-                                               Visibility="{Binding IsSelected, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                <StackPanel>
-                                    <TextBlock Text="{Binding Name, Mode=OneWay}" />
-                                    <TextBlock Margin="0,2,0,0"
-                                               FontSize="12"
-                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                               Text="{Binding Description, Mode=OneWay}"
-                                               TextWrapping="Wrap" />
-                                </StackPanel>
-                            </DockPanel>
-                        </DataTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -193,36 +163,8 @@
                     </b:Interaction.Behaviors>
                 </TextBox>
 
-                <!--  3. 右侧：模式、模型、停止、发送  -->
+                <!--  3. 右侧：模型、停止、发送  -->
                 <StackPanel Orientation="Horizontal">
-                    <!--  模式：哪些操作直接执行，哪些先问用户  -->
-                    <ui:DropDownButton Height="34"
-                                       Padding="8,0"
-                                       Appearance="Transparent"
-                                       AutomationProperties.Name="{i18n:T 模式}"
-                                       Background="Transparent"
-                                       BorderThickness="0"
-                                       Content="{Binding CurrentMode.Name, Mode=OneWay}"
-                                       CornerRadius="17"
-                                       FontSize="12.5"
-                                       ToolTip="{i18n:T 哪些操作直接执行，哪些先问你}">
-                        <ui:DropDownButton.Style>
-                            <Style BasedOn="{StaticResource {x:Type ui:DropDownButton}}" TargetType="ui:DropDownButton">
-                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-                                <Style.Triggers>
-                                    <!--  完全放行时一直提醒  -->
-                                    <DataTrigger Binding="{Binding CurrentMode.Mode, Mode=OneWay}" Value="{x:Static service:AgentPermissionMode.Unrestricted}">
-                                        <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </ui:DropDownButton.Style>
-                        <ui:DropDownButton.Flyout>
-                            <ContextMenu DataContext="{Binding PlacementTarget.DataContext, Mode=OneWay, RelativeSource={RelativeSource Self}}"
-                                         ItemContainerStyle="{StaticResource ModeItem}"
-                                         ItemsSource="{Binding Modes, Mode=OneWay}" />
-                        </ui:DropDownButton.Flyout>
-                    </ui:DropDownButton>
                     <!--  模型：从下一次回复开始使用  -->
                     <llm:LlmModelPicker DataContext="{Binding Models, Mode=OneWay}" IsInline="True" />
                     <!--  正在回复时也能发送，助手会停下来先处理新的话  -->
