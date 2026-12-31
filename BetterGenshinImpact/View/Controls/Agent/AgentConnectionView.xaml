@@ -63,7 +63,7 @@
     </UserControl.Resources>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel MaxWidth="640" Margin="24,28">
+        <StackPanel MaxWidth="640" Margin="16,24">
             <TextBlock FontSize="22"
                        FontWeight="SemiBold"
                        Text="{i18n:T 连接你自己的模型}" />
@@ -200,44 +200,42 @@
                        TextWrapping="Wrap"
                        Visibility="{Binding Error, Mode=OneWay, Converter={StaticResource HideEmpty}}" />
 
-            <DockPanel Margin="0,4,0,0">
-                <TextBlock Margin="12,0,0,0"
-                           VerticalAlignment="Center"
-                           DockPanel.Dock="Right"
-                           FontSize="12"
-                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                           Text="{i18n:T 密钥存在 Windows 凭据管理器，不写入配置文件}" />
-                <StackPanel Orientation="Horizontal">
-                    <ui:Button Margin="0,0,8,0"
-                               Appearance="Primary"
-                               Command="{Binding SaveCommand, Mode=OneWay}"
-                               Content="{i18n:T 开始使用}"
-                               Visibility="{Binding Test, Mode=OneWay, Converter={StaticResource HideEmpty}}" />
-                    <ui:Button Command="{Binding TestConnectionCommand, Mode=OneWay}"
-                               IsEnabled="{Binding IsWorking, Mode=OneWay, Converter={StaticResource InverseBooleanConverter}}">
-                        <ui:Button.Style>
-                            <Style BasedOn="{StaticResource {x:Type ui:Button}}" TargetType="ui:Button">
-                                <Setter Property="Content" Value="{i18n:T 重新测试}" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Test, Mode=OneWay}" Value="{x:Null}">
-                                        <Setter Property="Content" Value="{i18n:T 测试连接}" />
-                                        <Setter Property="Appearance" Value="Primary" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </ui:Button.Style>
-                    </ui:Button>
-                    <ui:Button Margin="8,0,0,0"
-                               Command="{Binding UseAutoComboCommand, Mode=OneWay}"
-                               Content="{i18n:T 使用自动连招的连接}"
-                               Visibility="{Binding CanUseAutoCombo, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                    <ui:ProgressRing Width="18"
-                                     Height="18"
-                                     Margin="12,0,0,0"
-                                     IsIndeterminate="True"
-                                     Visibility="{Binding IsWorking, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                </StackPanel>
-            </DockPanel>
+            <!--  窄的地方放不下时换行  -->
+            <WrapPanel Margin="0,4,0,0">
+                <ui:Button Margin="0,0,8,8"
+                           Appearance="Primary"
+                           Command="{Binding SaveCommand, Mode=OneWay}"
+                           Content="{i18n:T 开始使用}"
+                           Visibility="{Binding Test, Mode=OneWay, Converter={StaticResource HideEmpty}}" />
+                <ui:Button Margin="0,0,8,8"
+                           Command="{Binding TestConnectionCommand, Mode=OneWay}"
+                           IsEnabled="{Binding IsWorking, Mode=OneWay, Converter={StaticResource InverseBooleanConverter}}">
+                    <ui:Button.Style>
+                        <Style BasedOn="{StaticResource {x:Type ui:Button}}" TargetType="ui:Button">
+                            <Setter Property="Content" Value="{i18n:T 重新测试}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Test, Mode=OneWay}" Value="{x:Null}">
+                                    <Setter Property="Content" Value="{i18n:T 测试连接}" />
+                                    <Setter Property="Appearance" Value="Primary" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ui:Button.Style>
+                </ui:Button>
+                <ui:Button Margin="0,0,8,8"
+                           Command="{Binding UseAutoComboCommand, Mode=OneWay}"
+                           Content="{i18n:T 使用自动连招的连接}"
+                           Visibility="{Binding CanUseAutoCombo, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                <ui:ProgressRing Width="18"
+                                 Height="18"
+                                 Margin="4,0,0,8"
+                                 IsIndeterminate="True"
+                                 Visibility="{Binding IsWorking, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            </WrapPanel>
+            <TextBlock FontSize="12"
+                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                       Text="{i18n:T 密钥存在 Windows 凭据管理器，不写入配置文件}"
+                       TextWrapping="Wrap" />
         </StackPanel>
     </ScrollViewer>
 </UserControl>

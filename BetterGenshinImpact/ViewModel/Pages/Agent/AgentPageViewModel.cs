@@ -24,10 +24,7 @@ public enum AgentPageSection
     Connection,
 
     /// <summary>助手设置。</summary>
-    Settings,
-
-    /// <summary>历史对话。</summary>
-    History
+    Settings
 }
 
 /// <summary>确认方式的一个选项。</summary>
@@ -35,7 +32,7 @@ public enum AgentPageSection
 /// <param name="Name">名称。</param>
 public sealed record AgentApprovalOption(AgentApprovalMode Mode, string Name);
 
-/// <summary>AI 助手页：在对话、连接模型、设置和历史之间切换。</summary>
+/// <summary>AI 助手页：在对话、连接模型和设置之间切换，打开历史对话。</summary>
 public sealed partial class AgentPageViewModel : ViewModel
 {
     /// <summary>对话服务。</summary>
@@ -60,7 +57,11 @@ public sealed partial class AgentPageViewModel : ViewModel
     [NotifyPropertyChangedFor(nameof(CanReturn))]
     private AgentPageSection _section;
 
-    /// <summary>历史对话。</summary>
+    /// <summary>是否显示历史对话。</summary>
+    [ObservableProperty]
+    private bool _isHistoryOpen;
+
+    /// <summary>历史对话，每次打开时重新读取。</summary>
     [ObservableProperty]
     private IReadOnlyList<AgentConversationSummary> _history = [];
 
@@ -69,7 +70,6 @@ public sealed partial class AgentPageViewModel : ViewModel
     {
         AgentPageSection.Connection => I18nService.Instance.Translate("连接模型"),
         AgentPageSection.Settings => I18nService.Instance.Translate("助手设置"),
-        AgentPageSection.History => I18nService.Instance.Translate("历史对话"),
         _ => _service.Conversation.Title is { Length: > 0 } title ? title : I18nService.Instance.Translate("新对话")
     };
 
@@ -122,14 +122,22 @@ public sealed partial class AgentPageViewModel : ViewModel
 
     /// <summary>显示设置。</summary>
     [RelayCommand]
-    private void ShowSettings() => Section = AgentPageSection.Settings;
-
-    /// <summary>显示历史对话。</summary>
-    [RelayCommand]
-    private async Task ShowHistoryAsync()
+    private void ShowSettings()
     {
-        History = await _service.ListAsync();
-        Section = AgentPageSection.History;
+        IsHistoryOpen = false;
+        Section = AgentPageSection.Settings;
+    }
+
+    /// <summary>打开或收起历史对话。</summary>
+    [RelayCommand]
+    private async Task ToggleHistoryAsync()
+    {
+        if (!IsHistoryOpen)
+        {
+            History = await _service.ListAsync();
+        }
+
+        IsHistoryOpen = !IsHistoryOpen;
     }
 
     /// <summary>返回对话。</summary>
@@ -137,6 +145,7 @@ public sealed partial class AgentPageViewModel : ViewModel
     private void ReturnToChat()
     {
         Connection.Close();
+        IsHistoryOpen = false;
         Section = AgentPageSection.Chat;
     }
 

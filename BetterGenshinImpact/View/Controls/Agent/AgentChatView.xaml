@@ -4,904 +4,139 @@
              xmlns:agent="clr-namespace:BetterGenshinImpact.View.Controls.Agent"
              xmlns:b="http://schemas.microsoft.com/xaml/behaviors"
              xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior"
-             xmlns:converters="clr-namespace:BetterGenshinImpact.View.Converters"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
-             xmlns:markdown="clr-namespace:BetterGenshinImpact.View.Controls.Markdown"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             xmlns:model="clr-namespace:BetterGenshinImpact.Service.Agent.Model"
              xmlns:pages="clr-namespace:BetterGenshinImpact.ViewModel.Pages.Agent"
-             xmlns:service="clr-namespace:BetterGenshinImpact.Service.Agent"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              d:DataContext="{d:DesignInstance Type=pages:AgentChatViewModel}"
              d:DesignHeight="640"
              d:DesignWidth="800"
              mc:Ignorable="d">
-    <!--  对话区：消息按类型使用不同模板，下方为输入框；没有内容时显示示例  -->
+    <!--  对话区：上面是消息，还没有内容时为示例；下面是输入框 AgentChatInput。消息的显示方式见 AgentMessageTemplates  -->
     <UserControl.Resources>
-        <converters:MarkdownWithoutImagesConverter x:Key="WithoutImages" />
-        <converters:EmptyToCollapsedConverter x:Key="HideEmpty" />
-        <converters:ImageFileConverter x:Key="ImageFile" />
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/BetterGI;component/View/Controls/Agent/AgentStyles.xaml" />
+                <ResourceDictionary Source="/BetterGI;component/View/Controls/Agent/AgentMessageTemplates.xaml" />
+            </ResourceDictionary.MergedDictionaries>
 
-        <!--  示例：标题为用途，内容点击后填进输入框  -->
-        <Style x:Key="Example" BasedOn="{StaticResource {x:Type ui:Button}}" TargetType="ui:Button">
-            <Setter Property="Height" Value="64" />
-            <Setter Property="Margin" Value="0,0,10,10" />
-            <Setter Property="Padding" Value="14,0" />
-            <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="HorizontalContentAlignment" Value="Left" />
-            <Setter Property="Command" Value="{Binding UseExampleCommand, Mode=OneWay}" />
-            <Setter Property="CommandParameter" Value="{Binding Content, Mode=OneWay, RelativeSource={RelativeSource Self}}" />
-            <Setter Property="ContentTemplate">
-                <Setter.Value>
-                    <DataTemplate>
-                        <StackPanel>
-                            <TextBlock FontSize="12"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       Text="{Binding Tag, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ui:Button}}" />
-                            <TextBlock Margin="0,4,0,0"
-                                       Text="{Binding Mode=OneWay}"
-                                       TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
-                    </DataTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+            <!--  消息、示例和输入框左右对齐，共用这一列的宽度  -->
+            <Style x:Key="ChatColumn" TargetType="FrameworkElement">
+                <Setter Property="MaxWidth" Value="720" />
+                <Setter Property="Margin" Value="24,0" />
+                <Style.Triggers>
+                    <Trigger Property="behavior:NarrowLayout.IsNarrow" Value="True">
+                        <Setter Property="Margin" Value="12,0" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
 
-        <!--  发给模型的图片，DataContext 为 AgentImage：直接显示小图，点击看大图；图片已经删除时不显示  -->
-        <Style x:Key="Thumbnail" TargetType="Button">
-            <Setter Property="HorizontalAlignment" Value="Left" />
-            <Setter Property="AutomationProperties.Name" Value="{i18n:T 放大查看}" />
-            <Setter Property="Command" Value="{Binding DataContext.ShowImageCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=agent:AgentChatView}}" />
-            <Setter Property="CommandParameter" Value="{Binding Mode=OneWay}" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{DynamicResource DefaultControlFocusVisualStyle}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <!--  圆角由背景画出，透明的图片只用来确定大小；按两倍高度读取，高分屏上也清楚  -->
-                        <Border x:Name="Frame"
-                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                                BorderThickness="1"
-                                CornerRadius="8">
-                            <Border.Background>
-                                <ImageBrush ImageSource="{Binding Source, ElementName=Picture, Mode=OneWay}" />
-                            </Border.Background>
-                            <Image x:Name="Picture"
-                                   MaxWidth="320"
-                                   MaxHeight="96"
-                                   Opacity="0"
-                                   Source="{Binding Path, Mode=OneWay, Converter={StaticResource ImageFile}, ConverterParameter=192}"
-                                   StretchDirection="DownOnly" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger SourceName="Picture" Property="Source" Value="{x:Null}">
-                                <Setter TargetName="Frame" Property="Visibility" Value="Collapsed" />
-                            </Trigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!--  折叠成一行的内容：点击展开  -->
-        <Style x:Key="FoldButton" TargetType="ToggleButton">
-            <Setter Property="HorizontalAlignment" Value="Left" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{DynamicResource DefaultControlFocusVisualStyle}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ToggleButton">
-                        <!--  先留出箭头的位置，标题太长时才会省略  -->
-                        <DockPanel Background="Transparent">
-                            <ui:SymbolIcon x:Name="Arrow"
-                                           DockPanel.Dock="Right"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                           Symbol="ChevronRight16" />
-                            <ContentPresenter />
-                        </DockPanel>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Arrow" Property="Symbol" Value="ChevronDown16" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <Style x:Key="FoldTitle" TargetType="TextBlock">
-            <Setter Property="MaxWidth" Value="560" />
-            <Setter Property="Margin" Value="8,2" />
-            <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-        </Style>
-
-        <!--  正在进行：静止的圆点，与完成后的图标一样宽，换成图标时文字不移动。会转的只有对话末尾那一个  -->
-        <Style x:Key="ActiveDot" TargetType="Ellipse">
-            <Setter Property="Width" Value="6" />
-            <Setter Property="Height" Value="6" />
-            <Setter Property="Margin" Value="4,0" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="Fill" Value="{DynamicResource TextFillColorTertiaryBrush}" />
-        </Style>
-
-        <!--  用户的话：靠右，浅色强调底；图片在文字上面  -->
-        <DataTemplate DataType="{x:Type model:AgentUserMessage}">
-            <StackPanel Margin="0,4,0,16">
-                <ItemsControl HorizontalAlignment="Right" Focusable="False" ItemsSource="{Binding Images, Mode=OneWay}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <WrapPanel />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
+            <!--  示例：标题为用途，点击后把内容填进输入框  -->
+            <Style x:Key="Example" BasedOn="{StaticResource {x:Type ui:Button}}" TargetType="ui:Button">
+                <Setter Property="Margin" Value="4" />
+                <Setter Property="Padding" Value="14,10" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="VerticalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Left" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="CornerRadius" Value="12" />
+                <Setter Property="Command" Value="{Binding UseExampleCommand, Mode=OneWay}" />
+                <Setter Property="CommandParameter" Value="{Binding Content, Mode=OneWay, RelativeSource={RelativeSource Self}}" />
+                <Setter Property="ContentTemplate">
+                    <Setter.Value>
                         <DataTemplate>
-                            <Button Margin="8,0,0,8" Style="{StaticResource Thumbnail}" />
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <Grid MaxWidth="520"
-                      Margin="60,0,0,0"
-                      HorizontalAlignment="Right"
-                      Visibility="{Binding Text, Mode=OneWay, Converter={StaticResource HideEmpty}}">
-                    <Border Background="{DynamicResource AccentFillColorDefaultBrush}" CornerRadius="8" Opacity="0.14" />
-                    <TextBlock Margin="14,9"
-                               Text="{Binding Text, Mode=OneWay}"
-                               TextWrapping="Wrap" />
-                </Grid>
-            </StackPanel>
-        </DataTemplate>
-
-        <!--  还没有发送的图片：方形小图，右上角可以去掉  -->
-        <DataTemplate x:Key="Attachment">
-            <!--  下面的间距留给横向滚动条  -->
-            <Grid Width="60" Height="60" Margin="0,0,8,10">
-                <Grid.Clip>
-                    <RectangleGeometry RadiusX="8" RadiusY="8" Rect="0,0,60,60" />
-                </Grid.Clip>
-                <Image HorizontalAlignment="Center"
-                       VerticalAlignment="Center"
-                       Source="{Binding Bytes, Mode=OneWay}"
-                       Stretch="UniformToFill" />
-                <Border BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" />
-                <Button Margin="3"
-                        HorizontalAlignment="Right"
-                        VerticalAlignment="Top"
-                        AutomationProperties.Name="{i18n:T 去掉这张图片}"
-                        Command="{Binding DataContext.RemoveAttachmentCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=agent:AgentChatView}}"
-                        CommandParameter="{Binding Mode=OneWay}"
-                        Cursor="Hand"
-                        FocusVisualStyle="{DynamicResource DefaultControlFocusVisualStyle}"
-                        ToolTip="{i18n:T 去掉这张图片}">
-                    <Button.Template>
-                        <ControlTemplate TargetType="Button">
-                            <!--  压在图片上，深色底白色图标在任何画面上都看得清  -->
-                            <Border x:Name="Back"
-                                    Width="18"
-                                    Height="18"
-                                    Background="#A0000000"
-                                    CornerRadius="9">
-                                <ui:SymbolIcon FontSize="11"
-                                               Foreground="White"
-                                               Symbol="Dismiss16" />
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Back" Property="Background" Value="#E0000000" />
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Button.Template>
-                </Button>
-            </Grid>
-        </DataTemplate>
-
-        <!--  助手的回复：生成时显示原文，说完后按 Markdown 显示，避免反复重排  -->
-        <DataTemplate DataType="{x:Type model:AgentReply}">
-            <Grid Margin="0,0,0,12">
-                <TextBlock LineHeight="22"
-                           Text="{Binding Text, Mode=OneWay}"
-                           TextWrapping="Wrap"
-                           Visibility="{Binding IsStreaming, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                <!--  模型按 GFM 书写，不启用额外的扩展语法，避免把普通符号当成格式  -->
-                <markdown:MarkdownView HtmlPolicy="Disabled"
-                                       Layout="Reply"
-                                       LinkCommand="{Binding DataContext.OpenLinkCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                       Markdown="{Binding Text, Mode=OneWay, Converter={StaticResource WithoutImages}}"
-                                       Profile="Gfm"
-                                       Visibility="{Binding IsStreaming, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
-            </Grid>
-        </DataTemplate>
-
-        <!--  直接执行的步骤：折叠成一行，展开看参数和结果  -->
-        <DataTemplate DataType="{x:Type model:AgentStepGroup}">
-            <StackPanel Margin="0,0,0,12">
-                <ToggleButton IsChecked="{Binding IsExpanded, Mode=TwoWay}" Style="{StaticResource FoldButton}">
-                    <DockPanel>
-                        <Ellipse Style="{StaticResource ActiveDot}" Visibility="{Binding IsRunning, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                        <ui:SymbolIcon FontSize="14"
-                                       Foreground="{DynamicResource SystemFillColorSuccessBrush}"
-                                       Symbol="Checkmark24"
-                                       Visibility="{Binding IsRunning, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
-                        <TextBlock Style="{StaticResource FoldTitle}" Text="{Binding Summary, Mode=OneWay}" />
-                    </DockPanel>
-                </ToggleButton>
-                <Border Margin="6,6,0,0"
-                        Padding="14,0,0,0"
-                        BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
-                        BorderThickness="1,0,0,0"
-                        Visibility="{Binding IsExpanded, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
-                    <ItemsControl ItemsSource="{Binding Steps, Mode=OneWay}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <StackPanel Margin="0,0,0,10">
-                                    <TextBlock FontSize="12.5">
-                                        <Run Text="{Binding Title, Mode=OneWay}" />
-                                        <Run Foreground="{DynamicResource SystemFillColorCriticalBrush}">
-                                            <Run.Style>
-                                                <Style TargetType="Run">
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding Status, Mode=OneWay}" Value="{x:Static model:AgentStepStatus.Failed}">
-                                                            <Setter Property="Text" Value="{i18n:T （失败）}" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Run.Style>
-                                        </Run>
-                                    </TextBlock>
-                                    <TextBlock Margin="0,2,0,0"
-                                               FontSize="12"
-                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                               Text="{Binding Arguments, Mode=OneWay}"
-                                               TextWrapping="Wrap"
-                                               Visibility="{Binding Arguments, Mode=OneWay, Converter={StaticResource HideEmpty}}" />
-                                    <Border Margin="0,4,0,0"
-                                            Padding="10,6"
-                                            Background="{DynamicResource MarkdownCodeBackgroundBrush}"
-                                            CornerRadius="4"
-                                            Visibility="{Binding Result, Mode=OneWay, Converter={StaticResource HideEmpty}}">
-                                        <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto">
-                                            <TextBlock FontFamily="Consolas, Microsoft YaHei UI"
-                                                       FontSize="12"
-                                                       Text="{Binding Result, Mode=OneWay}"
-                                                       TextWrapping="Wrap" />
-                                        </ScrollViewer>
-                                    </Border>
-                                </StackPanel>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </Border>
-            </StackPanel>
-        </DataTemplate>
-
-        <!--  模式菜单中的一项：名称、说明，当前模式打勾  -->
-        <Style x:Key="ModeItem" BasedOn="{StaticResource {x:Type MenuItem}}" TargetType="MenuItem">
-            <Setter Property="CommandParameter" Value="{Binding Mode, Mode=OneWay}" />
-            <Setter Property="Command" Value="{Binding DataContext.SetModeCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-            <Setter Property="AutomationProperties.Name" Value="{Binding Name, Mode=OneWay}" />
-            <Setter Property="HeaderTemplate">
-                <Setter.Value>
-                    <DataTemplate DataType="{x:Type pages:AgentModeOption}">
-                        <DockPanel Width="380" Margin="0,4">
-                            <ui:SymbolIcon Margin="12,0,0,0"
-                                           DockPanel.Dock="Right"
-                                           FontSize="16"
-                                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
-                                           Symbol="Checkmark24"
-                                           Visibility="{Binding IsSelected, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                            <StackPanel>
-                                <TextBlock Text="{Binding Name, Mode=OneWay}" />
-                                <TextBlock Margin="0,2,0,0"
-                                           FontSize="12"
+                            <StackPanel Margin="4,0,0,0">
+                                <TextBlock FontSize="12"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                           Text="{Binding Description, Mode=OneWay}"
+                                           Text="{Binding Tag, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ui:Button}}" />
+                                <TextBlock Margin="0,2,0,0"
+                                           Text="{Binding Mode=OneWay}"
                                            TextWrapping="Wrap" />
                             </StackPanel>
-                        </DockPanel>
-                    </DataTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!--  操作卡片：内容由程序按实际参数生成；不用问、会反复进行的操作先只显示一行  -->
-        <DataTemplate DataType="{x:Type model:AgentApproval}">
-            <StackPanel>
-                <ToggleButton Margin="0,0,0,12"
-                              IsChecked="{Binding IsExpanded, Mode=TwoWay}"
-                              Style="{StaticResource FoldButton}"
-                              Visibility="{Binding IsCompact, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
-                    <DockPanel>
-                        <Ellipse x:Name="LineRunning"
-                                 Style="{StaticResource ActiveDot}"
-                                 Visibility="Collapsed" />
-                        <ui:SymbolIcon x:Name="LineStatus"
-                                       FontSize="14"
-                                       Foreground="{DynamicResource SystemFillColorSuccessBrush}"
-                                       Symbol="Checkmark24" />
-                        <TextBlock Style="{StaticResource FoldTitle}">
-                            <Run Text="{Binding Title, Mode=OneWay}" /><Run x:Name="LineAccount" />
-                        </TextBlock>
-                    </DockPanel>
-                </ToggleButton>
-                <!--  与标题的文字对齐  -->
-                <Button x:Name="LineImage"
-                        Margin="22,-4,0,14"
-                        DataContext="{Binding Image, Mode=OneWay}"
-                        Style="{StaticResource Thumbnail}"
-                        Visibility="Collapsed" />
-                <Border x:Name="Card"
-                        Margin="0,0,0,16"
-                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                        BorderThickness="1"
-                        CornerRadius="8">
-                    <StackPanel>
-                        <DockPanel Margin="16,11">
-                            <ui:Button Margin="8,-4,0,-4"
-                                       Command="{Binding DataContext.UndoCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                       CommandParameter="{Binding}"
-                                       Content="{i18n:T 撤销}"
-                                       DockPanel.Dock="Right"
-                                       Visibility="{Binding CanUndo, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                            <TextBlock x:Name="StatusText"
-                                       VerticalAlignment="Center"
-                                       DockPanel.Dock="Right"
-                                       FontSize="12.5"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding Title, Mode=OneWay}" />
-                        </DockPanel>
-                        <ItemsControl ItemsSource="{Binding Rows, Mode=OneWay}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Padding="16,9"
-                                            BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
-                                            BorderThickness="0,1,0,0">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" MaxWidth="340" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <Grid.RowDefinitions>
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                            </Grid.RowDefinitions>
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding Name, Mode=OneWay}" TextWrapping="Wrap" />
-                                                <TextBlock Margin="0,2,0,0"
-                                                           FontSize="12"
-                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                           Text="{Binding Location, Mode=OneWay}"
-                                                           TextWrapping="Wrap"
-                                                           Visibility="{Binding Location, Mode=OneWay, Converter={StaticResource HideEmpty}}" />
-                                            </StackPanel>
-                                            <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
-                                                <StackPanel.Style>
-                                                    <Style TargetType="StackPanel">
-                                                        <Setter Property="Grid.Column" Value="1" />
-                                                        <Setter Property="Margin" Value="16,0,0,0" />
-                                                        <Style.Triggers>
-                                                            <!--  窄的地方放到名称下面  -->
-                                                            <DataTrigger Binding="{Binding IsCompact, Mode=OneWay, RelativeSource={RelativeSource AncestorType=agent:AgentChatView}}" Value="True">
-                                                                <Setter Property="Grid.Row" Value="1" />
-                                                                <Setter Property="Grid.Column" Value="0" />
-                                                                <Setter Property="Grid.ColumnSpan" Value="2" />
-                                                                <Setter Property="Margin" Value="0,4,0,0" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </StackPanel.Style>
-                                                <StackPanel Orientation="Horizontal" Visibility="{Binding OldValue, Mode=OneWay, Converter={StaticResource HideEmpty}}">
-                                                    <TextBlock MaxWidth="130"
-                                                               VerticalAlignment="Center"
-                                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                               Text="{Binding OldValue, Mode=OneWay}"
-                                                               TextTrimming="CharacterEllipsis"
-                                                               ToolTip="{Binding OldValue, Mode=OneWay}" />
-                                                    <ui:SymbolIcon Margin="10,0" FontSize="12" Symbol="ChevronRight16" />
-                                                </StackPanel>
-                                                <TextBlock MaxWidth="170"
-                                                           VerticalAlignment="Center"
-                                                           FontWeight="SemiBold"
-                                                           Text="{Binding NewValue, Mode=OneWay}"
-                                                           TextTrimming="CharacterEllipsis"
-                                                           ToolTip="{Binding NewValue, Mode=OneWay}" />
-                                            </StackPanel>
-                                            <!--  在设置页上找到这项设置；设置属于别的账号时，要先切换过去才看得到  -->
-                                            <ui:Button Grid.RowSpan="2"
-                                                       Grid.Column="2"
-                                                       Width="28"
-                                                       Height="28"
-                                                       Margin="8,-4,-6,-4"
-                                                       Padding="0"
-                                                       AutomationProperties.Name="{i18n:T 在设置页查看}"
-                                                       Command="{Binding DataContext.LocateCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=agent:AgentChatView}}"
-                                                       CommandParameter="{Binding}"
-                                                       Icon="{ui:SymbolIcon Open24}"
-                                                       ToolTip="{i18n:T 在设置页查看}">
-                                                <ui:Button.Style>
-                                                    <Style BasedOn="{StaticResource {x:Type ui:Button}}" TargetType="ui:Button">
-                                                        <Setter Property="Appearance" Value="Transparent" />
-                                                        <Setter Property="BorderThickness" Value="0" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding Setting, Mode=OneWay}" Value="{x:Null}">
-                                                                <Setter Property="Visibility" Value="Collapsed" />
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding DataContext.IsElsewhere, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True">
-                                                                <Setter Property="Visibility" Value="Collapsed" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </ui:Button.Style>
-                                            </ui:Button>
-                                            <ui:Button Grid.RowSpan="2"
-                                                       Grid.Column="2"
-                                                       Margin="12,-4,0,-4"
-                                                       Command="{Binding DataContext.ShowAccountCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=agent:AgentChatView}}"
-                                                       CommandParameter="{Binding DataContext, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                       Content="{i18n:T 切换查看}">
-                                                <ui:Button.Style>
-                                                    <Style BasedOn="{StaticResource {x:Type ui:Button}}" TargetType="ui:Button">
-                                                        <Setter Property="Visibility" Value="Collapsed" />
-                                                        <Style.Triggers>
-                                                            <MultiDataTrigger>
-                                                                <MultiDataTrigger.Conditions>
-                                                                    <Condition Binding="{Binding Name, Mode=OneWay}" Value="{x:Static service:AgentApprovalDescriber.AccountRowName}" />
-                                                                    <Condition Binding="{Binding DataContext.IsElsewhere, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True" />
-                                                                </MultiDataTrigger.Conditions>
-                                                                <Setter Property="Visibility" Value="Visible" />
-                                                            </MultiDataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </ui:Button.Style>
-                                            </ui:Button>
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        <Button x:Name="CardImage"
-                                Margin="16,0,16,14"
-                                DataContext="{Binding Image, Mode=OneWay}"
-                                Style="{StaticResource Thumbnail}" />
-                        <TextBlock Margin="16,0,16,11"
-                                   FontSize="12.5"
-                                   Foreground="{DynamicResource SystemFillColorCautionBrush}"
-                                   Text="{Binding Message, Mode=OneWay}"
-                                   TextWrapping="Wrap"
-                                   Visibility="{Binding Message, Mode=OneWay, Converter={StaticResource HideEmpty}}" />
-                        <Border x:Name="Actions"
-                                Padding="16,11"
-                                BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
-                                BorderThickness="0,1,0,0"
-                                Visibility="Collapsed">
-                            <DockPanel LastChildFill="False">
-                                <TextBlock x:Name="Hint"
-                                           VerticalAlignment="Center"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                           Text="{i18n:T 也可以直接回复，让它改别的}"
-                                           TextWrapping="Wrap">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="DockPanel.Dock" Value="Right" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsCompact, Mode=OneWay, RelativeSource={RelativeSource AncestorType=agent:AgentChatView}}" Value="True">
-                                                    <Setter Property="DockPanel.Dock" Value="Bottom" />
-                                                    <Setter Property="Margin" Value="0,8,0,0" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                                <ui:Button Appearance="Primary"
-                                           Command="{Binding DataContext.AllowCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                           CommandParameter="{Binding}"
-                                           Content="{i18n:T 允许}" />
-                                <ui:Button Margin="8,0,0,0"
-                                           Command="{Binding DataContext.RejectCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                           CommandParameter="{Binding}"
-                                           Content="{i18n:T 不允许}" />
-                                <ui:Button Margin="8,0,0,0"
-                                           Command="{Binding DataContext.SetModeCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                           CommandParameter="{x:Static service:AgentPermissionMode.Auto}"
-                                           Content="{i18n:T 允许，以后不再问}"
-                                           ToolTip="{i18n:T 切换到自动模式：除删除、退出和不能撤销的修改外，都直接执行}"
-                                           Visibility="{Binding OffersAuto, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                            </DockPanel>
-                        </Border>
-                    </StackPanel>
-                </Border>
-            </StackPanel>
-            <DataTemplate.Triggers>
-                <!--  截取的画面：只显示一行时放在这一行下面，不用展开就能看到，否则放在卡片中；没有时都不显示  -->
-                <DataTrigger Binding="{Binding IsCompact, Mode=OneWay}" Value="True">
-                    <Setter TargetName="LineImage" Property="Visibility" Value="Visible" />
-                    <Setter TargetName="CardImage" Property="Visibility" Value="Collapsed" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding Image, Mode=OneWay}" Value="{x:Null}">
-                    <Setter TargetName="LineImage" Property="Visibility" Value="Collapsed" />
-                    <Setter TargetName="CardImage" Property="Visibility" Value="Collapsed" />
-                </DataTrigger>
-                <MultiDataTrigger>
-                    <MultiDataTrigger.Conditions>
-                        <Condition Binding="{Binding IsCompact, Mode=OneWay}" Value="True" />
-                        <Condition Binding="{Binding IsExpanded, Mode=OneWay}" Value="False" />
-                    </MultiDataTrigger.Conditions>
-                    <Setter TargetName="Card" Property="Visibility" Value="Collapsed" />
-                </MultiDataTrigger>
-                <DataTrigger Binding="{Binding Status, Mode=OneWay}" Value="{x:Static model:AgentApprovalStatus.Pending}">
-                    <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
-                    <Setter TargetName="Actions" Property="Visibility" Value="Visible" />
-                    <Setter TargetName="StatusText" Property="Text" Value="{i18n:T 等你确认}" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding Status, Mode=OneWay}" Value="{x:Static model:AgentApprovalStatus.Approved}">
-                    <Setter TargetName="StatusText" Property="Text" Value="{i18n:T 正在执行}" />
-                    <Setter TargetName="LineRunning" Property="Visibility" Value="Visible" />
-                    <Setter TargetName="LineStatus" Property="Visibility" Value="Collapsed" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding Status, Mode=OneWay}" Value="{x:Static model:AgentApprovalStatus.Rejected}">
-                    <Setter TargetName="StatusText" Property="Text" Value="{i18n:T 没有允许}" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding Status, Mode=OneWay}" Value="{x:Static model:AgentApprovalStatus.Completed}">
-                    <Setter TargetName="StatusText" Property="Text" Value="{i18n:T 已完成}" />
-                    <Setter TargetName="StatusText" Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding Status, Mode=OneWay}" Value="{x:Static model:AgentApprovalStatus.Failed}">
-                    <Setter TargetName="StatusText" Property="Text" Value="{i18n:T 失败}" />
-                    <Setter TargetName="LineStatus" Property="Symbol" Value="Dismiss24" />
-                    <Setter TargetName="LineStatus" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
-                    <Setter TargetName="StatusText" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding Status, Mode=OneWay}" Value="{x:Static model:AgentApprovalStatus.Undone}">
-                    <Setter TargetName="StatusText" Property="Text" Value="{i18n:T 已撤销}" />
-                </DataTrigger>
-                <!--  折叠成一行时，操作的不是窗口显示的账号就写明名称  -->
-                <DataTrigger Binding="{Binding IsElsewhere, Mode=OneWay}" Value="True">
-                    <Setter TargetName="LineAccount" Property="Text" Value="{Binding AccountName, Mode=OneWay, StringFormat=' · {0}'}" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding GrantsConversation, Mode=OneWay}" Value="True">
-                    <Setter TargetName="Hint" Property="Text" Value="{i18n:T 允许后，这个对话里的同类操作不再询问}" />
-                </DataTrigger>
-            </DataTemplate.Triggers>
-        </DataTemplate>
-
-        <!--  运行卡片：由程序更新，不经过模型  -->
-        <DataTemplate DataType="{x:Type model:AgentRun}">
-            <Border Margin="0,0,0,16"
-                    Padding="16,11"
-                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                    BorderThickness="1"
-                    CornerRadius="8">
-                <StackPanel>
-                    <DockPanel>
-                        <ui:Button x:Name="StopRun"
-                                   Margin="12,-4,0,-4"
-                                   Command="{Binding DataContext.StopRunCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                   CommandParameter="{Binding}"
-                                   Content="{i18n:T 停止}"
-                                   DockPanel.Dock="Right"
-                                   Visibility="{Binding IsActive, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                        <TextBlock x:Name="RunState"
-                                   Margin="8,0,0,0"
-                                   VerticalAlignment="Center"
-                                   DockPanel.Dock="Right"
-                                   FontSize="12.5"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                        <!--  颜色与启动页、账号列表的状态一致：运行中为绿色，准备和停止为强调色  -->
-                        <Ellipse x:Name="RunDot"
-                                 Width="8"
-                                 Height="8"
-                                 Margin="0,0,8,0"
-                                 VerticalAlignment="Center"
-                                 Fill="{DynamicResource AccentFillColorDefaultBrush}"
-                                 Visibility="{Binding IsActive, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                        <TextBlock VerticalAlignment="Center"
-                                   FontWeight="SemiBold"
-                                   Text="{Binding Title, Mode=OneWay}"
-                                   TextTrimming="CharacterEllipsis"
-                                   ToolTip="{Binding Title, Mode=OneWay}" />
-                    </DockPanel>
-                    <DockPanel Margin="0,14,0,0" Visibility="{Binding AccountName, Mode=OneWay, Converter={StaticResource HideEmpty}}">
-                        <ui:Button Margin="8,-4,0,-4"
-                                   Command="{Binding DataContext.ShowAccountCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                   CommandParameter="{Binding}"
-                                   Content="{i18n:T 切换查看}"
-                                   DockPanel.Dock="Right"
-                                   Visibility="{Binding IsElsewhere, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                        <TextBlock VerticalAlignment="Center"
-                                   FontSize="12.5"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                   Text="{Binding AccountName, Mode=OneWay}"
-                                   TextTrimming="CharacterEllipsis" />
-                    </DockPanel>
-                    <TextBlock Margin="0,8,0,0"
-                               FontSize="12.5"
-                               Text="{Binding Detail, Mode=OneWay}"
-                               TextWrapping="Wrap"
-                               Visibility="{Binding Detail, Mode=OneWay, Converter={StaticResource HideEmpty}}" />
-                    <TextBlock Margin="0,6,0,0"
-                               FontSize="12"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="{Binding Log, Mode=OneWay}"
-                               TextTrimming="CharacterEllipsis"
-                               ToolTip="{Binding Log, Mode=OneWay}"
-                               Visibility="{Binding Log, Mode=OneWay, Converter={StaticResource HideEmpty}}" />
-                    <ui:Button x:Name="AskReason"
-                               Margin="0,10,0,2"
-                               Command="{Binding DataContext.AskReasonCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                               CommandParameter="{Binding}"
-                               Content="{i18n:T 问问原因}"
-                               Visibility="Collapsed" />
-                </StackPanel>
-            </Border>
-            <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding State, Mode=OneWay}" Value="{x:Static model:AgentRunState.Waiting}">
-                    <Setter TargetName="RunState" Property="Text" Value="{i18n:T 准备中}" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding State, Mode=OneWay}" Value="{x:Static model:AgentRunState.Running}">
-                    <Setter TargetName="RunState" Property="Text" Value="{i18n:T 运行中}" />
-                    <Setter TargetName="RunDot" Property="Fill" Value="{DynamicResource SystemFillColorSuccessBrush}" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding State, Mode=OneWay}" Value="{x:Static model:AgentRunState.Stopping}">
-                    <Setter TargetName="RunState" Property="Text" Value="{i18n:T 停止中}" />
-                    <Setter TargetName="StopRun" Property="IsEnabled" Value="False" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding State, Mode=OneWay}" Value="{x:Static model:AgentRunState.Completed}">
-                    <Setter TargetName="RunState" Property="Text" Value="{i18n:T 已完成}" />
-                    <Setter TargetName="RunState" Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding State, Mode=OneWay}" Value="{x:Static model:AgentRunState.Failed}">
-                    <Setter TargetName="RunState" Property="Text" Value="{i18n:T 失败}" />
-                    <Setter TargetName="RunState" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
-                    <Setter TargetName="AskReason" Property="Visibility" Value="Visible" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding State, Mode=OneWay}" Value="{x:Static model:AgentRunState.Stopped}">
-                    <Setter TargetName="RunState" Property="Text" Value="{i18n:T 已停止}" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding State, Mode=OneWay}" Value="{x:Static model:AgentRunState.Unknown}">
-                    <Setter TargetName="RunState" Property="Text" Value="{i18n:T 已结束}" />
-                </DataTrigger>
-            </DataTemplate.Triggers>
-        </DataTemplate>
-
-        <!--  软件的提示  -->
-        <DataTemplate DataType="{x:Type model:AgentNotice}">
-            <StackPanel Margin="0,0,0,16" HorizontalAlignment="Left">
-                <TextBlock x:Name="NoticeText"
-                           FontSize="12.5"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                           Text="{Binding Text, Mode=OneWay}"
-                           TextWrapping="Wrap" />
-                <ui:Button Margin="0,8,0,0"
-                           Command="{Binding DataContext.RetryCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                           Content="{i18n:T 继续}"
-                           Visibility="{Binding CanRetry, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-            </StackPanel>
-            <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding IsError, Mode=OneWay}" Value="True">
-                    <Setter TargetName="NoticeText" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
-                </DataTrigger>
-            </DataTemplate.Triggers>
-        </DataTemplate>
+                        </DataTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
     </UserControl.Resources>
 
     <DockPanel>
         <!--  输入框  -->
-        <StackPanel MaxWidth="680" DockPanel.Dock="Bottom">
-            <StackPanel.Style>
-                <Style TargetType="StackPanel">
-                    <Setter Property="Margin" Value="24,8,24,14" />
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsCompact, Mode=OneWay, RelativeSource={RelativeSource AncestorType=agent:AgentChatView}}" Value="True">
-                            <Setter Property="Margin" Value="14,8,14,12" />
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </StackPanel.Style>
-            <TextBlock Margin="2,0,0,8"
+        <StackPanel DockPanel.Dock="Bottom" Style="{StaticResource ChatColumn}">
+            <TextBlock Margin="8,0,8,8"
                        FontSize="12.5"
                        Foreground="{DynamicResource SystemFillColorCautionBrush}"
                        Text="{i18n:T 当前模型不能调用工具，只能聊天。可以在助手设置中更换模型。}"
                        TextWrapping="Wrap"
                        Visibility="{Binding Settings.SupportsTools, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
             <!--  图片没能附上的原因  -->
-            <TextBlock Margin="2,0,0,8"
+            <TextBlock Margin="8,0,8,8"
                        FontSize="12.5"
                        Foreground="{DynamicResource SystemFillColorCautionBrush}"
                        Text="{Binding AttachmentError, Mode=OneWay}"
                        TextWrapping="Wrap"
                        Visibility="{Binding AttachmentError, Mode=OneWay, Converter={StaticResource HideEmpty}}" />
-            <Grid>
-                <ui:TextBox VerticalContentAlignment="Top"
-                            AcceptsReturn="True"
-                            ClearButtonEnabled="False"
-                            PlaceholderText="{i18n:T 说说你想做什么，或者遇到了什么问题}"
-                            Text="{Binding Input, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                            TextWrapping="Wrap"
-                            VerticalScrollBarVisibility="Auto">
-                    <ui:TextBox.Style>
-                        <!--  上方留出图片的位置，下方留出一行，放按钮  -->
-                        <Style BasedOn="{StaticResource {x:Type ui:TextBox}}" TargetType="ui:TextBox">
-                            <Setter Property="MinHeight" Value="170" />
-                            <Setter Property="MaxHeight" Value="300" />
-                            <Setter Property="Padding" Value="12,82,12,50" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding Attachments.Count, Mode=OneWay}" Value="0">
-                                    <Setter Property="MinHeight" Value="100" />
-                                    <Setter Property="MaxHeight" Value="230" />
-                                    <Setter Property="Padding" Value="12,10,12,50" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </ui:TextBox.Style>
-                    <ui:TextBox.InputBindings>
-                        <!--  回车发送，Shift+回车换行  -->
-                        <KeyBinding Key="Return" Command="{Binding SendCommand, Mode=OneWay}" />
-                    </ui:TextBox.InputBindings>
-                    <b:Interaction.Behaviors>
-                        <behavior:FocusWhenVisibleBehavior />
-                        <behavior:PasteImageBehavior Command="{Binding PasteImagesCommand, Mode=OneWay}" />
-                    </b:Interaction.Behaviors>
-                </ui:TextBox>
-                <ScrollViewer Margin="12,12,12,0"
-                              VerticalAlignment="Top"
-                              HorizontalScrollBarVisibility="Auto"
-                              VerticalScrollBarVisibility="Disabled">
-                    <ItemsControl Focusable="False"
-                                  ItemTemplate="{StaticResource Attachment}"
-                                  ItemsSource="{Binding Attachments, Mode=OneWay}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <StackPanel Orientation="Horizontal" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                    </ItemsControl>
-                </ScrollViewer>
-                <StackPanel Margin="6,0,0,10"
-                            HorizontalAlignment="Left"
-                            VerticalAlignment="Bottom"
-                            Orientation="Horizontal">
-                    <ui:Button Height="32"
-                               Padding="8,0"
-                               Appearance="Transparent"
-                               BorderThickness="0"
-                               Command="{Binding AttachScreenCommand, Mode=OneWay}"
-                               Content="{i18n:T 附上画面}"
-                               FontSize="12.5"
-                               Icon="{ui:SymbolIcon Screenshot24}"
-                               ToolTip="{i18n:T 附上现在的游戏画面。其他图片可以直接粘贴到输入框}"
-                               Visibility="{Binding Settings.SupportsImages, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                    <!--  模式：哪些操作直接执行，哪些先问用户  -->
-                    <ui:DropDownButton Height="32"
-                                       Padding="8,0"
-                                       Appearance="Transparent"
-                                       AutomationProperties.Name="{i18n:T 模式}"
-                                       BorderThickness="0"
-                                       Content="{Binding CurrentMode.Name, Mode=OneWay}"
-                                       FontSize="12.5"
-                                       ToolTip="{i18n:T 哪些操作直接执行，哪些先问你}">
-                        <ui:DropDownButton.Style>
-                            <Style BasedOn="{StaticResource {x:Type ui:DropDownButton}}" TargetType="ui:DropDownButton">
-                                <Style.Triggers>
-                                    <!--  完全放行时一直提醒  -->
-                                    <DataTrigger Binding="{Binding CurrentMode.Mode, Mode=OneWay}" Value="{x:Static service:AgentPermissionMode.Unrestricted}">
-                                        <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </ui:DropDownButton.Style>
-                        <ui:DropDownButton.Flyout>
-                            <ContextMenu DataContext="{Binding PlacementTarget.DataContext, Mode=OneWay, RelativeSource={RelativeSource Self}}"
-                                         ItemContainerStyle="{StaticResource ModeItem}"
-                                         ItemsSource="{Binding Modes, Mode=OneWay}" />
-                        </ui:DropDownButton.Flyout>
-                    </ui:DropDownButton>
-                </StackPanel>
-                <!--  正在回复时也能发送，助手会停下来先处理新的话  -->
-                <StackPanel Margin="0,0,10,10"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Bottom"
-                            Orientation="Horizontal">
-                    <ui:Button Width="34"
-                               Height="34"
-                               Padding="0"
-                               AutomationProperties.Name="{i18n:T 停止回复}"
-                               Command="{Binding StopCommand, Mode=OneWay}"
-                               Icon="{ui:SymbolIcon Stop24}"
-                               ToolTip="{i18n:T 停止回复，不影响已经开始的任务}"
-                               Visibility="{Binding Service.IsBusy, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                    <ui:Button Width="34"
-                               Height="34"
-                               Margin="8,0,0,0"
-                               Padding="0"
-                               Appearance="Primary"
-                               AutomationProperties.Name="{i18n:T 发送}"
-                               Command="{Binding SendCommand, Mode=OneWay}"
-                               Icon="{ui:SymbolIcon ArrowUp24}"
-                               ToolTip="{i18n:T 发送}"
-                               Visibility="{Binding ShowsSend, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                </StackPanel>
-            </Grid>
-            <TextBlock Margin="0,8,0,0"
+            <agent:AgentChatInput />
+            <TextBlock Margin="0,6,0,8"
                        HorizontalAlignment="Center"
-                       FontSize="12"
+                       FontSize="11.5"
                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                        Text="{i18n:T 助手可能出错。对话内容会发送给你选择的模型服务。}"
+                       TextAlignment="Center"
                        TextWrapping="Wrap" />
         </StackPanel>
 
         <Grid>
-            <!--  新对话  -->
-            <StackPanel MaxWidth="680"
-                        VerticalAlignment="Center"
-                        Visibility="{Binding IsEmpty, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <StackPanel.Style>
-                    <Style TargetType="StackPanel">
-                        <Setter Property="Margin" Value="24,0" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsCompact, Mode=OneWay, RelativeSource={RelativeSource AncestorType=agent:AgentChatView}}" Value="True">
-                                <Setter Property="Margin" Value="14,0" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </StackPanel.Style>
-                <TextBlock Margin="0,0,0,16"
-                           FontSize="26"
-                           FontWeight="SemiBold"
-                           Text="{i18n:T 要做什么？}" />
-                <!--  每个示例右侧和下方留出间隔  -->
-                <UniformGrid Margin="0,0,-10,-10">
-                    <UniformGrid.Style>
-                        <Style TargetType="UniformGrid">
-                            <Setter Property="Columns" Value="2" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsCompact, Mode=OneWay, RelativeSource={RelativeSource AncestorType=agent:AgentChatView}}" Value="True">
-                                    <Setter Property="Columns" Value="1" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </UniformGrid.Style>
-                    <ui:Button Content="{i18n:T 自动秘境打完就停了，帮我看看为什么}"
-                               Style="{StaticResource Example}"
-                               Tag="{i18n:T 排查问题}" />
-                    <ui:Button Content="{i18n:T 每天早上 6 点跑一条龙}"
-                               Style="{StaticResource Example}"
-                               Tag="{i18n:T 配置任务}" />
-                    <ui:Button Content="{i18n:T 帮我收集绮良良突破要用的材料}"
-                               Style="{StaticResource Example}"
-                               Tag="{i18n:T 直接运行}" />
-                    <ui:Button Content="{i18n:T 自动战斗怎么判断战斗结束？}"
-                               Style="{StaticResource Example}"
-                               Tag="{i18n:T 了解功能}" />
-                </UniformGrid>
-            </StackPanel>
+            <!--  新对话：居中显示，窗口太矮时可以滚动  -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding IsEmpty, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <StackPanel VerticalAlignment="Center" Style="{StaticResource ChatColumn}">
+                    <TextBlock Margin="0,16,0,18"
+                               HorizontalAlignment="Center"
+                               FontSize="24"
+                               FontWeight="SemiBold"
+                               Text="{i18n:T 要做什么？}" />
+                    <!--  示例自带间隔，抵消最外面的一圈，与输入框对齐  -->
+                    <UniformGrid Margin="-4,0,-4,12">
+                        <UniformGrid.Style>
+                            <Style TargetType="UniformGrid">
+                                <Setter Property="Columns" Value="2" />
+                                <Style.Triggers>
+                                    <Trigger Property="behavior:NarrowLayout.IsNarrow" Value="True">
+                                        <Setter Property="Columns" Value="1" />
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </UniformGrid.Style>
+                        <ui:Button Content="{i18n:T 自动秘境打完就停了，帮我看看为什么}"
+                                   Icon="{ui:SymbolIcon Wrench24}"
+                                   Style="{StaticResource Example}"
+                                   Tag="{i18n:T 排查问题}" />
+                        <ui:Button Content="{i18n:T 每天早上 6 点跑一条龙}"
+                                   Icon="{ui:SymbolIcon CalendarClock24}"
+                                   Style="{StaticResource Example}"
+                                   Tag="{i18n:T 配置任务}" />
+                        <ui:Button Content="{i18n:T 帮我收集绮良良突破要用的材料}"
+                                   Icon="{ui:SymbolIcon Play24}"
+                                   Style="{StaticResource Example}"
+                                   Tag="{i18n:T 直接运行}" />
+                        <ui:Button Content="{i18n:T 自动战斗怎么判断战斗结束？}"
+                                   Icon="{ui:SymbolIcon Lightbulb24}"
+                                   Style="{StaticResource Example}"
+                                   Tag="{i18n:T 了解功能}" />
+                    </UniformGrid>
+                </StackPanel>
+            </ScrollViewer>
 
             <!--  消息  -->
-            <ScrollViewer VerticalScrollBarVisibility="Auto"
+            <ScrollViewer x:Name="Messages"
+                          VerticalScrollBarVisibility="Auto"
                           Visibility="{Binding IsEmpty, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
                 <b:Interaction.Behaviors>
-                    <behavior:StickToEndBehavior ContentKey="{Binding Service.Conversation, Mode=OneWay}" />
+                    <behavior:StickToEndBehavior x:Name="StickToEnd" ContentKey="{Binding Service.Conversation, Mode=OneWay}" />
                 </b:Interaction.Behaviors>
-                <StackPanel MaxWidth="680">
-                    <StackPanel.Style>
-                        <Style TargetType="StackPanel">
-                            <Setter Property="Margin" Value="24,20,24,8" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsCompact, Mode=OneWay, RelativeSource={RelativeSource AncestorType=agent:AgentChatView}}" Value="True">
-                                    <Setter Property="Margin" Value="14,12,14,8" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </StackPanel.Style>
-                    <ItemsControl Focusable="False" ItemsSource="{Binding Service.Conversation.Items, Mode=OneWay}" />
+                <StackPanel Style="{StaticResource ChatColumn}">
+                    <ItemsControl Margin="0,16,0,0" Focusable="False" ItemsSource="{Binding Service.Conversation.Items, Mode=OneWay}" />
                     <!--  正在回复：整个对话只有这里转圈，旁边是一句随进展变化的话。默认样式的最小宽度比图标大，改小后与上面的步骤对齐  -->
                     <DockPanel Margin="0,0,0,12" Visibility="{Binding Service.IsBusy, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <ui:ProgressRing Width="14"
@@ -919,6 +154,34 @@
                     </DockPanel>
                 </StackPanel>
             </ScrollViewer>
+
+            <!--  向上翻看时，浮在消息上面，点击回到最新的消息  -->
+            <Border Margin="0,0,0,10"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Bottom"
+                    Background="{DynamicResource ApplicationBackgroundBrush}"
+                    CornerRadius="17">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="Visible" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsAtEnd, ElementName=StickToEnd, Mode=OneWay}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsEmpty, Mode=OneWay}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <ui:Button Appearance="Secondary"
+                           BorderThickness="1"
+                           Command="ScrollBar.ScrollToEndCommand"
+                           CommandTarget="{Binding ElementName=Messages, Mode=OneWay}"
+                           Icon="{ui:SymbolIcon ArrowDown24}"
+                           Style="{StaticResource RoundButton}"
+                           ToolTip="{i18n:T 回到最新消息}" />
+            </Border>
         </Grid>
     </DockPanel>
 </UserControl>
