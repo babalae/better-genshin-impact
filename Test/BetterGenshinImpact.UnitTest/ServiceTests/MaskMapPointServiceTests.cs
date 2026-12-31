@@ -39,6 +39,25 @@ public sealed class MaskMapPointServiceTests
         Assert.Equal("2", Assert.Single(teyvat.Points).Id);
     }
 
+    /// <summary>官方地图接口错误不能伪装成空列表或污染缓存，恢复后同一键可重试。</summary>
+    [Theory]
+    [InlineData(MapPointApiProvider.MihoyoMap)]
+    [InlineData(MapPointApiProvider.HoYoLab)]
+    public async Task GetPoints_FailedResponse_IsNotCached(MapPointApiProvider provider)
+    {
+        var api = new FakeMihoyoApi { Retcode = -1 };
+        var service = CreateService(provider, api, new FakeKongyingApi());
+        MaskMapPointLabel[] selected = [new() { LabelId = "3", ParentId = "1" }];
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.GetLabelCategoriesAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.GetPointsAsync(MapTypes.Teyvat, selected));
+
+        api.Retcode = 0;
+        Assert.Single(await service.GetLabelCategoriesAsync());
+        Assert.Single((await service.GetPointsAsync(MapTypes.Teyvat, selected)).Points);
+        Assert.Single((await service.GetPointsAsync(MapTypes.Teyvat, selected)).Points);
+        Assert.Equal([2, 2], api.PointListMapIds);
+    }
+
     /// <summary>米游社：点位数取自目标地图的类型树。</summary>
     [Fact]
     public async Task GetPointCounts_Mihoyo_ReturnsCountsOfRequestedMap()
@@ -134,6 +153,7 @@ public sealed class MaskMapPointServiceTests
             PointListMapIds.Add(request.MapId);
             return Task.FromResult(new ApiResponse<PointListData>
             {
+                Retcode = Retcode,
                 Data = new PointListData { PointList = [new PointItem { Id = request.MapId, LabelId = 3, XPos = 100, YPos = 20 }] }
             });
         }

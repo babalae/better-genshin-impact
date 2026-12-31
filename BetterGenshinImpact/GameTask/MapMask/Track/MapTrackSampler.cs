@@ -244,7 +244,7 @@ internal sealed class MapTrackSampler
     /// <summary>
     /// 两个样本能否属于同一段
     /// </summary>
-    private static bool CanConnect(MapTrackSample from, MapTrackSample to)
+    internal static bool CanConnect(MapTrackSample from, MapTrackSample to)
     {
         var elapsed = to.Time - from.Time;
         if (from.MapType != to.MapType || elapsed > MaxGapInterval)

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using BetterGenshinImpact.Infrastructure.Cache;
 using System.Threading;
 using System.Threading.Tasks;
@@ -304,6 +305,22 @@ public partial class MaskMapPointInfoPopupViewModel : ObservableObject
     private void ToggleHidden()
     {
         ToggleHiddenRequested?.Invoke(this, CurrentPoint);
+    }
+
+    /// <summary>同来源、同地图重载后按 ID 重新绑定弹窗。跨来源或跨地图时由遮罩先关闭弹窗。</summary>
+    internal void SyncPoint(IReadOnlyList<MaskMapPoint> points, Func<MaskMapPoint, string> resolveTitle)
+    {
+        if (CurrentPoint is not { } current) return;
+        var replacement = points.FirstOrDefault(p => p.Id == current.Id);
+        if (replacement == null)
+        {
+            Close();
+            return;
+        }
+
+        CurrentPoint = replacement;
+        Title = resolveTitle(replacement);
+        SetHiddenState(replacement.IsHidden);
     }
 
     [RelayCommand]

@@ -9,7 +9,7 @@ namespace BetterGenshinImpact.Service.Interface;
 public interface IMaskMapPointService
 {
     /// <summary>
-    /// 查询点位类型树。所有地图共用一份，因此勾选可以跨地图使用
+    /// 查询点位类型树。所有地图共用一份，因此勾选可以跨地图使用。请求失败时抛出异常。
     /// </summary>
     Task<IReadOnlyList<MaskMapPointLabel>> GetLabelCategoriesAsync(CancellationToken ct = default);
 
@@ -19,7 +19,7 @@ public interface IMaskMapPointService
     Task<IReadOnlyDictionary<string, int>> GetPointCountsAsync(MapTypes mapType, CancellationToken ct = default);
 
     /// <summary>
-    /// 查询指定地图上已勾选类型的点位
+    /// 查询指定地图上已勾选类型的点位。成功但无匹配项时返回空列表，请求失败时抛出异常。
     /// </summary>
     Task<MaskMapPointsResult> GetPointsAsync(MapTypes mapType, IReadOnlyList<MaskMapPointLabel> selectedItems, CancellationToken ct = default);
 

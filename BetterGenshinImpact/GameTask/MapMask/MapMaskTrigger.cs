@@ -1,6 +1,5 @@
 using System;
 using System.Threading;
-using System.Threading.Tasks;
 using BetterGenshinImpact.Core.Recognition.OpenCv;
 using BetterGenshinImpact.GameTask.Common.BgiVision;
 using BetterGenshinImpact.GameTask.Common.Element.Assets;
@@ -310,9 +309,11 @@ public class MapMaskTrigger : ITaskTrigger
         var previous = Interlocked.Exchange(ref _pendingBigMapCompute, workItem);
         previous?.Dispose();
 
-        if (Interlocked.Exchange(ref _bigMapWorkerRunning, 1) == 0)
+        if (Interlocked.Exchange(ref _bigMapWorkerRunning, 1) == 0
+            && !MapInferenceWorkers.Shared.TryRun(BigMapWorkerLoop))
         {
-            _ = Task.Run(BigMapWorkerLoop);
+            Interlocked.Exchange(ref _pendingBigMapCompute, null)?.Dispose();
+            Interlocked.Exchange(ref _bigMapWorkerRunning, 0);
         }
     }
 
@@ -325,9 +326,11 @@ public class MapMaskTrigger : ITaskTrigger
         var previous = Interlocked.Exchange(ref _pendingMiniMapCompute, workItem);
         previous?.Dispose();
 
-        if (Interlocked.Exchange(ref _miniMapWorkerRunning, 1) == 0)
+        if (Interlocked.Exchange(ref _miniMapWorkerRunning, 1) == 0
+            && !MapInferenceWorkers.Shared.TryRun(MiniMapWorkerLoop))
         {
-            _ = Task.Run(MiniMapWorkerLoop);
+            Interlocked.Exchange(ref _pendingMiniMapCompute, null)?.Dispose();
+            Interlocked.Exchange(ref _miniMapWorkerRunning, 0);
         }
     }
 
@@ -448,7 +451,8 @@ public class MapMaskTrigger : ITaskTrigger
                 && sceneMap.ConvertImageCoordinatesToGenshinMapCoordinates(located.Match.ImagePosition) is { } player)
             {
                 pickups.OnLocated(imageRegion.SrcMat, located.MapType, player, workItem.CapturedAt,
-                    () => _active && !_runtime.IsStopping && pickups == _pickupSession && pickups.Matches(_config)
+                    () => !MapInferenceWorkers.Shared.IsStopping && _active && !_runtime.IsStopping
+                        && pickups == _pickupSession && pickups.Matches(_config)
                         && _maskConfig.Enabled && _maskConfig.AutoRecordPickupsEnabled);
             }
         }

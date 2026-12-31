@@ -834,8 +834,9 @@ public partial class App : Application
         // _host.StopAsync() 不会停它的 timer，必须显式同步停表并借同一把 _locker 等待上一帧识别结束。
         // 必须在第一个 await 之前同步完成（async void 的续体排回已停止的 Dispatcher 会死锁）。
         var triggerDispatcher = _host.Services.GetService<TaskTriggerDispatcher>();
-        try { triggerDispatcher?.StopTimer(); } catch { /* 退出路径不抛 */ }
-        try { triggerDispatcher?.PauseForInference().Dispose(); } catch { }
+        try { triggerDispatcher?.StopForApplicationExit(); } catch (Exception ex) { Debug.WriteLine(ex); }
+        // 地图定位与神瞳 OCR 脱离 tick 执行，旧截图会话的工作也必须在第一个 await 前结束。
+        MapInferenceWorkers.Shared.StopAndWait();
 
         // BetterGI 先于游戏退出时，写回启动游戏前临时关闭的 Windows 自动 HDR
         try
@@ -952,6 +953,7 @@ public partial class App : Application
     {
         try
         {
+            MapInferenceWorkers.Shared.StopAndWait();
             Core.Recognition.Ncnn.NcnnShim.TryDestroyGpuInstance();
         }
         catch (Exception ex)

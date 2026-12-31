@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,7 +18,6 @@ using BetterGenshinImpact.Service.Tavern;
 using BetterGenshinImpact.Service.Tavern.Model;
 using LazyCache;
 using Microsoft.Extensions.Logging;
-using Newtonsoft.Json;
 using OpenCvSharp;
 
 namespace BetterGenshinImpact.Service;
@@ -133,26 +131,8 @@ public sealed class MaskMapPointService : IMaskMapPointService
 
     private async Task<IReadOnlyList<MaskMapPointLabel>> GetMihoyoLabelCategoriesAsync(CancellationToken ct)
     {
-        ApiResponse<LabelTreeData>? resp = null;
-        try
-        {
-            resp = await GetMihoyoLabelTreeCachedAsync(MapTypes.Teyvat, ct);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "调用米游社地图接口获取点位树失败");
-        }
-
-        if (resp == null || resp.Retcode != 0 || resp.Data == null)
-        {
-            resp = TryLoadLabelTreeFromLocalExample();
-        }
-
-        if (resp == null || resp.Retcode != 0 || resp.Data == null)
-        {
-            return Array.Empty<MaskMapPointLabel>();
-        }
-
+        // 请求失败必须让调用方知道，示例树可能与实际数据源或语言不符。
+        var resp = await GetMihoyoLabelTreeCachedAsync(MapTypes.Teyvat, ct);
         var categories = resp.Data.Tree
             .OrderBy(x => x.Sort)
             .ThenBy(x => x.DisplayPriority)
@@ -213,7 +193,7 @@ public sealed class MaskMapPointService : IMaskMapPointService
                 {
                     entry.AbsoluteExpirationRelativeToNow = CacheDuration;
                     var resp = await api.GetLabelTreeAsync(request, CancellationToken.None);
-                    return resp.Retcode == 0 && resp.Data != null
+                    return resp.Retcode == 0 && resp.Data?.Tree is { Count: > 0 }
                         ? resp
                         : throw new InvalidOperationException($"获取地图点位类型失败: {resp.Retcode} {resp.Message}");
                 })
@@ -267,23 +247,7 @@ public sealed class MaskMapPointService : IMaskMapPointService
             };
         }
 
-        ApiResponse<PointListData> resp;
-        try
-        {
-            resp = await GetMihoyoPointListCacheAsync(mapType, parentLabelIds, ct);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "调用米游社地图接口获取点位列表失败");
-            return new MaskMapPointsResult { Labels = labels, Points = Array.Empty<MaskMapPoint>() };
-        }
-
-        if (resp.Retcode != 0 || resp.Data == null)
-        {
-            _logger.LogWarning("获取地图点位列表失败: {Retcode} {Message}", resp.Retcode, resp.Message);
-            return new MaskMapPointsResult { Labels = labels, Points = Array.Empty<MaskMapPoint>() };
-        }
-
+        var resp = await GetMihoyoPointListCacheAsync(mapType, parentLabelIds, ct);
         var map = MapManager.GetMap(mapType, _config.PathingConditionConfig.MapMatchingMethod);
         var points = resp.Data.PointList
             .Where(x => selectedSecondLevelIds.Contains(x.LabelId.ToString(CultureInfo.InvariantCulture)))
@@ -327,7 +291,11 @@ public sealed class MaskMapPointService : IMaskMapPointService
                 async entry =>
                 {
                     entry.AbsoluteExpirationRelativeToNow = CacheDuration;
-                    return await api.GetPointListAsync(request, CancellationToken.None);
+                    var resp = await api.GetPointListAsync(request, CancellationToken.None);
+                    // 让 LazyCache 移除失败的请求，合法的空列表仍可缓存。
+                    return resp.Retcode == 0 && resp.Data?.PointList != null
+                        ? resp
+                        : throw new InvalidOperationException($"获取地图点位列表失败: {resp.Retcode} {resp.Message}");
                 })
             .WaitAsync(ct);
     }
@@ -818,25 +786,5 @@ public sealed class MaskMapPointService : IMaskMapPointService
 
         return double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out x)
             && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out y);
-    }
-
-    private static ApiResponse<LabelTreeData>? TryLoadLabelTreeFromLocalExample()
-    {
-        try
-        {
-            var root = AppContext.BaseDirectory;
-            var path = Path.Combine(root, ".trae", "documents", "tree.json");
-            if (!File.Exists(path))
-            {
-                return null;
-            }
-
-            var json = File.ReadAllText(path);
-            return JsonConvert.DeserializeObject<ApiResponse<LabelTreeData>>(json);
-        }
-        catch
-        {
-            return null;
-        }
     }
 }
