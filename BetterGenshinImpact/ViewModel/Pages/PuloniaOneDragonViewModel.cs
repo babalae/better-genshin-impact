@@ -25,6 +25,7 @@ using Microsoft.Win32;
 
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using BetterGenshinImpact.View.Controls;
 using GongSolutions.Wpf.DragDrop;
 namespace BetterGenshinImpact.ViewModel.Pages;
@@ -132,6 +133,13 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
         {
             if (_isListening) await RefreshExecutionStatusAsync();
         });
+        Session.OneDragonDocuments.CollectionChanged += OnConfigurationsChanged;
+    }
+
+    /// <summary>当前配置被删除（包括在别处删除）后选中剩余的第一个配置。</summary>
+    private void OnConfigurationsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (SelectedConfiguration is { IsDeleted: true }) SelectedConfiguration = Configurations.FirstOrDefault();
     }
 
     /// <summary>进入页面：接收运行事件；首次进入时加载共用文档，并为一条龙建立默认配置。</summary>
@@ -277,14 +285,11 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
         var name = PromptDialog.Prompt(I18nService.Instance.Translate("请输入配置名称。"), I18nService.Instance.Translate("重命名一条龙配置"), document.Name).Trim();
         if (!string.IsNullOrWhiteSpace(name)) document.Name = name;
     }
-    /// <summary>复用会话的串行删除和引用检查，成功后选中剩余配置。</summary>
+    /// <summary>复用会话的串行删除和引用检查，移出后自动选中剩余配置。</summary>
     [RelayCommand]
     private async Task DeleteConfigurationAsync()
     {
-        if (SelectedConfiguration is not { } document) return;
-        await Session.DeletePlanAsync(document);
-        if (document.IsDeleted && ReferenceEquals(SelectedConfiguration, document))
-            SelectedConfiguration = Configurations.FirstOrDefault();
+        if (SelectedConfiguration is { } document) await Session.DeletePlanAsync(document);
     }
     /// <summary>从能力创建窗口添加任务，允许同一类型与资源重复出现。</summary>
     [RelayCommand]

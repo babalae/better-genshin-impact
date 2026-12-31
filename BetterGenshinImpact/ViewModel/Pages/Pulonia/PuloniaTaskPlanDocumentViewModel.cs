@@ -412,7 +412,8 @@ public partial class PuloniaTaskPlanDocumentViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 用磁盘版本替换当前草稿；只由用户明确确认的重新加载操作调用。
+    /// 用磁盘版本替换当前草稿，仍存在的选中节点保持选中。
+    /// 只在用户明确确认重新加载，或计划在别处修改而这里没有未保存的内容时调用。
     /// </summary>
     internal void ReplaceFromDisk(PuloniaTaskPlan plan)
     {
@@ -421,7 +422,7 @@ public partial class PuloniaTaskPlanDocumentViewModel : ObservableObject
         _undoSnapshots.Clear();
         _lastUndoMergeKey = null;
         LastSaveError = null;
-        RebuildTree(plan.RootTask.Id);
+        RebuildTree(SelectedNode?.Id);
         UpdateDirtyState();
         OnPropertyChanged(nameof(Revision));
         OnPropertyChanged(nameof(Name));

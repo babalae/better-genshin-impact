@@ -18,6 +18,9 @@ public sealed partial class PuloniaTaskStore
     /// <summary>队伍改为随账号保存之前的文件名，位于根目录；各账号第一次读取时从它复制，计划中的引用保持有效。</summary>
     private const string SharedCombatTeamSettingsFileName = "combat-teams.json";
 
+    /// <summary>本进程保存了某个账号的战斗队伍目录。在写入的线程上触发，此时已经可以读到新内容。</summary>
+    public event Action? CombatTeamsChanged;
+
     /// <summary>
     /// 读取一个账号的战斗队伍目录。文件尚不存在时（首次使用）在写锁内建立只含“默认队伍”的目录并落盘，
     /// 保证各实例首次读取时引用的是同一支已保存的队伍。
@@ -78,9 +81,11 @@ public sealed partial class PuloniaTaskStore
             }
             candidate.Revision = checked(candidate.Revision + 1);
             await WriteAtomicallyAsync(path, PuloniaTaskJson.Write(candidate), ct).ConfigureAwait(false);
-            return candidate;
         }
         finally { _gate.Release(); }
+
+        CombatTeamsChanged?.Invoke();
+        return candidate;
     }
 
     /// <summary>
@@ -114,6 +119,8 @@ public sealed partial class PuloniaTaskStore
             await WriteAtomicallyAsync(path, PuloniaTaskJson.Write(copy), ct).ConfigureAwait(false);
         }
         finally { _gate.Release(); }
+
+        CombatTeamsChanged?.Invoke();
     }
 
     /// <summary>读取并校验目录文件；文件不存在时返回 null，损坏时明确报错，不能偷偷换成新目录。</summary>

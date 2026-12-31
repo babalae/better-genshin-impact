@@ -160,6 +160,7 @@ public partial class PuloniaPlanEditingSession : ObservableObject
                          ?? new PuloniaAccountService(store, new PuloniaInstanceKeyProvider(PuloniaInstanceKey.Primary));
         AccountService.CurrentAccountChanged += OnCurrentAccountChanged;
         _repositoryManagementService = new PuloniaRepositoryManagementService(resourceCatalog.Repositories);
+        WatchStore();
     }
 
     /// <summary>
@@ -677,7 +678,9 @@ public partial class PuloniaPlanEditingSession : ObservableObject
             // 归属来自导入入口，不以名称、任务类型或引用目标推断。
             plan.Purpose = PuloniaTaskPlanPurpose.OneDragon;
             var saved = await _store.SavePlanAsync(plan);
-            AddDocument(new PuloniaTaskPlanDocumentViewModel(saved, Clipboard, isNew: false));
+            // 保存后的同步可能已经先把它加入会话
+            if (AllDocuments.All(document => document.Id != saved.Id))
+                AddDocument(new PuloniaTaskPlanDocumentViewModel(saved, Clipboard, isNew: false));
         }
         await PersistPlanOrderAsync();
     }
