@@ -31,11 +31,11 @@ public sealed record PluginDto(string Id, string Name, string Version, string De
 public sealed class PluginOperations(PluginManager plugins) : IExternalOperations
 {
     /// <summary>列出已安装的插件。</summary>
-    [ExternalOperation("plugins.list", ExternalAccessLevel.Read, "列出已安装的插件和状态")]
+    [ExternalOperation("plugins.list", ExternalAccessLevel.Read, "列出已安装的插件和状态", Exposure = ExternalExposure.FirstParty)]
     public Task<PluginDto[]> ListAsync() => ExternalDispatch.OnUiAsync(() => plugins.Plugins.Select(ToDto).ToArray());
 
     /// <summary>启用或停用插件。</summary>
-    [ExternalOperation("plugins.update", ExternalAccessLevel.Manage, "启用或停用一个已安装的插件；补丁插件在重启后生效")]
+    [ExternalOperation("plugins.update", ExternalAccessLevel.Manage, "启用或停用一个已安装的插件；补丁插件在重启后生效", Exposure = ExternalExposure.FirstParty)]
     public async Task<PluginDto> UpdateAsync(UpdatePluginRequest request)
     {
         PluginDto? result = null;

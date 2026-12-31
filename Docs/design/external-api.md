@@ -1,6 +1,6 @@
 # 外部接口（HTTP / MCP）对接范围
 
-状态：第 6 版，已实现，编译和单元测试通过，未在真实环境验收。
+状态：第 7 版，已实现，编译和单元测试通过，未在真实环境验收。
 
 对接时请看[外部接口文档](../api/external-api.md)，其中有全部接口的参数和示例 JSON；本文说明范围和设计原因。
 
@@ -10,7 +10,8 @@
 - 第 2、3 版：每个实例各有一套接口，由主实例发现和启动其他实例。**第 6 版取消了这种做法。**
 - 第 4 版：为网页版补充接口、接口描述、日志汇总和数据变化事件，见第 12 节。
 - 第 5 版：开放看画面和操作键鼠的底层能力，见第 13 节。
-- 第 6 版（本版）：只有一个地址，用 `account` 参数区分账号，见[多账号、多开与多配置](account-first.md#3-进程与通信)。与第 5 版不兼容，改动见第 10 节。
+- 第 6 版：只有一个地址，用 `account` 参数区分账号，见[多账号、多开与多配置](account-first.md#3-进程与通信)。与第 5 版不兼容，改动见第 10 节。
+- 第 7 版（本版）：操作分为内部、自家程序、公开三档，MCP 只提供公开的；删除旧调度器的接口，见 3.8 节。
 
 监听、令牌和日志协议见 [外部访问服务设计](external-access.md)。
 
@@ -22,6 +23,7 @@
 - **开始运行就够了**：游戏没有打开时自动打开，不需要先启动、再等待就绪。
 - **其余能力全部纳入范围**，少数除外，见第 6 节。
 - **接口与 HTTP 无关**：先定义“操作”，HTTP、MCP、AI 助手和以后的其他接入方式都只是操作的入口。
+- **默认不对外**：新增的操作只在内部使用，写明对谁开放后才有地址和工具。
 
 典型流程（QQ 机器人让还没有打开游戏的“小号”去刷材料）：
 
@@ -35,7 +37,7 @@
 ## 2. 分层
 
 ```text
-HTTP 路由     MCP 工具     以后的接入方式（中转服务、命名管道等）
+HTTP 路由     MCP 工具     以后的接入方式（例如中转服务）
       \          |          /
              操作入口                 找到账号，决定在哪里执行；AI 助手也从这里进入
            /          \
@@ -49,7 +51,7 @@ HTTP 路由     MCP 工具     以后的接入方式（中转服务、命名管�
 规则：
 
 1. **一个能力只实现一次。** 操作类接收一个请求 DTO，返回一个响应 DTO，不出现 `HttpContext`、状态码或 MCP 类型。
-2. **每个操作自带说明**：操作 ID、权限级别、说明文字，以及是否在游戏所在的进程执行。MCP 工具和以后的接入方式直接从注册表生成。
+2. **每个操作自带说明**：操作 ID、权限级别、说明文字、对谁开放，以及是否在游戏所在的进程执行。MCP 工具和以后的接入方式直接从注册表生成。
 3. **HTTP 路由单独列表**，把方法和路径对应到操作 ID，不从操作 ID 推导。
 4. **操作类不访问 ViewModel，不弹窗，不发 Toast。** 缺少参数或需要确认时返回错误码，由调用方询问用户。
 5. **操作类不关心账号怎么找。** 需要账号的方法声明一个 `ExternalAccount` 参数，由 `ExternalOperationDispatcher` 找到后传入；接口描述和 MCP 工具自动多出 `account` 参数。
@@ -61,11 +63,11 @@ HTTP 路由     MCP 工具     以后的接入方式（中转服务、命名管�
 public sealed class RuntimeOperations(...) : IExternalOperations
 {
     /// <summary>打开账号的游戏。</summary>
-    [ExternalOperation("runtime.start", ExternalAccessLevel.Control, "打开账号的游戏……", StartsBackgroundWork = true)]
+    [ExternalOperation("runtime.start", ExternalAccessLevel.Control, "打开账号的游戏……", Exposure = ExternalExposure.Public, StartsBackgroundWork = true)]
     public Task StartAsync(ExternalAccount account, CancellationToken ct);
 
     /// <summary>截取当前画面。</summary>
-    [ExternalOperation("runtime.screenshot", ExternalAccessLevel.Read, "截取当前游戏画面……", RunsInGame = true)]
+    [ExternalOperation("runtime.screenshot", ExternalAccessLevel.Read, "截取当前游戏画面……", Exposure = ExternalExposure.Public, RunsInGame = true)]
     public ExternalImage Capture(ScreenshotRequest request);
 }
 ```
@@ -84,7 +86,7 @@ public sealed class RuntimeOperations(...) : IExternalOperations
 | --- | --- | --- |
 | 与账号无关：计划、仓库、插件、下载等 | 没有，传入时返回 `invalid_argument` | 照常 |
 | 读写账号的数据：设置、战斗队伍、实时触发、库存、预览 | 有 | 照常 |
-| 开始任务：`runs.start`、`quickRun.start`、`scripts.run`、`scriptGroups.run`、`soloRuns.start` | 有；`runs.start` 还可以用 `accounts` 填写多个 | 自动打开 |
+| 开始任务：`runs.start`、`quickRun.start`、`scripts.run`、`soloRuns.start` | 有；`runs.start` 还可以用 `accounts` 填写多个 | 自动打开 |
 | 直接操作游戏：截图、识别、键鼠、停止和暂停、演奏、运行按键宏、查询独立任务 | 有 | 返回 `runtime_not_running`，不自动打开 |
 | 查询运行和日志：`runs.list`、`logs.list` | 有，用作筛选 | 照常 |
 
@@ -144,6 +146,30 @@ public sealed class RuntimeOperations(...) : IExternalOperations
 | `internal_error` | 500 | 未预期的错误，详情只写日志 |
 
 `message` 是可以直接展示给用户的中文；程序判断只用 `code`。
+
+### 3.8 对谁开放
+
+每个操作用 `Exposure` 写明对谁开放：
+
+| `Exposure` | 谁能用 | HTTP | MCP | 稳定性 |
+| --- | --- | --- | --- | --- |
+| `Internal`（默认） | 软件内部，例如 AI 助手自己的源码和日志工具 | 无 | 无 | 随时可改 |
+| `FirstParty` | 网页版和 AI 助手 | 有 | 无 | 跟着内部结构变化 |
+| `Public` | 任何外部程序 | 有 | 有 | 发布后保持兼容 |
+
+现有 82 个操作中 41 个公开。选择的依据：
+
+- **公开**：外部程序真正要做的事——看账号状态、启动、停止、看结果、看画面和操作键鼠。
+- **自家程序**：编辑计划、设置、战斗队伍、按键宏等，它们直接使用内部字段和文件格式；以及演奏、存储、通知测试等对外部程序用处很小的功能。
+- 公开操作的说明不能提到不公开的操作，否则外部 AI 会找不到对应的工具。
+
+各接入方式的定位：
+
+- **HTTP 与 MCP** 是仅有的正式接口。这不是权限控制：令牌相同，`FirstParty` 的操作也能经 HTTP 调用，只是不承诺稳定。
+- **命令行和 `bettergi://`** 只用来启动任务，供计划任务和快捷方式使用。链接任何网页都能触发，不支持带参数。
+- **命名管道** 只用于主程序与后台进程通信，不对外。
+
+旧调度器会下线，它的 `scriptGroups.list`、`scriptGroups.run` 已删除，外部程序请使用任务计划。命令行 `--startGroups` 已经发布，保留到旧调度器下线。
 
 ## 4. 第一批：能用起来
 
@@ -295,7 +321,6 @@ public sealed class RuntimeOperations(...) : IExternalOperations
 | 脚本仓库列表、同步 | `GET /repositories`、`POST /repositories/{id}/sync` | read / control |
 | 浏览 JS、路线、键鼠脚本 | `GET /scripts?type=&path=` | read |
 | 直接运行一个脚本 | `POST /script-runs`，返回 `runId` | control |
-| 旧调度器配置组列表、运行 | `GET /script-groups`、`POST /script-groups/{name}/run` | read / control |
 
 ### 5.2 第三批：编辑和其他功能
 
@@ -328,6 +353,7 @@ public sealed class RuntimeOperations(...) : IExternalOperations
 ## 7. MCP
 
 - 只有一个端点 `/mcp`，针对账号的工具有可选的 `account` 参数。
+- 只有公开的操作有工具，因为工具说明会占用外部 AI 的上下文。
 - 工具由操作注册表生成，名称为操作 ID 转成下划线形式，例如 `runs.start` → `runs_start`。现有的 `get_bgi_health`、`get_bgi_version` 改为 `system_health`、`system_version`。
 - `read` 操作标记为只读，`manage` 操作标记为有破坏性。
 - 截图以图片内容返回，后面附一句说明，写明图片位置怎样换算为坐标；事件流不提供工具，AI 用 `runs_get` 查询。
@@ -347,7 +373,7 @@ public sealed class RuntimeOperations(...) : IExternalOperations
 | 独立任务“按当前设置生成参数”写在 `TaskSettingsPageViewModel.CreateSoloTaskParam`，会弹窗和发 Toast；秘境次数、伐木次数等取自页面属性 | 移到服务层，页面与接口共用；缺少内容时返回原因，由页面弹窗 |
 | 退出流程可能弹出配音草稿、下载确认框 | 接口调用时不弹窗：有需要确认的内容时返回 `needs_confirm`，带 `confirmed: true` 重试 |
 | 独立任务结束后没有保留结果 | 操作层订阅 `RunCompleted`，保留最近 20 次 |
-| 旧调度器的运行入口在 `ScriptControlViewModel` | 提取为 `ScriptGroupRunner`，页面、命令行、一条龙和接口共用 |
+| 旧调度器的运行入口在 `ScriptControlViewModel` | 提取为 `ScriptGroupRunner`，页面、命令行和一条龙共用 |
 | 按键宏只能由热键启动 | `KeyMacroHotkeyHost.RunOnce` 不经过快捷键执行一遍 |
 | 修改设置会触发界面绑定 | 设置和触发器开关统一切到 UI 线程 |
 
@@ -365,7 +391,7 @@ public sealed class RuntimeOperations(...) : IExternalOperations
 新增一个接口的步骤：
 
 1. 在 `Operations` 中的类里写一个带 `[ExternalOperation]` 的方法；新建的类实现 `IExternalOperations` 即可，不需要注册。针对账号的加一个 `ExternalAccount` 参数；直接操作游戏的标明 `RunsInGame`。
-2. 在 `ExternalHttpRoutes` 中加一条路由。MCP 工具自动生成。
+2. 需要对外时，按 3.8 节写明 `Exposure`，并在 `ExternalHttpRoutes` 中加一条路由。公开的操作自动有 MCP 工具。
 3. 更新[外部接口文档](../api/external-api.md)。
 
 单元测试位于 `Test/BetterGenshinImpact.UnitTest/ServiceTests/ExternalAccess/`，检查路由与操作一一对应、鉴权、错误码、按名称和 UID 找账号、事件流、MCP、修订冲突，以及 Shell 任务的限制。

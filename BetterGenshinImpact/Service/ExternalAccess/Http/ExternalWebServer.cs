@@ -88,9 +88,11 @@ internal sealed class ExternalWebServer(
         builder.Services.AddCors();
         if (features.Mcp)
         {
+            // 工具说明会占用外部 AI 的上下文，只提供公开的操作
             builder.Services.AddMcpServer()
                 .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
-                .WithTools(operations.Available.Select(operation => new ExternalMcpTool(operations, operation)));
+                .WithTools(operations.Available.Where(operation => operation.Info.Exposure == ExternalExposure.Public)
+                    .Select(operation => new ExternalMcpTool(operations, operation)));
         }
 
         var app = builder.Build();

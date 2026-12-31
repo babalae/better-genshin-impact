@@ -1,15 +1,18 @@
 using BetterGenshinImpact.Core.Script;
 using BetterGenshinImpact.GameTask.OneDragon;
 using BetterGenshinImpact.Helpers;
+using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
 using BetterGenshinImpact.Service.ExternalAccess.Operations;
+using BetterGenshinImpact.Service.GameHosting;
 using BetterGenshinImpact.Service.Interface;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 using Wpf.Ui.Violeta.Controls;
 
@@ -22,11 +25,13 @@ namespace BetterGenshinImpact.Service;
 /// <param name="finder">查找账号</param>
 /// <param name="operations">对外操作的入口</param>
 /// <param name="scriptGroups">旧调度器的配置组</param>
+/// <param name="games">各账号的游戏</param>
+/// <param name="activities">本机正在做的事情</param>
 /// <param name="triggers">任务计划的启动入口</param>
 /// <param name="configs">设置，决定是否先更新订阅的脚本</param>
 /// <param name="logger">日志</param>
-public sealed class CommandLineRunner(ExternalAccountFinder finder, ExternalOperationDispatcher operations, ScriptGroupOperations scriptGroups,
-    PuloniaTaskTriggerHost triggers, IConfigService configs, ILogger<CommandLineRunner> logger)
+public sealed class CommandLineRunner(ExternalAccountFinder finder, ExternalOperationDispatcher operations, ScriptGroupRunner scriptGroups,
+    AccountGameService games, ActivityReader activities, PuloniaTaskTriggerHost triggers, IConfigService configs, ILogger<CommandLineRunner> logger)
 {
     /// <summary>
     /// 执行命令，开始后返回，不等待任务完成。在 UI 线程上调用。
@@ -84,7 +89,7 @@ public sealed class CommandLineRunner(ExternalAccountFinder finder, ExternalOper
                     break;
 
                 case CommandLineAction.StartGroups when options.GroupNames.Length > 0:
-                    await scriptGroups.StartAsync(options.GroupNames, account);
+                    await StartScriptGroupsAsync(options.GroupNames, account);
                     break;
 
                 case CommandLineAction.Start:
@@ -96,6 +101,33 @@ public sealed class CommandLineRunner(ExternalAccountFinder finder, ExternalOper
         {
             Report(exception);
         }
+    }
+
+    /// <summary>
+    /// 开始依次运行旧调度器的几个配置组，不等待运行完。旧调度器会下线，因此只有命令行能用，不对外提供接口。
+    /// </summary>
+    /// <param name="names">配置组名称，按顺序运行</param>
+    /// <param name="account">为哪个账号运行</param>
+    private async Task StartScriptGroupsAsync(IReadOnlyList<string> names, ExternalAccount account)
+    {
+        // 1. 立即能知道的问题直接提示：没有这个配置组、账号正开在别处、本机有任务在运行
+        var all = scriptGroups.ReadAll();
+        var groups = names.Select(name => all.FirstOrDefault(item => item.Name == name)
+                                          ?? throw new KeyNotFoundException($"没有配置组“{name}”。")).ToList();
+        var isLocal = await games.PrepareAsync(account.Id) == GamePlace.Local;
+        if (isLocal)
+        {
+            await activities.RequireIdleAsync(CancellationToken.None);
+        }
+
+        // 2. 打开游戏和运行都需要很久
+        ExternalDispatch.RunInBackground(logger, $"运行配置组 {string.Join("、", names)}", async () =>
+        {
+            await games.PrepareToStartAsync(account.Id).ConfigureAwait(false);
+            await (isLocal
+                ? scriptGroups.RunAsync(groups)
+                : games.StartScriptGroupsAsync(account.Id, new ScriptGroupRunRequest(names, false))).ConfigureAwait(false);
+        });
     }
 
     /// <summary>

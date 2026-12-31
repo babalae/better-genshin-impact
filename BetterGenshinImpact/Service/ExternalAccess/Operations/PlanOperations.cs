@@ -121,7 +121,7 @@ public sealed class PlanOperations(PuloniaTaskStore store, IPuloniaTaskService t
     private const string ShellTaskType = "shell";
 
     /// <summary>列出计划。</summary>
-    [ExternalOperation("plans.list", ExternalAccessLevel.Read, "列出已保存的任务计划；purpose 为 oneDragon 的是一条龙配置")]
+    [ExternalOperation("plans.list", ExternalAccessLevel.Read, "列出已保存的任务计划；purpose 为 oneDragon 的是一条龙配置", Exposure = ExternalExposure.Public)]
     public async Task<PlanListDto> ListAsync(CancellationToken ct)
     {
         var result = await store.ListPlansWithFailuresAsync(ct).ConfigureAwait(false);
@@ -131,12 +131,12 @@ public sealed class PlanOperations(PuloniaTaskStore store, IPuloniaTaskService t
     }
 
     /// <summary>取得计划的完整内容。</summary>
-    [ExternalOperation("plans.get", ExternalAccessLevel.Read, "取得一个任务计划的完整内容，包括任务树和触发器")]
+    [ExternalOperation("plans.get", ExternalAccessLevel.Read, "取得一个任务计划的完整内容，包括任务树和触发器", Exposure = ExternalExposure.FirstParty)]
     public async Task<PlanDetailDto> GetAsync(PlanRequest request, CancellationToken ct)
         => PlanDetailDto.From(await LoadAsync(request.PlanId, ct).ConfigureAwait(false));
 
     /// <summary>预测一次运行。</summary>
-    [ExternalOperation("plans.preview", ExternalAccessLevel.Read, "预测为账号运行一次计划时哪些任务会执行、哪些会跳过，不会实际运行")]
+    [ExternalOperation("plans.preview", ExternalAccessLevel.Read, "预测为账号运行一次计划时哪些任务会执行、哪些会跳过，不会实际运行", Exposure = ExternalExposure.FirstParty)]
     public async Task<PlanPreviewDto> PreviewAsync(PlanRequest request, ExternalAccount account, CancellationToken ct)
     {
         await LoadAsync(request.PlanId, ct).ConfigureAwait(false);
@@ -147,7 +147,7 @@ public sealed class PlanOperations(PuloniaTaskStore store, IPuloniaTaskService t
     }
 
     /// <summary>列出全部计划的触发器。</summary>
-    [ExternalOperation("plans.listTriggers", ExternalAccessLevel.Read, "列出全部计划的定时和快捷键触发器：为谁运行，下次什么时候运行，上次是否按时运行")]
+    [ExternalOperation("plans.listTriggers", ExternalAccessLevel.Read, "列出全部计划的定时和快捷键触发器：为谁运行，下次什么时候运行，上次是否按时运行", Exposure = ExternalExposure.FirstParty)]
     public async Task<IReadOnlyList<PlanTriggerStatusDto>> ListTriggersAsync(CancellationToken ct)
     {
         var plans = await store.ListPlansAsync(ct).ConfigureAwait(false);
@@ -158,7 +158,7 @@ public sealed class PlanOperations(PuloniaTaskStore store, IPuloniaTaskService t
     }
 
     /// <summary>启用或停用触发器。</summary>
-    [ExternalOperation("plans.updateTrigger", ExternalAccessLevel.Control, "启用或停用计划的一个定时或快捷键触发器")]
+    [ExternalOperation("plans.updateTrigger", ExternalAccessLevel.Control, "启用或停用计划的一个定时或快捷键触发器", Exposure = ExternalExposure.FirstParty)]
     public async Task<PlanDetailDto> UpdateTriggerAsync(UpdatePlanTriggerRequest request, CancellationToken ct)
     {
         var plan = await LoadAsync(request.PlanId, ct).ConfigureAwait(false);
@@ -177,7 +177,7 @@ public sealed class PlanOperations(PuloniaTaskStore store, IPuloniaTaskService t
     }
 
     /// <summary>新建计划。</summary>
-    [ExternalOperation("plans.create", ExternalAccessLevel.Manage, "新建任务计划；最简单的做法是读取一个相近的计划，修改后提交")]
+    [ExternalOperation("plans.create", ExternalAccessLevel.Manage, "新建任务计划；最简单的做法是读取一个相近的计划，修改后提交", Exposure = ExternalExposure.FirstParty)]
     public async Task<PlanDetailDto> CreateAsync(CreatePlanRequest request, CancellationToken ct)
     {
         var plan = ReadDocument(request.Document, PuloniaId.NewPlanId(), revision: 0);
@@ -186,7 +186,7 @@ public sealed class PlanOperations(PuloniaTaskStore store, IPuloniaTaskService t
     }
 
     /// <summary>修改计划。</summary>
-    [ExternalOperation("plans.update", ExternalAccessLevel.Manage, "用完整内容替换一个任务计划")]
+    [ExternalOperation("plans.update", ExternalAccessLevel.Manage, "用完整内容替换一个任务计划", Exposure = ExternalExposure.FirstParty)]
     public async Task<PlanDetailDto> UpdateAsync(UpdatePlanRequest request, CancellationToken ct)
     {
         var saved = await LoadAsync(request.PlanId, ct).ConfigureAwait(false);
@@ -196,7 +196,7 @@ public sealed class PlanOperations(PuloniaTaskStore store, IPuloniaTaskService t
     }
 
     /// <summary>删除计划。</summary>
-    [ExternalOperation("plans.delete", ExternalAccessLevel.Manage, "删除一个任务计划，保留执行记录；仍被其他计划引用时拒绝")]
+    [ExternalOperation("plans.delete", ExternalAccessLevel.Manage, "删除一个任务计划，保留执行记录；仍被其他计划引用时拒绝", Exposure = ExternalExposure.FirstParty)]
     public async Task DeleteAsync(DeletePlanRequest request, CancellationToken ct)
     {
         await LoadAsync(request.PlanId, ct).ConfigureAwait(false);

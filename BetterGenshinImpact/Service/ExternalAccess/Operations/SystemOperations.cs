@@ -51,7 +51,7 @@ public sealed class SystemOperations(
     private static readonly TimeSpan ResponseDelay = TimeSpan.FromMilliseconds(500);
 
     /// <summary>取得健康状态。</summary>
-    [ExternalOperation("system.health", ExternalAccessLevel.Read, "检查 BetterGI 是否正常运行，返回进程标识和运行时长")]
+    [ExternalOperation("system.health", ExternalAccessLevel.Read, "检查 BetterGI 是否正常运行，返回进程标识和运行时长", Exposure = ExternalExposure.Public)]
     public HealthDto GetHealth()
     {
         var context = bootstrap.Context;
@@ -60,11 +60,11 @@ public sealed class SystemOperations(
     }
 
     /// <summary>取得版本。</summary>
-    [ExternalOperation("system.version", ExternalAccessLevel.Read, "取得 BetterGI 版本和接口版本")]
+    [ExternalOperation("system.version", ExternalAccessLevel.Read, "取得 BetterGI 版本和接口版本", Exposure = ExternalExposure.Public)]
     public VersionDto GetVersion() => new("BetterGI", Global.Version, "v1");
 
     /// <summary>检查更新，只查询不安装。</summary>
-    [ExternalOperation("system.checkUpdate", ExternalAccessLevel.Read, "检查 BetterGI 是否有新的稳定版本，只查询，不会更新")]
+    [ExternalOperation("system.checkUpdate", ExternalAccessLevel.Read, "检查 BetterGI 是否有新的稳定版本，只查询，不会更新", Exposure = ExternalExposure.FirstParty)]
     public async Task<UpdateDto> CheckUpdateAsync()
     {
         var latest = await updateService.GetLatestStableVersionAsync().ConfigureAwait(false);
@@ -75,7 +75,7 @@ public sealed class SystemOperations(
 
     /// <summary>退出软件。</summary>
     [ExternalOperation("system.shutdown", ExternalAccessLevel.Control, "退出 BetterGI，全部账号正在运行的任务也会停止，云原神和桌面分身会一并关闭",
-        StartsBackgroundWork = true)]
+        Exposure = ExternalExposure.Public, StartsBackgroundWork = true)]
     public async Task ShutdownAsync(ShutdownRequest request, CancellationToken ct)
     {
         // 1. 会丢失的内容需要确认

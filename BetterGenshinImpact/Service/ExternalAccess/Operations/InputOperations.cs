@@ -21,7 +21,7 @@ public sealed class InputOperations(GameRuntimeService runtimeService, GameInput
     /// <summary>执行一组键鼠动作。</summary>
     [ExternalOperation("input.perform", ExternalAccessLevel.Control,
         "操作游戏的键盘和鼠标：依次执行一组动作，全部做完才返回。坐标以 1920×1080 的画面为准，左上角为 (0, 0)，与识别文字、找图返回的坐标相同。"
-        + "游戏不在前台时先切到前台；做完或中途停下时，按住没有松开的键会自动松开，所以需要连续完成的动作要放在同一次。有任务在运行时返回 busy，先暂停任务才能操作", RunsInGame = true)]
+        + "游戏不在前台时先切到前台；做完或中途停下时，按住没有松开的键会自动松开，所以需要连续完成的动作要放在同一次。有任务在运行时返回 busy，先暂停任务才能操作", Exposure = ExternalExposure.Public, RunsInGame = true)]
     public async Task PerformAsync(PerformInputRequest request, CancellationToken ct)
     {
         var runtime = runtimeService.RequireCurrent();

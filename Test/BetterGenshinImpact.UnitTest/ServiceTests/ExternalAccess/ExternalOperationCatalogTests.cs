@@ -22,10 +22,11 @@ public class ExternalOperationCatalogTests
     private static Type? GetRequestType(MethodInfo method)
         => method.GetParameters().Select(parameter => parameter.ParameterType).SingleOrDefault(type => type != typeof(CancellationToken) && type != typeof(ExternalAccount));
 
-    /// <summary>每个操作恰好对应一条路由，路由也不指向不存在的操作。</summary>
+    /// <summary>每个对外的操作恰好对应一条路由；只在内部使用的没有路由，忘记写明对谁开放时也会在这里发现。</summary>
     [Fact]
-    public void Routes_ShouldMatchOperationsOneToOne()
-        => Assert.Equal(Operations.Select(item => item.Info.Id).Order(), ExternalHttpRoutes.All.Select(route => route.OperationId).Order());
+    public void Routes_ShouldMatchExposedOperationsOneToOne()
+        => Assert.Equal(Operations.Where(item => item.Info.Exposure != ExternalExposure.Internal).Select(item => item.Info.Id).Order(),
+            ExternalHttpRoutes.All.Select(route => route.OperationId).Order());
 
     /// <summary>地址和方法不能重复。</summary>
     [Fact]

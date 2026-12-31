@@ -123,7 +123,7 @@ internal sealed class AgentTestEnvironment : IDisposable
         public Func<CancellationToken, Task>? OnStatus { get; set; }
 
         /// <summary>查询状态。</summary>
-        [ExternalOperation("system.status", ExternalAccessLevel.Read, "取得状态")]
+        [ExternalOperation("system.status", ExternalAccessLevel.Read, "取得状态", Exposure = ExternalExposure.Public)]
         public async Task<string> GetStatusAsync(CancellationToken ct)
         {
             Calls.Add("status");
@@ -132,7 +132,7 @@ internal sealed class AgentTestEnvironment : IDisposable
         }
 
         /// <summary>截取画面，每次的内容不同。</summary>
-        [ExternalOperation("runtime.screenshot", ExternalAccessLevel.Read, "截取画面")]
+        [ExternalOperation("runtime.screenshot", ExternalAccessLevel.Read, "截取画面", Exposure = ExternalExposure.Public)]
         public ExternalImage Capture()
         {
             Calls.Add("screenshot");
@@ -140,16 +140,16 @@ internal sealed class AgentTestEnvironment : IDisposable
         }
 
         /// <summary>列出账号。</summary>
-        [ExternalOperation("accounts.list", ExternalAccessLevel.Read, "列出账号")]
+        [ExternalOperation("accounts.list", ExternalAccessLevel.Read, "列出账号", Exposure = ExternalExposure.Public)]
         public async Task<IEnumerable<object>> ListAccountsAsync()
             => (await accounts.LoadAccountsAsync()).Accounts.Select(account => new { account.Id, account.Name });
 
         /// <summary>列出计划。</summary>
-        [ExternalOperation("plans.list", ExternalAccessLevel.Read, "列出计划")]
+        [ExternalOperation("plans.list", ExternalAccessLevel.Read, "列出计划", Exposure = ExternalExposure.Public)]
         public PlanListDto ListPlans() => new([new PlanDto("pln_1", "每日任务", null, default, 1)], []);
 
         /// <summary>运行计划。</summary>
-        [ExternalOperation("runs.start", ExternalAccessLevel.Control, "运行一个计划")]
+        [ExternalOperation("runs.start", ExternalAccessLevel.Control, "运行一个计划", Exposure = ExternalExposure.Public)]
         public string Start(FakeStartRequest request)
         {
             Calls.Add("start " + request.PlanId);
@@ -157,7 +157,7 @@ internal sealed class AgentTestEnvironment : IDisposable
         }
 
         /// <summary>删除计划。</summary>
-        [ExternalOperation("plans.delete", ExternalAccessLevel.Manage, "删除一个计划")]
+        [ExternalOperation("plans.delete", ExternalAccessLevel.Manage, "删除一个计划", Exposure = ExternalExposure.Public)]
         public void Delete(FakeStartRequest request) => Calls.Add("delete " + request.PlanId);
     }
 

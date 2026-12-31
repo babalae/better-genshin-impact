@@ -17,12 +17,12 @@ public sealed record UpdateCombatTeamsRequest(
 public sealed class CombatTeamOperations(PuloniaTaskStore store) : IExternalOperations
 {
     /// <summary>取得全部战斗队伍。</summary>
-    [ExternalOperation("combatTeams.get", ExternalAccessLevel.Read, "取得账号的全部战斗队伍和默认队伍")]
+    [ExternalOperation("combatTeams.get", ExternalAccessLevel.Read, "取得账号的全部战斗队伍和默认队伍", Exposure = ExternalExposure.FirstParty)]
     public async Task<JsonNode?> GetCombatTeamsAsync(ExternalAccount account, CancellationToken ct)
         => ToNode(await store.LoadCombatTeamsAsync(ct, account.Id).ConfigureAwait(false));
 
     /// <summary>保存全部战斗队伍。</summary>
-    [ExternalOperation("combatTeams.update", ExternalAccessLevel.Manage, "用完整内容替换账号的全部战斗队伍；仍在使用的队伍不能移除")]
+    [ExternalOperation("combatTeams.update", ExternalAccessLevel.Manage, "用完整内容替换账号的全部战斗队伍；仍在使用的队伍不能移除", Exposure = ExternalExposure.FirstParty)]
     public async Task<JsonNode?> UpdateCombatTeamsAsync(UpdateCombatTeamsRequest request, ExternalAccount account, CancellationToken ct)
     {
         var settings = PuloniaTaskJson.Read<PuloniaCombatTeamSettings>(request.Document.ToJsonString());

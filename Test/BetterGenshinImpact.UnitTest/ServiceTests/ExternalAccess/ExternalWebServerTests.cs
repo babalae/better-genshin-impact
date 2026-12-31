@@ -184,14 +184,15 @@ public sealed class ExternalWebServerTests : IDisposable
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("openapi.json")).StatusCode);
     }
 
-    /// <summary>MCP 工具与 HTTP 使用同一批操作和同样的错误内容。</summary>
+    /// <summary>MCP 只提供公开的操作，错误内容与 HTTP 相同。</summary>
     [Fact]
-    public async Task Mcp_ShouldExposeOperations()
+    public async Task Mcp_ShouldExposePublicOperations()
     {
         await using var server = await StartAsync();
         var tools = await CallMcpAsync(server.Client, "tools/list", new JsonObject());
         var tool = tools["tools"]!.AsArray().Single(item => (string?)item!["name"] == "triggers_update")!;
         Assert.Equal(["id", "enabled"], tool["inputSchema"]!["required"]!.AsArray().Select(item => (string)item!));
+        Assert.DoesNotContain(tools["tools"]!.AsArray(), item => (string?)item!["name"] == "plans_get");
 
         var result = await CallMcpAsync(server.Client, "tools/call", new JsonObject
         {
@@ -201,10 +202,10 @@ public sealed class ExternalWebServerTests : IDisposable
 
         var error = await CallMcpAsync(server.Client, "tools/call", new JsonObject
         {
-            ["name"] = "plans_get", ["arguments"] = new JsonObject { ["planId"] = "none" }
+            ["name"] = "activity_pause", ["arguments"] = new JsonObject()
         });
         Assert.True((bool)error["isError"]!);
-        Assert.Contains(ExternalErrorCodes.NotFound, (string)error["content"]![0]!["text"]!);
+        Assert.Contains(ExternalErrorCodes.OperationFailed, (string)error["content"]![0]!["text"]!);
     }
 
     /// <summary>发送一次 MCP 请求并取得结果。</summary>
@@ -277,28 +278,28 @@ public sealed class ExternalWebServerTests : IDisposable
     /// <summary>覆盖各种结果和异常的替身操作，ID 取自真实路由。</summary>
     private sealed class FakeOperations : IExternalOperations
     {
-        [ExternalOperation("scripts.list", ExternalAccessLevel.Read, "正常的结果")]
+        [ExternalOperation("scripts.list", ExternalAccessLevel.Read, "正常的结果", Exposure = ExternalExposure.Public)]
         public object ListScripts() => new { ok = true };
 
-        [ExternalOperation("system.version", ExternalAccessLevel.Read, "未预期的错误")]
+        [ExternalOperation("system.version", ExternalAccessLevel.Read, "未预期的错误", Exposure = ExternalExposure.Public)]
         public object GetVersion() => throw new NotSupportedException("内部细节");
 
-        [ExternalOperation("triggers.update", ExternalAccessLevel.Control, "回显参数")]
+        [ExternalOperation("triggers.update", ExternalAccessLevel.Control, "回显参数", Exposure = ExternalExposure.Public)]
         public Task<FakeTrigger> UpdateAsync(FakeTrigger request) => Task.FromResult(request);
 
-        [ExternalOperation("runs.list", ExternalAccessLevel.Read, "回显查询")]
+        [ExternalOperation("runs.list", ExternalAccessLevel.Read, "回显查询", Exposure = ExternalExposure.Public)]
         public FakeQuery List(FakeQuery request, CancellationToken ct) => request;
 
-        [ExternalOperation("plans.get", ExternalAccessLevel.Read, "不存在")]
+        [ExternalOperation("plans.get", ExternalAccessLevel.Read, "不存在", Exposure = ExternalExposure.FirstParty)]
         public Task<object> GetPlanAsync(FakePlan request) => throw new KeyNotFoundException("没有计划。");
 
-        [ExternalOperation("activity.resume", ExternalAccessLevel.Control, "没有返回数据")]
+        [ExternalOperation("activity.resume", ExternalAccessLevel.Control, "没有返回数据", Exposure = ExternalExposure.Public)]
         public Task ResumeAsync() => Task.CompletedTask;
 
-        [ExternalOperation("activity.pause", ExternalAccessLevel.Control, "状态不允许")]
+        [ExternalOperation("activity.pause", ExternalAccessLevel.Control, "状态不允许", Exposure = ExternalExposure.Public)]
         public void Pause() => throw new InvalidOperationException("没有正在运行的任务。");
 
-        [ExternalOperation("runtime.start", ExternalAccessLevel.Control, "后台工作", StartsBackgroundWork = true)]
+        [ExternalOperation("runtime.start", ExternalAccessLevel.Control, "后台工作", Exposure = ExternalExposure.Public, StartsBackgroundWork = true)]
         public void Start()
         {
         }

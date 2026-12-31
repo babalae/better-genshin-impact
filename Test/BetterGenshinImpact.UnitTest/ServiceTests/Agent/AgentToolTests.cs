@@ -20,7 +20,7 @@ public class AgentToolTests
         [
             "activity.resume", "keyMacros.run", "music.next", "music.pause", "music.play", "music.previous", "music.resume", "music.stop",
             "notifications.test", "plans.updateTrigger", "quickRun.start", "repositories.sync", "runs.cancel", "runs.start", "runtime.start",
-            "runtime.stop", "scriptGroups.run", "scripts.run", "soloRuns.start", "soloRuns.stop", "triggers.update"
+            "runtime.stop", "scripts.run", "soloRuns.start", "soloRuns.stop", "triggers.update"
         ],
         [AgentOperationCategory.Change] =
         [

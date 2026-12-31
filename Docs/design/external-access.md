@@ -34,7 +34,7 @@
 
 ## MCP
 
-MCP 使用 `ModelContextProtocol.AspNetCore` 的无状态 Streamable HTTP 传输，挂载在 `/mcp`，不提供旧式 SSE 端点。工具由操作注册表生成。未启用 MCP 时不映射该路由。
+MCP 使用 `ModelContextProtocol.AspNetCore` 的无状态 Streamable HTTP 传输，挂载在 `/mcp`，不提供旧式 SSE 端点。工具由操作注册表生成，只包括公开的操作，见[对谁开放](external-api.md#38-对谁开放)。未启用 MCP 时不映射该路由。
 
 ## 鉴权、CORS 与本机边界
 

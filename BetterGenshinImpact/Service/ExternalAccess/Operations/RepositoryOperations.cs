@@ -35,7 +35,7 @@ public sealed class RepositoryOperations(
     private readonly ConcurrentDictionary<string, SyncResult?> _syncs = new();
 
     /// <summary>列出仓库。</summary>
-    [ExternalOperation("repositories.list", ExternalAccessLevel.Read, "列出脚本仓库，以及是否正在同步")]
+    [ExternalOperation("repositories.list", ExternalAccessLevel.Read, "列出脚本仓库，以及是否正在同步", Exposure = ExternalExposure.FirstParty)]
     public async Task<IReadOnlyList<RepositoryDto>> ListAsync(CancellationToken ct)
         => (await repositories.Repositories.GetRepositoriesAsync(ct).ConfigureAwait(false)).Select(repository =>
         {
@@ -46,7 +46,7 @@ public sealed class RepositoryOperations(
 
     /// <summary>在后台同步仓库。</summary>
     [ExternalOperation("repositories.sync", ExternalAccessLevel.Control, "从网络同步一个脚本仓库；立即返回，用 repositories.list 查看是否完成",
-        StartsBackgroundWork = true)]
+        Exposure = ExternalExposure.FirstParty, StartsBackgroundWork = true)]
     public async Task SyncAsync(RepositoryRequest request, CancellationToken ct)
     {
         var repository = (await repositories.Repositories.GetRepositoriesAsync(ct).ConfigureAwait(false))

@@ -36,7 +36,8 @@ public class ExternalOpenApiTests
         Assert.Equal(("id", "path"), ((string?)parameter["name"], (string?)parameter["in"]));
         var body = update["requestBody"]!["content"]!["application/json"]!["schema"]!;
         Assert.Equal(["enabled", "account"], body["properties"]!.AsObject().Select(property => property.Key));
-        Assert.Equal("control", (string?)update["x-level"]);
+        Assert.Equal(("control", "public"), ((string?)update["x-level"], (string?)update["x-exposure"]));
+        Assert.Equal("firstParty", (string?)GetOperation("/plans", "post")["x-exposure"]);
         Assert.Equal("#/components/schemas/Trigger",
             (string?)update["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]);
 

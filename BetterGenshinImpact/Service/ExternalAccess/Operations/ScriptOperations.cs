@@ -88,7 +88,7 @@ public sealed class ScriptOperations(
     PuloniaTaskCreationService taskCreation) : IExternalOperations
 {
     /// <summary>浏览脚本。</summary>
-    [ExternalOperation("scripts.list", ExternalAccessLevel.Read, "浏览或搜索路线、JS 脚本和键鼠脚本")]
+    [ExternalOperation("scripts.list", ExternalAccessLevel.Read, "浏览或搜索路线、JS 脚本和键鼠脚本", Exposure = ExternalExposure.Public)]
     public async Task<IReadOnlyList<ScriptDto>> ListAsync(ListScriptsRequest request, CancellationToken ct)
     {
         var parent = ScriptFinder.Normalize(request.Path);
@@ -103,7 +103,7 @@ public sealed class ScriptOperations(
     }
 
     /// <summary>取得脚本的说明和设置项。</summary>
-    [ExternalOperation("scripts.get", ExternalAccessLevel.Read, "取得一个脚本的说明；JS 脚本还包括 README 和可以填写的设置项")]
+    [ExternalOperation("scripts.get", ExternalAccessLevel.Read, "取得一个脚本的说明；JS 脚本还包括 README 和可以填写的设置项", Exposure = ExternalExposure.Public)]
     public async Task<ScriptDetailDto> GetAsync(ScriptRequest request, CancellationToken ct)
     {
         var resource = await scripts.FindAsync(request.Type, request.Path, ct).ConfigureAwait(false);
@@ -118,7 +118,7 @@ public sealed class ScriptOperations(
 
     /// <summary>直接运行一个脚本。</summary>
     [ExternalOperation("scripts.run", ExternalAccessLevel.Control, "为账号直接运行一个脚本或一个路线目录，返回运行 ID；游戏没有打开时自动打开，已有任务时排队，之后用 runs.get 查看进度",
-        StartsBackgroundWork = true)]
+        Exposure = ExternalExposure.Public, StartsBackgroundWork = true)]
     public async Task<RunStartedDto> RunAsync(RunScriptRequest request, ExternalAccount account, CancellationToken ct)
     {
         var resource = await scripts.FindAsync(request.Type, request.Path, ct).ConfigureAwait(false);

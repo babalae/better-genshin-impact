@@ -46,7 +46,7 @@ public sealed record KeyMacroDto(string Name, bool Enabled, string Hotkey, KeyMa
 public sealed class KeyMacroOperations(KeyMacroStore store, KeyMacroHotkeyHost host) : IExternalOperations
 {
     /// <summary>列出按键宏。</summary>
-    [ExternalOperation("keyMacros.list", ExternalAccessLevel.Read, "列出按键宏")]
+    [ExternalOperation("keyMacros.list", ExternalAccessLevel.Read, "列出按键宏", Exposure = ExternalExposure.Public)]
     public Task<KeyMacroDto[]> ListAsync() => ExternalDispatch.OnUiAsync(() =>
     {
         store.EnsureLoaded();
@@ -54,11 +54,11 @@ public sealed class KeyMacroOperations(KeyMacroStore store, KeyMacroHotkeyHost h
     });
 
     /// <summary>取得按键宏。</summary>
-    [ExternalOperation("keyMacros.get", ExternalAccessLevel.Read, "取得一个按键宏，包括脚本")]
+    [ExternalOperation("keyMacros.get", ExternalAccessLevel.Read, "取得一个按键宏，包括脚本", Exposure = ExternalExposure.FirstParty)]
     public Task<KeyMacroDto> GetAsync(KeyMacroRequest request) => ExternalDispatch.OnUiAsync(() => ToDto(Find(request.Name)));
 
     /// <summary>新建按键宏。</summary>
-    [ExternalOperation("keyMacros.create", ExternalAccessLevel.Manage, "新建按键宏，不设置快捷键")]
+    [ExternalOperation("keyMacros.create", ExternalAccessLevel.Manage, "新建按键宏，不设置快捷键", Exposure = ExternalExposure.FirstParty)]
     public Task<KeyMacroDto> CreateAsync(CreateKeyMacroRequest request) => ExternalDispatch.OnUiAsync(() =>
     {
         store.EnsureLoaded();
@@ -66,7 +66,7 @@ public sealed class KeyMacroOperations(KeyMacroStore store, KeyMacroHotkeyHost h
     });
 
     /// <summary>修改按键宏。</summary>
-    [ExternalOperation("keyMacros.update", ExternalAccessLevel.Manage, "修改按键宏的名称、脚本、触发方式或是否启用")]
+    [ExternalOperation("keyMacros.update", ExternalAccessLevel.Manage, "修改按键宏的名称、脚本、触发方式或是否启用", Exposure = ExternalExposure.FirstParty)]
     public Task<KeyMacroDto> UpdateAsync(UpdateKeyMacroRequest request) => ExternalDispatch.OnUiAsync(() =>
     {
         var macro = Find(request.Name);
@@ -82,12 +82,12 @@ public sealed class KeyMacroOperations(KeyMacroStore store, KeyMacroHotkeyHost h
     });
 
     /// <summary>删除按键宏。</summary>
-    [ExternalOperation("keyMacros.delete", ExternalAccessLevel.Manage, "删除按键宏，文件移到回收站")]
+    [ExternalOperation("keyMacros.delete", ExternalAccessLevel.Manage, "删除按键宏，文件移到回收站", Exposure = ExternalExposure.FirstParty)]
     public Task DeleteAsync(KeyMacroRequest request) => ExternalDispatch.OnUiAsync(() => store.Delete(Find(request.Name)));
 
     /// <summary>运行一次按键宏。</summary>
     [ExternalOperation("keyMacros.run", ExternalAccessLevel.Control, "把按键宏执行一遍，不论它的触发方式；要求游戏窗口在前台，用 activity.stop 中止",
-        StartsBackgroundWork = true, RunsInGame = true)]
+        Exposure = ExternalExposure.Public, StartsBackgroundWork = true, RunsInGame = true)]
     public Task RunAsync(KeyMacroRequest request) => ExternalDispatch.OnUiAsync(() => host.RunOnce(Find(request.Name)));
 
     /// <summary>按名称查找。</summary>
