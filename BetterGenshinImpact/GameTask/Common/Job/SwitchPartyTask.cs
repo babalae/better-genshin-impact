@@ -195,7 +195,8 @@ public class SwitchPartyTask
         // 逐页查找
         try
         {
-            for (var i = 0; i < 16; i++)    // 6.0版本最多20个队伍
+            var bottomHitCount = 0;   // 连续判定“到底”的次数，避免 OCR 抖动导致误判
+            for (var i = 0; i < 60; i++)    // 6.0版本最多20个队伍，滚动留足余量
             {
                 using var page = _runtime.CaptureToRectArea();
 
@@ -232,9 +233,23 @@ public class SwitchPartyTask
 
                 if (lowest.Y < 777 * _assetScale)   // 如果最底下是空队伍则不会有队伍名，以此判断是否已遍历完成
                 {
-                    Logger.LogInformation("已抵达最后一个队伍");
-                    break;
+                    // 底部卡片可能被裁掉一半、OCR 读不到那一行，单次判定容易误判“到底”。
+                    // 补滚轮确认：列表还有剩余队伍的话滚轮能把它们滚出来；连续 3 次仍判定到底才结束
+                    bottomHitCount++;
+                    if (bottomHitCount >= 3)
+                    {
+                        Logger.LogInformation("已抵达最后一个队伍");
+                        break;
+                    }
+                    for (var j = 0; j < 7; j++)
+                    {
+                        InputHub.Foreground.Mouse.VerticalScroll(-10);
+                    }
+                    await _runtime.Delay(400, ct);
+                    continue;
                 }
+
+                bottomHitCount = 0;
 
                 // 点击下一页
                 if (i == 0)
