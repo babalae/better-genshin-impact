@@ -5,9 +5,11 @@ using System.Runtime.Loader;
 using System.Text.Json;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Plugins;
+using BetterGenshinImpact.Core.Plugins.Hosting;
 using BetterGenshinImpact.Core.Plugins.Patching;
 using HarmonyLib;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace BetterGenshinImpact.UnitTest.CoreTests.PluginTests;
 
@@ -169,6 +171,36 @@ public sealed class PatchPluginLoaderTests : IDisposable
         Assert.Equal(21, PatchTargets.Upgraded());
         Assert.False(Directory.Exists(Path.Combine(PluginsDirectory, ".pending", "upgrade")));
         Assert.True(Directory.Exists(Path.Combine(PluginsDirectory, ".pending", "upgrade_off")));
+    }
+
+    /// <summary>
+    /// 旧版本有文件被占用时完整保留，升级留到下次；上次替换到一半时被关闭的，启动后恢复旧版本。
+    /// </summary>
+    [Fact]
+    public void ApplyPending_KeepsInstalledVersionWhenInterrupted()
+    {
+        CreatePlugin("locked", nameof(PatchTargets.NotEnabled), addend: 10);
+        CreatePlugin("locked", nameof(PatchTargets.NotEnabled), addend: 20, version: "2.0.0", pending: true);
+        var target = Path.Combine(PluginsDirectory, "locked");
+        var files = Directory.GetFiles(target).Order().ToArray();
+        using (File.Open(Path.Combine(target, "plugin.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            PluginDirectory.ApplyPending(PluginsDirectory, NullLogger.Instance);
+        }
+
+        Assert.Equal(files, Directory.GetFiles(target).Order());
+        Assert.Equal("1.0.0", PluginDirectory.ReadManifest(target).Manifest.Version);
+
+        // 旧版本已经移走、新版本还没有就位时被关闭
+        Directory.CreateDirectory(Path.Combine(PluginsDirectory, ".old"));
+        Directory.Move(target, Path.Combine(PluginsDirectory, ".old", "locked"));
+        PluginDirectory.ApplyPending(PluginsDirectory, NullLogger.Instance, _ => false);
+        Assert.Equal(files, Directory.GetFiles(target).Order());
+
+        // 没有占用后正常升级，不留下旧版本
+        PluginDirectory.ApplyPending(PluginsDirectory, NullLogger.Instance);
+        Assert.Equal("2.0.0", PluginDirectory.ReadManifest(target).Manifest.Version);
+        Assert.Empty(Directory.GetDirectories(Path.Combine(PluginsDirectory, ".old")));
     }
 
     /// <summary>

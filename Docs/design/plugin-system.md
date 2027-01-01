@@ -665,7 +665,7 @@ internal sealed class PluginLoadContext(string pluginId, string entryPath, HostA
 
 `App.OnStartup` 中，在 `InferenceRuntimeService.InitializeAsync()` 之后、`_host.StartAsync()` 之前调用 `PluginManager.Initialize()`（同步方法）：
 
-1. 主实例应用 `Plugins/.pending/` 中的升级文件，目标目录被占用时保留到下次，并清理残留的 `Plugins/.staging/`；
+1. 主实例恢复上次没有替换完的插件（见 14.1 节），应用 `Plugins/.pending/` 中的升级文件，目标目录被占用时保留到下次，并清理残留的 `Plugins/.staging/`；
 2. 扫描 `Plugins/`；
 3. 按 `PluginConfig.EnabledPlugins` 依次启用。单个插件失败只影响它自己；启用列表中找不到的插件跳过，记录保留，插件放回后自动恢复。
 
@@ -895,6 +895,7 @@ OCR 模型的选择保留在原来的位置：`CommonSettingsPage` 的“OCR 配
 5. 解压到 `Plugins/.staging/<随机名>/`（与插件目录在同一个磁盘上，可以直接移动；启动时清理残留），然后：
    - 新插件或未加载过的插件：替换 `Plugins/<id>/` 并重新扫描；
    - 已加载的插件：移动到 `Plugins/.pending/<id>/`，状态改为“重启后生效”。
+   - 替换时先把旧版本整体移到 `Plugins/.old/<id>/`，新版本就位后才删除，失败时移回。不要先删除旧版本：有文件被占用时会删掉一半，新旧版本都不能用。
 6. 新插件安装完成后询问是否立即启用。
 
 ### 14.2 从 NuGet 安装

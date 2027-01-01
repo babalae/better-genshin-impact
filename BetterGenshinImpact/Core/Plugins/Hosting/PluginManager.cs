@@ -404,15 +404,14 @@ public sealed class PluginManager
                 return new PluginInstallResult(loaded, RequiresRestart: true);
             }
 
-            // 未加载过的同标识插件直接替换；目录名与标识不同的旧目录一并删除，避免标识重复
+            // 未加载过的同标识插件直接替换；新版本就位后，再删除目录名与标识不同的旧目录，避免标识重复
             var target = Path.Combine(PluginsDirectory, id);
-            foreach (var old in Plugins.Where(p => p.Manifest.Id == id).ToList())
+            PluginDirectory.Replace(PluginsDirectory, staging, target);
+            foreach (var old in Plugins.Where(p => p.Manifest.Id == id && !string.Equals(p.Directory, target, StringComparison.OrdinalIgnoreCase)).ToList())
             {
                 DeleteDirectory(old.Directory);
             }
 
-            DeleteDirectory(target);
-            Directory.Move(staging, target);
             _logger.LogInformation("已安装插件 {Id} {Version}", id, package.Manifest.Version);
             Refresh();
             var entry = Plugins.First(p => string.Equals(p.Directory, target, StringComparison.OrdinalIgnoreCase));
