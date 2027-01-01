@@ -3549,8 +3549,6 @@
   "跳过这 {0} 条，只跑其余 {1} 条": "Skip the next {0}, run only the remaining {1}",
   "跳过部分准备流程（例如传送回七天神像）。": "Skip some preparation steps (e.g. teleporting back to a Statue of The Seven).",
   "跳过队伍切换": "Skip party switching",
-  "跳飞/跳跃赶路间隔，闲云实际使用一半值": "Jump-fly / jump interval. Xianyun uses half this value",
-  "跳飞/跳跃间隔（秒）": "Jump-Fly / Jump Interval (s)",
   "跳飞前额外冲刺次数": "Extra Sprints Before Jump-Fly",
   "跳飞启用距离": "Jump-Fly Enable Distance",
   "软件UI语言": "App Language",

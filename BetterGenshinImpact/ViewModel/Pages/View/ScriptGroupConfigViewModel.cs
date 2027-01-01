@@ -79,9 +79,6 @@ public partial class ScriptGroupConfigViewModel : ObservableObject, IViewModel
     // 赶路角色为 自动 或 玛薇卡 时显示跳飞相关配置
     public bool IsHurryOnMwkOrAuto => PathingConfig.HurryOnAvatar is "自动" or "玛薇卡";
 
-    // 赶路角色为 自动/玛薇卡/闲云 时显示跳飞间隔配置
-    public bool IsHurryOnMwkOrAutoOrXianyun => PathingConfig.HurryOnAvatar is "自动" or "玛薇卡" or "闲云";
-
     // 跳飞启用距离：仅当角色为 自动/玛薇卡 且启用跳飞时显示
     public bool IsJumpFlyDistanceVisible => IsHurryOnMwkOrAuto && PathingConfig.MwkJumpFlyEnabled;
 
@@ -103,7 +100,6 @@ public partial class ScriptGroupConfigViewModel : ObservableObject, IViewModel
         if (e.PropertyName is nameof(PathingPartyConfig.HurryOnAvatar) or nameof(PathingPartyConfig.MwkJumpFlyEnabled))
         {
             OnPropertyChanged(nameof(IsHurryOnMwkOrAuto));
-            OnPropertyChanged(nameof(IsHurryOnMwkOrAutoOrXianyun));
             OnPropertyChanged(nameof(IsJumpFlyDistanceVisible));
             OnPropertyChanged(nameof(IsJumpFlySprintCountVisible));
             OnPropertyChanged(nameof(IsDisableSprintVisible));

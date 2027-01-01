@@ -31,10 +31,28 @@ public class RunnerContext : Singleton<RunnerContext>
     /// </summary>
     public bool IsContinuousRunGroup { get; set; }
     
+    // 低位表示是否暂停。每次实际切换都更新版本，读者可以识别两帧之间的短暂停。
+    private int _suspendVersion;
+
+    // 状态与版本共用同一原子值，避免跨线程读到不一致的组合。
+    internal int SuspendVersion => Volatile.Read(ref _suspendVersion);
+
     /// <summary>
     /// 暂停逻辑
     /// </summary>
-    public bool IsSuspend { get; set; }
+    public bool IsSuspend
+    {
+        get => (SuspendVersion & 1) != 0;
+        set
+        {
+            int version;
+            do
+            {
+                version = SuspendVersion;
+                if ((version & 1) == (value ? 1 : 0)) return;
+            } while (Interlocked.CompareExchange(ref _suspendVersion, unchecked(version + 1), version) != version);
+        }
+    }
 
     /// <summary>
     /// 暂停实现

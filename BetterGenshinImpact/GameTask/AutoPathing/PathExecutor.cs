@@ -334,6 +334,8 @@ public partial class PathExecutor
                 }
                 finally
                 {
+                    _pendingLanding = null;
+                    _xianyunJump = null;
                     // 不管咋样，松开所有按键
                     InputHub.Foreground.Keyboard.KeyUp(User32.VK.VK_W);
                     InputHub.Foreground.Mouse.RightButtonUp();
@@ -885,9 +887,19 @@ public partial class PathExecutor
                 throw new RetryException("路径点执行超时，放弃整条路径");
             }
 
+            hurryOnState.FrameSuspendVersion = RunnerContext.Instance.SuspendVersion;
+            bool waitingForLanding = _pendingLanding.HasValue;
+            bool landingDue = _pendingLanding is { } pending && Environment.TickCount64 >= pending.DueAt;
             using var screen = _runtime.CaptureToRectArea();
 
             EndJudgment(screen);
+            if (CheckXianyunJump(screen))
+                continue;
+            if (landingDue && await ResolvePendingLandingAsync(screen))
+            {
+                // 降落动作后重新定位，不能用动作前的画面继续移动。
+                continue;
+            }
 
             (position, var isLocated) = await LocateAsync(screen, waypoint);
             var distance = Navigation.GetDistance(waypoint, position);
@@ -986,6 +998,8 @@ public partial class PathExecutor
 
                     // 脱困时已松开前进和冲刺键，移动相关的状态需要重新开始
                     fastMode = false;
+                    _pendingLanding = null;
+                    _xianyunJump = null;
                     hurryOnState = new HurryOnState();
                     consecutiveRotationCountBeyondAngle = 0;
                     beyondAngleStartTime = DateTime.MinValue;
@@ -1028,7 +1042,8 @@ public partial class PathExecutor
             }
 
             // 赶路逻辑（使用角色技能加速赶路）
-            var hurryOnResult = await TryHurryOnAsync(diff, waypoint, distance, screen, num, hurryOnState);
+            // 等待落地期间允许常规跑图，但不重新启动赶路技能。
+            var hurryOnResult = !waitingForLanding && await TryHurryOnAsync(diff, waypoint, distance, screen, num, hurryOnState);
             if (hurryOnResult)
             {
                 // continue 会跳过底部 await Delay(...)，
@@ -1142,6 +1157,10 @@ public partial class PathExecutor
 
         // 抬起w键
         InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyUp);
+        if (_xianyunJump is { } jump && !CanCarryLandingCheck(waypoint, jump.Avatar))
+            _xianyunJump = null;
+        if (_pendingLanding is { } landing && !CanCarryLandingCheck(waypoint, landing.Avatar))
+            await ResolvePendingLandingAsync(null);
     }
 
     private async Task UseElementalSkill()
