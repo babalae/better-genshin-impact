@@ -35,6 +35,7 @@
   "Domain.QuickSetup": "快速编队",
   "Domain.LimitedTimeFullyOpen": "限时全部开放",
   "Domain.LimitedTimeOpen": "限时开放",
+  "Domain.Entrance": "秘境入口",
   "Domain.SinglePlayerChallenge": "单人挑战",
   "Domain.StartChallenge": "开始挑战",
   "Domain.RetryPrompt": "是否仍要.*挑战.*秘境",

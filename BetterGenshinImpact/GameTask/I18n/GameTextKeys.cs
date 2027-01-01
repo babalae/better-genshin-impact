@@ -127,6 +127,9 @@ public static class GameTextKeys
         /// <summary>限时开放</summary>
         public const string LimitedTimeOpen = "Domain.LimitedTimeOpen";
 
+        /// <summary>秘境入口</summary>
+        public const string Entrance = "Domain.Entrance";
+
         /// <summary>单人挑战</summary>
         public const string SinglePlayerChallenge = "Domain.SinglePlayerChallenge";
 
