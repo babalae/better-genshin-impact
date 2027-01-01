@@ -407,7 +407,7 @@ public class UpdateService : IUpdateService
                  </style>
              </head>
              <body>
-                 <div class="tip">GitHub API 暂不可用，内容来自 Release 订阅源（完整版：<a href="{{linkHtml}}">GitHub Release</a>）</div>
+                 <div class="tip">GitHub API 暂不可用，内容来自 Release 订阅源（完整版：<a href="{{linkHtml}}" target="_blank">GitHub Release</a>）</div>
                  <h3>{{titleHtml}}</h3>
                  <div class="content">{{contentHtml}}</div>
              </body>
