@@ -121,7 +121,7 @@ public partial class FeedWindowViewModel : ViewModel
     private void CopyCode(string? code)
     {
         if (!string.IsNullOrWhiteSpace(code))
-            CopyCodesToClipboard(code);
+            CopyCodesToClipboard(code, string.Format(I18nService.Instance.Translate("已复制：{0}"), code));
     }
 
     /// <summary>按原顺序逐行复制当前条目的全部兑换码。</summary>
@@ -130,19 +130,20 @@ public partial class FeedWindowViewModel : ViewModel
     private void CopyItemCodes(FeedItem? item)
     {
         if (item?.Codes is { Count: > 0 } codes)
-            CopyCodesToClipboard(string.Join("\n", codes));
+            CopyCodesToClipboard(string.Join("\n", codes), I18nService.Instance.Translate("兑换码已复制到剪贴板"));
     }
 
     /// <summary>将兑换码写入剪贴板并提示复制结果。</summary>
     /// <param name="text">单个兑换码或按行拼接的多个兑换码。</param>
-    private static void CopyCodesToClipboard(string text)
+    /// <param name="successMessage">复制成功后的提示；单个复制时写明兑换码，连续点击不同标签才能看出变化。</param>
+    private static void CopyCodesToClipboard(string text, string successMessage)
     {
         try
         {
             UIDispatcherHelper.Invoke(() => Clipboard.SetDataObject(text));
             // 按实际复制的整段文本登记，避免主窗口再次激活时提示自动兑换。
             RedeemCodeManager.AddNotDetectClipboardText(text);
-            Toast.Information(I18nService.Instance.Translate("兑换码已复制到剪贴板"));
+            Toast.Information(successMessage);
         }
         catch (Exception ex)
         {
