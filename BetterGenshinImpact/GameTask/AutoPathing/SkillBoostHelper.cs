@@ -353,7 +353,7 @@ public partial class PathExecutor
         switch (avatar.Name)
         {
             case "玛薇卡":
-                const double mavikaTimeoutSeconds = 1.45;
+                const double mavikaTimeoutSeconds = 1.3;
                 if (CurWaypoint.Item1 != _lastWaypointIndex)
                 {
                     _jumpFlySafetyPending = false;
