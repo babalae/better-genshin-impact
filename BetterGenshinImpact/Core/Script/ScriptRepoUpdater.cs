@@ -3099,6 +3099,28 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
                && pattern.IndexOfAny(['^', '$', '+', '(', ')', '[', ']', '{', '}', '|']) < 0;
     }
 
+    /// <summary>只规范化显式目录段，返回是否有名称发生变化。通配符和正则原文保留各自的匹配语义。</summary>
+    private static bool NormalizeSavedDirectories(string basePath, string[] parts)
+    {
+        var changed = false;
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var part = parts[i];
+            if (part[^1] is not ('.' or ' ') || part.IndexOfAny(['*', '?']) >= 0)
+                continue;
+            if (part.TrimEnd('.', ' ').Length == 0)
+                throw new InvalidDataException("saved_files 目录名不能只包含点和空格。");
+
+            // Windows 对末段和中间段的处理不同：data.. 作为末段指向 data，data../sub 则不会。
+            // 只借助路径规范化取得名称，实际访问仍逐层枚举，保留链接和访问错误检查。
+            var segment = i == parts.Length - 1 ? part : part + Path.DirectorySeparatorChar;
+            var fullPath = SafePath.Combine(basePath, segment);
+            parts[i] = Path.GetFileName(Path.TrimEndingDirectorySeparator(fullPath));
+            changed |= parts[i] != part;
+        }
+        return changed;
+    }
+
     /// <summary>
     /// 按脚本内相对路径匹配 saved_files。通配符只作用于一个路径段，正则兼容两种路径分隔符。
     /// </summary>
@@ -3112,18 +3134,26 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
         if (parts.Length == 0)
             throw new InvalidDataException("saved_files 不能指向脚本根目录。");
 
-        var byPath = EnumerateSavedFiles(root, parts, Path.EndsInDirectorySeparator(pattern));
         var isRegex = IsSavedFileRegex(pattern);
         // 旧版对所有含 \d 或 \w 的路径再核对一次正则，例如 progress_\dbackup.json。
         var hasCharacterClass = pattern.Contains(@"\d") || pattern.Contains(@"\w");
-        if (!isRegex && !hasCharacterClass)
-            return byPath;
-
         // 反过来，正则 config\d 也可能是实际目录。字符类前已有分隔符的正则（如 config/\d\d.json）
         // 不再拆成同名目录。按段枚举时若访问失败或遇到链接，必须在删除前中止。
         var regexOnly = isRegex && (!hasCharacterClass || pattern.StartsWith('^')
             || pattern.StartsWith(".*", StringComparison.Ordinal) || Regex.IsMatch(pattern, @"[/\\]\\[dw]"));
-        var pathFiles = regexOnly ? null : byPath.ToList();
+
+        // data./file.* 也可能是扩展名通配。仅当去掉末尾 .* 后是普通路径，且目录名称确实变化时，才增加路径核对。
+        var leaf = parts[^1];
+        var extensionGlob = !hasCharacterClass && leaf.Length > 2 && pattern.EndsWith(".*", StringComparison.Ordinal)
+                            && IsPlainWindowsPath(pattern[..^2]);
+        var normalized = (!regexOnly || extensionGlob) && NormalizeSavedDirectories(basePath, parts);
+        // 末段因规范化改变时只匹配目录，不把 profile.json. 当作文件 profile.json。
+        var directoryOnly = Path.EndsInDirectorySeparator(pattern) || parts[^1] != leaf;
+        var byPath = EnumerateSavedFiles(root, parts, directoryOnly);
+        if (!isRegex && !hasCharacterClass)
+            return byPath;
+
+        var pathFiles = regexOnly && !normalized ? null : byPath.ToList();
         Regex regex;
         try
         {
@@ -3151,7 +3181,7 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
 
         // 按段枚举已完成。即使显式目录为空，也不能用碰巧匹配的旧正则覆盖新版文件。
         var matchedPath = pathFiles.Count > 0 ||
-                          (pattern.IndexOfAny(['*', '?']) < 0 && Directory.Exists(SafePath.Combine(basePath, pattern)));
+                          (pattern.IndexOfAny(['*', '?']) < 0 && Directory.Exists(SafePath.Combine(basePath, pattern.TrimEnd('/', '\\'))));
         if (matchedPath && !regexFiles.SetEquals(pathFiles))
             throw new InvalidDataException($"saved_files 规则按路径和正则匹配到不同文件，请使用正斜杠路径或以 ^ 开头的正则: {pattern}");
         return regexFiles;

@@ -81,6 +81,87 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
         Assert.Empty(Directory.GetDirectories(Backups));
     }
 
+    /// <summary>Windows 上 data./ 和 data/ 指向相同目录。显式目录需保留子树，不能覆盖相邻目录。</summary>
+    [Theory]
+    [InlineData("data/")]
+    [InlineData("data./")]
+    [InlineData(@"data.\")]
+    [InlineData("data.")]
+    [InlineData("DATA../")]
+    [InlineData("data /")]
+    [InlineData("./data./")]
+    public void ExplicitDirectory_TrailingDotKeepsUserData(string pattern)
+    {
+        CreateScript("a", pattern);
+        var user = Write(Scripts, "a/data/user.json", "saved");
+        var nested = Write(Scripts, "a/data/sub/history.txt", "history");
+        var other = Write(Scripts, "a/database/user.json", "obsolete");
+        Write(Source, "js/a/data/user.json", "default");
+
+        Assert.Equal((1, 0), Update("js/a"));
+        Assert.Equal("saved", File.ReadAllText(user));
+        Assert.Equal("history", File.ReadAllText(nested));
+        Assert.False(File.Exists(other));
+        Assert.Equal("// new", File.ReadAllText(Path.Combine(Scripts, "a/main.js")));
+        Assert.Empty(Directory.GetDirectories(Backups));
+    }
+
+    /// <summary>显式目录可以位于中间层或通配符两侧。只保留命中项，其他同层或更深层的文件仍以新版为准。</summary>
+    [Theory]
+    [InlineData(@"config.\data.\", "config/data/sub/user.json", "config/other/user.json")]
+    [InlineData("data./sub/", "data/sub/user.json", "data/other/user.json")]
+    [InlineData("data./sub/user.json", "data/sub/user.json", "data/sub/other.json")]
+    [InlineData("data./*.json", "data/user.json", "data/sub/user.json")]
+    [InlineData("data./*/records.json", "data/1/records.json", "data/1/2/records.json")]
+    [InlineData("accounts/*/data./", "accounts/1/data/user.json", "accounts/1/other/user.json")]
+    [InlineData("data./file.*", "data/file.json", "data/other.json")]
+    [InlineData(@"config\d./", "config/d/user.json", "config/other/user.json")]
+    public void LiteralDirectorySegments_PreserveOnlyDeclaredFiles(string pattern, string saved, string other)
+    {
+        CreateScript("a", pattern);
+        var keep = Write(Scripts, $"a/{saved}", "saved");
+        var drop = Write(Scripts, $"a/{other}", "obsolete");
+        Write(Source, $"js/a/{saved}", "default");
+
+        Assert.Equal((1, 0), Update("js/a"));
+        Assert.Equal("saved", File.ReadAllText(keep));
+        Assert.False(File.Exists(drop));
+    }
+
+    /// <summary>中间段的多个点或空格、通配符和普通文件名不能按显式目录末段处理。</summary>
+    [Theory]
+    [InlineData("data../sub/", "data/sub/user.json")]
+    [InlineData("data /sub/", "data/sub/user.json")]
+    [InlineData("data/*./", "data/1/user.json")]
+    [InlineData("data/*.", "data/file.json")]
+    [InlineData("data./", "data")]
+    [InlineData("data.", "data")]
+    [InlineData("profile.json.", "profile.json")]
+    [InlineData(@"^data\./user\.json$", "data/user.json")]
+    [InlineData("data./.*/file.*", "data/.x/file.json")]
+    public void TrailingDots_DoNotBroadenOtherRules(string pattern, string file)
+    {
+        CreateScript("a", pattern);
+        var path = Write(Scripts, $"a/{file}", "obsolete");
+        Write(Source, $"js/a/{file}", "new");
+
+        Assert.Equal((1, 0), Update("js/a"));
+        Assert.Equal("new", File.ReadAllText(path));
+        Assert.False(Directory.Exists(Backups));
+    }
+
+    /// <summary>明确的正则按原文匹配，正则中的点和空格并非目录别名。</summary>
+    [Fact]
+    public void Regex_DotsAndSpacesAreNotNormalized()
+    {
+        CreateScript("a", "^data/. ./file");
+        var user = Write(Scripts, "a/data/a b/file.txt", "saved");
+        Write(Source, "js/a/data/a b/file.txt", "default");
+
+        Assert.Equal((1, 0), Update("js/a"));
+        Assert.Equal("saved", File.ReadAllText(user));
+    }
+
     /// <summary>目录名也可能是正则字符类。显式目录需要递归保留，不能用新版默认文件覆盖用户数据。</summary>
     [Theory]
     [InlineData(@"config\d", "d")]
@@ -161,6 +242,8 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
     [InlineData(@"config\d", "config2.json", "config/d/records.json")]
     [InlineData(@"config\d", "config/d/config1.json", "config/d/records.json")]
     [InlineData(@"config\w.json", "configX.json", "config/w.json")]
+    [InlineData(@"config\d./", "config2x/extra.json", "config/d/records.json")]
+    [InlineData("data./file.*", "dataX/file.json", "data/file.json")]
     public void ConflictingMatches_StopBeforeDeletion(string pattern, string regexFile, string pathFile)
     {
         CreateScript("a", pattern);
@@ -176,14 +259,16 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
     }
 
     /// <summary>真实空目录与正则命中冲突时，不能把无关的旧脚本文件覆盖到新版中。</summary>
-    [Fact]
-    public void EmptyDirectory_WithUnrelatedRegexMatch_StopsBeforeDeletion()
+    [Theory]
+    [InlineData(@"config\d", "config2.js")]
+    [InlineData(@"config\d../", "config2ab/other.js")]
+    public void EmptyDirectory_WithUnrelatedRegexMatch_StopsBeforeDeletion(string pattern, string regexFile)
     {
-        CreateScript("a", @"config\d");
+        CreateScript("a", pattern);
         var empty = Directory.CreateDirectory(Path.Combine(Scripts, "a/config/d"));
         var old = Write(Scripts, "a/main.js", "// old");
-        var other = Write(Scripts, "a/config2.js", "// unrelated");
-        Write(Source, "js/a/config2.js", "// new");
+        var other = Write(Scripts, $"a/{regexFile}", "// unrelated");
+        Write(Source, $"js/a/{regexFile}", "// new");
 
         Assert.Equal((0, 1), Update("js/a"));
         Assert.True(Directory.Exists(empty.FullName));
@@ -316,6 +401,9 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
     [InlineData("""{"saved_files":["../outside.json"]}""")]
     [InlineData("""{"saved_files":["C:/outside.json"]}""")]
     [InlineData("""{"saved_files":["."]}""")]
+    [InlineData("""{"saved_files":[". /"]}""")]
+    [InlineData("""{"saved_files":["data/. ./"]}""")]
+    [InlineData("""{"saved_files":["data/.. /"]}""")]
     public void InvalidManifest_LeavesOldScriptIntact(string? manifest)
     {
         Write(Source, "js/a/main.js", "// new");
@@ -334,6 +422,7 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
     [Theory]
     [InlineData("config/*/records.json", "1")]
     [InlineData(@"config\d", "d")]
+    [InlineData("config./d./", "d")]
     public void InaccessibleDirectory_StopsBeforeDeletion(string pattern, string name)
     {
         CreateScript("a", pattern);
