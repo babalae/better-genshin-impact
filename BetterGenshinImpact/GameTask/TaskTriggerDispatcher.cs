@@ -45,27 +45,13 @@ namespace BetterGenshinImpact.GameTask
         /// </summary>
         private readonly MapTrackRecorder _mapTrackRecorder;
 
-        /// <summary>地图拾取记录，交给每次截图会话的遮罩触发器。</summary>
+        /// <summary>
+        /// 神瞳与宝箱的拾取记录，触发器创建时传入
+        /// </summary>
         private readonly MapPickupService _mapPickups;
 
         private readonly System.Timers.Timer _timer = new();
         private int _inferencePauseCount;
-
-        /// <summary>退出时永久暂停，拦截停表前已排到线程池的回调。</summary>
-        private bool _shuttingDown;
-
-        /// <summary>等待最后一次 tick 结束，后续回调不得再发起推理。</summary>
-        internal void StopForApplicationExit()
-        {
-            try
-            {
-                StopTimer();
-            }
-            finally
-            {
-                lock (_locker) _shuttingDown = true;
-            }
-        }
 
         public IDisposable PauseForInference()
         {
@@ -412,7 +398,7 @@ namespace BetterGenshinImpact.GameTask
                     // 正在执行时跳过
                     return;
                 }
-                if (_shuttingDown || _inferencePauseCount > 0) return;
+                if (_inferencePauseCount > 0) return;
 
                 var runtime = _runtime;
                 if (runtime == null)

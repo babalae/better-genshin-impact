@@ -9,7 +9,6 @@ using BetterGenshinImpact.Helpers.Ui;
 using System.ComponentModel;
 using BetterGenshinImpact.Model;
 using BetterGenshinImpact.Service.Interface;
-using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.View.Controls.Overlay;
 using BetterGenshinImpact.GameTask.MapMask;
 using BetterGenshinImpact.GameTask.Runtime;
@@ -52,16 +51,20 @@ namespace BetterGenshinImpact.ViewModel
         private readonly OverlayMetricsService _overlayMetricsService;
         private readonly IMaskMapPointService _maskMapPointService;
 
-        /// <summary>当前账号的拾取记录。</summary>
+        /// <summary>
+        /// 神瞳与宝箱的拾取记录，决定点位是否显示为已拾取
+        /// </summary>
         private readonly MapPickupService _mapPickups;
-
-        /// <summary>将拾取通知和账号切换合并到界面线程。</summary>
-        private readonly UiCoalescer _pickupCoalescer;
         private readonly IMaskWindowSnapshotSource<MaskWindowDrawingSnapshot> _drawingSource;
         private readonly IMaskWindowSnapshotSource<MaskWindowMapSnapshot> _mapSource;
         private readonly UiCoalescer _drawingCoalescer;
         private readonly UiCoalescer _mapCoalescer;
         private readonly UiCoalescer _metricsCoalescer;
+
+        /// <summary>
+        /// 拾取记录变化或换了账号后，合并刷新点位的拾取状态
+        /// </summary>
+        private readonly UiCoalescer _pickupCoalescer;
         private OverlayMetricsSnapshot? _pendingMetricsSnapshot;
         private string? _pendingFps;
 
@@ -277,10 +280,13 @@ namespace BetterGenshinImpact.ViewModel
         /// </summary>
         private MapTypes _pointsMapType = MapTypes.Teyvat;
 
-        /// <summary>当前类型树和点位的实际来源，独立于可能已经切换的运行账号。</summary>
-        private string _pointsSource;
-
         private readonly HashSet<string> _hiddenMapPointIds = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// 已拾取的点位编号及其对应的拾取记录，取消标记时删除这些记录
+        /// </summary>
+        private Dictionary<string, List<MapPickupRecord>> _pickupsByPointId = [];
+
         private readonly SemaphoreSlim _iconLoadSemaphore = new(10, 10);
         private bool _isRestoringMapMaskState;
         private bool _metricsSubscribed;
@@ -325,9 +331,9 @@ namespace BetterGenshinImpact.ViewModel
         {
             // 遮罩反映正在运行的触发器，任务运行期间不随界面切换账号
             Config = configService.Runtime;
-            _pointsSource = GetMapMaskDataSourceKey();
             _overlayMetricsService = overlayMetricsService;
             _maskMapPointService = maskMapPointService;
+            _mapPickups = mapPickups;
             _drawingSource = drawingSource;
             _mapSource = mapSource;
             _logger = logger;
@@ -339,10 +345,9 @@ namespace BetterGenshinImpact.ViewModel
 
             _drawingCoalescer = new UiCoalescer(() => Drawing = _drawingSource.Current, DrawingRefreshInterval);
             _mapCoalescer = new UiCoalescer(ApplyMapSnapshot);
-            _mapPickups = mapPickups;
-            _pickupCoalescer = new UiCoalescer(RefreshPickupStates);
-            _mapPickups.Changed += _pickupCoalescer.Request;
             _metricsCoalescer = new UiCoalescer(ApplyPendingMetrics, priority: DispatcherPriority.Background);
+            _pickupCoalescer = new UiCoalescer(ApplyMapPointPickupStates);
+            _mapPickups.Changed += _pickupCoalescer.Request;
             _drawingSource.Changed += _drawingCoalescer.Request;
             _mapSource.Changed += _mapCoalescer.Request;
             // 路线由跟跑服务限频写入，这里只切换到界面线程
@@ -357,6 +362,7 @@ namespace BetterGenshinImpact.ViewModel
             DrawingStyle = CreateDrawingStyle();
 
             PointInfoPopup.ToggleHiddenRequested += (_, point) => ToggleMapPointHidden(point);
+            PointInfoPopup.TogglePickedUpRequested += (_, point) => ToggleMapPointPickedUp(point);
 
             WeakReferenceMessenger.Default.Register<PropertyChangedMessage<object>>(this, (sender, msg) =>
             {
@@ -485,11 +491,7 @@ namespace BetterGenshinImpact.ViewModel
             {
                 // 换了账号；可能在任务线程上触发，点位随合并刷新在界面线程上重新决定
                 OnPropertyChanged(nameof(IsMiniMapMaskVisible));
-                _pickupCoalescer.Request();
                 _mapCoalescer.Request();
-            }
-            else if (e.PropertyName is nameof(MapMaskConfig.MapPointApiProvider) or nameof(MapMaskConfig.HoYoLabLanguage))
-            {
                 _pickupCoalescer.Request();
             }
             else if (e.PropertyName == nameof(MapMaskConfig.MiniMapMaskEnabled))
@@ -635,7 +637,6 @@ namespace BetterGenshinImpact.ViewModel
                 return;
             }
 
-            var loadVersion = _mapLabelTreeLoadVersion;
             var existing = SelectedMapLabelItems.FirstOrDefault(x => x.Id == item.Id);
             if (existing != null)
             {
@@ -647,7 +648,6 @@ namespace BetterGenshinImpact.ViewModel
                 await EnsureIconLoadedAsync(item, CancellationToken.None);
             }
 
-            if (!IsCurrentLabelTree(loadVersion)) return;
             SaveSelectedMapLabelItemsToStorage();
             StartRefreshSelectedMapPoints();
         }
@@ -808,31 +808,25 @@ namespace BetterGenshinImpact.ViewModel
             _mapPointListCts?.Cancel();
             PointInfoPopup.Close();
 
-            // 这条路径在 UI 线程执行，先同步清空旧来源，避免排队期间给旧点位套用新进度。
             Interlocked.Increment(ref _mapLabelTreeLoadVersion);
-            Interlocked.Increment(ref _mapLabelItemsLoadVersion);
             _isMapLabelTreeLoaded = false;
-            IsMapLabelTreeLoading = false;
-            IsMapLabelItemsLoading = false;
-            _isRestoringMapMaskState = false;
-            SelectedMapLabelItems.Clear();
-            SelectedMapLabelCategory = null;
-            MapLabelCategories = [];
-            MapLabelItems = [];
             MapLabelSearchText = string.Empty;
-            MapPointLabels = [];
-            _pointsSource = GetMapMaskDataSourceKey();
-            ReplaceMapPoints([]);
 
-            if (IsMapPointPickerOpen || HasSavedMapLabelSelection())
+            await Application.Current.Dispatcher.InvokeAsync(() =>
+            {
+                SelectedMapLabelItems.Clear();
+                SelectedMapLabelCategory = null;
+                MapLabelCategories = [];
+                MapLabelItems = [];
+                MapPointLabels = [];
+                ReplaceMapPoints(Array.Empty<MaskMapPoint>());
+            }, DispatcherPriority.Background);
+
+            if (IsMapPointPickerOpen)
             {
                 await EnsureLabelTreeLoadedAsync();
             }
         }
-
-        /// <summary>类型树加载、图标下载期间可能切换来源，旧请求不得继续恢复勾选。</summary>
-        private bool IsCurrentLabelTree(int version) =>
-            version == _mapLabelTreeLoadVersion && _pointsSource == GetMapMaskDataSourceKey();
 
         private void InitMetrics()
         {
@@ -1120,7 +1114,7 @@ namespace BetterGenshinImpact.ViewModel
 
         private async Task EnsureLabelTreeLoadedAsync()
         {
-            if (_isMapLabelTreeLoaded || IsMapLabelTreeLoading || _pointsSource != GetMapMaskDataSourceKey())
+            if (_isMapLabelTreeLoaded || IsMapLabelTreeLoading)
             {
                 return;
             }
@@ -1139,7 +1133,7 @@ namespace BetterGenshinImpact.ViewModel
                 }
 
                 var categories = await service.GetLabelCategoriesAsync();
-                if (!IsCurrentLabelTree(loadVersion))
+                if (loadVersion != _mapLabelTreeLoadVersion)
                 {
                     return;
                 }
@@ -1154,9 +1148,7 @@ namespace BetterGenshinImpact.ViewModel
                 var vms = categories.Select(x => new MapLabelCategoryVm(x)).ToList();
                 MapLabelCategories = new ObservableCollection<MapLabelCategoryVm>(vms);
                 await SelectMapLabelCategory(MapLabelCategories.FirstOrDefault());
-                if (!IsCurrentLabelTree(loadVersion)) return;
-                await RestoreSelectedMapLabelItemsFromStorageAsync(loadVersion);
-                if (!IsCurrentLabelTree(loadVersion)) return;
+                await RestoreSelectedMapLabelItemsFromStorageAsync();
                 _isMapLabelTreeLoaded = true;
                 // 加载期间用户可能已经打开选择列表
                 _ = RefreshMapLabelPointCountsAsync();
@@ -1167,8 +1159,11 @@ namespace BetterGenshinImpact.ViewModel
             }
             finally
             {
-                // 新来源可以提前开始加载，旧请求结束时不得重置它的加载标志。
-                if (loadVersion == _mapLabelTreeLoadVersion) IsMapLabelTreeLoading = false;
+                IsMapLabelTreeLoading = false;
+                // if (!_isMapLabelTreeLoaded && IsMapPointPickerOpen && loadVersion != _mapLabelTreeLoadVersion)
+                // {
+                //     _ = EnsureLabelTreeLoadedAsync();
+                // }
             }
         }
 
@@ -1188,7 +1183,7 @@ namespace BetterGenshinImpact.ViewModel
             {
                 var counts = await _maskMapPointService.GetPointCountsAsync(mapType);
                 // 查询期间切换了地图或数据源，结果作废
-                if (mapType != _pointsMapType || !IsCurrentLabelTree(loadVersion))
+                if (mapType != _pointsMapType || loadVersion != _mapLabelTreeLoadVersion)
                 {
                     return;
                 }
@@ -1209,7 +1204,7 @@ namespace BetterGenshinImpact.ViewModel
             return MapMaskStateStorage.Read(GetMapMaskDataSourceKey()).SelectedLabelItems.Count > 0;
         }
 
-        private async Task RestoreSelectedMapLabelItemsFromStorageAsync(int loadVersion)
+        private async Task RestoreSelectedMapLabelItemsFromStorageAsync()
         {
             var savedItems = MapMaskStateStorage.Read(GetMapMaskDataSourceKey()).SelectedLabelItems;
             if (savedItems.Count == 0)
@@ -1241,12 +1236,11 @@ namespace BetterGenshinImpact.ViewModel
 
                     SelectedMapLabelItems.Add(item);
                     await EnsureIconLoadedAsync(item, CancellationToken.None);
-                    if (!IsCurrentLabelTree(loadVersion)) return;
                 }
             }
             finally
             {
-                if (loadVersion == _mapLabelTreeLoadVersion) _isRestoringMapMaskState = false;
+                _isRestoringMapMaskState = false;
             }
 
             if (SelectedMapLabelItems.Count > 0)
@@ -1295,15 +1289,11 @@ namespace BetterGenshinImpact.ViewModel
             _mapPointListCts?.Cancel();
             _mapPointListCts = new CancellationTokenSource();
             var ct = _mapPointListCts.Token;
-            _ = RefreshSelectedMapPointsAsync(_pointsSource, _pointsMapType, loadVersion, ct);
+            _ = RefreshSelectedMapPointsAsync(_pointsMapType, loadVersion, ct);
         }
 
-        private async Task RefreshSelectedMapPointsAsync(string source, MapTypes mapType, int loadVersion, CancellationToken ct)
+        private async Task RefreshSelectedMapPointsAsync(MapTypes mapType, int loadVersion, CancellationToken ct)
         {
-            // 账号变化通知在 UI 线程排队时，配置可能已切换到另一来源。
-            bool IsCurrent() => !ct.IsCancellationRequested && loadVersion == _mapPointsLoadVersion
-                && mapType == _pointsMapType && source == _pointsSource && source == GetMapMaskDataSourceKey();
-
             try
             {
                 if (loadVersion == _mapPointsLoadVersion)
@@ -1314,14 +1304,13 @@ namespace BetterGenshinImpact.ViewModel
                 var selectedItems = await Application.Current.Dispatcher.InvokeAsync(
                     () => SelectedMapLabelItems.ToList(),
                     DispatcherPriority.Background);
-                if (!IsCurrent()) return;
+                ct.ThrowIfCancellationRequested();
                 if (selectedItems.Count == 0)
                 {
                     await Application.Current.Dispatcher.InvokeAsync(() =>
                     {
-                        if (!IsCurrent()) return;
                         MapPointLabels = [];
-                        ReplaceMapPoints([]);
+                        ReplaceMapPoints(Array.Empty<MaskMapPoint>());
                     }, DispatcherPriority.Background);
                     return;
                 }
@@ -1339,28 +1328,21 @@ namespace BetterGenshinImpact.ViewModel
                 await Application.Current.Dispatcher.InvokeAsync(() =>
                 {
                     // 排队等待 UI 线程期间可能又切换了地图或勾选，旧结果不能覆盖新点位
-                    if (!IsCurrent()) return;
+                    if (ct.IsCancellationRequested)
+                    {
+                        return;
+                    }
 
                     MapPointLabels = new ObservableCollection<MaskMapPointLabel>(result.Labels);
                     ReplaceMapPoints(result.Points);
                 }, DispatcherPriority.Background);
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            catch (OperationCanceledException)
             {
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "刷新地图点位列表时发生异常");
-                if (Application.Current?.Dispatcher is not { HasShutdownStarted: false } dispatcher) return;
-
-                await dispatcher.InvokeAsync(() =>
-                {
-                    // 旧请求可能在新结果显示后才失败。只保留当前勾选项及其合并标签的已有点位。
-                    if (!IsCurrent()) return;
-                    var selectedIds = SelectedMapLabelItems.SelectMany(item => item.LabelIds).ToHashSet(StringComparer.Ordinal);
-                    MapPointLabels = [.. MapPointLabels.Where(label => selectedIds.Contains(label.LabelId))];
-                    ReplaceMapPoints(MapPoints.Where(point => selectedIds.Contains(point.LabelId)));
-                }, DispatcherPriority.Background);
             }
             finally
             {
@@ -1518,14 +1500,19 @@ namespace BetterGenshinImpact.ViewModel
                 return;
             }
 
+            UpdatePointInfoPopupPickupState(point);
             await PointInfoPopup.ShowAsync(point, args!.AnchorPosition, ResolvePointTitle(point), IsMapPointHidden(point));
         }
 
         private string ResolvePointTitle(MaskMapPoint point)
         {
             var labelName = MapPointLabels.FirstOrDefault(x => x.LabelId == point.LabelId)?.Name;
-            var title = string.IsNullOrWhiteSpace(labelName) ? $"点位 {point.Id}" : labelName;
-            return point.PickupStatus.Length == 0 ? title : $"{title} · {point.PickupStatus}";
+            if (!string.IsNullOrWhiteSpace(labelName))
+            {
+                return labelName;
+            }
+
+            return $"点位 {point.Id}";
         }
 
         [RelayCommand]
@@ -1598,39 +1585,101 @@ namespace BetterGenshinImpact.ViewModel
             SyncPointInfoPopupHiddenState();
         }
 
-        /// <summary>本地记录变更后刷新已加载的点位，无需重新请求地图数据。</summary>
-        private void RefreshPickupStates()
-        {
-            if (_pointsSource != GetMapMaskDataSourceKey())
-            {
-                SyncSelectedMapPointApiProviderFromConfig();
-                SyncSelectedHoYoLabLanguageFromConfig();
-                _ = ResetAndReloadMapPointPickerAsync();
-                return;
-            }
-
-            if (MapPoints.Count > 0)
-            {
-                ReplaceMapPoints(MapPoints);
-            }
-        }
-
         private void ReplaceMapPoints(IEnumerable<MaskMapPoint> points)
         {
             LoadHiddenMapPointKeysFromStorage();
             var pointList = points.ToList();
-            var records = pointList.Count > 0 ? _mapPickups.GetRecords(Config.Account, _pointsMapType, _pointsSource) : [];
+            var provider = Config.MapMaskConfig.MapPointApiProvider;
+            var pickupItems = MapPointLabels.ToDictionary(x => x.LabelId, x => MapPickupItem.FromLabel(x, provider)?.Name);
             foreach (var point in pointList)
             {
                 point.IsHidden = IsMapPointHidden(point);
-                point.PickupStatus = records.TryGetValue(point.Id, out var record)
-                    ? record.IsChest ? I18nService.Instance.Translate("已开启") : I18nService.Instance.Translate("已拾取")
-                    : string.Empty;
+                point.PickupItem = pickupItems.GetValueOrDefault(point.LabelId);
             }
 
+            UpdatePickupStates(pointList);
             MapPoints = new ObservableCollection<MaskMapPoint>(pointList);
             NotifyMapPointVisibilityPropertiesChanged();
-            PointInfoPopup.SyncPoint(pointList, ResolvePointTitle);
+            SyncPointInfoPopupHiddenState();
+        }
+
+        /// <summary>
+        /// 拾取记录变化或换了账号后，更新点位的拾取状态并重绘
+        /// </summary>
+        private void ApplyMapPointPickupStates()
+        {
+            var pointList = MapPoints.ToList();
+            UpdatePickupStates(pointList);
+            MapPoints = new ObservableCollection<MaskMapPoint>(pointList);
+            UpdatePointInfoPopupPickupState(PointInfoPopup.CurrentPoint);
+        }
+
+        /// <summary>
+        /// 按当前账号的拾取记录，设置点位是否已拾取
+        /// </summary>
+        private void UpdatePickupStates(IReadOnlyCollection<MaskMapPoint> points)
+        {
+            _pickupsByPointId = [];
+            if (points.Any(x => x.PickupItem != null))
+            {
+                try
+                {
+                    _pickupsByPointId = MapPickupService.Match(_mapPickups.Load(Config.Account), _pointsMapType, points);
+                }
+                catch (Exception e)
+                {
+                    _logger.LogWarning(e, "读取拾取记录失败");
+                }
+            }
+
+            foreach (var point in points)
+            {
+                point.IsPickedUp = _pickupsByPointId.ContainsKey(point.Id);
+            }
+        }
+
+        /// <summary>
+        /// 手动切换点位的拾取标记：标记时在点位的位置新增一条记录，取消时删除对应到该点位的全部记录
+        /// </summary>
+        private void ToggleMapPointPickedUp(MaskMapPoint? point)
+        {
+            if (point?.PickupItem == null)
+            {
+                return;
+            }
+
+            try
+            {
+                if (_pickupsByPointId.TryGetValue(point.Id, out var records))
+                {
+                    _mapPickups.Remove(Config.Account, records);
+                }
+                else
+                {
+                    _mapPickups.Add(Config.Account, new MapPickupRecord(point.PickupItem, _pointsMapType,
+                        [new MapPickupPosition(point.GameX, point.GameY)], DateTimeOffset.Now));
+                }
+            }
+            catch (Exception e)
+            {
+                _logger.LogError(e, "保存拾取标记失败");
+            }
+        }
+
+        /// <summary>
+        /// 更新点位详情弹窗中的拾取状态，以及同类点位的拾取数量
+        /// </summary>
+        private void UpdatePointInfoPopupPickupState(MaskMapPoint? point)
+        {
+            if (point == null)
+            {
+                return;
+            }
+
+            var sameItemPoints = MapPoints.Where(x => x.PickupItem == point.PickupItem).ToList();
+            PointInfoPopup.CanMarkPickup = point.PickupItem != null;
+            PointInfoPopup.IsCurrentPointPickedUp = _pickupsByPointId.ContainsKey(point.Id);
+            PointInfoPopup.PickupSummary = $"{sameItemPoints.Count(x => x.IsPickedUp)}/{sameItemPoints.Count}";
         }
 
         private void ApplyMapPointHiddenStates()
@@ -1663,7 +1712,18 @@ namespace BetterGenshinImpact.ViewModel
             return $"{provider}:{language}:{point.Id}";
         }
 
-        private string GetMapMaskDataSourceKey() => Config.MapMaskConfig.GetDataSourceKey();
+        private string GetMapMaskDataSourceKey()
+        {
+            var mapMaskConfig = Config.MapMaskConfig;
+            var provider = mapMaskConfig.MapPointApiProvider.ToString();
+            if (mapMaskConfig.MapPointApiProvider != MapPointApiProvider.HoYoLab)
+            {
+                return provider;
+            }
+
+            var language = HoYoLabMapApiService.NormalizeLanguage(mapMaskConfig.HoYoLabLanguage);
+            return $"{provider}_{language}";
+        }
 
         private void LoadHiddenMapPointKeysFromStorage()
         {

@@ -1,5 +1,4 @@
 using System;
-using BetterGenshinImpact.Service;
 using CommunityToolkit.Mvvm.ComponentModel;
 using System.Text.Json.Serialization;
 
@@ -39,14 +38,11 @@ public partial class MapMaskConfig : ObservableObject
     [ObservableProperty]
     private bool _pathAutoRecordEnabled = false;
 
-    /// <summary>自动识别神瞳拾取与宝箱交互，默认关闭。</summary>
+    /// <summary>
+    /// 自动记录拾取的神瞳和打开的宝箱，并在遮罩上标记为已拾取
+    /// </summary>
     [ObservableProperty]
     private bool _autoRecordPickupsEnabled;
-
-    /// <summary>点位数据源的存储键，HoYoLAB 各语言沿用遮罩原有的独立状态。</summary>
-    internal string GetDataSourceKey() => MapPointApiProvider == MapPointApiProvider.HoYoLab
-        ? $"{MapPointApiProvider}_{HoYoLabMapApiService.NormalizeLanguage(HoYoLabLanguage)}"
-        : MapPointApiProvider.ToString();
 
     private MapPointApiProvider _mapPointApiProvider = MapPointApiProvider.MihoyoMap;
 

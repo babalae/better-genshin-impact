@@ -34,8 +34,15 @@ public class MaskMapPoint
 
     public bool IsHidden { get; set; }
 
-    /// <summary>自动记录的拾取或开启状态，独立于手动隐藏。未记录为空。</summary>
-    public string PickupStatus { get; set; } = string.Empty;
+    /// <summary>
+    /// 可记录拾取的物品名（神瞳或宝箱），其他类型的点位为 null
+    /// </summary>
+    public string? PickupItem { get; set; }
+
+    /// <summary>
+    /// 是否已拾取
+    /// </summary>
+    public bool IsPickedUp { get; set; }
 
     public bool Contains(double px, double py)
     {

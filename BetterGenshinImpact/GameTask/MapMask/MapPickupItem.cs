@@ -67,8 +67,12 @@ internal sealed record MapPickupItem(string Key, string LabelId, bool IsChest)
         return Items.FirstOrDefault(item => !item.IsChest && name == gameText.Get(item.Key, language));
     }
 
-    /// <summary>酒馆按中文名合并区域标签，使用原标签对象保留各区域的 LabelIds。</summary>
-    public bool Matches(MaskMapPointLabel label, MapPointApiProvider provider)
+    /// <summary>地图标签对应的物品，不是神瞳或宝箱时返回 null。</summary>
+    public static MapPickupItem? FromLabel(MaskMapPointLabel label, MapPointApiProvider provider) =>
+        Items.FirstOrDefault(item => item.Matches(label, provider));
+
+    /// <summary>官方地图按标签编号匹配；酒馆各地区的编号不同，按中文名匹配。</summary>
+    private bool Matches(MaskMapPointLabel label, MapPointApiProvider provider)
     {
         if (provider != MapPointApiProvider.KongyingTavern)
         {

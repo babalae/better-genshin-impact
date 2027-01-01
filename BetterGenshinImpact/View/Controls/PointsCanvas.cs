@@ -265,18 +265,18 @@ public class PointsCanvas : FrameworkElement
 
     #region 渲染逻辑
 
-    /// <summary>隐藏图标置底，同一隐藏状态保持来源顺序；命中与菜单按绘制的反序遍历。</summary>
+    /// <summary>隐藏和已拾取的图标置底，同一层保持来源顺序；命中与菜单按绘制的反序遍历。</summary>
     private IEnumerable<MaskMapPoint> EnumeratePointsByStackingOrder(bool topFirst)
     {
         var start = topFirst ? _allPoints.Count - 1 : 0;
         var step = topFirst ? -1 : 1;
         for (var layer = 0; layer < 2; layer++)
         {
-            var hiddenLayer = topFirst ? layer == 1 : layer == 0;
+            var lowerLayer = topFirst ? layer == 1 : layer == 0;
             for (var i = start; i >= 0 && i < _allPoints.Count; i += step)
             {
                 var point = _allPoints[i];
-                if (point.IsHidden == hiddenLayer) yield return point;
+                if ((point.IsHidden || point.IsPickedUp) == lowerLayer) yield return point;
             }
         }
     }
@@ -310,6 +310,12 @@ public class PointsCanvas : FrameworkElement
         if (point.IsHidden)
         {
             dc.PushOpacity(0.35);
+        }
+
+        // 已拾取的图标调淡，与未拾取的区分开
+        if (point.IsPickedUp)
+        {
+            dc.PushOpacity(0.5);
         }
 
         double radius = width / 2.0;
@@ -376,21 +382,28 @@ public class PointsCanvas : FrameworkElement
             dc.DrawEllipse(brush, null, new Point(centerX, centerY), width / 2.0, height / 2.0);
         }
 
-        if (point.PickupStatus.Length > 0)
+        if (point.IsPickedUp)
         {
-            // 保留原物品图标，右下角画完成标记；手动隐藏时一起淡化。
-            var badge = new Point(centerX + radius * 0.7, centerY + radius * 0.7);
-            dc.DrawEllipse(Brushes.SeaGreen, new Pen(Brushes.White, 1), badge, 7, 7);
-            var check = new Pen(Brushes.White, 2);
-            var corner = new Point(badge.X - 1, badge.Y + 2.5);
-            dc.DrawLine(check, new Point(badge.X - 4, badge.Y - 0.5), corner);
-            dc.DrawLine(check, corner, new Point(badge.X + 4, badge.Y - 3));
+            dc.Pop();
+            DrawPickedUpBadge(dc, new Point(centerX + radius * 0.7, centerY + radius * 0.7));
         }
 
         if (point.IsHidden)
         {
             dc.Pop();
         }
+    }
+
+    /// <summary>
+    /// 绘制“已拾取”的对勾标记
+    /// </summary>
+    private static void DrawPickedUpBadge(DrawingContext dc, Point center)
+    {
+        dc.DrawEllipse(Brushes.SeaGreen, new Pen(Brushes.White, 1), center, 7, 7);
+        var pen = new Pen(Brushes.White, 2);
+        var corner = new Point(center.X - 1, center.Y + 2.5);
+        dc.DrawLine(pen, new Point(center.X - 4, center.Y - 0.5), corner);
+        dc.DrawLine(pen, corner, new Point(center.X + 4, center.Y - 3));
     }
 
     /// <summary>
@@ -565,11 +578,8 @@ public class PointsCanvas : FrameworkElement
             var header = new StackPanel { Margin = new Thickness(0, 2, 0, 2) };
             header.Children.Add(new TextBlock { Text = title, MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis });
             // 同类点位也要可区分；隐藏点位仍能选中，以便恢复显示。
-            var status = point.IsHidden ? $" · {i18n.Translate("已隐藏")}" : string.Empty;
-            if (point.PickupStatus.Length > 0)
-            {
-                status += $" · {point.PickupStatus}";
-            }
+            var status = (point.IsPickedUp ? $" · {i18n.Translate("已拾取")}" : string.Empty)
+                         + (point.IsHidden ? $" · {i18n.Translate("已隐藏")}" : string.Empty);
             header.Children.Add(new TextBlock
             {
                 Text = $"#{point.Id}{status}",

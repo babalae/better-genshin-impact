@@ -29,7 +29,7 @@ internal class GameTaskManager
     /// <param name="runtime">本次截图会话绑定的运行环境，触发器在整个会话内只使用它</param>
     /// <param name="config">配置根</param>
     /// <param name="mapTrackRecorder">移动轨迹记录，由地图遮罩触发器使用</param>
-    /// <param name="mapPickups">自动拾取点位记录。</param>
+    /// <param name="mapPickups">神瞳与宝箱的拾取记录，由地图遮罩触发器使用</param>
     public static List<ITaskTrigger> CreateTriggers(GameRuntime runtime, AllConfig config, MapTrackRecorder mapTrackRecorder, MapPickupService mapPickups)
     {
         List<ITaskTrigger> triggers =
