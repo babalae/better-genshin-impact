@@ -9,11 +9,14 @@ using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace BetterGenshinImpact.Service.Agent;
 
-/// <summary>保存对话，每个对话一个目录：对话内容和图片，以后还可以放助手写出的文件。</summary>
+/// <summary>
+/// 保存对话，每个对话一个目录：对话内容和图片，以后还可以放助手写出的文件。保存和删除都在界面线程调用。
+/// </summary>
 /// <param name="directory">保存全部对话的目录。</param>
 /// <param name="logger">日志。</param>
 public sealed class AgentConversationStore(string directory, ILogger<AgentConversationStore> logger)
@@ -35,6 +38,9 @@ public sealed class AgentConversationStore(string directory, ILogger<AgentConver
         IgnoreReadOnlyProperties = true,
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
     };
+
+    /// <summary>已经删除的对话。删除前开始的异步工作（更新运行卡片、撤销）结束后还会保存，不能让对话重新出现。</summary>
+    private readonly HashSet<string> _deleted = [];
 
     /// <summary>列出对话，最近更新的在前；损坏的跳过。</summary>
     public Task<IReadOnlyList<AgentConversationSummary>> ListAsync() => Task.Run<IReadOnlyList<AgentConversationSummary>>(() => Directory.Exists(directory)
@@ -66,9 +72,14 @@ public sealed class AgentConversationStore(string directory, ILogger<AgentConver
         AgentImage Locate(AgentImage image) => image with { Path = Path.Combine(GetImageDirectory(id), image.Name) };
     });
 
-    /// <summary>保存对话。</summary>
+    /// <summary>保存对话；已经删除的不再写回。</summary>
     public void Save(AgentConversation conversation)
     {
+        if (_deleted.Contains(conversation.Id))
+        {
+            return;
+        }
+
         try
         {
             AtomicFile.WriteAllText(GetPath(conversation.Id), JsonSerializer.Serialize(conversation, JsonOptions));
@@ -83,10 +94,21 @@ public sealed class AgentConversationStore(string directory, ILogger<AgentConver
     /// <summary>删除对话和它的全部文件。</summary>
     public void Delete(string id)
     {
+        _deleted.Add(id);
         if (Directory.Exists(GetDirectory(id)))
         {
             Directory.Delete(GetDirectory(id), true);
         }
+    }
+
+    /// <summary>删除全部对话和它们的文件；被占用的文件跳过并计数。</summary>
+    /// <param name="ct">取消令牌。</param>
+    public Task<StorageCleanupResult> ClearAsync(CancellationToken ct)
+    {
+        // 先定好要删除哪些，之后新建的对话不受影响
+        var paths = Directory.Exists(directory) ? Directory.GetFileSystemEntries(directory) : [];
+        _deleted.UnionWith(paths.Select(path => Path.GetFileName(path)));
+        return Task.Run(() => paths.Aggregate(StorageCleanupResult.Empty, (total, path) => total.Add(StorageFileOperations.DeletePath(path, ct))), ct);
     }
 
     /// <summary>对话保存图片的目录，不一定已经建立。</summary>

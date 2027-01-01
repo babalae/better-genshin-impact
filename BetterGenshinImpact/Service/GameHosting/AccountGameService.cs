@@ -37,11 +37,12 @@ namespace BetterGenshinImpact.Service.GameHosting;
 /// <param name="localReporter">本机游戏的状态</param>
 /// <param name="tasks">本机的任务计划</param>
 /// <param name="operations">本机执行的操作；操作类很多，首次使用时才创建</param>
+/// <param name="settings">设置，在后台进程开始做事之前保存</param>
 /// <param name="processes">与后台进程的通信</param>
 /// <param name="childSession">桌面分身的会话和窗口</param>
 /// <param name="logger">日志</param>
 public sealed class AccountGameService(IPuloniaAccountService accounts, IAccountConfigService configs, GameRuntimeService runtime, GameEntryService entry,
-    GameReporter localReporter, IPuloniaTaskService tasks, Lazy<ExternalOperationRegistry> operations, BackgroundProcessHub processes,
+    GameReporter localReporter, IPuloniaTaskService tasks, Lazy<ExternalOperationRegistry> operations, IConfigService settings, BackgroundProcessHub processes,
     ChildSessionService childSession, ILogger<AccountGameService> logger) : IAccountRunHost, IAccountOperationHost
 {
     /// <summary>
@@ -601,6 +602,11 @@ public sealed class AccountGameService(IPuloniaAccountService accounts, IAccount
         if (endpoint is null)
         {
             throw new ExternalAccessException(ExternalErrorCodes.RuntimeNotRunning, "游戏没有打开。");
+        }
+
+        if (BackgroundGameHost.IsStartOperation(operation))
+        {
+            settings.Flush();
         }
 
         try

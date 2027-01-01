@@ -93,9 +93,7 @@ internal sealed class NcnnDet : IOcrDetector
             {
                 if (tensor is not DenseTensor<float> dense)
                     throw new InvalidOperationException("NormalizeToTensorDnn 应返回 DenseTensor<float>");
-                dense.Buffer.CopyTo(_session.InputBuffer);
-                var output = _session.Infer(
-                    NcnnInput.FromFloat("in0", _session.InputBuffer, side, side, 3));
+                var output = _session.Infer(side, side, 3, buffer => dense.Buffer.CopyTo(buffer));
                 var (data, info) = (output.Data, output.Info);
                 // 输出 [1,1,B,B]：ncnn Mat 为 (w,h,c)，平面存储，直接按行拷到 CV_32FC1
                 var expected = side * side;

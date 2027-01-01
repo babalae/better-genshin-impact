@@ -1,5 +1,6 @@
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask.KeyMacro;
+using BetterGenshinImpact.Infrastructure.Storage;
 using BetterGenshinImpact.Model;
 using Microsoft.Extensions.Logging;
 using System;
@@ -34,11 +35,6 @@ public sealed class KeyMacroStore
     /// 监听到外部修改后重新载入的防抖时间
     /// </summary>
     private static readonly TimeSpan ReloadDelay = TimeSpan.FromMilliseconds(500);
-
-    /// <summary>
-    /// 宏文件编码：UTF-8 无 BOM
-    /// </summary>
-    private static readonly UTF8Encoding Utf8NoBom = new(false);
 
     /// <summary>
     /// Windows 保留的设备名，不能作为文件名
@@ -220,16 +216,14 @@ public sealed class KeyMacroStore
     }
 
     /// <summary>
-    /// 立即写入全部尚未保存的修改
+    /// 立即写入全部尚未保存的修改。写入失败的仍算没有保存，下次修改、离开页面或退出软件时再写，期间也不会被文件中的旧内容覆盖
     /// </summary>
     public void Flush()
     {
         foreach (var definition in _dirty.ToList())
         {
-            Save(definition);
+            TrySave(definition, out _);
         }
-
-        _dirty.Clear();
     }
 
     /// <summary>
@@ -302,10 +296,10 @@ public sealed class KeyMacroStore
             return false;
         }
 
-        // 先把待写入的修改写到原文件，再移动
-        if (_dirty.Remove(definition))
+        // 先把待写入的修改写到原文件，再移动；没有写入时不移动，避免新名称的文件里是旧内容
+        if (!TrySave(definition, out error))
         {
-            Save(definition);
+            return false;
         }
 
         var newPath = Path.Combine(DirectoryPath, newName + ".txt");
@@ -419,7 +413,7 @@ public sealed class KeyMacroStore
         };
         Apply(definition, content);
         var text = KeyMacroFileFormat.Format(definition);
-        File.WriteAllText(definition.FilePath, text, Utf8NoBom);
+        AtomicFile.WriteAllText(definition.FilePath, text);
         _knownContents[definition.FilePath] = text;
         Insert(definition);
         return definition;
@@ -472,25 +466,37 @@ public sealed class KeyMacroStore
     }
 
     /// <summary>
-    /// 写入一个宏的文件。内容与上次写入相同时跳过
+    /// 写入一个宏尚未保存的修改，成功后不再是待保存。内容与上次写入相同时跳过
     /// </summary>
-    private void Save(KeyMacroDefinition definition)
+    /// <param name="definition">要保存的宏</param>
+    /// <param name="error">失败原因</param>
+    /// <returns>文件内容是否与界面一致</returns>
+    private bool TrySave(KeyMacroDefinition definition, out string? error)
     {
-        var text = KeyMacroFileFormat.Format(definition);
-        if (_knownContents.TryGetValue(definition.FilePath, out var known) && known == text)
+        error = null;
+        if (!_dirty.Contains(definition))
         {
-            return;
+            return true;
         }
 
-        try
+        var text = KeyMacroFileFormat.Format(definition);
+        if (!_knownContents.TryGetValue(definition.FilePath, out var known) || known != text)
         {
-            File.WriteAllText(definition.FilePath, text, Utf8NoBom);
-            _knownContents[definition.FilePath] = text;
+            try
+            {
+                AtomicFile.WriteAllText(definition.FilePath, text);
+                _knownContents[definition.FilePath] = text;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogError(e, "保存按键宏「{Name}」失败：{Message}", definition.Name, e.Message);
+                error = $"保存失败：{e.Message}";
+                return false;
+            }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogError(e, "保存按键宏「{Name}」失败：{Message}", definition.Name, e.Message);
-        }
+
+        _dirty.Remove(definition);
+        return true;
     }
 
     /// <summary>

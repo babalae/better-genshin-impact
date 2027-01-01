@@ -13,6 +13,7 @@ using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
 using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.Service.Instance.MessageHandlers;
+using BetterGenshinImpact.Service.ExternalAccess.Operations;
 using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.Service.Logging;
 using BetterGenshinImpact.ViewModel.Pages;
@@ -59,6 +60,13 @@ internal sealed class BackgroundGameHost(RootProcessClient client, GameReporter 
     /// 把云原神的视频流画面交给主程序直接读取，参数为主程序的进程标识，返回共享内存在主程序中的句柄；没有视频流时为 0。
     /// </summary>
     internal const string ShareVideoOperation = "game.shareVideo";
+
+    /// <summary>
+    /// 操作是否会让账号开始做事。主程序发出前先保存设置，后台进程执行前先重新读取，用户刚改的设置才能立即生效。
+    /// </summary>
+    /// <param name="operation">操作 ID</param>
+    internal static bool IsStartOperation(string operation)
+        => operation is RunOperation or RunScriptGroupsOperation or SoloTaskOperations.StartId;
 
     /// <summary>
     /// 主程序不在且没有任务时，等待多久退出。
@@ -145,6 +153,12 @@ internal sealed class BackgroundGameHost(RootProcessClient client, GameReporter 
     /// <inheritdoc />
     public async Task<InvokeResponse> InvokeAsync(InvokeRequest request, CancellationToken ct)
     {
+        // 设置变化的通知可能比开始的请求晚到，所以这里自己读取；正在做其他任务时等它做完再读
+        if (IsStartOperation(request.Operation) && reporter.Current is not { Activity: not null })
+        {
+            await configs.ReloadAsync().ConfigureAwait(false);
+        }
+
         if (request.Operation == OpenOperation)
         {
             // 云原神需要登录或排队时一直等待，进度由状态上报

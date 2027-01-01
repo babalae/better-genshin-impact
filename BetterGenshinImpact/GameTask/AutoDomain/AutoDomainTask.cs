@@ -66,7 +66,7 @@ namespace BetterGenshinImpact.GameTask.AutoDomain;
 /// </summary>
 [SoloTaskInfo(TaskId, "自动秘境", Group = "树脂与战斗", Order = 210)]
 [SoloTaskSettingsView(typeof(AutoDomainSettingsView), typeof(AutoDomainSettingsViewModel))]
-public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
+public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>, IResinClaimTask
 {
     /// <summary>本任务支持的树脂使用方式、种类、档位及默认设置。</summary>
     public static ResinUsageCapability ResinCapability => ResinCapabilities.Domain;
@@ -155,6 +155,9 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
 
     /// <summary>本次运行的树脂候选、领奖次数与消耗记录。</summary>
     private ResinClaimSelector _selector = null!;
+
+    /// <inheritdoc />
+    public ResinClaimSelector? Claims => _selector;
     /// <summary>最近一次树脂判断的结束原因。</summary>
     private ResinStopReason _stopReason;
     /// <summary>是否已开始挑战，用于区分开始前不足与战斗后的提前结束。</summary>

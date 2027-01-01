@@ -47,7 +47,7 @@ namespace BetterGenshinImpact.GameTask.AutoBoss;
 /// </summary>
 [SoloTaskInfo(TaskId, "自动首领讨伐", Group = "树脂与战斗", Order = 220)]
 [SoloTaskSettingsView(typeof(AutoBossSettingsView), typeof(AutoBossSettingsViewModel))]
-public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>
+public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClaimTask
 {
     /// <summary>本任务支持的树脂使用方式、种类、档位及默认设置。</summary>
     public static ResinUsageCapability ResinCapability => ResinCapabilities.Boss;
@@ -102,6 +102,9 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>
     private CancellationToken _ct;
     /// <summary>首领领奖及战前补充的统一记账，领奖只记录原粹。</summary>
     private ResinClaimSelector _selector = null!;
+
+    /// <inheritdoc />
+    public ResinClaimSelector? Claims => _selector;
     /// <summary>本次结束原因，区分战前不足、领奖不足和未找到使用选项。</summary>
     private ResinStopReason _stopReason;
     /// <summary>是否已经开始首领战斗，首次预检不足时返回跳过。</summary>

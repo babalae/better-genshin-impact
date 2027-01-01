@@ -28,10 +28,7 @@ internal sealed class MemoryConfigService(AllConfig config) : IConfigService, IA
     }
 
     /// <inheritdoc />
-    public AllConfig Read() => config;
-
-    /// <inheritdoc />
-    public string CurrentAccountId { get; init; } = "acc_1";
+    public string CurrentAccountId { get; set; } = "acc_1";
 
     /// <inheritdoc />
     public event Action? CurrentAccountChanged { add { } remove { } }

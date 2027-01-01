@@ -34,17 +34,20 @@ public sealed partial class AccountRunScheduler
             await RestoreAsync(ct).ConfigureAwait(false);
             while (true)
             {
+                var retries = false;
                 try
                 {
                     await StartReadyAsync(ct).ConfigureAwait(false);
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
+                    // 例如账号文件暂时读不出。没有运行结束时不会再有变化来唤醒，要自己定时再试
                     _logger.LogError(exception, "安排运行失败，稍后重试");
+                    retries = true;
                 }
 
-                var isWaiting = await TryFinishAllAsync().ConfigureAwait(false);
-                await _signal.WaitAsync(isWaiting ? FinalActionRetryInterval : Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
+                retries |= await TryFinishAllAsync(ct).ConfigureAwait(false);
+                await _signal.WaitAsync(retries ? RetryInterval : Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
@@ -204,16 +207,23 @@ public sealed partial class AccountRunScheduler
             await OpenGameAsync(execution, ct).ConfigureAwait(false);
         }
 
-        // 3. 交给执行进程
+        // 3. 固定计划内容：执行进程做什么、做完后要不要关机，都以这一份为准。排队期间的修改到这里为止都有效
         SetMessage(execution, "正在开始。");
+        var request = execution.Group.Request;
+        var plan = execution.Group.PlanJson is { } saved
+            ? PuloniaTaskJson.ReadPlan(saved)
+            : await _store.LoadPlanAsync(request.PlanId, ct).ConfigureAwait(false)
+              ?? throw new PuloniaTaskValidationException(request.PlanId, "计划已经删除。");
         lock (_gate)
         {
             execution.Run.Place = place;
+            execution.Run.CompletionAction = request.TargetTaskId is null ? plan.Completion.Action : PuloniaCompletionAction.None;
         }
 
+        // 4. 交给执行进程
         await SaveAsync().ConfigureAwait(false);
         // 开始提交后不再取消，避免执行进程已经接受而这里不知道；提交期间点的停止在接受后处理
-        await _host.SubmitRunAsync(place, new RunSubmission(execution.Group.Request, execution.Group.PlanJson, new PuloniaRunContext
+        await _host.SubmitRunAsync(place, new RunSubmission(request, PuloniaTaskJson.WritePlan(plan), new PuloniaRunContext
         {
             RunId = execution.Run.RunId,
             AccountId = accountId,
@@ -389,6 +399,9 @@ public sealed partial class AccountRunScheduler
     private async Task FinishAsync(RunExecution execution, PuloniaRunResult result)
     {
         var (group, run) = (execution.Group, execution.Run);
+        // 用户停止了这个账号。游戏断线和被其他任务顶替不算；点了停止而任务恰好做完的也算
+        var isStopped = !execution.IsReplaced && (execution.IsCancelRequested || (result.Status == PuloniaTaskRunStatus.Cancelled
+                        && _host.GetAll().All(game => game.AccountId != run.AccountId || game.State != GameState.Lost)));
         lock (_gate)
         {
             // 已经由停止或退出处理过
@@ -398,6 +411,12 @@ public sealed partial class AccountRunScheduler
             }
 
             run.Status = result.Status;
+            group.IsStopped |= isStopped;
+            if (!execution.IsSubmitted)
+            {
+                // 执行进程没有接受，不算在那里执行过
+                run.Place = null;
+            }
         }
 
         // 1. 没有交给执行进程的，由这里写执行记录
@@ -406,9 +425,7 @@ public sealed partial class AccountRunScheduler
             await ArchiveAsync(execution, result).ConfigureAwait(false);
         }
 
-        // 2. 用户停止了其中一个账号时，还没有开始的也不再开始。游戏断线和被其他任务顶替不算用户停止
-        var isStopped = result.Status == PuloniaTaskRunStatus.Cancelled && !execution.IsReplaced
-                        && _host.GetAll().All(game => game.AccountId != run.AccountId || game.State != GameState.Lost);
+        // 2. 用户停止了其中一个账号时，还没有开始的也不再开始
         RunExecution[] dropped = [];
         if (isStopped)
         {
@@ -453,10 +470,9 @@ public sealed partial class AccountRunScheduler
             if (group.Runs.All(item => item.Status is not null))
             {
                 _state.Groups.Remove(group);
-                var action = group.CompletionAction & ~PuloniaCompletionAction.CloseGame;
-                if (!isStopped && action != PuloniaCompletionAction.None && group.Runs.Any(item => IsExecuted(item.Status)))
+                if (GetFinalAction(group) is var action and not PuloniaCompletionAction.None)
                 {
-                    _finalAction = (group.PlanName, action);
+                    _finalAction = new FinalAction(group.Request.PlanId, group.PlanName, action);
                 }
             }
         }
@@ -487,10 +503,11 @@ public sealed partial class AccountRunScheduler
                 return;
             }
 
-            // 用户在电脑前停止了任务，留着游戏
+            // 用户在电脑前停止了这个账号，留着它的游戏。自己打开的总要关闭；用户打开的，计划要求关闭、做过任务、
+            // 同时提交的账号也都没有被用户停止时才关闭
             var wasOpened = _openedSlots.Remove(slot);
-            closes = !isStopped && (wasOpened || (execution.Group.CompletionAction.HasFlag(PuloniaCompletionAction.CloseGame)
-                                                  && IsExecuted(execution.Run.Status)));
+            closes = !isStopped && (wasOpened || (execution.Run is { IsExecuted: true } run && !execution.Group.IsStopped
+                                                  && run.CompletionAction.HasFlag(PuloniaCompletionAction.CloseGame)));
         }
 
         // 断开的留着，用户可以重新连接并继续
@@ -510,17 +527,25 @@ public sealed partial class AccountRunScheduler
     }
 
     /// <summary>
-    /// 是否实际做过任务，不论是否全部成功。需要人工处理的不执行“完成后”，避免关机后错过问题。
+    /// 一组运行全部结束后要做的关机或关闭软件。用户停止过其中任意一个账号时不做；
+    /// 各账号轮到的时间不同，计划可能中途改过，只做每个真正执行过的账号都要求的。
     /// </summary>
-    private static bool IsExecuted(PuloniaTaskRunStatus? status) => status is PuloniaTaskRunStatus.Succeeded or PuloniaTaskRunStatus.Failed;
+    private static PuloniaCompletionAction GetFinalAction(PuloniaRunGroup group)
+    {
+        var actions = group.Runs.Where(run => run.IsExecuted).Select(run => run.CompletionAction).ToArray();
+        return group.IsStopped || actions.Length == 0
+            ? PuloniaCompletionAction.None
+            : actions.Aggregate((left, right) => left & right) & ~PuloniaCompletionAction.CloseGame;
+    }
 
     /// <summary>
-    /// 全部运行结束后，关闭桌面分身、关机或关闭软件。
+    /// 全部运行结束后，关机或关闭软件。
     /// </summary>
     /// <returns>是否还在等其他任务结束；为 true 时稍后再次检查</returns>
-    private async Task<bool> TryFinishAllAsync()
+    private async Task<bool> TryFinishAllAsync(CancellationToken ct)
     {
-        (string PlanName, PuloniaCompletionAction Action) pending;
+        // 1. 运行调度管理之外的任务，例如独立任务，也要等它结束
+        FinalAction pending;
         lock (_gate)
         {
             if (_finalAction is not { } action)
@@ -528,24 +553,41 @@ public sealed partial class AccountRunScheduler
                 return false;
             }
 
-            // 运行调度管理之外的任务，例如独立任务，也要等它结束
-            if (_executions.Count > 0 || _host.GetAll().Any(game => game.State == GameState.Busy))
+            if (!IsIdle())
             {
                 return true;
             }
 
             pending = action;
+        }
+
+        // 2. 关机不能反悔，动手前再看一次计划：运行期间取消勾选或删除计划的，不再执行。运行期间才勾选的从下次开始生效
+        var allowed = await ReadCompletionActionAsync(pending, ct).ConfigureAwait(false);
+        lock (_gate)
+        {
+            if (_finalAction != pending || !IsIdle())
+            {
+                return _finalAction is not null;
+            }
+
             _finalAction = null;
         }
 
+        var remaining = pending.Action & allowed;
+        if (remaining == PuloniaCompletionAction.None)
+        {
+            return false;
+        }
+
+        // 3. 执行
         try
         {
-            if (pending.Action.HasFlag(PuloniaCompletionAction.Shutdown))
+            if (remaining.HasFlag(PuloniaCompletionAction.Shutdown))
             {
                 _logger.LogWarning("→ {Name} 已经做完，电脑将在 60 秒后关机，需要取消时按 Win + R 运行 shutdown /a", pending.PlanName);
             }
 
-            await _effects.FinishAsync(pending.Action).ConfigureAwait(false);
+            await _effects.FinishAsync(remaining).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -553,6 +595,27 @@ public sealed partial class AccountRunScheduler
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// 是否没有任何任务在运行或排队。须在锁内调用。
+    /// </summary>
+    private bool IsIdle() => _executions.Count == 0 && _host.GetAll().All(game => game.State != GameState.Busy);
+
+    /// <summary>
+    /// 计划现在设置的“完成后”；计划已经删除或读不出时不做任何操作。
+    /// </summary>
+    private async Task<PuloniaCompletionAction> ReadCompletionActionAsync(FinalAction pending, CancellationToken ct)
+    {
+        try
+        {
+            return (await _store.LoadPlanAsync(pending.PlanId, ct).ConfigureAwait(false))?.Completion.Action ?? PuloniaCompletionAction.None;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _logger.LogWarning(exception, "读取“{Name}”的完成后设置失败，不关机也不关闭软件", pending.PlanName);
+            return PuloniaCompletionAction.None;
+        }
     }
 
     /// <summary>

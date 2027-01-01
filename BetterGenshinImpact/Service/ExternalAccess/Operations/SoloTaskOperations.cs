@@ -106,6 +106,9 @@ public sealed class SoloTaskOperations(
     IAccountConfigService accountConfigs,
     Lazy<AccountGameService> games) : IExternalOperations
 {
+    /// <summary>启动独立任务的操作 ID。</summary>
+    internal const string StartId = "soloRuns.start";
+
     /// <summary>列出可以单独运行的任务。</summary>
     [ExternalOperation("soloTasks.list", ExternalEffect.Read, "列出自动秘境、自动伐木等可以单独运行的任务", Permission = ExternalPermission.Tasks)]
     public IReadOnlyList<SoloTaskDto> List() => registry.GetByScope(SoloTaskScopes.Standalone)
@@ -141,7 +144,7 @@ public sealed class SoloTaskOperations(
     }
 
     /// <summary>启动独立任务。</summary>
-    [ExternalOperation("soloRuns.start", ExternalEffect.Control, "启动一个独立任务，没有写的参数使用账号的当前设置；游戏没有打开时先打开，等到能够操作才返回；已有任务在运行时返回 busy",
+    [ExternalOperation(StartId, ExternalEffect.Control, "启动一个独立任务，没有写的参数使用账号的当前设置；游戏没有打开时先打开，等到能够操作才返回；已有任务在运行时返回 busy",
         Permission = ExternalPermission.Tasks, StartsBackgroundWork = true, RunsInGame = true, OpensGame = true)]
     public async Task<SoloRunDto> StartAsync(StartSoloRunRequest request)
     {

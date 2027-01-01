@@ -87,7 +87,7 @@ public sealed class QuickRunOperations(QuickRunService service, AccountRunSchedu
 
         var runs = await scheduler.SubmitAsync(new AccountRunRequest(PuloniaTaskRequest.CreateQuickRun(), [account.Id]) { Plan = preparation.Plan }, ct: ct)
             .ConfigureAwait(false);
-        await quickRun.RecordStartedAsync(item, runs[0], ct).ConfigureAwait(false);
+        await quickRun.RecordStartedAsync(preparation, runs[0], ct).ConfigureAwait(false);
         return new RunStartedDto(runs[0]);
     }
 

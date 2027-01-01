@@ -30,6 +30,9 @@ internal sealed class QuickRunTestEnvironment : IAsyncDisposable
     /// <summary>快速运行服务，尚未读取设置和索引。</summary>
     public QuickRunService Service { get; private set; } = null!;
 
+    /// <summary>账号设置，用来切换窗口当前的账号。</summary>
+    public MemoryConfigService Configs { get; private set; } = null!;
+
     /// <summary>受控的执行器。</summary>
     public RouteExecutor Executor { get; } = new();
 
@@ -68,7 +71,7 @@ internal sealed class QuickRunTestEnvironment : IAsyncDisposable
         var resources = new PuloniaTaskResourceCatalog(repositories);
         var cultivation = new CultivationCatalog(new ResinEventCalendarTests.StubClientFactory(null), new ResinEventCalendarTests.PassThroughCache(),
             NullLogger<CultivationCatalog>.Instance);
-        var configs = new MemoryConfigService(new AllConfig()) { CurrentAccountId = (await accounts.LoadAccountsAsync()).Accounts[0].Id };
+        var configs = environment.Configs = new MemoryConfigService(new AllConfig()) { CurrentAccountId = (await accounts.LoadAccountsAsync()).Accounts[0].Id };
         environment.Service = new QuickRunService(environment.Store, environment.Tasks, accounts, resources, cultivation, configs);
         return environment;
     }

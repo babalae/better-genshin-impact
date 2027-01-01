@@ -151,16 +151,16 @@ public sealed partial class QuickRunPageViewModel
         await RefreshRunsAsync();
     }
 
-    /// <summary>为当前账号提交运行，它的游戏没有打开时先打开。</summary>
+    /// <summary>为检查时的账号提交运行，它的游戏没有打开时先打开。</summary>
     /// <param name="preparation">已经齐全的检查结果。</param>
     /// <returns>运行 ID；用户取消或失败时为 null，失败已经提示过。</returns>
     private async Task<string?> StartAsync(QuickRunPreparation preparation)
     {
         var (request, plan) = (PuloniaTaskRequest.CreateQuickRun(), preparation.Plan!);
         var runId = _session.Games is { } games
-            ? await games.StartRunAsync([games.CurrentAccountId], plan.Name, request, plan: plan)
+            ? await games.StartRunAsync([preparation.AccountId], plan.Name, request, plan: plan)
             : await _tasks.EnqueueAsync(request, transientPlan: plan);
-        if (runId is not null) await _service.RecordStartedAsync(preparation.Item, runId);
+        if (runId is not null) await _service.RecordStartedAsync(preparation, runId);
         return runId;
     }
 
@@ -312,7 +312,7 @@ public sealed partial class QuickRunPageViewModel
     {
         if (_dialogs is null) return true;
         const string title = "脚本设置";
-        var entry = _service.GetEntry(item);
+        var (owner, entry) = (_service.AccountId, _service.GetEntry(item));
         JObject? saved = null;
         using (var preview = await PuloniaTaskResourcePreviewLoader.LoadJavaScriptTaskAsync(
                    new PuloniaTask { Name = item.Name, TaskType = "javascript", Resource = item.Script!.Resource }, null, includeSettingsPage: true))
@@ -363,7 +363,7 @@ public sealed partial class QuickRunPageViewModel
             target.Name = item.Name;
             target.IsConfirmed = true;
             if (saved is not null) target.Parameters = saved.Count > 0 ? (JObject)saved.DeepClone() : null;
-        });
+        }, owner);
         return true;
     }
 }

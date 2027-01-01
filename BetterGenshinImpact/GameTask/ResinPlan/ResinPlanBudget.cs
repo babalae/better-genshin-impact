@@ -47,6 +47,20 @@ public static class ResinPlanBudget
             : report.Consumed.Original + CondensedPoints * (report.Consumed.Condensed + report.Consumed.Transient + report.Consumed.Fragile);
 
     /// <summary>
+    /// 比较领奖前后的持有量，推算用掉的点数。原粹每次至少用 20 点，期间还会自然恢复，所以按 20 点向上取整；
+    /// 浓缩数量未知时只看原粹。
+    /// </summary>
+    /// <param name="before">领奖前的持有量。</param>
+    /// <param name="after">领奖后的持有量。</param>
+    /// <returns>点数，没有减少时为 0。</returns>
+    public static int ConsumedPoints(ResinPlanStock before, ResinPlanStock after)
+    {
+        var original = Math.Max(0, before.Original - after.Original);
+        var condensed = before.Condensed is { } from && after.Condensed is { } to ? Math.Max(0, from - to) : 0;
+        return (original + MinClaimPoints - 1) / MinClaimPoints * MinClaimPoints + condensed * CondensedPoints;
+    }
+
+    /// <summary>
     /// 生成秘境、幽境或地脉花阶段的树脂设置。
     /// 全部模式刷至耗尽；限定模式先按预算安排浓缩，再按 20 点一档安排原粹，保证不超出预算。
     /// </summary>

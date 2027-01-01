@@ -141,6 +141,7 @@ public static class ResinUsageText
             ResinStopReason.ResinExhausted when report.Mode == ResinUsageMode.Exhaust => "，树脂已用完。",
             ResinStopReason.ResinExhausted => "，树脂不足，提前结束。",
             ResinStopReason.NoUsableOption => "，未找到可用的树脂选项，提前结束。",
+            ResinStopReason.Interrupted => "，中途出错，提前结束。",
             _ => throw new ArgumentOutOfRangeException(nameof(report))
         });
     }

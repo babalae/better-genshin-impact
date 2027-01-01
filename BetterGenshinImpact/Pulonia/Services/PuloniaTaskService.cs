@@ -215,7 +215,7 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
     /// </summary>
     /// <param name="fixedRequest">已校验并固定服务器时区的请求。</param>
     /// <param name="ct">取消令牌。</param>
-    /// <param name="transientPlan">不保存的临时计划；为空时按请求读取已保存计划。</param>
+    /// <param name="transientPlan">已经固定内容的计划，来自运行调度或快速运行；为空时按请求读取已保存计划。</param>
     /// <param name="accountId">为哪个账号准备；为空时为当前账号。</param>
     /// <returns>计划、请求与快照。</returns>
     private async Task<(PuloniaTaskPlan Plan, PuloniaTaskRequest Request, PuloniaTaskSnapshot Snapshot)> PrepareRunAsync(
@@ -617,11 +617,18 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
         // 3. 账号准备或核验失败：没有在错误账号上继续业务，需要人工处理
         if (error is PuloniaGenshinAccountException)
             return (PuloniaTaskRunStatus.NeedsAttention, "账号准备或核验失败，未继续执行：" + error.Message);
-        // 4. 其余异常：关键状态写入失败后停止自动运行、等待人工处理，否则按执行基础设施失败收尾
+        // 4. 其余异常：关键状态写入失败后停止自动运行、等待人工处理；一个任务都没有执行（例如本机的游戏打不开）同样要人处理，
+        //    不能当作做完了接着关机；否则按执行基础设施失败收尾
         if (error is not null)
-            return _runState.Failure is not null
-                ? (PuloniaTaskRunStatus.NeedsAttention, "执行状态持久化失败，已停止自动运行：" + error.Message)
-                : (PuloniaTaskRunStatus.Failed, "执行基础设施失败：" + error.Message);
+        {
+            bool hasResults;
+            lock (_runsGate)
+                hasResults = state.NodeResults.Count > 0;
+            return _runState.Failure is not null ? (PuloniaTaskRunStatus.NeedsAttention, "执行状态持久化失败，已停止自动运行：" + error.Message)
+                : hasResults ? (PuloniaTaskRunStatus.Failed, "执行基础设施失败：" + error.Message)
+                : (PuloniaTaskRunStatus.NeedsAttention, "没有开始执行任务：" + error.Message);
+        }
+
         // 5. 计划走完：有节点在重试耗尽后失败时，以最近一次失败说明作为原因
         string? failure;
         lock (_runsGate)

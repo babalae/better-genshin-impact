@@ -1,5 +1,6 @@
 using BetterGenshinImpact.GameTask.Common.Resin;
 using BetterGenshinImpact.GameTask.ResinPlan;
+using BetterGenshinImpact.GameTask.SoloTask;
 
 namespace BetterGenshinImpact.UnitTest.GameTaskTests.ResinPlanTests;
 
@@ -32,6 +33,40 @@ public sealed class ResinPlanBudgetTests
         Assert.Equal(expectedOriginal, usage.Counts.Original);
         Assert.True(usage.Counts.Condensed * 60 + usage.Counts.Original * 20 <= budget);
         Assert.Null(usage.Validate(ResinCapabilities.LeyLineOutcrop));
+    }
+
+    /// <summary>
+    /// 领奖任务中途出错时，已经用掉的树脂照样占用预算。用掉后没有来得及记账的，从下一次读到的持有量补上；
+    /// 期间自然恢复了几点也能认出来，正常结束的不核对。
+    /// </summary>
+    /// <param name="recorded">出错前已经记账的点数。</param>
+    /// <param name="after">出错后读到的原粹。</param>
+    /// <param name="isFailed">是否出错。</param>
+    /// <param name="expected">剩余预算，上限为 40。</param>
+    [Theory]
+    [InlineData(40, 84, true, 0)]
+    [InlineData(0, 84, true, 0)]
+    [InlineData(0, 121, true, 40)]
+    [InlineData(20, 100, true, 20)]
+    [InlineData(20, 60, false, 20)]
+    public void Failure_KeepsSpentResinInBudget(int recorded, int after, bool isFailed, int expected)
+    {
+        var run = new ResinPlanRun(40);
+        run.Start(new ResinPlanStock(120, 200, 0));
+        var selector = new ResinClaimSelector(ResinPlanBudget.BuildBossUsage(40, run.Stock!, null)!, ResinPlanBudget.BossCapability);
+        if (recorded > 0)
+        {
+            selector.RecordClaim(ResinKind.Original, recorded);
+        }
+
+        Assert.Equal(recorded > 0, selector.HasConsumed);
+        run.Complete(new ResinPlanStep
+        {
+            Stage = ResinPlanStage.Boss, Executed = true, Resin = selector.BuildReport(ResinStopReason.Interrupted),
+            Kind = isFailed ? SoloTaskResultKind.Failed : SoloTaskResultKind.Succeeded
+        });
+        run.UpdateStock(new ResinPlanStock(after, 200, 0));
+        Assert.Equal(expected, run.Remaining);
     }
 
     /// <summary>预算或持有量不足一次领取时跳过。</summary>

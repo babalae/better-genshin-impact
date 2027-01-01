@@ -7,7 +7,7 @@ using BetterGenshinImpact.Core.Config;
 namespace BetterGenshinImpact.Core.Recognition.Ncnn;
 
 /// <summary>
-///     单个形状桶的推理会话：内置单用途会话池 + blob 名懒解析 + 单输入单输出推理 + 复用的输入缓冲。
+///     单个形状桶的推理会话：内置单用途会话池 + blob 名懒解析 + 单输入单输出推理 + 每个会话各自复用的输入缓冲。
 ///     det / rec / yolo 三条推理路径共用的最小单元，取代各自重复的 SessionEntry 模式。
 ///     输入名不必真实：blob 解析完成后按会话内的真实名覆盖 <see cref="NcnnInput.Name" />。
 ///     <para>
@@ -28,7 +28,10 @@ internal sealed class NcnnSession : IDisposable
     private readonly SemaphoreSlim _gate;
     private readonly object _createLock = new();
     private readonly List<nint> _owned = [];
-    private readonly Stack<nint> _idle = [];
+    private readonly Stack<Lease> _idle = [];
+
+    /// <summary>每个会话的输入缓冲大小。</summary>
+    private readonly int _inputBufferSize;
     private bool _disposed;
 
     private string _inputName = DefaultInputName;
@@ -41,22 +44,33 @@ internal sealed class NcnnSession : IDisposable
         _template = options ?? throw new ArgumentNullException(nameof(options));
         _maxSessions = Math.Clamp(maxSessions, 1, NcnnTuningSettings.MaxParallelSessions);
         _gate = new SemaphoreSlim(_maxSessions, _maxSessions);
-        InputBuffer = new float[inputBufferSize];
+        _inputBufferSize = inputBufferSize;
     }
 
-    /// <summary>复用的模型输入缓冲（CHW fp32），调用方写入后作为输入传给 <see cref="Infer" />。</summary>
-    public float[] InputBuffer { get; }
-
-    /// <summary>单输入单输出推理；首次推理时从模型解析真实 blob 名（解析不到保留 in0 / out0）。</summary>
-    public NcnnOutput Infer(NcnnInput input)
+    /// <summary>
+    ///     以 CHW fp32 输入推理。先租到会话再写输入：缓冲随会话一起租出，归还前只有这一次推理使用，
+    ///     并行识别时不会互相覆盖。
+    /// </summary>
+    /// <param name="width">输入宽度。</param>
+    /// <param name="height">输入高度。</param>
+    /// <param name="channels">输入通道数。</param>
+    /// <param name="fill">写入输入数据；缓冲可能留有上一次的内容，用到的部分都要写。</param>
+    public NcnnOutput Infer(int width, int height, int channels, Action<float[]> fill) => Use(lease =>
     {
-        return Use(net =>
-        {
-            if (!_blobsResolved) ResolveBlobs(net);
-            var outputs = _shim.InferEx(net, [input with { Name = _inputName }], [_outputName]);
-            if (outputs.Count == 0) throw new InvalidOperationException("ncnn 未返回推理输出。");
-            return outputs[0];
-        });
+        fill(lease.Input);
+        return InferOn(lease.Net, NcnnInput.FromFloat(_inputName, lease.Input, width, height, channels));
+    });
+
+    /// <summary>以调用方自己的数据（例如像素）推理。</summary>
+    public NcnnOutput Infer(NcnnInput input) => Use(lease => InferOn(lease.Net, input));
+
+    /// <summary>在租到的会话上做单输入单输出推理；首次推理时从模型解析真实 blob 名（解析不到保留 in0 / out0）。</summary>
+    private NcnnOutput InferOn(nint net, NcnnInput input)
+    {
+        if (!_blobsResolved) ResolveBlobs(net);
+        var outputs = _shim.InferEx(net, [input with { Name = _inputName }], [_outputName]);
+        if (outputs.Count == 0) throw new InvalidOperationException("ncnn 未返回推理输出。");
+        return outputs[0];
     }
 
     /// <summary>静态工厂：拼模型路径 → 校验产物存在（缺失抛 <see cref="FileNotFoundException" />）→ 创建会话；det / rec 装配共用。</summary>
@@ -81,21 +95,21 @@ internal sealed class NcnnSession : IDisposable
     }
 
     /// <summary>在租约内执行一次同步操作，保证异常路径也会归还会话。</summary>
-    private T Use<T>(Func<nint, T> action)
+    private T Use<T>(Func<Lease, T> action)
     {
-        var net = Rent();
+        var lease = Rent();
         try
         {
-            return action(net);
+            return action(lease);
         }
         finally
         {
-            Return(net);
+            Return(lease);
         }
     }
 
     /// <summary>租用一个会话；并行数用尽时阻塞等待归还。</summary>
-    private nint Rent()
+    private Lease Rent()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _gate.Wait();
@@ -106,7 +120,7 @@ internal sealed class NcnnSession : IDisposable
                 if (_idle.Count > 0) return _idle.Pop();
             }
 
-            return CreateNet();
+            return new Lease(CreateNet(), new float[_inputBufferSize]);
         }
         catch
         {
@@ -116,18 +130,12 @@ internal sealed class NcnnSession : IDisposable
     }
 
     /// <summary>归还会话；已释放的会话直接销毁句柄。</summary>
-    private void Return(nint net)
+    private void Return(Lease lease)
     {
-        if (net == nint.Zero)
-        {
-            _gate.Release();
-            return;
-        }
-
         // Dispose 时已统一销毁全部句柄（含租出中的），归还路径不能再销毁一次。
         if (!_disposed)
         {
-            lock (_createLock) _idle.Push(net);
+            lock (_createLock) _idle.Push(lease);
         }
 
         _gate.Release();
@@ -164,4 +172,9 @@ internal sealed class NcnnSession : IDisposable
 
         // 故意不 Dispose 信号量：租约可能在会话释放后归还，Release 需要它仍然可用（SemaphoreSlim 无句柄，随 GC 回收）。
     }
+
+    /// <summary>租出的一个会话：句柄和它独占的输入缓冲。</summary>
+    /// <param name="Net">ncnn::Net 句柄。</param>
+    /// <param name="Input">输入缓冲（CHW fp32）。</param>
+    private sealed record Lease(nint Net, float[] Input);
 }

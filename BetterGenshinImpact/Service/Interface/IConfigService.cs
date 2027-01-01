@@ -30,10 +30,5 @@ namespace BetterGenshinImpact.Service.Interface
         /// 有未保存的改动时立即同步写盘（退出、重启、启动其他实例前调用）
         /// </summary>
         void Flush();
-
-        /// <summary>
-        /// 从磁盘重新读取一份独立的配置，用于取得其他实例刚保存的内容；修改它不会保存
-        /// </summary>
-        AllConfig Read();
     }
 }

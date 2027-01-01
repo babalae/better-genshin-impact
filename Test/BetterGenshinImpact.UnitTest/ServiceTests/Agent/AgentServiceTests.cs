@@ -368,6 +368,20 @@ public sealed class AgentServiceTests : IDisposable
         Assert.Equal("那就不删。", Assert.IsType<AgentReply>(Service.Conversation.Items[^1]).Text);
     }
 
+    /// <summary>不用问的操作在等同一次提出的其他操作确认时还没有执行，此时说了新的话，它也不再执行。</summary>
+    [Fact]
+    public async Task Reply_ShouldRejectEverythingNotStarted()
+    {
+        _environment.Config.AgentConfig.Mode = AgentPermissionMode.Auto;
+        Client.Reply(Call("c1", "runs_start", ("planId", "pln_1")), Call("c2", "plans_delete", ("planId", "pln_1"))).Reply(new TextContent("都取消了。"));
+        await Service.SendAsync("跑一次，再删掉计划");
+        Assert.Equal([AgentApprovalStatus.Approved, AgentApprovalStatus.Pending], Approvals.Select(item => item.Status));
+
+        await Service.SendAsync("都不要做了");
+        Assert.Equal([AgentApprovalStatus.Rejected, AgentApprovalStatus.Rejected], Approvals.Select(item => item.Status));
+        Assert.Empty(_environment.Operations.Calls);
+    }
+
     /// <summary>一次提出查看和两个要确认的操作时，全部决定后才继续，每个操作按各自的决定处理。</summary>
     [Fact]
     public async Task MixedCalls_ShouldWaitForAllDecisions()
@@ -415,6 +429,22 @@ public sealed class AgentServiceTests : IDisposable
         await Service.UndoAsync(Approvals[1]);
         Assert.Equal(AgentApprovalStatus.Completed, Approvals[1].Status);
         Assert.NotNull(Approvals[1].Message);
+    }
+
+    /// <summary>等待确认期间用户自己改过设置，撤销后回到用户改的值，而不是提出时的值。</summary>
+    [Fact]
+    public async Task Undo_ShouldRestoreValueBeforeExecution()
+    {
+        var pick = _environment.Config.AutoPickConfig;
+        Client.Reply(Call("c1", "settings_update", ("section", "auto_pick"), ("values", new JsonObject { ["itemTextLeftOffset"] = 120 })))
+            .Reply(new TextContent("改好了。"));
+        await Service.SendAsync("改识别范围");
+        pick.ItemTextLeftOffset = 118;
+        await Service.DecideAsync(Assert.Single(Approvals), true);
+        Assert.Equal(120, pick.ItemTextLeftOffset);
+
+        await Service.UndoAsync(Approvals[0]);
+        Assert.Equal((118, AgentApprovalStatus.Undone), (pick.ItemTextLeftOffset, Approvals[0].Status));
     }
 
     /// <summary>参数不正确时把错误交给模型，并在卡片上说明。</summary>
@@ -562,5 +592,22 @@ public sealed class AgentServiceTests : IDisposable
         restarted.Delete(id);
         Assert.Empty(await restarted.ListAsync());
         Assert.Empty(restarted.Conversation.Items);
+    }
+
+    /// <summary>清理全部对话后，正在显示的也不在了；清理前开始的工作结束后再保存，对话不会重新出现。</summary>
+    [Fact]
+    public async Task Clear_ShouldNotBringConversationBack()
+    {
+        Client.Reply(new TextContent("你好。")).Reply(new TextContent("新的对话。"));
+        await Service.SendAsync("第一个对话");
+        var cleared = Service.Conversation;
+
+        await Service.ClearAsync(CancellationToken.None);
+        _environment.Store.Save(cleared);
+        Assert.Empty(Service.Conversation.Items);
+        Assert.Empty(await Service.ListAsync());
+
+        await Service.SendAsync("第二个对话");
+        Assert.Equal("第二个对话", Assert.Single(await Service.ListAsync()).Title);
     }
 }
