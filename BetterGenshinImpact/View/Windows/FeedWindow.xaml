@@ -117,7 +117,7 @@
 
                     <!-- 兑换码列表 -->
                     <StackPanel Grid.Row="3" Margin="0,0,0,8">
-                        <ItemsControl ItemsSource="{Binding Codes}">
+                        <ItemsControl ItemsSource="{Binding Codes, Mode=OneWay}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <WrapPanel />
@@ -125,21 +125,18 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Margin="0,0,8,8"
-                                            Padding="8,4"
-                                            Background="{DynamicResource ControlFillColorDefaultBrush}"
-                                            BorderBrush="{DynamicResource ControlElevationBorderBrush}"
-                                            BorderThickness="1"
-                                            CornerRadius="4">
-                                        <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
-                                            <ui:SymbolIcon Margin="0,0,6,0" Symbol="TicketDiagonal24" />
-                                            <ui:TextBlock FontFamily="Consolas"
-                                                          FontSize="14"
-                                                          Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                                                          LineHeight="16"
-                                                          Text="{Binding}" />
-                                        </StackPanel>
-                                    </Border>
+                                    <!-- 点击只复制这一个兑换码 -->
+                                    <ui:Button Margin="0,0,8,8"
+                                               Padding="8,4"
+                                               Appearance="Secondary"
+                                               Command="{Binding DataContext.CopyCodeCommand, RelativeSource={RelativeSource AncestorType=ui:FluentWindow}, Mode=OneWay}"
+                                               CommandParameter="{Binding Mode=OneWay}"
+                                               Content="{Binding Mode=OneWay}"
+                                               Cursor="Hand"
+                                               FontFamily="Consolas"
+                                               FontSize="14"
+                                               Icon="{ui:SymbolIcon Copy16}"
+                                               ToolTip="{i18n:T 点击复制此兑换码}" />
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
@@ -168,7 +165,7 @@
                                    Appearance="Secondary"
                                    Command="{Binding DataContext.CopyItemCodesCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                    CommandParameter="{Binding}"
-                                   Content="{i18n:T 复制}"
+                                   Content="{i18n:T 复制全部}"
                                    FontSize="12" />
                         <ui:Button Padding="12,6"
                                    Appearance="Primary"
