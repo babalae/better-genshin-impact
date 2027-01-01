@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.Core.Recognition.OCR;
+using BetterGenshinImpact.GameTask.Model;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.Helpers;
 using Microsoft.Extensions.Logging;
@@ -33,21 +34,38 @@ public static class ResinRecognition
     private const int TextThreshold = 180;
 
     /// <summary>
+    /// 大地图顶栏原粹树脂图标及补充按钮的搜索范围（1080P 基准）。
+    /// 顶栏右对齐，右侧深境螺旋、幻想真境剧诗的进度文本越长，树脂越靠左，因此左侧需要留足余量。
+    /// </summary>
+    public static readonly Rect TopBarSearchRect1080P = new(900, 25, 880, 50);
+
+    /// <summary>
     /// 在大地图界面顶栏识别原粹树脂当前值与上限，并以原粹树脂图标为锚点识别左侧的浓缩树脂数量。
     /// </summary>
     /// <param name="capture">大地图界面的截图区域</param>
     /// <returns>树脂识别结果；原粹树脂识别失败时返回 null</returns>
     public static ResinRecognitionResult? RecognizeInBigMapTopBar(ImageRegion capture)
     {
-        var assetScale = TaskContext.Instance().SystemInfo.AssetScale;
+        return RecognizeInBigMapTopBar(
+            capture, TaskContext.Instance().SystemInfo, OcrFactory.Paddle, TaskControl.Logger);
+    }
+
+    /// <summary>
+    /// 在大地图界面顶栏识别树脂，依赖由调用方传入，不访问全局上下文。
+    /// </summary>
+    public static ResinRecognitionResult? RecognizeInBigMapTopBar(
+        ImageRegion capture, ISystemInfo systemInfo, IOcrService ocrService, ILogger logger)
+    {
+        var assetScale = systemInfo.AssetScale;
 
         using var iconSearchRegion = capture.DeriveCrop(new Rect(
-            (int)(1200 * assetScale), (int)(25 * assetScale),
-            (int)(580 * assetScale), (int)(50 * assetScale)));
-        var captureRect = TaskContext.Instance().SystemInfo.ScaleMax1080PCaptureRect;
+            (int)(TopBarSearchRect1080P.X * assetScale), (int)(TopBarSearchRect1080P.Y * assetScale),
+            (int)(TopBarSearchRect1080P.Width * assetScale), (int)(TopBarSearchRect1080P.Height * assetScale)));
+        var captureRect = systemInfo.ScaleMax1080PCaptureRect;
         var iconRa = iconSearchRegion.Find(RecognitionAssets.Get("AutoBoss", "OriginalResinTopIcon", captureRect.Width, captureRect.Height));
         if (iconRa.IsEmpty())
         {
+            logger.LogWarning("大地图顶栏未匹配到原粹树脂图标");
             return null;
         }
 
@@ -57,7 +75,7 @@ public static class ResinRecognition
             iconRa.Width,
             iconRa.Height);
         var (condensedResin, condensedIconRect) = RecognizeCondensedResin(
-            capture, resinIconRect, assetScale);
+            capture, resinIconRect, systemInfo, ocrService, logger);
 
         var countRect = new Rect(
             resinIconRect.Right + (int)(25 * assetScale),
@@ -71,7 +89,7 @@ public static class ResinRecognition
         using var inverted = new Mat();
         Cv2.BitwiseNot(threshold, inverted);
 
-        var countText = OcrFactory.Paddle.OcrWithoutDetector(inverted);
+        var countText = ocrService.OcrWithoutDetector(inverted);
 
         // 顶栏文本为 "当前/上限"，上限固定为三位数(200)；斜杠可能被 OCR 认成 1 或 7，
         // 因此把 /、1、7 都作为分隔符处理。原粹树脂可在使用补充道具后暂时超过上限，
@@ -81,12 +99,14 @@ public static class ResinRecognition
             @"(\d{1,3})\s*[/17]\s*(200)");
         if (!match.Success)
         {
+            logger.LogWarning("大地图顶栏原粹树脂数量 OCR 失败：{Text}", countText);
             return null;
         }
 
         if (!int.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var current)
             || !int.TryParse(match.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var max))
         {
+            logger.LogWarning("大地图顶栏原粹树脂数量解析失败：{Text}", countText);
             return null;
         }
 
@@ -97,8 +117,12 @@ public static class ResinRecognition
     private static (int? Count, Rect? IconRect) RecognizeCondensedResin(
         ImageRegion capture,
         Rect originalResinIconRect,
-        double assetScale)
+        ISystemInfo systemInfo,
+        IOcrService ocrService,
+        ILogger logger)
     {
+        var assetScale = systemInfo.AssetScale;
+
         // 复用秘境树脂识别中的相对关系：浓缩树脂图标位于原粹树脂图标左侧约 90～180 像素。
         var desiredLeft = originalResinIconRect.Left - (int)(180 * assetScale);
         var desiredTop = originalResinIconRect.Top - (int)(15 * assetScale);
@@ -114,12 +138,12 @@ public static class ResinRecognition
         using var searchRegion = capture.DeriveCrop(new Rect(
             searchLeft, searchTop, searchRight - searchLeft, searchBottom - searchTop));
 
-        var captureRect = TaskContext.Instance().SystemInfo.ScaleMax1080PCaptureRect;
+        var captureRect = systemInfo.ScaleMax1080PCaptureRect;
         var iconRa = searchRegion.Find(RecognitionAssets.Get(
             "AutoFight", "CondensedResinTopIcon", captureRect.Width, captureRect.Height));
         if (iconRa.IsEmpty())
         {
-            TaskControl.Logger.LogDebug("大地图顶栏未匹配到浓缩树脂图标");
+            logger.LogDebug("大地图顶栏未匹配到浓缩树脂图标");
             return (null, null);
         }
 
@@ -145,16 +169,16 @@ public static class ResinRecognition
         using var inverted = new Mat();
         Cv2.BitwiseNot(threshold, inverted);
 
-        var countText = OcrFactory.Paddle.OcrWithoutDetector(inverted);
+        var countText = ocrService.OcrWithoutDetector(inverted);
         var digits = Regex.Replace(StringUtils.ConvertFullWidthNumToHalfWidth(countText), @"\D", "");
         if (!int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var count)
             || count is < 0 or > 5)
         {
-            TaskControl.Logger.LogDebug("浓缩树脂数量 OCR 失败：{Text}", countText);
+            logger.LogDebug("浓缩树脂数量 OCR 失败：{Text}", countText);
             return (null, iconRect);
         }
 
-        TaskControl.Logger.LogDebug("浓缩树脂数量 OCR：{Text} -> {Count}", countText, count);
+        logger.LogDebug("浓缩树脂数量 OCR：{Text} -> {Count}", countText, count);
         return (count, iconRect);
     }
 }
