@@ -138,7 +138,7 @@ public sealed class ExternalAccessHost(
             }
 
             // 2. 令牌生成和持久化也属于服务启动流程，失败时只更新状态而不终止 WPF 主程序
-            tokenService.EnsureToken();
+            tokenService.EnsureTokens();
             await ListenAsync(target.Port, features, ct).ConfigureAwait(false);
             _applied = target;
 

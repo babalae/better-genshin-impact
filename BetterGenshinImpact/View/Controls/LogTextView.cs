@@ -3,6 +3,7 @@ using System.Collections.Specialized;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
 using BetterGenshinImpact.ViewModel.Games;
 using Serilog.Events;
 
@@ -31,6 +32,15 @@ public sealed class LogTextView : RichTextBox
         nameof(IsFollowing), typeof(bool), typeof(LogTextView), new PropertyMetadata(true, OnIsFollowingChanged));
 
     /// <summary>
+    /// 右键菜单针对的文字：选中的内容，没有选中时为鼠标所在的一条
+    /// </summary>
+    private static readonly DependencyPropertyKey MenuTextPropertyKey = DependencyProperty.RegisterReadOnly(
+        nameof(MenuText), typeof(string), typeof(LogTextView), new PropertyMetadata(string.Empty));
+
+    /// <inheritdoc cref="MenuTextPropertyKey" />
+    public static readonly DependencyProperty MenuTextProperty = MenuTextPropertyKey.DependencyProperty;
+
+    /// <summary>
     /// 创建没有内容的控件
     /// </summary>
     public LogTextView()
@@ -54,6 +64,9 @@ public sealed class LogTextView : RichTextBox
         get => (bool)GetValue(IsFollowingProperty);
         set => SetValue(IsFollowingProperty, value);
     }
+
+    /// <inheritdoc cref="MenuTextPropertyKey" />
+    public string MenuText => (string)GetValue(MenuTextProperty);
 
     /// <summary>
     /// 换成另一份日志，例如切换了账号：重新显示全部内容并回到最新
@@ -160,6 +173,18 @@ public sealed class LogTextView : RichTextBox
         {
             SetCurrentValue(IsFollowingProperty, e.VerticalOffset + e.ViewportHeight >= e.ExtentHeight - 1);
         }
+    }
+
+    /// <summary>
+    /// 打开菜单前记下它针对的文字
+    /// </summary>
+    protected override void OnContextMenuOpening(ContextMenuEventArgs e)
+    {
+        var range = Selection.IsEmpty && GetPositionFromPoint(Mouse.GetPosition(this), true)?.Paragraph is { } line
+            ? new TextRange(line.ContentStart, line.ContentEnd)
+            : Selection;
+        SetValue(MenuTextPropertyKey, range.Text.Trim());
+        base.OnContextMenuOpening(e);
     }
 
     /// <summary>

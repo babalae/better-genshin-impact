@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using BetterGenshinImpact.Core.Llm;
 using BetterGenshinImpact.Service.Agent.Model;
+using Microsoft.Extensions.AI;
 
 namespace BetterGenshinImpact.UnitTest.ServiceTests.Agent;
 
@@ -24,7 +25,7 @@ public sealed class AgentReasoningTests
             Reply("想三", new JsonObject { ["content"] = "完成。" }),
             Reply("想四", new JsonObject { ["content"] = "不客气。" }));
         using var environment = new AgentTestEnvironment();
-        var service = environment.CreateService(_ => new LlmConnection(LlmProvider.OpenAiCompatible, server.Endpoint, "key", "test").CreateClient());
+        var service = environment.CreateService(_ => new LlmConnection(LlmApi.OpenAi, server.Endpoint, "key", "test").CreateClient());
 
         await service.SendAsync("清理计划");
         Assert.Empty(service.Conversation.Items.OfType<AgentNotice>().Select(notice => notice.Text));
@@ -38,6 +39,45 @@ public sealed class AgentReasoningTests
         Assert.Equal(["完成。", "不客气。"], service.Conversation.Items.OfType<AgentReply>().Select(reply => reply.Text));
         Assert.Equal(["想一", "想二", "想三"], server.LastReasoning);
         Assert.Equal(isAllowed ? 2 : 1, environment.Operations.Calls.Count(call => call.StartsWith("delete", StringComparison.Ordinal)));
+    }
+
+    /// <summary>对话中途换模型：去掉原来模型的思考内容；新模型也要求思考内容时，之前的每条消息都补上占位文字。</summary>
+    [Fact]
+    public async Task SwitchedModel_ShouldNotReceiveOldReasoning()
+    {
+        using var first = new ThinkingServer(Reply("想一", Call(0, "c1", "system_status")), Reply("想二", new JsonObject { ["content"] = "没有任务。" }));
+        using var second = new ThinkingServer(Reply("想三", new JsonObject { ["content"] = "不客气。" }), Reply("想四", new JsonObject { ["content"] = "再见。" }));
+        using var environment = new AgentTestEnvironment();
+        var other = environment.AddModel(new LlmModel { Name = "other", ReturnsReasoning = true });
+        var service = environment.CreateService(connection => (connection with
+        {
+            Endpoint = connection.Model == other.Model ? second.Endpoint : first.Endpoint
+        }).CreateClient());
+
+        await service.SendAsync("在运行什么");
+        environment.Config.AgentConfig.SelectedModel = other;
+        await service.SendAsync("谢谢");
+        Assert.Equal([" ", " "], second.LastReasoning);
+        await service.SendAsync("再见");
+        Assert.Equal([" ", " ", "想三"], second.LastReasoning);
+        Assert.Equal(["没有任务。", "不客气。", "再见。"], service.Conversation.Items.OfType<AgentReply>().Select(reply => reply.Text));
+    }
+
+    /// <summary>换成 Claude 时，其他服务的调用编号含有它不接受的字符；改写后调用和结果仍然对应。</summary>
+    [Fact]
+    public async Task ToolCallIds_ShouldBeAcceptedByAnthropic()
+    {
+        using var client = new ScriptedChatClient().Reply(new TextContent("好。"));
+        ChatMessage[] messages =
+        [
+            new(ChatRole.Assistant, [new FunctionCallContent("functions.get_time:0", "get_time")]),
+            new(ChatRole.Tool, [new FunctionResultContent("functions.get_time:0", "12:00")])
+        ];
+        await new ToolCallIdChatClient(client).GetStreamingResponseAsync(messages).ToChatResponseAsync();
+
+        var contents = client.Requests[^1].SelectMany(message => message.Contents).ToArray();
+        Assert.Equal("functions_get_time_0", contents.OfType<FunctionCallContent>().Single().CallId);
+        Assert.Equal("functions_get_time_0", contents.OfType<FunctionResultContent>().Single().CallId);
     }
 
     /// <summary>一次回复：先是思考内容，然后是文字或调用。</summary>

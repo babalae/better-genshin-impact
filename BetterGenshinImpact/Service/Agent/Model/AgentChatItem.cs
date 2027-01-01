@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -14,13 +15,32 @@ namespace BetterGenshinImpact.Service.Agent.Model;
 [JsonDerivedType(typeof(AgentStepGroup), "steps")]
 [JsonDerivedType(typeof(AgentApproval), "approval")]
 [JsonDerivedType(typeof(AgentNotice), "notice")]
+[JsonDerivedType(typeof(AgentRun), "run")]
 public abstract class AgentChatItem : ObservableObject;
+
+/// <summary>针对某个账号的内容。</summary>
+public abstract partial class AgentAccountItem : AgentChatItem
+{
+    /// <summary>账号 ID；与账号无关时为 null。</summary>
+    public string? AccountId { get; init; }
+
+    /// <summary>窗口现在是否显示着别的账号；此时提供“切换查看”。</summary>
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private bool _isElsewhere;
+}
 
 /// <summary>用户发送的内容。</summary>
 public sealed class AgentUserMessage : AgentChatItem
 {
-    /// <summary>文字。</summary>
+    /// <summary>文字；只发送图片时为空。</summary>
     public required string Text { get; init; }
+
+    /// <summary>一起发送的图片。</summary>
+    public IReadOnlyList<AgentImage> Images { get; set; } = [];
+
+    /// <summary>是否还没有交给模型。</summary>
+    public bool IsPending { get; set; }
 }
 
 /// <summary>助手的一段回复。</summary>
@@ -34,6 +54,16 @@ public sealed partial class AgentReply : AgentChatItem
     [ObservableProperty]
     [property: JsonIgnore]
     private bool _isStreaming;
+
+    /// <summary>界面是否正在逐字显示；生成完毕后，可能还有文字没有显示出来。</summary>
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private bool _isTyping;
+
+    /// <summary>逐字显示时已经出现的文字。</summary>
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private string _typedText = string.Empty;
 }
 
 /// <summary>软件给出的提示，例如已停止或连接失败。</summary>
@@ -70,6 +100,9 @@ public sealed partial class AgentStep : ObservableObject
     /// <summary>调用标识，用来对应结果。</summary>
     public required string CallId { get; init; }
 
+    /// <summary>操作 ID。</summary>
+    public string OperationId { get; init; } = string.Empty;
+
     /// <summary>名称。</summary>
     public required string Title { get; init; }
 
@@ -79,11 +112,6 @@ public sealed partial class AgentStep : ObservableObject
     /// <summary>结果的开头部分；还没有完成时为空。</summary>
     [ObservableProperty]
     private string _result = string.Empty;
-
-    /// <summary>截取的画面，让用户看到发给模型的是什么；不保存，重新打开对话后为 null。</summary>
-    [ObservableProperty]
-    [property: JsonIgnore]
-    private byte[]? _image;
 
     /// <summary>状态。</summary>
     [ObservableProperty]
@@ -116,7 +144,8 @@ public sealed partial class AgentStepGroup : AgentChatItem
 /// <param name="Location">所在位置，例如设置页上的卡片；没有时为 null。</param>
 /// <param name="OldValue">改前的值；不是修改时为 null。</param>
 /// <param name="NewValue">改后的值，或参数的内容。</param>
-public sealed record AgentApprovalRow(string Name, string? Location, string? OldValue, string NewValue);
+/// <param name="Setting">修改的设置，为相对全部配置的属性路径，用来在设置页上找到它；不是设置时为 null。</param>
+public sealed record AgentApprovalRow(string Name, string? Location, string? OldValue, string NewValue, string? Setting = null);
 
 /// <summary>确认卡片的状态。</summary>
 public enum AgentApprovalStatus
@@ -148,7 +177,7 @@ public enum AgentApprovalStatus
 public sealed record AgentChangeBackup(string Target, JsonObject Before, JsonObject? After, string? Account = null);
 
 /// <summary>一次会产生影响的操作，按模式先问用户或直接执行。内容由程序按实际参数生成，不使用模型写的说明。</summary>
-public sealed partial class AgentApproval : AgentChatItem
+public sealed partial class AgentApproval : AgentAccountItem
 {
     /// <summary>调用标识，用来对应结果。</summary>
     public required string CallId { get; init; }
@@ -164,6 +193,10 @@ public sealed partial class AgentApproval : AgentChatItem
 
     /// <summary>具体内容。</summary>
     public IReadOnlyList<AgentApprovalRow> Rows { get; init; } = [];
+
+    /// <summary>账号名称，取自具体内容；与账号无关，或只有一个账号时为 null。</summary>
+    [JsonIgnore]
+    public string? AccountName => Rows.FirstOrDefault(row => row.Name == AgentApprovalDescriber.AccountRowName)?.NewValue;
 
     /// <summary>对话框架的确认请求，允许后交还给它继续执行。</summary>
     public JsonElement Request { get; init; }
@@ -194,10 +227,9 @@ public sealed partial class AgentApproval : AgentChatItem
     [ObservableProperty]
     private string? _message;
 
-    /// <summary>截取的画面，让用户看到发给模型的是什么；不保存，重新打开对话后为 null。</summary>
+    /// <summary>截取的画面，让用户看到发给模型的是什么；不是截图时为 null。</summary>
     [ObservableProperty]
-    [property: JsonIgnore]
-    private byte[]? _image;
+    private AgentImage? _image;
 
     /// <summary>撤销所需的内容；不能撤销时为 null。</summary>
     [ObservableProperty]

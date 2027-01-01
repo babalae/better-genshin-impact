@@ -37,7 +37,7 @@ public sealed record SettingsSectionDto(string Id, string Name);
 public sealed class SettingsOperations(IAccountConfigService configs, IConfigService files) : IExternalOperations
 {
     /// <summary>开放的分类。</summary>
-    private readonly Section[] _sections =
+    private static readonly Section[] Sections =
     [
         new("auto_pick", "自动拾取", nameof(AllConfig.AutoPickConfig)),
         new("auto_skip", "自动剧情", nameof(AllConfig.AutoSkipConfig)),
@@ -60,11 +60,11 @@ public sealed class SettingsOperations(IAccountConfigService configs, IConfigSer
     ];
 
     /// <summary>列出分类。</summary>
-    [ExternalOperation("settings.list", ExternalAccessLevel.Read, "列出可以读取和修改的设置分类")]
-    public IReadOnlyList<SettingsSectionDto> List() => _sections.Select(section => new SettingsSectionDto(section.Id, section.Name)).ToArray();
+    [ExternalOperation("settings.list", ExternalEffect.Read, "列出可以读取和修改的设置分类", Permission = ExternalPermission.Settings)]
+    public IReadOnlyList<SettingsSectionDto> List() => Sections.Select(section => new SettingsSectionDto(section.Id, section.Name)).ToArray();
 
     /// <summary>读取一个分类。</summary>
-    [ExternalOperation("settings.get", ExternalAccessLevel.Read, "读取账号在一个分类中的全部设置")]
+    [ExternalOperation("settings.get", ExternalEffect.Read, "读取账号在一个分类中的全部设置", Permission = ExternalPermission.Settings)]
     public Task<JsonNode?> GetAsync(SettingsRequest request, ExternalAccount account)
     {
         var section = Find(request.Section);
@@ -72,7 +72,8 @@ public sealed class SettingsOperations(IAccountConfigService configs, IConfigSer
     }
 
     /// <summary>取得一个分类的说明。</summary>
-    [ExternalOperation("settings.describe", ExternalAccessLevel.Read, "取得一个分类的全部设置说明，格式为 JSON Schema，包括类型、默认值、可选内容，以及软件设置页上的名称和说明")]
+    [ExternalOperation("settings.describe", ExternalEffect.Read, "取得一个分类的全部设置说明，格式为 JSON Schema，包括类型、默认值、可选内容，以及软件设置页上的名称和说明",
+        Permission = ExternalPermission.Settings)]
     public async Task<JsonNode?> DescribeAsync(SettingsRequest request, CancellationToken ct)
     {
         var section = Find(request.Section);
@@ -82,7 +83,7 @@ public sealed class SettingsOperations(IAccountConfigService configs, IConfigSer
     }
 
     /// <summary>修改一个分类中的设置。</summary>
-    [ExternalOperation("settings.update", ExternalAccessLevel.Manage, "修改账号在一个分类中的若干设置，立即生效，返回修改后的全部设置；每个账号各有一份设置")]
+    [ExternalOperation("settings.update", ExternalEffect.Manage, "修改账号在一个分类中的若干设置，立即生效，返回修改后的全部设置；每个账号各有一份设置", Permission = ExternalPermission.Settings)]
     public Task<JsonNode?> UpdateAsync(UpdateSettingsRequest request, ExternalAccount account)
     {
         var section = Find(request.Section);
@@ -100,8 +101,12 @@ public sealed class SettingsOperations(IAccountConfigService configs, IConfigSer
         });
     }
 
+    /// <summary>分类在 <see cref="AllConfig"/> 中的属性名；没有这个分类时为 null。</summary>
+    /// <param name="id">分类 ID。</param>
+    public static string? FindConfigName(string id) => Sections.FirstOrDefault(section => section.Id == id)?.PropertyName;
+
     /// <summary>查找分类。</summary>
-    private Section Find(string id) => _sections.FirstOrDefault(section => section.Id == id)
+    private static Section Find(string id) => Sections.FirstOrDefault(section => section.Id == id)
         ?? throw new KeyNotFoundException($"没有可以访问的设置分类 {id}。");
 
     /// <summary>按配置文件的格式输出。</summary>

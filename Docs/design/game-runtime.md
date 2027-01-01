@@ -173,7 +173,7 @@ classDiagram
         +StartAsync(CancellationToken ct) Task~bool~
         +Start(GameRuntime runtime) bool
         +StopAsync()
-        +CloseGame()
+        +CloseGameAsync() Task
         +event Started
         +event Stopped
     }
@@ -182,7 +182,7 @@ classDiagram
         <<interface>>
         +GameRuntimeKind Kind
         +AcquireAsync(CancellationToken ct) Task~GameRuntime~
-        +CloseGame()
+        +CloseGameAsync() Task
     }
 
     class GameRuntime {
@@ -330,8 +330,8 @@ public interface IGameRuntimeProvider
     /// </summary>
     Task<GameRuntime?> AcquireAsync(CancellationToken ct);
 
-    /// <summary>关闭游戏。Win32：结束游戏进程；网页版：关闭宿主窗口</summary>
-    void CloseGame();
+    /// <summary>关闭游戏。Win32：结束游戏进程；网页版：从页面内退出后关闭宿主窗口</summary>
+    Task CloseGameAsync();
 }
 ```
 
@@ -343,7 +343,7 @@ public interface IGameRuntimeProvider
 | `Current` / `IsRunning` | 当前运行环境 |
 | `StartAsync(ct)` | 切到 UI 线程串行执行；已在运行时直接返回 true；停止请求会等待启动完成后再解绑 |
 | `Start(GameRuntime)` | 用外部构造的运行环境启动，只用于手动选窗 |
-| `StopAsync()` / `CloseGame()` | 等待启动完成后停止截图器 / 关闭游戏（转发给 Provider） |
+| `StopAsync()` / `CloseGameAsync()` | 等待启动完成后停止截图器 / 关闭游戏（转发给 Provider） |
 | `Started` / `Stopped` | 供 HomePageViewModel 管理遮罩和 MouseKeyMonitor |
 | `IsStarting` / `StartingChanged` | 正在执行 `AcquireAsync`（找窗、关联启动、网页版等待登录）。首页据此把启动按钮显示为"停止"，网页版实例显示等待提示 |
 
@@ -382,7 +382,7 @@ WinEventHook 从 Dispatcher 搬进这里，同时做两处调整：
 | --- | --- |
 | `AcquireAsync` | 按配置关闭 HDR，然后 `FindGenshinImpactHandle`。找到就 `AttachTo`；没找到时，开启了关联启动则 `StartFromLocalAsync` 后 `AttachTo`，否则提示"未找到原神窗口"并返回 null |
 | `AttachTo(hWnd)` | Activate，确认窗口没有最小化，`GameCaptureFactory.Create(配置的 CaptureMode)` 并 Start，然后组装 `GameRuntime`。输入为 `new Win32InputBackend(hWnd)` |
-| `CloseGame` | 调用 `SystemControl.CloseGameProcesses()`（原 `CloseGame` 的实现）：按进程名结束同 Session 的游戏进程 |
+| `CloseGameAsync` | 调用 `SystemControl.CloseGameProcesses()`（原 `CloseGame` 的实现）：按进程名结束同 Session 的游戏进程 |
 
 截图参数由 `GameCaptureSettings.From(AllConfig)` 集中构建，生成的就是现在 Dispatcher 里那个字典：`autoFixWin11BitBlt`、`MinUpdateIntervalMs`、`UseCpuConvert`。两个 Provider 都用它。
 
@@ -461,7 +461,7 @@ WinEventHook 从 Dispatcher 搬进这里，同时做两处调整：
 - 窗口显示后可以再隐藏或最小化，页面、截图和任务都照常运行，任务不会改变窗口的状态：
   - 隐藏（`HideToBackground`）：回到虚拟桌面之外，并从任务栏移除，只能从首页重新打开；
   - 最小化：保留在任务栏。用 WGC 截图时窗口最小化后没有画面，改为隐藏到后台（`IsWindowCaptured`）。
-- 宿主标题为"云原神 · {实例名}"。关闭宿主窗口即退出实例（`Closed` 中 `BeginInvoke(Application.Shutdown)`），`CloseGame` 也会走到这里。
+- 宿主标题为"云原神 · {实例名}"。关闭宿主窗口即退出实例（`Closed` 中 `BeginInvoke(Application.Shutdown)`），`CloseGameAsync` 也会走到这里。
 - 启动页的画面由主程序直接读取视频流的共享内存（7.4），不调用 WebView2 的页面快照 API，也不经过后台进程截图；只是显示缩放，不改变 WebView2 视口和自动化使用的 1920×1080 截图。离开启动页或主窗口最小化时不读取。
 
 初始化：
@@ -540,7 +540,17 @@ public sealed class WebPageGameWindow(CloudWebHostWindow host) : Win32GameWindow
 4. return new GameRuntime(GameRuntimeKind.WebPage, window, capture, input)
 ```
 
-`CloseGame` 关闭宿主窗口（经 Dispatcher 切到 UI 线程），宿主关闭即退出实例。`GameRuntime.Dispose` 不关闭宿主，和"停止截图器不关闭本地游戏"一致。
+`CloseGameAsync` 退出并关闭宿主窗口（经 Dispatcher 切到 UI 线程），宿主关闭即退出实例。`GameRuntime.Dispose` 不关闭宿主，和"停止截图器不关闭本地游戏"一致。
+
+关闭时先从页面内退出游戏，再销毁 WebView2。直接销毁页面时，云端要等它自己发现断线才会结束这一局：
+
+1. 停止截图器；
+2. 调用页面“退出游戏”按钮所用的方法：Pinia 中 `client` 的 `stopGame(false, false, { reason: 1 })`，第二个参数为 false 表示不弹确认框。它向云端发送 `StopGameReq` 后断开连接，约 1 秒后 `ClientCore` 离开 `StoppingGame` 状态，这时才能销毁页面，否则请求可能没有发出；
+3. 关闭窗口。
+
+- 还没有开始游戏（登录、排队）、连接已断开或网页进程已退出时跳过第 2 步；页面改版找不到方法或超过 3 秒时记 warn，照常关闭。
+- 后台进程退出前也要走这个流程（`IBackgroundRequestHandler.ExitAsync`）。直接 `Application.Shutdown` 会立即销毁窗口，来不及退出游戏。
+- 关闭期间再次获取运行环境时返回正在关闭的宿主，按已关闭处理，不会打开新窗口。
 
 ### 7.4 截图
 
@@ -672,7 +682,7 @@ Primary 的首页：截图器启动过程中（`GameRuntimeService.IsStarting`�
 | `GameRuntime` | Provider | `GameRuntimeService.StopAsync` |
 | `IGameCapture`、`IGameWindow` | Provider | `GameRuntime.Dispose` |
 | `IInputBackend` | Provider | `InputHub`（被替换时） |
-| `CloudWebHostWindow` | `WebPageRuntimeProvider` | 用户关闭 / `CloseGame`，关闭后退出实例 |
+| `CloudWebHostWindow` | `WebPageRuntimeProvider` | `CloseGameAsync`，关闭后退出实例；用户关闭窗口只是收起 |
 | `WebView2InputBridge` | `CloudWebHostWindow` | 宿主关闭时 |
 | 实例名互斥体 | `InstanceBootstrap` | 进程退出 |
 
@@ -755,7 +765,7 @@ public class TaskContext
 | --- | --- | --- |
 | `HomePageViewModel` 启动 / 停止 / 手动选窗 | 调用 `GameRuntimeService`；遮罩和 MouseKeyMonitor 放在 Started / Stopped 中处理；删除 `_hWnd` 和 `OnUiTaskStartTick`（`UiTaskStartTickEvent` 只在注释代码里被触发） | P1 |
 | `ScriptService.StartGameTask`、`ArtifactOcrDialog` | 改为 `App.GetService<GameRuntimeService>()` 并调用 `StartAsync()`，不再反向获取 ViewModel。`StartGameTask` 是静态方法，调用方里还有直接 new 出来的 `TaskRunner`，无法构造注入，P3 再处理 | P1 |
-| `SystemControl.CloseGame()` | 保留为静态入口，转发到 `GameRuntimeService.CloseGame()`。调用点（`ScriptService`:419、`OneDragonFlowViewModel` 3 处）不改，因为 `OneDragonFlowViewModel` 也会被 `TaskSettingsPageViewModel` 直接 new，无法构造注入 | P1 |
+| `SystemControl.CloseGameAsync()` | 保留为静态入口，转发到 `GameRuntimeService.CloseGameAsync()`。调用点（`ScriptService`:419、`OneDragonFlowViewModel` 3 处）不改，因为 `OneDragonFlowViewModel` 也会被 `TaskSettingsPageViewModel` 直接 new，无法构造注入 | P1 |
 | `TaskTriggerDispatcher.Start` | `Start(GameRuntime, interval)`：只负责加载触发器、订阅 ViewportChanged、启动定时器；截图器和钩子移出 | P1 |
 | `TaskTriggerDispatcher.Tick` | 每帧检查 `Window.IsAlive`；最小化和前台判断改用 `Window` 的成员；`RequiresForeground == false` 时，失焦也执行全部触发器；遮罩白名单改为"前台属于本进程或游戏进程，或者是 Idle" | P1 |
 | `TaskTriggerDispatcher.SyncMaskWindowPosition` / `GlobalGameCapture` | 分别改读 `Window.Viewport` 和 `Runtime.Capture` | P1 |
@@ -908,7 +918,7 @@ P3：渐进收敛。
 | 6 | 任务运行中最小化宿主，再从任务栏还原 | 任务继续，首页预览不冻结；宿主不会自动弹出；遮罩隐藏 |
 | 20 | 任务运行中从首页隐藏、重新打开宿主 | 任务继续；隐藏后不在任务栏；首页入口随窗口状态切换 |
 | 21 | 使用 WGC 时最小化宿主 | 窗口隐藏到后台并从任务栏移除，截图不中断 |
-| 7 | 任务运行中关闭宿主窗口 | 没有卡住的按键，实例进程退出 |
+| 7 | 任务运行中从启动页关闭云原神 | 没有卡住的按键；日志出现“已退出云原神”，随后实例进程退出 |
 | 8 | 同时运行实例「A」「B」和 Primary | 各自登录不同账号，任务、遮罩、输入互不干扰 |
 | 9 | 实例「A」运行时再次启动「A」 | Primary 禁用启动按钮；手动用命令行启动时提示已在运行 |
 | 10 | 在实例「A」中通过设置页重启 | 重启后仍然是「A」，登录态保留 |

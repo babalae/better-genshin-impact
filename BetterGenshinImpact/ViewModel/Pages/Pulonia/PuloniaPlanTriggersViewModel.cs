@@ -113,9 +113,8 @@ public partial class PuloniaPlanTriggersViewModel : ObservableObject, IDisposabl
     private void Refresh(bool force = false)
     {
         var document = Document;
-        var revision = document is null ? "" : document.Id + "/"
-            + string.Join("|", document.Plan.Triggers.Select(trigger
-                => trigger.Id + ":" + trigger.ActivatedAtUtc.UtcTicks));
+        // 比较完整内容：在别处修改计划时，触发器的内容可能变化而启用时间不变
+        var revision = document is null ? "" : document.Id + "/" + PuloniaTaskJson.Write(document.Plan.Triggers);
         if (!force && revision == _triggerListRevision)
         {
             UpdateTriggerStatus();

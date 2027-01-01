@@ -25,6 +25,11 @@ internal interface IInstanceConnectionOwner
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// 已接受退出请求并写回响应，开始结束本进程，不等待完成。
+    /// </summary>
+    void OnExitAccepted();
+
+    /// <summary>
     /// 在桌面分身中执行一批相对鼠标移动。
     /// </summary>
     /// <returns>是否已由游戏接收</returns>

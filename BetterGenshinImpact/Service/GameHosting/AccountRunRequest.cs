@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using BetterGenshinImpact.Pulonia.Models;
 
@@ -20,6 +21,37 @@ public sealed record AccountRunRequest(PuloniaTaskRequest Request, IReadOnlyList
     /// 是否由用户在界面上发起：可以等用户登录或换账号，失败时弹窗说明；只为一个账号运行时，做完后不关闭游戏。
     /// </summary>
     public bool IsAttended { get; init; }
+
+    /// <summary>同一个账号的同一计划还没有做完时怎么办。</summary>
+    public UnfinishedRunPolicy UnfinishedPolicy { get; init; }
+}
+
+/// <summary>
+/// 同一个账号的同一计划还没有做完时，又要求开始它。由运行调度在加入队列的同时判断，几个来源同时提交也不会重复。
+/// </summary>
+public enum UnfinishedRunPolicy
+{
+    /// <summary>照常排队，用于用户自己点“开始”。</summary>
+    Queue,
+
+    /// <summary>跳过还没有做完的账号。</summary>
+    SkipUnfinished,
+
+    /// <summary>跳过已经有一个在排队的账号，因此最多再排一个。</summary>
+    SkipQueued,
+
+    /// <summary>只要有一个账号还没有做完，就全部不开始，抛出 <see cref="RunUnfinishedException"/>。</summary>
+    Reject
+}
+
+/// <summary>
+/// 计划还没有做完，按要求没有重复开始。
+/// </summary>
+/// <param name="run">还没有做完的运行</param>
+public sealed class RunUnfinishedException(PuloniaTaskRunView run) : Exception($"计划“{run.PlanName}”还没有跑完。")
+{
+    /// <summary>还没有做完的运行。</summary>
+    public PuloniaTaskRunView Run { get; } = run;
 }
 
 /// <summary>

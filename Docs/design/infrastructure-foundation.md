@@ -654,7 +654,7 @@ public static class HttpClientNames
 | Download | 不限，由下载服务控制首包和停滞超时 | `BetterGI/{版本}` | 关闭自动解压缩，避免与续传的字节偏移冲突 |
 | Notification | 30 秒 | `BetterGI/{版本}` | |
 | Script | 60 秒 | 由脚本请求头决定 | 关闭自动重定向，由 `Http.cs` 逐跳校验允许列表，最多 5 跳 |
-| AiProvider | 20 秒 | SDK 默认 | 关闭自动重定向，沿用 `AutoComboModelListFetcher` 现有配置 |
+| AiProvider | 20 秒 | SDK 默认 | 关闭自动重定向，沿用 `LlmModelListFetcher` 现有配置 |
 
 所有客户端共用同一种主处理器：`SocketsHttpHandler`，`Proxy = appWebProxy`，`AutomaticDecompression = All`（Download 除外），`PooledConnectionLifetime = 5 分钟`，`ConnectTimeout = 15 秒`。
 
@@ -695,7 +695,7 @@ services.AddHttpClient(HttpClientNames.Default, c => c.Timeout = TimeSpan.FromSe
 | `NotificationService` 共享客户端，Bark、xxtui、WechatClawbot、QqWebSocketHelper 的 HTTP 部分 | Notification |
 | `TelegramNotifier` | 启用独立代理时保留自建客户端；未启用时使用 Notification |
 | `Core/Script/Dependence/Http.cs` | Script；请求头改为写在 `HttpRequestMessage` 上 |
-| `AutoComboModelListFetcher` | AiProvider |
+| `LlmModelListFetcher` | AiProvider |
 
 ### 6.5 HTTP 以外的连接
 

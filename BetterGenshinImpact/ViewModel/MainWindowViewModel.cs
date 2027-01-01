@@ -16,6 +16,7 @@ using BetterGenshinImpact.View;
 using BetterGenshinImpact.View.Pages;
 using BetterGenshinImpact.View.Windows;
 using BetterGenshinImpact.ViewModel.Pages;
+using BetterGenshinImpact.ViewModel.Pages.Agent;
 using BetterGenshinImpact.ViewModel.Pages.Plugins;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -143,6 +144,11 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
     public DownloadCenterViewModel DownloadCenter { get; }
 
     /// <summary>
+    /// 右侧的 AI 助手，由标题栏按钮打开
+    /// </summary>
+    public AgentSidePanelViewModel AgentSidePanel { get; }
+
+    /// <summary>
     /// “快速查找”窗口，由标题栏按钮打开
     /// </summary>
     private readonly ICommandPaletteService _commandPalette;
@@ -155,6 +161,7 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
         InferenceRuntimeService inferenceRuntime,
         DownloadCenterViewModel downloadCenter,
         AccountSwitcherViewModel accountSwitcher,
+        AgentSidePanelViewModel agentSidePanel,
         ICommandPaletteService commandPalette,
         IGuideWindowService guideWindowService,
         PatchSession patchSession,
@@ -164,6 +171,7 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
         _patchPlugins = patchPlugins;
         DownloadCenter = downloadCenter;
         AccountSwitcher = accountSwitcher;
+        AgentSidePanel = agentSidePanel;
         _commandPalette = commandPalette;
         _guideWindowService = guideWindowService;
         _inferenceDiagnostics = inferenceDiagnostics;

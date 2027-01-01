@@ -24,7 +24,7 @@ namespace BetterGenshinImpact.Service.ExternalAccess.Operations;
 internal sealed class SettingsDescriber(string taskType, IReadOnlyList<string> strategies)
 {
     /// <summary>设置页上的设置项，键为相对全部配置的属性路径。</summary>
-    private static readonly Lazy<IReadOnlyDictionary<string, (SettingXamlItem Item, SettingXamlBinding Binding)>> PageItems = new(SettingSearchIndex.LoadBindings);
+    private static readonly Lazy<IReadOnlyDictionary<string, SettingBinding>> PageItems = new(SettingSearchIndex.LoadBindings);
 
     /// <summary>与配置文件一致的 JSON 选项；补上类型信息来源，还没有读写过配置时也能使用。</summary>
     private static readonly JsonSerializerOptions JsonOptions = new(ConfigService.JsonOptions)
@@ -103,7 +103,7 @@ internal sealed class SettingsDescriber(string taskType, IReadOnlyList<string> s
         }
 
         // 一行有多个控件时，行的名称不一定是在说这一个
-        var (item, binding) = entry;
+        var (_, item, binding) = entry;
         var isShared = item.Bindings.Count > 1;
         SetText(schema, "title", isShared ? registeredName ?? binding.Label ?? item.Path[^1] : item.Path[^1]);
         SetText(schema, "description", isShared || item.Description.Length == 0 ? description : item.Description);

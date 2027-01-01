@@ -3,6 +3,7 @@ using BetterGenshinImpact.Service.ExternalAccess.Events;
 using BetterGenshinImpact.Service.ExternalAccess.Mcp;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -88,9 +89,24 @@ internal sealed class ExternalWebServer(
         builder.Services.AddCors();
         if (features.Mcp)
         {
-            builder.Services.AddMcpServer()
-                .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
-                .WithTools(operations.Available.Select(operation => new ExternalMcpTool(operations, operation)));
+            var tools = operations.Available.Where(operation => operation.Info.Permission != ExternalPermission.None)
+                .Select(operation => new ExternalMcpTool(operations, operation)).ToArray();
+            builder.Services.AddMcpServer().WithHttpTransport(options =>
+            {
+                options.SessionMode = HttpServerSessionMode.Stateless;
+                // 无状态时每个请求都会执行；令牌没有权限的工具既不列出，也不能调用。
+                // 工具说明会占用外部 AI 的上下文，用户可以用受限令牌减少工具
+                options.ConfigureSessionOptions = (context, server, _) =>
+                {
+                    server.ToolCollection = [];
+                    foreach (var tool in tools.Where(tool => context.GetPermissions().HasFlag(tool.Permission)))
+                    {
+                        server.ToolCollection.Add(tool);
+                    }
+
+                    return Task.CompletedTask;
+                };
+            });
         }
 
         var app = builder.Build();
@@ -104,7 +120,9 @@ internal sealed class ExternalWebServer(
         if (features.LogSocket)
         {
             app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
-            app.Map(ExternalHttpPipeline.LogSocketPath, logSocket.HandleAsync);
+            app.Map(ExternalHttpPipeline.LogSocketPath, (HttpContext context) => context.GetPermissions().HasFlag(ExternalPermission.Software)
+                ? logSocket.HandleAsync(context)
+                : ExternalHttpEndpoints.WriteErrorAsync(context, ExternalHttpEndpoints.CreateForbidden(ExternalPermission.Software)));
         }
 
         if (features.Mcp)

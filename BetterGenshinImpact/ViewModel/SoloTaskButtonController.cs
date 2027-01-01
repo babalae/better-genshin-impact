@@ -88,7 +88,7 @@ public sealed class SoloTaskButtonController
     }
 
     /// <summary>
-    /// 按参数对象生成启动定义。生成前把配置落盘：任务从文件读取用到的其余配置
+    /// 按参数对象生成启动定义
     /// </summary>
     /// <param name="taskId">任务标识</param>
     /// <param name="param">参数对象，类型必须是该任务的参数类型</param>
@@ -96,7 +96,6 @@ public sealed class SoloTaskButtonController
     public SoloTaskStartDefinition CreateDefinition(string taskId, object param)
     {
         var descriptor = _registry.Get(taskId);
-        _configService.Flush();
         return new SoloTaskStartDefinition
         {
             TaskId = taskId,

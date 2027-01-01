@@ -215,8 +215,10 @@ public class ConfigService : IConfigService, IAccountConfigService
     /// </summary>
     public void Flush() => Flush(showDialogOnError: true);
 
-    /// <inheritdoc />
-    public AllConfig Read()
+    /// <summary>
+    /// 从磁盘重新读取一份独立的配置，用于取得主程序刚保存的内容；修改它不会保存
+    /// </summary>
+    private AllConfig Read()
     {
         var software = ReadSoftware(out var json);
         var accountId = software.CurrentAccountId = _backgroundAccountId ?? software.CurrentAccountId;
@@ -236,13 +238,15 @@ public class ConfigService : IConfigService, IAccountConfigService
     public AllConfig GetFor(string accountId)
     {
         var current = Get();
+        if (accountId.Length == 0)
+        {
+            // 账号列表读不出时没有账号，只有内存中的这一份
+            return current;
+        }
+
         lock (_gate)
         {
-            if (accountId == current.Software.CurrentAccountId)
-            {
-                return current;
-            }
-
+            // 窗口当前的账号也不返回界面用的那一份：它会随窗口换成别的账号，而调用方要的始终是这个账号
             if (!_views.TryGetValue(accountId, out var view))
             {
                 _views[accountId] = view = new AllConfig(current.Software, GetOrCreateAccount(accountId, _currentAccount));
@@ -385,6 +389,11 @@ public class ConfigService : IConfigService, IAccountConfigService
                 _currentAccount = ReferenceEquals(_currentAccount, target.Value) ? copy : _currentAccount;
                 _runtimeAccount = ReferenceEquals(_runtimeAccount, target.Value) ? copy : _runtimeAccount;
                 _gameAccount = ReferenceEquals(_gameAccount, target.Value) ? copy : _gameAccount;
+            }
+
+            if (_views.TryGetValue(targetId, out var view))
+            {
+                view.UseAccount(copy);
             }
         }
 

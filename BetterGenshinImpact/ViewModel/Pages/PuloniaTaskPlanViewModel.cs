@@ -2,6 +2,7 @@ using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading;
@@ -147,7 +148,15 @@ public partial class PuloniaTaskPlanViewModel : ViewModel, IDropTarget
         Session.StatusReported += (_, message) => StatusMessage = message;
         Session.DocumentChanged += OnSessionDocumentChanged;
         Session.PropertyChanged += OnSessionPropertyChanged;
-        Session.Documents.CollectionChanged += (_, _) => RefreshReferencePlans();
+        Session.Documents.CollectionChanged += OnDocumentsChanged;
+    }
+
+    /// <summary>计划增删后更新可以引用的计划；当前计划被删除（包括在别处删除）时选中相邻的计划。</summary>
+    private void OnDocumentsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (SelectedDocument is { IsDeleted: true })
+            SelectedDocument = Documents.Count == 0 ? null : Documents[Math.Clamp(e.OldStartingIndex, 0, Documents.Count - 1)];
+        RefreshReferencePlans();
     }
 
     /// <summary>

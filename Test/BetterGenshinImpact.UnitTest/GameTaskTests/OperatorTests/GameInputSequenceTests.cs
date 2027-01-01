@@ -128,6 +128,26 @@ public class GameInputSequenceTests
             => Assert.ThrowsAsync<ArgumentException>(() => performer.PerformAsync(runtime, steps, false, CancellationToken.None));
     }
 
+    /// <summary>停止对已经提交的每一组动作都有效，包括还在排队的；之后提交的照常执行。</summary>
+    [Fact]
+    public async Task Performer_StopShouldIncludeQueued()
+    {
+        var runtime = TestGameRuntime.Create(new FakeSystemInfo(new RECT(0, 0, 1920, 1080), 1) { CaptureAreaRect = new RECT(0, 0, 1920, 1080) });
+        var stopService = new TaskStopService(NullLogger<TaskStopService>.Instance);
+        var performer = new GameInputPerformer(stopService, NullLogger<GameInputPerformer>.Instance);
+        // 等待不发送输入；时间远长于停止所需的时间，没有停下时会超时
+        var running = Perform(30_000);
+        var queued = Perform(30_000);
+
+        stopService.StopAll(TaskStopReason.UserRequested);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => running.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => queued.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Perform(1).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Task Perform(int durationMs)
+            => performer.PerformAsync(runtime, [new GameInputStep(GameInputStepType.Wait, DurationMs: durationMs)], false, CancellationToken.None);
+    }
+
     /// <summary>按对外接口的规则读取请求。</summary>
     private static PerformInputRequest Read(string json) => JsonSerializer.Deserialize<PerformInputRequest>(json, ExternalAccessJson.ReadOptions)!;
 

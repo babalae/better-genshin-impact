@@ -52,7 +52,7 @@ public sealed class AgentCodeOperations
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(500);
 
     /// <summary>搜索源码。</summary>
-    [ExternalOperation("code.search", ExternalAccessLevel.Read, "在 BetterGI 当前版本的源码中搜索，返回文件、行号和该行内容")]
+    [ExternalOperation("code.search", ExternalEffect.Read, "在 BetterGI 当前版本的源码中搜索，返回文件、行号和该行内容")]
     public string Search(SearchCodeRequest request, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.Query))
@@ -88,7 +88,7 @@ public sealed class AgentCodeOperations
     }
 
     /// <summary>读取源码。</summary>
-    [ExternalOperation("code.read", ExternalAccessLevel.Read, "读取 BetterGI 当前版本的一个源码文件，返回带行号的内容")]
+    [ExternalOperation("code.read", ExternalEffect.Read, "读取 BetterGI 当前版本的一个源码文件，返回带行号的内容")]
     public string Read(ReadCodeRequest request)
     {
         using var archive = AgentSourceArchive.Open();
@@ -112,7 +112,7 @@ public sealed class AgentCodeOperations
     }
 
     /// <summary>列出目录。</summary>
-    [ExternalOperation("code.list", ExternalAccessLevel.Read, "列出 BetterGI 当前版本源码的一个目录")]
+    [ExternalOperation("code.list", ExternalEffect.Read, "列出 BetterGI 当前版本源码的一个目录")]
     public string List(ListCodeRequest request)
     {
         using var archive = AgentSourceArchive.Open();

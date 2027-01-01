@@ -31,7 +31,7 @@ public interface IPuloniaTaskService
     /// </summary>
     /// <param name="request">要运行什么。</param>
     /// <param name="context">为谁运行；为空时为当前账号，并由本服务生成运行 ID。</param>
-    /// <param name="transientPlan">不保存的计划，用于快速运行；为空时读取请求中的已保存计划。</param>
+    /// <param name="transientPlan">已经固定内容的计划：运行调度在轮到时读取的，或快速运行中不保存的；为空时读取请求中的已保存计划。</param>
     /// <param name="ct">取消令牌。</param>
     /// <returns>运行 ID（形如 <c>run_yyyyMMdd-HHmmss-xxxx</c>）。</returns>
     Task<string> EnqueueAsync(PuloniaTaskRequest request, PuloniaRunContext? context = null, PuloniaTaskPlan? transientPlan = null,

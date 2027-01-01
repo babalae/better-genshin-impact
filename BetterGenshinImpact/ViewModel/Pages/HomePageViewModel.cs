@@ -12,6 +12,7 @@ using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.Service.Logging;
 using BetterGenshinImpact.View.Windows;
 using BetterGenshinImpact.ViewModel.Games;
+using BetterGenshinImpact.ViewModel.Pages.Agent;
 using BetterGenshinImpact.ViewModel.Pages.Pulonia;
 using BetterGenshinImpact.ViewModel.Pages.View;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -129,7 +130,8 @@ public partial class HomePageViewModel : ViewModel, IDisposable
         IBannerImageService bannerImageService,
         InferenceRuntimeService inferenceRuntime,
         HardwareAccelerationViewModelFactory hardwareAccelerationFactory,
-        LogHub logHub)
+        LogHub logHub,
+        AgentSidePanelViewModel agent)
     {
         _games = games;
         _accounts = accounts;
@@ -141,7 +143,7 @@ public partial class HomePageViewModel : ViewModel, IDisposable
         _bannerImageService = bannerImageService;
         Preview = new GamePreviewViewModel(games, childSessionService, _logger);
         Config = configService.Get();
-        GameLog = new GameLogViewModel(logHub, Config.CommonConfig);
+        GameLog = new GameLogViewModel(logHub, Config.CommonConfig, agent.AskAsync);
         _appliedCaptureModes = (Config.CaptureMode, Config.CloudWebCaptureMode);
         RefreshGenshinStartArgsSummary();
         ReadGameInstallPath();

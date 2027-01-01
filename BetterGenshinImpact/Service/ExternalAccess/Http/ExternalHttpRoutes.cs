@@ -8,7 +8,7 @@ namespace BetterGenshinImpact.Service.ExternalAccess.Http;
 /// <param name="OperationId">对应的操作 ID。</param>
 public sealed record ExternalHttpRoute(string Method, string Pattern, string OperationId);
 
-/// <summary>HTTP 地址与操作的对应表；每个操作对应一条路由，由单元测试保证没有遗漏。</summary>
+/// <summary>HTTP 地址与操作的对应表；除只在内部使用的以外，每个操作对应一条路由，由单元测试保证没有遗漏。</summary>
 public static class ExternalHttpRoutes
 {
     /// <summary>全部路由。</summary>
@@ -23,6 +23,7 @@ public static class ExternalHttpRoutes
 
         // 账号、路线完成记录与库存
         new("GET", "/accounts", "accounts.list"),
+        new("PUT", "/accounts/{account}/place", "accounts.setPlace"),
         new("GET", "/accounts/{account}/route-completions", "accounts.listRouteCompletions"),
         new("DELETE", "/accounts/{account}/route-completions", "accounts.clearRouteCompletions"),
         new("GET", "/accounts/{account}/inventory", "accounts.getInventory"),
@@ -86,8 +87,6 @@ public static class ExternalHttpRoutes
         new("GET", "/scripts", "scripts.list"),
         new("GET", "/scripts/detail", "scripts.get"),
         new("POST", "/script-runs", "scripts.run"),
-        new("GET", "/script-groups", "scriptGroups.list"),
-        new("POST", "/script-groups/{name}/run", "scriptGroups.run"),
 
         // 设置
         new("GET", "/settings", "settings.list"),

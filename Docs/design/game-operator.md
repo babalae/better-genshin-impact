@@ -37,18 +37,18 @@
 
 ## 3. 操作
 
-| 操作 | HTTP | 级别 | 用途 |
+| 操作 | HTTP | 权限 | 用途 |
 | --- | --- | --- | --- |
-| `runtime.screenshot` | `GET /runtime/screenshot` | 只读 | 截图，新增只截一块区域 |
-| `screen.getState` | `GET /screen/state` | 只读 | 是否在前台、画面大小、在哪个界面 |
-| `screen.readText` | `GET /screen/texts` | 只读 | 识别文字和位置，可等待文字出现 |
-| `screen.findImage` | `GET /screen/images` | 只读 | 找图，可等待图片出现 |
-| `screen.listTemplates` | `GET /screen/templates` | 只读 | 列出模板；软件自带的识别图可以直接用 |
-| `screen.saveTemplate` | `PUT /screen/templates/{name}` | 控制 | 从画面截取或上传一张模板 |
-| `screen.getColor` | `GET /screen/color` | 只读 | 一个位置的颜色 |
-| `screen.findColor` | `GET /screen/color-blocks` | 只读 | 颜色相近的部分及其比例 |
-| `runtime.activateWindow` | `POST /runtime/activate-window` | 控制 | 切到前台 |
-| `input.perform` | `POST /input` | 控制 | 依次执行一组键鼠动作 |
+| `runtime.screenshot` | `GET /runtime/screenshot` | 操作游戏 | 截图，新增只截一块区域 |
+| `screen.getState` | `GET /screen/state` | 操作游戏 | 是否在前台、画面大小、在哪个界面 |
+| `screen.readText` | `GET /screen/texts` | 操作游戏 | 识别文字和位置，可等待文字出现 |
+| `screen.findImage` | `GET /screen/images` | 操作游戏 | 找图，可等待图片出现 |
+| `screen.listTemplates` | `GET /screen/templates` | 操作游戏 | 列出模板；软件自带的识别图可以直接用 |
+| `screen.saveTemplate` | `PUT /screen/templates/{name}` | 操作游戏 | 从画面截取或上传一张模板 |
+| `screen.getColor` | `GET /screen/color` | 操作游戏 | 一个位置的颜色 |
+| `screen.findColor` | `GET /screen/color-blocks` | 操作游戏 | 颜色相近的部分及其比例 |
+| `runtime.activateWindow` | `POST /runtime/activate-window` | 操作游戏 | 切到前台 |
+| `input.perform` | `POST /input` | 操作游戏 | 依次执行一组键鼠动作 |
 
 参数和示例见[外部接口文档](../api/external-api.md#看画面和操作键鼠)。
 
@@ -111,7 +111,7 @@ GameTask/Operator                   GameScreenFrame：一帧画面上的识别
 其他限制：
 
 - 不能按 Windows 键；一次最多 100 个动作、60 秒。
-- 按停止快捷键可以随时停下。
+- 按停止快捷键可以随时停下。停止之前提交的全部动作都不再执行，包括还在排队和正在切换窗口的。
 - 截图和识别文字都会遮住右下角的 UID；昵称、聊天等其他内容不遮。
 - 对外接口仍只监听本机并要求令牌。助手操作前先问用户，见 [AI 助手](ai-agent.md)第 14 节。
 

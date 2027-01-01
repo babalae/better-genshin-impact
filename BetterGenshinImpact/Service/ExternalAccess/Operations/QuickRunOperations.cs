@@ -46,7 +46,7 @@ public sealed record RunStartedDto(string RunId);
 public sealed class QuickRunOperations(QuickRunService service, AccountRunScheduler scheduler) : IExternalOperations
 {
     /// <summary>搜索可以运行的内容。</summary>
-    [ExternalOperation("quickRun.search", ExternalAccessLevel.Read, "按名称搜索可以快速运行的内容；搜索角色或武器时返回它们需要的材料")]
+    [ExternalOperation("quickRun.search", ExternalEffect.Read, "按名称搜索可以快速运行的内容；搜索角色或武器时返回它们需要的材料", Permission = ExternalPermission.Tasks)]
     public async Task<IReadOnlyList<QuickRunItemDto>> SearchAsync(SearchQuickRunRequest request, ExternalAccount account, CancellationToken ct)
     {
         var quickRun = await LoadAsync(account, ct).ConfigureAwait(false);
@@ -55,7 +55,8 @@ public sealed class QuickRunOperations(QuickRunService service, AccountRunSchedu
     }
 
     /// <summary>运行一项内容。</summary>
-    [ExternalOperation("quickRun.start", ExternalAccessLevel.Control, "为账号运行一项内容，返回运行 ID；游戏没有打开时自动打开，已有任务时排队，之后用 runs.get 查看进度", StartsBackgroundWork = true)]
+    [ExternalOperation("quickRun.start", ExternalEffect.Control, "为账号运行一项内容，返回运行 ID；游戏没有打开时自动打开，已有任务时排队，之后用 runs.get 查看进度",
+        Permission = ExternalPermission.Tasks, StartsBackgroundWork = true)]
     public async Task<RunStartedDto> StartAsync(StartQuickRunRequest request, ExternalAccount account, CancellationToken ct)
     {
         var quickRun = await LoadAsync(account, ct).ConfigureAwait(false);
@@ -86,7 +87,7 @@ public sealed class QuickRunOperations(QuickRunService service, AccountRunSchedu
 
         var runs = await scheduler.SubmitAsync(new AccountRunRequest(PuloniaTaskRequest.CreateQuickRun(), [account.Id]) { Plan = preparation.Plan }, ct: ct)
             .ConfigureAwait(false);
-        await quickRun.RecordStartedAsync(item, runs[0], ct).ConfigureAwait(false);
+        await quickRun.RecordStartedAsync(preparation, runs[0], ct).ConfigureAwait(false);
         return new RunStartedDto(runs[0]);
     }
 

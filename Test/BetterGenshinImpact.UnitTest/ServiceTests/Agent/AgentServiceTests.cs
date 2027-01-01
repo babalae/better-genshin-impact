@@ -1,10 +1,12 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Windows.Threading;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.Agent;
 using BetterGenshinImpact.Service.Agent.Model;
+using BetterGenshinImpact.Service.ExternalAccess.Core;
 using Microsoft.Extensions.AI;
 using static BetterGenshinImpact.UnitTest.ServiceTests.Agent.ScriptedChatClient;
 
@@ -71,11 +73,11 @@ public sealed class AgentServiceTests : IDisposable
         Assert.All(restarted.Conversation.Items.OfType<AgentApproval>(), item => Assert.Equal(AgentApprovalStatus.Completed, item.Status));
     }
 
-    /// <summary>截图第一次要问；图片附在全部结果之后发给模型，界面显示同一张，对话文件中只有说明。</summary>
+    /// <summary>截图第一次要问；图片附在全部结果之后发给模型，界面显示同一张。图片保存在对话目录中，重新打开后仍能看到，删除对话时一起删除。</summary>
     [Fact]
-    public async Task Screenshot_ShouldBeSentToModelButNotSaved()
+    public async Task Screenshot_ShouldBeSentToModelAndSaved()
     {
-        _environment.Config.AgentConfig.SupportsImages = true;
+        _environment.Model.SupportsImages = true;
         Client.Reply(Call("c1", "runtime_screenshot"), Call("c2", "system_status")).Reply(new TextContent("在大世界。")).Reply(new TextContent("左上角是小地图。"));
         await Service.SendAsync("看看现在的画面");
         Assert.Empty(_environment.Operations.Calls);
@@ -83,25 +85,71 @@ public sealed class AgentServiceTests : IDisposable
 
         // 后续的话仍能看到之前的画面
         await Service.SendAsync("左上角是什么");
-        Assert.All(Client.Requests.Skip(1), request => Assert.Equal(Approvals[0].Image, Assert.Single(FindImages(request)).Data.ToArray()));
+        Assert.All(Client.Requests.Skip(1), request => Assert.Equal(ReadImage(Approvals[0]), Assert.Single(FindImages(request)).Data.ToArray()));
+        Assert.Equal("image/jpeg", FindImages(Client.Requests[^1])[0].MediaType);
         Assert.Equal(AgentApprovalStatus.Completed, Approvals[0].Status);
-        var saved = Assert.IsType<AgentConversation>(await _environment.Store.LoadAsync(Service.Conversation.Id));
-        Assert.Null(Assert.Single(saved.Items.OfType<AgentApproval>()).Image);
-        Assert.DoesNotContain(Convert.ToBase64String(Approvals[0].Image!), JsonSerializer.Serialize(saved.Session));
-
-        // 重新打开软件后图片已不保留，对话仍能继续
-        Client.Reply(new TextContent("需要重新截取。"));
+        // 重新打开软件后，界面和模型仍能看到
+        Client.Reply(new TextContent("右上角是任务。"));
         var restarted = _environment.CreateService();
         Assert.True(await restarted.OpenAsync(Service.Conversation.Id));
+        Assert.Equal(Approvals[0].Image, Assert.Single(restarted.Conversation.Items.OfType<AgentApproval>()).Image);
         await restarted.SendAsync("右上角呢");
+        Assert.Single(FindImages(Client.Requests[^1]));
+
+        // 图片已经不在时，对话仍能继续
+        var path = Approvals[0].Image!.Path;
+        File.Delete(path);
+        Client.Reply(new TextContent("需要重新截取。"));
+        await restarted.SendAsync("左下角呢");
         Assert.Empty(FindImages(Client.Requests[^1]));
+
+        restarted.Delete(restarted.Conversation.Id);
+        Assert.False(Directory.Exists(Path.GetDirectoryName(Path.GetDirectoryName(path))));
+    }
+
+    /// <summary>用户发送的图片附在说的话后面，不受截取画面的数量限制，重新打开后仍然有；换成不能看图的模型时只发送说明。</summary>
+    [Fact]
+    public async Task UserImages_ShouldBeSentAndSaved()
+    {
+        _environment.Model.SupportsImages = true;
+        _environment.Config.AgentConfig.Mode = AgentPermissionMode.Auto;
+        for (var i = 1; i <= 4; i++)
+        {
+            Client.Reply(Call("c" + i, "runtime_screenshot"));
+        }
+
+        Client.Reply(new TextContent("找到了。"));
+        await Service.SendAsync("找到这两个地方", new ExternalImage([1, 1], "image/jpeg"), new ExternalImage([2, 2], "image/png"));
+        foreach (var request in Client.Requests)
+        {
+            var contents = Assert.Single(request, message => message.Text.StartsWith("找到这两个地方", StringComparison.Ordinal)).Contents;
+            Assert.Equal([new byte[] { 1, 1 }, [2, 2]], contents.OfType<DataContent>().Select(image => image.Data.ToArray()));
+            Assert.Equal(["image/jpeg", "image/png"], contents.OfType<DataContent>().Select(image => image.MediaType));
+        }
+
+        Assert.Equal(2 + 3, FindImages(Client.Requests[^1]).Length);
+        Assert.Equal(2 + 4, Service.Conversation.Images.Count());
+
+        // 重新打开后只发送图片
+        Client.Reply(new TextContent("又一张。"));
+        var restarted = _environment.CreateService();
+        Assert.True(await restarted.OpenAsync(Service.Conversation.Id));
+        Assert.Equal(Service.Conversation.Images, restarted.Conversation.Images);
+        await restarted.SendAsync(string.Empty, new ExternalImage([3, 3], "image/jpeg"));
+        Assert.Equal(3 + 3, FindImages(Client.Requests[^1]).Length);
+
+        _environment.Model.SupportsImages = false;
+        Client.Reply(new TextContent("看不到。"));
+        await restarted.SendAsync("这是什么");
+        Assert.Empty(FindImages(Client.Requests[^1]));
+        Assert.Contains(Client.Requests[^1], message => message.Text.Contains(restarted.Conversation.Images.Last().Name));
     }
 
     /// <summary>截图允许过之后不再询问，只显示成一行。</summary>
     [Fact]
     public async Task GrantedScreenshot_ShouldBeCompact()
     {
-        _environment.Config.AgentConfig.SupportsImages = true;
+        _environment.Model.SupportsImages = true;
         Client.Reply(Call("c1", "runtime_screenshot")).Reply(Call("c2", "runtime_screenshot")).Reply(new TextContent("看完了。"));
         await Service.SendAsync("看两次");
         await Service.DecideAsync(Assert.Single(Approvals), true);
@@ -271,7 +319,7 @@ public sealed class AgentServiceTests : IDisposable
     [Fact]
     public async Task Screenshots_ShouldSendOnlyRecent()
     {
-        _environment.Config.AgentConfig.SupportsImages = true;
+        _environment.Model.SupportsImages = true;
         _environment.Config.AgentConfig.Mode = AgentPermissionMode.Auto;
         for (var i = 1; i <= 5; i++)
         {
@@ -282,7 +330,7 @@ public sealed class AgentServiceTests : IDisposable
         await Service.SendAsync("看五次");
         Assert.Equal(5, Approvals.Length);
         Assert.All(Approvals, approval => Assert.True(approval.IsCompact));
-        Assert.Equal(Approvals.TakeLast(3).Select(approval => approval.Image), FindImages(Client.Requests[^1]).Select(image => image.Data.ToArray()));
+        Assert.Equal(Approvals.TakeLast(3).Select(ReadImage), FindImages(Client.Requests[^1]).Select(image => image.Data.ToArray()));
     }
 
     /// <summary>模型不能看图时不提供截图。</summary>
@@ -291,7 +339,7 @@ public sealed class AgentServiceTests : IDisposable
     [InlineData(false)]
     public async Task Screenshot_ShouldRequireImageSupport(bool supportsImages)
     {
-        _environment.Config.AgentConfig.SupportsImages = supportsImages;
+        _environment.Model.SupportsImages = supportsImages;
         Client.Reply(new TextContent("你好。"));
         await Service.SendAsync("你好");
         Assert.Equal(supportsImages, Client.Options!.Tools!.Any(tool => tool.Name == "runtime_screenshot"));
@@ -301,6 +349,9 @@ public sealed class AgentServiceTests : IDisposable
     /// <summary>一次请求中附上的图片。</summary>
     private static DataContent[] FindImages(IEnumerable<ChatMessage> messages)
         => messages.SelectMany(message => message.Contents).OfType<DataContent>().ToArray();
+
+    /// <summary>卡片上显示的图片的内容。</summary>
+    private static byte[] ReadImage(AgentApproval approval) => File.ReadAllBytes(approval.Image!.Path);
 
     /// <summary>删除每次都问；直接回复等于不允许，并把回复交给模型。</summary>
     [Fact]
@@ -315,6 +366,20 @@ public sealed class AgentServiceTests : IDisposable
         Assert.Empty(_environment.Operations.Calls);
         Assert.Contains(Client.Requests[^1], message => message.Text.Contains("算了，留着"));
         Assert.Equal("那就不删。", Assert.IsType<AgentReply>(Service.Conversation.Items[^1]).Text);
+    }
+
+    /// <summary>不用问的操作在等同一次提出的其他操作确认时还没有执行，此时说了新的话，它也不再执行。</summary>
+    [Fact]
+    public async Task Reply_ShouldRejectEverythingNotStarted()
+    {
+        _environment.Config.AgentConfig.Mode = AgentPermissionMode.Auto;
+        Client.Reply(Call("c1", "runs_start", ("planId", "pln_1")), Call("c2", "plans_delete", ("planId", "pln_1"))).Reply(new TextContent("都取消了。"));
+        await Service.SendAsync("跑一次，再删掉计划");
+        Assert.Equal([AgentApprovalStatus.Approved, AgentApprovalStatus.Pending], Approvals.Select(item => item.Status));
+
+        await Service.SendAsync("都不要做了");
+        Assert.Equal([AgentApprovalStatus.Rejected, AgentApprovalStatus.Rejected], Approvals.Select(item => item.Status));
+        Assert.Empty(_environment.Operations.Calls);
     }
 
     /// <summary>一次提出查看和两个要确认的操作时，全部决定后才继续，每个操作按各自的决定处理。</summary>
@@ -366,6 +431,22 @@ public sealed class AgentServiceTests : IDisposable
         Assert.NotNull(Approvals[1].Message);
     }
 
+    /// <summary>等待确认期间用户自己改过设置，撤销后回到用户改的值，而不是提出时的值。</summary>
+    [Fact]
+    public async Task Undo_ShouldRestoreValueBeforeExecution()
+    {
+        var pick = _environment.Config.AutoPickConfig;
+        Client.Reply(Call("c1", "settings_update", ("section", "auto_pick"), ("values", new JsonObject { ["itemTextLeftOffset"] = 120 })))
+            .Reply(new TextContent("改好了。"));
+        await Service.SendAsync("改识别范围");
+        pick.ItemTextLeftOffset = 118;
+        await Service.DecideAsync(Assert.Single(Approvals), true);
+        Assert.Equal(120, pick.ItemTextLeftOffset);
+
+        await Service.UndoAsync(Approvals[0]);
+        Assert.Equal((118, AgentApprovalStatus.Undone), (pick.ItemTextLeftOffset, Approvals[0].Status));
+    }
+
     /// <summary>参数不正确时把错误交给模型，并在卡片上说明。</summary>
     [Fact]
     public async Task InvalidSetting_ShouldReportFailure()
@@ -398,6 +479,66 @@ public sealed class AgentServiceTests : IDisposable
             Service.Stop();
             await Task.Delay(Timeout.Infinite, ct);
         }
+    }
+
+    /// <summary>回复途中可以插话：停下当前回复，按新的话继续，不显示“已停止”；连续插话合并成一次回复。</summary>
+    [Fact]
+    public Task Interjection_ShouldInterruptReply() => RunOnUiThread(async () =>
+    {
+        var started = new TaskCompletionSource();
+        Client.Reply(ReplyThenWaitAsync).Reply(new TextContent("改跑秘境。"));
+        var first = Service.SendAsync("跑每日任务");
+        await started.Task;
+        await Task.WhenAll(Service.SendAsync("算了"), Service.SendAsync("改跑秘境"), first);
+
+        Assert.Equal(["跑每日任务", "好的，", "算了", "改跑秘境"],
+            Client.Requests[^1].Where(message => message.Role != ChatRole.System).Select(message => message.Text));
+        Assert.Equal(2, Client.Requests.Count);
+        Assert.Empty(Service.Conversation.Items.OfType<AgentNotice>());
+        Assert.Equal("改跑秘境。", Assert.IsType<AgentReply>(Service.Conversation.Items[^1]).Text);
+        return;
+
+        async IAsyncEnumerable<AIContent> ReplyThenWaitAsync([EnumeratorCancellation] CancellationToken ct)
+        {
+            yield return new TextContent("好的，");
+            started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+        }
+    });
+
+    /// <summary>服务要求在界面线程使用；同时发送几句话的用例需要真正的单线程环境。</summary>
+    private static async Task RunOnUiThread(Func<Task> action)
+    {
+        var thread = new TaskCompletionSource<Dispatcher>(TaskCreationOptions.RunContinuationsAsynchronously);
+        new Thread(() =>
+        {
+            thread.SetResult(Dispatcher.CurrentDispatcher);
+            Dispatcher.Run();
+        }) { IsBackground = true }.Start();
+        var dispatcher = await thread.Task;
+        try
+        {
+            await await dispatcher.InvokeAsync(action);
+        }
+        finally
+        {
+            dispatcher.InvokeShutdown();
+        }
+    }
+
+    /// <summary>启动运行后显示卡片，由程序更新到结束，不再请求模型。</summary>
+    [Theory]
+    [InlineData("quickRun.start", "{\"runId\":\"run_1\"}", 1, false)]
+    [InlineData("soloRuns.start", "{\"runId\":\"0f8fad5b-d9cb-469f-a165-70867728950e\",\"taskName\":\"自动秘境\"}", 1, true)]
+    [InlineData("runs.start", "{\"runs\":[{\"accountId\":\"a\",\"runId\":\"run_1\"},{\"accountId\":\"b\",\"runId\":\"run_2\"}]}", 2, false)]
+    [InlineData("settings.update", "{\"runId\":\"run_1\"}", 0, false)]
+    public void StartedRuns_ShouldBeRecognized(string operationId, string result, int count, bool isSolo)
+    {
+        var approval = new AgentApproval { CallId = "c1", OperationId = operationId, Category = AgentOperationCategory.Control, Title = "运行", AccountId = "a" };
+        var runs = AgentRunTracker.ReadRuns(approval, result);
+        Assert.Equal(count, runs.Count);
+        Assert.All(runs, run => Assert.Equal(isSolo, run.IsSolo));
+        Assert.Equal(new[] { "a", "b" }.Take(count), runs.Select(run => run.AccountId));
     }
 
     /// <summary>执行操作时停止，再继续时不会重复执行已经允许的操作。</summary>
@@ -451,5 +592,22 @@ public sealed class AgentServiceTests : IDisposable
         restarted.Delete(id);
         Assert.Empty(await restarted.ListAsync());
         Assert.Empty(restarted.Conversation.Items);
+    }
+
+    /// <summary>清理全部对话后，正在显示的也不在了；清理前开始的工作结束后再保存，对话不会重新出现。</summary>
+    [Fact]
+    public async Task Clear_ShouldNotBringConversationBack()
+    {
+        Client.Reply(new TextContent("你好。")).Reply(new TextContent("新的对话。"));
+        await Service.SendAsync("第一个对话");
+        var cleared = Service.Conversation;
+
+        await Service.ClearAsync(CancellationToken.None);
+        _environment.Store.Save(cleared);
+        Assert.Empty(Service.Conversation.Items);
+        Assert.Empty(await Service.ListAsync());
+
+        await Service.SendAsync("第二个对话");
+        Assert.Equal("第二个对话", Assert.Single(await Service.ListAsync()).Title);
     }
 }

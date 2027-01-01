@@ -15,6 +15,9 @@ namespace BetterGenshinImpact.Service.Logging;
 /// <param name="processIdentity">当前进程标识，与日志文件中的一致。</param>
 public sealed class LogHubSink(LogHub logHub, string? accountId, string processIdentity) : ILogEventSink
 {
+    /// <summary>日志附带的账号：主程序替后台进程中的账号写的日志，记到那个账号下。</summary>
+    public const string AccountProperty = "LogAccount";
+
     /// <summary>正文的格式与遮罩相同：文字参数不加引号。</summary>
     private static readonly MessageTemplateTextFormatter MessageFormatter = new("{Message:lj}");
 
@@ -26,6 +29,10 @@ public sealed class LogHubSink(LogHub logHub, string? accountId, string processI
             ? sourceContext
             : null;
 
+        var account = logEvent.Properties.TryGetValue(AccountProperty, out var accountValue) && accountValue is ScalarValue { Value: string text }
+            ? text
+            : accountId;
+
         using var message = new StringWriter();
         MessageFormatter.Format(logEvent, message);
 
@@ -36,6 +43,6 @@ public sealed class LogHubSink(LogHub logHub, string? accountId, string processI
             message.ToString(),
             logEvent.Exception?.ToString(),
             processIdentity,
-            QuestVoiceLog.IsOverlayVisible(logEvent)), accountId);
+            QuestVoiceLog.IsOverlayVisible(logEvent)), account);
     }
 }

@@ -70,9 +70,15 @@
                                       Items="{Binding Items, Mode=OneWay}"
                                       SelectionBrush="{DynamicResource AccentFillColorDefaultBrush}">
                     <controls:LogTextView.ContextMenu>
-                        <ContextMenu>
+                        <ContextMenu DataContext="{Binding PlacementTarget.DataContext, Mode=OneWay, RelativeSource={RelativeSource Self}}">
                             <ui:MenuItem Command="ApplicationCommands.Copy" Header="{i18n:T 复制}" Icon="{ui:SymbolIcon Copy24}" />
                             <ui:MenuItem Command="ApplicationCommands.SelectAll" Header="{i18n:T 全选}" />
+                            <Separator />
+                            <!--  没有选中文字时，问的是点击的那一条  -->
+                            <ui:MenuItem Command="{Binding AskAgentCommand, Mode=OneWay}"
+                                         CommandParameter="{Binding PlacementTarget.MenuText, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                         Header="{i18n:T 问 AI 助手}"
+                                         Icon="{ui:SymbolIcon ChatSparkle24}" />
                         </ContextMenu>
                     </controls:LogTextView.ContextMenu>
                     <controls:LogTextView.Template>

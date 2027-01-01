@@ -120,7 +120,7 @@ public sealed partial class CultivationData
     }
 
     /// <summary>
-    /// 用联网取得的词条更新资料：补充新词条，已有词条只更新图标和标签，保留编号、材料与日期；不删除已有词条，结果不完整时也不会丢失内容。
+    /// 用联网取得的词条更新资料：补充新词条，已有词条只更新标签，保留编号、图标、材料与日期；不删除已有词条，结果不完整时也不会丢失内容。
     /// </summary>
     /// <param name="section">分类。</param>
     /// <param name="entries">以名称索引的词条。</param>
@@ -132,12 +132,29 @@ public sealed partial class CultivationData
             merged[name] = merged.TryGetValue(name, out var current)
                 ? current with
                 {
-                    Icon = entry.Icon ?? current.Icon, Banner = entry.Banner ?? current.Banner, Tags = entry.Tags.Count > 0 ? entry.Tags : current.Tags,
+                    Icon = current.Icon ?? entry.Icon, Banner = entry.Banner ?? current.Banner, Tags = entry.Tags.Count > 0 ? entry.Tags : current.Tags,
                     Materials = entry.Materials.Count > 0 ? entry.Materials : current.Materials, Source = entry.Source ?? current.Source
                 }
                 : entry;
         return new CultivationData(new Dictionary<WikiSection, IReadOnlyDictionary<string, WikiEntry>>(_sections) { [section] = merged }, MonsterSeries);
     }
+
+    /// <summary>自己或所用材料还没有图标的角色或武器，需要从养成计算器补充。圣遗物套装随程序内置的秘境资料增加，图标由生成脚本补充，不在运行时查询。</summary>
+    /// <param name="section">角色或武器。</param>
+    /// <returns>名称。</returns>
+    internal IReadOnlyList<string> GetNamesWithoutIcon(WikiSection section)
+    {
+        var materials = GetEntries(WikiSection.Materials);
+        return [.. GetEntries(section).Where(item => item.Value.Icon is null
+            || item.Value.Materials.Any(name => materials.TryGetValue(name, out var material) && material.Icon is null)).Select(item => item.Key)];
+    }
+
+    /// <summary>补充图标：只填写还没有图标的词条，资料中没有的名称忽略。</summary>
+    /// <param name="icons">名称与图标地址。</param>
+    /// <returns>更新后的资料。</returns>
+    internal CultivationData WithIcons(IReadOnlyDictionary<string, string> icons)
+        => new(_sections.ToDictionary(section => section.Key, section => (IReadOnlyDictionary<string, WikiEntry>)section.Value.ToDictionary(item => item.Key,
+            item => item.Value.Icon is null && icons.TryGetValue(item.Key, out var icon) ? item.Value with { Icon = icon } : item.Value, StringComparer.Ordinal)), MonsterSeries);
 
     /// <summary>还没有读取词条页的新内容：内置资料中没有的角色和武器，以及不知道来源的首领材料和周本材料。</summary>
     /// <returns>分类、名称与词条。</returns>

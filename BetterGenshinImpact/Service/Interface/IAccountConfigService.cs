@@ -25,7 +25,8 @@ public interface IAccountConfigService
     event Action? Saved;
 
     /// <summary>
-    /// 取得软件设置和指定账号的设置组成的视图，不切换当前账号；修改后照常保存
+    /// 取得软件设置和指定账号的设置组成的视图，不切换当前账号；修改后照常保存。
+    /// 始终是这个账号的设置：窗口之后换成别的账号，或这个账号的设置被整份替换，都不影响已经取得的视图
     /// </summary>
     /// <param name="accountId">账号 ID</param>
     AllConfig GetFor(string accountId);

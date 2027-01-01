@@ -11,6 +11,7 @@ using BetterGenshinImpact.Service.Agent.Tools;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
 using BetterGenshinImpact.Service.ExternalAccess.Operations;
 using BetterGenshinImpact.Service.Interface;
+using BetterGenshinImpact.Service.Logging;
 using BetterGenshinImpact.UnitTest.ServiceTests.ExternalAccess;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -47,6 +48,9 @@ internal sealed class AgentTestEnvironment : IDisposable
     /// <summary>配置。</summary>
     public AllConfig Config { get; } = new();
 
+    /// <summary>对话使用的模型。</summary>
+    public LlmModel Model { get; } = new() { Name = "test", SupportsTools = true };
+
     /// <summary>模拟的操作。</summary>
     public FakeOperations Operations { get; }
 
@@ -77,22 +81,31 @@ internal sealed class AgentTestEnvironment : IDisposable
                 [Operations, new SettingsOperations(configs, configs), new CombatTeamOperations(TaskStore)], NullLogger<ExternalOperationRegistry>.Instance),
             null!, new ExternalAccountFinder(_accounts), NullLogger<ExternalOperationDispatcher>.Instance).WithDefaultAccount(() => CurrentAccountId);
         Store = new AgentConversationStore(_directory, NullLogger<AgentConversationStore>.Instance);
-        Config.AgentConfig.Endpoint = "http://127.0.0.1:1/v1";
-        Config.AgentConfig.Model = "test";
+        AddModel(Model);
         // 多数用例检查确认流程；自动模式的用例自己切换
         Config.AgentConfig.Mode = AgentPermissionMode.Confirm;
         Service = CreateService();
+    }
+
+    /// <summary>加入一个供应商和它的模型。</summary>
+    /// <returns>用来选择这个模型。</returns>
+    public LlmModelReference AddModel(LlmModel model)
+    {
+        var provider = new LlmProvider { Endpoint = "http://127.0.0.1:1/v1", Models = [model] };
+        Config.LlmConfig.Providers.Add(provider);
+        return new LlmModelReference(provider.Id, model.Name);
     }
 
     /// <summary>建立服务，再次调用相当于重启软件。</summary>
     /// <param name="createClient">创建模型客户端；为空时使用模拟的模型。</param>
     public AgentService CreateService(Func<LlmConnection, IChatClient>? createClient = null)
     {
-        var connections = new AgentConnectionService(Config);
-        var privacy = new AgentPrivacyFilter(_accounts, Config, connections);
+        var privacy = new AgentPrivacyFilter(_accounts, Config);
         var images = new AgentImageStore();
-        var toolbox = new AgentToolbox(() => _operations, privacy, images, _directory, NullLogger<ExternalOperationRegistry>.Instance);
-        return new AgentService(Config, connections, toolbox, new AgentApprovalDescriber(() => _operations), CreateUndo(), privacy, images, Store,
+        var toolbox = new AgentToolbox(() => _operations, privacy, images, _directory, () => null!, NullLogger<ExternalOperationRegistry>.Instance);
+        var gameLog = new AgentGameLog(new LogHub(), _ => true, NullLogger<AgentGameLog>.Instance);
+        return new AgentService(Config, toolbox, new AgentApprovalDescriber(() => _operations), CreateUndo(), privacy, images,
+            new AgentRunTracker(() => _operations, gameLog), gameLog, Store,
             createClient ?? (_ => Client), NullLogger<AgentService>.Instance);
     }
 
@@ -123,7 +136,7 @@ internal sealed class AgentTestEnvironment : IDisposable
         public Func<CancellationToken, Task>? OnStatus { get; set; }
 
         /// <summary>查询状态。</summary>
-        [ExternalOperation("system.status", ExternalAccessLevel.Read, "取得状态")]
+        [ExternalOperation("system.status", ExternalEffect.Read, "取得状态", Permission = ExternalPermission.Basic)]
         public async Task<string> GetStatusAsync(CancellationToken ct)
         {
             Calls.Add("status");
@@ -132,7 +145,7 @@ internal sealed class AgentTestEnvironment : IDisposable
         }
 
         /// <summary>截取画面，每次的内容不同。</summary>
-        [ExternalOperation("runtime.screenshot", ExternalAccessLevel.Read, "截取画面")]
+        [ExternalOperation("runtime.screenshot", ExternalEffect.Read, "截取画面", Permission = ExternalPermission.Game)]
         public ExternalImage Capture()
         {
             Calls.Add("screenshot");
@@ -140,16 +153,16 @@ internal sealed class AgentTestEnvironment : IDisposable
         }
 
         /// <summary>列出账号。</summary>
-        [ExternalOperation("accounts.list", ExternalAccessLevel.Read, "列出账号")]
+        [ExternalOperation("accounts.list", ExternalEffect.Read, "列出账号", Permission = ExternalPermission.Basic)]
         public async Task<IEnumerable<object>> ListAccountsAsync()
             => (await accounts.LoadAccountsAsync()).Accounts.Select(account => new { account.Id, account.Name });
 
         /// <summary>列出计划。</summary>
-        [ExternalOperation("plans.list", ExternalAccessLevel.Read, "列出计划")]
+        [ExternalOperation("plans.list", ExternalEffect.Read, "列出计划", Permission = ExternalPermission.Tasks)]
         public PlanListDto ListPlans() => new([new PlanDto("pln_1", "每日任务", null, default, 1)], []);
 
         /// <summary>运行计划。</summary>
-        [ExternalOperation("runs.start", ExternalAccessLevel.Control, "运行一个计划")]
+        [ExternalOperation("runs.start", ExternalEffect.Control, "运行一个计划", Permission = ExternalPermission.Tasks)]
         public string Start(FakeStartRequest request)
         {
             Calls.Add("start " + request.PlanId);
@@ -157,7 +170,7 @@ internal sealed class AgentTestEnvironment : IDisposable
         }
 
         /// <summary>删除计划。</summary>
-        [ExternalOperation("plans.delete", ExternalAccessLevel.Manage, "删除一个计划")]
+        [ExternalOperation("plans.delete", ExternalEffect.Manage, "删除一个计划", Permission = ExternalPermission.Plans)]
         public void Delete(FakeStartRequest request) => Calls.Add("delete " + request.PlanId);
     }
 

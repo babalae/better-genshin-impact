@@ -63,12 +63,12 @@ public sealed class NotificationOperations : IExternalOperations
     }
 
     /// <summary>列出渠道。</summary>
-    [ExternalOperation("notifications.listChannels", ExternalAccessLevel.Read, "列出通知渠道和是否启用，不包含令牌和密钥")]
+    [ExternalOperation("notifications.listChannels", ExternalEffect.Read, "列出通知渠道和是否启用，不包含令牌和密钥", Permission = ExternalPermission.Software)]
     public IReadOnlyList<NotificationChannelDto> List()
         => _channels.Select(channel => new NotificationChannelDto(channel.Id, channel.Name, channel.IsEnabled())).ToArray();
 
     /// <summary>发送测试通知。</summary>
-    [ExternalOperation("notifications.test", ExternalAccessLevel.Control, "通过一个已启用的渠道发送测试通知")]
+    [ExternalOperation("notifications.test", ExternalEffect.Control, "通过一个已启用的渠道发送测试通知", Permission = ExternalPermission.Software)]
     public async Task TestAsync(NotificationChannelRequest request)
     {
         var channel = _channels.FirstOrDefault(item => item.Id == request.Id) ?? throw new KeyNotFoundException($"没有通知渠道 {request.Id}。");

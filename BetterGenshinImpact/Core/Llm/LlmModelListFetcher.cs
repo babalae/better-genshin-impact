@@ -13,9 +13,9 @@ using System.Threading.Tasks;
 namespace BetterGenshinImpact.Core.Llm;
 
 /// <summary>
-/// 拉取所选服务商的可用模型列表，供界面下拉选择，AI 助手和自动连招共用。只读查询，不修改任何配置。
+/// 拉取供应商的可用模型列表，供用户选择要加入的模型。只读查询，不修改任何配置。
 ///
-/// 两个服务商的列表接口都返回 <c>{"data":[{"id":"..."}]}</c>，因此共用同一套解析；
+/// 两种接口的列表都返回 <c>{"data":[{"id":"..."}]}</c>，因此共用同一套解析；
 /// Anthropic 额外带 <c>has_more</c> / <c>last_id</c> 分页字段，需要逐页取完。
 /// </summary>
 public static class LlmModelListFetcher
@@ -44,30 +44,30 @@ public static class LlmModelListFetcher
     private static HttpClient HttpClient => App.GetService<IHttpClientFactory>()!.CreateClient(HttpClientNames.AiProvider);
 
     /// <summary>
-    /// 按服务商拉取模型名列表。失败时抛出带可读原因的异常，由调用方展示。
+    /// 按接口拉取模型名列表。失败时抛出带可读原因的异常，由调用方展示。
     /// </summary>
-    /// <param name="provider">服务商，取自 <see cref="LlmProvider"/>。</param>
-    /// <param name="endpoint">已校验的服务地址；Anthropic 为 null 时使用官方地址。</param>
+    /// <param name="api">使用的接口。</param>
+    /// <param name="endpoint">已校验的服务地址。</param>
     /// <param name="apiKey">密钥。</param>
     /// <param name="triesAlternatives">是否在地址不对时尝试其他常见写法，只用于用户填写的 OpenAI 兼容地址。</param>
     /// <param name="ct">取消令牌。</param>
     /// <returns>模型名称，以及应写回配置的规范地址；不需要改地址时为 null。</returns>
-    public static async Task<(List<string> Models, string? CorrectedEndpoint)> FetchAsync(string provider, Uri? endpoint, string apiKey,
+    public static async Task<(List<string> Models, string? CorrectedEndpoint)> FetchAsync(LlmApi api, Uri endpoint, string apiKey,
         bool triesAlternatives, CancellationToken ct)
     {
-        if (!triesAlternatives || provider != LlmProvider.OpenAiCompatible)
+        if (!triesAlternatives || api != LlmApi.OpenAi)
         {
             // Anthropic 等：列表地址固定，单地址取值，不回写服务地址
-            return (await FetchModelsAsync(BuildModelListUri(provider, endpoint), provider, apiKey, ct), null);
+            return (await FetchModelsAsync(BuildModelListUri(api, endpoint), api, apiKey, ct), null);
         }
 
         // OpenAI 兼容：按候选逐个尝试（输入路径+/models → 输入原文 → 域名/models → 域名/v1/models），命中即回写规范地址
         string? lastFailure = null;
-        foreach (var candidate in BuildOpenAiCandidates(endpoint!))
+        foreach (var candidate in BuildOpenAiCandidates(endpoint))
         {
             try
             {
-                var models = await FetchModelsAsync(new Uri(candidate), provider, apiKey, ct);
+                var models = await FetchModelsAsync(new Uri(candidate), api, apiKey, ct);
                 return (models, ToBaseUrl(new Uri(candidate)));
             }
             catch (ModelListEndpointException e)
@@ -82,7 +82,7 @@ public static class LlmModelListFetcher
     /// <summary>这个地址没能给出模型列表（非 2xx、响应不可解析或列表为空）：换下一个候选地址再试。</summary>
     private sealed class ModelListEndpointException(string message) : Exception(message);
 
-    private static async Task<List<string>> FetchModelsAsync(Uri uri, string provider, string apiKey, CancellationToken ct)
+    private static async Task<List<string>> FetchModelsAsync(Uri uri, LlmApi api, string apiKey, CancellationToken ct)
     {
         var ids = new List<string>();
 
@@ -90,7 +90,7 @@ public static class LlmModelListFetcher
         // OpenAI 兼容端点不返回 has_more，会被当作只有一页。
         for (var page = 0; page < MaxModelListPages; page++)
         {
-            var (effectiveUri, body) = await GetAsync(uri, provider, apiKey, ct);
+            var (effectiveUri, body) = await GetAsync(uri, api, apiKey, ct);
             var (pageIds, hasMore, lastId) = ParseModelPage(uri, body);
 
             foreach (var id in pageIds)
@@ -117,7 +117,7 @@ public static class LlmModelListFetcher
             }
 
             // 以实际生效的地址为基准翻页：重定向可能改写地址，甚至把查询串整个丢掉
-            uri = BuildPageUri(effectiveUri, provider, lastId);
+            uri = BuildPageUri(effectiveUri, api, lastId);
         }
 
         throw new Exception($"模型列表分页超过 {MaxModelListPages} 页仍未取完，已停止：GET {DescribeUri(uri)}");
@@ -149,14 +149,14 @@ public static class LlmModelListFetcher
     /// 跨源一律拒绝：那等于把 x-api-key 交给另一台服务器。
     /// 必须把最终地址交回调用方：否则分页游标会拼在重定向前的地址上，被服务端再次丢掉。
     /// </summary>
-    private static async Task<(Uri EffectiveUri, string Body)> GetAsync(Uri uri, string provider, string apiKey, CancellationToken ct)
+    private static async Task<(Uri EffectiveUri, string Body)> GetAsync(Uri uri, LlmApi api, string apiKey, CancellationToken ct)
     {
         for (var redirects = 0; ; redirects++)
         {
             HttpResponseMessage response;
             try
             {
-                using var request = BuildRequest(provider, uri, apiKey);
+                using var request = BuildRequest(api, uri, apiKey);
                 response = await HttpClient.SendAsync(request, ct);
             }
             catch (TaskCanceledException e) when (!ct.IsCancellationRequested)
@@ -201,21 +201,21 @@ public static class LlmModelListFetcher
     /// 拼出模型列表请求地址。
     /// OpenAI 兼容端点通常已含 /v1，这里只追加 /models；Anthropic 的列表固定在服务根地址下的 /v1/models。
     /// </summary>
-    private static Uri BuildModelListUri(string provider, Uri? endpoint)
+    private static Uri BuildModelListUri(LlmApi api, Uri endpoint)
     {
-        return provider == LlmProvider.Anthropic
+        return api == LlmApi.Anthropic
             ? new Uri($"{LlmEndpoint.ResolveAnthropicBaseUrl(endpoint)}/v1/models?limit={AnthropicModelListPageSize}")
-            : new Uri($"{endpoint!.ToString().TrimEnd('/')}/models");
+            : new Uri($"{endpoint.ToString().TrimEnd('/')}/models");
     }
 
     /// <summary>
     /// 构造带鉴权头的 GET 请求。
     /// 跟随重定向后要用新地址重建，所以这里每次循环都重新构造，不能复用同一个 HttpRequestMessage。
     /// </summary>
-    private static HttpRequestMessage BuildRequest(string provider, Uri uri, string apiKey)
+    private static HttpRequestMessage BuildRequest(LlmApi api, Uri uri, string apiKey)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        if (provider == LlmProvider.Anthropic)
+        if (api == LlmApi.Anthropic)
         {
             request.Headers.TryAddWithoutValidation("x-api-key", apiKey);
             request.Headers.TryAddWithoutValidation("anthropic-version", AnthropicApiVersion);
@@ -329,9 +329,9 @@ public static class LlmModelListFetcher
     /// 游标是替换而不是追加：若在上一页地址上直接追加，翻到第三页会出现两个 after_id。
     /// 重定向可能把整个查询串丢掉，所以 limit 也在这里重新补上。
     /// </summary>
-    private static Uri BuildPageUri(Uri effectiveUri, string provider, string cursor)
+    private static Uri BuildPageUri(Uri effectiveUri, LlmApi api, string cursor)
     {
-        var isAnthropic = provider == LlmProvider.Anthropic;
+        var isAnthropic = api == LlmApi.Anthropic;
         var builder = new UriBuilder(effectiveUri);
         var kept = new List<string>();
 

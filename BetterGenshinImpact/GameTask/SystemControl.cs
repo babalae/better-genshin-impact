@@ -455,12 +455,12 @@ public class SystemControl
     /// <summary>
     /// 关闭当前运行环境的游戏。保留为静态入口：OneDragonFlowViewModel 也会被直接 new，无法构造注入
     /// </summary>
-    public static void CloseGame()
+    public static async Task CloseGameAsync()
     {
         var service = App.GetService<GameRuntimeService>();
         if (service != null)
         {
-            service.CloseGame();
+            await service.CloseGameAsync();
         }
         else
         {

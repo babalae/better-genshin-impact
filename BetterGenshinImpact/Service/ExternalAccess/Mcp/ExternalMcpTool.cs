@@ -23,13 +23,16 @@ internal sealed partial class ExternalMcpTool(IExternalOperationInvoker operatio
         InputSchema = JsonSerializer.SerializeToElement(ExternalAccessJson.CreateSchema(operation)),
         Annotations = new ToolAnnotations
         {
-            ReadOnlyHint = operation.Info.Level == ExternalAccessLevel.Read,
-            DestructiveHint = operation.Info.Level == ExternalAccessLevel.Manage
+            ReadOnlyHint = operation.Info.Effect == ExternalEffect.Read,
+            DestructiveHint = operation.Info.Effect == ExternalEffect.Manage
         }
     };
 
     /// <inheritdoc />
     public override IReadOnlyList<object> Metadata => [];
+
+    /// <summary>使用这个工具需要的权限。</summary>
+    public ExternalPermission Permission => operation.Info.Permission;
 
     /// <summary>操作 ID 转换为工具名，例如 <c>quickRun.start</c> 转换为 <c>quick_run_start</c>。</summary>
     internal static string ToToolName(string operationId)

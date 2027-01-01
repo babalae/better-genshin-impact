@@ -135,7 +135,11 @@ public sealed class Win32RuntimeProvider(
     /// <summary>
     /// 结束游戏进程：已绑定时只结束绑定窗口所属的进程名
     /// </summary>
-    public void CloseGame(GameRuntime? current) => SystemControl.CloseGameProcesses(current?.Window);
+    public Task CloseGameAsync(GameRuntime? current)
+    {
+        SystemControl.CloseGameProcesses(current?.Window);
+        return Task.CompletedTask;
+    }
 
     private static CaptureModes GetCaptureMode(AllConfig config)
     {

@@ -30,17 +30,12 @@ public partial class PuloniaTaskPlanViewModel
     }
 
     /// <summary>
-    /// 确认后删除计划文件并移出编辑会话；删除的是当前计划时选中相邻计划。
+    /// 确认后删除计划文件并移出编辑会话；删除的是当前计划时，移出后自动选中相邻计划。
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanManagePlan))]
     private async Task DeletePlanAsync(PuloniaTaskPlanDocumentViewModel? document)
     {
-        if (document is null)
-            return;
-        var wasSelected = ReferenceEquals(SelectedDocument, document);
-        var index = Documents.IndexOf(document);
-        if (!await Session.DeletePlanAsync(document) || !wasSelected)
-            return;
-        SelectedDocument = Documents.Count == 0 ? null : Documents[Math.Clamp(index, 0, Documents.Count - 1)];
+        if (document is not null)
+            await Session.DeletePlanAsync(document);
     }
 }

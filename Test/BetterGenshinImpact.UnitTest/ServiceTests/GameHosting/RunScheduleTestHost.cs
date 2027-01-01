@@ -47,6 +47,9 @@ internal sealed class RunScheduleTestHost : IAccountRunHost, IRunScheduleEffects
     /// <summary>打开后停在登录页的账号。</summary>
     public HashSet<string> AccountsNeedingLogin { get; } = [];
 
+    /// <summary>执行进程是否拒绝接受运行。</summary>
+    public bool RejectsRuns { get; set; }
+
     /// <summary>按发生顺序记录的操作，例如“打开 小号”“开始 大号”“关闭 小号”。</summary>
     public string[] Events => _events.ToArray();
 
@@ -89,7 +92,7 @@ internal sealed class RunScheduleTestHost : IAccountRunHost, IRunScheduleEffects
         Scheduler = new AccountRunScheduler(Store, Accounts, this, this, NullLogger<AccountRunScheduler>.Instance, Clock)
         {
             CheckInterval = TimeSpan.FromMilliseconds(20), ReattachTimeout = TimeSpan.FromMilliseconds(400),
-            FinalActionRetryInterval = TimeSpan.FromMilliseconds(50)
+            RetryInterval = TimeSpan.FromMilliseconds(50)
         };
         Scheduler.Start();
     }
@@ -208,6 +211,11 @@ internal sealed class RunScheduleTestHost : IAccountRunHost, IRunScheduleEffects
     /// <inheritdoc />
     public Task SubmitRunAsync(GamePlace place, RunSubmission submission, CancellationToken ct)
     {
+        if (RejectsRuns)
+        {
+            return Task.FromException(new IOException("读取计划失败"));
+        }
+
         var accountId = submission.Context.AccountId!;
         if (place == GamePlace.Local)
         {

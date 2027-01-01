@@ -16,8 +16,8 @@ namespace BetterGenshinImpact.Service.GameHosting;
 /// </summary>
 public sealed partial class AccountRunScheduler : IAsyncDisposable
 {
-    /// <summary>其他任务还在运行时，间隔多久再次检查能否关机或关闭软件。</summary>
-    internal TimeSpan FinalActionRetryInterval { get; init; } = TimeSpan.FromSeconds(30);
+    /// <summary>没有新变化时，间隔多久再试一次：安排运行时出错，或者在等其他任务结束后关机、关闭软件。</summary>
+    internal TimeSpan RetryInterval { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>计划和运行记录。</summary>
     private readonly PuloniaTaskStore _store;
@@ -54,7 +54,7 @@ public sealed partial class AccountRunScheduler : IAsyncDisposable
         new Dictionary<string, PuloniaGenshinAccountProfile>(StringComparer.Ordinal);
 
     /// <summary>等全部运行结束后执行的关机或关闭软件；用户停止任务时取消，不跨重启保留。</summary>
-    private (string PlanName, PuloniaCompletionAction Action)? _finalAction;
+    private FinalAction? _finalAction;
 
     /// <summary>有变化时唤醒调度循环。</summary>
     private readonly SemaphoreSlim _signal = new(0, 1);
@@ -120,8 +120,9 @@ public sealed partial class AccountRunScheduler : IAsyncDisposable
     /// <param name="request">运行什么、为谁运行</param>
     /// <param name="update">与运行一起保存的状态修改，用于记录定时进度</param>
     /// <param name="ct">取消提交</param>
-    /// <returns>每个账号的运行 ID，与账号顺序相同</returns>
+    /// <returns>每个账号的运行 ID，与账号顺序相同；按 <see cref="AccountRunRequest.UnfinishedPolicy"/> 跳过的账号不在其中</returns>
     /// <exception cref="PuloniaTaskValidationException">计划或账号不存在，信息可以直接展示</exception>
+    /// <exception cref="RunUnfinishedException">要求不重复开始，而计划还没有做完</exception>
     public async Task<IReadOnlyList<string>> SubmitAsync(AccountRunRequest request, Action<PuloniaRunScheduleState>? update = null,
         CancellationToken ct = default)
     {
@@ -137,7 +138,7 @@ public sealed partial class AccountRunScheduler : IAsyncDisposable
             throw new PuloniaTaskValidationException(missing, "要运行的账号不存在，可能已被删除，请重新选择。");
         }
 
-        // 2. 为每个账号建立一次运行，归入同一组
+        // 2. 为每个账号建立一次运行，归入同一组。已保存的计划只记 ID，内容等轮到时再读取
         var group = new PuloniaRunGroup
         {
             PlanName = plan.Name,
@@ -145,8 +146,6 @@ public sealed partial class AccountRunScheduler : IAsyncDisposable
             Request = request.Request,
             Mode = request.Mode,
             IsAttended = request.IsAttended,
-            // 只运行计划中的某个任务时不执行“完成后”
-            CompletionAction = request.Request.TargetTaskId is null ? plan.Completion.Action : PuloniaCompletionAction.None,
             SubmittedAt = _clock.GetUtcNow()
         };
         foreach (var accountId in accounts)
@@ -158,14 +157,22 @@ public sealed partial class AccountRunScheduler : IAsyncDisposable
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_lifetime.IsCancellationRequested, this);
+
+            // 3. 去掉不需要重复开始的账号，与加入队列在同一把锁内，同时提交的几个请求只有一个成功
+            group.Runs.RemoveAll(run => IsSkipped(request, run.AccountId));
+            accounts = group.Runs.Select(run => run.AccountId).ToArray();
             update?.Invoke(_state);
-            _state.Groups.Add(group);
+            if (group.Runs.Count > 0)
+            {
+                _state.Groups.Add(group);
+            }
+
             foreach (var run in group.Runs)
             {
                 _executions.Add(run.RunId, new RunExecution(group, run));
             }
 
-            // 3. 要求停止当前任务的，先停下同一个地方正在做的
+            // 4. 要求停止当前任务的，先停下同一个地方正在做的
             if (request.Request.BusyPolicy == PuloniaTaskBusyPolicy.StopCurrent)
             {
                 var slots = accounts.Select(id => Locate(id).Slot).ToHashSet(StringComparer.Ordinal);
@@ -186,6 +193,24 @@ public sealed partial class AccountRunScheduler : IAsyncDisposable
         Signal();
         RaiseChanged();
         return group.Runs.Select(run => run.RunId).ToArray();
+    }
+
+    /// <summary>
+    /// 账号的同一计划还没有做完时，按要求判断这次是否跳过它。须在锁内调用。
+    /// </summary>
+    /// <exception cref="RunUnfinishedException">要求不重复开始</exception>
+    private bool IsSkipped(AccountRunRequest request, string accountId)
+    {
+        RunExecution[] unfinished = request.UnfinishedPolicy == UnfinishedRunPolicy.Queue
+            ? []
+            : _executions.Values.Where(item => item.Run.Status is null && item.Run.AccountId == accountId
+                                               && item.Group.Request.PlanId == request.Request.PlanId).ToArray();
+        return request.UnfinishedPolicy switch
+        {
+            UnfinishedRunPolicy.SkipQueued => unfinished.Any(item => !item.IsSubmitted),
+            UnfinishedRunPolicy.Reject when unfinished.Length > 0 => throw new RunUnfinishedException(CreateView(unfinished[0])),
+            _ => unfinished.Length > 0
+        };
     }
 
     /// <summary>
@@ -515,6 +540,14 @@ public sealed partial class AccountRunScheduler : IAsyncDisposable
         GamePlace.Cloud => PuloniaInstanceKey.ForWebView(accountId),
         _ => PuloniaInstanceKey.Primary
     };
+
+    /// <summary>
+    /// 全部运行结束后要做的事。
+    /// </summary>
+    /// <param name="PlanId">计划 ID，执行前用它确认用户没有改主意</param>
+    /// <param name="PlanName">计划名称，用于日志</param>
+    /// <param name="Action">关机、关闭软件</param>
+    private sealed record FinalAction(string PlanId, string PlanName, PuloniaCompletionAction Action);
 
     /// <summary>
     /// 一次没有结束的运行，只在内存中。除构造时确定的内容外都在 <see cref="_gate"/> 内修改。

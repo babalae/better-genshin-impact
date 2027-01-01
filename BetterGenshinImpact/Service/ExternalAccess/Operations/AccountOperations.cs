@@ -39,6 +39,16 @@ public sealed record AccountDto(string Id, string Name, string? Uid, PuloniaTask
 public sealed record AccountActivityDto(ActivityKind Kind, string? Id, string? Name, bool Paused, DateTimeOffset StartedAt, string? TaskName,
     int Index, int Total, string? LoginRequest);
 
+/// <summary>改变账号在哪里玩的参数。</summary>
+/// <param name="Place">在哪里玩。</param>
+public sealed record SetAccountPlaceRequest(
+    [property: Description("在哪里玩：local 本机，会占用鼠标键盘；desktop 桌面分身，不占用鼠标键盘；cloud 云原神，不用安装游戏")] GamePlace Place);
+
+/// <summary>改变后的结果。</summary>
+/// <param name="Place">账号所选的地方。</param>
+/// <param name="NeedsReopen">游戏是否还开在原来的地方；为 true 时要关闭后重新打开才会换过去。</param>
+public sealed record AccountPlaceDto(GamePlace Place, bool NeedsReopen);
+
 /// <summary>一条路线完成记录。</summary>
 /// <param name="Route">路线标识。</param>
 /// <param name="CompletedAt">最近一次完成的时间。</param>
@@ -67,27 +77,37 @@ public sealed record InventoryDto(DateTimeOffset? UpdatedAt, IReadOnlyList<Inven
 public sealed record InventoryItemDto(string Name, string? Category, long Quantity, DateTimeOffset RecordedAt);
 
 /// <summary>账号的状态、路线完成记录和库存。</summary>
-public sealed class AccountOperations(AccountReader reader, IPuloniaAccountService accounts, InventoryStore inventory) : IExternalOperations
+public sealed class AccountOperations(AccountReader reader, IPuloniaAccountService accounts, InventoryStore inventory, Lazy<AccountGameService> games)
+    : IExternalOperations
 {
     /// <summary>列出账号。</summary>
-    [ExternalOperation("accounts.list", ExternalAccessLevel.Read,
-        "列出全部账号：在哪里玩、游戏是否打开、正在做什么、有多少计划在排队；不包含登录资料。省略 account 参数的操作使用其中第一个账号")]
+    [ExternalOperation("accounts.list", ExternalEffect.Read,
+        "列出全部账号：在哪里玩、游戏是否打开、正在做什么、有多少计划在排队；不包含登录资料。省略 account 参数的操作使用其中第一个账号", Permission = ExternalPermission.Basic)]
     public Task<IReadOnlyList<AccountDto>> ListAsync(CancellationToken ct) => reader.ListAsync(ct);
 
+    /// <summary>改变账号在哪里玩。</summary>
+    [ExternalOperation("accounts.setPlace", ExternalEffect.Manage, "改变账号在哪里玩：本机、桌面分身或云原神；下次打开游戏时生效，不影响已经打开的游戏",
+        Permission = ExternalPermission.Settings)]
+    public async Task<AccountPlaceDto> SetPlaceAsync(SetAccountPlaceRequest request, ExternalAccount account, CancellationToken ct)
+    {
+        await accounts.SetPlaceAsync(account.Id, request.Place, ct).ConfigureAwait(false);
+        return new AccountPlaceDto(request.Place, games.Value.Find(account.Id) is { IsOpen: true } game && game.Place != request.Place);
+    }
+
     /// <summary>列出路线完成记录。</summary>
-    [ExternalOperation("accounts.listRouteCompletions", ExternalAccessLevel.Read, "列出账号各条路线最近一次完成的时间")]
+    [ExternalOperation("accounts.listRouteCompletions", ExternalEffect.Read, "列出账号各条路线最近一次完成的时间", Permission = ExternalPermission.Settings)]
     public async Task<IReadOnlyList<RouteCompletionDto>> ListRouteCompletionsAsync(ExternalAccount account, CancellationToken ct)
         => (await accounts.ListRouteCompletionsAsync(account.Id, ct).ConfigureAwait(false))
             .OrderByDescending(item => item.CompletedAt)
             .Select(item => new RouteCompletionDto(item.Route, item.CompletedAt, item.RunId)).ToArray();
 
     /// <summary>清除路线完成记录。</summary>
-    [ExternalOperation("accounts.clearRouteCompletions", ExternalAccessLevel.Manage, "清除指定路线的完成记录，下次运行时会重新执行这些路线")]
+    [ExternalOperation("accounts.clearRouteCompletions", ExternalEffect.Manage, "清除指定路线的完成记录，下次运行时会重新执行这些路线", Permission = ExternalPermission.Settings)]
     public async Task<ClearRouteCompletionsDto> ClearRouteCompletionsAsync(ClearRouteCompletionsRequest request, ExternalAccount account, CancellationToken ct)
         => new(await accounts.ClearRouteCompletionsAsync(account.Id, request.Routes, ct).ConfigureAwait(false));
 
     /// <summary>取得库存。</summary>
-    [ExternalOperation("accounts.getInventory", ExternalAccessLevel.Read, "取得账号各种物品最近一次记录的数量")]
+    [ExternalOperation("accounts.getInventory", ExternalEffect.Read, "取得账号各种物品最近一次记录的数量", Permission = ExternalPermission.Basic)]
     public async Task<InventoryDto> GetInventoryAsync(ExternalAccount account, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();

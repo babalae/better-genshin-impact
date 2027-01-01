@@ -6,12 +6,14 @@ using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Core.Recognition.ONNX;
 using BetterGenshinImpact.Core.Script.Group;
+using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.GameTask.Runtime.WebPage;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
 using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.Service.Instance.MessageHandlers;
+using BetterGenshinImpact.Service.ExternalAccess.Operations;
 using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.Service.Logging;
 using BetterGenshinImpact.ViewModel.Pages;
@@ -26,7 +28,7 @@ namespace BetterGenshinImpact.Service.GameHosting;
 /// 主程序不在时做完手上的计划，等待一段时间后自己退出，见 Docs/design/account-first.md 第 3 节。
 /// </summary>
 internal sealed class BackgroundGameHost(RootProcessClient client, GameReporter reporter, GameEntryService entry,
-    WebPageRuntimeProvider webPage, IPuloniaTaskService tasks, Lazy<ExternalOperationRegistry> operations, IAccountConfigService configs,
+    GameRuntimeService runtime, WebPageRuntimeProvider webPage, IPuloniaTaskService tasks, Lazy<ExternalOperationRegistry> operations, IAccountConfigService configs,
     LogForwarder logs, InstanceBootstrap bootstrap, IServiceProvider services, ILogger<BackgroundGameHost> logger) : BackgroundService, IBackgroundRequestHandler
 {
     /// <summary>
@@ -58,6 +60,13 @@ internal sealed class BackgroundGameHost(RootProcessClient client, GameReporter 
     /// 把云原神的视频流画面交给主程序直接读取，参数为主程序的进程标识，返回共享内存在主程序中的句柄；没有视频流时为 0。
     /// </summary>
     internal const string ShareVideoOperation = "game.shareVideo";
+
+    /// <summary>
+    /// 操作是否会让账号开始做事。主程序发出前先保存设置，后台进程执行前先重新读取，用户刚改的设置才能立即生效。
+    /// </summary>
+    /// <param name="operation">操作 ID</param>
+    internal static bool IsStartOperation(string operation)
+        => operation is RunOperation or RunScriptGroupsOperation or SoloTaskOperations.StartId;
 
     /// <summary>
     /// 主程序不在且没有任务时，等待多久退出。
@@ -105,7 +114,7 @@ internal sealed class BackgroundGameHost(RootProcessClient client, GameReporter 
                 else if (DateTimeOffset.UtcNow - orphanedSince >= OrphanTimeout)
                 {
                     logger.LogInformation("BetterGI 主程序没有运行，后台进程退出");
-                    RootProcessClient.ShutdownApplication();
+                    await ExitAsync().ConfigureAwait(false);
                     return;
                 }
             }
@@ -144,6 +153,12 @@ internal sealed class BackgroundGameHost(RootProcessClient client, GameReporter 
     /// <inheritdoc />
     public async Task<InvokeResponse> InvokeAsync(InvokeRequest request, CancellationToken ct)
     {
+        // 设置变化的通知可能比开始的请求晚到，所以这里自己读取；正在做其他任务时等它做完再读
+        if (IsStartOperation(request.Operation) && reporter.Current is not { Activity: not null })
+        {
+            await configs.ReloadAsync().ConfigureAwait(false);
+        }
+
         if (request.Operation == OpenOperation)
         {
             // 云原神需要登录或排队时一直等待，进度由状态上报
@@ -234,6 +249,19 @@ internal sealed class BackgroundGameHost(RootProcessClient client, GameReporter 
         Interlocked.Exchange(ref _isReloadPending, 1);
         ReloadWhenIdle();
     }
+
+    /// <inheritdoc />
+    public Task ExitAsync() => ExternalDispatch.OnUiAsync(async () =>
+    {
+        // 桌面分身里的游戏不在这里关闭，由主程序注销分身时一并结束
+        if (bootstrap.Context.IsWebView)
+        {
+            await runtime.CloseGameAsync();
+        }
+
+        // 没有打开云原神时由这里结束进程；关闭云原神时进程已经开始退出，重复调用不起作用
+        RootProcessClient.ShutdownApplication();
+    });
 
     /// <summary>
     /// 连接主程序后立即上报一次；重新连接时补读设置。

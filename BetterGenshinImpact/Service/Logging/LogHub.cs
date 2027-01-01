@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Service.Instance;
+using Serilog.Events;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -107,6 +108,20 @@ public sealed class LogHub
         lock (_locker)
         {
             return ReadReplay(filter);
+        }
+    }
+
+    /// <summary>
+    /// 取得一个进程最新的一条给用户看的日志，不含调试信息。
+    /// </summary>
+    /// <param name="accountId">后台进程所属的账号；主程序为 null。</param>
+    /// <param name="since">只要这个时间之后的。</param>
+    public ExternalLogEvent? FindLatest(string? accountId, DateTimeOffset since)
+    {
+        lock (_locker)
+        {
+            return _replayBuffers.GetValueOrDefault(accountId ?? string.Empty)?.Reverse().TakeWhile(item => item.TimestampUtc >= since)
+                .FirstOrDefault(item => item is { IsUserVisible: true, LevelValue: >= LogEventLevel.Information });
         }
     }
 

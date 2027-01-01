@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
@@ -22,10 +23,16 @@ public class ExternalOperationCatalogTests
     private static Type? GetRequestType(MethodInfo method)
         => method.GetParameters().Select(parameter => parameter.ParameterType).SingleOrDefault(type => type != typeof(CancellationToken) && type != typeof(ExternalAccount));
 
-    /// <summary>每个操作恰好对应一条路由，路由也不指向不存在的操作。</summary>
+    /// <summary>每个对外的操作恰好对应一条路由；只在内部使用的没有路由，忘记写明权限时也会在这里发现。</summary>
     [Fact]
-    public void Routes_ShouldMatchOperationsOneToOne()
-        => Assert.Equal(Operations.Select(item => item.Info.Id).Order(), ExternalHttpRoutes.All.Select(route => route.OperationId).Order());
+    public void Routes_ShouldMatchExposedOperationsOneToOne()
+        => Assert.Equal(Operations.Where(item => item.Info.Permission != ExternalPermission.None).Select(item => item.Info.Id).Order(),
+            ExternalHttpRoutes.All.Select(route => route.OperationId).Order());
+
+    /// <summary>每个对外的操作只属于一类权限。</summary>
+    [Fact]
+    public void Permissions_ShouldBeSingle()
+        => Assert.All(Operations, item => Assert.True(item.Info.Permission == ExternalPermission.None || BitOperations.IsPow2((int)item.Info.Permission), item.Info.Id));
 
     /// <summary>地址和方法不能重复。</summary>
     [Fact]
@@ -60,7 +67,7 @@ public class ExternalOperationCatalogTests
     {
         foreach (var route in ExternalHttpRoutes.All)
         {
-            var isRead = Operations.Single(item => item.Info.Id == route.OperationId).Info.Level == ExternalAccessLevel.Read;
+            var isRead = Operations.Single(item => item.Info.Id == route.OperationId).Info.Effect == ExternalEffect.Read;
             Assert.True(isRead == (route.Method == "GET"), route.OperationId);
         }
     }

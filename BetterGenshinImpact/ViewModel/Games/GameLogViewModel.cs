@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Service.GameHosting;
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.Service.Logging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -20,7 +21,8 @@ namespace BetterGenshinImpact.ViewModel.Games;
 /// </summary>
 /// <param name="logHub">全部进程的日志</param>
 /// <param name="config">记住是否展开</param>
-public sealed partial class GameLogViewModel(LogHub logHub, CommonConfig config) : ObservableObject
+/// <param name="ask">向 AI 助手提问</param>
+public sealed partial class GameLogViewModel(LogHub logHub, CommonConfig config, Func<string, Task> ask) : ObservableObject
 {
     /// <summary>
     /// 最多显示的条数，超过后去掉最旧的。
@@ -142,6 +144,19 @@ public sealed partial class GameLogViewModel(LogHub logHub, CommonConfig config)
             items.Add(new GameLogItem(log.TimestampUtc.ToLocalTime().ToString("HH:mm:ss"), text, log.LevelValue));
         }
     }
+
+    /// <summary>
+    /// 让 AI 助手解释一段日志。
+    /// </summary>
+    /// <param name="text">选中的日志</param>
+    [RelayCommand(CanExecute = nameof(CanAskAgent))]
+    private Task AskAgentAsync(string? text)
+        => ask(I18nService.Instance.Translate("这段日志是怎么回事？需要处理的话告诉我怎么做。") + "\n\n" + text);
+
+    /// <summary>
+    /// 有选中的日志时才能提问。
+    /// </summary>
+    private static bool CanAskAgent(string? text) => !string.IsNullOrWhiteSpace(text);
 
     /// <summary>
     /// 打开日志目录。

@@ -12,16 +12,24 @@ public sealed class StickToEndBehavior : Behavior<ScrollViewer>
 
     /// <summary><see cref="ContentKey"/> 的依赖属性。</summary>
     public static readonly DependencyProperty ContentKeyProperty = DependencyProperty.Register(nameof(ContentKey), typeof(object),
-        typeof(StickToEndBehavior), new PropertyMetadata(null, (sender, _) => ((StickToEndBehavior)sender)._isAtEnd = true));
+        typeof(StickToEndBehavior), new PropertyMetadata(null, (sender, _) => ((StickToEndBehavior)sender).IsAtEnd = true));
 
-    /// <summary>当前是否停在末尾。</summary>
-    private bool _isAtEnd = true;
+    /// <summary><see cref="IsAtEnd"/> 的依赖属性。</summary>
+    public static readonly DependencyProperty IsAtEndProperty = DependencyProperty.Register(nameof(IsAtEnd), typeof(bool),
+        typeof(StickToEndBehavior), new PropertyMetadata(true));
 
     /// <summary>当前内容的标识，例如对话对象。</summary>
     public object? ContentKey
     {
         get => GetValue(ContentKeyProperty);
         set => SetValue(ContentKeyProperty, value);
+    }
+
+    /// <summary>当前是否停在末尾，由这里写入；不在末尾时可以显示“回到末尾”的按钮。</summary>
+    public bool IsAtEnd
+    {
+        get => (bool)GetValue(IsAtEndProperty);
+        private set => SetValue(IsAtEndProperty, value);
     }
 
     /// <summary>开始监听滚动。</summary>
@@ -38,7 +46,7 @@ public sealed class StickToEndBehavior : Behavior<ScrollViewer>
         base.OnDetaching();
     }
 
-    /// <summary>区分内容变化和用户滚动：内容变化时跟到末尾，用户滚动时记下是否停在末尾。</summary>
+    /// <summary>区分内容变化和用户滚动：停在末尾时内容变化就跟过去，其他情况记下是否停在末尾。</summary>
     private void OnScrollChanged(object sender, ScrollChangedEventArgs args)
     {
         // 内部的列表和文本框也会触发这个事件
@@ -47,13 +55,13 @@ public sealed class StickToEndBehavior : Behavior<ScrollViewer>
             return;
         }
 
-        if (args.ExtentHeightChange == 0 && args.ViewportHeightChange == 0)
-        {
-            _isAtEnd = AssociatedObject.VerticalOffset >= AssociatedObject.ScrollableHeight - Tolerance;
-        }
-        else if (_isAtEnd)
+        if (IsAtEnd && (args.ExtentHeightChange != 0 || args.ViewportHeightChange != 0))
         {
             AssociatedObject.ScrollToEnd();
+        }
+        else
+        {
+            IsAtEnd = AssociatedObject.VerticalOffset >= AssociatedObject.ScrollableHeight - Tolerance;
         }
     }
 }

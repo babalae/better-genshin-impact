@@ -64,6 +64,11 @@ public partial class CloudWebHostWindow : FluentWindow
     private const int LoginThreshold = 5;
 
     /// <summary>
+    /// 等待页面退出游戏的上限，正常约 1 秒
+    /// </summary>
+    private static readonly TimeSpan ExitGameTimeout = TimeSpan.FromSeconds(3);
+
+    /// <summary>
     /// 所属账号的 ID，决定使用哪个浏览器数据目录
     /// </summary>
     private readonly string _accountId;
@@ -105,18 +110,24 @@ public partial class CloudWebHostWindow : FluentWindow
     private volatile bool _hasBeenReady;
 
     /// <summary>
-    /// 允许真正关闭；用户关闭窗口时为 false，只收起
+    /// 正在进行的关闭，见 <see cref="CloseGameAsync"/>
     /// </summary>
-    private bool _isClosingRequested;
+    private Task? _closeTask;
+
+    /// <summary>
+    /// 关闭前的步骤都已完成，可以关闭窗口；在此之前用户关闭窗口只是收起
+    /// </summary>
+    private bool _isCloseAllowed;
 
     /// <summary>
     /// 连续多少次查询需要登录
     /// </summary>
     private int _loginCount;
 
+    /// <summary>
+    /// <see cref="IsClosed"/> 的值
+    /// </summary>
     private volatile bool _isClosed;
-    private bool _stoppingCaptureForClose;
-    private bool _captureStoppedForClose;
     private bool _polling;
 
     /// <summary>
@@ -188,6 +199,9 @@ public partial class CloudWebHostWindow : FluentWindow
     /// </summary>
     public bool IsGameReady => _isGameReady && !_isClosed;
 
+    /// <summary>
+    /// 已经关闭，或正在关闭。任意线程可读
+    /// </summary>
     public bool IsClosed => _isClosed;
 
     /// <summary>
@@ -651,60 +665,71 @@ public partial class CloudWebHostWindow : FluentWindow
     }
 
     /// <summary>
-    /// 真正关闭窗口，退出云原神。在 UI 线程上调用
+    /// 真正关闭：停止截图器，从页面内退出云原神，再关闭窗口。重复调用时等待同一次关闭。在 UI 线程上调用
     /// </summary>
-    public void CloseGame()
+    public Task CloseGameAsync() => _closeTask ??= CloseGameCoreAsync();
+
+    /// <summary>
+    /// 依次执行关闭的各个步骤，前面的步骤失败时仍然关闭窗口
+    /// </summary>
+    private async Task CloseGameCoreAsync()
     {
-        _isClosingRequested = true;
-        Close();
-    }
+        // 已经断开或出错的页面不能通知云端，直接关闭
+        var canExitGame = !IsBroken;
 
-    private void OnClosing(object? sender, CancelEventArgs e)
-    {
-        if (!_isClosingRequested)
-        {
-            // 用户关闭窗口只是收起。进程退出时 WPF 忽略这里的取消，延后执行的收起也不会再运行
-            e.Cancel = true;
-            Dispatcher.BeginInvoke(HideToBackground);
-            return;
-        }
-
-        if (!_captureStoppedForClose && StopCaptureBeforeCloseAsync is { } stopCapture)
-        {
-            e.Cancel = true;
-            if (_stoppingCaptureForClose)
-            {
-                return;
-            }
-
-            _stoppingCaptureForClose = true;
-            _isClosed = true; // 让等待游戏就绪的启动流程退出，StopAsync 才能取得启动锁
-            _statusTimer.Stop();
-            _isGameReady = false;
-            _ = StopCaptureAndCloseAsync(stopCapture);
-            return;
-        }
-
+        // 1. 停止截图器
+        _isClosed = true; // 让等待游戏就绪的启动流程退出，StopAsync 才能取得启动锁
         _statusTimer.Stop();
         _isGameReady = false;
-    }
-
-    private async Task StopCaptureAndCloseAsync(Func<Task> stopCapture)
-    {
         try
         {
-            await stopCapture();
-            _captureStoppedForClose = true;
-            // 避免 StopAsync 同步完成时在 Closing 事件内部重入 Close。
-            Dispatcher.BeginInvoke(new Action(Close));
+            if (StopCaptureBeforeCloseAsync is { } stopCapture)
+            {
+                await stopCapture();
+            }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "关闭云原神窗口前停止截图器失败");
-            _captureStoppedForClose = false;
-            _stoppingCaptureForClose = false;
-            _isClosed = false;
-            _statusTimer.Start();
+        }
+
+        // 2. 从页面内退出游戏
+        if (canExitGame && Bridge is { } bridge)
+        {
+            await ExitGameAsync(bridge);
+        }
+
+        // 3. 关闭窗口，页面随之销毁
+        _isCloseAllowed = true;
+        Close();
+    }
+
+    /// <summary>
+    /// 从页面内退出游戏，云端随即结束这一局。直接销毁页面时，云端要等它自己发现断线才会结束
+    /// </summary>
+    private async Task ExitGameAsync(WebView2InputBridge bridge)
+    {
+        try
+        {
+            if (await bridge.ExitGameAsync().WaitAsync(ExitGameTimeout))
+            {
+                _logger.LogInformation("已退出云原神");
+            }
+        }
+        catch (Exception ex)
+        {
+            // 页面改版、无响应或正在导航，都不能妨碍关闭
+            _logger.LogWarning("没能从页面内退出云原神，直接关闭窗口：{Error}", ex.Message);
+        }
+    }
+
+    private void OnClosing(object? sender, CancelEventArgs e)
+    {
+        if (!_isCloseAllowed)
+        {
+            // 用户关闭窗口只是收起。进程退出时 WPF 忽略这里的取消，延后执行的收起也不会再运行
+            e.Cancel = true;
+            Dispatcher.BeginInvoke(HideToBackground);
         }
     }
 

@@ -249,6 +249,8 @@ public sealed partial class QuickRunPageViewModel : ViewModel
     {
         try
         {
+            // 面板里是原来账号的队伍和设置，继续编辑会写给新账号
+            IsPanelOpen = false;
             await _service.RefreshStateAsync();
             await RefreshAllAsync();
         }

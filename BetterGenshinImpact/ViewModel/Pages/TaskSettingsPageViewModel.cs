@@ -1,6 +1,7 @@
 using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.GameTask.AutoFight.Strategy;
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Core.Llm;
 using BetterGenshinImpact.Core.Script;
 using BetterGenshinImpact.Core.Script.Project;
 using BetterGenshinImpact.GameTask;
@@ -27,9 +28,11 @@ using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Service;
 using BetterGenshinImpact.Service.Interface;
+using BetterGenshinImpact.Service.Llm;
 using BetterGenshinImpact.ViewModel.Games;
 using BetterGenshinImpact.View.Pages;
 using BetterGenshinImpact.View.Windows;
+using BetterGenshinImpact.ViewModel.Controls.Llm;
 using BetterGenshinImpact.ViewModel.Pages.View;
 using BetterGenshinImpact.ViewModel.Resin;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -169,18 +172,11 @@ public partial class TaskSettingsPageViewModel : ViewModel
 
     private bool _autoComboRunPaused;
 
-    /// <summary>“拉取模型列表”得到的候选模型名；不写入配置，重启后需要重新拉取</summary>
-    [ObservableProperty]
-    private ObservableCollection<string> _autoComboModelNameList = [];
+    /// <summary>选择自动连招建树使用的模型。</summary>
+    public LlmModelPickerViewModel AutoComboModels { get; }
 
-    /// <summary>正在拉取模型列表，用于禁用按钮避免重复请求</summary>
-    [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(FetchAutoComboModelListCommand))]
-    private bool _fetchingAutoComboModelList;
-
-    /// <summary>当前“自动连招”服务商为发鱼站：地址与提示词类配置由网关接管，设置页不再展示</summary>
-    [ObservableProperty]
-    private bool _isAutoComboFishRelief;
+    /// <summary>自动连招使用的是否为发鱼站：提示词由网关接管，设置页不再展示</summary>
+    public bool IsAutoComboFishRelief => AutoComboModels.Current?.Provider.Api == LlmApi.FishRelief;
 
     [ObservableProperty]
     private List<string> _domainNameList;
@@ -276,7 +272,7 @@ public partial class TaskSettingsPageViewModel : ViewModel
     public TaskSettingsPageViewModel(IConfigService configService, INavigationService navigationService,
         TaskStopService taskStopService,
         OneDragonFlowViewModel oneDragonFlowViewModel, AccountGameActions games,
-        SoloTaskRegistry soloTaskRegistry, SoloTaskParamFactory soloTaskParamFactory, IResinSettingsDialogs? dialogs = null)
+        SoloTaskRegistry soloTaskRegistry, SoloTaskParamFactory soloTaskParamFactory, LlmModelCatalog models, IResinSettingsDialogs? dialogs = null)
     {
         Config = configService.Get();
         // 入口只整体替换配置；同配置上的其他页面入口会收到属性通知并刷新摘要。
@@ -314,8 +310,9 @@ public partial class TaskSettingsPageViewModel : ViewModel
         _domainNameList = ["", AutoDomainTask.TrainingGuideOption, .. MapLazyAssets.Get().DomainNameList];
         _autoFightViewModel = new AutoFightViewModel(Config);
         _oneDragonFlowViewModel = oneDragonFlowViewModel;
-        Config.AutoComboBuildConfig.PropertyChanged += OnAutoComboBuildConfigPropertyChanged;
-        UpdateAutoComboFishRelief();
+        AutoComboModels = new LlmModelPickerViewModel(models, () => Config.AutoComboBuildConfig.SelectedModel,
+            value => Config.AutoComboBuildConfig.SelectedModel = value, allowsFishRelief: true);
+        AutoComboModels.PropertyChanged += (_, _) => OnPropertyChanged(nameof(IsAutoComboFishRelief));
     }
 
     /// <summary>读取当前账号的设置，建立不能直接绑定到设置的部分；切换账号后重新读取。</summary>
@@ -338,21 +335,6 @@ public partial class TaskSettingsPageViewModel : ViewModel
         _suppressScanDropsAfterRewardPrompt = true;
         ScanDropsAfterRewardEnabledUi = Config.AutoLeyLineOutcropConfig.ScanDropsAfterRewardEnabled;
         _suppressScanDropsAfterRewardPrompt = false;
-    }
-
-    /// <summary>自动连招服务商变更时刷新对应配置项的可见性。</summary>
-    private void OnAutoComboBuildConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName == nameof(AutoComboBuildConfig.Provider))
-        {
-            UpdateAutoComboFishRelief();
-        }
-    }
-
-    /// <summary>服务商切换后刷新可见性状态：发鱼站下服务地址与提示词类配置不再适用</summary>
-    private void UpdateAutoComboFishRelief()
-    {
-        IsAutoComboFishRelief = AutoComboLlmProvider.Normalize(Config.AutoComboBuildConfig.Provider) == AutoComboLlmProvider.FishRelief;
     }
 
     partial void OnScanDropsAfterRewardEnabledUiChanged(bool value)
@@ -854,53 +836,6 @@ public partial class TaskSettingsPageViewModel : ViewModel
             {
                 SwitchAutoComboRunButtonText = "测试运行";
             }
-        }
-    }
-
-    /// <summary>拉取期间禁用按钮，避免重复请求。</summary>
-    private bool CanFetchAutoComboModelList() => !FetchingAutoComboModelList;
-
-    /// <summary>
-    /// 拉取当前服务商的模型列表填充下拉。除候选列表外，命中时只把服务地址回写为规范形式，其余配置不动。
-    /// </summary>
-    [RelayCommand(CanExecute = nameof(CanFetchAutoComboModelList))]
-    private async Task OnFetchAutoComboModelList()
-    {
-        FetchingAutoComboModelList = true;
-        var config = Config.AutoComboBuildConfig;
-        try
-        {
-            var (models, correctedEndpoint) = await AutoComboModelListFetcher.FetchAsync(config.Provider, config.PlanningLlmEndpoint, config.ApiKey, CancellationToken.None);
-
-            // 失败时不清空既有候选列表与用户已选模型；只有成功才替换
-            AutoComboModelNameList = new ObservableCollection<string>(models);
-
-            // 命中后把服务地址回写为规范形式（去掉 /models）：用户填纯域名或带 /v1 时都能被纠正
-            if (!string.IsNullOrWhiteSpace(correctedEndpoint) && config.PlanningLlmEndpoint != correctedEndpoint)
-            {
-                config.PlanningLlmEndpoint = correctedEndpoint;
-            }
-
-            // 尚未选择模型时用列表首项补位，避免空模型名直接建树失败；已有选择保持不动（拉取只提供候选项，不覆盖用户选择）
-            var autoSelected = string.IsNullOrWhiteSpace(config.ModelName);
-            if (autoSelected)
-            {
-                config.ModelName = models[0];
-            }
-
-            UIDispatcherHelper.Invoke(() => Toast.Success(autoSelected
-                ? string.Format(I18nService.Instance.Translate("已拉取 {0} 个模型，已自动选择 {1}"), models.Count, models[0])
-                : string.Format(I18nService.Instance.Translate("已拉取 {0} 个模型，可在“LLM模型名”下拉选择"), models.Count)));
-        }
-        catch (Exception e)
-        {
-            // 失败详情写日志：Toast 是一次性的，不能作为排查依据
-            _logger.LogError(e, "拉取自动连招模型列表失败（服务商：{Provider}）", config.Provider);
-            UIDispatcherHelper.Invoke(() => Toast.Error(string.Format(I18nService.Instance.Translate("拉取模型列表失败：{0}"), e.Message)));
-        }
-        finally
-        {
-            FetchingAutoComboModelList = false;
         }
     }
 

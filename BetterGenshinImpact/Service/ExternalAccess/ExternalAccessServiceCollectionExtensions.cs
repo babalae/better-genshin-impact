@@ -3,6 +3,7 @@ using BetterGenshinImpact.Service.ExternalAccess.Events;
 using BetterGenshinImpact.Service.ExternalAccess.Operations;
 using BetterGenshinImpact.Service.GameHosting;
 using BetterGenshinImpact.Service.Instance;
+using BetterGenshinImpact.Service.Interface;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System;
@@ -22,7 +23,7 @@ public static class ExternalAccessServiceCollectionExtensions
     public static void AddExternalAccess(this IServiceCollection services, InstanceContext context)
     {
         services.AddSingleton<ExternalAccessState>();
-        services.AddSingleton(_ => new ExternalAccessTokenService());
+        services.AddSingleton(provider => new ExternalAccessTokenService(provider.GetRequiredService<IConfigService>().Get().ExternalAccessConfig));
         services.AddSingleton<ExternalEventHub>();
         services.AddSingleton<ExternalEventPublisher>();
         services.AddSingleton<ExternalDataChanges>();

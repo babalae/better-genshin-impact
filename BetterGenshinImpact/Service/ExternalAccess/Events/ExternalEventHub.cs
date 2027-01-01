@@ -1,5 +1,7 @@
+using BetterGenshinImpact.Service.ExternalAccess.Core;
 using System;
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 using System.Threading.Channels;
 
 namespace BetterGenshinImpact.Service.ExternalAccess.Events;
@@ -9,7 +11,9 @@ namespace BetterGenshinImpact.Service.ExternalAccess.Events;
 /// <param name="Time">发生时间。</param>
 /// <param name="Account">与事件有关的账号 ID；与账号无关时为 null。</param>
 /// <param name="Data">事件内容。</param>
-public sealed record ExternalEvent(string Type, DateTimeOffset Time, string? Account, object? Data);
+/// <param name="Permissions">有其中任意一项权限就能收到，只在推送时使用，不包含在内容中。</param>
+public sealed record ExternalEvent(string Type, DateTimeOffset Time, string? Account, object? Data,
+    [property: JsonIgnore] ExternalPermission Permissions);
 
 /// <summary>对外事件中心：把事件分发给全部订阅方，与传输方式无关。没有订阅方时事件直接丢弃。</summary>
 public sealed class ExternalEventHub
@@ -24,9 +28,10 @@ public sealed class ExternalEventHub
     /// <param name="type">事件类型。</param>
     /// <param name="data">事件内容。</param>
     /// <param name="accountId">与事件有关的账号；与账号无关时为 null。</param>
-    public void Publish(string type, object? data, string? accountId = null)
+    /// <param name="permissions">有其中任意一项权限就能收到；账号状态和运行结果属于基本信息，任何令牌都能收到。</param>
+    public void Publish(string type, object? data, string? accountId = null, ExternalPermission permissions = ExternalPermission.Basic)
     {
-        var item = new ExternalEvent(type, DateTimeOffset.Now, accountId, data);
+        var item = new ExternalEvent(type, DateTimeOffset.Now, accountId, data, permissions);
         foreach (var subscription in _subscriptions)
         {
             subscription.Queue.Writer.TryWrite(item);

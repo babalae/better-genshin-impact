@@ -5,6 +5,7 @@ using BetterGenshinImpact.Service.Agent;
 using BetterGenshinImpact.Service.Agent.Source;
 using BetterGenshinImpact.Service.Agent.Tools;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
+using BetterGenshinImpact.ViewModel.Pages.Agent;
 
 namespace BetterGenshinImpact.UnitTest.ServiceTests.Agent;
 
@@ -20,11 +21,12 @@ public class AgentToolTests
         [
             "activity.resume", "keyMacros.run", "music.next", "music.pause", "music.play", "music.previous", "music.resume", "music.stop",
             "notifications.test", "plans.updateTrigger", "quickRun.start", "repositories.sync", "runs.cancel", "runs.start", "runtime.start",
-            "runtime.stop", "scriptGroups.run", "scripts.run", "soloRuns.start", "soloRuns.stop", "triggers.update"
+            "runtime.stop", "scripts.run", "soloRuns.start", "soloRuns.stop", "triggers.update"
         ],
         [AgentOperationCategory.Change] =
         [
-            "combatTeams.update", "keyMacros.create", "keyMacros.update", "plans.create", "plans.update", "plugins.update", "settings.update"
+            "accounts.setPlace", "combatTeams.update", "keyMacros.create", "keyMacros.update", "plans.create", "plans.update", "plugins.update",
+            "settings.update"
         ],
         [AgentOperationCategory.Destructive] =
         [
@@ -40,14 +42,25 @@ public class AgentToolTests
         var actual = typeof(IExternalOperations).Assembly.GetTypes()
             .Where(type => type.IsClass && type.IsAssignableTo(typeof(IExternalOperations)))
             .SelectMany(type => type.GetMethods()).Select(method => method.GetCustomAttribute<ExternalOperationAttribute>()).OfType<ExternalOperationAttribute>()
-            .Where(info => info.Level != ExternalAccessLevel.Read && AgentApprovalPolicy.IsOffered(info.Id))
-            .GroupBy(info => AgentApprovalPolicy.GetCategory(info.Id, info.Level)).ToDictionary(group => group.Key, group => group.Select(info => info.Id).Order().ToArray());
+            .Where(info => info.Effect != ExternalEffect.Read && AgentApprovalPolicy.IsOffered(info.Id))
+            .GroupBy(info => AgentApprovalPolicy.GetCategory(info.Id, info.Effect)).ToDictionary(group => group.Key, group => group.Select(info => info.Id).Order().ToArray());
         foreach (var (category, ids) in ExpectedCategories)
         {
             Assert.Equal(ids.Order(), actual[category]);
         }
 
         Assert.Equal(ExpectedCategories.Count, actual.Count);
+    }
+
+    /// <summary>等待文案对应的操作都存在：写错或操作改名后，文案不会出现，也没有报错。</summary>
+    [Fact]
+    public void WaitingTexts_ShouldMatchExistingOperations()
+    {
+        // 包括助手自带的工具，它们不对外提供
+        var ids = typeof(AgentService).Assembly.GetTypes().Where(type => type.Namespace?.StartsWith("BetterGenshinImpact.Service.", StringComparison.Ordinal) == true)
+            .SelectMany(type => type.GetMethods()).Select(method => method.GetCustomAttribute<ExternalOperationAttribute>()?.Id).OfType<string>().ToArray();
+        Assert.All(AgentWaitingTexts.Operations.SelectMany(item => item.Operations),
+            prefix => Assert.Contains(ids, id => id.StartsWith(prefix, StringComparison.Ordinal)));
     }
 
     /// <summary>默认使用自动模式：只有删除、退出和不能撤销的修改要问。新增修改类操作时在这里登记，确认它要不要问。</summary>
@@ -70,12 +83,12 @@ public class AgentToolTests
 
     /// <summary>逐项确认时，截图和识别文字虽然是只读操作也要问，因为画面内容会发给模型；操作键鼠单独问，允许启动任务不等于允许操作键鼠。</summary>
     [Theory]
-    [InlineData("runtime.screenshot", ExternalAccessLevel.Read, AgentOperationCategory.Screen)]
-    [InlineData("screen.readText", ExternalAccessLevel.Read, AgentOperationCategory.Screen)]
-    [InlineData("input.perform", ExternalAccessLevel.Control, AgentOperationCategory.Input)]
-    public void ScreenAndInput_ShouldAskInConfirmMode(string operationId, ExternalAccessLevel level, AgentOperationCategory expected)
+    [InlineData("runtime.screenshot", ExternalEffect.Read, AgentOperationCategory.Screen)]
+    [InlineData("screen.readText", ExternalEffect.Read, AgentOperationCategory.Screen)]
+    [InlineData("input.perform", ExternalEffect.Manage, AgentOperationCategory.Input)]
+    public void ScreenAndInput_ShouldAskInConfirmMode(string operationId, ExternalEffect effect, AgentOperationCategory expected)
     {
-        var category = AgentApprovalPolicy.GetCategory(operationId, level);
+        var category = AgentApprovalPolicy.GetCategory(operationId, effect);
         Assert.Equal(expected, category);
         Assert.True(RequiresApproval(operationId, category, AgentPermissionMode.Confirm, AgentOperationCategory.Control));
     }
@@ -161,7 +174,7 @@ public class AgentToolTests
     [Fact]
     public void Privacy_ShouldMaskAndRestore()
     {
-        var filter = new AgentPrivacyFilter(null!, null!, null!);
+        var filter = new AgentPrivacyFilter(null!, null!);
         filter.SetRules([("我的账号", "123456789"), ("小号甲", null), ("main", null)], ["my-secret-key"], @"C:\Users\zhangsan", "zhangsan");
         const string text = """123456789 0123456789 我的账号 小号甲 main domain my-secret-key {"path":"C:\\Users\\zhangsan\\BetterGI"} zhangsan sk-abcdefghijklmnopqrst""";
         var masked = filter.Mask(text);

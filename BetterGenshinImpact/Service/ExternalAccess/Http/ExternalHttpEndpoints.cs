@@ -47,11 +47,21 @@ internal static class ExternalHttpEndpoints
         return context.Response.WriteAsJsonAsync(error.ToDto(), ExternalAccessJson.WriteOptions, context.RequestAborted);
     }
 
+    /// <summary>建立令牌没有权限时的错误，说明缺少哪一项。</summary>
+    /// <param name="permission">需要的权限。</param>
+    public static ExternalAccessException CreateForbidden(ExternalPermission permission) => new(ExternalErrorCodes.Forbidden,
+        $"受限令牌没有“{GetPermissionName(permission)}”的权限，可以在软件的“设置 → 本机外部访问服务”中打开。");
+
     /// <summary>执行一个操作并写入响应。</summary>
     private static async Task InvokeAsync(HttpContext context, IExternalOperationInvoker operations, ExternalOperation operation)
     {
         try
         {
+            if (!context.GetPermissions().HasFlag(operation.Info.Permission))
+            {
+                throw CreateForbidden(operation.Info.Permission);
+            }
+
             var arguments = await ReadArgumentsAsync(context.Request, context.RequestAborted);
             var result = await operations.InvokeAsync(operation.Id, arguments, context.RequestAborted);
             await WriteResultAsync(context, result, operation.Info.StartsBackgroundWork);
@@ -123,7 +133,7 @@ internal static class ExternalHttpEndpoints
         }
     }
 
-    /// <summary>以 SSE 持续推送事件，直到调用方断开或服务停止。</summary>
+    /// <summary>以 SSE 持续推送令牌有权限查看的事件，直到调用方断开或服务停止。</summary>
     private static async Task StreamEventsAsync(HttpContext context, ExternalEventHub events)
     {
         var lifetime = context.RequestServices.GetRequiredService<IHostApplicationLifetime>();
@@ -151,6 +161,11 @@ internal static class ExternalHttpEndpoints
                     await hasEvent;
                     while (subscription.Reader.TryRead(out var item))
                     {
+                        if ((item.Permissions & context.GetPermissions()) == ExternalPermission.None)
+                        {
+                            continue;
+                        }
+
                         var json = JsonSerializer.Serialize(item, ExternalAccessJson.WriteOptions);
                         await response.WriteAsync($"event: {item.Type}\ndata: {json}\n\n", cancellation.Token);
                     }
@@ -166,6 +181,18 @@ internal static class ExternalHttpEndpoints
             // 调用方断开或服务停止，属于正常结束
         }
     }
+
+    /// <summary>权限的名称，与设置页一致。</summary>
+    private static string GetPermissionName(ExternalPermission permission) => permission switch
+    {
+        ExternalPermission.Tasks => "运行任务",
+        ExternalPermission.Game => "操作游戏",
+        ExternalPermission.Plans => "编辑计划",
+        ExternalPermission.Settings => "修改账号设置",
+        ExternalPermission.Software => "管理软件",
+        ExternalPermission.Shutdown => "退出 BetterGI",
+        _ => "基本信息"
+    };
 
     /// <summary>错误码对应的 HTTP 状态码。</summary>
     private static int GetStatusCode(string code) => code switch

@@ -57,12 +57,12 @@ public interface IAccountRunHost
 /// 交给执行进程的一次运行。
 /// </summary>
 /// <param name="Request">要运行什么</param>
-/// <param name="PlanJson">不保存的计划的内容；运行已保存的计划时为空</param>
+/// <param name="PlanJson">轮到时固定下来的计划内容。由运行调度读取一次，执行进程不再自己读文件，两边不会用到不同的版本</param>
 /// <param name="Context">为谁运行</param>
-public sealed record RunSubmission(PuloniaTaskRequest Request, string? PlanJson, PuloniaRunContext Context)
+public sealed record RunSubmission(PuloniaTaskRequest Request, string PlanJson, PuloniaRunContext Context)
 {
     /// <summary>
-    /// 读取不保存的计划；运行已保存的计划时为 null。
+    /// 读取计划。
     /// </summary>
-    public PuloniaTaskPlan? ReadPlan() => PlanJson is null ? null : PuloniaTaskJson.ReadPlan(PlanJson);
+    public PuloniaTaskPlan ReadPlan() => PuloniaTaskJson.ReadPlan(PlanJson);
 }

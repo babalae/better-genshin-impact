@@ -21,6 +21,11 @@ public sealed partial class PuloniaTaskStore : IDisposable
     /// <summary>只读配置变更序号，不因读取或失败的保存、删除而递增。</summary>
     public long PlanChangeVersion => Interlocked.Read(ref _planChangeVersion);
     /// <summary>
+    /// 本进程保存或删除了计划，参数为计划 ID 和保存后的修订号，删除时修订号为 null。
+    /// 在写入的线程上触发，此时已经可以读到新内容；不论由界面、对外接口还是 AI 助手修改都会触发。
+    /// </summary>
+    public event Action<string, long?>? PlanChanged;
+    /// <summary>
     /// UTF-8 无 BOM，遇到无效字节时明确报错。
     /// </summary>
     private static readonly UTF8Encoding Utf8WithoutBom = new(false, true);
@@ -96,12 +101,14 @@ public sealed partial class PuloniaTaskStore : IDisposable
             candidate.Revision = checked(candidate.Revision + 1);
             await WriteAtomicallyAsync(path, PuloniaTaskJson.WritePlan(candidate), ct).ConfigureAwait(false);
             Interlocked.Increment(ref _planChangeVersion);
-            return candidate;
         }
         finally
         {
             _gate.Release();
         }
+
+        PlanChanged?.Invoke(candidate.Id, candidate.Revision);
+        return candidate;
     }
 
     /// <summary>
@@ -141,6 +148,8 @@ public sealed partial class PuloniaTaskStore : IDisposable
         {
             _gate.Release();
         }
+
+        PlanChanged?.Invoke(id, null);
     }
 
     /// <summary>

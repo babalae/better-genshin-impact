@@ -43,13 +43,12 @@ public static class LlmEndpoint
     }
 
     /// <summary>
-    /// 取 Anthropic 的服务根地址：留空时用官方地址，填写时去掉结尾斜杠，
-    /// 避免与 /v1/... 路径自行拼接时组成双斜杠。
+    /// 取 Anthropic 的服务根地址：SDK 会自己拼接 /v1/...，所以去掉结尾的斜杠和用户可能多写的 /v1。
     /// </summary>
-    public static string ResolveAnthropicBaseUrl(Uri? endpoint)
+    public static string ResolveAnthropicBaseUrl(Uri endpoint)
     {
-        return endpoint is null
-            ? AnthropicDefaultBaseUrl
-            : $"{endpoint.Scheme}://{endpoint.Authority}{endpoint.AbsolutePath.TrimEnd('/')}";
+        var path = endpoint.AbsolutePath.TrimEnd('/');
+        path = path.EndsWith("/v1", StringComparison.OrdinalIgnoreCase) ? path[..^"/v1".Length] : path;
+        return $"{endpoint.Scheme}://{endpoint.Authority}{path}";
     }
 }

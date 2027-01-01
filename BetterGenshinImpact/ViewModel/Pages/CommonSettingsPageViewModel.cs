@@ -179,7 +179,11 @@ public partial class CommonSettingsPageViewModel : ViewModel
         ExternalAccessState = externalAccessState;
         _externalAccessTokenService = externalAccessTokenService;
         // 令牌在服务启动时才生成，状态变化后刷新显示
-        externalAccessState.PropertyChanged += (_, _) => OnPropertyChanged(nameof(MaskedExternalAccessToken));
+        externalAccessState.PropertyChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(MaskedExternalAccessToken));
+            OnPropertyChanged(nameof(MaskedLimitedAccessToken));
+        };
         // 设置页需要可绑定对象，避免把 Dictionary<string, bool> 直接暴露给 XAML 并丢失固定枚举顺序。
         OverlayMetricItems = new ObservableCollection<OverlayMetricSettingItem>(
             OverlayMetricItemDefaults.AllItems.Select(item => new OverlayMetricSettingItem(Config.MaskWindowConfig, item, OnRefreshMaskSettings)));
@@ -218,22 +222,29 @@ public partial class CommonSettingsPageViewModel : ViewModel
     public ExternalAccessState ExternalAccessState { get; }
 
     /// <summary>
-    /// 设置页展示的脱敏访问令牌。
+    /// 设置页展示的脱敏完全访问令牌。
     /// </summary>
-    public string MaskedExternalAccessToken
-    {
-        get
-        {
-            var token = _externalAccessTokenService.Token;
-            if (string.IsNullOrEmpty(token))
-            {
-                return "尚未生成";
-            }
+    public string MaskedExternalAccessToken => MaskAccessToken(ExternalAccessTokenKind.Full);
 
-            return token.Length <= 8
-                ? "********"
-                : $"{token[..4]}…{token[^4..]}";
+    /// <summary>
+    /// 设置页展示的脱敏受限令牌。
+    /// </summary>
+    public string MaskedLimitedAccessToken => MaskAccessToken(ExternalAccessTokenKind.Limited);
+
+    /// <summary>
+    /// 只保留令牌开头和结尾的几个字符，用来辨认。
+    /// </summary>
+    private string MaskAccessToken(ExternalAccessTokenKind kind)
+    {
+        var token = _externalAccessTokenService.GetToken(kind);
+        if (string.IsNullOrEmpty(token))
+        {
+            return "尚未生成";
         }
+
+        return token.Length <= 8
+            ? "********"
+            : $"{token[..4]}…{token[^4..]}";
     }
 
     public ObservableCollection<string> MapPathingTypes { get; } = ["SIFT", "TemplateMatch"];
@@ -314,9 +325,9 @@ public partial class CommonSettingsPageViewModel : ViewModel
     /// 将完整外部访问令牌复制到系统剪贴板。
     /// </summary>
     [RelayCommand]
-    private void CopyExternalAccessToken()
+    private void CopyExternalAccessToken(ExternalAccessTokenKind kind)
     {
-        var token = _externalAccessTokenService.Token;
+        var token = _externalAccessTokenService.GetToken(kind);
         if (string.IsNullOrEmpty(token))
         {
             ThemedMessageBox.Warning(I18nService.Instance.Translate("访问令牌尚未生成。请先启用任意一项功能，或者点击“重新生成”。"));
@@ -328,13 +339,14 @@ public partial class CommonSettingsPageViewModel : ViewModel
     }
 
     /// <summary>
-    /// 重新生成访问令牌；所有实例的 HTTP API、MCP 和实时日志立即使用新令牌。
+    /// 重新生成一种访问令牌；HTTP API、MCP 和实时日志立即使用新令牌，另一种令牌不受影响。
     /// </summary>
     [RelayCommand]
-    private void RegenerateExternalAccessToken()
+    private void RegenerateExternalAccessToken(ExternalAccessTokenKind kind)
     {
-        _externalAccessTokenService.RegenerateToken();
+        _externalAccessTokenService.RegenerateToken(kind);
         OnPropertyChanged(nameof(MaskedExternalAccessToken));
+        OnPropertyChanged(nameof(MaskedLimitedAccessToken));
         ThemedMessageBox.Information(I18nService.Instance.Translate("访问令牌已重新生成，旧令牌立即失效。"));
     }
 

@@ -17,8 +17,8 @@ public interface IGameRuntimeProvider
     Task<GameRuntimeAcquisition> AcquireAsync(CancellationToken ct);
 
     /// <summary>
-    /// 关闭游戏。Win32：结束游戏进程；网页版：关闭宿主窗口
+    /// 关闭游戏。Win32：结束游戏进程；网页版：从页面内退出后关闭宿主窗口
     /// </summary>
     /// <param name="current">当前绑定的运行环境，截图器未启动时为 null</param>
-    void CloseGame(GameRuntime? current);
+    Task CloseGameAsync(GameRuntime? current);
 }

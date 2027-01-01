@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text.Json.Nodes;
+using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Service.ExternalAccess;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
 using BetterGenshinImpact.Service.ExternalAccess.Events;
@@ -20,6 +21,9 @@ public sealed class ExternalWebServerTests : IDisposable
     /// <summary>令牌文件所在的临时目录。</summary>
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "bgi-external-" + Guid.NewGuid().ToString("N"));
 
+    /// <summary>受限令牌的权限。</summary>
+    private readonly ExternalAccessConfig _config = new();
+
     /// <summary>访问令牌。</summary>
     private readonly ExternalAccessTokenService _tokens;
 
@@ -28,8 +32,8 @@ public sealed class ExternalWebServerTests : IDisposable
 
     public ExternalWebServerTests()
     {
-        _tokens = new ExternalAccessTokenService(Path.Combine(_directory, "token.json"));
-        _tokens.EnsureToken();
+        _tokens = new ExternalAccessTokenService(Path.Combine(_directory, "token.json"), _config);
+        _tokens.EnsureTokens();
     }
 
     /// <inheritdoc />
@@ -45,11 +49,40 @@ public sealed class ExternalWebServerTests : IDisposable
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Equal(ExternalErrorCodes.Unauthorized, await ReadErrorCodeAsync(response));
         // 只有日志 WebSocket 接受地址中的令牌
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"scripts?access_token={_tokens.Token}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"scripts?access_token={_tokens.GetToken(ExternalAccessTokenKind.Full)}")).StatusCode);
 
         Assert.Equal(HttpStatusCode.OK, (await server.Client.GetAsync("scripts")).StatusCode);
-        _tokens.RegenerateToken();
+        _tokens.RegenerateToken(ExternalAccessTokenKind.Limited);
+        Assert.Equal(HttpStatusCode.OK, (await server.Client.GetAsync("scripts")).StatusCode);
+        _tokens.RegenerateToken(ExternalAccessTokenKind.Full);
         Assert.Equal(HttpStatusCode.Unauthorized, (await server.Client.GetAsync("scripts")).StatusCode);
+    }
+
+    /// <summary>受限令牌默认除了退出软件都能用；改变权限后立即生效，MCP 中看不到也不能调用没有权限的工具。</summary>
+    [Fact]
+    public async Task LimitedToken_ShouldFollowConfiguredPermissions()
+    {
+        await using var server = await StartAsync();
+        server.Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _tokens.GetToken(ExternalAccessTokenKind.Limited));
+        Assert.Equal(HttpStatusCode.OK, (await server.Client.GetAsync("scripts")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await server.Client.PostAsync("activity/resume", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await server.Client.PostAsync("input", null)).StatusCode);
+        var denied = await server.Client.PostAsync("system/shutdown", null);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal(ExternalErrorCodes.Forbidden, await ReadErrorCodeAsync(denied));
+
+        _config.LimitedTokenCanOperateGame = false;
+        _config.LimitedTokenCanManageSoftware = false;
+        _config.LimitedTokenCanShutdown = true;
+        Assert.Equal(HttpStatusCode.Forbidden, (await server.Client.PostAsync("input", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await server.Client.PostAsync("system/shutdown", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await server.Client.GetAsync("/ws/v1/logs")).StatusCode);
+
+        var tools = (await CallMcpAsync(server.Client, "tools/list", new JsonObject()))["tools"]!.AsArray().Select(item => (string)item!["name"]!).ToArray();
+        Assert.Contains("system_shutdown", tools);
+        Assert.DoesNotContain("input_perform", tools);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CallMcpAsync(server.Client, "tools/call",
+            new JsonObject { ["name"] = "input_perform", ["arguments"] = new JsonObject() }));
     }
 
     /// <summary>拒绝非本机 Host，允许网页跨域调用。</summary>
@@ -142,7 +175,7 @@ public sealed class ExternalWebServerTests : IDisposable
         var port = GetFreePort();
         var first = await CreateServer().StartAsync(port, default);
         using var client = new HttpClient { BaseAddress = GetBaseAddress(port) };
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _tokens.Token);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _tokens.GetToken(ExternalAccessTokenKind.Full));
         using var stream = await client.GetAsync("events", HttpCompletionOption.ResponseHeadersRead);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await first.StopAsync(timeout.Token);
@@ -154,11 +187,13 @@ public sealed class ExternalWebServerTests : IDisposable
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync(new Uri(client.BaseAddress!, "/mcp"), null)).StatusCode);
     }
 
-    /// <summary>事件以 SSE 推送。</summary>
+    /// <summary>事件以 SSE 推送，令牌没有权限查看的不推送。</summary>
     [Fact]
     public async Task Events_ShouldBeStreamed()
     {
+        _config.LimitedTokenCanChangeSettings = false;
         await using var server = await StartAsync();
+        server.Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _tokens.GetToken(ExternalAccessTokenKind.Limited));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var response = await server.Client.GetAsync("events", HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
@@ -166,6 +201,7 @@ public sealed class ExternalWebServerTests : IDisposable
         Assert.Equal(": connected", await reader.ReadLineAsync(timeout.Token));
         await reader.ReadLineAsync(timeout.Token);
 
+        _events.Publish("data.changed", new { kind = "settings" }, permissions: ExternalPermission.Settings);
         _events.Publish("account.changed", new { state = "ready" }, "acc_1");
         Assert.Equal("event: account.changed", await reader.ReadLineAsync(timeout.Token));
         var data = JsonNode.Parse((await reader.ReadLineAsync(timeout.Token))!["data: ".Length..])!;
@@ -184,7 +220,7 @@ public sealed class ExternalWebServerTests : IDisposable
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("openapi.json")).StatusCode);
     }
 
-    /// <summary>MCP 工具与 HTTP 使用同一批操作和同样的错误内容。</summary>
+    /// <summary>MCP 提供令牌有权限的全部操作，错误内容与 HTTP 相同。</summary>
     [Fact]
     public async Task Mcp_ShouldExposeOperations()
     {
@@ -192,6 +228,7 @@ public sealed class ExternalWebServerTests : IDisposable
         var tools = await CallMcpAsync(server.Client, "tools/list", new JsonObject());
         var tool = tools["tools"]!.AsArray().Single(item => (string?)item!["name"] == "triggers_update")!;
         Assert.Equal(["id", "enabled"], tool["inputSchema"]!["required"]!.AsArray().Select(item => (string)item!));
+        Assert.Contains(tools["tools"]!.AsArray(), item => (string?)item!["name"] == "plans_get");
 
         var result = await CallMcpAsync(server.Client, "tools/call", new JsonObject
         {
@@ -201,10 +238,10 @@ public sealed class ExternalWebServerTests : IDisposable
 
         var error = await CallMcpAsync(server.Client, "tools/call", new JsonObject
         {
-            ["name"] = "plans_get", ["arguments"] = new JsonObject { ["planId"] = "none" }
+            ["name"] = "activity_pause", ["arguments"] = new JsonObject()
         });
         Assert.True((bool)error["isError"]!);
-        Assert.Contains(ExternalErrorCodes.NotFound, (string)error["content"]![0]!["text"]!);
+        Assert.Contains(ExternalErrorCodes.OperationFailed, (string)error["content"]![0]!["text"]!);
     }
 
     /// <summary>发送一次 MCP 请求并取得结果。</summary>
@@ -239,7 +276,7 @@ public sealed class ExternalWebServerTests : IDisposable
         var port = GetFreePort();
         var application = await CreateServer().StartAsync(port, default);
         var client = new HttpClient { BaseAddress = GetBaseAddress(port) };
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _tokens.Token);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _tokens.GetToken(ExternalAccessTokenKind.Full));
         return new TestServer(application, client);
     }
 
@@ -277,28 +314,38 @@ public sealed class ExternalWebServerTests : IDisposable
     /// <summary>覆盖各种结果和异常的替身操作，ID 取自真实路由。</summary>
     private sealed class FakeOperations : IExternalOperations
     {
-        [ExternalOperation("scripts.list", ExternalAccessLevel.Read, "正常的结果")]
+        [ExternalOperation("scripts.list", ExternalEffect.Read, "正常的结果", Permission = ExternalPermission.Tasks)]
         public object ListScripts() => new { ok = true };
 
-        [ExternalOperation("system.version", ExternalAccessLevel.Read, "未预期的错误")]
+        [ExternalOperation("system.version", ExternalEffect.Read, "未预期的错误", Permission = ExternalPermission.Basic)]
         public object GetVersion() => throw new NotSupportedException("内部细节");
 
-        [ExternalOperation("triggers.update", ExternalAccessLevel.Control, "回显参数")]
+        [ExternalOperation("triggers.update", ExternalEffect.Control, "回显参数", Permission = ExternalPermission.Settings)]
         public Task<FakeTrigger> UpdateAsync(FakeTrigger request) => Task.FromResult(request);
 
-        [ExternalOperation("runs.list", ExternalAccessLevel.Read, "回显查询")]
+        [ExternalOperation("runs.list", ExternalEffect.Read, "回显查询", Permission = ExternalPermission.Basic)]
         public FakeQuery List(FakeQuery request, CancellationToken ct) => request;
 
-        [ExternalOperation("plans.get", ExternalAccessLevel.Read, "不存在")]
+        [ExternalOperation("plans.get", ExternalEffect.Read, "不存在", Permission = ExternalPermission.Plans)]
         public Task<object> GetPlanAsync(FakePlan request) => throw new KeyNotFoundException("没有计划。");
 
-        [ExternalOperation("activity.resume", ExternalAccessLevel.Control, "没有返回数据")]
+        [ExternalOperation("activity.resume", ExternalEffect.Control, "没有返回数据", Permission = ExternalPermission.Tasks)]
         public Task ResumeAsync() => Task.CompletedTask;
 
-        [ExternalOperation("activity.pause", ExternalAccessLevel.Control, "状态不允许")]
+        [ExternalOperation("activity.pause", ExternalEffect.Control, "状态不允许", Permission = ExternalPermission.Tasks)]
         public void Pause() => throw new InvalidOperationException("没有正在运行的任务。");
 
-        [ExternalOperation("runtime.start", ExternalAccessLevel.Control, "后台工作", StartsBackgroundWork = true)]
+        [ExternalOperation("input.perform", ExternalEffect.Manage, "操作键鼠", Permission = ExternalPermission.Game)]
+        public void PerformInput()
+        {
+        }
+
+        [ExternalOperation("system.shutdown", ExternalEffect.Manage, "退出软件", Permission = ExternalPermission.Shutdown)]
+        public void Shutdown()
+        {
+        }
+
+        [ExternalOperation("runtime.start", ExternalEffect.Control, "后台工作", Permission = ExternalPermission.Game, StartsBackgroundWork = true)]
         public void Start()
         {
         }

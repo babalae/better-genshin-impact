@@ -68,6 +68,7 @@ using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.Service.KeyMacro;
+using BetterGenshinImpact.Service.Llm;
 using BetterGenshinImpact.Service.Logging;
 using BetterGenshinImpact.Service.Notification;
 using BetterGenshinImpact.Service.Notifier;
@@ -204,6 +205,8 @@ public partial class App : Application
                     new ConditionalLogEventSink(
                         new LoggerConfiguration()
                             .Filter.ByIncludingOnly(QuestVoiceLog.IsOverlayVisible)
+                            // 遮罩只显示本机游戏的日志
+                            .Filter.ByExcluding(logEvent => logEvent.Properties.ContainsKey(LogHubSink.AccountProperty))
                             .WriteTo.Sink(new BoundedRichTextBoxSink(richTextBox), LogEventLevel.Information)
                             .CreateLogger(),
                         () => all.MaskWindowConfig is { MaskEnabled: true, ShowLogBox: true }),
@@ -323,6 +326,8 @@ public partial class App : Application
                 services.AddExternalAccess(instanceContext);
                 // AI 助手：用对话运行任务、修改设置和排查问题，见 Docs/design/ai-agent.md
                 services.AddAgent();
+                services.AddSingleton<AgentNavigator>();
+                services.AddSingleton<IAgentNavigator>(sp => sp.GetRequiredService<AgentNavigator>());
                 // App Host：创建主窗口并处理命令行；后台进程没有主窗口
                 if (instanceContext.IsRoot)
                 {
@@ -338,6 +343,7 @@ public partial class App : Application
                 services.AddSingleton<ISettingNavigator, SettingNavigator>();
                 services.AddSingleton<Func<HotKeyPageViewModel>>(sp => () => sp.GetRequiredService<HotKeyPageViewModel>());
                 services.AddSingleton<Func<QuickRunPageViewModel>>(sp => () => sp.GetRequiredService<QuickRunPageViewModel>());
+                services.AddSingleton<SettingFinder>();
                 services.AddSingleton<ICommandPaletteSource, SettingPaletteSource>();
                 services.AddSingleton<CommandPaletteViewModel>();
                 services.AddTransient<CommandPaletteWindow>();
@@ -399,8 +405,11 @@ public partial class App : Application
                 services.AddView<KeyBindingsSettingsPage, KeyBindingsSettingsPageViewModel>();
                 services.AddView<GuideWindowSettingsPage, GuideWindowSettingsPageViewModel>();
                 services.AddView<PluginsPage, PluginsPageViewModel>();
+                services.AddSingleton<LlmModelCatalog>();
+                services.AddSingleton<AgentWaitingHint>();
                 services.AddSingleton<AgentChatViewModel>();
-                services.AddSingleton<AgentConnectionViewModel>();
+                services.AddSingleton<AgentSidePanel>();
+                services.AddSingleton<AgentSidePanelViewModel>();
                 services.AddView<AgentPage, AgentPageViewModel>();
 
                 // 一条龙 ViewModels

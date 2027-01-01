@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Infrastructure.Storage;
-using BetterGenshinImpact.Service.Agent;
 
 namespace BetterGenshinImpact.Service;
 
@@ -49,14 +48,6 @@ public sealed class AppStorageAreaProvider : IStorageAreaProvider
         {
             Description = "挖矿、奖励识别、物品数量比对等任务保存的识别截图",
             CleanupEffect = "只用于排查问题，删除不影响任务运行",
-            IncludedInQuickCleanup = false,
-        };
-
-        yield return new StorageArea("user:agent-sessions", "AI 助手的对话", StorageGroup.UserData, [AgentConversationStore.DefaultDirectory])
-        {
-            Description = "与 AI 助手的历史对话",
-            CleanupEffect = "删除后无法找回",
-            RequiresConfirmation = true,
             IncludedInQuickCleanup = false,
         };
 

@@ -55,7 +55,7 @@
         <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
     </Style>
 
-    <!--  图标：DataContext 提供 TileIcon、TileText 与 TileKind；图标自带游戏中的稀有度底色，铺满色块  -->
+    <!--  图标：DataContext 提供 TileIcon、TileText 与 TileKind；图标多为透明底，叠在色块上  -->
     <DataTemplate x:Key="QuickRunTile">
         <Grid Width="40" Height="40">
             <Border x:Name="Tile"
@@ -179,7 +179,7 @@
                                                Foreground="#99FFFFFF"
                                                Text="{Binding TileText, Mode=OneWay}"
                                                Visibility="Collapsed" />
-                                    <!--  原图自带圆角，这里只跟随卡片上方的圆角，不再切掉右下角  -->
+                                    <!--  图标多为透明底，露出下面的稀有度底色；这里只跟随卡片上方的圆角，不切掉右下角  -->
                                     <Border x:Name="Icon"
                                             CornerRadius="6,6,0,0"
                                             RenderOptions.BitmapScalingMode="HighQuality">

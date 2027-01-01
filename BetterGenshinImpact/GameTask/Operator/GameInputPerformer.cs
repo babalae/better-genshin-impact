@@ -91,14 +91,15 @@ public sealed class GameInputPerformer(TaskStopService taskStopService, ILogger<
     }
 
     /// <summary>
-    /// 依次执行一组动作，全部做完后返回。停止快捷键、任务开始运行或游戏离开前台时中途停下，并松开按住的键
+    /// 依次执行一组动作，全部做完后返回。停止快捷键、任务开始运行或游戏离开前台时中途停下，并松开按住的键。
+    /// 停止对已经提交的每一组都有效，包括还在排队的；之后再提交的不受影响
     /// </summary>
     /// <param name="runtime">运行环境</param>
     /// <param name="steps">动作</param>
     /// <param name="isBackground">不切换窗口，直接把输入发给游戏窗口</param>
     /// <param name="ct">取消令牌</param>
     /// <exception cref="ArgumentException">动作不能执行</exception>
-    /// <exception cref="InvalidOperationException">中途停下</exception>
+    /// <exception cref="InvalidOperationException">没有开始就停止，或中途停下</exception>
     public async Task PerformAsync(GameRuntime runtime, IReadOnlyList<GameInputStep> steps, bool isBackground, CancellationToken ct)
     {
         // 1. 网页版的输入不经过系统，始终不需要前台，也没有后台通道的限制
@@ -107,23 +108,26 @@ public sealed class GameInputPerformer(TaskStopService taskStopService, ILogger<
         isBackground &= !isWeb;
         Validate(steps, GameScreenFrame.GetCoordinateSize(runtime.SystemInfo), isBackground, canInputText: !isWeb);
 
-        await _lock.WaitAsync(ct).ConfigureAwait(false);
+        // 2. 从提交时起接受停止请求，排队和切换窗口期间收到的也算
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(runtime.Stopping);
+        using var registration = taskStopService.Register(_ => stopping.Cancel());
+        using var preparing = CancellationTokenSource.CreateLinkedTokenSource(ct, stopping.Token);
+        var isEntered = false;
         try
         {
-            using var stopping = CancellationTokenSource.CreateLinkedTokenSource(runtime.Stopping);
-            using var registration = taskStopService.Register(_ => stopping.Cancel());
-
-            // 2. 准备窗口
+            // 3. 排队并准备窗口
+            await _lock.WaitAsync(preparing.Token).ConfigureAwait(false);
+            isEntered = true;
             if (!isWeb && !isBackground)
             {
-                await ActivateAsync(runtime, ct).ConfigureAwait(false);
+                await ActivateAsync(runtime, preparing.Token).ConfigureAwait(false);
             }
             else if (window.IsMinimized)
             {
                 throw new InvalidOperationException("游戏窗口已最小化，不会响应操作，请先还原窗口。");
             }
 
-            // 3. 执行。坐标由运行环境按当前的窗口位置和分辨率换算，窗口中途移动也不影响
+            // 4. 执行。坐标由运行环境按当前的窗口位置和分辨率换算，窗口中途移动也不影响
             var sequence = new GameInputSequence(steps, (x, y) => runtime.GameRegion1080PPosMove(x, y), runtime.SystemInfo.DpiScale,
                 () => isBackground ? InputHub.Background : InputHub.Foreground, isBackground, FindInterruption, ct);
             await Task.Run(() => sequence.Run(exception => logger.LogDebug(exception, "松开按键失败")), CancellationToken.None).ConfigureAwait(false);
@@ -135,9 +139,16 @@ public sealed class GameInputPerformer(TaskStopService taskStopService, ILogger<
                 : !isWeb && !isBackground && !window.IsForeground ? "游戏不在前台"
                 : null;
         }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            throw new InvalidOperationException($"{(runtime.IsStopping ? "截图器已停止" : "收到停止请求")}，这些动作没有执行。");
+        }
         finally
         {
-            _lock.Release();
+            if (isEntered)
+            {
+                _lock.Release();
+            }
         }
     }
 

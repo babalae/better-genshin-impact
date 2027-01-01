@@ -136,6 +136,30 @@ public sealed class ConfigServiceTests : IDisposable
         Assert.Contains("大号策略", File.ReadAllText(SettingsFile(first)));
     }
 
+    /// <summary>按账号取得的设置始终属于这个账号：窗口换成别的账号后不变；设置被整份替换后读写的是新内容。</summary>
+    [Fact]
+    public async Task GetFor_StaysWithAccount()
+    {
+        var (first, second) = await CreateAccountsAsync();
+        var service = new ConfigService(_store, ConfigFile);
+        service.SelectAccount(first);
+        var (firstView, secondView) = (service.GetFor(first), service.GetFor(second));
+        firstView.AutoFightConfig.StrategyName = "大号策略";
+        secondView.AutoFightConfig.StrategyName = "小号策略";
+
+        // 窗口换到小号
+        service.SelectAccount(second);
+        Assert.Equal(("大号策略", "小号策略"), (firstView.AutoFightConfig.StrategyName, service.Get().AutoFightConfig.StrategyName));
+
+        // 大号覆盖小号
+        service.CopyAccount(first, second);
+        Assert.Equal("大号策略", secondView.AutoFightConfig.StrategyName);
+        secondView.AutoFightConfig.StrategyName = "复制后修改";
+        service.Flush();
+        Assert.Contains("复制后修改", File.ReadAllText(SettingsFile(second)));
+        Assert.Equal("复制后修改", service.Get().AutoFightConfig.StrategyName);
+    }
+
     /// <summary>建立两个账号，返回它们的 ID。</summary>
     private async Task<(string First, string Second)> CreateAccountsAsync()
     {

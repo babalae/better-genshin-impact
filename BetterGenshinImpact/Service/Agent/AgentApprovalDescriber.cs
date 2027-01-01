@@ -23,8 +23,14 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationDispatcher> get
     /// <summary>修改设置的操作。</summary>
     public const string UpdateSettingsId = "settings.update";
 
+    /// <summary>改变账号在哪里玩的操作。</summary>
+    public const string SetPlaceId = "accounts.setPlace";
+
+    /// <summary>账号一行的名称。</summary>
+    public const string AccountRowName = "账号";
+
     /// <summary>操作键鼠的操作，逐个列出动作。</summary>
-    private const string PerformInputId = "input.perform";
+    public const string PerformInputId = "input.perform";
 
     /// <summary>卡片最多显示的行数。</summary>
     private const int MaxRows = 12;
@@ -39,6 +45,7 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationDispatcher> get
     private static readonly Dictionary<string, string> Titles = new()
     {
         [UpdateSettingsId] = "修改设置",
+        [SetPlaceId] = "改变在哪里玩",
         ["quickRun.start"] = "运行",
         ["runs.start"] = "运行任务计划",
         ["scripts.run"] = "运行脚本",
@@ -60,7 +67,8 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationDispatcher> get
         ["code.read"] = "阅读源码",
         ["code.list"] = "查看源码目录",
         ["logs.read"] = "查看日志",
-        ["runs.wait"] = "等待任务结束"
+        ["runs.wait"] = "等待任务结束",
+        ["app.open"] = "打开页面"
     };
 
     /// <summary>把 ID 换成名称时使用的查询，键为“操作 ID 的开头/参数名”。</summary>
@@ -125,7 +133,7 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationDispatcher> get
         }
 
         var text = arguments[ExternalOperationDispatcher.AccountArgument]?.ToString() ?? string.Empty;
-        return new AgentApprovalRow("账号", null, null, FindName(accounts, text) ?? text);
+        return new AgentApprovalRow(AccountRowName, null, null, FindName(accounts, text) ?? text);
     }
 
     /// <summary>只取出参数中的账号，用来查询同一个账号的内容。</summary>
@@ -171,11 +179,11 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationDispatcher> get
         var target = SelectAccount(arguments);
         target["section"] = section;
         var current = await QueryAsync("settings.get", target, ct).ConfigureAwait(false);
-        return DescribeValues(arguments["values"]!.AsObject(), schema, current, sectionName).ToArray();
+        return DescribeValues(arguments["values"]!.AsObject(), schema, current, sectionName, SettingsOperations.FindConfigName(section)).ToArray();
     }
 
     /// <summary>逐项描述设置；下级设置展开成多行。</summary>
-    private static IEnumerable<AgentApprovalRow> DescribeValues(JsonObject values, JsonNode? schema, JsonNode? current, string location)
+    private static IEnumerable<AgentApprovalRow> DescribeValues(JsonObject values, JsonNode? schema, JsonNode? current, string location, string? path)
     {
         foreach (var (name, value) in values)
         {
@@ -183,7 +191,7 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationDispatcher> get
             var title = (string?)property?["title"] ?? name;
             if (value is JsonObject nested && property?["properties"] is not null)
             {
-                foreach (var row in DescribeValues(nested, property, current?[name], $"{location} › {title}"))
+                foreach (var row in DescribeValues(nested, property, current?[name], $"{location} › {title}", $"{path}.{name}"))
                 {
                     yield return row;
                 }
@@ -193,7 +201,7 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationDispatcher> get
 
             var group = (string?)property?["x-group"];
             yield return new AgentApprovalRow(title, group is null || location.EndsWith(group, StringComparison.Ordinal) ? location : $"{location} › {group}",
-                FormatSetting(current?[name], property), FormatSetting(value, property));
+                FormatSetting(current?[name], property), FormatSetting(value, property), $"{path}.{name}");
         }
     }
 
@@ -273,6 +281,11 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationDispatcher> get
         if (operationId == "quickRun.start" && name == "key")
         {
             return value.ToString().Split(':', 2)[^1];
+        }
+
+        if (operationId == SetPlaceId && name == "place")
+        {
+            return value.ToString().ToLowerInvariant() switch { "desktop" => "桌面分身", "cloud" => "云原神", "local" => "本机", _ => null };
         }
 
         if (operationId == "runs.start" && name == "mode")

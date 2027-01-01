@@ -1,8 +1,12 @@
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Llm;
+using BetterGenshinImpact.Infrastructure.Storage;
+using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Service.Agent.Tools;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
+using BetterGenshinImpact.Service.GameHosting;
 using BetterGenshinImpact.Service.Interface;
+using BetterGenshinImpact.Service.Logging;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -20,7 +24,6 @@ public static class AgentServiceCollectionExtensions
         services.AddSingleton<Func<ExternalOperationDispatcher>>(provider => () => provider.GetRequiredService<ExternalOperationDispatcher>()
             .WithDefaultAccount(() => provider.GetRequiredService<IAccountConfigService>().CurrentAccountId));
         services.AddSingleton<Func<LlmConnection, IChatClient>>(_ => connection => connection.CreateClient());
-        services.AddSingleton<AgentConnectionService>();
         services.AddSingleton<AgentPrivacyFilter>();
         services.AddSingleton<AgentApprovalDescriber>();
         services.AddSingleton<AgentChangeUndo>();
@@ -29,7 +32,12 @@ public static class AgentServiceCollectionExtensions
             provider.GetRequiredService<ILogger<AgentConversationStore>>()));
         services.AddSingleton(provider => new AgentToolbox(provider.GetRequiredService<Func<ExternalOperationDispatcher>>(),
             provider.GetRequiredService<AgentPrivacyFilter>(), provider.GetRequiredService<AgentImageStore>(), Global.Absolute("log"),
-            provider.GetRequiredService<ILogger<ExternalOperationRegistry>>()));
+            provider.GetRequiredService<IAgentNavigator>, provider.GetRequiredService<ILogger<ExternalOperationRegistry>>()));
+        services.AddSingleton(provider => new AgentGameLog(provider.GetRequiredService<LogHub>(),
+            accountId => provider.GetRequiredService<AccountGameService>().Find(accountId) is { Place: GamePlace.Local },
+            provider.GetRequiredService<ILogger<AgentGameLog>>()));
+        services.AddSingleton<AgentRunTracker>();
         services.AddSingleton<AgentService>();
+        services.AddSingleton<IStorageAreaProvider>(provider => new AgentStorageAreaProvider(provider.GetRequiredService<AgentService>));
     }
 }

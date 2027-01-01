@@ -79,6 +79,23 @@ public sealed class WebView2InputBridge : IWebInputBridge, IDisposable
         })()
         """;
 
+    /// <summary>
+    /// 退出脚本：与页面悬浮菜单中的“退出游戏”按钮调用同一个方法（Pinia 中 client 的 stopGame），第二个参数为 false 表示不弹确认框，
+    /// reason 1 为用户主动退出。它向云端发送停止请求后断开连接，页面自己最多等 1 秒，等到断开后才能销毁页面。
+    /// 没有开始游戏时返回 false。方法取自页面的实现，页面改版后需要重新确认
+    /// </summary>
+    private const string ExitScript = """
+        (async () => {
+          const client = document.querySelector("#app")?.__vue_app__?.config.globalProperties.$pinia?._s.get("client");
+          if (typeof client?.stopGame !== "function") throw new Error("client store not found");
+          if (!client.isStart) return false;
+          await client.stopGame(false, false, { reason: 1 });
+          const { stateMachine } = window.__ysInputInject.getCore();
+          while (stateMachine.getState() === "StoppingGame") await new Promise(resolve => setTimeout(resolve, 50));
+          return true;
+        })()
+        """;
+
     private static ILogger? _logger;
     private static string? _sdkScript;
 
@@ -165,6 +182,24 @@ public sealed class WebView2InputBridge : IWebInputBridge, IDisposable
             // 页面正在导航或 WebView2 已关闭
             return new WebSdkStatus(null, null, e.Message);
         }
+    }
+
+    /// <summary>
+    /// 从页面内退出游戏，等到页面断开连接后返回。在 UI 线程上调用，等待时间由调用方限制
+    /// </summary>
+    /// <returns>是否退出了一局游戏；还没有开始游戏（未登录、排队）时为 false</returns>
+    /// <exception cref="InvalidOperationException">页面中的退出脚本执行失败</exception>
+    public async Task<bool> ExitGameAsync()
+    {
+        // ExecuteScriptAsync 不等待 Promise，所以用调试协议执行
+        var parameters = JsonConvert.SerializeObject(new { expression = ExitScript, awaitPromise = true, returnByValue = true });
+        var response = JObject.Parse(await _core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", parameters));
+        if (response["exceptionDetails"] is { } error)
+        {
+            throw new InvalidOperationException(error.SelectToken("exception.description")?.Value<string>() ?? error.Value<string>("text"));
+        }
+
+        return response.SelectToken("result.value")?.Value<bool>() == true;
     }
 
     public void Dispose()

@@ -1,4 +1,5 @@
 using System;
+using BetterGenshinImpact.GameTask.SoloTask;
 
 namespace BetterGenshinImpact.GameTask.ResinPlan;
 
@@ -16,6 +17,9 @@ internal sealed class ResinPlanRun
     /// <summary>子任务执行后持有量已经变化，下一阶段开始前需要重新读取。</summary>
     public bool StockStale { get; private set; } = true;
 
+    /// <summary>失败的领奖阶段已经计入的点数，等下一次读到持有量时核对；没有要核对的为 null。</summary>
+    private int? _unverifiedPoints;
+
     /// <summary>剩余预算；全部模式为 null。</summary>
     public int? Remaining => ResinPlanBudget.Remaining(Data.Budget.MaxResin, Data.Budget.SpentPoints);
 
@@ -32,12 +36,22 @@ internal sealed class ResinPlanRun
         UpdateStock(stock);
     }
 
-    /// <summary>保存最新读取到的持有量。</summary>
+    /// <summary>
+    /// 保存最新读取到的持有量。上一个领奖阶段失败时，可能已经点了使用却没有来得及记账，
+    /// 持有量减少得比记账多就按实际减少的补上，不会超出用户设置的上限。
+    /// </summary>
     /// <param name="stock">持有量。</param>
-    public void UpdateStock(ResinPlanStock stock)
+    /// <returns>补记的点数；没有时为 0。</returns>
+    public int UpdateStock(ResinPlanStock stock)
     {
+        var missing = _unverifiedPoints is { } points && Stock is { } previous
+            ? Math.Max(0, ResinPlanBudget.ConsumedPoints(previous, stock) - points)
+            : 0;
+        Data.Budget.SpentPoints += missing;
+        _unverifiedPoints = null;
         Stock = stock;
         StockStale = false;
+        return missing;
     }
 
     /// <summary>子任务即将执行，之后的持有量需要重新读取。</summary>
@@ -60,7 +74,10 @@ internal sealed class ResinPlanRun
     /// <param name="step">已执行的阶段。</param>
     public void Complete(ResinPlanStep step)
     {
-        Data.Budget.SpentPoints += ResinPlanBudget.Points(step.Resin);
+        var points = ResinPlanBudget.Points(step.Resin);
+        Data.Budget.SpentPoints += points;
+        // 合成只是把原粹换成浓缩，不核对
+        _unverifiedPoints = step.Kind == SoloTaskResultKind.Failed && step.Stage != ResinPlanStage.Craft ? points : null;
         if (step.CraftedCount is { } crafted)
         {
             Data.Budget.CraftedCondensed += crafted;

@@ -230,12 +230,12 @@ public sealed class GameRuntimeService
     }
 
     /// <summary>
-    /// 关闭游戏。截图器会在下一次调度时发现游戏已退出并自动停止
+    /// 关闭游戏。本地游戏：截图器会在下一次调度时发现游戏已退出并自动停止；云原神：先停止截图器，再退出并关闭窗口
     /// </summary>
-    public void CloseGame()
+    public Task CloseGameAsync()
     {
         _isClosingGame = true;
-        _provider.CloseGame(Current);
+        return _provider.CloseGameAsync(Current);
     }
 
     /// <summary>

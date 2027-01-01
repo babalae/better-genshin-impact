@@ -52,6 +52,18 @@ public class LogHubTests
         Assert.Equal(entry, batch.ToObject<InstanceLogBatch>(InstanceIpcProtocol.Serializer)!.Entries[^1]);
     }
 
+    /// <summary>主程序替账号写的日志（助手的操作）记在那个账号下，与它自己的日志一起显示。</summary>
+    [Fact]
+    public void AccountProperty_ShouldRouteLog()
+    {
+        using var logger = new LoggerConfiguration().WriteTo.Sink(new LogHubSink(_hub, null, "process")).CreateLogger();
+        logger.ForContext(LogHubSink.AccountProperty, "webview-a").Information("AI 助手：{Text}", "点击 (960, 540)");
+        logger.Information("主程序");
+        Assert.Equal("AI 助手：点击 (960, 540)", _hub.FindLatest("webview-a", Start)?.Message);
+        Assert.Equal("主程序", _hub.FindLatest(null, Start)?.Message);
+        Assert.Null(_hub.FindLatest("webview-a", DateTimeOffset.UtcNow.AddMinutes(1)));
+    }
+
     /// <summary>日志可以输出为对外 JSON，不含只供内部筛选的字段。</summary>
     [Fact]
     public void Log_ShouldBeSerializable()

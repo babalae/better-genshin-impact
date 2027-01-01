@@ -38,6 +38,12 @@ public partial class PathExecutor
         public bool PendingApproach = true;
         public bool? RunToDash = false;
         public int MavikaSlopeCount;
+        // 本轮跳飞是否观察过切人受限。
+        public bool MavikaSawRestricted;
+        // 本路段已按过闲云 E，充能耗尽后重置。
+        public bool XianyunJumpedThisSegment;
+        // 本次跑图截图前的暂停状态版本，跨暂停后丢弃旧帧。
+        public int FrameSuspendVersion;
         public int ClimbLogo;
         public int RotationStableCount;
         public bool FlyingState;
@@ -200,6 +206,84 @@ public partial class PathExecutor
         return ((currentIdx % 4) + 1).ToString();
     }
 
+    // 跨过切人或技能输入后重新取图，并保留取消语义。
+    private bool? CapturePartyAvailability(Avatar avatar, CancellationToken ct)
+    {
+        bool? partyAvailable;
+        ct.ThrowIfCancellationRequested();
+        if (_combatScenes?.AvatarCount != 4 || _combatScenes.CurrentMultiGameStatus?.IsInMultiGame == true)
+            return null;
+        try
+        {
+            using var landingFrame = _runtime.CaptureToRectArea();
+            partyAvailable = IsPartyAvailable(landingFrame, avatar);
+        }
+        catch (Exception ex) when (ct.IsCancellationRequested && ex is not OperationCanceledException)
+        {
+            // 取消与取图失败同时发生时，不能回到通用移动分支继续冲刺。
+            throw new OperationCanceledException("安全降落检查已取消", ex, ct);
+        }
+        ct.ThrowIfCancellationRequested();
+        return partyAvailable;
+    }
+
+    // 仅使用已验证的四人队伍布局。编号白底仍可见时，才把血条和名字同时淡化视为切人受限。
+    private bool? IsPartyAvailable(ImageRegion screen, Avatar avatar)
+    {
+        if (_combatScenes?.AvatarCount != 4 || _combatScenes.CurrentMultiGameStatus?.IsInMultiGame == true)
+            return null;
+
+        return ReadPartyAvailability(screen.SrcMat, avatar.Index);
+    }
+
+    // 按固定队伍槽位读取后台血条，不能确定时返回空。
+    private static bool? ReadPartyAvailability(Mat mat, int activeIndex)
+    {
+        if (mat.Width != 1920 || mat.Height != 1080 || mat.Type() != MatType.CV_8UC3
+            || activeIndex is < 1 or > 4)
+            return null;
+
+        static bool White(Vec3b p) => p.Item0 >= 245 && p.Item1 >= 245 && p.Item2 >= 245;
+
+        int available = 0, restricted = 0;
+        for (int slot = 1; slot <= 4; slot++)
+        {
+            int y = slot switch { 1 => 290, 2 => 381, 3 => 473, _ => 564 };
+            bool whiteIndex = White(mat.At<Vec3b>(y - 15, 1863)) && White(mat.At<Vec3b>(y - 15, 1881));
+            if (slot == activeIndex)
+            {
+                if (whiteIndex) return null;
+                continue;
+            }
+            if (!whiteIndex) return null;
+
+            // 低血量时红条可能只有几像素，取填充起点内侧。
+            int hits = 0;
+            for (int row = y - 1; row <= y + 1; row++)
+            for (int x = 1692; x <= 1694; x++)
+            {
+                var p = mat.At<Vec3b>(row, x);
+                if ((p.Item2 is >= 140 and <= 160 && p.Item1 is >= 205 and <= 225 && p.Item0 is >= 24 and <= 44)
+                    || (p.Item2 >= 245 && p.Item1 is >= 92 and <= 112 && p.Item0 is >= 92 and <= 112))
+                    hits++;
+            }
+
+            // 阵亡和刚复活时没有填充色，用名字的白色笔画复核。
+            if (hits < 5)
+            {
+                hits = 0;
+                for (int row = y - 31; row <= y - 13 && hits < 5; row += 2)
+                for (int x = 1712; x <= 1750; x += 2)
+                    if (White(mat.At<Vec3b>(row, x))) hits++;
+            }
+
+            if (hits >= 5) available++;
+            else if (hits == 0) restricted++;
+        }
+
+        return available >= 2 ? true : restricted >= 2 ? false : null;
+    }
+
     private async Task SwitchToHurryAvatarAsync(ImageRegion screen2, Avatar avatar, double distance, int num, CancellationToken ct)
     {
         if (Bv.GetMotionStatus(screen2) != MotionStatus.Fly)
@@ -266,20 +350,42 @@ public partial class PathExecutor
         // Logger.LogInformation("[赶路调试] ExecuteHurryOnAsync: avatar={a}, dist={d}, nextDist={nd}, moveMode={m}, type={t}, num={n}, pending={pa}",
         //     avatar.Name, Math.Round(distance, 1), nextDistance, waypoint?.MoveMode, waypoint?.Type, num, state.PendingApproach);
 
-        double interval = PartyConfig.MwkJumpFlyIntervalSeconds > 0 ? PartyConfig.MwkJumpFlyIntervalSeconds : 1;
-
         switch (avatar.Name)
         {
             case "玛薇卡":
+                const double mavikaTimeoutSeconds = 1.3;
                 if (CurWaypoint.Item1 != _lastWaypointIndex)
                 {
                     _jumpFlySafetyPending = false;
                     _lastWaypointIndex = CurWaypoint.Item1;
                 }
 
+                // 在切换角色前读取本帧。只在本轮观察到虚化后，才允许通过恢复提前续跳。
+                bool? partyAvailable = null;
+                bool checkedMavikaSwitch = false;
+                if (_jumpFlySafetyPending || state.MavikaSawRestricted)
+                {
+                    partyAvailable = IsPartyAvailable(screen2, avatar);
+                    if (partyAvailable == false)
+                    {
+                        state.MavikaSawRestricted = true;
+                    }
+                    else if (partyAvailable == true && state.MavikaSawRestricted)
+                    {
+                        _jumpFlySafetyPending = false;
+                    }
+                    else if (partyAvailable == null)
+                    {
+                        // 安全降落已执行且队伍界面丢失时，按两倍超时退出等待。
+                        if (!_jumpFlySafetyPending && (DateTime.UtcNow - _lastJumpFlyTime).TotalSeconds >= mavikaTimeoutSeconds * 2)
+                            state.MavikaSawRestricted = false;
+                    }
+                }
+
                 //满足条件时，尝试上车
                 if (distance > PartyConfig.Distance)
                 {
+                    checkedMavikaSwitch = true;
                     await SwitchToHurryAvatarAsync(screen2, avatar, distance, num, ct);
 
                     var boardIconState = GetMavikaESkillIconState(screen2);
@@ -312,8 +418,11 @@ public partial class PathExecutor
                 int? iconState = null;
                 int GetMavikaIconState() => iconState ??= GetMavikaESkillIconState(screen2);
 
-                //满足条件时，尝试跳飞
-                if (PartyConfig.MwkJumpFlyEnabled
+                // 下坡超时优先走安全降落，不能让下一轮跳飞覆盖原计时。
+                bool landingDue = _jumpFlySafetyPending && state.PendingApproach
+                    && state.MavikaSawRestricted
+                    && (DateTime.UtcNow - _lastJumpFlyTime).TotalSeconds >= mavikaTimeoutSeconds;
+                if (!landingDue && PartyConfig.MwkJumpFlyEnabled
                     && distance > PartyConfig.MwkJumpFlyDistance
                     && state.RotationStableCount >= 1)
                 {
@@ -323,7 +432,7 @@ public partial class PathExecutor
                         return false;
                     }
 
-                    if ((DateTime.UtcNow - _lastJumpFlyTime).TotalSeconds < interval)
+                    if (state.MavikaSawRestricted ? partyAvailable != true : (DateTime.UtcNow - _lastJumpFlyTime).TotalSeconds < mavikaTimeoutSeconds)
                     {
                         return true;
                     }
@@ -349,6 +458,7 @@ public partial class PathExecutor
                     _jumpFlySafetyPending = true;
 
                     using var jumpCheckRegion = _runtime.CaptureToRectArea();
+                    state.MavikaSawRestricted = IsPartyAvailable(jumpCheckRegion, avatar) == false;
                     if (Bv.GetMotionStatus(jumpCheckRegion) == MotionStatus.Fly)
                     {
                         InputHub.Foreground.SimulateAction(GIActions.NormalAttack);
@@ -384,15 +494,34 @@ public partial class PathExecutor
                 if (_lastJumpFlyTime != DateTime.MinValue
                     && _jumpFlySafetyPending
                     && state.PendingApproach
-                    && ((DateTime.UtcNow - _lastJumpFlyTime).TotalSeconds > interval
+                    && ((DateTime.UtcNow - _lastJumpFlyTime).TotalSeconds >= mavikaTimeoutSeconds
                         || (mwkShouldApproach && state.PendingApproach)))
                 {
-                    InputHub.Foreground.SimulateAction(GIActions.NormalAttack);
-                    Logger.LogInformation("自动赶路：玛薇卡安全降落 距离下个节点距离 {d}", Math.Round(distance));
-                    // 普攻后点按一次空格打断后摇
-                    await _runtime.Delay(50, ct);
-                    InputHub.Foreground.SimulateAction(GIActions.Jump);
+                    // 切人检查和上车会消耗时间，仅在准备依据旧帧跳过安全降落时复核一次。
+                    if (partyAvailable == true && checkedMavikaSwitch)
+                    {
+                        partyAvailable = CapturePartyAvailability(avatar, ct);
+                    }
+
+                    // 短跳可能漏掉虚化帧。仅在本帧确认未虚化时跳过降落，不据此提前续跳。
+                    if (partyAvailable != true)
+                    {
+                        if (!CanSendTravelInput()) return true;
+                        InputHub.Foreground.SimulateAction(GIActions.NormalAttack);
+                        Logger.LogInformation("自动赶路：玛薇卡安全降落 距离下个节点距离 {d}", Math.Round(distance));
+                        // 普攻后点按一次空格打断后摇
+                        await _runtime.Delay(50, ct);
+                        if (!CanSendTravelInput()) return true;
+                        InputHub.Foreground.SimulateAction(GIActions.Jump);
+                    }
                     _jumpFlySafetyPending = false;
+                    if (landingDue && !mwkShouldApproach)
+                    {
+                        // 此轮不再移动，但要释放此前 Run 路段可能按住的冲刺键。
+                        if (PartyConfig.MwkDisableSprintEnabled && (justBoarded || GetMavikaIconState() == 3))
+                            InputHub.Foreground.SimulateAction(GIActions.SprintMouse, KeyType.KeyUp);
+                        return true;
+                    }
                 }
 
                 if (mwkShouldApproach && state.PendingApproach)
@@ -528,7 +657,10 @@ public partial class PathExecutor
                             if (Bv.GetMotionStatus(screen2) == MotionStatus.Fly)
                             {
                                 Logger.LogInformation("自动赶路：瓦雷莎接近节点时在滑翔，执行安全落地");
-                                await SafeLanding(ct);
+                                // 瓦雷莎沿用滑翔退出后的短等待，不进入其他角色的延迟检查。
+                                await _runtime.Delay(250, ct);
+                                if (CapturePartyAvailability(avatar, ct) != true)
+                                    await SafeLanding(ct);
                             }
                         }
                         return false;
@@ -674,22 +806,42 @@ public partial class PathExecutor
 
             case "闲云":
             {
-                if (distance > PartyConfig.Distance
+                var jumpDistance = state.XianyunJumpedThisSegment ? PartyConfig.ApproachStopDistance : PartyConfig.Distance;
+                if (distance > jumpDistance
                     && (waypoint?.MoveMode == MoveModeEnum.Run.Code || waypoint?.MoveMode == MoveModeEnum.Dash.Code))
                 {
-                    await SwitchToHurryAvatarAsync(screen2, avatar, distance, num, ct);
+                    bool CanContinueJump() => CanSendTravelInput()
+                        && state.FrameSuspendVersion == RunnerContext.Instance.SuspendVersion;
 
-                    // C1 闲云有两次 E 可用，直接尝试施放；E 不可用时按键无副作用，不需要 OCR 检测 CD
-                    // 使用非阻塞时间间隔（复用 _lastJumpFlyTime，类似火神跳飞），避免阻塞期间无法转向
-                    if (state.RotationStableCount >= 1
-                        && (DateTime.UtcNow - _lastJumpFlyTime).TotalSeconds >= interval / 2.0)
+                    if (!CanContinueJump()) return true;
+
+                    // 切人后等下一帧重新判断，不能用切换前的画面决定冲刺和起跳。
+                    if (!avatar.IsActive(screen2))
                     {
-                        InputHub.Foreground.SimulateAction(GIActions.ElementalSkill);
-                        _lastJumpFlyTime = DateTime.UtcNow;
+                        await SwitchToHurryAvatarAsync(screen2, avatar, distance, num, ct);
+                        return true;
+                    }
+
+                    if (IsPartyAvailable(screen2, avatar) != true)
+                        return false;
+
+                    var skillReady = ReadEskillCd(screen2) <= 0 || secondESkillAvailable(screen2);
+                    if (!CanContinueJump()) return true;
+                    if (!skillReady)
+                    {
+                        // 冷却中且没有可用充能，下一次起跳重新按赶路距离判断。
+                        state.XianyunJumpedThisSegment = false;
                         return false;
                     }
 
-                    return false;
+                    InputHub.Foreground.SimulateAction(GIActions.SprintMouse);
+                    await _runtime.Delay(150, ct);
+                    if (!CanContinueJump()) return true;
+
+                    InputHub.Foreground.SimulateAction(GIActions.ElementalSkill);
+                    state.XianyunJumpedThisSegment = true;
+                    _xianyunJump = (avatar, Environment.TickCount64, null);
+                    return true;
                 }
                 break;
             }
@@ -704,8 +856,8 @@ public partial class PathExecutor
                     {
                         state.FlyingState = false;
                         _lastSandroneSkillTime = DateTime.UtcNow;
-                        await SafeLanding(ct);
-                        Logger.LogInformation("自动赶路：桑多涅技能耗尽，安全降落");
+                        ScheduleLandingCheck(avatar);
+                        Logger.LogInformation("自动赶路：桑多涅技能耗尽，等待落地");
                         return false;
                     }
                     if (!state.FlyingState && DashAtSecondPlaceExist())
@@ -728,8 +880,7 @@ public partial class PathExecutor
                                 await _runtime.Delay(50, ct);
                                 retries++;
                             }
-                            await _runtime.Delay(150, ct);
-                            await SafeLanding(ct);
+                            ScheduleLandingCheck(avatar);
                             Logger.LogInformation("自动赶路：桑多涅接近节点");
                             return false;
                         }
@@ -758,7 +909,7 @@ public partial class PathExecutor
                                     }
                                     else
                                     {
-                                        await SafeLanding(ct);
+                                        ScheduleLandingCheck(avatar);
                                         _lastSandroneSkillTime = DateTime.UtcNow;
                                     }
                                 }
@@ -850,7 +1001,7 @@ public partial class PathExecutor
                             state.FlyingState = false;
                             _lastLandingTime = DateTime.UtcNow;
                             Logger.LogInformation($"自动赶路：{avatar.Name}飞行结束");
-                            await SafeLanding(ct);
+                            ScheduleLandingCheck(avatar);
                             return false;
                         }
                         return true;
@@ -922,7 +1073,7 @@ public partial class PathExecutor
                             {
                                 Logger.LogInformation("自动赶路：流浪者接近节点，关闭飞行状态");
                                 InputHub.Foreground.SimulateAction(GIActions.ElementalSkill);
-                                await SafeLanding(ct);
+                                ScheduleLandingCheck(avatar);
                             }
                             state.FlyingState = false;
                         }
@@ -941,7 +1092,7 @@ public partial class PathExecutor
                         state.FlyingState = false;
                         _lastLandingTime = DateTime.UtcNow;
                         Logger.LogInformation("自动赶路：流浪者飞行结束");
-                        await SafeLanding(ct);
+                        ScheduleLandingCheck(avatar);
                         return false;
                     }
                     InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
@@ -1679,7 +1830,10 @@ public partial class PathExecutor
     /// <summary>
     /// 等待期间可能暂停或失焦。中断本组动作后由主循环等待并重新识别，避免向其他窗口发送输入。
     /// </summary>
-    private bool CanSendAnastasyaInput()
+    private bool CanSendAnastasyaInput() => CanSendTravelInput();
+
+    // 识图或等待后，确认输入仍指向本次任务的游戏窗口。
+    private bool CanSendTravelInput()
     {
         ct.ThrowIfCancellationRequested();
         var window = _runtime.Window;
@@ -1977,6 +2131,12 @@ public partial class PathExecutor
     private bool secondESkillAvailable()
     {
         using var region = _runtime.CaptureToRectArea();
+        return secondESkillAvailable(region);
+    }
+
+    // 闲云复用跑图画面检查第二个充能点。
+    private static bool secondESkillAvailable(ImageRegion region)
+    {
         // 参考 AutoFightAssets：以 1920 宽为基准，按实际捕获宽度缩放坐标（不超过1）
         var scale = Math.Min(region.Width / 1920d, 1d);
         // 技能槽位中心 (1691,953) → 11×11 区域左上角 (1686,948)
@@ -2086,9 +2246,96 @@ public partial class PathExecutor
         return pixels;
     }
 
+    // 闲云按 E 后只跟踪本次起跳，首个明确虚化帧开始计时。
+    private (Avatar Avatar, long StartedAt, long? RestrictedAt)? _xianyunJump;
+
+    // 仅在起跳后持续虚化超时时点按一次普攻。
+    private bool CheckXianyunJump(ImageRegion screen)
+    {
+        if (_xianyunJump is not { } jump) return false;
+
+        const int timeoutMs = 2300;
+        long now = Environment.TickCount64;
+        if (!jump.Avatar.IsActive(screen)
+            || (jump.RestrictedAt == null && now - jump.StartedAt > timeoutMs))
+        {
+            _xianyunJump = null;
+            return false;
+        }
+
+        var available = IsPartyAvailable(screen, jump.Avatar);
+        if (available == true && jump.RestrictedAt != null)
+            _xianyunJump = null;
+        if (available != false) return false;
+
+        if (jump.RestrictedAt is not long restrictedAt)
+        {
+            _xianyunJump = (jump.Avatar, jump.StartedAt, now);
+            return false;
+        }
+        if (now - restrictedAt < timeoutMs) return false;
+
+        if (!CanSendTravelInput()) return false;
+        // 先清除本轮标记，即使后续仍虚化也不重复普攻。
+        _xianyunJump = null;
+        InputHub.Foreground.SimulateAction(GIActions.NormalAttack);
+        return true;
+    }
+
+    // 退出技能后仍由跑图主循环控制方向和冲刺，不在后台异步发按键。
+    private (Avatar Avatar, long DueAt)? _pendingLanding;
+
+    // 记录退出飞行的角色和检查时间，不阻塞移动。
+    private void ScheduleLandingCheck(Avatar avatar)
+    {
+        _pendingLanding = (avatar, Environment.TickCount64 + 900);
+    }
+
+    // 仅连续的普通跑图点可以沿用计时。切人、精确接近、执行动作及离开路段前先收尾。
+    private bool CanCarryLandingCheck(WaypointForTrack waypoint, Avatar avatar)
+    {
+        var points = CurWaypoints.Item2;
+        int nextIndex = CurWaypoint.Item1 + 1;
+        if (points == null || nextIndex <= 0 || nextIndex >= points.Count
+            || waypoint.Type != WaypointType.Path.Code || !string.IsNullOrEmpty(waypoint.Action)
+            || (!string.IsNullOrEmpty(PartyConfig.MainAvatarIndex) && PartyConfig.MainAvatarIndex != avatar.Index.ToString()))
+            return false;
+
+        var next = points[nextIndex];
+        return (next.Type == WaypointType.Path.Code || next.Type == WaypointType.Target.Code)
+            && (next.MoveMode == MoveModeEnum.Run.Code || next.MoveMode == MoveModeEnum.Dash.Code)
+            && next.Action != ActionEnum.UpDownGrabLeaf.Code;
+    }
+
+    // 普通路段复用当前帧，动作边界松键等到检查时间。
+    private async Task<bool> ResolvePendingLandingAsync(ImageRegion? screen)
+    {
+        if (_pendingLanding is not { } pending) return false;
+        _pendingLanding = null;
+        ct.ThrowIfCancellationRequested();
+
+        // 距离已到、即将执行节点动作时，松键等完剩余时间，不继续向前冲。
+        if (screen == null)
+        {
+            InputHub.Foreground.SimulateAction(GIActions.SprintMouse, KeyType.KeyUp);
+            long remaining = pending.DueAt - Environment.TickCount64;
+            if (remaining > 0) await _runtime.Delay((int)remaining, ct);
+        }
+
+        bool? available = screen == null
+            ? CapturePartyAvailability(pending.Avatar, ct)
+            : IsPartyAvailable(screen, pending.Avatar);
+        ct.ThrowIfCancellationRequested();
+        // 只对仍明确虚化的原角色执行保护。切人、界面消失或编号不符时不补发动作。
+        if (available != false) return false;
+        await SafeLanding(ct);
+        return true;
+    }
+
     private async Task SafeLanding(CancellationToken ct)
     {
-        await _runtime.Delay(250, ct);
+        if (!CanSendTravelInput()) return;
+
         InputHub.Foreground.SimulateAction(GIActions.Jump);
         await _runtime.Delay(150, ct);
 
@@ -2098,6 +2345,7 @@ public partial class PathExecutor
             || stamina == 0
             || stamina == 240)
         {
+            if (!CanSendTravelInput()) return;
             InputHub.Foreground.SimulateAction(GIActions.NormalAttack);
             await _runtime.Delay(300, ct);
             for (int i = 0; i < 5; i++)
@@ -2105,6 +2353,7 @@ public partial class PathExecutor
                 using var retryRegion = _runtime.CaptureToRectArea();
                 if (Bv.GetMotionStatus(retryRegion) == MotionStatus.Fly)
                 {
+                    if (!CanSendTravelInput()) return;
                     InputHub.Foreground.SimulateAction(GIActions.NormalAttack);
                     await _runtime.Delay(300, ct);
                 }
@@ -2191,15 +2440,7 @@ public partial class PathExecutor
     private async Task<double> ReadEskillCdAsync(string avatarName, bool updateTracking = true)
     {
         using var cdRegion = _runtime.CaptureToRectArea();
-        var eRa = cdRegion.DeriveCrop(AutoFightAssets.Get(cdRegion).ECooldownRect);
-        using var eRaWhite = OpenCvCommonHelper.InRangeHsv(eRa.SrcMat, new Scalar(0, 0, 235), new Scalar(0, 25, 255));
-        var text = OcrFactory.Paddle.OcrWithoutDetector(eRaWhite);
-        var cd = StringUtils.TryParseDouble(text);
-        // OCR 常丢失小数点：如 "0.3" 被读成 "03"，此时按 0.x 秒处理
-        if (text != null && text.Length == 2 && text[0] == '0' && char.IsAsciiDigit(text[1]))
-        {
-            cd = (text[1] - '0') / 10.0;
-        }
+        var cd = ReadEskillCd(cdRegion);
         if (updateTracking)
         {
             ESkillCdTracker.Record(avatarName, cd);
@@ -2207,6 +2448,21 @@ public partial class PathExecutor
             {
                 ESkillCdTracker.ApplyFallback(avatarName, log: false);
             }
+        }
+        return cd;
+    }
+
+    // 读取当前帧的技能冷却，不更新冷却跟踪器。
+    private static double ReadEskillCd(ImageRegion cdRegion)
+    {
+        using var eRa = cdRegion.DeriveCrop(AutoFightAssets.Get(cdRegion).ECooldownRect);
+        using var eRaWhite = OpenCvCommonHelper.InRangeHsv(eRa.SrcMat, new Scalar(0, 0, 235), new Scalar(0, 25, 255));
+        var text = OcrFactory.Paddle.OcrWithoutDetector(eRaWhite);
+        var cd = StringUtils.TryParseDouble(text);
+        // OCR 常丢失小数点：如 "0.3" 被读成 "03"，此时按 0.x 秒处理
+        if (text != null && text.Length == 2 && text[0] == '0' && char.IsAsciiDigit(text[1]))
+        {
+            cd = (text[1] - '0') / 10.0;
         }
         return cd;
     }

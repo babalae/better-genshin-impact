@@ -29,7 +29,7 @@ internal static partial class MihoyoWiki
     public static readonly WikiEntry Mora = new()
     {
         Id = 5565, Tags = ["星级/三星"],
-        Icon = "https://uploadstatic.mihoyo.com/ys-obc/2022/12/08/160182379/605f7e564ce17decc9e09508567776ce_5737054899684571258.jpg"
+        Icon = "https://act-webstatic.mihoyo.com/hk4e/e20200928calculate/item_icon/67c7f6c8/fb7fc53d0cdd0ddeefda020fb16f92e7.png"
     };
 
     /// <summary>背包道具类型标签的开头。</summary>
@@ -53,7 +53,7 @@ internal static partial class MihoyoWiki
     /// <summary>小图短边的像素数，缩放 175% 时卡片仍然清晰。</summary>
     public const int ThumbnailSize = 192;
 
-    /// <summary>卡片中使用的小图：短边最多 <see cref="ThumbnailSize"/> 像素，每张十几 KB；原图更小时不会放大。</summary>
+    /// <summary>卡片中使用的小图：短边最多 <see cref="ThumbnailSize"/> 像素，每张十几 KB；原图更小时不会放大。养成计算器的图片同样适用。</summary>
     /// <param name="icon">原图地址。</param>
     /// <returns>小图地址。</returns>
     public static string GetThumbnailUrl(string icon) => $"{icon}?x-oss-process=image/resize,s_{ThumbnailSize}/format,webp";
@@ -79,7 +79,7 @@ internal static partial class MihoyoWiki
             var tags = ReadTags(section, item.Value<string>("ext"));
             if (name.Length == 0 || !int.TryParse(item.Value<string>("content_id"), out var id)
                 || section == WikiSection.Materials && !IsMaterial(tags)) continue;
-            entries.TryAdd(name, new WikiEntry { Id = id, Icon = item.Value<string>("icon"), Tags = tags });
+            entries.TryAdd(name, new WikiEntry { Id = id, Icon = HasCalculatorIcon(section, tags) ? null : item.Value<string>("icon"), Tags = tags });
         }
 
         return entries;
@@ -103,6 +103,14 @@ internal static partial class MihoyoWiki
             .Select(item => JObject.Parse(item.Data).Value<string>("avatar_pc")).FirstOrDefault();
         return entry with { Materials = materials, Banner = string.IsNullOrEmpty(banner) ? null : banner, Source = source is null ? null : WebUtility.HtmlDecode(TagRegex().Replace(source, "")).Trim() };
     }
+
+    /// <summary>
+    /// 是否使用养成计算器的图片：角色、武器、圣遗物、养成材料和特产。观测枢的这些图片是手工截图，带有底色和星级条，大小也不一致，因此不使用；
+    /// 矿物、食材和敌人计算器没有收录，使用观测枢的图片。
+    /// </summary>
+    private static bool HasCalculatorIcon(WikiSection section, string[] tags)
+        => section is WikiSection.Characters or WikiSection.Weapons or WikiSection.Artifacts
+           || section == WikiSection.Materials && tags.Any(tag => CalculatorTypeRegex().IsMatch(tag));
 
     /// <summary>读取筛选标签；没有填写时为空。</summary>
     private static string[] ReadTags(WikiSection section, string? ext)
@@ -130,4 +138,8 @@ internal static partial class MihoyoWiki
     /// <summary>匹配需要保留的道具类型。</summary>
     [GeneratedRegex("素材|特产|食材|矿石")]
     private static partial Regex MaterialTypeRegex();
+
+    /// <summary>匹配养成计算器中有图片的道具类型。</summary>
+    [GeneratedRegex("^道具类型/(?:角色.*素材|武器突破素材|.+地区特产)$")]
+    private static partial Regex CalculatorTypeRegex();
 }
