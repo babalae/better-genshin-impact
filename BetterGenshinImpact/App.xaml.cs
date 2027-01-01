@@ -347,6 +347,11 @@ public partial class App : Application
                 services.AddView<INavigationWindow, MainWindow, MainWindowViewModel>();
                 services.AddSingleton<NotifyIconViewModel>();
                 services.AddSingleton<ChildSessionService>();
+                if (instanceContext.IsRoot)
+                {
+                    // 只有主程序看护子会话的启动项进程，子会话后台进程不参与。
+                    services.AddSingleton<ChildSessionStartupProcessGuard>();
+                }
                 services.AddTransient<ChildSessionWindowViewModel>();
                 services.AddTransient<ChildSessionWindow>();
                 services.AddTransient<ChildSessionDiagnosticsWindowViewModel>();

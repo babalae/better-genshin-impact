@@ -35,6 +35,10 @@ public sealed class ChildSessionService : IDisposable
     private const int ErrorTimeout = 1460;
 
     private readonly IServiceProvider _serviceProvider;
+
+    /// <summary>主程序专用的子会话启动项守卫；子会话后台进程中为 null。</summary>
+    private readonly ChildSessionStartupProcessGuard? _startupProcessGuard;
+
     private readonly BackgroundProcessHub _processes;
     private readonly ChildSessionConfig _config;
     private readonly ILogger<ChildSessionService> _logger;
@@ -200,6 +204,15 @@ public sealed class ChildSessionService : IDisposable
         ILogger<ChildSessionService> logger)
     {
         _serviceProvider = serviceProvider;
+        _startupProcessGuard = serviceProvider.GetService<ChildSessionStartupProcessGuard>();
+        if (_startupProcessGuard is not null
+            && ChildSessionNativeMethods.TryGetChildSessionId(out var existingSessionId)
+            && existingSessionId is { } sessionId)
+        {
+            // 本实例启动前就存在的分身可能没有后台进程触发 AdoptSession，也不能在主程序重启后再次清理。
+            _startupProcessGuard.MarkSessionAdopted(sessionId);
+        }
+
         _processes = processes;
         _config = configService.Get().ChildSessionConfig;
         SendSystemShortcutsToRemote = _config.SendSystemShortcutsToRemote;
@@ -472,6 +485,7 @@ public sealed class ChildSessionService : IDisposable
     {
         ThrowIfDisposed();
         _ownership.Adopt(sessionId);
+        _startupProcessGuard?.MarkSessionAdopted(sessionId);
         RefreshState();
     }
 
@@ -521,6 +535,7 @@ public sealed class ChildSessionService : IDisposable
     {
         ThrowIfDisposed();
         SessionClosing?.Invoke(this, EventArgs.Empty);
+        var startupGuardRound = _startupProcessGuard?.CaptureGuardRound();
 
         await _launchSemaphore.WaitAsync();
         try
@@ -549,6 +564,12 @@ public sealed class ChildSessionService : IDisposable
             var terminatedSessionId = ownedSessionId is uint sessionId
                 ? await Task.Run(() => ChildSessionNativeMethods.TerminateChildSession(sessionId, wait: true))
                 : null;
+            if (ownedSessionId is not null)
+            {
+                // 注销成功或确认原会话已被替换后才清空本轮看护状态；注销失败时保留已用次数和截止时间。
+                _startupProcessGuard?.EndSession(startupGuardRound);
+            }
+
             _desktopWindow?.Hide();
             RefreshState(terminatedSessionId is null
                 ? "当前没有桌面分身会话，桌面分身窗口已隐藏"
@@ -656,6 +677,7 @@ public sealed class ChildSessionService : IDisposable
             _desktopWindow = null;
         }
 
+        _startupProcessGuard?.StopGuard();
         _launchSemaphore.Dispose();
         _disposeCancellationTokenSource.Dispose();
     }
@@ -913,6 +935,7 @@ public sealed class ChildSessionService : IDisposable
         if (ChildSessionNativeMethods.TryGetChildSessionId(out var sessionId))
         {
             _ownership.BeginConnection(sessionId);
+            _startupProcessGuard?.PrepareConnection(sessionId);
         }
         else
         {
@@ -982,6 +1005,13 @@ public sealed class ChildSessionService : IDisposable
 
         // 输入窗口每次连接都会新建，观看模式需要重新施加到新窗口上。
         _desktopWindow?.RdpHost.SetInputBlocked(WatchModeEnabled);
+
+        // 子会话登录后会按启动项再启动一批全局软件；主程序从这里开始看护子会话进程，不依赖是否打开游戏。
+        if (ChildSessionNativeMethods.TryGetChildSessionId(out var childSessionId)
+            && childSessionId is { } sessionId)
+        {
+            _startupProcessGuard?.BeginGuard(sessionId);
+        }
 
         var completedSettingChanges = _pendingRdpSettingChanges;
         if (completedSettingChanges != RdpSettingChange.None)
