@@ -56,25 +56,37 @@ public sealed class WebView2InputBridge : IWebInputBridge, IDisposable
         """;
 
     /// <summary>
+    /// 登录后首页的“进入游戏”按钮，未登录时首页显示的是另一个按钮
+    /// </summary>
+    private const string EnterGameSelector = ".wel-card__content--start";
+
+    /// <summary>
+    /// 奖励到账弹窗（每日登录奖励等）的“我知道了”按钮。扣除时长、赠送礼物的通知是其他类型，不在此列
+    /// </summary>
+    private const string RewardConfirmSelector = ".home-noti--NotificationTypePopup .van-dialog__confirm";
+
+    /// <summary>
     /// 状态查询脚本：SDK 未注入或页面尚未加载到游戏时 status() 会抛错，统一转成 error 字段。
     /// 需要登录的依据是下面任意一项可见：登录框（米哈游通行证的内嵌页面）、未登录首页的“开始游戏”按钮、文字为“登录”的按钮。
-    /// 用户关掉登录框后只剩“开始游戏”按钮；登录后的首页和排队界面没有它。选择器取自页面结构，页面改版后需要重新确认
+    /// 用户关掉登录框后只剩“开始游戏”按钮；登录后的首页和排队界面没有它。
+    /// 可以进入游戏的依据是登录后首页的“进入游戏”按钮可见。选择器取自页面结构，页面改版后需要重新确认
     /// </summary>
-    private const string StatusScript = """
+    private const string StatusScript = $$"""
         (() => {
           const isVisible = e => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
-          let needsLogin = false;
+          let needsLogin = false, canEnterGame = false;
           try {
             needsLogin = [...document.querySelectorAll('iframe[src*="login-platform"], .welcome-wrapper__btn')].some(isVisible)
               || [...document.querySelectorAll("button, a, [class*=login]")].some(e =>
                 /^(登录|立即登录|登录\/注册|登录注册)$/.test((e.textContent ?? "").trim()) && isVisible(e));
+            canEnterGame = [...document.querySelectorAll("{{EnterGameSelector}}")].some(isVisible);
           } catch { }
           try {
             const s = window.__ysInputInject?.status();
-            if (!s) return { needsLogin, error: "sdk not installed" };
-            return { needsLogin, rtcDataChannelState: s.rtcDataChannelState ?? null, gameDataStarted: s.gameDataStarted ?? null };
+            if (!s) return { needsLogin, canEnterGame, error: "sdk not installed" };
+            return { needsLogin, canEnterGame, rtcDataChannelState: s.rtcDataChannelState ?? null, gameDataStarted: s.gameDataStarted ?? null };
           } catch (e) {
-            return { needsLogin, error: String(e?.message ?? e) };
+            return { needsLogin, canEnterGame, error: String(e?.message ?? e) };
           }
         })()
         """;
@@ -174,13 +186,54 @@ public sealed class WebView2InputBridge : IWebInputBridge, IDisposable
                 result?.Value<string>("rtcDataChannelState"),
                 result?.Value<bool?>("gameDataStarted"),
                 result?.Value<string>("error"),
-                result?.Value<bool?>("needsLogin") ?? false);
+                result?.Value<bool?>("needsLogin") ?? false,
+                result?.Value<bool?>("canEnterGame") ?? false);
         }
         catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException or JsonException
                                       or System.Runtime.InteropServices.COMException)
         {
             // 页面正在导航或 WebView2 已关闭
             return new WebSdkStatus(null, null, e.Message);
+        }
+    }
+
+    /// <summary>
+    /// 首页显示着奖励到账弹窗时，点击“我知道了”。在 UI 线程上调用
+    /// </summary>
+    /// <returns>是否点击了；没有弹窗时为 false</returns>
+    public Task<bool> ConfirmRewardAsync() => ClickAsync(RewardConfirmSelector);
+
+    /// <summary>
+    /// 点击首页的“进入游戏”，页面随后开始排队和连接。已经在进入时页面会忽略这次点击。在 UI 线程上调用
+    /// </summary>
+    /// <returns>是否点击了；不在登录后的首页时为 false</returns>
+    public Task<bool> EnterGameAsync() => ClickAsync(EnterGameSelector);
+
+    /// <summary>
+    /// 点击页面上可见的按钮，被其他弹窗遮住时同样有效
+    /// </summary>
+    private async Task<bool> ClickAsync(string selector)
+    {
+        if (_disposed)
+        {
+            return false;
+        }
+
+        try
+        {
+            return await _core.ExecuteScriptAsync($$"""
+                (() => {
+                  const button = [...document.querySelectorAll("{{selector}}")].find(e => e.getClientRects().length > 0);
+                  button?.click();
+                  return !!button;
+                })()
+                """) == "true";
+        }
+        catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException
+                                      or System.Runtime.InteropServices.COMException)
+        {
+            // 页面正在导航或 WebView2 已关闭
+            return false;
         }
     }
 
@@ -296,7 +349,9 @@ public sealed class WebView2InputBridge : IWebInputBridge, IDisposable
 /// <param name="GameDataStarted">游戏数据通道是否已开始，即已进入游戏画面</param>
 /// <param name="Error">SDK 未注入、页面未加载到游戏或查询失败时的原因</param>
 /// <param name="NeedsLogin">页面上是否显示着登录框，或停在未登录的首页</param>
-public sealed record WebSdkStatus(string? RtcDataChannelState, bool? GameDataStarted, string? Error, bool NeedsLogin = false)
+/// <param name="CanEnterGame">停在登录后的首页，可以点击“进入游戏”</param>
+public sealed record WebSdkStatus(string? RtcDataChannelState, bool? GameDataStarted, string? Error, bool NeedsLogin = false,
+    bool CanEnterGame = false)
 {
     public bool IsReady => RtcDataChannelState == "open" && GameDataStarted == true;
 }

@@ -54,14 +54,20 @@ public partial class CloudWebHostWindow : FluentWindow
     private const int DisconnectThreshold = 3;
 
     /// <summary>
-    /// 云原神网页版地址。autobegin=1 让页面加载后自动开始游戏（进入排队），不需要手动点"开始游戏"
+    /// 网页版云原神地址。不使用页面自带的 autobegin=1：它只在打开页面后才登录时有效，已经登录的页面仍停在首页；
+    /// 而且它一登录就进入游戏，奖励弹窗来不及出现。进入游戏统一由 <see cref="TryEnterGameAsync"/> 完成
     /// </summary>
-    private const string CloudGameUrl = "https://ys.mihoyo.com/cloud/?autobegin=1";
+    private const string CloudGameUrl = "https://ys.mihoyo.com/cloud/";
 
     /// <summary>
     /// 连续多少次查询都需要登录才提示用户：页面刚加载、还没有恢复登录状态时也会短暂显示未登录的首页
     /// </summary>
     private const int LoginThreshold = 5;
+
+    /// <summary>
+    /// 连续多少次查询停在登录后的首页才进入游戏：页面登录 2 秒后才查询奖励，弹窗随后出现，进入游戏后不再显示
+    /// </summary>
+    private const int EnterGameThreshold = 4;
 
     /// <summary>
     /// 等待页面退出游戏的上限，正常约 1 秒
@@ -123,6 +129,16 @@ public partial class CloudWebHostWindow : FluentWindow
     /// 连续多少次查询需要登录
     /// </summary>
     private int _loginCount;
+
+    /// <summary>
+    /// 连续多少次查询停在登录后的首页
+    /// </summary>
+    private int _homeCount;
+
+    /// <summary>
+    /// 已经自动点击过“进入游戏”
+    /// </summary>
+    private bool _hasClickedEnterGame;
 
     /// <summary>
     /// <see cref="IsClosed"/> 的值
@@ -600,7 +616,7 @@ public partial class CloudWebHostWindow : FluentWindow
 
     private async void OnStatusTimerTick(object? sender, EventArgs e)
     {
-        if (_polling || Bridge == null || _isClosed)
+        if (_polling || Bridge is not { } bridge || _isClosed)
         {
             return;
         }
@@ -608,12 +624,44 @@ public partial class CloudWebHostWindow : FluentWindow
         _polling = true;
         try
         {
-            var status = await Bridge.GetStatusAsync();
+            var status = await bridge.GetStatusAsync();
             UpdateReadyState(status);
+            await TryEnterGameAsync(bridge, status);
         }
         finally
         {
             _polling = false;
+        }
+    }
+
+    /// <summary>
+    /// 停在登录后的首页时自动进入游戏，先关掉每日登录奖励等到账弹窗。
+    /// 每个窗口只进入一次：没能进入时页面会说明原因（例如时长不足），由用户处理；用户在页面里退出游戏后也不再进入
+    /// </summary>
+    private async Task TryEnterGameAsync(WebView2InputBridge bridge, WebSdkStatus status)
+    {
+        if (_hasClickedEnterGame || _hasBeenReady || _isClosed)
+        {
+            return;
+        }
+
+        _homeCount = status.CanEnterGame ? _homeCount + 1 : 0;
+        if (_homeCount < EnterGameThreshold)
+        {
+            return;
+        }
+
+        // 可能有多个奖励，关掉一个后页面才显示下一个，所以每次查询只处理一个
+        if (await bridge.ConfirmRewardAsync())
+        {
+            _logger.LogInformation("已关闭网页版云原神的奖励弹窗");
+            return;
+        }
+
+        if (await bridge.EnterGameAsync())
+        {
+            _hasClickedEnterGame = true;
+            _logger.LogInformation("已点击网页版云原神的“进入游戏”");
         }
     }
 

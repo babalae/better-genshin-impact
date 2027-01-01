@@ -21,7 +21,7 @@
 
 - 实例名参数改为 `--instance-name`，并登记到根实例的端点。
 - 数据目录改为 `WebView2Data/CloudGame/<实例名>`。
-- 页面地址固定为 `https://ys.mihoyo.com/cloud/?autobegin=1`，删除 `CloudWebConfig`。
+- 页面地址固定为 `https://ys.mihoyo.com/cloud/`，删除 `CloudWebConfig`。
 - WebView2 禁止缩放、关闭状态栏，开发者工具只在 Debug 下可用。
 - 页面固定按 100% 渲染，不跟随系统缩放；宿主改为直接托管 `CoreWebView2Controller`，不再使用 WPF `WebView2` 控件（7.2）。
 - 宏回放改走 InputHub；网页版跳过本地原神设置检查。
@@ -483,7 +483,14 @@ WinEventHook 从 Dispatcher 搬进这里，同时做两处调整：
    - `AreDevToolsEnabled = RuntimeHelper.IsDebug`：开发者工具只在 Debug 下可用；
    - `IsWebMessageEnabled = true`：输入桥依赖 WebMessage，显式开启。
 3. `videoBridge = await WebPageVideoBridge.InstallAsync(core)`：注入视频流取帧脚本（7.4）；`bridge = await WebView2InputBridge.InstallAsync(core)`：注入 SDK 和分发脚本，然后返回桥（7.5）。
-4. 导航到固定地址 `https://ys.mihoyo.com/cloud/?autobegin=1`（常量 `CloudGameUrl`，与 feat/yys 一致）。`autobegin=1` 让页面加载后自动开始游戏，不需要手动点"开始游戏"。不提供配置项：`config.json` 由所有实例共享，没法按实例区分。
+4. 导航到固定地址 `https://ys.mihoyo.com/cloud/`（常量 `CloudGameUrl`）。不提供配置项：`config.json` 由所有实例共享，没法按实例区分。
+
+自动进入游戏（`TryEnterGameAsync`，随就绪检测每秒执行一次）：
+
+- 停在登录后的首页时，先点掉奖励到账弹窗（每日登录奖励等）的“我知道了”，再点“进入游戏”。多个奖励逐个点掉；扣除时长、购物赠送的通知不点，留给用户看，它们不妨碍进入。
+- 首页连续出现 4 次才点击：页面登录 2 秒后才查询奖励，弹窗随后出现，而开始进入后就不再查询和显示。
+- 每个窗口只点一次“进入游戏”。时长不足、维护、选择排队方式等情况页面会弹出说明，由用户处理；用户在页面里退出游戏后也不再进入。
+- 不用页面自带的 `autobegin=1`：它只在打开页面后才登录时有效，已经登录的页面仍停在首页；而且一登录就开始进入，奖励弹窗不会出现。
 
 就绪检测：
 
@@ -614,7 +621,7 @@ public sealed class WebPageGameWindow(CloudWebHostWindow host) : Win32GameWindow
   - 任务线程不再阻塞，也不会在 UI 线程同步等待任务时死锁；
   - UI 线程直接投递，保证宿主 Closing 中发出的 `releaseAll` 能在页面销毁前送达；
   - 投递失败（例如页面已关闭）在 UI 线程内捕获并限频打 warn；桥已释放时 `Invoke` 同步抛 `InvalidOperationException`，与原契约一致。
-- 状态：`GetStatusAsync()` 执行 `ExecuteScriptAsync`，在页面内用 try/catch 包住 `window.__ysInputInject?.status()`，返回 `WebSdkStatus(RtcDataChannelState, GameDataStarted, Error)`，其中 `IsReady => RtcDataChannelState == "open" && GameDataStarted == true`。
+- 状态：`GetStatusAsync()` 执行 `ExecuteScriptAsync`，在页面内用 try/catch 包住 `window.__ysInputInject?.status()`，返回 `WebSdkStatus(RtcDataChannelState, GameDataStarted, Error, NeedsLogin, CanEnterGame)`，其中 `IsReady => RtcDataChannelState == "open" && GameDataStarted == true`。
 - 错误：删除 `InvokeFailed` 事件。它现在没有订阅者，页面断开改由状态轮询发现。页面回报的调用错误限频打 warn。
 
 扩展方式：
@@ -849,7 +856,7 @@ P2 实施说明：
 - 第 6 版调整（与 feat/yys 的目标对齐，正文已同步）：
   - 启动参数 `--name` 改为 `--instance-name`；实例名登记到根实例的端点（7.1）。
   - 数据目录由 `WebView2Instances/<name>` 改为 `WebView2Data/CloudGame/<name>`（7.1）。旧目录不迁移，里面的登录态需要重新登录。
-  - 地址改为固定的 `https://ys.mihoyo.com/cloud/?autobegin=1`，删除 `CloudWebConfig`（7.2）。已保存到 `config.json` 的 `CloudWebConfig` 字段在读取时被忽略。
+  - 地址改为固定的 `https://ys.mihoyo.com/cloud/`，删除 `CloudWebConfig`（7.2）。已保存到 `config.json` 的 `CloudWebConfig` 字段在读取时被忽略。
   - 补上 WebView2 设置：禁止缩放、关闭状态栏、开发者工具只在 Debug 下可用（7.2）。
   - 宏回放改走 InputHub；网页版跳过本地原神设置检查（第 10 节）。
 
@@ -961,7 +968,7 @@ P3：渐进收敛。
 | TaskContext.DpiScale | 绑定时快照 | 与现状一致 |
 | 输入后端所有权 | 交给 InputHub；停止时 Attach 一个未绑定后端 | 沿用 InputHub"替换即释放"的规则 |
 | 宿主窗口所有权 | 由 Provider 持有，GameRuntime 不关闭它 | 停止截图器不应关闭游戏 |
-| 页面地址 | 固定 `https://ys.mihoyo.com/cloud/?autobegin=1`，不提供配置 | 维护者要求与 feat/yys 对齐；自动开始游戏，配置文件又是所有实例共享的 |
+| 页面地址 | 固定 `https://ys.mihoyo.com/cloud/`，不提供配置 | 配置文件是所有实例共享的；进入游戏由宿主点击，不依赖 `autobegin=1`（7.2） |
 | 实例名参数与数据目录 | `--instance-name`，`WebView2Data/CloudGame/<name>` | 维护者要求与 feat/yys 对齐 |
 | 实例名登记 | 写入根实例的端点，但根不判重 | 名称对 Primary 可见；判重交给互斥体，避免应用内重启时被误拒 |
 | 宏回放 | 走 `InputHub.Foreground`，不区分后端 | 维护者要求；宏回放是对游戏的模拟操作 |
