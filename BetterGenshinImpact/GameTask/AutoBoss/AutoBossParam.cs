@@ -139,7 +139,7 @@ public class AutoBossParam : BaseTaskParam
     }
 
     /// <summary>
-    /// 检测到角色死亡后，回神像恢复并重试当前首领讨伐的最大次数。
+    /// 重试次数
     /// </summary>
     public int ReviveRetryCount { get; set; } = 3;
 

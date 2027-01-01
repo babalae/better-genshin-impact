@@ -100,6 +100,9 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     private readonly Dictionary<string, int> _rewardSummary = new();
     private SwitchPartyTask? _switchPartyTask;
     private CancellationToken _ct;
+
+    /// <summary>本次运行的视觉定位页面，绑定当前任务取消令牌。</summary>
+    private BvPage _page = null!;
     /// <summary>首领领奖及战前补充的统一记账，领奖只记录原粹。</summary>
     private ResinClaimSelector _selector = null!;
 
@@ -107,14 +110,27 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     public ResinClaimSelector? Claims => _selector;
     /// <summary>本次结束原因，区分战前不足、领奖不足和未找到使用选项。</summary>
     private ResinStopReason _stopReason;
-    /// <summary>是否已经开始首领战斗，首次预检不足时返回跳过。</summary>
+    /// <summary>是否已经开始首领战斗，首次预检不足时返回跳过；同时用于决定任务结束后是否执行终局传送。</summary>
     private bool _hasBattled;
 
     /// <summary>材料目标是否已全部达成。</summary>
     private bool _itemStopReached;
 
+    /// <summary>冒险之证-讨伐页树脂图标区域。</summary>
+    private Rect _resinIconRect;
+
+    /// <summary>上一轮领奖后记录、在下次树脂检查通过后执行的下一轮就位动作。</summary>
+    private enum PostRewardAction
+    {
+        /// <summary>无待执行动作。</summary>
+        None,
+        /// <summary>树脂检查通过后就近回到首领附近继续讨伐。</summary>
+        RepositionAfterFight,
+        /// <summary>树脂检查通过后返回七天神像，再通过冒险之证传送。</summary>
+        ReturnToStatue
+    }
+
     private static readonly TimeSpan OriginalResinRecoveryInterval = TimeSpan.FromMinutes(8);
-    private const int MaxQuickUseQuantity = 20;
 
     /// <summary>
     /// 本运行环境的素材缩放比例
@@ -142,16 +158,53 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     }
 
     /// <summary>
-    /// 构建判断已打开大地图的定位器
+    /// 按当前捕获分辨率加载首领头像模板图片，由 <see cref="GameTaskManager"/> 处理分辨率目录回退和缩放。
     /// </summary>
-    /// <param name="page">当前视觉定位页面</param>
-    private BvLocator[] BuildBigMapLocators(BvPage page)
+    /// <param name="iconPath">相对 AutoBoss 图片资源目录的图标路径。</param>
+    /// <returns>已按当前捕获分辨率缩放好的模板图片。</returns>
+    private Mat LoadBossIconTemplate(string iconPath)
     {
-        return
-        [
-            page.Locator(LoadRecognitionObject("QuickTeleport", "MapScaleButton")),
-            page.Locator(LoadRecognitionObject("QuickTeleport", "MapSettingsButton"))
-        ];
+        var captureRect = _runtime.SystemInfo.ScaleMax1080PCaptureRect;
+        return GameTaskManager.LoadAssetImage("AutoBoss", iconPath, captureRect.Width, captureRect.Height);
+    }
+
+    /// <summary>
+    /// 使用已加载的首领头像模板创建冒险之证列表中的头像模板识别对象。
+    /// </summary>
+    /// <param name="iconTemplate">已按当前捕获分辨率加载的首领头像模板图片。</param>
+    /// <returns>首领头像模板识别对象。</returns>
+    private RecognitionObject LoadBossIconRO(Mat iconTemplate)
+    {
+        var recognitionObject = RecognitionObject.TemplateMatch(iconTemplate);
+        recognitionObject.RegionOfInterest = ScaleRect(430, 274, 504, 612);
+        recognitionObject.Threshold = 0.8;
+        return recognitionObject;
+    }
+
+    /// <summary>
+    /// 按比例缩放首领头像模板，用于匹配选中放大的首领头像。
+    /// </summary>
+    /// <param name="iconTemplate">已按当前捕获分辨率加载的首领头像模板图片。</param>
+    /// <param name="scale">缩放比例。</param>
+    /// <returns>缩放后的模板图片，由调用方负责释放。</returns>
+    private static Mat ResizeBossIconTemplate(Mat iconTemplate, double scale)
+    {
+        var size = new Size(
+            (int)Math.Round(iconTemplate.Width * scale),
+            (int)Math.Round(iconTemplate.Height * scale));
+        var resized = new Mat();
+        Cv2.Resize(iconTemplate, resized, size, 0, 0, InterpolationFlags.Linear);
+        return resized;
+    }
+
+    /// <summary>
+    /// 获取冒险之证中使用的首领显示名，未单独配置时回退到首领名称。
+    /// </summary>
+    /// <param name="entry">当前 Boss 的清单条目。</param>
+    /// <returns>冒险之证中显示的首领名称。</returns>
+    private static string GetBossAdventurerHandbookName(AutoBossRouteEntry entry)
+    {
+        return string.IsNullOrWhiteSpace(entry.HandbookName) ? entry.Name : entry.HandbookName;
     }
 
     private sealed record OriginalResinInfo(int Count, int Limit);
@@ -182,6 +235,7 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     {
         _taskParam = param;
         _ct = ct;
+        _page = new BvPage(_runtime, _ct);
         _rewardSummary.Clear();
         _itemStopReached = false;
         if (param.ResinUsage.Validate(ResinCapability) is { } problem)
@@ -227,7 +281,7 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
                 }
                 catch (RetryException e)
                 {
-                    _logger.LogWarning("{Name}：角色死亡后重试次数已达上限 {MaxRetry}，结束任务，原因：{Reason}", TaskName, _taskParam.ReviveRetryCount, e.Message);
+                    _logger.LogWarning("{Name}：当前首领讨伐重试次数已达上限 {MaxRetry}，结束任务，原因：{Reason}", TaskName, _taskParam.ReviveRetryCount, e.Message);
                     throw;
                 }
             }
@@ -282,42 +336,64 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     }
 
     /// <summary>
-    /// 执行完整讨伐循环：准备环境、前往首领、战斗、寻找奖励、领奖并决定是否继续下一轮。
+    /// 执行完整讨伐循环
     /// </summary>
     private async Task RunBossLoop()
     {
-        // 1.切换队伍
+        // 1. 准备：回到主界面并按配置切换队伍。
         await Prepare();
-        
-        var shouldNavigateToBoss = true;
-        //2.根据剩余次数判断是否继续
+
+        // 记录上一轮领奖后待执行的下一轮就位动作，首轮没有待执行动作。
+        var pendingAction = PostRewardAction.None;
         while (ShouldContinueBeforeRound())
         {
             _ct.ThrowIfCancellationRequested();
             _logger.LogInformation("{Name}：开始第 {Round} 次讨伐 {Boss}", TaskName, _selector.ClaimCount + 1, _taskParam.BossName);
-            
-            //3.树脂不足则退出
-            if (!await EnsureResinBeforeRound())
+
+            // 2. 通过冒险之证检查树脂；不足且补充失败时结束任务。
+            await _returnMainUiTask.Start(_ct);
+            if (!await EnsureResinInHandbookAsync())
             {
                 _stopReason = ResinStopReason.ResinExhausted;
                 _logger.LogInformation("{Name}：原粹树脂不足或补充失败，结束任务", TaskName);
+                // 结束任务前退出冒险之证/补充面板，回到主界面。
+                await _returnMainUiTask.Start(_ct);
                 break;
             }
-            
-            //4.首次讨伐 or 回过七天神像 则需要重新寻路到首领
-            if (shouldNavigateToBoss)
+
+            // 3. 就位：根据上一轮领奖后记录的动作回到首领附近；此处只处理位置，不执行战斗。
+            if (pendingAction == PostRewardAction.RepositionAfterFight)
             {
-                await NavigateToBoss();
+                // 3.1 关闭冒险之证，按战后重定位策略回到首领附近。
+                await _returnMainUiTask.Start(_ct);
+                await RepositionAfterFight();
             }
-            
-            //5.开始战斗
+            else
+            {
+                if (pendingAction == PostRewardAction.ReturnToStatue)
+                {
+                    // 3.2 关闭冒险之证并返回七天神像，再重新打开冒险之证。
+                    await _returnMainUiTask.Start(_ct);
+                    _logger.LogInformation("{Name}：返回七天神像", TaskName);
+                    await Pluggable.Get<ITpTaskFactory>().Create(_runtime, _config, _ct).TpToStatueOfTheSeven();
+                    await _runtime.Delay(3000, _ct);
+                    await _returnMainUiTask.Start(_ct);
+                    await OpenHandbookAsync();
+                }
+
+                // 3.3 冒险之证已打开（首轮、补充树脂后或刚从七天神像返回），传送并执行路线寻路。
+                await SelectBossAndTeleportAsync();
+                await RunApproach(GetBossRouteEntry());
+            }
+
+            //4.开始战斗
             _hasBattled = true;
             await RunAutoFight();
-            
-            //6.寻路到征讨之花
+
+            //5.寻路到征讨之花
             await NavigateToReward();
-            
-            //7.交互征讨之花
+
+            //6.交互征讨之花
             var rewardSuccess = await TakeReward();
             if (!rewardSuccess)
             {
@@ -326,25 +402,37 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
             }
 
             _taskParam.RewardClaimedCallback?.Invoke();
-            if (!ShouldContinueBeforeRound())
+
+            // 7. 战后是否回七天神像
+            pendingAction = _taskParam.ReturnToStatueAfterEachRound
+                ? PostRewardAction.ReturnToStatue
+                : PostRewardAction.RepositionAfterFight;
+        }
+
+        // 仅当本次运行已进入过战斗、角色可能停在首领附近时才做终局传送；
+        // 首次树脂预检不足等未发生战斗的情况无需传送。
+        if (_hasBattled)
+        {
+            try
             {
-                break;
+                await TeleportToBossAtEndAsync();
             }
-            
-            if (_taskParam.ReturnToStatueAfterEachRound)
+            catch (Exception e) when (e is not OperationCanceledException and not NormalEndException)
             {
-                _logger.LogInformation("{Name}：返回七天神像", TaskName);
-                await Pluggable.Get<ITpTaskFactory>().Create(_runtime, _config, _ct).TpToStatueOfTheSeven();
-                await _runtime.Delay(3000, _ct);
-                shouldNavigateToBoss = true;
-            }
-            else
-            {
-                // 就近回到首领附近继续讨伐
-                await RepositionAfterFight();
-                shouldNavigateToBoss = false;
+                _logger.LogWarning(e, "{Name}：任务结束后传送失败，不影响本次任务结果", TaskName);
             }
         }
+    }
+
+    /// <summary>
+    /// 任务正常结束时通过冒险之证传送到当前首领附近传送点。
+    /// </summary>
+    private async Task TeleportToBossAtEndAsync()
+    {
+        await _returnMainUiTask.Start(_ct);
+        await OpenHandbookAsync();
+        await SelectBossAndTeleportAsync();
+        _logger.LogInformation("{Name}：任务结束，传送到附近传送点", TaskName);
     }
 
     /// <summary>
@@ -356,88 +444,84 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     }
 
     /// <summary>
-    /// 战前预检原粹树脂是否足够领取一次世界 Boss 奖励；必要时尝试使用已开启的补充树脂入口。
+    /// 打开冒险之证并切到讨伐页，等待右上角树脂图标出现。
     /// </summary>
-    /// <returns>树脂足够或预检失败需要交由领奖弹窗兜底时返回 true；确认不足且无法补充时返回 false。</returns>
-    private async Task<bool> EnsureResinBeforeRound()
+    private async Task OpenHandbookAsync()
     {
-        try
-        {
-            await _returnMainUiTask.Start(_ct);
-
-            OriginalResinInfo originalResin;
-            try
-            {
-                originalResin = await RecognizeOriginalResinInfoFromBigMap();
-            }
-            catch (Exception e) when (e is not OperationCanceledException)
-            {
-                _logger.LogWarning("{Name}：战前原粹树脂预检失败，将继续通过领奖界面兜底，原因：{Reason}", TaskName, e.Message);
-                return true;
-            }
-
-            if (originalResin.Count >= 40)
-            {
-                return true;
-            }
-
-            _logger.LogInformation("{Name}：当前原粹树脂 {Count}/{Limit}，不足以领取首领奖励", TaskName, originalResin.Count, originalResin.Limit);
-            // 耗尽和指定次数都允许战前补充，只由本次设置与能力决定。
-            if (_selector.ReplenishKinds.Count == 0)
-            {
-                _logger.LogInformation("{Name}：未开启可用的补充树脂，停止讨伐", TaskName);
-                return false;
-            }
-
-            if (await TryUseSupplementalResinBeforeRound(originalResin))
-            {
-                return true;
-            }
-
-            _logger.LogInformation("{Name}：补充树脂未成功，停止讨伐", TaskName);
-            return false;
-        }
-        finally
-        {
-            await _returnMainUiTask.Start(_ct);
-        }
+        var handbookLocator = _page.Locator(LoadRecognitionObject("AdventurerHandbook"));
+        var resinLocator = _page.Locator(LoadRecognitionObject("AdventurerHandbookResin"));
+        // 未识别到冒险之证时每 1 秒按一次 F1，打开后停止按键并切换到讨伐页。
+        await _page.Flow()
+            .Do((Action)(() => InputHub.Foreground.SimulateAction(GIActions.OpenAdventurerHandbook)))
+            .WithRetryInterval(1000)
+            .Until(handbookLocator)
+            .Click(294, 539)// 点击讨伐标签页
+            .Until(resinLocator)
+            .Run();
     }
 
     /// <summary>
-    /// 打开大地图并通过树脂详情中的全部恢复时间反推当前原粹树脂。
+    /// 通过冒险之证预检原粹树脂；不足时最多补充一个树脂，成功后保持冒险之证打开直接继续。
     /// </summary>
-    private async Task<OriginalResinInfo> RecognizeOriginalResinInfoFromBigMap()
+    /// <returns>树脂足够（或预检失败交由领奖兜底）时返回 true；确认不足且补充失败时返回 false。</returns>
+    private async Task<bool> EnsureResinInHandbookAsync()
     {
-        var page = new BvPage(_runtime, _ct);
-        //树脂图标
-        // 当新老深渊都有战绩时，左边界需要放宽到 900
-        var resinIconLocator = page
-            .Locator(LoadRecognitionObject("OriginalResinTopIcon"))
-            .WithRoi(ScaleRect(900, 25, 880, 50));
-        
-        await page.Flow()
-            .Do((Action)(() =>
-            {
-                using var capture = _runtime.CaptureToRectArea();
-                if (!Bv.IsInBigMapUi(capture))
-                {
-                    InputHub.Foreground.SimulateAction(GIActions.OpenMap);
-                }
-            }))
-            .UntilAny(BuildBigMapLocators(page))
-            .WaitUntil(resinIconLocator)
-            // 树脂详情弹窗随图标左移，扫描区左边界与新图标 ROI 对齐，右边界保持不变
-            .Click().UntilAnyText(new[] { "全部恢复", "原粹树脂已完全恢复" }, ScaleRect(900, 75, 900, 200))
-            .Run();
+        OriginalResinInfo resin;
+        try
+        {
+            await OpenHandbookAsync();
 
-        //根据树脂图标位置偏移，计算出体力恢复时间的弹窗位置
-        var resinIconRegion = (await resinIconLocator.WaitFor()).First();
-        var detailRect = new Rect(resinIconRegion.Left - 13, resinIconRegion.Bottom + 29, 220, 150);
-        
-        //根据弹窗位置 OCR 出当前树脂上限和全部恢复时间，反推当前原粹树脂
-        using var clickedCapture = _runtime.CaptureToRectArea();
-        var resinLimit = RecognizeOriginalResinLimit(clickedCapture, resinIconRegion.Right);
-        var fullRecoveryTime = RecognizeFullRecoveryTime(clickedCapture, detailRect);
+            var resinLocator = _page.Locator(LoadRecognitionObject("AdventurerHandbookResin"));
+            var resinRegions = await resinLocator.WaitFor();
+            var resinRegion = resinRegions[0];
+            _resinIconRect = new Rect(resinRegion.X, resinRegion.Y, resinRegion.Width, resinRegion.Height);
+            var detailRect = GetResinDetailRect(_resinIconRect);
+            await _page.Flow()
+                .WaitUntil(resinLocator)
+                .Click()
+                .UntilAnyText(new[] { "全部恢复", "原粹树脂已完全恢复" }, detailRect)
+                .Run();
+
+            resin = ReadOriginalResinInfoFromHandbookDetail();
+        }
+        catch (Exception e) when (e is not OperationCanceledException and not NormalEndException)
+        {
+            _logger.LogWarning("{Name}：战前原粹树脂预检失败，将继续通过领奖界面兜底，原因：{Reason}", TaskName, e.Message);
+            return true;
+        }
+
+        if (resin.Count >= 40)
+        {
+            return true;
+        }
+
+        _logger.LogInformation("{Name}：当前原粹树脂 {Count}/{Limit}，不足以领取首领奖励", TaskName, resin.Count, resin.Limit);
+        if (_selector.ReplenishKinds.Count == 0)
+        {
+            _logger.LogInformation("{Name}：未开启可用的补充树脂，停止讨伐", TaskName);
+            return false;
+        }
+
+        if (await TryUseSupplementalResinOnce())
+        {
+            return true;
+        }
+
+        _logger.LogInformation("{Name}：补充树脂未成功，停止讨伐", TaskName);
+        return false;
+    }
+
+    /// <summary>
+    /// 读取当前冒险之证树脂详情弹窗并反推当前原粹树脂。
+    /// </summary>
+    /// <returns>当前树脂与上限。</returns>
+    /// <exception cref="FormatException">树脂数量或全部恢复时间 OCR 失败时抛出。</exception>
+    private OriginalResinInfo ReadOriginalResinInfoFromHandbookDetail()
+    {
+        var detailRect = GetResinDetailRect(_resinIconRect);
+        using var capture = _runtime.CaptureToRectArea();
+        var resinLimit = RecognizeOriginalResinLimit(capture, _resinIconRect);
+        var fullRecoveryTime = RecognizeFullRecoveryTime(capture, detailRect);
         var missingResin = (int)Math.Ceiling(fullRecoveryTime.TotalSeconds / OriginalResinRecoveryInterval.TotalSeconds);
         if (missingResin > resinLimit)
         {
@@ -450,11 +534,28 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     }
 
     /// <summary>
-    /// 按原右上角 OCR 区域读取当前/上限文本，并取数字串最后三位作为树脂上限。
+    /// 根据冒险之证树脂图标位置计算详情弹窗的 OCR 区域。
     /// </summary>
-    private int RecognizeOriginalResinLimit(ImageRegion capture, int resinIconRight)
+    /// <param name="resinIconRect">树脂图标区域。</param>
+    /// <returns>详情弹窗区域。</returns>
+    private Rect GetResinDetailRect(Rect resinIconRect)
     {
-        var countRect = new Rect(resinIconRight + ScaleX(25), ScaleY(37), ScaleX(120), ScaleY(24));
+        return new Rect(
+            resinIconRect.Left - ScaleX(13),
+            resinIconRect.Bottom + ScaleY(29),
+            ScaleX(220),
+            ScaleY(150));
+    }
+
+    /// <summary>
+    /// 按树脂图标右侧 OCR 区域读取当前/上限文本，并取数字串最后三位作为树脂上限。
+    /// </summary>
+    private int RecognizeOriginalResinLimit(ImageRegion capture, Rect resinIconRect)
+    {
+        // 数量文本位于树脂图标右侧，垂直方向与图标居中。
+        var countHeight = ScaleY(24);
+        var countTop = resinIconRect.Top + Math.Max(0, (resinIconRect.Height - countHeight) / 2);
+        var countRect = new Rect(resinIconRect.Right + ScaleX(25), countTop, ScaleX(120), countHeight);
         using var countRegion = capture.DeriveCrop(countRect);
         var countText = OcrFactory.Paddle.OcrWithoutDetector(countRegion.SrcMat);
         var digits = Regex.Replace(StringUtils.ConvertFullWidthNumToHalfWidth(countText), @"\D", "");
@@ -501,14 +602,19 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
         return Regex.Replace(normalized, @"\s+", "");
     }
 
-    private static TimeSpan ExtractFullRecoveryTime(string text)
+    /// <summary>
+    /// 从树脂详情 OCR 文本中提取“全部恢复”时间；已完全恢复时返回零时长。
+    /// </summary>
+    /// <param name="text">归一化后的树脂详情 OCR 文本。</param>
+    /// <returns>全部恢复所需时长。</returns>
+    private TimeSpan ExtractFullRecoveryTime(string text)
     {
         if (text.Contains("原粹树脂已完全恢复", StringComparison.Ordinal))
         {
             return TimeSpan.Zero;
         }
 
-        var fullRecoveryMatch = Regex.Match(text, @"全部恢复(?<time>\d{1,3}:\d{2}:\d{2})");
+        var fullRecoveryMatch = Regex.Match(text, $"全部恢复(?<time>\\d{{1,3}}:\\d{{2}}:\\d{{2}})");
         if (fullRecoveryMatch.Success)
         {
             return ParseRecoveryTime(fullRecoveryMatch.Groups["time"].Value);
@@ -541,86 +647,44 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
         return new TimeSpan(hours, minutes, seconds);
     }
 
-    private static string FormatRecoveryTime(TimeSpan time)
-    {
-        return $"{(int)time.TotalHours:D2}:{time.Minutes:D2}:{time.Seconds:D2}";
-    }
-
     /// <summary>
-    /// 当前处于大地图树脂详情弹窗时，尝试使用须臾或脆弱树脂补充原粹树脂。
+    /// 在当前冒险之证讨伐页尝试使用一个须臾或脆弱树脂补充原粹树脂，并记录消耗。
     /// </summary>
-    private async Task<bool> TryUseSupplementalResinBeforeRound(OriginalResinInfo originalResin)
+    /// <returns>成功使用一个补充树脂时返回 true；无法补充或使用失败时返回 false。</returns>
+    private async Task<bool> TryUseSupplementalResinOnce()
     {
-        var page = new BvPage(_runtime, _ct);
-        var currentResin = originalResin;
-        var unavailableResins = new HashSet<string>(StringComparer.Ordinal);
-
-        while (currentResin.Count < 40)
+        if (!await TryOpenResinSupplementPane())
         {
-            var targetQuantity = CalculateSupplementalResinTargetQuantity(currentResin);
-            if (targetQuantity <= 0)
-            {
-                _logger.LogInformation("{Name}：当前原粹树脂 {Count}/{Limit}，使用任意补充树脂都会超过上限，停止补充", TaskName, currentResin.Count, currentResin.Limit);
-                return false;
-            }
-
-            if (!await TryOpenResinSupplementPane(page))
-            {
-                return false;
-            }
-
-            var usedAnyResin = false;
-            foreach (var resin in BuildSupplementalResinOptions())
-            {
-                if (unavailableResins.Contains(resin.Name))
-                {
-                    continue;
-                }
-
-                if (!await TrySelectSupplementalResin(page, resin))
-                {
-                    unavailableResins.Add(resin.Name);
-                    continue;
-                }
-
-                var usedQuantity = await TryUseSelectedSupplementalResin(page, resin, targetQuantity);
-                if (usedQuantity <= 0)
-                {
-                    return false;
-                }
-
-                _selector.RecordConsumed(resin.Kind, usedQuantity);
-                usedAnyResin = true;
-                _logger.LogInformation("{Name}：已使用 {Quantity} 个{ResinName}补充原粹树脂", TaskName, usedQuantity, resin.Name);
-                await _runtime.Delay(800, _ct);
-
-                try
-                {
-                    currentResin = await RecognizeOriginalResinInfoFromBigMap();
-                }
-                catch (Exception e) when (e is not OperationCanceledException)
-                {
-                    _logger.LogWarning("{Name}：补充后重新识别原粹树脂失败，停止讨伐，原因：{Reason}", TaskName, e.Message);
-                    return false;
-                }
-
-                _logger.LogInformation("{Name}：补充后原粹树脂 {Count}/{Limit}", TaskName, currentResin.Count, currentResin.Limit);
-                if (currentResin.Count >= 40)
-                {
-                    return true;
-                }
-
-                break;
-            }
-
-            if (!usedAnyResin)
-            {
-                _logger.LogInformation("{Name}：未找到可用的须臾树脂或脆弱树脂", TaskName);
-                return false;
-            }
+            return false;
         }
 
-        return true;
+        var unavailableResins = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var resin in BuildSupplementalResinOptions())
+        {
+            if (unavailableResins.Contains(resin.Name))
+            {
+                continue;
+            }
+
+            if (!await TrySelectSupplementalResin(resin))
+            {
+                unavailableResins.Add(resin.Name);
+                continue;
+            }
+
+            if (!await TryUseSelectedSupplementalResin(resin))
+            {
+                return false;
+            }
+
+            _selector.RecordConsumed(resin.Kind, 1);
+            _logger.LogInformation("{Name}：已使用 1 个{ResinName}补充原粹树脂", TaskName, resin.Name);
+            await _runtime.Delay(800, _ct);
+            return true;
+        }
+
+        _logger.LogInformation("{Name}：未找到可用的须臾树脂或脆弱树脂", TaskName);
+        return false;
     }
 
     /// <summary>按选择器提供的须臾、脆弱顺序建立战前补充选项，不将补充视为领奖。</summary>
@@ -631,23 +695,22 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
                 ? "TransientResinInSupplementPane" : "FragileResinInSupplementPane"))).ToList();
     }
 
-    private static int CalculateSupplementalResinTargetQuantity(OriginalResinInfo originalResin)
-    {
-        return Math.Max(0, (originalResin.Limit - originalResin.Count) / 60);
-    }
-
-    private async Task<bool> TryOpenResinSupplementPane(BvPage page)
+    /// <summary>
+    /// 打开“补充原粹树脂”面板；面板未打开时点击冒险之证顶栏的“+”按钮。
+    /// </summary>
+    /// <returns>成功打开补充面板时返回 true。</returns>
+    private async Task<bool> TryOpenResinSupplementPane()
     {
         var titleRect = ScaleRect(834, 247, 256, 60);
-        var titleLocator = page.Locator("补充原粹树脂", titleRect).WithRetryInterval(300);
+        var titleLocator = _page.Locator("补充原粹树脂", titleRect).WithRetryInterval(300);
         if ((await titleLocator.TryWaitFor(500)).Count > 0)
         {
             return true;
         }
 
-        var openButtonLocator = page.Locator(LoadRecognitionObject("OpenResinSupplementPaneButton"))
-            // 浓缩树脂为 0 时顶栏不显示浓缩条目，"+"按钮随原粹药丸整体左移，搜索区与图标 ROI 保持一致
-            .WithRoi(ScaleRect(900, 25, 880, 50))
+        var openButtonLocator = _page.Locator(LoadRecognitionObject("OpenResinSupplementPaneButton"))
+            // 冒险之证顶栏的树脂显示区含原粹树脂图标、数量与追加补充的“+”按钮
+            .WithRoi(ScaleRect(1288, 177, 315, 52))
             .WithRetryInterval(300);
 
         try
@@ -671,9 +734,14 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
         }
     }
 
-    private async Task<bool> TrySelectSupplementalResin(BvPage page, SupplementalResinOption resin)
+    /// <summary>
+    /// 在补充树脂面板中选择指定树脂并等待选中文本出现。
+    /// </summary>
+    /// <param name="resin">待选择的树脂选项。</param>
+    /// <returns>成功选中该树脂时返回 true。</returns>
+    private async Task<bool> TrySelectSupplementalResin(SupplementalResinOption resin)
     {
-        var iconLocator = page.Locator(resin.Template)
+        var iconLocator = _page.Locator(resin.Template)
             .WithRoi(ScaleRect(644, 378, 620, 192))
             .WithRetryInterval(300);
 
@@ -687,7 +755,7 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
         icons[0].Click();
         try
         {
-            await page.Locator(resin.Name, ScaleRect(906, 587, 110, 31))
+            await _page.Locator(resin.Name, ScaleRect(906, 587, 110, 31))
                 .WithRetryInterval(300)
                 .WithRetryAction(_ =>
                 {
@@ -707,245 +775,38 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
         }
     }
 
-    private async Task<int> TryUseSelectedSupplementalResin(BvPage page, SupplementalResinOption resin, int targetQuantity)
+    /// <summary>
+    /// 通过 OCR 定位补充面板与快捷使用面板中的“使用”按钮并点击，直到出现“获得”弹窗并点击关闭。
+    /// 快捷使用面板默认数量即为 1，不 OCR 或调整数量。
+    /// </summary>
+    /// <param name="resin">待使用的补充树脂选项。</param>
+    /// <returns>成功使用一个补充树脂时返回 true。</returns>
+    private async Task<bool> TryUseSelectedSupplementalResin(SupplementalResinOption resin)
     {
-        if (targetQuantity <= 0)
+        var useRect = ScaleRect(1120, 700, 140, 160); //补充原粹树脂与快捷使用面板中的“使用”按钮共用ROI
+        var quickUseRect = ScaleRect(875, 269, 184, 63); //快捷使用面板中的“快捷使用”标题ROI
+        var obtainRect = ScaleRect(850, 240, 200, 100); //获得体力弹窗中的“获得”文字ROI
+        try
         {
-            return 0;
+            await _page.Flow()
+                .WaitUntilText("使用", useRect)
+                .Click()
+                .UntilText("快捷使用", quickUseRect)
+                .WaitUntilText("使用", useRect)
+                .Click()
+                .UntilText("获得", obtainRect)
+                .Click()
+                .UntilDisappear(_page.Locator("获得", obtainRect))
+                .Run();
         }
-
-        if (!await TryClickTextButton(page, "使用", ScaleRect(1131, 732, 126, 96), 3000))
+        catch (InvalidOperationException e) when (e.InnerException is TimeoutException)
         {
-            return 0;
+            _logger.LogWarning("{Name}：补充{ResinName}失败，原因：{Reason}", TaskName, resin.Name, e.InnerException.Message);
+            return false;
         }
 
         await _runtime.Delay(500, _ct);
-        var quickUseRegions = await page.Locator("快捷使用", ScaleRect(875, 269, 184, 63)).TryWaitFor(1500);
-        if (quickUseRegions.Count > 0)
-        {
-            return await TryUseQuickSupplementalResin(page, resin, targetQuantity);
-        }
-
-        if (await TryCloseSupplementObtainDialog(page))
-        {
-            return 1;
-        }
-
-        _logger.LogWarning("{Name}：点击{ResinName}使用后未识别到快捷使用或获得界面", TaskName, resin.Name);
-        return 0;
-    }
-
-    /// <summary>
-    /// 在快捷使用面板中按目标数量使用补充树脂，最多一次使用 <see cref="MaxQuickUseQuantity"/> 个。
-    /// </summary>
-    /// <param name="page">当前视觉定位页面。</param>
-    /// <param name="resin">待使用的补充树脂选项。</param>
-    /// <param name="targetQuantity">本轮希望使用的树脂数量。</param>
-    /// <returns>成功使用的数量；失败或无法识别时返回 0。</returns>
-    private async Task<int> TryUseQuickSupplementalResin(BvPage page, SupplementalResinOption resin, int targetQuantity)
-    {
-        var availableQuantity = RecognizeQuickUseAvailableCount();
-        var targetQuickQuantity = Math.Min(Math.Min(targetQuantity, availableQuantity), MaxQuickUseQuantity);
-        if (targetQuickQuantity <= 0)
-        {
-            _logger.LogWarning("{Name}：快捷使用面板未识别到{ResinName}可用数量", TaskName, resin.Name);
-            return 0;
-        }
-
-        var actualQuantity = await AdjustQuickUseQuantity(page, targetQuickQuantity);
-        if (actualQuantity <= 0 || actualQuantity > targetQuickQuantity)
-        {
-            _logger.LogWarning("{Name}：快捷使用{ResinName}数量无效，目标 {TargetQuantity}，识别 {ActualQuantity}", TaskName, resin.Name, targetQuickQuantity, actualQuantity);
-            return 0;
-        }
-
-        if (!await TryClickTextButton(page, "使用", ScaleRect(1121, 709, 126, 96), 3000))
-        {
-            return 0;
-        }
-
-        if (!await TryCloseSupplementObtainDialog(page))
-        {
-            return 0;
-        }
-
-        return actualQuantity;
-    }
-
-    /// <summary>
-    /// 识别快捷使用面板中的可用数量，并限制到单次快捷使用上限。
-    /// </summary>
-    /// <returns>可用于本次快捷使用的数量，上限为 <see cref="MaxQuickUseQuantity"/>。</returns>
-    private int RecognizeQuickUseAvailableCount()
-    {
-        var text = NormalizeSupplementText(RecognizeTextWithoutDetector(ScaleRect(1191, 633, 72, 29)));
-        var matches = Regex.Matches(text, @"\d+");
-        var maxValue = 0;
-        foreach (Match match in matches)
-        {
-            if (int.TryParse(match.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var value))
-            {
-                maxValue = Math.Max(maxValue, value);
-            }
-        }
-
-        var availableQuantity = Math.Min(maxValue, MaxQuickUseQuantity);
-        _logger.LogDebug("{Name}：快捷使用可用数量 OCR：{Text} -> {Quantity}", TaskName, text, availableQuantity);
-        return availableQuantity;
-    }
-
-    /// <summary>
-    /// 通过点击加号把快捷使用数量调整到目标值，无法继续增加时返回当前识别数量。
-    /// </summary>
-    /// <param name="page">当前视觉定位页面。</param>
-    /// <param name="targetQuantity">目标快捷使用数量。</param>
-    /// <returns>最终识别到的快捷使用数量。</returns>
-    private async Task<int> AdjustQuickUseQuantity(BvPage page, int targetQuantity)
-    {
-        var increaseLocator = page.Locator(LoadRecognitionObject("IncreaseResinUsageQuantityButton"))
-            .WithRoi(ScaleRect(1265, 620, 59, 55))
-            .WithRetryInterval(500);
-
-        var actualQuantity = 0;
-        var lastQuantity = -1;
-        var unchangedTimes = 0;
-        var retryTimes = Math.Max(6, targetQuantity * 3);
-        var completed = await NewRetry.WaitForAction(_runtime, () =>
-        {
-            var quantity = TryRecognizeQuickUseQuantity();
-            if (quantity == null)
-            {
-                return false;
-            }
-
-            actualQuantity = quantity.Value;
-            if (actualQuantity >= targetQuantity)
-            {
-                return true;
-            }
-
-            if (actualQuantity == lastQuantity)
-            {
-                unchangedTimes++;
-            }
-            else
-            {
-                unchangedTimes = 0;
-            }
-
-            lastQuantity = actualQuantity;
-            if (unchangedTimes >= 3)
-            {
-                return true;
-            }
-
-            var increaseButtons = increaseLocator.FindAll();
-            if (increaseButtons.Count == 0)
-            {
-                return true;
-            }
-
-            increaseButtons[0].Click();
-            return false;
-        }, _ct, retryTimes, 500);
-
-        if (!completed)
-        {
-            _logger.LogDebug("{Name}：快捷使用数量调整超时，目标 {TargetQuantity}，当前 {ActualQuantity}", TaskName, targetQuantity, actualQuantity);
-        }
-
-        return actualQuantity;
-    }
-
-    /// <summary>
-    /// 从快捷使用面板 OCR 文本中解析当前使用数量。
-    /// </summary>
-    /// <returns>成功解析时返回当前数量；文本不完整或解析失败时返回 null。</returns>
-    private int? TryRecognizeQuickUseQuantity()
-    {
-        var text = NormalizeSupplementText(RecognizeSortedOcrText(ScaleRect(915, 540, 93, 81)));
-        if (!text.Contains("使用数量", StringComparison.Ordinal))
-        {
-            _logger.LogDebug("{Name}：快捷使用数量 OCR 未包含使用数量：{Text}", TaskName, text);
-            return null;
-        }
-
-        var match = Regex.Match(text, @"使用数量\D*(\d+)");
-        if (!match.Success)
-        {
-            match = Regex.Match(text, @"\d+");
-        }
-
-        var quantityText = match.Groups.Count > 1 && match.Groups[1].Success ? match.Groups[1].Value : match.Value;
-        if (!match.Success || !int.TryParse(quantityText, NumberStyles.None, CultureInfo.InvariantCulture, out var quantity))
-        {
-            _logger.LogDebug("{Name}：快捷使用数量 OCR 解析失败：{Text}", TaskName, text);
-            return null;
-        }
-
-        _logger.LogDebug("{Name}：快捷使用数量 OCR：{Text} -> {Quantity}", TaskName, text, quantity);
-        return quantity;
-    }
-
-    private async Task<bool> TryCloseSupplementObtainDialog(BvPage page)
-    {
-        try
-        {
-            var obtainRegion = (await page.Locator("获得", ScaleRect(924, 279, 74, 38)).WaitFor(5000)).First();
-            obtainRegion.Click();
-            await _runtime.Delay(800, _ct);
-            return true;
-        }
-        catch (TimeoutException e)
-        {
-            _logger.LogWarning("{Name}：未识别到补充树脂获得界面，原因：{Reason}", TaskName, e.Message);
-            return false;
-        }
-    }
-
-    private async Task<bool> TryClickTextButton(BvPage page, string text, Rect rect, int timeout)
-    {
-        try
-        {
-            await page.Locator(text, rect).Click(timeout);
-            return true;
-        }
-        catch (TimeoutException e)
-        {
-            _logger.LogWarning("{Name}：未能点击文本按钮 {Text}，原因：{Reason}", TaskName, text, e.Message);
-            return false;
-        }
-    }
-
-    private string RecognizeTextWithoutDetector(Rect rect)
-    {
-        using var capture = _runtime.CaptureToRectArea();
-        using var region = capture.DeriveCrop(rect);
-        return OcrFactory.Paddle.OcrWithoutDetector(region.SrcMat);
-    }
-
-    private string RecognizeSortedOcrText(Rect rect)
-    {
-        using var capture = _runtime.CaptureToRectArea();
-        using var region = capture.DeriveCrop(rect);
-        var result = OcrFactory.Paddle.OcrResult(region.SrcMat);
-        return string.Concat(result.Regions
-            .OrderBy(r => r.Rect.Center.Y)
-            .ThenBy(r => r.Rect.Center.X)
-            .Select(r => r.Text));
-    }
-
-    private static string NormalizeSupplementText(string text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return string.Empty;
-        }
-
-        var normalized = StringUtils.ConvertFullWidthNumToHalfWidth(text)
-            .Replace('：', ':')
-            .Replace('﹕', ':');
-        return Regex.Replace(normalized, @"\s+", "");
+        return true;
     }
 
     /// <summary>
@@ -1108,7 +969,26 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     /// <exception cref="FileNotFoundException">必需路线文件不存在时抛出。</exception>
     private void ValidateRouteFiles()
     {
-        foreach (var route in AutoBossRouteCatalog.EnumerateRouteFiles(GetBossRouteEntry()))
+        var entry = GetBossRouteEntry();
+        try
+        {
+            using var _ = LoadBossIconTemplate(entry.Icon);
+        }
+        catch (FileNotFoundException e)
+        {
+            throw new FileNotFoundException($"未找到冒险之证首领图标：{entry.Icon}", e);
+        }
+
+        try
+        {
+            _ = LoadRecognitionObject("BossSelectionArrow");
+        }
+        catch (FileNotFoundException e)
+        {
+            throw new FileNotFoundException("未找到冒险之证选中箭头模板：boss_selection_arrow.png", e);
+        }
+
+        foreach (var route in AutoBossRouteCatalog.EnumerateRouteFiles(entry))
         {
             if (!AutoBossAssets.Exists(route))
             {
@@ -1159,12 +1039,329 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     }
 
     /// <summary>
-    /// 按清单声明的步骤序列前往 Boss，步骤类型由清单决定，代码不关心 Boss 属于哪种类型。
+    /// 在冒险之证讨伐页选择当前首领并传送，等待传送落地。
     /// </summary>
-    private async Task NavigateToBoss()
+    private async Task SelectBossAndTeleportAsync()
     {
-        _logger.LogInformation("{Name}：前往 {Boss}", TaskName, _taskParam.BossName);
-        await RunApproach(GetBossRouteEntry());
+        if (!IsTargetBossSelected())
+        {
+            //讨伐页下拉菜单ROI
+            var optionRect = ScaleRect(393, 227, 78, 284);
+
+            // 打开讨伐页下拉栏点击“首领”选项，再长按首领列表顶部重置列表。
+            await _page.Flow()
+                .Click(423, 202)
+                .UntilText("首领", optionRect)
+                .Click()
+                .UntilDisappear(_page.Locator("首领", optionRect))
+                .KeepPress(959, 282, 1500)
+                .Wait(200)
+                .Run();
+            await FindAndClickBossIconAsync();
+        }
+
+        //大地图BOSS菜单传送按钮ROI
+        var teleportRect = ScaleRect(1594, 975, 214, 63);
+        await _page.Flow()
+            .DoubleClick(1402, 835) //讨伐页“前往”按钮，避免已在追踪状态单击不会跳转大地图，所以使用双击
+            .UntilText("传送并追踪", teleportRect)
+            .Click()
+            .UntilDisappear(_page.Locator("传送并追踪", teleportRect))
+            .Run();
+
+        await WaitForHandbookTeleportArrivalAsync();
+    }
+
+    /// <summary>
+    /// 在首领列表中查找目标首领图标，点击并确认选中。
+    /// </summary>
+    /// <exception cref="RetryException">5 秒内未识别到选中箭头时抛出。</exception>
+    private async Task FindAndClickBossIconAsync()
+    {
+        var entry = GetBossRouteEntry();
+        var handbookName = GetBossAdventurerHandbookName(entry);
+        //尝试滚动页数 = 首领总数/每页12，向上取整
+        var maxScrollAttempts =
+            (AutoBossRouteCatalog.SupportedBossNames.Count + 3 + 12 - 1) / 12;
+        using var iconTemplate = LoadBossIconTemplate(entry.Icon);
+        // 选中的首领头像会放大约 1.1 倍，使用常规与放大两套模板依次匹配两种状态。
+        using var enlargedIconTemplate = ResizeBossIconTemplate(iconTemplate, 1.1);
+        var bossIconRO = LoadBossIconRO(iconTemplate);
+        var bossIconEnlargedRO = LoadBossIconRO(enlargedIconTemplate);
+        try
+        {
+            for (var attempt = 0; ; attempt++)
+            {
+                _ct.ThrowIfCancellationRequested();
+                using var capture = _runtime.CaptureToRectArea();
+                using var region = FindBossIcon(capture, bossIconRO, bossIconEnlargedRO);
+                if (region.IsExist())
+                {
+                    // 点击首领图标后等待其头像上方出现选中箭头，确认点击已生效；超时则视为失败。
+                    var selectionStopwatch = Stopwatch.StartNew();
+                    while (selectionStopwatch.ElapsedMilliseconds < 5000)
+                    {
+                        _ct.ThrowIfCancellationRequested();
+                        region.Click();
+                        await _runtime.Delay(300, _ct);
+                        if (IsBossSelectionArrowVisible(region))
+                        {
+                            _logger.LogDebug("{Name}：首领列表匹配到首领图标并确认选中 {Boss}", TaskName, handbookName);
+                            return;
+                        }
+                    }
+
+                    throw new RetryException($"5 秒内未识别到选中箭头，未能确认已选中首领 {handbookName}");
+                }
+
+                if (attempt >= maxScrollAttempts)
+                {
+                    throw new InvalidOperationException($"冒险之证首领列表中未找到首领 {handbookName}");
+                }
+
+                _logger.LogDebug("{Name}：首领列表未匹配到 {Boss}，第 {Attempt}/{Max} 次向下滚动",
+                    TaskName, handbookName, attempt + 1, maxScrollAttempts);
+                await ScrollBossListDownAsync();
+                await _runtime.Delay(200, _ct);
+            }
+        }
+        finally
+        {
+            // TemplateMatch 会额外生成灰度模板，需与原图一并释放。
+            bossIconRO.TemplateImageGreyMat?.Dispose();
+            bossIconEnlargedRO.TemplateImageGreyMat?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// 依次用常规比例与选中放大比例的首领图标模板查找首领图标。
+    /// </summary>
+    /// <param name="capture">当前游戏截图。</param>
+    /// <param name="bossIconRO">常规比例的首领图标识别对象。</param>
+    /// <param name="enlargedBossIconRO">选中放大比例的首领图标识别对象。</param>
+    /// <returns>命中的首领图标区域；都未命中时返回不存在的区域。</returns>
+    private static Region FindBossIcon(ImageRegion capture, RecognitionObject bossIconRO, RecognitionObject enlargedBossIconRO)
+    {
+        var region = capture.Find(bossIconRO);
+        if (region.IsExist())
+        {
+            return region;
+        }
+
+        region.Dispose();
+        return capture.Find(enlargedBossIconRO);
+    }
+
+    /// <summary>
+    /// 将鼠标移到首领列表并向下滚动一页
+    /// </summary>
+    private async Task ScrollBossListDownAsync()
+    {
+        _runtime.GameRegion1080PPosMove(682, 580);
+        await _runtime.Delay(50, _ct);
+        for (var i = 0; i < 27; i++)
+        {
+            InputHub.Foreground.Mouse.VerticalScroll(-1);
+            await _runtime.Delay(1, _ct);
+        }
+
+        _runtime.GameRegion1080PPosMove(1300, 500);
+    }
+
+    /// <summary>
+    /// 计算被点击首领图标上方用于模板匹配选中箭头的局部区域。
+    /// 箭头会在选中的首领头像上方上下浮动，因此横向左右各扩展 0.5 倍图标宽度，
+    /// 纵向顶部向上扩展 3 倍图标高度、底部与图标底部对齐。
+    /// </summary>
+    /// <param name="bossIconRegion">已识别的首领图标位置。</param>
+    /// <returns>选中箭头模板匹配区域；裁剪后无有效区域时返回空矩形。</returns>
+    private Rect GetBossSelectionArrowRoi(Region bossIconRegion)
+    {
+        var captureRect = _runtime.SystemInfo.ScaleMax1080PCaptureRect;
+        var left = (int)Math.Round(bossIconRegion.X - bossIconRegion.Width * 0.5);
+        var right = (int)Math.Round(bossIconRegion.X + bossIconRegion.Width * 1.5);
+        var top = bossIconRegion.Y - bossIconRegion.Height * 3;
+        var bottom = bossIconRegion.Y + bossIconRegion.Height;
+        left = Math.Max(0, left);
+        top = Math.Max(0, top);
+        right = Math.Min(captureRect.Width, right);
+        bottom = Math.Min(captureRect.Height, bottom);
+        var width = right - left;
+        var height = bottom - top;
+        return width > 0 && height > 0 ? new Rect(left, top, width, height) : default;
+    }
+
+    /// <summary>
+    /// 判断被点击首领图标上方是否出现选中箭头。
+    /// 选中箭头模板作为通用识别资源配置在 Recognition.json 中，仅 ROI 按首领图标位置动态设置。
+    /// </summary>
+    /// <param name="bossIconRegion">已识别的首领图标位置。</param>
+    /// <returns>匹配到选中箭头时返回 true。</returns>
+    private bool IsBossSelectionArrowVisible(Region bossIconRegion)
+    {
+        var arrowRoi = GetBossSelectionArrowRoi(bossIconRegion);      
+        return _page.Locator(LoadRecognitionObject("BossSelectionArrow")).WithRoi(arrowRoi).IsExist();
+    }
+
+    /// <summary>
+    /// 判断当前冒险之证已选中的首领是否为目标首领（仅用于筛选前的标题 OCR 精确校验）。
+    /// </summary>
+    private bool IsTargetBossSelected()
+    {
+        using var capture = _runtime.CaptureToRectArea();
+        // 冒险之证讨伐页选中首领后，右侧该区域只显示首领名称，整块 ROI 做一次 OCR 即可。
+        var roi = ScaleRect(1021, 244, 528, 63);
+        using var title = capture.Find(RecognitionObject.Ocr(roi));
+        return title.IsExist() && IsBossNameMatch(title.Text, GetBossAdventurerHandbookName(GetBossRouteEntry()));
+    }
+
+    /// <summary>
+    /// 判断 OCR 文本与预期首领名归一化后是否精确相等。
+    /// </summary>
+    private static bool IsBossNameMatch(string ocrText, string expectedName)
+    {
+        var source = NormalizeBossName(ocrText);
+        var target = NormalizeBossName(expectedName);
+        return source.Length > 0 && string.Equals(source, target, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// 只保留字母和数字，去除空白、标点、括号及其他符号。
+    /// </summary>
+    private static string NormalizeBossName(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return string.Empty;
+        }
+
+        return new string(text.Where(char.IsLetterOrDigit).ToArray());
+    }
+
+    /// <summary>
+    /// 等待冒险之证传送落地：主界面出现且小地图位置连续稳定；键鼠路线只要求回到主界面，因为落点无法正确识别位置采用的键鼠寻路。
+    /// </summary>
+    private async Task WaitForHandbookTeleportArrivalAsync()
+    {
+        var entry = GetBossRouteEntry();
+        var requireStablePosition = !HasKeyMouseApproach(entry);
+        var stopwatch = Stopwatch.StartNew();
+        while (stopwatch.ElapsedMilliseconds < 30000)
+        {
+            _ct.ThrowIfCancellationRequested();
+            using var capture = _runtime.CaptureToRectArea();
+            if (!Bv.IsInMainUi(capture))
+            {
+                await _runtime.Delay(100, _ct);
+                continue;
+            }
+
+            if (!requireStablePosition)
+            {
+                _logger.LogInformation("{Name}：传送完成", TaskName);
+                return;
+            }
+
+            if (await WaitForStableMiniMapPositionAsync())
+            {
+                _logger.LogInformation("{Name}：传送完成且小地图位置稳定", TaskName);
+                return;
+            }
+
+            using var finalCapture = _runtime.CaptureToRectArea();
+            if (Bv.IsInMainUi(finalCapture))
+            {
+                _logger.LogInformation("{Name}：传送完成（小地图位置未稳定，仍在主界面）", TaskName);
+                return;
+            }
+        }
+
+        throw new TimeoutException("等待冒险之证传送完成超时：未回到主界面");
+    }
+
+    /// <summary>
+    /// 判断当前首领是否为键鼠路线首领。
+    /// </summary>
+    private static bool HasKeyMouseApproach(AutoBossRouteEntry entry)
+    {
+        return entry.Approach.Any(step =>
+            AutoBossStepType.KeyMouse.Equals(step.Type, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// 等待小地图位置连续多次一致且非 (0,0)，最多等待 5 秒。
+    /// </summary>
+    private async Task<bool> WaitForStableMiniMapPositionAsync()
+    {
+        var routePath = GetBossRouteEntry().LastPathingFile();
+        var pathingTask = AutoBossAssets.LoadPathingTask(routePath)
+                          ?? throw new Exception($"路径文件解析失败：{routePath}");
+        var mapName = pathingTask.Info.MapName;
+        var matchingMethod = pathingTask.Info.MapMatchMethod;
+        Navigation.WarmUp(matchingMethod);
+        Point2f? lastPosition = null;
+        var stableCount = 0;
+        var stopwatch = Stopwatch.StartNew();
+        while (stopwatch.ElapsedMilliseconds < 5000)
+        {
+            _ct.ThrowIfCancellationRequested();
+            await _runtime.Delay(150, _ct);
+            using var capture = _runtime.CaptureToRectArea();
+            if (!Bv.IsInMainUi(capture))
+            {
+                lastPosition = null;
+                stableCount = 0;
+                continue;
+            }
+
+            var position = Navigation.GetPositionStable(capture, mapName, matchingMethod);
+            if (IsValidMiniMapPosition(position))
+            {
+                if (lastPosition.HasValue && MiniMapDistance(position, lastPosition.Value) <= 1)
+                {
+                    stableCount++;
+                }
+                else
+                {
+                    stableCount = 1;
+                }
+
+                lastPosition = position;
+                _logger.LogDebug("{Name}：小地图位置 ({X:F1},{Y:F1})，连续稳定 {Count}/{Required}",
+                    TaskName, position.X, position.Y, stableCount, 3);
+                if (stableCount >= 3)
+                {
+                    return true;
+                }
+            }
+            else
+            {
+                lastPosition = null;
+                stableCount = 0;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 判断小地图坐标是否为有效非零坐标。
+    /// </summary>
+    private static bool IsValidMiniMapPosition(Point2f position)
+    {
+        return float.IsFinite(position.X)
+               && float.IsFinite(position.Y)
+               && (position.X != 0 || position.Y != 0);
+    }
+
+    /// <summary>
+    /// 计算两个地图坐标之间的距离。
+    /// </summary>
+    private static double MiniMapDistance(Point2f left, Point2f right)
+    {
+        var dx = left.X - right.X;
+        var dy = left.Y - right.Y;
+        return Math.Sqrt(dx * dx + dy * dy);
     }
 
     /// <summary>
@@ -1250,20 +1447,24 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
 
     /// <summary>
     /// 战斗结束后通过模板和 OCR 寻找“接触征讨之花”，并控制角色移动到可交互范围。
+    /// 寻花开始 3 秒内未发现征讨之花图标或交互提示时，视为战斗未成功并抛出 <see cref="RetryException"/>。
     /// </summary>
     /// <exception cref="TimeoutException">长时间无法找到或靠近征讨之花时抛出。</exception>
+    /// <exception cref="RetryException">3 秒内未发现征讨之花迹象时抛出。</exception>
     private async Task NavigateToReward()
     {
+        _logger.LogInformation("{Name}：开始寻找征讨之花", TaskName);
+
         using var navigationCts = CancellationTokenSource.CreateLinkedTokenSource(_ct);
         var page = new BvPage(_runtime, navigationCts.Token);
 
-        _logger.LogInformation("{Name}：开始寻找征讨之花", TaskName);
-
         var navigationStopwatch = Stopwatch.StartNew();
         var navigationTimeout = TimeSpan.FromSeconds(20);
-        var adjustCameraTask = AdjustRewardCameraTask(page, navigationCts);
+        // 转视角或提示监测任务发现征讨之花图标/交互提示后置位，用于 3 秒内判断战斗是否成功。
+        var flowerDetected = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var adjustCameraTask = AdjustRewardCameraTask(page, navigationCts, flowerDetected);
         var moveToRewardTask = MoveToRewardTask(page, navigationCts);
-        var monitorRewardPromptTask = MonitorRewardPromptTask(page, navigationCts);
+        var monitorRewardPromptTask = MonitorRewardPromptTask(page, navigationCts, flowerDetected);
 
         try
         {
@@ -1289,6 +1490,13 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
                     navigationCts.Cancel();
                     await completedTask;
                     throw new TimeoutException("前往征讨之花任务异常结束");
+                }
+
+                // 前 3 秒内既没有征讨之花图标也没有交互/领奖提示，视为战斗未成功，交由外层重试当前首领。
+                if (!flowerDetected.Task.IsCompleted && navigationStopwatch.Elapsed >= TimeSpan.FromSeconds(3))
+                {
+                    _logger.LogWarning("{Name}：寻花开始 3 秒内未发现征讨之花图标或交互提示，视为战斗未成功，重试当前首领讨伐", TaskName);
+                    throw new RetryException("未识别到征讨之花，视为战斗未成功");
                 }
             }
         }
@@ -1324,7 +1532,7 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
             || region.Text.Contains("补充原粹树脂", StringComparison.Ordinal));
     }
 
-    private async Task MonitorRewardPromptTask(BvPage page, CancellationTokenSource navigationCts)
+    private async Task MonitorRewardPromptTask(BvPage page, CancellationTokenSource navigationCts, TaskCompletionSource<bool> flowerDetected)
     {
         var ct = navigationCts.Token;
         var lastInteractAt = DateTime.MinValue;
@@ -1335,11 +1543,13 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
 
             if (HasRewardPanelPrompt(page))
             {
+                flowerDetected.TrySetResult(true);
                 return;
             }
 
             if (HasRewardInteractionPrompt(page))
             {
+                flowerDetected.TrySetResult(true);
                 if (DateTime.UtcNow - lastInteractAt >= TimeSpan.FromMilliseconds(300))
                 {
                     InputHub.Foreground.SimulateAction(GIActions.PickUpOrInteract);
@@ -1351,7 +1561,7 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
         }
     }
 
-    private async Task AdjustRewardCameraTask(BvPage page, CancellationTokenSource navigationCts)
+    private async Task AdjustRewardCameraTask(BvPage page, CancellationTokenSource navigationCts, TaskCompletionSource<bool> flowerDetected)
     {
         var ct = navigationCts.Token;
         var captureRect = _runtime.SystemInfo.ScaleMax1080PCaptureRect;
@@ -1373,6 +1583,7 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
                 continue;
             }
 
+            flowerDetected.TrySetResult(true);
             var icon = boxRegions[0];
 
             if (icon.Y > halfHeight)
@@ -1449,29 +1660,65 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     }
 
     /// <summary>
-    /// 与征讨之花交互，并在世界 Boss 专用领奖界面点击“使用原粹树脂”领取奖励。
+    /// 与征讨之花交互，点击“使用原粹树脂”并处理领奖结果页。
     /// </summary>
-    /// <returns>成功领取奖励并回到主界面时返回 true；原粹树脂不足或无法领取时返回 false。</returns>
+    /// <returns>成功领取奖励并关闭领奖结果页时返回 true；树脂不足或无法领取时返回 false。</returns>
     private async Task<bool> TakeReward()
     {
-        var page = new BvPage(_runtime, _ct);
-
-        if (!await TryUseOriginalResinOnRewardPrompt(page))
+        if (!await TryUseOriginalResinOnRewardPrompt())
         {
-            await CloseResinSupplementPrompt(page);
+            await CloseResinSupplementPrompt();
             await _returnMainUiTask.Start(_ct);
             return false;
         }
 
         // 世界首领奖励只消耗原粹，补充记录与领奖记录分开。
         _selector.RecordClaim(ResinKind.Original, 40);
-        await TryRecognizeRewardResult(page);
-        await CloseRewardResult();
+        await HandleRewardResultAsync();
         Notify.Event("AutoBoss").Success($"{TaskName}奖励领取");
         return true;
     }
 
-    private async Task TryRecognizeRewardResult(BvPage page)
+    /// <summary>
+    /// 处理领奖结果页：识别奖励并只点击 OCR 到的“点击空白区域继续”，直到提示消失。
+    /// </summary>
+    private async Task HandleRewardResultAsync()
+    {
+        var closeRect = ScaleRect(850, 960, 220, 35);
+        // OCR 可能将提示拆成“点击空白”“区域继续”等片段，使用 AnyText 匹配避免依赖空格。
+        string[] promptTexts = ["点击空白", "区域继续"];
+        var promptLocator = _page.GetByAnyText(promptTexts, closeRect);
+        var recognized = false;
+        try
+        {
+            await _page.Flow()
+                .WithDefaultTimeout(15000)
+                .WaitUntilAnyText(promptTexts, closeRect)
+                .Do((Action)(() =>
+                {
+                    if (!recognized)
+                    {
+                        recognized = true;
+                        RecognizeRewardResultOnResultPage();
+                    }
+                }))
+                .Click()
+                .UntilDisappear(promptLocator)
+                .Run();
+        }
+        catch (InvalidOperationException e) when (e.InnerException is TimeoutException && !recognized)
+        {
+            throw new TimeoutException("未识别到领奖结果页的“点击空白区域继续”", e.InnerException);
+        }
+
+        await _runtime.Delay(300, _ct);
+        await _returnMainUiTask.Start(_ct);
+    }
+
+    /// <summary>
+    /// 在领奖结果页执行奖励识别与材料目标进度计算。
+    /// </summary>
+    private void RecognizeRewardResultOnResultPage()
     {
         if (!_taskParam.RewardRecognitionEnabled && _taskParam.TargetItems.Count == 0)
         {
@@ -1480,12 +1727,6 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
 
         try
         {
-            if (!await WaitForRewardResultReady(page))
-            {
-                _logger.LogWarning("{Name}：奖励结果页未检测到“点击空白区域继续”，已跳过本轮奖励识别", TaskName);
-                return;
-            }
-
             // 使用多页识别（自动检测是否需要翻页）
             _logger.LogInformation("{Name}：开始奖励识别", TaskName);
             var rewards = RewardResultRecognizer.Instance.RecognizeMultiPage(_runtime);
@@ -1533,43 +1774,29 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
             string.Join("，", progress.Targets.Select(x => $"{x.ItemName} {x.CountedCount}/{x.TargetCount}")));
     }
 
-    private async Task<bool> WaitForRewardResultReady(BvPage page)
-    {
-        var closeRect = ScaleRect(850, 960, 220, 35);
-
-        for (var i = 0; i < 20; i++)
-        {
-            var closeRegion = page.Ocr(closeRect)
-                .FirstOrDefault(r => r.Text.Contains("点击空白区域继续", StringComparison.Ordinal));
-            if (closeRegion != null)
-            {
-                return true;
-            }
-
-            await _runtime.Delay(300, _ct);
-        }
-
-        return false;
-    }
 
     /// <summary>
     /// 在世界 Boss 领奖界面的固定区域点击“使用原粹树脂”。
     /// </summary>
-    /// <param name="page">当前视觉定位页面。</param>
     /// <returns>成功点击并等待使用按钮消失时返回 true；识别到补充原粹树脂或超时时返回 false。</returns>
-    private async Task<bool> TryUseOriginalResinOnRewardPrompt(BvPage page)
+    private async Task<bool> TryUseOriginalResinOnRewardPrompt()
     {
-        var useRect = ScaleRect(850, 740, 250, 35);
+        var useRect = ScaleRect(850, 725, 250, 65);
+        var useLocator = _page.Locator("使用原粹树脂", useRect);
 
         try
         {
-            await page.Locator("使用原粹树脂", useRect).ClickUntilDisappears(3000);
+            await _page.Flow()
+                .WaitUntilText("使用原粹树脂", useRect)
+                .Click()
+                .UntilDisappear(useLocator)
+                .Run();
             await _runtime.Delay(1000, _ct);
             return true;
         }
-        catch (TimeoutException e)
+        catch (InvalidOperationException e) when (e.InnerException is TimeoutException)
         {
-            var supplementRegions = await page.Locator("补充原粹树脂", useRect).TryWaitFor(1000);
+            var supplementRegions = await _page.Locator("补充原粹树脂", useRect).TryWaitFor(1000);
             if (supplementRegions.Count > 0)
             {
                 _stopReason = ResinStopReason.ResinExhausted;
@@ -1588,69 +1815,31 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     /// <summary>
     /// 关闭补充原粹树脂提示
     /// </summary>
-    private async Task CloseResinSupplementPrompt(BvPage page)
+    private async Task CloseResinSupplementPrompt()
     {
         var supplementRect = ScaleRect(850, 730, 250, 60);
 
         for (var i = 0; i < 50; i++)
         {
             _ct.ThrowIfCancellationRequested();
-            var promptExists = page.Ocr(supplementRect).Any(region =>
-                region.Text.Contains("补充", StringComparison.Ordinal)
-                || region.Text.Contains("原粹", StringComparison.Ordinal)
-                || region.Text.Contains("树脂", StringComparison.Ordinal));
+            var promptExists = _page.Ocr(supplementRect).Any(region =>
+                region.Text.Contains("补充原粹树脂", StringComparison.Ordinal)
+                || region.Text.Contains("原粹树脂", StringComparison.Ordinal));
             if (!promptExists)
             {
                 return;
             }
 
-            page.Keyboard.KeyPress(User32.VK.VK_ESCAPE);
-            await page.Wait(300);
+            _page.Keyboard.KeyPress(User32.VK.VK_ESCAPE);
+            await _page.Wait(300);
         }
 
         throw new TimeoutException("关闭补充原粹树脂提示超时");
     }
 
     /// <summary>
-    /// 关闭领奖结果页面，等待回到主界面。
-    /// </summary>
-    /// <exception cref="Exception">多次尝试后仍未回到主界面时抛出。</exception>
-    private async Task CloseRewardResult()
-    {
-        var page = new BvPage(_runtime, _ct);
-        var closeRect = ScaleRect(850, 960, 220, 35);
-
-        for (var i = 0; i < 20; i++)
-        {
-            using var capture = _runtime.CaptureToRectArea();
-            if (Bv.IsInMainUi(capture))
-            {
-                return;
-            }
-
-            var closeRegion = capture.FindMulti(RecognitionObject.Ocr(closeRect))
-                .FirstOrDefault(r => r.Text.Contains("点击空白区域继续", StringComparison.Ordinal));
-            if (closeRegion != null)
-            {
-                closeRegion.Click();
-            }
-            else if (i > 5)
-            {
-                page.Click(960, 540);
-            }
-
-            await _runtime.Delay(300, _ct);
-        }
-
-        using var finalCapture = _runtime.CaptureToRectArea();
-        if (!Bv.IsInMainUi(finalCapture))
-        {
-            throw new Exception("领取奖励后未成功回到主界面");
-        }
-    }
-
-    /// <summary>
-    /// 领奖后为下一轮讨伐重新定位：交互启动 Boss 走战后路线，特殊 Boss 重跑特殊路线，普通 Boss 回到路线终点。
+    /// 领奖后为下一轮讨伐重新定位：交互启动 Boss 走战后路线，特殊 Boss 重跑特殊路线，普通 Boss 回到路线终点；
+    /// 键鼠路线先通过冒险之证重新传送，再执行完整前往步骤。
     /// </summary>
     private async Task RepositionAfterFight()
     {
@@ -1665,7 +1854,17 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
 
         if (AutoBossReposition.ReplayApproach.Equals(reposition, StringComparison.OrdinalIgnoreCase))
         {
-            _logger.LogInformation("{Name}：重新执行完整前往步骤靠近首领", TaskName);
+            if (HasKeyMouseApproach(entry))
+            {
+                _logger.LogInformation("{Name}：通过冒险之证重新传送后执行键鼠路线", TaskName);
+                await OpenHandbookAsync();
+                await SelectBossAndTeleportAsync();
+            }
+            else
+            {
+                _logger.LogInformation("{Name}：重新执行完整前往步骤靠近首领", TaskName);
+            }
+
             await RunApproach(entry);
             return;
         }

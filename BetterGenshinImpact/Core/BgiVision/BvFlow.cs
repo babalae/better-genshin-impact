@@ -107,6 +107,54 @@ public sealed class BvFlow
         return CreatePointAction($"Click({x}, {y})", x, y, _services.LeftClick);
     }
 
+    /// <summary>
+    /// 在上一次识别到的位置双击鼠标左键。
+    /// </summary>
+    public BvFlowAction DoubleClick()
+    {
+        return CreateAction("DoubleClick(previous)", context =>
+        {
+            var (x, y) = context.GetLastMatchCenter();
+            return DoubleClickAsync(x, y);
+        });
+    }
+
+    /// <summary>
+    /// 在指定 1080P 坐标处双击鼠标左键。
+    /// </summary>
+    /// <param name="x">1080P 基准 X 坐标。</param>
+    /// <param name="y">1080P 基准 Y 坐标。</param>
+    public BvFlowAction DoubleClick(double x, double y)
+    {
+        return CreateAction($"DoubleClick({x}, {y})", _ => DoubleClickAsync(x, y));
+    }
+
+    /// <summary>
+    /// 在上一次识别到的位置按住鼠标左键指定时长。
+    /// </summary>
+    /// <param name="duration">按住时长（毫秒），必须大于 0。</param>
+    public BvFlowAction KeepPress(int duration)
+    {
+        ValidatePositive(duration, nameof(duration));
+        return CreateAction("KeepPress(previous)", context =>
+        {
+            var (x, y) = context.GetLastMatchCenter();
+            return _services.KeepPress(x, y, duration);
+        });
+    }
+
+    /// <summary>
+    /// 在指定 1080P 坐标处按住鼠标左键指定时长。
+    /// </summary>
+    /// <param name="x">1080P 基准 X 坐标。</param>
+    /// <param name="y">1080P 基准 Y 坐标。</param>
+    /// <param name="duration">按住时长（毫秒），必须大于 0。</param>
+    public BvFlowAction KeepPress(double x, double y, int duration)
+    {
+        ValidatePositive(duration, nameof(duration));
+        return CreateAction($"KeepPress({x}, {y}, {duration})", _ => _services.KeepPress(x, y, duration));
+    }
+
     public BvFlowAction RightClick()
     {
         return CreateImplicitPointAction("RightClick(previous)", _services.RightClick);
@@ -333,6 +381,18 @@ public sealed class BvFlow
         });
     }
 
+    /// <summary>
+    /// 在指定位置连续点击两次鼠标左键，间隔 100 毫秒。
+    /// </summary>
+    /// <param name="x">1080P 基准 X 坐标。</param>
+    /// <param name="y">1080P 基准 Y 坐标。</param>
+    private async Task DoubleClickAsync(double x, double y)
+    {
+        _services.LeftClick(x, y);
+        await _services.Delay(100);
+        _services.LeftClick(x, y);
+    }
+
     private async Task ExecuteActionStep(BvFlowActionSnapshot snapshot, BvFlowExecutionContext context)
     {
         var startedAt = _services.GetTimestamp();
@@ -510,6 +570,8 @@ internal sealed class BvFlowServices
     public required Action<double, double> RightClick { get; set; }
     public required Action<double, double> MiddleClick { get; set; }
     public required Action<double, double> MoveTo { get; set; }
+    /// <summary>在指定 1080P 坐标处按住鼠标左键指定时长后释放。</summary>
+    public required Func<double, double, int, Task> KeepPress { get; set; }
     public required Func<double, double, double, double, int, Task> Drag { get; set; }
 
     /// <summary>
@@ -555,6 +617,20 @@ internal sealed class BvFlowServices
                 InputHub.Foreground.Mouse.MiddleButtonClick();
             },
             MoveTo = (x, y) => runtime.GameRegion1080PPosMove(x, y),
+            KeepPress = async (x, y, duration) =>
+            {
+                runtime.GameRegion1080PPosMove(x, y);
+                await page.Wait(50);
+                InputHub.Foreground.Mouse.LeftButtonDown();
+                try
+                {
+                    await page.Wait(duration);
+                }
+                finally
+                {
+                    InputHub.Foreground.Mouse.LeftButtonUp();
+                }
+            },
             Drag = async (fromX, fromY, toX, toY, duration) =>
             {
                 runtime.GameRegion1080PPosMove(fromX, fromY);

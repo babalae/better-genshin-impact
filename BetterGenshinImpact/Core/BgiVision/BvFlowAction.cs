@@ -70,6 +70,46 @@ public sealed class BvFlowAction
         return CompleteOnce().Click(x, y);
     }
 
+    /// <summary>
+    /// 在上一次识别到的位置双击鼠标左键，并结束当前动作。
+    /// </summary>
+    public BvFlowAction DoubleClick()
+    {
+        return CompleteOnce().DoubleClick();
+    }
+
+    /// <summary>
+    /// 在指定 1080P 坐标处双击鼠标左键，并结束当前动作。
+    /// </summary>
+    /// <param name="x">1080P 基准 X 坐标。</param>
+    /// <param name="y">1080P 基准 Y 坐标。</param>
+    public BvFlowAction DoubleClick(double x, double y)
+    {
+        return CompleteOnce().DoubleClick(x, y);
+    }
+
+    /// <summary>
+    /// 在上一次识别到的位置按住鼠标左键指定时长，并结束当前动作。
+    /// </summary>
+    /// <param name="duration">按住时长（毫秒），必须大于 0。</param>
+    public BvFlowAction KeepPress(int duration)
+    {
+        BvFlow.ValidatePositive(duration, nameof(duration));
+        return CompleteOnce().KeepPress(duration);
+    }
+
+    /// <summary>
+    /// 在指定 1080P 坐标处按住鼠标左键指定时长，并结束当前动作。
+    /// </summary>
+    /// <param name="x">1080P 基准 X 坐标。</param>
+    /// <param name="y">1080P 基准 Y 坐标。</param>
+    /// <param name="duration">按住时长（毫秒），必须大于 0。</param>
+    public BvFlowAction KeepPress(double x, double y, int duration)
+    {
+        BvFlow.ValidatePositive(duration, nameof(duration));
+        return CompleteOnce().KeepPress(x, y, duration);
+    }
+
     public BvFlowAction RightClick()
     {
         return CompleteOnce().RightClick();

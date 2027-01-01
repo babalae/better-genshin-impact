@@ -57,6 +57,12 @@ public sealed class AutoBossRouteEntry
     /// <summary>Boss 所属国家，用于 UI 级联分组。</summary>
     public string Country { get; set; } = string.Empty;
 
+    /// <summary>冒险之证讨伐页显示的首领名，为空时使用 <see cref="Name"/>。</summary>
+    public string HandbookName { get; set; } = string.Empty;
+
+    /// <summary>冒险之证首领列表中的头像图标相对 AutoBoss 资源根目录的路径。</summary>
+    public string Icon { get; set; } = string.Empty;
+
     /// <summary>前往 Boss 的有序步骤序列，按顺序执行。</summary>
     public List<AutoBossStep> Approach { get; set; } = [];
 

@@ -77,6 +77,7 @@ public class RecognitionObject
     /// <summary>
     ///     匹配模板遮罩，指定图片中的某种色彩不需要匹配
     ///     使用时，需要将模板图片的背景色设置为纯绿色，即 (0, 255, 0)
+    ///     4 通道模板（如透明背景 PNG，templateMode 为 Unchanged）启用遮罩时改用 alpha 通道生成遮罩，MaskColor 不生效
     /// </summary>
     public bool UseMask { get; set; } = false;
 
@@ -114,15 +115,33 @@ public class RecognitionObject
     /// </summary>
     public int BinaryThreshold { get; set; } = 128;
     
+    /// <summary>
+    /// 初始化模板灰度图和遮罩；4 通道模板（如透明背景 PNG）会保留 alpha 通道作为遮罩。
+    /// </summary>
     public RecognitionObject InitTemplate()
     {
         if (TemplateImageMat != null && TemplateImageGreyMat == null)
         {
             TemplateImageGreyMat = new Mat();
-            Cv2.CvtColor(TemplateImageMat, TemplateImageGreyMat, ColorConversionCodes.BGR2GRAY);
+            Cv2.CvtColor(TemplateImageMat, TemplateImageGreyMat,
+                TemplateImageMat.Channels() == 4 ? ColorConversionCodes.BGRA2GRAY : ColorConversionCodes.BGR2GRAY);
         }
 
-        if (UseMask && TemplateImageMat != null && MaskMat == null) MaskMat = OpenCvCommonHelper.CreateMask(TemplateImageMat, MaskColor.ToScalar());
+        if (UseMask && TemplateImageMat != null && MaskMat == null)
+        {
+            if (TemplateImageMat.Channels() == 4)
+            {
+                // 透明背景模板：alpha 通道作为遮罩，半透明边缘不参与匹配。
+                MaskMat = new Mat();
+                Cv2.ExtractChannel(TemplateImageMat, MaskMat, 3);
+                Cv2.Threshold(MaskMat, MaskMat, 127, 255, ThresholdTypes.Binary);
+            }
+            else
+            {
+                MaskMat = OpenCvCommonHelper.CreateMask(TemplateImageMat, MaskColor.ToScalar());
+            }
+        }
+
         return this;
     }
 
