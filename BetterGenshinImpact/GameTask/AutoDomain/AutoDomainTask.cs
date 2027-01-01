@@ -190,16 +190,6 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
         this.cancelButtonString = GameTextService.Instance.Get(GameTextKeys.Common.Cancel, gameLanguage);
     }
 
-    private RecognitionObject GetConfirmRa(params string[] targetText)
-    {
-        using var screenArea = _runtime.CaptureToRectArea();
-        var x = (int)(screenArea.Width * 0.5);
-        var y = (int)(screenArea.Height * 0.5);
-        var width = (int)(screenArea.Width * 0.5);
-        var height = (int)(screenArea.Height * 0.5);
-        return RecognitionObject.OcrMatch(x, y, width, height, targetText);
-    }
-
     /// <summary>
     /// 按 1080P 坐标移动鼠标并左键单击。与原 GlobalMethod.Click 在默认 1920x1080 脚本尺寸下的行为一致，
     /// 但直接使用本运行环境换算坐标，不依赖脚本宿主 GlobalMethod 的静态分辨率设置
@@ -399,6 +389,11 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
             return ResinClaimResults.Complete(_selector, _stopReason, "秘境流程已结束", _hasBattled,
                 RewardSummary.From(_rewardSummary), _itemStopReached);
         }
+        catch (SoloTaskAbortException e) when (e.Result.ReasonCode == SoloTaskReasons.PageNotReached)
+        {
+            // JS 直接调用 RunAsync。培养计划再次进本失败时，保留前几轮已领取的奖励和消耗。
+            return BuildEntryFailureResult(e.Result, _selector, _rewardSummary);
+        }
         catch (SoloTaskAbortException e) when (e.Result.ReasonCode == SoloTaskReasons.ResinExhausted)
         {
             return ResinClaimResults.Complete(_selector, ResinStopReason.ResinExhausted,
@@ -416,14 +411,23 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
         }
     }
 
+    /// <summary>入口中断保持失败状态，仅在已有领奖或消耗记录时附带数据。</summary>
+    internal static SoloTaskResult<ResinClaimData> BuildEntryFailureResult(SoloTaskResult failure,
+        ResinClaimSelector selector, Dictionary<string, int> rewards)
+    {
+        if (!selector.HasConsumed && rewards.Count == 0) return failure;
+        return new(failure.Kind, failure.Message, failure.ReasonCode, new ResinClaimData
+        {
+            Resin = selector.BuildReport(ResinStopReason.Interrupted),
+            Rewards = RewardSummary.From(rewards)
+        });
+    }
+
     private async Task DoDomain()
     {
         // 传送到秘境
         await TpDomain();
-        // 切换队伍
-        // await SwitchParty(_taskParam.PartyName);
-
-        // 前置进入秘境
+        // 前置进入秘境，确认队伍页后再切队
         await EnterDomain();
 
         var combatScenes = new CombatScenes(_runtime, _allConfig);
@@ -432,7 +436,7 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
             _hasBattled = true;
             // 0. 关闭秘境提示
             Logger.LogDebug("0. 关闭秘境提示");
-            await CloseDomainTip();
+            await CloseDomainTip(entered: i == 0);
 
             if (_useComboStrategy)
             {
@@ -697,13 +701,11 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
         }
     }
 
-    /// <summary>
-    /// 切换队伍
-    /// </summary>
-    /// <param name="partyName"></param>
-    /// <returns></returns>
-    private async Task<bool> SwitchParty(string? partyName)
+    /// <summary>仅在稳定的队伍选择界面切换一次队伍。</summary>
+    private async Task<bool> SwitchDomainParty()
     {
+        Logger.LogInformation("自动秘境：进入 {Text}", "队伍选择界面");
+        var partyName = _taskParam.Combat.PartyName;
         if (!string.IsNullOrEmpty(partyName))
         {
             var b = await new SwitchPartyTask(_runtime).Start(partyName, _ct);
@@ -714,16 +716,85 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
         return true;
     }
 
+    /// <summary>识别当前入口进度，只在确认队伍后开始挑战。</summary>
     private async Task EnterDomain()
     {
-        AutoFightAssets fightAssets;
-        AutoPickAssets pickAssets;
-        using (var gameCaptureRegion = _runtime.CaptureToRectArea())
+        var training = _guidePlanning || _taskParam.DomainName == TrainingGuideOption;
+        var entrance = GameTextService.Instance.Get(GameTextKeys.Domain.Entrance, _allConfig.OtherConfig.GameCultureInfoName);
+        await DomainEntryFlow.RunAsync(training, checkDomain => ReadDomainEntryFrame(entrance, training, checkDomain),
+            SelectDomainLevel, SwitchDomainParty, _runtime.Delay, _ct);
+
+        // 载入
+        await _runtime.Delay(1000, _ct);
+    }
+
+    /// <summary>在同一张截图上区分入口与队伍页。两页的确认图标相同，必须同时核对按钮文字。</summary>
+    private DomainEntryFrame ReadDomainEntryFrame(string entrance, bool training, bool checkDomain)
+    {
+        using var screen = _runtime.CaptureToRectArea();
+        using var prompt = screen.Find(RecognitionObject.Ocr(screen.Width * .263, screen.Height * .32,
+            screen.Width * .474, screen.Height * .327));
+        if (prompt.IsExist() && Regex.IsMatch(prompt.Text, retryDomainPromptPattern))
         {
-            fightAssets = AutoFightAssets.Get(gameCaptureRegion);
-            pickAssets = AutoPickAssets.Get(gameCaptureRegion, _allConfig.AutoPickConfig.PickKey);
+            Logger.LogWarning("自动秘境：检测到树脂不足提示：{Text}", prompt.Text);
+            return new(ResinPrompt: true);
         }
 
+        var party = Bv.IsInPartyViewUi(screen);
+        using var buttons = screen.Find(RecognitionObject.Ocr(screen.Width / 2, screen.Height / 2,
+            screen.Width / 2, screen.Height / 2));
+        var single = buttons.Text.Contains(singlePlayerChallengeString);
+        var start = buttons.Text.Contains(startChallengeString);
+        var menu = false;
+        if (!party && !start && (training || !single))
+        {
+            using var title = screen.Find(RecognitionObject.OcrMatch(0, 0, screen.Width * .47, screen.Height * .12, entrance));
+            menu = title.IsExist();
+        }
+
+        if (party || single || start || menu)
+        {
+            // 只保存本帧按钮中心在游戏窗口的坐标，避免在等待、选关或切队期间持有截图。
+            Action? click = null;
+            if (party ? start : single && !start)
+            {
+                using var confirm = screen.Find(RecognitionAssets.Get("AutoFight", "Confirm", screen));
+                if (confirm.IsExist())
+                {
+                    var (x, y) = confirm.ConvertPositionToGameCaptureRegion(confirm.Width / 2, confirm.Height / 2);
+                    click = () =>
+                    {
+                        _runtime.GameRegionClick((_, _) => (x, y));
+                        Logger.LogInformation("自动秘境：点击 {Text}", party ? startChallengeString : singlePlayerChallengeString);
+                    };
+                }
+            }
+            return new(MenuTitle: menu, SinglePlayer: single, Party: party, Start: start, Confirm: click);
+        }
+
+        // 切队开始后只能向秘境内推进，不再查找门口的交互键。
+        if (checkDomain) return new(InDomain: HasEnteredDomain(screen));
+
+        var pick = AutoPickAssets.Get(screen, _allConfig.AutoPickConfig.PickKey);
+        using var interaction = screen.Find(pick.PickRo);
+        return interaction.IsExist() ? new(Interact: () => OpenDomainMenu(pick)) : default;
+    }
+
+    /// <summary>秘境内图标或地脉异常弹窗。入口左侧也有“地脉异常”，不能只按整屏文字判断。</summary>
+    private bool HasEnteredDomain(ImageRegion screen)
+    {
+        using var abnormal = screen.Find(RecognitionAssets.Get("AutoFight", "AbnormalIcon", screen));
+        if (abnormal.IsExist() || Bv.IsInDomain(screen)) return true;
+
+        using var tip = screen.Find(RecognitionObject.Ocr(screen.Width * .25, screen.Height * .15,
+            screen.Width * .5, screen.Height * .75));
+        return Regex.IsMatch(tip.Text, leyLineDisorderLocalizedString) &&
+               Regex.IsMatch(tip.Text, clickanywheretocloseLocalizedString);
+    }
+
+    /// <summary>仅在当前帧有门口交互提示时执行，至冬继续按名称选择交互项。</summary>
+    private async Task OpenDomainMenu(AutoPickAssets pick)
+    {
         var domainName = _guideDomainName ?? _taskParam.DomainName;
         if (!string.IsNullOrEmpty(domainName)
             && MapLazyAssets.Get().DomainPositionMap.TryGetValue(domainName, out var domainPosition)
@@ -733,53 +804,18 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
             Logger.LogInformation("自动秘境：至冬秘境使用文本OCR选择交互项 {Text}", domainOptionName);
             if (!await new ChooseFOptionTask(_runtime, _allConfig).SingleSelectText(domainOptionName, _ct))
             {
-                Logger.LogWarning("未能通过文本OCR选择秘境，直接F");
-                await NewRetry.WaitForElementDisappear(_runtime,
-                    pickAssets.PickRo,
-                    () => InputHub.Foreground.Keyboard.KeyPress(pickAssets.PickVk),
-                    _ct,
-                    20,
-                    500
-                );
+                Logger.LogWarning("未能通过文本OCR选择秘境，等待确认入口画面");
             }
-
-            // 交互输入生效和截图源刷新都存在延迟，等待交互键消失后再识别秘境菜单。
-            await NewRetry.WaitForElementDisappear(_runtime,
-                pickAssets.PickRo,
-                (Action?)null,
-                _ct,
-                20,
-                500
-            );
-        }
-        else
-        {
-            await NewRetry.WaitForElementDisappear(_runtime,
-                pickAssets.PickRo,
-                () => InputHub.Foreground.Keyboard.KeyPress(pickAssets.PickVk),
-                _ct,
-                20,
-                500
-            );
-        }
-        // 培养指南只等待入口菜单，不在选择前检查挑战按钮或解锁状态。
-        using var menuScreen = _runtime.CaptureToRectArea();
-        var menuFound = await NewRetry.WaitForElementAppear(_runtime,
-            (_guidePlanning || _taskParam.DomainName == TrainingGuideOption)
-                ? RecognitionObject.OcrMatch(0, 0, menuScreen.Width * .47, menuScreen.Height * .12, "秘境入口")
-                : GetConfirmRa(singlePlayerChallengeString),
-            null,//只等待,不执行操作
-            _ct,
-            20,
-            500
-        );
-        if (!menuFound)
-        {
-            if (_guidePlanning || _taskParam.DomainName == TrainingGuideOption)
-                throw new InvalidOperationException("未确认秘境入口菜单，停止培养任务");
-            Logger.LogWarning("单人挑战 按键未出现，请检查是否已进入秘境页面");
+            return;
         }
 
+        _ct.ThrowIfCancellationRequested();
+        InputHub.Foreground.Keyboard.KeyPress(pick.PickVk);
+    }
+
+    /// <summary>在入口菜单选择培养关卡或周日、限时全开的奖励。</summary>
+    private async Task SelectDomainLevel()
+    {
         using var limitedFullyStringRa = _runtime.CaptureToRectArea();
         var limitedFullyStringRaocrList =
             limitedFullyStringRa.FindMulti(RecognitionObject.Ocr(0, 0, limitedFullyStringRa.Width * 0.5,
@@ -863,91 +899,27 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
 
             await _runtime.Delay(300, _ct);
         }
-
-        // 点击单人挑战确认并等待队伍界面--使用图像模版匹配的方法，也可以使用文字OCR的方法识别“单人挑战”直到消失
-        await NewRetry.WaitForElementAppear(_runtime,
-            ElementRecognition.Get("PartyBtnChooseView", _runtime.SystemInfo),
-            () =>
-            {
-                using var ra = _runtime.CaptureToRectArea();
-                var ra2 = ra.Find(RecognitionAssets.Get("AutoFight", "Confirm", ra));
-                if (!ra2.IsEmpty())
-                {
-                    ra2.Click();
-                    ra2.Dispose();
-                    Logger.LogInformation("自动秘境：点击 {Text}", singlePlayerChallengeString);
-                }
-
-                using var confirmRectArea2 = ra.Find(RecognitionObject.Ocr(ra.Width * 0.263, ra.Height * 0.32,
-                    ra.Width - ra.Width * 0.263 * 2, ra.Height - ra.Height * 0.32 - ra.Height * 0.353));
-                if (confirmRectArea2.IsExist() && Regex.IsMatch(confirmRectArea2.Text, retryDomainPromptPattern))
-                {
-                    Logger.LogWarning("自动秘境：检测到树脂不足提示：{Text}", confirmRectArea2.Text);
-                    throw new SoloTaskAbortException(SoloTaskResult.Skipped(SoloTaskReasons.ResinExhausted, ResinUsageText.Skipped));
-                }
-            },
-            _ct,
-            10,
-            1000
-        );
-
-        // 等待队伍选择界面出现
-        var teamUiFound = await NewRetry.WaitForElementAppear(_runtime,
-            ElementRecognition.Get("PartyBtnChooseView", _runtime.SystemInfo),
-            () => { Logger.LogInformation("自动秘境：进入 {Text}", "队伍选择界面"); },
-            _ct,
-            10,
-            1000
-        );
-        if (!teamUiFound)
-        {
-            Logger.LogWarning("队伍选择界面未出现，跳过切换队伍。");
-        }
-        else
-        {
-            await SwitchParty(_taskParam.Combat.PartyName);
-        }
-
-        // 点击开始挑战确认并等待“开始挑战”文字消失
-        var startFightFound = await NewRetry.WaitForElementDisappear(_runtime,
-            GetConfirmRa(startChallengeString),
-            screen =>
-            {
-                screen.Find(RecognitionAssets.Get("AutoFight", "Confirm", screen), ra =>
-                {
-                    ra.Click();
-                    ra.Dispose();
-                    Logger.LogInformation("自动秘境：点击 {Text}", startChallengeString);
-                });
-            },
-            _ct,
-            10,
-            1000
-        );
-        if (!startFightFound)
-        {
-            Logger.LogWarning("开始挑战按钮未出现或未能点击。");
-        }
-
-        // 载入
-        await _runtime.Delay(1000, _ct);
     }
 
-    private async Task CloseDomainTip()
+    /// <summary>首次进本已确认载入，连续挑战时仍需等待秘境提示或秘境内图标。</summary>
+    private async Task CloseDomainTip(bool entered)
     {
-        //先等待秘境提示出现,如果直接出现Enter也属于完成条件
-        var domainTipFound = await NewRetry.WaitForAction(_runtime, () =>
+        if (!entered)
         {
-            using var ra = _runtime.CaptureToRectArea();
-
-            var ocrList = ra.FindMulti(RecognitionObject.Ocr(0, ra.Height * 0.2, ra.Width, ra.Height * 0.6));
-            var ocrListLeft = ra.Find(RecognitionAssets.Get("AutoFight", "AbnormalIcon", ra));
-            return (ocrList.Any(t => t.Text.Contains(leyLineDisorderLocalizedString) ||
-                                     t.Text.Contains(clickanywheretocloseLocalizedString))) || ocrListLeft.IsExist();
-        }, _ct, 40, 500);
-        if (!domainTipFound)
-        {
-            Logger.LogWarning("秘境提示未出现或未能点击。");
+            var domainTipFound = await NewRetry.WaitForAction(_runtime, () =>
+            {
+                using var ra = _runtime.CaptureToRectArea();
+                // 连续挑战已在秘境内，沿用原先任一提示文字或图标出现即可关闭的条件。
+                using var icon = ra.Find(RecognitionAssets.Get("AutoFight", "AbnormalIcon", ra));
+                if (icon.IsExist()) return true;
+                using var tip = ra.Find(RecognitionObject.Ocr(0, ra.Height * .2, ra.Width, ra.Height * .6));
+                return Regex.IsMatch(tip.Text, leyLineDisorderLocalizedString) ||
+                       Regex.IsMatch(tip.Text, clickanywheretocloseLocalizedString);
+            }, _ct, 40, 500);
+            if (!domainTipFound)
+            {
+                Logger.LogWarning("秘境提示未出现或未能点击。");
+            }
         }
 
         //持续点击，直到左下角出现目标文字
