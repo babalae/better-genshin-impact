@@ -2058,12 +2058,12 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
-                                  Text="{i18n:T 调度器路径追踪任务大地图传送过程中自动领取委托}"
+                                  Text="{i18n:T 调度器路径追踪任务传送时自动领取探索派遣奖励}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
                                   Grid.Column="0"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="{i18n:T 调度器路径追踪任务中，打开大地图准备传送时，会首先检测是否存在需要领取的派遣任务，如果存在，则自动领取委托（调用一条龙领取奖励逻辑），选择领取城市后生效。}"
+                                  Text="{i18n:T 调度器路径追踪任务中，打开大地图准备传送时会先检查是否有可领取的探索派遣奖励。如有，则通过一条龙的领奖流程自动领取，也可能顺带领取已完成的每日委托奖励，且不会先切换到指定的好感队伍。选择领取城市后生效。}"
                                   TextWrapping="Wrap" />
                     <ComboBox Grid.Row="0"
                               Grid.RowSpan="2"
