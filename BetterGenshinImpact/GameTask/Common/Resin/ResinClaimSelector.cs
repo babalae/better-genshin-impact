@@ -33,6 +33,9 @@ public sealed class ResinClaimSelector
     /// <summary>已成功领奖的总次数。</summary>
     public int ClaimCount { get; private set; }
 
+    /// <summary>是否已经用掉树脂，包括战前补充。</summary>
+    public bool HasConsumed => ResinKinds.InOrder.Any(kind => _consumed[kind] > 0);
+
     /// <summary>各类剩余领奖次数的独立快照；非分别指定方式没有各类目标，返回全 0。</summary>
     public ResinKindValues<int> RemainingCounts
     {

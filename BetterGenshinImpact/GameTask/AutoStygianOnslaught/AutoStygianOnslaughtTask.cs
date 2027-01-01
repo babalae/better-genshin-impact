@@ -80,7 +80,7 @@ public enum StygianState
 /// </summary>
 [SoloTaskInfo(TaskId, "自动幽境危战", Group = "树脂与战斗", Order = 230, WaitForMainUi = false)]
 [SoloTaskSettingsView(typeof(AutoStygianOnslaughtSettingsView), typeof(AutoStygianOnslaughtSettingsViewModel))]
-public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, ISoloTask<AutoStygianOnslaughtParam, ResinClaimData>
+public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, ISoloTask<AutoStygianOnslaughtParam, ResinClaimData>, IResinClaimTask
 {
     /// <summary>本任务支持的树脂使用方式、种类、档位及默认设置。</summary>
     public static ResinUsageCapability ResinCapability => ResinCapabilities.StygianOnslaught;
@@ -138,6 +138,9 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
 
     /// <summary>本次统一树脂选择与记账。</summary>
     private ResinClaimSelector _selector = null!;
+
+    /// <inheritdoc />
+    public ResinClaimSelector? Claims => _selector;
     /// <summary>本轮领奖后的最后一轮判断，供两个状态处理入口共用。</summary>
     private bool _isLastRound;
     /// <summary>本次领奖未找到候选或点击失败，停止后续挑战。</summary>
