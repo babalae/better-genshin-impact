@@ -8,12 +8,12 @@ namespace BetterGenshinImpact.GameTask.Music.Service;
 
 /// <summary>
 /// 一个琴键在「覆盖层画布坐标系」（0,0 = 游戏画面左上角，单位 = 游戏画面像素）里的位置。
-/// X / Y 是引导圈的圆心，Size 是引导圈直径。
+/// X / Y 是提示圈的圆心，Size 是提示圈直径。
 /// </summary>
 public readonly record struct GuidedKeyPosition(double X, double Y, double Size, int Row, int Column);
 
 /// <summary>
-/// 计算引导圈画在哪里：**直接画在原神演奏界面那 21 个琴键的实际位置上**。
+/// 计算提示圈画在哪里：**直接画在原神演奏界面那 21 个琴键的实际位置上**。
 ///
 /// 用户要求（推翻上一版「在画面偏上画一块独立提示板」的做法）：不要另一个窗口/提示板，
 /// 就要在游戏自己的琴键上方套提示圈。所以这里不再自己排布键盘，而是把琴键在画面上的位置
@@ -22,7 +22,7 @@ public readonly record struct GuidedKeyPosition(double X, double Y, double Size,
 /// 换算规则（配置里的数字都是「1080P 基准」像素）：
 /// - 水平：x = BaseX / 1920 × 画面宽度 + 列序号 × (ColumnSpacing / 1920 × 画面宽度)；
 /// - 纵向：y = BaseY / 1080 × 画面高度 + 行序号 × (RowSpacing / 1080 × 画面高度)；
-/// - 圈的大小：按 min(横向比例, 纵向比例) 缩放，保证引导圈是正圆、和琴键一样大；
+/// - 圈的大小：按 min(横向比例, 纵向比例) 缩放，保证提示圈是正圆、和琴键一样大；
 /// - 于是 1080P / 2K / 4K 都自动等比适配，16:10、21:9 这种非 16:9 的窗口也不会把琴键拉偏
 ///   （16:9 下这套公式与「整体等比放大」完全等价）；
 /// - 启动时还会先用 <see cref="MusicKeyAutoDetector"/> 从游戏画面里把琴键的实际位置量出来、
@@ -113,7 +113,7 @@ public static class MusicKeyLayout
     }
 
     /// <summary>
-    /// 乐器档案里实际存在的按键；档案为空时退回标准 21 键，保证引导一定画得出来。
+    /// 乐器档案里实际存在的按键；档案为空时退回标准 21 键，保证提示圈一定画得出来。
     /// </summary>
     private static HashSet<char> CollectKeys(InstrumentProfile profile)
     {

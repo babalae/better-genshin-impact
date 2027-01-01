@@ -5,7 +5,7 @@ using System.Windows.Data;
 namespace BetterGenshinImpact.View.Converters;
 
 /// <summary>
-/// 「演奏方式」下拉栏用：0 = 自动演奏，1 = 引导式跟弹，与 ViewModel 上的布尔值互转。
+/// 「演奏方式」下拉栏用：0 = 自动演奏，1 = 练习模式，与 ViewModel 上的布尔值互转。
 /// </summary>
 [ValueConversion(typeof(bool), typeof(int))]
 public sealed class MusicPlayModeIndexConverter : IValueConverter

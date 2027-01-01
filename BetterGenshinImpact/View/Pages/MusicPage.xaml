@@ -281,9 +281,9 @@
                                       Margin="8,0,0,0"
                                       VerticalAlignment="Center"
                                       SelectedIndex="{Binding ViewModel.IsGuidedPlayMode, Converter={StaticResource BoolToPlayModeIndexConverter}}"
-                                      ToolTip="{i18n:T 选择自动演奏或引导式跟弹}">
+                                      ToolTip="{i18n:T 选择自动演奏或练习模式}">
                                 <ComboBoxItem Content="{i18n:T 自动演奏}" />
-                                <ComboBoxItem Content="{i18n:T 引导式跟弹}" />
+                                <ComboBoxItem Content="{i18n:T 练习模式}" />
                             </ComboBox>
                             <TextBlock Margin="12,0,0,0"
                                        VerticalAlignment="Center"
@@ -458,21 +458,44 @@
                                                     <Run Text="{Binding PlayCountSuffixText, Mode=OneWay}" />
                                                 </TextBlock>
                                             </StackPanel>
-                                            <StackPanel Grid.Column="2"
-                                                        MinWidth="76"
-                                                        HorizontalAlignment="Right"
-                                                        VerticalAlignment="Center">
-                                                <TextBlock HorizontalAlignment="Right"
-                                                           FontWeight="SemiBold"
-                                                           Text="{Binding DurationText}" />
-                                                <TextBlock x:Name="TrackStatusText"
-                                                           Margin="0,2,0,0"
-                                                           HorizontalAlignment="Right"
-                                                           FontSize="11"
-                                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}">
-                                                    <Run Text="{i18n:T 可演奏 }" /><Run Text="{Binding PlayableRatioText, Mode=OneWay}" />
-                                                </TextBlock>
-                                            </StackPanel>
+                                            <Grid Grid.Column="2"
+                                                  HorizontalAlignment="Right"
+                                                  VerticalAlignment="Center">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Grid.Column="0"
+                                                        Margin="0,0,10,0"
+                                                        Padding="7,2"
+                                                        VerticalAlignment="Center"
+                                                        Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                                        BorderBrush="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="5"
+                                                        ToolTip="{i18n:T 该曲谱包含完整的小节、时值与休止符信息，可在练习模式中完整显示简谱或五线谱}"
+                                                        Visibility="{Binding IsGuidedModeFullySupported, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                    <TextBlock FontSize="11"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                                               Text="{i18n:T 完全适配练习模式}" />
+                                                </Border>
+                                                <StackPanel Grid.Column="1"
+                                                            MinWidth="76"
+                                                            HorizontalAlignment="Right"
+                                                            VerticalAlignment="Center">
+                                                    <TextBlock HorizontalAlignment="Right"
+                                                               FontWeight="SemiBold"
+                                                               Text="{Binding DurationText}" />
+                                                    <TextBlock x:Name="TrackStatusText"
+                                                               Margin="0,2,0,0"
+                                                               HorizontalAlignment="Right"
+                                                               FontSize="11"
+                                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}">
+                                                        <Run Text="{i18n:T 可演奏 }" /><Run Text="{Binding PlayableRatioText, Mode=OneWay}" />
+                                                    </TextBlock>
+                                                </StackPanel>
+                                            </Grid>
                                             <ui:Button x:Name="FavoriteButton"
                                                        Grid.Column="3"
                                                        Width="32"
