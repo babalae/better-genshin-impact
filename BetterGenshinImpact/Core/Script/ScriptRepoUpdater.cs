@@ -8,11 +8,13 @@ using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Helpers.Win32;
 using BetterGenshinImpact.Model;
 using BetterGenshinImpact.Service;
+using BetterGenshinImpact.View.Behavior;
 using BetterGenshinImpact.View.Controls.Webview;
 using BetterGenshinImpact.ViewModel.Pages;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json.Linq;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Xaml.Behaviors;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -110,6 +112,9 @@ public class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
         { "tcg", Global.Absolute("User\\AutoGeniusInvokation") },
     };
 
+    /// <summary>
+    /// 本地脚本仓库共用的网页窗口。
+    /// </summary>
     private WebpageWindow? _webWindow;
 
     // [Obsolete]
@@ -2908,72 +2913,23 @@ public class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
             : (string.Empty, string.Empty);
     }
 
+    /// <summary>
+    /// 打开本地脚本仓库或激活已打开的仓库窗口。
+    /// </summary>
     public void OpenLocalRepoInWebView()
     {
         UpdateSubscribedScriptPaths();
         if (_webWindow is not { IsVisible: true })
         {
-            var scriptConfig = TaskContext.Instance().Config.ScriptConfig;
-
-            // 计算宽高（默认0.7屏幕宽高）
-            double width = scriptConfig.WebviewWidth == 0
-                ? SystemParameters.WorkArea.Width * 0.7
-                : scriptConfig.WebviewWidth;
-
-            double height = scriptConfig.WebviewHeight == 0
-                ? SystemParameters.WorkArea.Height * 0.7
-                : scriptConfig.WebviewHeight;
-
-            // 计算位置（默认居中）
-            double left = scriptConfig.WebviewLeft == 0
-                ? (SystemParameters.WorkArea.Width - width) / 2
-                : scriptConfig.WebviewLeft;
-
-            double top = scriptConfig.WebviewTop == 0
-                ? (SystemParameters.WorkArea.Height - height) / 2
-                : scriptConfig.WebviewTop;
-            
-            WindowState state = scriptConfig.WebviewState;
-            var screen = SystemParameters.WorkArea;
-            bool isSmallScreen = screen.Width <= 1600 || screen.Height <= 900;
-            // 如果未设置或非法值，则默认 Normal，小屏则直接最大化
-            if (isSmallScreen)
-            {
-                state = WindowState.Maximized;
-            }
-            else if (!Enum.IsDefined(typeof(WindowState), scriptConfig.WebviewState))
-            {
-                state = WindowState.Normal;
-            }
-            else
-            {
-                state = scriptConfig.WebviewState;
-            }
-            
             _webWindow = new WebpageWindow
             {
-                Title = "Genshin Copilot Scripts | BetterGI 脚本本地中央仓库",
-                Width = width,
-                Height = height,
-                Left = left,
-                Top = top,
-                WindowStartupLocation = WindowStartupLocation.Manual,
-                WindowState = state
+                Title = "Genshin Copilot Scripts | BetterGI 脚本本地中央仓库"
             };
-            // 关闭时保存窗口位置与大小
-            _webWindow.Closed += (s, e) =>
-            {
-                if (_webWindow != null)
-                {
-                    scriptConfig.WebviewLeft = _webWindow.Left;
-                    scriptConfig.WebviewTop = _webWindow.Top;
-                    scriptConfig.WebviewWidth = _webWindow.Width;
-                    scriptConfig.WebviewHeight = _webWindow.Height;
-                    scriptConfig.WebviewState = _webWindow.WindowState;
-                }
 
-                _webWindow = null;
-            };
+            // 仅脚本仓库窗口使用脚本配置中的位置和大小。
+            var scriptConfig = TaskContext.Instance().Config.ScriptConfig;
+            Interaction.GetBehaviors(_webWindow).Add(new ScriptRepoWindowBehavior(scriptConfig));
+            _webWindow.Closed += (_, _) => _webWindow = null;
 
             _webWindow.Panel!.DownloadFolderPath = MapPathingViewModel.PathJsonPath;
             // _webWindow.NavigateToFile(Global.Absolute(@"Assets\Web\ScriptRepo\index.html"));
@@ -3009,6 +2965,12 @@ public class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
         }
         else
         {
+            // WPF 窗口最小化时 IsVisible 仍为 true，Activate 不负责还原窗口。
+            if (_webWindow.WindowState == WindowState.Minimized)
+            {
+                SystemCommands.RestoreWindow(_webWindow);
+            }
+
             _webWindow.Activate();
         }
     }
