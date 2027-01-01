@@ -3495,7 +3495,7 @@
   "谁需要它：": "Who needs it: ",
   "调优参数": "Tune parameters",
   "调度器": "Scheduler",
-  "调度器路径追踪任务中，打开大地图准备传送时会先检查是否有可领取的探索派遣奖励。如有，则通过一条龙的领奖流程自动领取。选择领取城市后生效。": "When the Scheduler opens the world map to teleport during path tracking, it checks for Expedition rewards and automatically claims any available rewards using One Dragon. Select a city to enable this feature.",
+  "调度器路径追踪任务中，打开大地图准备传送时会先检查是否有可领取的探索派遣奖励。如有，则通过一条龙的领奖流程自动领取，也可能顺带领取已完成的每日委托奖励，且不会先切换到指定的好感队伍。选择领取城市后生效。": "When the Scheduler opens the world map to teleport during path tracking, it checks for Expedition rewards and automatically claims any available rewards using One Dragon. It may also claim rewards for completed Daily Commissions without first switching to the configured Friendship EXP party. Select a city to enable this feature.",
   "调度器路径追踪任务传送时自动领取探索派遣奖励": "Auto-claim Expedition rewards when teleporting during Scheduler path tracking",
   "调整位置": "Adjust position",
   "调整剧情简介的识别性能、展示时长，以及外观设置入口": "Adjust the recognition performance, display duration, and appearance settings for Story Summary",
