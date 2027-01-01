@@ -1,5 +1,6 @@
 using BetterGenshinImpact.ViewModel.Pages;
 using System.Windows.Controls;
+using System.Windows.Input;
 
 namespace BetterGenshinImpact.View.Pages;
 
@@ -12,5 +13,11 @@ public partial class MusicPage : UserControl
         ViewModel = viewModel;
         DataContext = this;
         InitializeComponent();
+    }
+
+    private void OnFavoriteButtonPreviewMouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        // 阻止快速连续切换星标时冒泡成 ListView 双击开播。
+        e.Handled = true;
     }
 }
