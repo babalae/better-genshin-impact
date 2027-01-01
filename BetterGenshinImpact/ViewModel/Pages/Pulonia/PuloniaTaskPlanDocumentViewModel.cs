@@ -27,11 +27,6 @@ public partial class PuloniaTaskPlanDocumentViewModel : ObservableObject
     /// </summary>
     private readonly PuloniaTaskClipboardService _clipboard;
 
-    /// <summary>
-    /// 当前可用设置方案的只读副本，由编辑会话统一刷新。
-    /// </summary>
-    private IReadOnlyList<PuloniaSettingsProfile> _profiles;
-
     /// <summary>执行器的能力定义，用于与运行时一致的默认参数预览。</summary>
     private IReadOnlyList<PuloniaTaskDefinition> _definitions = [];
 
@@ -100,14 +95,6 @@ public partial class PuloniaTaskPlanDocumentViewModel : ObservableObject
     /// 节点展开或折叠后通知编辑会话保存界面状态；不改变计划内容。
     /// </summary>
     internal event EventHandler? ViewStateChanged;
-
-    /// <summary>
-    /// 设置方案列表刷新后通知打开中的设置窗口重新读取方案选项与有效值。
-    /// </summary>
-    internal event EventHandler? ProfilesChanged;
-
-    /// <summary>当前可用的设置方案（按名称排序）。</summary>
-    internal IReadOnlyList<PuloniaSettingsProfile> Profiles => _profiles;
 
     /// <summary>
     /// 本计划独立的保存门，确保同一计划的修订始终按顺序写入；删除后不释放，排队的保存通过 <see cref="IsDeleted"/> 退出。
@@ -186,15 +173,13 @@ public partial class PuloniaTaskPlanDocumentViewModel : ObservableObject
     /// 建立一个已加载或新建的计划编辑会话。
     /// </summary>
     /// <param name="plan">计划模型。</param>
-    /// <param name="profiles">可用设置方案。</param>
     /// <param name="clipboard">跨计划剪贴板。</param>
     /// <param name="isNew">是否为尚未保存的新计划。</param>
     /// <param name="collapsedNodeIds">编辑器记录的已折叠节点；为空时全部展开。</param>
-    public PuloniaTaskPlanDocumentViewModel(PuloniaTaskPlan plan, IReadOnlyList<PuloniaSettingsProfile> profiles,
-        PuloniaTaskClipboardService clipboard, bool isNew, IEnumerable<string>? collapsedNodeIds = null)
+    public PuloniaTaskPlanDocumentViewModel(PuloniaTaskPlan plan, PuloniaTaskClipboardService clipboard, bool isNew,
+        IEnumerable<string>? collapsedNodeIds = null)
     {
         _plan = plan;
-        _profiles = profiles;
         _clipboard = clipboard;
         _savedSnapshot = isNew ? null : SerializeForHistory(plan);
         if (collapsedNodeIds is not null)
@@ -392,7 +377,7 @@ public partial class PuloniaTaskPlanDocumentViewModel : ObservableObject
 
     /// <summary>
     /// 保留复制时的有效设置：子树内部的设置随节点复制，只需让子树外层的有效设置与复制时一致。
-    /// 把与复制来源外层不同的设置项写到粘贴的子树根节点上；根节点自身或其方案已设置的项本来就由内部提供，不写。
+    /// 把与复制来源外层不同的设置项写到粘贴的子树根节点上；根节点自身已设置的项本来就由内部提供，不写。
     /// 叶子根节点只写其能力使用的设置项。
     /// </summary>
     /// <param name="pastedSubtree">待插入的子树（新 ID 副本）。</param>
@@ -401,12 +386,11 @@ public partial class PuloniaTaskPlanDocumentViewModel : ObservableObject
     internal void PreserveCopiedSettings(PuloniaTask pastedSubtree, JObject sourceOuterSettings, PuloniaTaskNodeViewModel targetParent)
     {
         var targetOuter = CaptureOuterSettings(targetParent);
-        var profile = pastedSubtree.ProfileId is { } profileId ? FindProfile(profileId) : null;
         var allowed = IsLeaf(pastedSubtree) ? GetDefinition(pastedSubtree)?.SettingBindings.Keys.ToHashSet(StringComparer.Ordinal) : null;
         foreach (var (key, sourceValue) in sourceOuterSettings)
         {
             if (sourceValue is null || JToken.DeepEquals(sourceValue, targetOuter[key])
-                || pastedSubtree.Settings.ContainsKey(key) || profile?.Settings.ContainsKey(key) == true
+                || pastedSubtree.Settings.ContainsKey(key)
                 || allowed is not null && !allowed.Contains(key))
                 continue;
             pastedSubtree.Settings[key] = sourceValue.DeepClone();
@@ -428,7 +412,8 @@ public partial class PuloniaTaskPlanDocumentViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 用磁盘版本替换当前草稿；只由用户明确确认的重新加载操作调用。
+    /// 用磁盘版本替换当前草稿，仍存在的选中节点保持选中。
+    /// 只在用户明确确认重新加载，或计划在别处修改而这里没有未保存的内容时调用。
     /// </summary>
     internal void ReplaceFromDisk(PuloniaTaskPlan plan)
     {
@@ -437,25 +422,13 @@ public partial class PuloniaTaskPlanDocumentViewModel : ObservableObject
         _undoSnapshots.Clear();
         _lastUndoMergeKey = null;
         LastSaveError = null;
-        RebuildTree(plan.RootTask.Id);
+        RebuildTree(SelectedNode?.Id);
         UpdateDirtyState();
         OnPropertyChanged(nameof(Revision));
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(Description));
         UndoCommand.NotifyCanExecuteChanged();
         Changed?.Invoke(this, EventArgs.Empty);
-    }
-
-    /// <summary>
-    /// 更新可用的设置方案，并立即刷新树标记、摘要和打开中的设置窗口。
-    /// </summary>
-    internal void SetProfiles(IReadOnlyList<PuloniaSettingsProfile> profiles)
-    {
-        _profiles = profiles;
-        RefreshConfigurationSummaries();
-        foreach (var node in EnumerateNodes())
-            node.NotifySharedSettingsChanged();
-        ProfilesChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>更新能力定义并刷新有效设置，默认值不写入持久化草稿。</summary>
@@ -563,8 +536,7 @@ public partial class PuloniaTaskPlanDocumentViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 与运行准备共用 <see cref="PuloniaParameterResolver"/> 解析有效参数；方案缺失时跳过该层而不抛异常，
-    /// 由结果中的缺失列表提示。编辑界面不知道本次运行的调用覆盖，该层不参与预览。
+    /// 与运行准备共用 <see cref="PuloniaParameterResolver"/> 解析有效参数。编辑界面不知道本次运行的调用覆盖，该层不参与预览。
     /// </summary>
     /// <param name="task">要预览的具体任务。</param>
     /// <param name="ancestors">由根到父节点的模型链。</param>
@@ -572,15 +544,10 @@ public partial class PuloniaTaskPlanDocumentViewModel : ObservableObject
         => PuloniaParameterResolver.Resolve(task, GetDefinition(task), CreateChain([.. ancestors, task]));
 
     /// <summary>
-    /// 把由外到内的节点模型转换为设置链，并按 ID 关联当前已加载的方案；预览中找不到的方案视为缺失。
+    /// 把由外到内的节点模型转换为设置链。
     /// </summary>
     private IReadOnlyList<PuloniaSettingLevel> CreateChain(IEnumerable<PuloniaTask> models)
-        => models.Select(model => new PuloniaSettingLevel(model, model.Id,
-            model.ProfileId is { } profileId ? FindProfile(profileId) : null)).ToArray();
-
-    /// <summary>按 ID 查找已加载的设置方案。</summary>
-    internal PuloniaSettingsProfile? FindProfile(string profileId)
-        => _profiles.FirstOrDefault(profile => profile.Id == profileId);
+        => models.Select(model => new PuloniaSettingLevel(model, model.Id)).ToArray();
 
     /// <summary>
     /// 取得某个位置之下（不含任何子树内部设置）的有效共享设置：设置项 ID 到值。

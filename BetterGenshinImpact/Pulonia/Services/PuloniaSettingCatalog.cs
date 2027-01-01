@@ -272,10 +272,6 @@ public static class PuloniaSettingCatalog
                 "未检测到精英怪经验值图标时跳过战后拾取。", advanced: true),
             Define(PickupCategory, "battle_threshold", "auto_fight_config.BattleThresholdForLoot", "拾取战斗人次阈值",
                 "战斗人次小于该值时不执行战后拾取，不小于 2 才生效；留空表示不限制。", advanced: true),
-            Define(PickupCategory, "only_elite_mode", "auto_fight_config.OnlyPickEliteDropsMode", "只拾取精英掉落",
-                "需要路线标记了怪物类型；非精英点位按所选方式处理拾取。",
-                choices: [new("Closed", "关闭"), new("AllowAutoPickupForNonElite", "非精英允许自动拾取"),
-                    new("DisableAutoPickupForNonElite", "非精英关闭自动拾取")]),
 
             // 行走
             Define(TravelCategory, "auto_run", "auto_run_enabled", "自动冲刺"),
@@ -303,8 +299,6 @@ public static class PuloniaSettingCatalog
             Define(HurryCategory, "mwk_jump_fly_enabled", "mwk_jump_fly_enabled", "跳飞赶路", visibleWhen: mavuika),
             Define(HurryCategory, "mwk_jump_fly_distance", "mwk_jump_fly_distance", "跳飞启用距离",
                 "节点距离大于此值时启用跳飞，需大于赶路启用距离。", unit: "米", visibleWhen: jumpFly),
-            Define(HurryCategory, "mwk_jump_fly_interval", "mwk_jump_fly_interval_seconds", "跳飞或跳跃间隔",
-                "闲云实际使用一半的值。", unit: "秒", visibleWhen: [When("hurry.avatar", "自动", "玛薇卡", "闲云")]),
             Define(HurryCategory, "mwk_sprint_count", "mwk_jump_fly_sprint_count", "跳飞前额外冲刺次数",
                 "6 命玛薇卡可选，每次上车后前几次跳飞改为冲刺跳飞，推荐 3 次；0 为不使用。", visibleWhen: jumpFly),
             Define(HurryCategory, "mwk_disable_sprint", "mwk_disable_sprint_enabled", "玛薇卡在车上禁用冲刺",

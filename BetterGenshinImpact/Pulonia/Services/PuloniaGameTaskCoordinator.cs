@@ -36,7 +36,20 @@ public sealed class PuloniaGameTaskCoordinator
     /// </summary>
     /// <exception cref="InvalidOperationException">当前异步流已经持有任务会话，或无法准备游戏运行环境。</exception>
     /// <exception cref="TimeoutException">等待进入游戏或等待订阅脚本自动更新超时。</exception>
-    public async Task<PuloniaGameTaskLease> AcquireAsync(CancellationToken ct)
+    public Task<PuloniaGameTaskLease> AcquireAsync(CancellationToken ct) => AcquireAsync(entersGame: true, ct);
+
+    /// <summary>
+    /// 取得租约，用于在进入游戏前换账号：不等待进入游戏，立即进入任务模式，“自动开门”因此不会带着上次的登录点击进入。
+    /// </summary>
+    /// <exception cref="InvalidOperationException">当前异步流已经持有任务会话，或无法准备游戏运行环境。</exception>
+    public Task<PuloniaGameTaskLease> AcquireBeforeEnteringAsync(CancellationToken ct) => AcquireAsync(entersGame: false, ct);
+
+    /// <summary>
+    /// 取得任务锁和运行环境，并进入任务模式。
+    /// </summary>
+    /// <param name="entersGame">是否等到进入游戏、脚本自动更新结束</param>
+    /// <param name="ct">取消令牌</param>
+    private async Task<PuloniaGameTaskLease> AcquireAsync(bool entersGame, CancellationToken ct)
     {
         // 会话内已经持有任务锁（信号量不可重入），再次等待会永久挂起；与 TaskRunner 一致直接报错便于定位
         if (GameTaskSessionScope.IsActive)
@@ -55,17 +68,19 @@ public sealed class PuloniaGameTaskCoordinator
             runtime = await _runtimeService.StartAsync(ct).ConfigureAwait(false);
             if (runtime is null || runtime.IsStopping)
                 throw new InvalidOperationException("无法准备游戏运行环境。");
-            // 本次才启动截图器时，游戏可能还在加载或停在开门界面：与 TaskRunner 一样先等待进入游戏。
+            // 截图器刚启动，或用户刚打开游戏还没有进入时，游戏可能还在加载或停在开门界面：与 TaskRunner 一样先等待进入游戏。
             // 必须在进入任务模式之前等待，期间由“自动开门”触发器进入游戏；识别是同步的，放到线程池执行
-            if (isNewRuntime)
+            if (entersGame && (isNewRuntime || runtime.IsEntering))
             {
                 var started = runtime;
                 await Task.Run(() => new WaitForGameReadyTask(started).Start(ct), ct).ConfigureAwait(false);
+                started.MarkEntered();
             }
             ct.ThrowIfCancellationRequested();
 
             // 自动更新会删除并重新检出用户脚本目录，与 TaskRunner 一样等它结束后再执行节点
-            await ScriptRepoUpdater.Instance.WaitForAutoUpdateAsync(ct).ConfigureAwait(false);
+            if (entersGame)
+                await ScriptRepoUpdater.Instance.WaitForAutoUpdateAsync(ct).ConfigureAwait(false);
 
             // Pulonia 节点始终沿调用链使用本次运行令牌，不创建独立任务执行作用域。
             BeginTaskState(runtime);

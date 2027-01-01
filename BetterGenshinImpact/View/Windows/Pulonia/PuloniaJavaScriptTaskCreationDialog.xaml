@@ -397,7 +397,7 @@
                                                Margin="0,4,2,4"
                                                Background="Transparent"
                                                FilePath="{Binding ReadmeFilePath, Mode=OneWay}"
-                                               IsCompact="True"
+                                               Layout="Compact"
                                                LinkNavigationMode="SystemDefault"
                                                PresentationDelay="0:0:0.15"
                                                Visibility="{Binding ShowMarkdownPreview, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />

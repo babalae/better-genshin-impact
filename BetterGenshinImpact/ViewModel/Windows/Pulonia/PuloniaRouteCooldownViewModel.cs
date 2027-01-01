@@ -14,7 +14,7 @@ namespace BetterGenshinImpact.ViewModel.Windows.Pulonia;
 
 /// <summary>
 /// 路线 CD 的独立表单草稿：先在“自动识别 / 不检查 / 自定义周期”三者中选择，自定义时再选具体周期；
-/// 只有确认后才将整个配置对象应用到任务。叶子节点另显示计划所选账户的 CD 状态，并可清除记录。
+/// 只有确认后才将整个配置对象应用到任务。叶子节点另显示计划所选账号的 CD 状态，并可清除记录。
 /// </summary>
 public partial class PuloniaRouteCooldownViewModel : ObservableObject
 {
@@ -99,7 +99,7 @@ public partial class PuloniaRouteCooldownViewModel : ObservableObject
     [ObservableProperty]
     private string _configurationSource = "能力默认值";
 
-    /// <summary>计划所选账户下这条路线的 CD 状态；只有叶子节点提供。</summary>
+    /// <summary>计划所选账号下这条路线的 CD 状态；只有叶子节点提供。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasStatus))]
     private string? _statusText;
@@ -137,7 +137,7 @@ public partial class PuloniaRouteCooldownViewModel : ObservableObject
     /// <summary>是否显示每周重置星期。</summary>
     public bool ShowWeekday => Mode == PuloniaRouteRefreshMode.Weekly;
 
-    /// <summary>是否显示账户状态。</summary>
+    /// <summary>是否显示账号状态。</summary>
     public bool HasStatus => !string.IsNullOrEmpty(StatusText);
 
     /// <summary>是否显示识别分布。</summary>
@@ -199,7 +199,7 @@ public partial class PuloniaRouteCooldownViewModel : ObservableObject
         OnPropertyChanged(nameof(Preview));
     }
 
-    /// <summary>设置账户状态与清除操作；清除操作返回清除后的状态文字与是否仍有记录（用户取消确认时仍有）。</summary>
+    /// <summary>设置账号状态与清除操作；清除操作返回清除后的状态文字与是否仍有记录（用户取消确认时仍有）。</summary>
     internal void SetStatus(string? text, Func<Task<(string Status, bool HasRecord)>>? clearRecord)
     {
         StatusText = text;
@@ -214,7 +214,7 @@ public partial class PuloniaRouteCooldownViewModel : ObservableObject
     /// <summary>设置跨计划规则不一致的提示。</summary>
     internal void SetConflict(string? text) => ConflictText = text;
 
-    /// <summary>清除本节点在所选账户下的完成记录，让路线下次照常执行；确认由调用方提供的操作完成。</summary>
+    /// <summary>清除本节点在所选账号下的完成记录，让路线下次照常执行；确认由调用方提供的操作完成。</summary>
     [RelayCommand(CanExecute = nameof(CanClearRecord))]
     private async Task ClearRecordAsync()
     {

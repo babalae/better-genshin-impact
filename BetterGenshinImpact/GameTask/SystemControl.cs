@@ -1,4 +1,3 @@
-using BetterGenshinImpact.View.Windows;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.GameTask.Runtime.Win32;
 using BetterGenshinImpact.GameTask.Runtime.WebPage;
@@ -75,12 +74,6 @@ public class SystemControl
 
     public static async Task<nint> StartFromLocalAsync(string path)
     {
-        if (!File.Exists(path))
-        {
-            await ThemedMessageBox.ErrorAsync($"原神启动路径 {path} 不存在，请前往 启动——同时启动原神——原神安装路径 重新进行配置！");
-            return IntPtr.Zero;
-        }
-
         var cfg = Config.GenshinStartConfig;
         var workdir = Path.GetDirectoryName(path) ?? "";
         var arg = GetGenshinStartArguments();
@@ -345,18 +338,13 @@ public class SystemControl
 
         // 构建参数字符串
         var restartArgs = new List<string>(newArgs);
-        var instanceType = InstanceBootstrap.Current.Context.InstanceType;
-        if (instanceType == BetterGiInstanceType.ChildSession)
+        var context = InstanceBootstrap.Current.Context;
+        if (context.AccountId is { } accountId)
         {
-            restartArgs.Add(CommandLineOptions.InstanceArgument);
-            restartArgs.Add("childSession");
-        }
-        else if (instanceType == BetterGiInstanceType.WebView)
-        {
-            restartArgs.Add(CommandLineOptions.InstanceArgument);
-            restartArgs.Add("webview");
-            restartArgs.Add(CommandLineOptions.InstanceNameArgument);
-            restartArgs.Add(InstanceBootstrap.Current.Context.InstanceName ?? string.Empty);
+            restartArgs.AddRange([
+                CommandLineOptions.InstanceArgument, context.InstanceType == BetterGiInstanceType.ChildSession ? "childSession" : "webview",
+                CommandLineOptions.InstanceAccountArgument, accountId
+            ]);
         }
         restartArgs.Add(CommandLineOptions.RestartFromProcessIdArgument);
         restartArgs.Add(Environment.ProcessId.ToString());
@@ -467,12 +455,12 @@ public class SystemControl
     /// <summary>
     /// 关闭当前运行环境的游戏。保留为静态入口：OneDragonFlowViewModel 也会被直接 new，无法构造注入
     /// </summary>
-    public static void CloseGame()
+    public static async Task CloseGameAsync()
     {
         var service = App.GetService<GameRuntimeService>();
         if (service != null)
         {
-            service.CloseGame();
+            await service.CloseGameAsync();
         }
         else
         {

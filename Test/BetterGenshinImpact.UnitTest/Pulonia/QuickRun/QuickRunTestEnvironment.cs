@@ -9,6 +9,7 @@ using BetterGenshinImpact.Pulonia.QuickRun;
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service;
 using BetterGenshinImpact.UnitTest.GameTaskTests.ResinPlanTests;
+using BetterGenshinImpact.UnitTest.ServiceTests;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -23,17 +24,14 @@ internal sealed class QuickRunTestEnvironment : IAsyncDisposable
     /// <summary>计划与设置存储。</summary>
     public PuloniaTaskStore Store { get; private set; } = null!;
 
-    /// <summary>账户服务。</summary>
-    public PuloniaAccountService Accounts { get; private set; } = null!;
-
-    /// <summary>脚本仓库资源目录。</summary>
-    public PuloniaTaskResourceCatalog Resources { get; private set; } = null!;
-
     /// <summary>任务服务。</summary>
     public PuloniaTaskService Tasks { get; private set; } = null!;
 
     /// <summary>快速运行服务，尚未读取设置和索引。</summary>
     public QuickRunService Service { get; private set; } = null!;
+
+    /// <summary>账号设置，用来切换窗口当前的账号。</summary>
+    public MemoryConfigService Configs { get; private set; } = null!;
 
     /// <summary>受控的执行器。</summary>
     public RouteExecutor Executor { get; } = new();
@@ -42,7 +40,7 @@ internal sealed class QuickRunTestEnvironment : IAsyncDisposable
     public RunLogger Logger { get; } = new();
 
     /// <summary>
-    /// 建立环境。仓库中“幽光星星”有三条路线，其中一条需要纳西妲，但标签没有写，只有读取正文才知道；“琉璃袋”有两位作者的方案。
+    /// 建立环境。仓库中“幽光星星”有三条路线，其中一条需要纳西妲，但标签没有写，只有读取正文才知道。
     /// </summary>
     /// <returns>环境。</returns>
     public static async Task<QuickRunTestEnvironment> CreateAsync()
@@ -54,30 +52,27 @@ internal sealed class QuickRunTestEnvironment : IAsyncDisposable
             {"indexes":[{"name":"js","type":"directory","children":[{"name":"示例","type":"directory","version":"1","description":"示例脚本~|~说明"}]},
             {"name":"pathing","type":"directory","children":[{"name":"地方特产","type":"directory","children":[{"name":"枫丹","type":"directory","children":[
             {"name":"幽光星星","type":"directory","children":[{"name":"01-幽光星星-东-3个.json","type":"file"},{"name":"02-幽光星星-西-4个.json","type":"file"},
-            {"name":"03-幽光星星-水下-5个.json","type":"file"}]}]},{"name":"璃月","type":"directory","children":[{"name":"琉璃袋","type":"directory","children":[
-            {"name":"琉璃袋@甲","type":"directory","children":[{"name":"01-琉璃袋-9个.json","type":"file"}]},
-            {"name":"琉璃袋@乙","type":"directory","children":[{"name":"01-琉璃袋-2个.json","type":"file"}]}]}]}]}]}]}
+            {"name":"03-幽光星星-水下-5个.json","type":"file"}]}]}]}]}]}
             """);
         Write(source, "repo/pathing/地方特产/枫丹/幽光星星/01-幽光星星-东-3个.json", """{"positions":[{"action":""}]}""");
         Write(source, "repo/pathing/地方特产/枫丹/幽光星星/02-幽光星星-西-4个.json", """{"positions":[{"action":"nahida_collect"}]}""");
         Write(source, "repo/pathing/地方特产/枫丹/幽光星星/03-幽光星星-水下-5个.json", """{"positions":[]}""");
-        Write(source, "repo/pathing/地方特产/璃月/琉璃袋/琉璃袋@甲/01-琉璃袋-9个.json", """{"positions":[]}""");
-        Write(source, "repo/pathing/地方特产/璃月/琉璃袋/琉璃袋@乙/01-琉璃袋-2个.json", """{"positions":[]}""");
         Write(source, "repo/js/示例/manifest.json", """{"manifest_version":1,"name":"示例脚本","version":"1","main":"main.js"}""");
         var repositories = new ScriptRepositoryStore(Path.Combine(root, "resources"), Path.Combine(root, "repos"));
         await repositories.RegisterAsync(source);
 
         environment.Store = new PuloniaTaskStore(Path.Combine(root, "state"));
-        environment.Accounts = new PuloniaAccountService(environment.Store, new PuloniaInstanceKeyProvider(PuloniaInstanceKey.Primary));
+        var accounts = new PuloniaAccountService(environment.Store, new PuloniaInstanceKeyProvider(PuloniaInstanceKey.Primary));
         environment.Tasks = new PuloniaTaskService(environment.Store, new PuloniaTaskBuilder(environment.Store, repositories), [environment.Executor],
-            new PuloniaGameTaskCoordinator(null!), new TaskStopService(NullLogger<TaskStopService>.Instance), logger: environment.Logger, accountService: environment.Accounts)
+            new PuloniaGameTaskCoordinator(null!), new TaskStopService(NullLogger<TaskStopService>.Instance), logger: environment.Logger, accountService: accounts)
         {
             GameLeaseFactory = _ => Task.FromResult(new PuloniaGameTaskLease(null!, () => { }))
         };
-        environment.Resources = new PuloniaTaskResourceCatalog(repositories);
+        var resources = new PuloniaTaskResourceCatalog(repositories);
         var cultivation = new CultivationCatalog(new ResinEventCalendarTests.StubClientFactory(null), new ResinEventCalendarTests.PassThroughCache(),
             NullLogger<CultivationCatalog>.Instance);
-        environment.Service = new QuickRunService(environment.Store, environment.Tasks, environment.Accounts, environment.Resources, cultivation, new AllConfig());
+        var configs = environment.Configs = new MemoryConfigService(new AllConfig()) { CurrentAccountId = (await accounts.LoadAccountsAsync()).Accounts[0].Id };
+        environment.Service = new QuickRunService(environment.Store, environment.Tasks, accounts, resources, cultivation, configs);
         return environment;
     }
 
@@ -120,9 +115,6 @@ internal sealed class QuickRunTestEnvironment : IAsyncDisposable
         /// <summary>每条路线的结果；默认成功。</summary>
         public Func<PuloniaTaskPreparedTask, PathingResult> Result { get; set; } = _ => new PathingResult(true);
 
-        /// <summary>开始执行前等待的任务，用于停在运行中。</summary>
-        public Task Gate { get; set; } = Task.CompletedTask;
-
         /// <summary>实际执行过的任务。</summary>
         public List<PuloniaTaskPreparedTask> Executed { get; } = [];
 
@@ -131,11 +123,10 @@ internal sealed class QuickRunTestEnvironment : IAsyncDisposable
             [.. new PuloniaPathingTaskExecutor(new AllConfig()).Definitions, .. new PuloniaJavaScriptTaskExecutor().Definitions, PuloniaSoloTestDefinitions.AutoBoss()];
 
         /// <inheritdoc />
-        public async Task<PuloniaTaskOutcome> ExecuteAsync(PuloniaTaskPreparedTask task, PuloniaTaskExecutionContext context, CancellationToken ct)
+        public Task<PuloniaTaskOutcome> ExecuteAsync(PuloniaTaskPreparedTask task, PuloniaTaskExecutionContext context, CancellationToken ct)
         {
-            await Gate.WaitAsync(ct);
             Executed.Add(task);
-            return PuloniaPathingTaskExecutor.CreateOutcome(Result(task));
+            return Task.FromResult(PuloniaPathingTaskExecutor.CreateOutcome(Result(task)));
         }
     }
 }

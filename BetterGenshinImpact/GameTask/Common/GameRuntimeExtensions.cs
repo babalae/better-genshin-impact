@@ -249,14 +249,7 @@ public static class GameRuntimeExtensions
         var window = runtime.Window;
         if (!window.RequiresForeground)
         {
-            // 输入不依赖前台的运行环境（网页版）不检查焦点、不抢前台，
-            // 只保证窗口没有最小化：最小化后截图器拿不到新帧
-            if (window.IsMinimized)
-            {
-                Logger.LogInformation("游戏窗口已最小化，尝试还原");
-                window.Activate();
-            }
-
+            // 输入不依赖前台的运行环境（网页版）不检查焦点、不抢前台，窗口最小化或隐藏时也照常运行
             return;
         }
 
@@ -318,6 +311,17 @@ public static class GameRuntimeExtensions
     #endregion
 
     #region 窗口状态
+
+    /// <summary>
+    /// 把焦点交给游戏，用于按键之前。输入不依赖前台的运行环境（网页版）不处理，不会弹出已隐藏或最小化的窗口
+    /// </summary>
+    public static void FocusIfRequired(this IGameWindow window)
+    {
+        if (window.RequiresForeground)
+        {
+            SystemControl.FocusWindow(window.Handle);
+        }
+    }
 
     /// <summary>
     /// 现在能不能操作游戏：输入不依赖前台的运行环境（网页版）恒为 true，否则判断前台窗口是否属于游戏进程

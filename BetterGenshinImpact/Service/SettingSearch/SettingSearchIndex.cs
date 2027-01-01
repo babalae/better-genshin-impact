@@ -37,6 +37,7 @@ public static class SettingSearchIndex
     /// <summary>只能按名称打开的页面。</summary>
     private static readonly (Type PageType, string Title)[] OtherPages =
     [
+        (typeof(AgentPage), "AI 助手"),
         (typeof(QuickRunPage), "快速运行"),
         (typeof(PuloniaTaskPlanPage), "任务计划"),
         (typeof(PuloniaOneDragonPage), "新一条龙"),
@@ -56,21 +57,42 @@ public static class SettingSearchIndex
     /// </summary>
     public static IReadOnlyList<SettingSearchEntry> Load()
     {
-        // 1. 读取全部内嵌 XAML；页面中引用的内嵌视图按类名查找
+        // 页面本身，再加上页面里的设置项
+        var entries = SettingPages.Concat(OtherPages).Select(page => CreatePageEntry(page.PageType, page.Title)).ToList();
+        entries.AddRange(ReadItems().Select(entry => entry.Entry));
+        return entries;
+    }
+
+    /// <summary>
+    /// 按绑定的属性路径索引设置项，用于取得某个配置属性在界面上的名称、说明和位置。只解析文本，可以在后台线程调用。
+    /// </summary>
+    /// <returns>键为相对 AllConfig 的路径，例如 <c>AutoPickConfig.PickKey</c>，不区分大小写；值为所在的设置项和绑定它的控件。</returns>
+    public static IReadOnlyDictionary<string, SettingBinding> LoadBindings()
+    {
+        const string configPrefix = "Config.";
+        var result = new Dictionary<string, SettingBinding>(StringComparer.OrdinalIgnoreCase);
+        // 行比卡片具体，优先使用
+        foreach (var (entry, item) in ReadItems().OrderBy(entry => entry.Item.IsCard))
+        {
+            foreach (var binding in item.Bindings.Where(binding => binding.Path.StartsWith(configPrefix, StringComparison.Ordinal)))
+            {
+                result.TryAdd(binding.Path[configPrefix.Length..], new SettingBinding(entry, item, binding));
+            }
+        }
+        return result;
+    }
+
+    /// <summary>读取全部设置页中的设置项。</summary>
+    private static IEnumerable<(SettingSearchEntry Entry, SettingXamlItem Item)> ReadItems()
+    {
+        // 页面中引用的内嵌视图按类名查找
         var assembly = Assembly.GetExecutingAssembly();
         var views = assembly.GetManifestResourceNames()
             .Where(name => name.StartsWith(ResourcePrefix, StringComparison.Ordinal))
             .ToDictionary(name => Path.GetFileNameWithoutExtension(name[ResourcePrefix.Length..]), name => LoadXaml(assembly, name));
-
-        // 2. 页面本身，再加上页面里的设置项
-        var entries = SettingPages.Concat(OtherPages).Select(page => CreatePageEntry(page.PageType, page.Title)).ToList();
-        foreach (var (pageType, title) in SettingPages)
-        {
-            entries.AddRange(SettingXamlReader.Read(views[pageType.Name], name => views.GetValueOrDefault(name))
-                .Select(item => new SettingSearchEntry(item.IsCard ? SettingSearchEntryKind.Card : SettingSearchEntryKind.Row,
-                    pageType, title, item.Path, item.Description, item.Keywords)));
-        }
-        return entries;
+        return SettingPages.SelectMany(page => SettingXamlReader.Read(views[page.PageType.Name], name => views.GetValueOrDefault(name))
+            .Select(item => (new SettingSearchEntry(item.IsCard ? SettingSearchEntryKind.Card : SettingSearchEntryKind.Row,
+                page.PageType, page.Title, item.Path, item.Description, item.Keywords), item)));
     }
 
     /// <summary>为快捷键页的一个功能创建条目。快捷键由代码添加，不在 XAML 中。</summary>

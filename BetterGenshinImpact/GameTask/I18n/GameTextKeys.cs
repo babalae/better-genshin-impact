@@ -7,6 +7,61 @@ namespace BetterGenshinImpact.GameTask.I18n;
 /// </summary>
 public static class GameTextKeys
 {
+    /// <summary>地图遮罩识别的拾取提示与交互名称。</summary>
+    public static class MapPickup
+    {
+        /// <summary>风神瞳</summary>
+        public const string Anemoculus = "MapPickup.Anemoculus";
+
+        /// <summary>岩神瞳</summary>
+        public const string Geoculus = "MapPickup.Geoculus";
+
+        /// <summary>雷神瞳</summary>
+        public const string Electroculus = "MapPickup.Electroculus";
+
+        /// <summary>草神瞳</summary>
+        public const string Dendroculus = "MapPickup.Dendroculus";
+
+        /// <summary>水神瞳</summary>
+        public const string Hydroculus = "MapPickup.Hydroculus";
+
+        /// <summary>火神瞳</summary>
+        public const string Pyroculus = "MapPickup.Pyroculus";
+
+        /// <summary>月神瞳</summary>
+        public const string Lunoculus = "MapPickup.Lunoculus";
+
+        /// <summary>冰神瞳</summary>
+        public const string Cryoculus = "MapPickup.Cryoculus";
+
+        /// <summary>普通的宝箱</summary>
+        public const string CommonChest = "MapPickup.CommonChest";
+
+        /// <summary>精致的宝箱</summary>
+        public const string ExquisiteChest = "MapPickup.ExquisiteChest";
+
+        /// <summary>珍贵的宝箱</summary>
+        public const string PreciousChest = "MapPickup.PreciousChest";
+
+        /// <summary>华丽的宝箱</summary>
+        public const string LuxuriousChest = "MapPickup.LuxuriousChest";
+
+        /// <summary>奇馈宝箱</summary>
+        public const string RemarkableChest = "MapPickup.RemarkableChest";
+
+        /// <summary>光映的宝箱</summary>
+        public const string LightChest = "MapPickup.LightChest";
+
+        /// <summary>散失的</summary>
+        public const string LostPrefix = "MapPickup.LostPrefix";
+
+        /// <summary>开启</summary>
+        public const string OpenPrefix = "MapPickup.OpenPrefix";
+
+        /// <summary>打开</summary>
+        public const string OpenAltPrefix = "MapPickup.OpenAltPrefix";
+    }
+
     public static class Common
     {
         /// <summary>复苏</summary>

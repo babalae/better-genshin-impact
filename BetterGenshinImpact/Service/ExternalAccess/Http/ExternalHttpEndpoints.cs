@@ -1,5 +1,6 @@
 using BetterGenshinImpact.Service.ExternalAccess.Core;
 using BetterGenshinImpact.Service.ExternalAccess.Events;
+using System.Linq;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -20,14 +21,20 @@ internal static class ExternalHttpEndpoints
     private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(15);
 
     /// <summary>映射全部 HTTP 接口。</summary>
-    public static void MapExternalApi(this IEndpointRouteBuilder app, ExternalOperationRegistry registry, ExternalEventHub events)
+    public static void MapExternalApi(this IEndpointRouteBuilder app, IExternalOperationInvoker operations, ExternalEventHub events)
     {
         var api = app.MapGroup("/api/v1");
-        foreach (var route in ExternalHttpRoutes.All)
+        var available = operations.Available.ToDictionary(operation => operation.Id);
+        foreach (var route in ExternalHttpRoutes.All.Where(route => available.ContainsKey(route.OperationId)))
         {
-            api.MapMethods(route.Pattern, [route.Method], (HttpContext context) => InvokeAsync(context, registry, route.OperationId));
+            var operation = available[route.OperationId];
+            api.MapMethods(route.Pattern, [route.Method], (HttpContext context) => InvokeAsync(context, operations, operation));
         }
 
+        // 只在有人查看时生成，之后不再变化
+        var openApi = new Lazy<JsonObject>(() => ExternalOpenApi.Create(operations.Available));
+        api.MapGet("/openapi.json", (HttpContext context)
+            => context.Response.WriteAsJsonAsync(openApi.Value, ExternalAccessJson.WriteOptions, context.RequestAborted));
         api.MapGet("/events", (HttpContext context) => StreamEventsAsync(context, events));
         app.MapFallback("/api/{**path}", (HttpContext context) => WriteErrorAsync(context,
             new ExternalAccessException(ExternalErrorCodes.NotFound, "没有这个接口，请检查地址和请求方法。")));
@@ -40,14 +47,24 @@ internal static class ExternalHttpEndpoints
         return context.Response.WriteAsJsonAsync(error.ToDto(), ExternalAccessJson.WriteOptions, context.RequestAborted);
     }
 
+    /// <summary>建立令牌没有权限时的错误，说明缺少哪一项。</summary>
+    /// <param name="permission">需要的权限。</param>
+    public static ExternalAccessException CreateForbidden(ExternalPermission permission) => new(ExternalErrorCodes.Forbidden,
+        $"受限令牌没有“{GetPermissionName(permission)}”的权限，可以在软件的“设置 → 本机外部访问服务”中打开。");
+
     /// <summary>执行一个操作并写入响应。</summary>
-    private static async Task InvokeAsync(HttpContext context, ExternalOperationRegistry registry, string operationId)
+    private static async Task InvokeAsync(HttpContext context, IExternalOperationInvoker operations, ExternalOperation operation)
     {
         try
         {
+            if (!context.GetPermissions().HasFlag(operation.Info.Permission))
+            {
+                throw CreateForbidden(operation.Info.Permission);
+            }
+
             var arguments = await ReadArgumentsAsync(context.Request, context.RequestAborted);
-            var result = await registry.InvokeAsync(operationId, arguments, context.RequestAborted);
-            await WriteResultAsync(context, result, registry.Find(operationId)!.Info.StartsBackgroundWork);
+            var result = await operations.InvokeAsync(operation.Id, arguments, context.RequestAborted);
+            await WriteResultAsync(context, result, operation.Info.StartsBackgroundWork);
         }
         catch (ExternalAccessException error)
         {
@@ -116,7 +133,7 @@ internal static class ExternalHttpEndpoints
         }
     }
 
-    /// <summary>以 SSE 持续推送事件，直到调用方断开或服务停止。</summary>
+    /// <summary>以 SSE 持续推送令牌有权限查看的事件，直到调用方断开或服务停止。</summary>
     private static async Task StreamEventsAsync(HttpContext context, ExternalEventHub events)
     {
         var lifetime = context.RequestServices.GetRequiredService<IHostApplicationLifetime>();
@@ -144,6 +161,11 @@ internal static class ExternalHttpEndpoints
                     await hasEvent;
                     while (subscription.Reader.TryRead(out var item))
                     {
+                        if ((item.Permissions & context.GetPermissions()) == ExternalPermission.None)
+                        {
+                            continue;
+                        }
+
                         var json = JsonSerializer.Serialize(item, ExternalAccessJson.WriteOptions);
                         await response.WriteAsync($"event: {item.Type}\ndata: {json}\n\n", cancellation.Token);
                     }
@@ -160,14 +182,25 @@ internal static class ExternalHttpEndpoints
         }
     }
 
+    /// <summary>权限的名称，与设置页一致。</summary>
+    private static string GetPermissionName(ExternalPermission permission) => permission switch
+    {
+        ExternalPermission.Tasks => "运行任务",
+        ExternalPermission.Game => "操作游戏",
+        ExternalPermission.Plans => "编辑计划",
+        ExternalPermission.Settings => "修改账号设置",
+        ExternalPermission.Software => "管理软件",
+        ExternalPermission.Shutdown => "退出 BetterGI",
+        _ => "基本信息"
+    };
+
     /// <summary>错误码对应的 HTTP 状态码。</summary>
     private static int GetStatusCode(string code) => code switch
     {
         ExternalErrorCodes.InvalidArgument => StatusCodes.Status400BadRequest,
         ExternalErrorCodes.Unauthorized => StatusCodes.Status401Unauthorized,
         ExternalErrorCodes.Forbidden => StatusCodes.Status403Forbidden,
-        ExternalErrorCodes.NotFound or ExternalErrorCodes.NotAvailable or ExternalErrorCodes.InstanceMismatch
-            => StatusCodes.Status404NotFound,
+        ExternalErrorCodes.NotFound => StatusCodes.Status404NotFound,
         ExternalErrorCodes.InternalError => StatusCodes.Status500InternalServerError,
         _ => StatusCodes.Status409Conflict
     };

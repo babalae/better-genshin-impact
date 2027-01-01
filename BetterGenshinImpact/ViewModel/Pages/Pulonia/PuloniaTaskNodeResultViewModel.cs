@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -87,7 +88,7 @@ public sealed class PuloniaTaskNodeResultViewModel : ObservableObject
     /// <summary>
     /// 重试时的轮次标记，例如“第 2 次尝试”；首次尝试为空。
     /// </summary>
-    public string? AttemptText => Attempt > 1 ? $"第 {Attempt} 次尝试" : null;
+    public string? AttemptText => Attempt > 1 ? string.Format(I18nService.Instance.Translate("第 {0} 次尝试"), Attempt) : null;
 
     /// <summary>
     /// 没有成功时的原因，显示在任务名下方；成功的任务为空，保持简洁。
@@ -110,7 +111,7 @@ public sealed class PuloniaTaskNodeResultViewModel : ObservableObject
     /// 执行器正常结束但无法确认游戏结果时，提醒用户到游戏里核对；其余情况为空。
     /// </summary>
     public string? VerificationNote => Result.OutcomeKind == PuloniaTaskOutcomeKind.ExecutedUnverified
-        ? "任务已经执行完，但无法自动确认游戏里的结果，请到游戏里核对。"
+        ? I18nService.Instance.Translate("任务已经执行完，但无法自动确认游戏里的结果，请到游戏里核对。")
         : null;
 
     /// <summary>
@@ -124,7 +125,7 @@ public sealed class PuloniaTaskNodeResultViewModel : ObservableObject
     public IReadOnlyList<PuloniaTaskHistoryField> SettingsFields { get; }
 
     /// <summary>
-    /// 能否从这个任务重新执行：运行已结束；切换账户步骤由每次运行自动安排，不能作为起点。
+    /// 能否从这个任务重新执行：运行已结束；切换账号步骤由每次运行自动安排，不能作为起点。
     /// </summary>
     public bool CanStartFrom { get; }
 
@@ -142,7 +143,7 @@ public sealed class PuloniaTaskNodeResultViewModel : ObservableObject
         TypeText = typeText;
         CanStartFrom = isRunFinished && result.TaskType != "genshin.account.prepare";
         _status = PuloniaTaskHistoryText.AttemptStatus(result);
-        GainText = PuloniaTaskHistoryText.Gains("获得 ", PuloniaTaskResultInterpreter.ReadGains(result));
+        GainText = PuloniaTaskHistoryText.Gains(I18nService.Instance.Translate("获得 "), PuloniaTaskResultInterpreter.ReadGains(result));
         ResultFields = PuloniaTaskResultInterpreter.ReadEntries(result)
             .Select(entry => new PuloniaTaskHistoryField(entry.Label, FormatValue(entry.Value)))
             .ToArray();
@@ -171,7 +172,7 @@ public sealed class PuloniaTaskNodeResultViewModel : ObservableObject
         foreach (var (path, origin) in task.ParameterSources.Where(item => item.Key.Contains('.')))
             if (CombatTeamText.DescribeRecordedSource(origin) is { } source)
                 fields.Add(new PuloniaTaskHistoryField(
-                    PuloniaTaskFieldNames.GetDisplayName(path.Split('.')[0]) + "的战斗队伍", source));
+                    PuloniaTaskFieldNames.GetDisplayName(path.Split('.')[0]) + I18nService.Instance.Translate("的战斗队伍"), source));
         return fields;
     }
 
@@ -184,7 +185,7 @@ public sealed class PuloniaTaskNodeResultViewModel : ObservableObject
     /// </summary>
     /// <param name="source">快照中记录的参数来源。</param>
     private static string? DescribeParameterSource(string source)
-        => CombatTeamText.DescribeRecordedSource(source) ?? (source == "settings" ? "共享设置" : null);
+        => CombatTeamText.DescribeRecordedSource(source) ?? (source == "settings" ? I18nService.Instance.Translate("共享设置") : null);
 
     /// <summary>
     /// 把结果或设置的值写成可读文字：对象逐行写成“名称：值”，数组用顿号连接，不展示 JSON。
@@ -195,7 +196,7 @@ public sealed class PuloniaTaskNodeResultViewModel : ObservableObject
         JObject item => string.Join("\n", item.Properties().Where(property => !IsEmpty(property.Value)).Select(FormatProperty)),
         JArray { Count: > 0 } items when items.All(item => item is JValue) => string.Join("、", items.Select(FormatValue)),
         JArray items => string.Join("\n", items.Select(item => FormatValue(item).Replace("\n", "，"))),
-        { Type: JTokenType.Boolean } => value.Value<bool>() ? "是" : "否",
+        { Type: JTokenType.Boolean } => value.Value<bool>() ? I18nService.Instance.Translate("是") : I18nService.Instance.Translate("否"),
         _ => value.ToString()
     };
 

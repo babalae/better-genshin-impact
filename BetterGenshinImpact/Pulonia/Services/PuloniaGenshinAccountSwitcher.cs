@@ -32,6 +32,8 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
 {
     /// <summary>整个登录准备的有限总时长。</summary>
     private static readonly TimeSpan PreparationBudget = TimeSpan.FromSeconds(180);
+    /// <summary>游戏启动后等待登录界面出现的上限，包括加载和检查更新。</summary>
+    private static readonly TimeSpan LoadingTimeout = TimeSpan.FromMinutes(10);
     /// <summary>键鼠响应与截图刷新等待时间。</summary>
     private const int ResponseDelayMilliseconds = 500;
     /// <summary>等待进入主界面期间，日志窗口提示的间隔。</summary>
@@ -41,20 +43,23 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
     public async Task<string> PrepareAsync(GameRuntime runtime, PuloniaGenshinAccountProfile account,
         CancellationToken ct)
     {
-        // 只有计划指定的账户才会进入账户准备，指定的账户必须填写 UID。
+        // 只有计划指定的账号才会进入账号准备，指定的账号必须填写 UID。
         if (!Regex.IsMatch(account.Uid ?? "", "^[0-9]{9,10}$"))
-            throw new InvalidOperationException("指定账户需要填写完整 UID，不能按未指定目标切换。");
-        // 不能切换的运行环境（云原神等）仍可以只读核验：游戏中已登录目标账户时照常运行
+            throw new InvalidOperationException("指定账号需要填写完整 UID，不能按未指定目标切换。");
+        // 不能切换的运行环境（云原神等）仍可以只读核验：游戏中已登录目标账号时照常运行
         var unsupportedReason = GetUnsupportedRuntimeReason(runtime);
+        using var recognition = new PuloniaGenshinAccountRecognition();
+        // 游戏刚启动时登录界面上没有 UID，等它出现后直接切换；加载的时间不计入准备时限
+        var isBeforeEntering = runtime.IsEntering && unsupportedReason is null
+                               && await WaitForLoadedAsync(runtime, recognition, ct).ConfigureAwait(false);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(PreparationBudget);
         try
         {
-            using var recognition = new PuloniaGenshinAccountRecognition();
             // 1. 在当前界面读取 UID，不按键
-            TaskControl.Logger.LogInformation("账户准备：正在核验当前登录的账户");
-            var current = await ReadStableUidAsync(runtime, [account.Uid!], budget.Token).ConfigureAwait(false);
-            if (current != account.Uid && unsupportedReason is null)
+            TaskControl.Logger.LogInformation(isBeforeEntering ? "账号准备：进入游戏前先换成“{Name}”" : "账号准备：正在核验当前登录的账号", account.Name);
+            var current = isBeforeEntering ? null : await ReadStableUidAsync(runtime, [account.Uid!], budget.Token).ConfigureAwait(false);
+            if (current != account.Uid && unsupportedReason is null && !isBeforeEntering)
             {
                 // 停在派蒙菜单或可关闭的游戏内界面时先返回主界面（登录界面不按 Esc）：读不到 UID 时再读一次，要切换时登出流程也从主界面开始
                 await ReturnFromGameMenuAsync(runtime, recognition, budget.Token).ConfigureAwait(false);
@@ -62,25 +67,16 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
             }
             if (current is not null && current == account.Uid)
             {
-                TaskControl.Logger.LogInformation("账户准备：账户已核验");
+                TaskControl.Logger.LogInformation("账号准备：账号已核验");
                 return current;
             }
-            // 2. 需要切换但本实例不能切换：不登出当前账户，运行进入待处理
+            // 2. 需要切换但本实例不能切换：不登出当前账号，运行进入待处理
             var problem = current is null ? $"读不到游戏里的 UID，不能确认登录的是“{account.Name}”" : $"游戏里登录的不是“{account.Name}”";
             if (unsupportedReason is not null)
-                throw new InvalidOperationException($"{problem}，而且本实例不能切换账户（{unsupportedReason}）。");
-            var hasLoginSelection = account.LoginMode switch
-            {
-                PuloniaGenshinAccountLoginMode.Image => account.ImagePath is not null,
-                PuloniaGenshinAccountLoginMode.ListText => !string.IsNullOrWhiteSpace(account.ListText),
-                PuloniaGenshinAccountLoginMode.Password => account.CredentialReference is not null,
-                PuloniaGenshinAccountLoginMode.Automatic => account.ImagePath is not null
-                    || !string.IsNullOrWhiteSpace(account.ListText) || account.CredentialReference is not null,
-                _ => false
-            };
-            if (!hasLoginSelection)
-                throw new InvalidOperationException($"{problem}，而且该账户没有填写登录资料，不能自动切换。请在账户窗口的“自动切换”中填写，或在游戏里登录该账户后重试。");
-            TaskControl.Logger.LogInformation("账户准备：正在切换到账户“{Name}”", account.Name);
+                throw new InvalidOperationException($"{problem}，而且这里不能切换账号（{unsupportedReason}）。");
+            if (!account.HasLoginData)
+                throw new InvalidOperationException($"{problem}，而且该账号没有填写登录资料，不能自动切换。请在“管理账号”窗口的“自动切换”中填写，或在游戏里登录该账号后重试。");
+            TaskControl.Logger.LogInformation("账号准备：正在切换到账号“{Name}”", account.Name);
             // 3. 先切换，再进入主界面重新核验 UID
             for (var attempt = 0; attempt < 2; attempt++)
             {
@@ -90,7 +86,7 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
                 current = await ReadStableUidAsync(runtime, [account.Uid!], budget.Token).ConfigureAwait(false);
                 if (current == account.Uid)
                 {
-                    TaskControl.Logger.LogInformation("账户准备：账户已核验");
+                    TaskControl.Logger.LogInformation("账号准备：账号已核验");
                     return account.Uid!;
                 }
             }
@@ -98,7 +94,7 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new InvalidOperationException("账户准备超过 180 秒，已停止并等待人工处理。");
+            throw new InvalidOperationException("账号准备超过 180 秒，已停止并等待人工处理。");
         }
     }
 
@@ -117,29 +113,29 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
     /// <inheritdoc />
     public async Task VerifyAsync(GameRuntime runtime, string expectedUid, CancellationToken ct)
     {
-        // 只有明确读到另一个 UID 才停止；加载、过场等界面读不到 UID，不能说明账户变了
+        // 只有明确读到另一个 UID 才停止；加载、过场等界面读不到 UID，不能说明账号变了
         if (await ReadStableUidAsync(runtime, [expectedUid], ct).ConfigureAwait(false) is { } uid && uid != expectedUid)
-            throw new InvalidOperationException($"游戏里登录的账户已变为 UID 尾号 {uid[^4..]}，不是本次运行的账户（尾号 {expectedUid[^4..]}），已停止后续游戏任务。");
+            throw new InvalidOperationException($"游戏里登录的账号已变为 UID 尾号 {uid[^4..]}，不是本次运行的账号（尾号 {expectedUid[^4..]}），已停止后续游戏任务。");
     }
 
     /// <summary>
-    /// 当前租约绑定的运行环境能否自动切换账户：只支持 PC 官服本机窗口与键鼠输入，避免把官服模板用于其他登录渠道。
+    /// 当前租约绑定的运行环境能否自动切换账号：只支持 PC 官服本机窗口与键鼠输入，避免把官服模板用于其他登录渠道。
     /// </summary>
     /// <param name="runtime">调用方租约持有的运行环境</param>
     /// <returns>不能切换的原因；可以切换时为 null</returns>
     private static string? GetUnsupportedRuntimeReason(GameRuntime runtime)
     {
         if (InputHub.Backend is not Win32InputBackend)
-            return "自动切换账户只支持本机 PC 官服窗口，云原神实例不能切换账户";
+            return "自动切换账号只支持 PC 官服，云原神不能切换账号";
         User32.GetWindowThreadProcessId(runtime.Window.Handle, out var processId);
         using var process = Process.GetProcessById((int)processId);
         // B 服同为 YuanShen 进程，但登录界面与官服模板不同，会在模板匹配阶段停止而不会误操作，因此不再读取 config.ini 区分渠道。
         return string.Equals(process.ProcessName, "YuanShen", StringComparison.OrdinalIgnoreCase)
             ? null
-            : "自动切换账户只支持本机 PC 官服";
+            : "自动切换账号只支持 PC 官服";
     }
 
-    /// <summary>要求当前租约绑定 PC 官服本机窗口，供采集账户图片等必须操作登录界面的功能使用。</summary>
+    /// <summary>要求当前租约绑定 PC 官服本机窗口，供采集账号图片等必须操作登录界面的功能使用。</summary>
     /// <param name="runtime">调用方租约持有的运行环境</param>
     private static void EnsureSupportedRuntime(GameRuntime runtime)
     {
@@ -149,7 +145,7 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
 
     /// <summary>
     /// 在独立的新截图中连续读取两次完整 UID，识别失败不当作 UID 为零。
-    /// UID 在游戏内各界面的右下角都显示，因此不要求停在主界面；登录相关界面可能还留着上一个账户的 UID，不采用。
+    /// UID 在游戏内各界面的右下角都显示，因此不要求停在主界面；登录相关界面可能还留着上一个账号的 UID，不采用。
     /// </summary>
     /// <param name="runtime">调用方租约持有的运行环境。</param>
     /// <param name="preferred">预期的 UID：读到其中之一立即返回，读到其他 UID 时继续识别剩余的帧；为空时读到即返回。</param>
@@ -187,7 +183,7 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
         return other;
     }
 
-    /// <summary>是否停在登录相关界面（开门、账户选择、账户列表、密码表单或没有账户）；主界面直接返回 false。</summary>
+    /// <summary>是否停在登录相关界面（开门、账号选择、账号列表、密码表单或没有账号）；主界面直接返回 false。</summary>
     /// <param name="frame">当前截图。</param>
     private static bool IsLoginScreen(ImageRegion frame)
     {
@@ -198,6 +194,28 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
             or PuloniaGenshinAccountScreenState.PasswordForm or PuloniaGenshinAccountScreenState.NoAccount;
     }
 
+    /// <summary>
+    /// 等到游戏加载完，出现登录界面或主界面。
+    /// </summary>
+    /// <returns>是否停在进入游戏之前的界面</returns>
+    /// <exception cref="InvalidOperationException">一直没有加载完</exception>
+    private static async Task<bool> WaitForLoadedAsync(GameRuntime runtime, PuloniaGenshinAccountRecognition recognition, CancellationToken ct)
+    {
+        TaskControl.Logger.LogInformation("账号准备：正在等待原神加载");
+        var waited = Stopwatch.StartNew();
+        while (waited.Elapsed < LoadingTimeout)
+        {
+            using (var frame = runtime.CaptureToRectArea())
+            {
+                var state = DetectState(frame, recognition);
+                if (state != PuloniaGenshinAccountScreenState.Unknown)
+                    return state is not (PuloniaGenshinAccountScreenState.MainUi or PuloniaGenshinAccountScreenState.Menu);
+            }
+            await Task.Delay(ResponseDelayMilliseconds, ct).ConfigureAwait(false);
+        }
+        throw new InvalidOperationException("原神启动后一直没有出现登录界面，请查看是否需要更新或网络有问题。");
+    }
+
     /// <summary>识别验证码及明确登录错误，不重复提交凭据。</summary>
     private static void CheckLoginFailure(ImageRegion frame, PuloniaGenshinAccountRecognition recognition)
     {
@@ -206,7 +224,7 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
         var ocr = RecognitionObject.Ocr(PuloniaGenshinAccountRecognition.Scale(frame, new Rect(450, 160, 1020, 780)));
         using var pen = ocr.DrawOnWindowPen;
         using var text = frame.Find(ocr);
-        // 正则匹配游戏登录界面上的原文（“账号或密码错误”等），不能随界面用词改为“账户”。
+        // 正则匹配游戏登录界面上的原文（“账号或密码错误”等），不能随界面用词改变。
         if (Regex.IsMatch(text.Text, "密码错误|账号或密码错误|账号不存在|账号被冻结|登录失败|安全验证|人机验证|验证码"))
             throw new InvalidOperationException("登录出现验证码、安全验证或账号密码错误，请人工处理。");
     }
@@ -237,7 +255,7 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
             }
             await Task.Delay(ResponseDelayMilliseconds, ct).ConfigureAwait(false);
         }
-        throw new InvalidOperationException("无法到达账户选择界面，请人工检查登录状态。");
+        throw new InvalidOperationException("无法到达账号选择界面，请人工检查登录状态。");
     }
 
     /// <summary>按配置选择账号；只有目标未找到时才使用可选的密码备用。</summary>
@@ -261,7 +279,7 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
         }
         if (account.LoginMode is not (PuloniaGenshinAccountLoginMode.Automatic or PuloniaGenshinAccountLoginMode.Password)
             || account.CredentialReference is null)
-            throw new InvalidOperationException("未找到目标账户，请在账户窗口更新账户图片或登录列表文字。");
+            throw new InvalidOperationException("未找到目标账号，请在“管理账号”窗口更新账号图片或登录列表文字。");
         await LoginWithPasswordAsync(runtime, account, recognition, ct).ConfigureAwait(false);
     }
 
@@ -286,7 +304,7 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
                 var matches = frame.FindMulti(template);
                 try
                 {
-                    if (matches.Count > 1) throw new InvalidOperationException("账户图片匹配到多个候选，请重新采集更明确的账户标识。");
+                    if (matches.Count > 1) throw new InvalidOperationException("账号图片匹配到多个候选，请重新采集更明确的账号标识。");
                     if (matches.Count == 1)
                     {
                         matches[0].Click();
@@ -324,7 +342,7 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
             try
             {
                 var matches = results.Where(result => MatchesListText(result.Text, target)).ToArray();
-                if (matches.Length > 1) throw new InvalidOperationException("登录列表中有多个匹配项，请改用账户图片或密码登录。");
+                if (matches.Length > 1) throw new InvalidOperationException("登录列表中有多个匹配项，请改用账号图片或密码登录。");
                 if (matches.Length == 1)
                 {
                     matches[0].Click();
@@ -343,7 +361,7 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
         PuloniaGenshinAccountRecognition recognition, CancellationToken ct)
     {
         var credential = CredentialManagerHelper.ReadCredential(account.CredentialReference!)
-                         ?? throw new InvalidOperationException("登录凭据不存在，请在账户窗口重新填写账号和密码并保存。");
+                         ?? throw new InvalidOperationException("登录凭据不存在，请在“管理账号”窗口重新填写登录账号和密码并保存。");
         var alreadyInForm = false;
         using (var frame = runtime.CaptureToRectArea())
         {
@@ -406,10 +424,10 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
             if (waited.Elapsed >= nextHintAt)
             {
                 if (nextHintAt == TimeSpan.Zero)
-                    TaskControl.Logger.LogInformation("账户准备：当前不在游戏主界面，正在等待进入主界面（账户准备最长 {Seconds} 秒）。如果游戏停在对话、过场等界面，请手动返回主界面",
+                    TaskControl.Logger.LogInformation("账号准备：当前不在游戏主界面，正在等待进入主界面（账号准备最长 {Seconds} 秒）。如果游戏停在对话、过场等界面，请手动返回主界面",
                         (int)PreparationBudget.TotalSeconds);
                 else
-                    TaskControl.Logger.LogInformation("账户准备：仍在等待进入游戏主界面，已等待 {Seconds} 秒", (int)waited.Elapsed.TotalSeconds);
+                    TaskControl.Logger.LogInformation("账号准备：仍在等待进入游戏主界面，已等待 {Seconds} 秒", (int)waited.Elapsed.TotalSeconds);
                 nextHintAt += WaitingHintInterval;
             }
             await Task.Delay(ResponseDelayMilliseconds, ct).ConfigureAwait(false);
@@ -441,7 +459,7 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
     /// <summary>提示并按 Esc 返回主界面；返回主界面任务自带按键后的等待，是否成功由调用方重新识别。</summary>
     private static async Task ReturnMainUiFromMenuAsync(GameRuntime runtime, CancellationToken ct)
     {
-        TaskControl.Logger.LogInformation("账户准备：当前在游戏内菜单，正在按 Esc 返回主界面");
+        TaskControl.Logger.LogInformation("账号准备：当前在游戏内菜单，正在按 Esc 返回主界面");
         await new ReturnMainUiTask(runtime).Start(ct).ConfigureAwait(false);
     }
 
@@ -514,7 +532,7 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
         budget.CancelAfter(PreparationBudget);
         using var recognition = new PuloniaGenshinAccountRecognition();
         var uid = await ReadStableUidAsync(runtime, [], budget.Token).ConfigureAwait(false)
-                  ?? throw new InvalidOperationException("读不到游戏里的 UID，请先登录待采集的账户。");
+                  ?? throw new InvalidOperationException("读不到游戏里的 UID，请先登录待采集的账号。");
         // UID 可以在其他界面读到，登出流程仍要从主界面开始
         await ReturnFromGameMenuAsync(runtime, recognition, budget.Token).ConfigureAwait(false);
         await GoToAccountSelectionAsync(runtime, recognition, budget.Token).ConfigureAwait(false);
@@ -524,7 +542,7 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
         using (var frame = runtime.CaptureToRectArea())
         {
             if (!Exists(frame, recognition, "EnterGame") || !Exists(frame, recognition, "LoginOther"))
-                throw new InvalidOperationException("采集账户标识需要收起登录列表并显示进入游戏按钮，请返回主界面后重试。");
+                throw new InvalidOperationException("采集账号标识需要收起登录列表并显示进入游戏按钮，请返回主界面后重试。");
         }
         // 账号图片统一为 1080p 参考尺寸，运行时按实际截图宽度缩放。
         byte[] png;

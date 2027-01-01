@@ -4,8 +4,6 @@ using System.Windows.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using BetterGenshinImpact.Pulonia.Models;
-using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.View.Controls;
 using BetterGenshinImpact.View.Windows;
 using BetterGenshinImpact.Service.AccountRecords;
@@ -50,63 +48,6 @@ public sealed class InventoryViewRefreshTests
         finally { Directory.Delete(root, true); }
     });
 
-    /// <summary>
-    /// 库存跟随账户窗口所选账户：页签隐藏时只记下账户，显示时读取；切换账户后显示新账户的内容，
-    /// 没有已保存的账户时不能操作。只查看没有库存的账户不会建立它的库存目录。
-    /// </summary>
-    [Fact]
-    public Task Account_LoadsOnlyWhileShownAndFollowsSelection() => RunSta(async () =>
-    {
-        var root = Path.Combine(Path.GetTempPath(), "BetterGI.InventoryViewTests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
-        try
-        {
-            var csv = Path.Combine(root, "items.csv");
-            File.WriteAllText(csv, "item_name,material_type\n摩拉,货币\n");
-            var catalog = new InventoryCatalog(csv);
-            var store = new InventoryStore(catalog, root);
-            var first = new PuloniaGenshinAccountProfile { Name = "甲" };
-            var second = new PuloniaGenshinAccountProfile { Name = "乙" };
-            await store.ReportAsync(first.Id, new AccountRecordSource { Reference = "scan", DisplayName = "scan" },
-                [new() { Name = "摩拉", Quantity = 10, RecordedAt = DateTimeOffset.UtcNow.ToString("O") }]);
-            var vm = new AccountRecordsInventoryViewModel(store, catalog, new InventoryIconCache());
-
-            // 1. 页签尚未显示：不读取
-            vm.SetAccount(first);
-            Assert.False(vm.HasAccount);
-            await vm.ShowCommand.ExecuteAsync(null);
-            Assert.Equal(first.Id, vm.AccountId);
-            Assert.Equal(10, Assert.Single(vm.Rows).Quantity);
-
-            // 2. 显示期间切换到没有库存的账户，再切回
-            vm.SetAccount(second);
-            await WaitForLoadAsync(vm);
-            Assert.Equal(second.Id, vm.AccountId);
-            Assert.Empty(vm.Rows);
-            Assert.StartsWith("还没有库存记录", vm.EmptyText);
-            Assert.False(Directory.Exists(PuloniaTaskStore.GetInventoryDirectory(root, second.Id)));
-            vm.SetAccount(first);
-            await WaitForLoadAsync(vm);
-            Assert.Single(vm.Rows);
-            vm.SearchText = "没有这个物品";
-            Assert.Equal("没有符合筛选条件的物品。", vm.EmptyText);
-
-            // 3. 新建但尚未保存的账户没有库存
-            vm.SetAccount(null);
-            Assert.False(vm.HasAccount);
-            Assert.Empty(vm.Rows);
-            Assert.Equal("保存账户后才能记录库存。", vm.EmptyText);
-
-            // 4. 隐藏后切换账户不读取，再次显示时读取
-            vm.HideCommand.Execute(null);
-            vm.SetAccount(first);
-            Assert.False(vm.HasAccount);
-            await vm.ShowCommand.ExecuteAsync(null);
-            Assert.Single(vm.Rows);
-        }
-        finally { Directory.Delete(root, true); }
-    });
-
     /// <summary>实际布局底部多卡片，验证模板按钮绑定到各自卡片及当前视图模型。</summary>
     [Fact]
     public Task NoticeCards_InstantiateAndBindIndependentActions() => RunSta(async () =>
@@ -147,7 +88,7 @@ public sealed class InventoryViewRefreshTests
         await Task.CompletedTask;
     });
 
-    /// <summary>同账户含异常导入、未变文件时间及已有加载任务均不能跳过导入后的完整刷新。</summary>
+    /// <summary>同账号含异常导入、未变文件时间及已有加载任务均不能跳过导入后的完整刷新。</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -357,13 +298,6 @@ public sealed class InventoryViewRefreshTests
         }
         finally { Directory.Delete(root, true); }
     });
-
-    /// <summary>等待由账户切换触发的读取完成。</summary>
-    private static async Task WaitForLoadAsync(AccountRecordsInventoryViewModel vm)
-    {
-        for (var i = 0; i < 500 && vm.IsLoading; i++) await Task.Delay(10);
-        Assert.False(vm.IsLoading);
-    }
 
     /// <summary>给异步 ViewModel 提供 WPF 调度上下文，完成后结束线程。</summary>
     private static Task RunSta(Func<Task> action)

@@ -1,13 +1,14 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Recognition.Ncnn;
 using BetterGenshinImpact.Core.Recognition.OCR.Engine;
 using BetterGenshinImpact.Core.Recognition.OCR.Paddle;
 using BetterGenshinImpact.Core.Recognition.ONNX;
-using Compunet.YoloSharp.Metadata;
-using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using Xunit;
 using Image = SixLabors.ImageSharp.Image;
@@ -86,18 +87,67 @@ public class NcnnBackendInferenceTests
         Assert.True(float.IsFinite(result.Score));
     }
 
+    /// <summary>并行识别两行时各用各的输入，不互相覆盖。用替身让两次推理同时进行，不依赖运行库和模型。</summary>
     [Fact]
-    public void BackendRouter_RegisteredModels_ContainsSevenBuiltinModels()
+    public void OcrRec_Ncnn_ParallelLinesKeepTheirOwnInput()
     {
-        var registered = new[]
+        var directory = Directory.CreateTempSubdirectory("bgi-ncnn-").FullName;
+        try
         {
-            BgiOnnxModel.BgiWorld, BgiOnnxModel.BgiFish, BgiOnnxModel.BgiMine, BgiOnnxModel.BgiTree,
-            BgiOnnxModel.BgiQClassify, BgiOnnxModel.BgiAvatarSide, BgiOnnxModel.BgiEClassify
-        };
-        foreach (var model in registered)
-        {
-            Assert.True(NcnnYoloBackend.IsRegistered(model), $"{model.Name} 未登记 ncnn");
+            File.WriteAllText(Path.Combine(directory, "rec_dyn.param"), "");
+            File.WriteAllText(Path.Combine(directory, "rec_dyn.bin"), "");
+            using var shim = new OverlappingShim();
+            var tuning = NcnnTuningSettings.CreateDefault();
+            tuning.ParallelSessions = 2;
+            using var rec = new NcnnRec(shim, directory, ["a"], tuning, -1);
+            using var dark = new OpenCvSharp.Mat(48, 32, OpenCvSharp.MatType.CV_8UC3, OpenCvSharp.Scalar.All(0));
+            using var light = new OpenCvSharp.Mat(48, 32, OpenCvSharp.MatType.CV_8UC3, OpenCvSharp.Scalar.All(255));
+            rec.Run([dark, light]);
+            Assert.Equal([-1f, 1f], shim.Inputs.Order());
         }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
+    /// <summary>等两次推理都开始后才读取输入的替身。</summary>
+    private sealed class OverlappingShim : INcnnShim
+    {
+        /// <summary>等两次推理都开始。</summary>
+        private readonly Barrier _barrier = new(2);
+
+        /// <summary>已经建立的会话数量，用作句柄。</summary>
+        private int _count;
+
+        /// <summary>各次推理看到的第一个输入值。</summary>
+        public ConcurrentBag<float> Inputs { get; } = [];
+
+        /// <inheritdoc />
+        public nint Create(NcnnNetOptions options) => Interlocked.Increment(ref _count);
+
+        /// <inheritdoc />
+        public void Destroy(nint handle)
+        {
+        }
+
+        /// <inheritdoc />
+        public string[] QueryInputBlobs(nint handle) => ["in0"];
+
+        /// <inheritdoc />
+        public string[] QueryOutputBlobs(nint handle) => ["out0"];
+
+        /// <inheritdoc />
+        public IReadOnlyList<NcnnOutput> InferEx(nint handle, IReadOnlyList<NcnnInput> inputs, IReadOnlyList<string> outputNames,
+            NcnnExtractorOptions? extractor = null)
+        {
+            Assert.True(_barrier.SignalAndWait(TimeSpan.FromSeconds(10)));
+            Inputs.Add(inputs[0].FloatData![0]);
+            return [new NcnnOutput(null!, new float[8])];
+        }
+
+        /// <inheritdoc />
+        public void Dispose() => _barrier.Dispose();
     }
 
     private static (string param, string bin) NcnnYoloBackendPaths(BetterGenshinImpact.Core.Recognition.ONNX.BgiOnnxModel model)

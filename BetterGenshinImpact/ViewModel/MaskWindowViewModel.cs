@@ -1,6 +1,5 @@
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Mask;
-using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.AutoSkip;
 using BetterGenshinImpact.GameTask.SkillCd;
 using BetterGenshinImpact.GuideRoute.Mask;
@@ -51,11 +50,21 @@ namespace BetterGenshinImpact.ViewModel
         private readonly ILogger<MaskWindowViewModel> _logger;
         private readonly OverlayMetricsService _overlayMetricsService;
         private readonly IMaskMapPointService _maskMapPointService;
+
+        /// <summary>
+        /// 神瞳与宝箱的拾取记录，决定点位是否显示为已拾取
+        /// </summary>
+        private readonly MapPickupService _mapPickups;
         private readonly IMaskWindowSnapshotSource<MaskWindowDrawingSnapshot> _drawingSource;
         private readonly IMaskWindowSnapshotSource<MaskWindowMapSnapshot> _mapSource;
         private readonly UiCoalescer _drawingCoalescer;
         private readonly UiCoalescer _mapCoalescer;
         private readonly UiCoalescer _metricsCoalescer;
+
+        /// <summary>
+        /// 拾取记录变化或换了账号后，合并刷新点位的拾取状态
+        /// </summary>
+        private readonly UiCoalescer _pickupCoalescer;
         private OverlayMetricsSnapshot? _pendingMetricsSnapshot;
         private string? _pendingFps;
 
@@ -272,6 +281,12 @@ namespace BetterGenshinImpact.ViewModel
         private MapTypes _pointsMapType = MapTypes.Teyvat;
 
         private readonly HashSet<string> _hiddenMapPointIds = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// 已拾取的点位编号及其对应的拾取记录，取消标记时删除这些记录
+        /// </summary>
+        private Dictionary<string, List<MapPickupRecord>> _pickupsByPointId = [];
+
         private readonly SemaphoreSlim _iconLoadSemaphore = new(10, 10);
         private bool _isRestoringMapMaskState;
         private bool _metricsSubscribed;
@@ -305,6 +320,7 @@ namespace BetterGenshinImpact.ViewModel
             IConfigService configService,
             OverlayMetricsService overlayMetricsService,
             IMaskMapPointService maskMapPointService,
+            MapPickupService mapPickups,
             IMaskWindowSnapshotSource<MaskWindowDrawingSnapshot> drawingSource,
             IMaskWindowSnapshotSource<MaskWindowMapSnapshot> mapSource,
             IMaskWindowSnapshotSource<MapRouteScene> routeSource,
@@ -313,9 +329,11 @@ namespace BetterGenshinImpact.ViewModel
             GameRuntimeService runtimeService,
             IMaskWindowDrawingBoard drawingBoard)
         {
-            Config = configService.Get();
+            // 遮罩反映正在运行的触发器，任务运行期间不随界面切换账号
+            Config = configService.Runtime;
             _overlayMetricsService = overlayMetricsService;
             _maskMapPointService = maskMapPointService;
+            _mapPickups = mapPickups;
             _drawingSource = drawingSource;
             _mapSource = mapSource;
             _logger = logger;
@@ -328,6 +346,8 @@ namespace BetterGenshinImpact.ViewModel
             _drawingCoalescer = new UiCoalescer(() => Drawing = _drawingSource.Current, DrawingRefreshInterval);
             _mapCoalescer = new UiCoalescer(ApplyMapSnapshot);
             _metricsCoalescer = new UiCoalescer(ApplyPendingMetrics, priority: DispatcherPriority.Background);
+            _pickupCoalescer = new UiCoalescer(ApplyMapPointPickupStates);
+            _mapPickups.Changed += _pickupCoalescer.Request;
             _drawingSource.Changed += _drawingCoalescer.Request;
             _mapSource.Changed += _mapCoalescer.Request;
             // 路线由跟跑服务限频写入，这里只切换到界面线程
@@ -336,12 +356,13 @@ namespace BetterGenshinImpact.ViewModel
             var pointerCoalescer = new UiCoalescer(() => PointerScene = pointerSource.Current);
             pointerSource.Changed += pointerCoalescer.Request;
             Config.MaskWindowConfig.PropertyChanged += OnMaskWindowConfigPropertyChanged;
-            Config.AutoSkipConfig.PropertyChanged += OnAutoSkipConfigPropertyChanged;
-            Config.SkillCdConfig.PropertyChanged += OnSkillCdConfigPropertyChanged;
-            Config.MapMaskConfig.PropertyChanged += OnMapMaskConfigPropertyChanged;
+            Config.ObserveAccount(account => account.AutoSkipConfig, OnAutoSkipConfigPropertyChanged);
+            Config.ObserveAccount(account => account.SkillCdConfig, OnSkillCdConfigPropertyChanged);
+            Config.ObserveAccount(account => account.MapMaskConfig, OnMapMaskConfigPropertyChanged);
             DrawingStyle = CreateDrawingStyle();
 
             PointInfoPopup.ToggleHiddenRequested += (_, point) => ToggleMapPointHidden(point);
+            PointInfoPopup.TogglePickedUpRequested += (_, point) => ToggleMapPointPickedUp(point);
 
             WeakReferenceMessenger.Default.Register<PropertyChangedMessage<object>>(this, (sender, msg) =>
             {
@@ -438,7 +459,7 @@ namespace BetterGenshinImpact.ViewModel
         /// </summary>
         private void OnAutoSkipConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(AutoSkipConfig.SynopsisEnabled))
+            if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(AutoSkipConfig.SynopsisEnabled))
             {
                 OnPropertyChanged(nameof(IsSynopsisLayoutVisible));
             }
@@ -466,7 +487,14 @@ namespace BetterGenshinImpact.ViewModel
         /// </summary>
         private void OnMapMaskConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(MapMaskConfig.MiniMapMaskEnabled))
+            if (string.IsNullOrEmpty(e.PropertyName))
+            {
+                // 换了账号；可能在任务线程上触发，点位随合并刷新在界面线程上重新决定
+                OnPropertyChanged(nameof(IsMiniMapMaskVisible));
+                _mapCoalescer.Request();
+                _pickupCoalescer.Request();
+            }
+            else if (e.PropertyName == nameof(MapMaskConfig.MiniMapMaskEnabled))
             {
                 OnPropertyChanged(nameof(IsMiniMapMaskVisible));
                 RestoreMapPointsForMiniMap();
@@ -489,6 +517,10 @@ namespace BetterGenshinImpact.ViewModel
         {
             switch (e.PropertyName)
             {
+                case null or "":
+                    OnPropertyChanged(nameof(IsSkillCdLayoutVisible));
+                    UpdateSkillCdLayout();
+                    break;
                 case nameof(SkillCdConfig.Enabled):
                     OnPropertyChanged(nameof(IsSkillCdLayoutVisible));
                     break;
@@ -557,11 +589,11 @@ namespace BetterGenshinImpact.ViewModel
             // VM 是单例，窗口重建后 Loaded 会再次触发，避免重复添加
             if (StatusList.Count == 0)
             {
-                StatusList.Add(new StatusItem("\uf256 拾取", Config.AutoPickConfig));
-                StatusList.Add(new StatusItem("\uf075 剧情", Config.AutoSkipConfig));
-                StatusList.Add(new StatusItem("\ue5c8 邀约", Config.AutoSkipConfig, "AutoHangoutEventEnabled"));
-                StatusList.Add(new StatusItem("\uf578 钓鱼", Config.AutoFishingConfig));
-                StatusList.Add(new StatusItem("\uf3c5 传送", Config.QuickTeleportConfig));
+                StatusList.Add(new StatusItem("\uf256 拾取", Config, account => account.AutoPickConfig));
+                StatusList.Add(new StatusItem("\uf075 剧情", Config, account => account.AutoSkipConfig));
+                StatusList.Add(new StatusItem("\ue5c8 邀约", Config, account => account.AutoSkipConfig, "AutoHangoutEventEnabled"));
+                StatusList.Add(new StatusItem("\uf578 钓鱼", Config, account => account.AutoFishingConfig));
+                StatusList.Add(new StatusItem("\uf3c5 传送", Config, account => account.QuickTeleportConfig));
             }
         }
 
@@ -675,9 +707,8 @@ namespace BetterGenshinImpact.ViewModel
         /// </summary>
         private void RecalculateScaleTo1080PRatio()
         {
-            // 截图器未启动时句柄为 0，取不到客户区，保留上次的值
-            var gameScreenRect = SystemControl.GetGameScreenRect(_runtimeService.Current?.Window.Handle ?? 0);
-            if (gameScreenRect.Width > 0 && gameScreenRect.Height > 0)
+            // 截图器未启动时没有游戏窗口，保留上次的值
+            if (_runtimeService.Current?.Window.Viewport is { Width: > 0, Height: > 0 } gameScreenRect)
             {
                 // 取宽高缩放比中的较小值，与 SystemInfo.ScaleTo1080PRatio / GameCaptureRegion.DeriveTo1080P 保持一致
                 ScaleTo1080PRatio = Math.Min(gameScreenRect.Width / 1920d, gameScreenRect.Height / 1080d);
@@ -1469,6 +1500,7 @@ namespace BetterGenshinImpact.ViewModel
                 return;
             }
 
+            UpdatePointInfoPopupPickupState(point);
             await PointInfoPopup.ShowAsync(point, args!.AnchorPosition, ResolvePointTitle(point), IsMapPointHidden(point));
         }
 
@@ -1557,14 +1589,97 @@ namespace BetterGenshinImpact.ViewModel
         {
             LoadHiddenMapPointKeysFromStorage();
             var pointList = points.ToList();
+            var provider = Config.MapMaskConfig.MapPointApiProvider;
+            var pickupItems = MapPointLabels.ToDictionary(x => x.LabelId, x => MapPickupItem.FromLabel(x, provider)?.Name);
             foreach (var point in pointList)
             {
                 point.IsHidden = IsMapPointHidden(point);
+                point.PickupItem = pickupItems.GetValueOrDefault(point.LabelId);
             }
 
+            UpdatePickupStates(pointList);
             MapPoints = new ObservableCollection<MaskMapPoint>(pointList);
             NotifyMapPointVisibilityPropertiesChanged();
             SyncPointInfoPopupHiddenState();
+        }
+
+        /// <summary>
+        /// 拾取记录变化或换了账号后，更新点位的拾取状态并重绘
+        /// </summary>
+        private void ApplyMapPointPickupStates()
+        {
+            var pointList = MapPoints.ToList();
+            UpdatePickupStates(pointList);
+            MapPoints = new ObservableCollection<MaskMapPoint>(pointList);
+            UpdatePointInfoPopupPickupState(PointInfoPopup.CurrentPoint);
+        }
+
+        /// <summary>
+        /// 按当前账号的拾取记录，设置点位是否已拾取
+        /// </summary>
+        private void UpdatePickupStates(IReadOnlyCollection<MaskMapPoint> points)
+        {
+            _pickupsByPointId = [];
+            if (points.Any(x => x.PickupItem != null))
+            {
+                try
+                {
+                    _pickupsByPointId = MapPickupService.Match(_mapPickups.Load(Config.Account), _pointsMapType, points);
+                }
+                catch (Exception e)
+                {
+                    _logger.LogWarning(e, "读取拾取记录失败");
+                }
+            }
+
+            foreach (var point in points)
+            {
+                point.IsPickedUp = _pickupsByPointId.ContainsKey(point.Id);
+            }
+        }
+
+        /// <summary>
+        /// 手动切换点位的拾取标记：标记时在点位的位置新增一条记录，取消时删除对应到该点位的全部记录
+        /// </summary>
+        private void ToggleMapPointPickedUp(MaskMapPoint? point)
+        {
+            if (point?.PickupItem == null)
+            {
+                return;
+            }
+
+            try
+            {
+                if (_pickupsByPointId.TryGetValue(point.Id, out var records))
+                {
+                    _mapPickups.Remove(Config.Account, records);
+                }
+                else
+                {
+                    _mapPickups.Add(Config.Account, new MapPickupRecord(point.PickupItem, _pointsMapType,
+                        [new MapPickupPosition(point.GameX, point.GameY)], DateTimeOffset.Now));
+                }
+            }
+            catch (Exception e)
+            {
+                _logger.LogError(e, "保存拾取标记失败");
+            }
+        }
+
+        /// <summary>
+        /// 更新点位详情弹窗中的拾取状态，以及同类点位的拾取数量
+        /// </summary>
+        private void UpdatePointInfoPopupPickupState(MaskMapPoint? point)
+        {
+            if (point == null)
+            {
+                return;
+            }
+
+            var sameItemPoints = MapPoints.Where(x => x.PickupItem == point.PickupItem).ToList();
+            PointInfoPopup.CanMarkPickup = point.PickupItem != null;
+            PointInfoPopup.IsCurrentPointPickedUp = _pickupsByPointId.ContainsKey(point.Id);
+            PointInfoPopup.PickupSummary = $"{sameItemPoints.Count(x => x.IsPickedUp)}/{sameItemPoints.Count}";
         }
 
         private void ApplyMapPointHiddenStates()

@@ -29,6 +29,11 @@ public partial class MaskMapPointInfoPopupViewModel : ObservableObject
 
     public event EventHandler<MaskMapPoint?>? ToggleHiddenRequested;
 
+    /// <summary>
+    /// 用户点击“标记已拾取”或“取消标记”
+    /// </summary>
+    public event EventHandler<MaskMapPoint?>? TogglePickedUpRequested;
+
     [ObservableProperty] private bool _isOpen;
     [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private bool _isTextLoading;
@@ -37,6 +42,22 @@ public partial class MaskMapPointInfoPopupViewModel : ObservableObject
     [ObservableProperty] private string _title = string.Empty;
     [ObservableProperty] private MaskMapPoint? _currentPoint;
     [ObservableProperty] private bool _isCurrentPointHidden;
+
+    /// <summary>
+    /// 当前点位是否为可记录拾取的神瞳或宝箱
+    /// </summary>
+    [ObservableProperty] private bool _canMarkPickup;
+
+    /// <summary>
+    /// 当前点位是否已拾取
+    /// </summary>
+    [ObservableProperty] private bool _isCurrentPointPickedUp;
+
+    /// <summary>
+    /// 当前地图上同类点位的“已拾取数/总数”
+    /// </summary>
+    [ObservableProperty] private string _pickupSummary = string.Empty;
+
     [ObservableProperty] private string _text = string.Empty;
     [ObservableProperty] private IReadOnlyList<MaskMapLink> _urlList = Array.Empty<MaskMapLink>();
     [ObservableProperty] private bool _hasUrlList;
@@ -304,6 +325,15 @@ public partial class MaskMapPointInfoPopupViewModel : ObservableObject
     private void ToggleHidden()
     {
         ToggleHiddenRequested?.Invoke(this, CurrentPoint);
+    }
+
+    /// <summary>
+    /// 切换当前点位的拾取标记，由遮罩的 ViewModel 保存
+    /// </summary>
+    [RelayCommand]
+    private void TogglePickedUp()
+    {
+        TogglePickedUpRequested?.Invoke(this, CurrentPoint);
     }
 
     [RelayCommand]

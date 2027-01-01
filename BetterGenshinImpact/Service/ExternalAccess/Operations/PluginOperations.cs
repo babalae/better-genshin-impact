@@ -22,17 +22,20 @@ public sealed record UpdatePluginRequest([property: Description("插件 ID，取
 /// <param name="State">状态。</param>
 /// <param name="Error">不可用的原因。</param>
 /// <param name="PendingVersion">重启后替换的新版本。</param>
-public sealed record PluginDto(string Id, string Name, string Version, string Description, PluginState State, string? Error, string? PendingVersion);
+/// <param name="Patch">是否为补丁插件，启用和停用在重启后生效。</param>
+/// <param name="RestartRequired">补丁插件的启用或停用是否要重启后才生效；此时状态仍是重启前的。</param>
+public sealed record PluginDto(string Id, string Name, string Version, string Description, PluginState State, string? Error, string? PendingVersion,
+    bool Patch, bool RestartRequired);
 
 /// <summary>已安装插件的查询和启停。安装和卸载会改变程序代码，只在界面操作。</summary>
 public sealed class PluginOperations(PluginManager plugins) : IExternalOperations
 {
     /// <summary>列出已安装的插件。</summary>
-    [ExternalOperation("plugins.list", ExternalAccessLevel.Read, "列出已安装的插件和状态")]
+    [ExternalOperation("plugins.list", ExternalEffect.Read, "列出已安装的插件和状态", Permission = ExternalPermission.Software)]
     public Task<PluginDto[]> ListAsync() => ExternalDispatch.OnUiAsync(() => plugins.Plugins.Select(ToDto).ToArray());
 
     /// <summary>启用或停用插件。</summary>
-    [ExternalOperation("plugins.update", ExternalAccessLevel.Manage, "启用或停用一个已安装的插件")]
+    [ExternalOperation("plugins.update", ExternalEffect.Manage, "启用或停用一个已安装的插件；补丁插件在重启后生效", Permission = ExternalPermission.Software)]
     public async Task<PluginDto> UpdateAsync(UpdatePluginRequest request)
     {
         PluginDto? result = null;
@@ -55,5 +58,10 @@ public sealed class PluginOperations(PluginManager plugins) : IExternalOperation
 
     /// <summary>转换为对外数据。</summary>
     private static PluginDto ToDto(PluginEntry plugin) => new(plugin.Manifest.Id, plugin.Manifest.Name, plugin.Manifest.Version,
-        plugin.Manifest.Description, plugin.State, plugin.Error, plugin.PendingVersion);
+        plugin.Manifest.Description, plugin.State, plugin.Error, plugin.PendingVersion, plugin.Manifest.Patch, IsRestartRequired(plugin));
+
+    /// <summary>补丁插件的启用列表与正在运行的状态是否不一致。加载失败、安全模式等情况由状态本身说明。</summary>
+    private static bool IsRestartRequired(PluginEntry plugin) => plugin.Manifest.Patch
+        && plugin.State is (PluginState.Enabled or PluginState.Disabled)
+        && plugin.IsEnabledInConfig != (plugin.State == PluginState.Enabled);
 }

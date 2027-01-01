@@ -119,6 +119,13 @@ internal static partial class PluginCompatibility
     }
 
     /// <summary>
+    /// 当前 BetterGI 是否比插件编译时使用的版本新。补丁插件依赖主程序的内部代码，这时它尚未在当前版本验证。
+    /// </summary>
+    /// <param name="sdkVersion">插件编译时使用的开发包版本。</param>
+    public static bool IsHostNewer(string? sdkVersion)
+        => TryParse(sdkVersion, out var sdk) && TryParse(Global.Version, out var host) && host.ComparePrecedenceTo(sdk) > 0;
+
+    /// <summary>
     /// 插件标识是否符合规则且不是保留标识。
     /// </summary>
     public static bool IsValidId(string? id) => id is not null && IdRegex().IsMatch(id) && !ReservedIds.Contains(id);

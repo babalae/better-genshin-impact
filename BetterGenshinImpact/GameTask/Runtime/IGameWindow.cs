@@ -32,6 +32,9 @@ public interface IGameWindow : IDisposable
     /// </summary>
     bool IsForeground { get; }
 
+    /// <summary>
+    /// 窗口已最小化，此时无法截图和操作。网页版的截图和输入不依赖窗口状态，恒为 false
+    /// </summary>
     bool IsMinimized { get; }
 
     /// <summary>
@@ -41,7 +44,7 @@ public interface IGameWindow : IDisposable
     bool RequiresForeground { get; }
 
     /// <summary>
-    /// 让窗口进入可操作状态。Win32：还原并置前；网页版：只从最小化还原，不抢前台
+    /// 让窗口进入可操作状态。Win32：还原并置前；网页版：始终可操作，不改变窗口状态
     /// </summary>
     void Activate();
 

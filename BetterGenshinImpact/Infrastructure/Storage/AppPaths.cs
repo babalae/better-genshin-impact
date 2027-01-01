@@ -58,4 +58,9 @@ public static class AppPaths
     /// 推迟到下次启动执行的清理记录
     /// </summary>
     public static string PendingCleanupFile => Path.Combine(Root, "pending-cleanup.json");
+
+    /// <summary>
+    /// 补丁插件的启动标记，用来发现应用补丁后没有启动成功
+    /// </summary>
+    public static string PatchStartupFile => Path.Combine(Root, "patch-startup.json");
 }

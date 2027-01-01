@@ -80,7 +80,7 @@ public enum StygianState
 /// </summary>
 [SoloTaskInfo(TaskId, "自动幽境危战", Group = "树脂与战斗", Order = 230, WaitForMainUi = false)]
 [SoloTaskSettingsView(typeof(AutoStygianOnslaughtSettingsView), typeof(AutoStygianOnslaughtSettingsViewModel))]
-public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, ISoloTask<AutoStygianOnslaughtParam, ResinClaimData>
+public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, ISoloTask<AutoStygianOnslaughtParam, ResinClaimData>, IResinClaimTask
 {
     /// <summary>本任务支持的树脂使用方式、种类、档位及默认设置。</summary>
     public static ResinUsageCapability ResinCapability => ResinCapabilities.StygianOnslaught;
@@ -138,6 +138,9 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
 
     /// <summary>本次统一树脂选择与记账。</summary>
     private ResinClaimSelector _selector = null!;
+
+    /// <inheritdoc />
+    public ResinClaimSelector? Claims => _selector;
     /// <summary>本轮领奖后的最后一轮判断，供两个状态处理入口共用。</summary>
     private bool _isLastRound;
     /// <summary>本次领奖未找到候选或点击失败，停止后续挑战。</summary>
@@ -761,6 +764,9 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         CurrentState = StygianState.BossSelect;
         await EnsureNextStateTransition(60000);
 
+        // 开场等待由 TXT / JSON / 键鼠策略共用
+        await WaitForBattleReady();
+
         if (_entryCombatStrategyPath != null)
         {
             Logger.LogInformation($"{TaskName}：执行战斗策略(JSON/键鼠)");
@@ -772,7 +778,7 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
             var combatScenes = await InitializeCombatScenesLoop();
             // 识别队伍时写入的是全局战技冷却秒数，换成本次战斗设置中的值
             combatScenes.UpdateActionSchedulerByCd(_taskParam.Combat.ActionSchedulerByCd);
-            var combatCommands = await PrepareForBattleLoop(combatScenes);
+            var combatCommands = FindCombatScriptAndSwitchAvatar(combatScenes);
 
             Logger.LogInformation($"{TaskName}：执行战斗策略");
             await StartFight(combatScenes, combatCommands);
@@ -909,7 +915,7 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
 
     private void LogScreenResolution()
     {
-        var gameScreenSize = SystemControl.GetGameScreenRect(_runtime.Window.Handle);
+        var gameScreenSize = _runtime.Window.Viewport;
         if (gameScreenSize.Width * 9 != gameScreenSize.Height * 16)
         {
             Logger.LogError("游戏窗口分辨率不是 16:9 ！当前分辨率为 {Width}x{Height}",
@@ -941,16 +947,26 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         return result;
     }
 
-    private async Task<List<CombatCommand>> PrepareForBattleLoop(CombatScenes combatScenes)
+    /// <summary>
+    /// 进入战斗场地后的开场等待：等队伍界面出现，再等待开场倒计时并靠近 Boss
+    /// </summary>
+    private async Task WaitForBattleReady()
     {
-        var combatCommands = FindCombatScriptAndSwitchAvatar(combatScenes);
-        await _runtime.Delay(1500, _ct);
+        // 连续挑战时，过场阶段就会判定进入战斗场地，此时队伍界面还未出现，直接识别会得到“未知角色”
+        var ready = await NewRetry.WaitForAction(_runtime, () =>
+        {
+            using var ra = _runtime.CaptureToRectArea();
+            return PartyAvatarSideIndexHelper.HasAnyIndexRect(ra) || PartyAvatarSideIndexHelper.HasActiveAvatarArrow(ra);
+        }, _ct, 50, 200);
 
-        InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
-        await _runtime.Delay(1200, _ct);
-        InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyUp);
+        if (!ready)
+        {
+            Logger.LogWarning($"{TaskName}：等待队伍界面出现超时，继续尝试战斗");
+        }
 
-        return combatCommands;
+        // 开场倒计时期间只能移动，不能释放技能
+        await _runtime.Delay(2000, _ct);
+        await _runtime.SimulateHoldActionAsync(GIActions.MoveForward, 1200, _ct);
     }
 
     private List<CombatCommand> FindCombatScriptAndSwitchAvatar(CombatScenes combatScenes)

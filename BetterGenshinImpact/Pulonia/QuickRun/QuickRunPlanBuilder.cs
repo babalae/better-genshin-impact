@@ -11,8 +11,18 @@ namespace BetterGenshinImpact.Pulonia.QuickRun;
 /// <summary>把条目和用户的设置转换为不保存的临时计划；只做转换，不读写文件。</summary>
 public static class QuickRunPlanBuilder
 {
-    /// <summary>自动秘境与自动首领讨伐的任务类型。</summary>
-    public const string DomainTaskType = "solo.auto_domain", BossTaskType = "solo.auto_boss";
+    /// <summary>自动秘境、自动首领讨伐与自动地脉花的任务类型。</summary>
+    public const string DomainTaskType = "solo.auto_domain", BossTaskType = "solo.auto_boss", LeyLineTaskType = "solo.auto_ley_line_outcrop";
+
+    /// <summary>执行秘境、首领或地脉花条目的独立任务类型。</summary>
+    /// <param name="kind">条目种类。</param>
+    /// <returns>任务类型。</returns>
+    public static string GetSoloTaskType(QuickRunItemKind kind) => kind switch
+    {
+        QuickRunItemKind.Boss => BossTaskType,
+        QuickRunItemKind.LeyLine => LeyLineTaskType,
+        _ => DomainTaskType
+    };
 
     /// <summary>生成运行一个条目的临时计划。</summary>
     /// <param name="item">条目。</param>
@@ -25,8 +35,7 @@ public static class QuickRunPlanBuilder
         var task = item.Kind switch
         {
             QuickRunItemKind.Script => new PuloniaTask { TaskType = "javascript", Resource = item.Script!.Resource, Parameters = BuildScriptParameters(entry) },
-            QuickRunItemKind.Boss => new PuloniaTask { TaskType = BossTaskType, Parameters = BuildSoloParameters(item, entry) },
-            _ when item.IsDomain => new PuloniaTask { TaskType = DomainTaskType, Parameters = BuildSoloParameters(item, entry) },
+            _ when item.IsCombat => new PuloniaTask { TaskType = GetSoloTaskType(item.Kind), Parameters = BuildSoloParameters(item, entry) },
             _ when item.IsRoute => BuildRouteTask(entry, route ?? throw new ArgumentNullException(nameof(route))),
             _ => throw new InvalidOperationException($"“{item.Name}”不能在快速运行中执行。")
         };
@@ -52,16 +61,16 @@ public static class QuickRunPlanBuilder
     public static string GetRunName(QuickRunItem item)
         => item.Kind == QuickRunItemKind.Monster && item.Routes.Count > 0 && item.Source != "怪物" ? item.Source : item.Name;
 
-    /// <summary>秘境和首领的参数：用户改过的内容加上条目固定的目标，其余由任务的默认参数补齐。</summary>
+    /// <summary>秘境、首领和地脉花的参数：用户改过的内容加上条目固定的目标，其余由任务的默认参数补齐。</summary>
     /// <param name="item">条目。</param>
     /// <param name="entry">用户的设置。</param>
     /// <returns>任务参数。</returns>
     public static JObject BuildSoloParameters(QuickRunItem item, QuickRunEntry entry)
     {
         var parameters = (JObject?)entry.Parameters?.DeepClone() ?? new JObject();
-        if (item.Kind == QuickRunItemKind.Boss)
+        if (item.Kind is QuickRunItemKind.Boss or QuickRunItemKind.LeyLine)
         {
-            parameters["boss_name"] = item.Target;
+            parameters[item.Kind == QuickRunItemKind.Boss ? "boss_name" : "ley_line_outcrop_type"] = item.Target;
             return parameters;
         }
 
@@ -84,7 +93,6 @@ public static class QuickRunPlanBuilder
         var task = new PuloniaTask
         {
             TaskType = "group",
-            ProfileId = entry.ProfileId,
             Settings = BuildTeamSettings(route.Team),
             Policy = new PuloniaTaskPolicy { FailureBehavior = "continue" }
         };
@@ -108,7 +116,7 @@ public static class QuickRunPlanBuilder
         return task;
     }
 
-    /// <summary>把队伍选择写成共享设置；三种方式都明确写出，避免被设置方案中的队伍覆盖。</summary>
+    /// <summary>把队伍选择写成共享设置；三种方式都明确写出。</summary>
     /// <param name="team">队伍选择。</param>
     /// <returns>共享设置。</returns>
     internal static JObject BuildTeamSettings(QuickRunTeamChoice team) => team.Mode switch

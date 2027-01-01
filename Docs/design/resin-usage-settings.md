@@ -414,6 +414,7 @@ public sealed class ResinUsageReport
 - Message 由 `ResinUsageText.Report(report)` 生成，接在各任务现有的结束语之后。
 - 一次都没有领奖时任务没有执行任何领取，因此保持 `Skipped`。`resin_exhausted` 从地脉花的私有常量提升为 `SoloTaskReasons.ResinExhausted`。秘境进入时识别到“树脂不足”提示，现在抛异常结束，统一后改为这一行。
 - 背包已满、界面未到达等非树脂原因，仍使用各任务现有的 `Failed` 原因码，不附报告。
+- **用掉就要记账。** 任务中途出错时没有报告，体力计划改从任务公开的记账（`IResinClaimTask.Claims`）取得已经用掉的部分，原因为 `Interrupted`；点击后没来得及记账的，用下一次读到的持有量补上。两者都计入预算，不会因为出错而多用。
 
 ### 6.3 消费方
 

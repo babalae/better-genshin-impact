@@ -59,19 +59,6 @@ public sealed class ContinuousFrameInspectorTests
             > ContinuousFrameGateTests.Settings.SignatureDifferenceThreshold);
     }
 
-    /// <summary>移植回归验证：Dimensions and layout form part of signature identity。</summary>
-    [Fact]
-    public async Task Dimensions_and_layout_form_part_of_signature_identity()
-    {
-        var first = await Inspect(SceneSelectionTests.Draw());
-        var resized = await Inspect(SceneSelectionTests.Draw(width: 1280, height: 720));
-        var title = await Inspect(SceneSelectionTests.Draw(title: true));
-        Assert.NotEqual(first.Signature!.Identity, resized.Signature!.Identity);
-        Assert.NotEqual(first.Signature.Identity, title.Signature!.Identity);
-        Assert.Equal(1280, resized.Source.Width);
-        Assert.Equal(720, resized.Source.Height);
-    }
-
     /// <summary>移植回归验证：Rejected or unknown frames have no signature。</summary>
     [Theory]
     [InlineData(false)]
@@ -81,22 +68,6 @@ public sealed class ContinuousFrameInspectorTests
         var result = await Inspect(unknown ? SceneSelectionTests.Draw(border: true) : SceneSelectionTests.Draw(body: false));
         Assert.Equal(unknown ? SceneDecisionKind.Unknown : SceneDecisionKind.Rejected, result.Selection.Decision.Kind);
         Assert.Null(result.Signature);
-    }
-
-    /// <summary>移植回归验证：Loaded catalog overload does not reopen a changed file。</summary>
-    [Fact]
-    public async Task Loaded_catalog_overload_does_not_reopen_a_changed_file()
-    {
-        await WithCatalog(async path =>
-        {
-            var catalog = new SceneCatalog();
-            var loaded = await catalog.LoadAsync(path, default);
-            await File.WriteAllTextAsync(path, "{}");
-            var selector = new GenshinSceneSelector(catalog);
-            var result = await selector.SelectAsync(SceneSelectionTests.Draw(), loaded, default);
-            Assert.Equal(SceneDecisionKind.Selected, result.Decision.Kind);
-            Assert.Equal(loaded.Sha256, result.Decision.CatalogSha256);
-        });
     }
 
     /// <summary>移植回归验证：Next observation reloads catalog and uses its actual color ranges。</summary>

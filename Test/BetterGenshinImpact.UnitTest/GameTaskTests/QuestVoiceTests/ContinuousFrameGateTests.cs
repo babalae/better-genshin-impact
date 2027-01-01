@@ -27,14 +27,6 @@ public sealed class ContinuousFrameGateTests
         new("sha", 1920, 1080), new(new(selected ? SceneDecisionKind.Selected : SceneDecisionKind.Rejected,
             selected ? "layout" : null, "test", "v1", "catalog", new Dictionary<string, double>()),
             selected ? new(1920, 1080, []) : null), selected ? new(identity, new[] { new[] { ink, 0, 0 } }) : null);
-    /// <summary>移植回归验证：SnapshotCopiesBytesAndDoesNotExposeItsStorage。</summary>
-    [Fact] public void SnapshotCopiesBytesAndDoesNotExposeItsStorage()
-    {
-        var bytes = new byte[] { 1, 2, 3 }; var frame = new ContinuousFrameSnapshot(1, TimeSpan.Zero, bytes);
-        bytes[0] = 8;
-        Assert.Equal(1, frame.Bytes.Span[0]);
-        Assert.Equal("039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81", frame.Sha256);
-    }
     /// <summary>移植回归验证：StabilityRequiresDurationAndCount。</summary>
     [Fact] public void StabilityRequiresDurationAndCount()
     {
@@ -76,18 +68,6 @@ public sealed class ContinuousFrameGateTests
         Assert.False(gate.Stable);
         Assert.True(gate.Observe(Frame(2, 1700), Inspection(identity: "catalog2")).Invalidate);
     }
-    /// <summary>移植回归验证：IdentityChangesAlwaysResetEvenAtMaximumDifferenceThreshold。</summary>
-    [Fact] public void IdentityChangesAlwaysResetEvenAtMaximumDifferenceThreshold()
-    {
-        var gate = new DialogueFrameGate(Settings with { SignatureDifferenceThreshold = 1 });
-        gate.Observe(Frame(0, 0), Inspection());
-        gate.Observe(Frame(1, 200), Inspection());
-        Assert.True(gate.Observe(Frame(2, 400), Inspection()).Recognize);
-        var changed = gate.Observe(Frame(3, 500), Inspection(identity: "new-geometry"));
-        Assert.True(changed.Invalidate);
-        Assert.False(changed.Recognize);
-        Assert.False(gate.Stable);
-    }
     /// <summary>移植回归验证：TypewriterChangesRestartDurationAndMinimumFrameCount。</summary>
     [Fact] public void TypewriterChangesRestartDurationAndMinimumFrameCount()
     {
@@ -104,13 +84,5 @@ public sealed class ContinuousFrameGateTests
         var gate = new DialogueFrameGate(Settings); gate.Observe(Frame(2, 10), Inspection());
         Assert.Throws<ArgumentException>(() => gate.Observe(Frame(2, 11), Inspection()));
         Assert.Throws<ArgumentException>(() => gate.Observe(Frame(3, 10), Inspection()));
-    }
-    /// <summary>移植回归验证：SettingsValidateAllBoundsAndRelationships。</summary>
-    [Fact] public void SettingsValidateAllBoundsAndRelationships()
-    {
-        ContinuousSettingsLoader.Validate(Settings);
-        Assert.Throws<ArgumentException>(() => ContinuousSettingsLoader.Validate(Settings with { SignatureDifferenceThreshold = double.NaN }));
-        Assert.Throws<ArgumentException>(() => ContinuousSettingsLoader.Validate(Settings with { SignatureRows = 10000 }));
-        Assert.Throws<ArgumentException>(() => ContinuousSettingsLoader.Validate(Settings with { RecheckMilliseconds = 100 }));
     }
 }

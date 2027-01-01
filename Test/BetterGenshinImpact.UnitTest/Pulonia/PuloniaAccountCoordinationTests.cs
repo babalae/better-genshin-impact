@@ -9,7 +9,7 @@ using Newtonsoft.Json.Linq;
 namespace BetterGenshinImpact.UnitTest.Pulonia;
 
 /// <summary>
-/// 跨实例的账户协调（统筹设计 4.5、4.6）：账户占用与在线标记、占用阻止删除账户、同一账户不能同时在两个实例运行。每个实例各用一个指向同一目录的存储对象，模拟不同进程；
+/// 跨实例的账号协调：账号占用、占用阻止删除账号、同一账号不能同时在两个实例运行。每个实例各用一个指向同一目录的存储对象，模拟不同进程；
 /// 游戏节点用假的切号器和不触碰游戏的租约。
 /// </summary>
 public sealed class PuloniaAccountCoordinationTests : IDisposable
@@ -23,7 +23,7 @@ public sealed class PuloniaAccountCoordinationTests : IDisposable
     /// <summary>本测试独占的目录，不接触用户真实数据。</summary>
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "bgi-" + BetterGenshinImpact.Helpers.ShortId.Create(null, 8));
 
-    /// <summary>账户占用同一时刻只有一个持有者：其他实例取不到并读到持有者，释放后可以重新取得。</summary>
+    /// <summary>账号占用同一时刻只有一个持有者：其他实例取不到并读到持有者，释放后可以重新取得。</summary>
     [Fact] public async Task AccountOccupancyIsExclusiveUntilReleased()
     {
         using var primaryStore = new PuloniaTaskStore(_directory);
@@ -41,7 +41,7 @@ public sealed class PuloniaAccountCoordinationTests : IDisposable
         Assert.Null(primaryStore.TryAcquireAccountOccupancy(account.Id, Owner(PuloniaInstanceKey.Primary, null), out var occupant));
         Assert.Equal((KeyA, runId), (occupant?.InstanceKey, occupant?.RunId));
         Assert.Equal(KeyA, primaryStore.GetAccountOccupant(account.Id)?.InstanceKey);
-        Assert.Equal($"云原神 · a（运行 {runId}）", PuloniaAccountService.DescribeOccupant(occupant!));
+        Assert.Equal($"云原神（运行 {runId}）", PuloniaAccountService.DescribeOccupant(occupant!));
 
         // 3. 释放后文件仍在，但不再算占用，主实例可以取得
         held!.Dispose();
@@ -50,23 +50,7 @@ public sealed class PuloniaAccountCoordinationTests : IDisposable
         Assert.NotNull(next);
     }
 
-    /// <summary>在线标记在句柄持有期间有效；同一实例键已有进程在线时，第二个进程取不到。</summary>
-    [Fact] public void InstancePresenceIsHeldUntilDisposed()
-    {
-        using var primaryStore = new PuloniaTaskStore(_directory);
-        using var otherStore = new PuloniaTaskStore(_directory);
-        Assert.False(primaryStore.IsInstanceOnline(KeyA));
-
-        var presence = otherStore.TryAcquireInstancePresence(Owner(KeyA, null));
-        Assert.NotNull(presence);
-        Assert.True(primaryStore.IsInstanceOnline(KeyA));
-        Assert.Null(primaryStore.TryAcquireInstancePresence(Owner(KeyA, null)));
-
-        presence!.Dispose();
-        Assert.False(primaryStore.IsInstanceOnline(KeyA));
-    }
-
-    /// <summary>账户正被运行占用时拒绝删除，目录不保存；占用释放后可以删除。</summary>
+    /// <summary>账号正被运行占用时拒绝删除，目录不保存；占用释放后可以删除。</summary>
     [Fact] public async Task OccupiedAccountCannotBeRemoved()
     {
         using var primaryStore = new PuloniaTaskStore(_directory);
@@ -77,7 +61,7 @@ public sealed class PuloniaAccountCoordinationTests : IDisposable
         Assert.NotNull(held);
 
         // 1. 占用期间：删除前检查与保存都拒绝
-        Assert.Contains("正在云原神 · a", await accounts.CheckAccountRemovalAsync(alt.Id));
+        Assert.Contains("正在云原神", await accounts.CheckAccountRemovalAsync(alt.Id));
         var settings = await accounts.LoadAccountsAsync();
         settings.Accounts.RemoveAll(account => account.Id == alt.Id);
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -92,28 +76,30 @@ public sealed class PuloniaAccountCoordinationTests : IDisposable
         Assert.Single((await accounts.LoadAccountsAsync()).Accounts);
     }
 
-    /// <summary>账户窗口列出指定了该账户的计划：普通计划在前、一条龙在后，同类按名称排序；没有指定账户的计划不列出。</summary>
-    [Fact] public async Task PlansSpecifyingAccountAreListedByPurposeAndName()
+    /// <summary>“管理账号”窗口列出定时或快捷键会为该账号运行的计划：普通计划在前、一条龙在后，同类按名称排序。</summary>
+    [Fact] public async Task PlansTriggeredForAccountAreListedByPurposeAndName()
     {
         using var store = new PuloniaTaskStore(_directory);
         var accounts = Accounts(store, PuloniaInstanceKey.Primary);
         var my = (await accounts.LoadAccountsAsync()).Accounts[0];
         var alt = await AddAccountAsync(accounts, "乙", "100000002");
-        var dragon = await store.SavePlanAsync(new PuloniaTaskPlan
-            { Name = "乙的一条龙", Purpose = PuloniaTaskPlanPurpose.OneDragon, AccountId = alt.Id });
-        var second = await store.SavePlanAsync(new PuloniaTaskPlan { Name = "乙计划B", AccountId = alt.Id });
-        var first = await store.SavePlanAsync(new PuloniaTaskPlan { Name = "乙计划A", AccountId = alt.Id });
-        await store.SavePlanAsync(new PuloniaTaskPlan { Name = "没有指定账户" });
+        var dragon = await SaveAsync("乙的一条龙", PuloniaTaskPlanPurpose.OneDragon, alt.Id);
+        var second = await SaveAsync("乙计划B", PuloniaTaskPlanPurpose.General, alt.Id);
+        var first = await SaveAsync("乙计划A", PuloniaTaskPlanPurpose.General, my.Id, alt.Id);
+        await SaveAsync("没有选择账号", PuloniaTaskPlanPurpose.General);
 
-        var usages = await accounts.ListPlansSpecifyingAccountAsync(alt.Id);
+        Assert.Equal([first, second, dragon], (await accounts.ListPlansTriggeredForAccountAsync(alt.Id)).Select(usage => usage.PlanId));
+        Assert.Equal(first, Assert.Single(await accounts.ListPlansTriggeredForAccountAsync(my.Id)).PlanId);
 
-        Assert.Equal([first.Id, second.Id, dragon.Id], usages.Select(usage => usage.PlanId));
-        Assert.Equal(("乙的一条龙", PuloniaTaskPlanPurpose.OneDragon), (usages[2].PlanName, usages[2].Purpose));
-        Assert.Empty(await accounts.ListPlansSpecifyingAccountAsync(my.Id));
+        async Task<string> SaveAsync(string name, PuloniaTaskPlanPurpose purpose, params string[] accountIds)
+            => (await store.SavePlanAsync(new PuloniaTaskPlan
+            {
+                Name = name, Purpose = purpose, Triggers = [new PuloniaTaskTrigger { Accounts = [.. accountIds] }]
+            })).Id;
     }
 
     /// <summary>
-    /// 两个实例登录同一账户：先开始的运行持有账户占用，另一个实例的运行不等待、不排队，直接进入待处理且不执行任何节点；
+    /// 两个实例登录同一账号：先开始的运行持有账号占用，另一个实例的运行不等待、不排队，直接进入待处理且不执行任何节点；
     /// 先开始的运行结束后，另一个实例可以正常运行（A7）。
     /// </summary>
     [Fact] public async Task SameAccountCannotRunOnTwoInstancesAtOnce()
@@ -128,16 +114,16 @@ public sealed class PuloniaAccountCoordinationTests : IDisposable
         await using var other = Service(otherStore, Accounts(otherStore, KeyA), otherExecutor, new FakeSwitcher());
         var plan = await primaryStore.SavePlanAsync(GamePlan());
 
-        // 1. 主实例开始运行，持有“我的账户”的占用
+        // 1. 主实例开始运行，持有“我的账号”的占用
         var first = await primary.EnqueueAsync(new PuloniaTaskRequest { PlanId = plan.Id });
         await blocking.Entered.Task.WaitAsync(WaitLimit);
         Assert.Equal(PuloniaInstanceKey.Primary, primaryStore.GetAccountOccupant(my.Id)?.InstanceKey);
 
-        // 2. 云原神 a 为同一账户运行：进入待处理，说明账户正在哪里运行
+        // 2. 云原神 a 为同一账号运行：进入待处理，说明账号正在哪里运行
         var refused = await RunAsync(other, new PuloniaTaskRequest { PlanId = plan.Id });
         Assert.Equal(PuloniaTaskRunStatus.NeedsAttention, refused.Status);
-        Assert.Contains("正在主实例", refused.Message);
-        Assert.Contains("同一账户不能同时在两个实例运行", refused.Message);
+        Assert.Contains("正在本机", refused.Message);
+        Assert.Contains("同一账号不能同时在两处运行", refused.Message);
         Assert.Equal(0, otherExecutor.Executions);
 
         // 3. 主实例结束并释放占用后，云原神 a 可以运行
@@ -157,19 +143,19 @@ public sealed class PuloniaAccountCoordinationTests : IDisposable
 
     /// <summary>占用文件中写入的持有者。</summary>
     /// <param name="instanceKey">持有者实例键</param>
-    /// <param name="runId">占用账户的运行 ID；在线标记为空</param>
+    /// <param name="runId">占用账号的运行 ID；测试切换时为空</param>
     private static PuloniaLockOwner Owner(string instanceKey, string? runId) => new()
         { InstanceKey = instanceKey, RunId = runId, ProcessId = Environment.ProcessId, StartedAt = DateTimeOffset.UtcNow };
 
-    /// <summary>指定实例的账户服务。</summary>
+    /// <summary>指定实例的账号服务。</summary>
     /// <param name="store">该实例的存储对象</param>
     /// <param name="instanceKey">实例键</param>
     private static PuloniaAccountService Accounts(PuloniaTaskStore store, string instanceKey)
         => new(store, new PuloniaInstanceKeyProvider(instanceKey));
 
-    /// <summary>新增一个带 UID 和登录资料的账户。</summary>
-    /// <param name="accounts">账户服务</param>
-    /// <param name="name">账户名称</param>
+    /// <summary>新增一个带 UID 和登录资料的账号。</summary>
+    /// <param name="accounts">账号服务</param>
+    /// <param name="name">账号名称</param>
     /// <param name="uid">UID</param>
     private static async Task<PuloniaGenshinAccountProfile> AddAccountAsync(PuloniaAccountService accounts, string name, string uid)
     {
@@ -181,16 +167,15 @@ public sealed class PuloniaAccountCoordinationTests : IDisposable
     }
 
     /// <summary>只含一个游戏节点的计划。</summary>
-    /// <param name="accountId">计划指定的账户；为空表示为游戏里登录的账户执行</param>
-    private static PuloniaTaskPlan GamePlan(string? accountId = null) => new()
+    private static PuloniaTaskPlan GamePlan() => new()
     {
-        Name = "占用测试", AccountId = accountId,
+        Name = "占用测试",
         RootTask = new PuloniaTask { Children = [new PuloniaTask { Name = "游戏任务", TaskType = GameExecutor.TaskType }] }
     };
 
     /// <summary>建立某个实例的任务服务；租约替换为不触碰游戏的空租约。</summary>
     /// <param name="store">该实例的存储对象</param>
-    /// <param name="accounts">该实例的账户服务，决定实例键</param>
+    /// <param name="accounts">该实例的账号服务，决定实例键</param>
     /// <param name="executor">游戏节点执行器</param>
     /// <param name="switcher">假的切号器</param>
     private static PuloniaTaskService Service(PuloniaTaskStore store, PuloniaAccountService accounts, GameExecutor executor,
@@ -223,7 +208,7 @@ public sealed class PuloniaAccountCoordinationTests : IDisposable
         }
     }
 
-    /// <summary>假的切号器：读不到 UID，目录中只有一个账户时两个实例都为它运行。</summary>
+    /// <summary>假的切号器：读不到 UID，目录中只有一个账号时两个实例都为它运行。</summary>
     private sealed class FakeSwitcher : IPuloniaGenshinAccountSwitcher
     {
         /// <inheritdoc />

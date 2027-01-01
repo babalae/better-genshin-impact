@@ -42,6 +42,10 @@ public sealed class MarkdownEngine : IMarkdownEngine
             .Build();
 
         _enhancedPipeline = new MarkdownPipelineBuilder()
+            // 不启用下标：中文常用“~”表示范围，一段话里出现两次时，中间的文字会被误当成下标。
+            // 必须写在 UseAdvancedExtensions 之前，同一扩展以先添加的为准
+            .UseEmphasisExtras(EmphasisExtraOptions.Strikethrough | EmphasisExtraOptions.Superscript
+                               | EmphasisExtraOptions.Inserted | EmphasisExtraOptions.Marked)
             .UseAdvancedExtensions()
             .UseEmojiAndSmiley()
             .UseYamlFrontMatter()

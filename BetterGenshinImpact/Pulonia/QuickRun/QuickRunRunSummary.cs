@@ -61,12 +61,12 @@ public sealed class QuickRunRunSummary
 
     /// <summary>根据运行视图生成说明。</summary>
     /// <param name="run">运行状态。</param>
-    /// <param name="snapshot">提交时固定的快照，提供路线清单。</param>
+    /// <param name="snapshot">开始时固定的快照，提供路线清单；还没有开始时为 null。</param>
     /// <param name="item">运行的条目。</param>
     /// <returns>说明。</returns>
-    public static QuickRunRunSummary Create(PuloniaTaskRunView run, PuloniaTaskSnapshot snapshot, QuickRunItem? item)
+    public static QuickRunRunSummary Create(PuloniaTaskRunView run, PuloniaTaskSnapshot? snapshot, QuickRunItem? item)
     {
-        var tasks = EnumerateTasks(snapshot.RootTask).ToArray();
+        var tasks = snapshot is null ? [] : EnumerateTasks(snapshot.RootTask).ToArray();
         // 同一条路线可能有多次尝试，只看最后一次
         var results = run.NodeResults.GroupBy(result => result.TaskAddress).Select(group => group.Last())
             .Where(result => tasks.Any(task => task.TaskAddress == result.TaskAddress)).ToArray();
@@ -84,7 +84,7 @@ public sealed class QuickRunRunSummary
             RunId = run.RunId, Item = item, Name = run.PlanName, State = state, Finished = results.Length, Total = tasks.Length,
             Detail = state switch
             {
-                QuickRunRunState.Queued => "前面的运行结束后自动开始",
+                QuickRunRunState.Queued => run.Message,
                 QuickRunRunState.Running => DescribeProgress(run, tasks, results),
                 QuickRunRunState.Stopping => "正在停止…",
                 _ => DescribeResult(run, state, tasks, results)

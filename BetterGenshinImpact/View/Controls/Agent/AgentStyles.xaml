@@ -1,0 +1,65 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
+                    xmlns:pages="clr-namespace:BetterGenshinImpact.ViewModel.Pages.Agent"
+                    xmlns:service="clr-namespace:BetterGenshinImpact.Service.Agent"
+                    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <!--  AI 助手各视图共用的样式  -->
+
+    <!--  只有图标的按钮，用 ToolTip 说明用途，读屏软件也读它  -->
+    <Style x:Key="IconButton" BasedOn="{StaticResource {x:Type ui:Button}}" TargetType="ui:Button">
+        <Setter Property="Width" Value="34" />
+        <Setter Property="Height" Value="34" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Appearance" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="FontSize" Value="16" />
+        <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, Mode=OneWay, RelativeSource={RelativeSource Self}, TargetNullValue=''}" />
+    </Style>
+
+    <!--  圆形的图标按钮  -->
+    <Style x:Key="RoundButton" BasedOn="{StaticResource IconButton}" TargetType="ui:Button">
+        <Setter Property="CornerRadius" Value="17" />
+    </Style>
+
+    <!--  以下样式用在整页和右侧，DataContext 为 AgentPageViewModel  -->
+
+    <!--  只在对话时显示  -->
+    <Style x:Key="ChatOnly" TargetType="FrameworkElement">
+        <Setter Property="Visibility" Value="Collapsed" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Section, Mode=OneWay}" Value="{x:Static pages:AgentPageSection.Chat}">
+                <Setter Property="Visibility" Value="Visible" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!--  只在设置时显示  -->
+    <Style x:Key="SettingsOnly" TargetType="FrameworkElement">
+        <Setter Property="Visibility" Value="Collapsed" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Section, Mode=OneWay}" Value="{x:Static pages:AgentPageSection.Settings}">
+                <Setter Property="Visibility" Value="Visible" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!--  标题栏上的提醒：完全放行时一直显示，点击打开设置  -->
+    <Style x:Key="UnrestrictedButton" BasedOn="{StaticResource {x:Type ui:Button}}" TargetType="ui:Button">
+        <Setter Property="Height" Value="34" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="Appearance" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+        <Setter Property="Content" Value="{i18n:T 完全放行}" />
+        <Setter Property="ToolTip" Value="{i18n:T 所有操作都不再询问，点击更改}" />
+        <Setter Property="Command" Value="{Binding ShowSettingsCommand, Mode=OneWay}" />
+        <Setter Property="Visibility" Value="Collapsed" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Chat.CurrentMode.Mode, Mode=OneWay}" Value="{x:Static service:AgentPermissionMode.Unrestricted}">
+                <Setter Property="Visibility" Value="Visible" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+</ResourceDictionary>

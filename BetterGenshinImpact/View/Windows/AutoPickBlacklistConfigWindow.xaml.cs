@@ -1,4 +1,4 @@
-using BetterGenshinImpact.GameTask.AutoPick;
+using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.ViewModel.Windows;
 using Wpf.Ui.Controls;
@@ -9,9 +9,9 @@ public partial class AutoPickBlacklistConfigWindow : FluentWindow
 {
     private readonly AutoPickBlacklistConfigViewModel _viewModel;
 
-    public AutoPickBlacklistConfigWindow(AutoPickConfig config)
+    public AutoPickBlacklistConfigWindow(AccountConfig account)
     {
-        _viewModel = new AutoPickBlacklistConfigViewModel(config);
+        _viewModel = new AutoPickBlacklistConfigViewModel(account);
         DataContext = _viewModel;
         InitializeComponent();
 

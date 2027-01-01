@@ -11,19 +11,15 @@ namespace BetterGenshinImpact.Core.Mask;
 public interface IMaskWindowHost
 {
     /// <summary>
-    /// UI 线程调用。首次调用时创建窗口，绑定游戏窗口并显示
+    /// UI 线程调用。首次调用时创建窗口，贴到游戏画面上并显示
     /// </summary>
-    void Attach(nint gameHandle);
+    /// <param name="gameBounds">游戏画面区域（屏幕物理像素），即 IGameWindow.Viewport。云原神窗口的画面不等于客户区，不能由句柄计算</param>
+    void Attach(RECT gameBounds);
 
     /// <summary>
     /// UI 线程调用。隐藏窗口并解除绑定，窗口实例保留复用
     /// </summary>
     void Detach();
-
-    /// <summary>
-    /// UI 线程调用。关闭并释放窗口（程序退出时）
-    /// </summary>
-    void Close();
 
     /// <summary>
     /// 任意线程调用，每帧可调，立即返回。宿主去重后决定显隐、置顶、跟随

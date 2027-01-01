@@ -1,0 +1,469 @@
+<ui:FluentWindow x:Class="BetterGenshinImpact.View.Windows.LlmModelManagerWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:b="http://schemas.microsoft.com/xaml/behaviors"
+                 xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+                 xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
+                 xmlns:llm="clr-namespace:BetterGenshinImpact.Core.Llm"
+                 xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:vm="clr-namespace:BetterGenshinImpact.ViewModel.Windows"
+                 Title="{i18n:T 模型管理}"
+                 Width="980"
+                 Height="700"
+                 MinWidth="800"
+                 MinHeight="480"
+                 d:DataContext="{d:DesignInstance Type=vm:LlmModelManagerViewModel}"
+                 Background="{DynamicResource ApplicationBackgroundBrush}"
+                 ExtendsContentIntoTitleBar="True"
+                 FontFamily="{StaticResource TextThemeFontFamily}"
+                 Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                 WindowBackdropType="Mica"
+                 WindowStartupLocation="CenterOwner"
+                 mc:Ignorable="d">
+    <!--  模型管理：左侧为供应商，右侧为它的密钥、地址和模型；没有选中供应商时，右侧为可以添加的供应商  -->
+    <b:Interaction.Triggers>
+        <b:EventTrigger EventName="Closed">
+            <b:InvokeCommandAction Command="{Binding CloseCommand, Mode=OneWay}" />
+        </b:EventTrigger>
+    </b:Interaction.Triggers>
+    <ui:FluentWindow.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/BetterGI;component/View/Controls/Style/SettingCardStyles.xaml" />
+                <ResourceDictionary Source="/BetterGI;component/View/Controls/Style/SidebarStyles.xaml" />
+                <ResourceDictionary Source="/BetterGI;component/View/Controls/Llm/LlmStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <!--  设置中的一行：左侧名称，右侧输入框和按钮  -->
+            <Style x:Key="FieldName" TargetType="TextBlock">
+                <Setter Property="Width" Value="84" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+            <Style x:Key="RowDivider" TargetType="Border">
+                <Setter Property="Height" Value="1" />
+                <Setter Property="Background" Value="{DynamicResource DividerStrokeColorDefaultBrush}" />
+            </Style>
+            <Style x:Key="Hint" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+            <Style x:Key="ErrorText" BasedOn="{StaticResource Hint}" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+            </Style>
+
+            <!--  模型能力的标签  -->
+            <Style x:Key="Tag" TargetType="Border">
+                <Setter Property="Margin" Value="6,0,0,0" />
+                <Setter Property="Padding" Value="6,1" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+                <Setter Property="CornerRadius" Value="4" />
+            </Style>
+            <Style x:Key="TagText" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="11" />
+                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            </Style>
+
+            <!--  已加入的一个模型：名称、能力或测试结果，右侧为操作  -->
+            <DataTemplate x:Key="AddedModel" DataType="{x:Type llm:LlmModel}">
+                <StackPanel>
+                    <DockPanel Margin="16,6,8,6">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <ui:ProgressRing Width="16"
+                                             Height="16"
+                                             MinWidth="16"
+                                             MinHeight="16"
+                                             Margin="8"
+                                             IsIndeterminate="True"
+                                             Visibility="{Binding IsTesting, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <ui:Button Command="{Binding DataContext.TestModelCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                       CommandParameter="{Binding Mode=OneWay}"
+                                       Icon="{ui:SymbolIcon ArrowClockwise24}"
+                                       ToolTip="{i18n:T 重新测试，会消耗少量额度}">
+                                <ui:Button.Style>
+                                    <Style BasedOn="{StaticResource SidebarIconButton}" TargetType="ui:Button">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsTesting, Mode=OneWay}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding DataContext.IsFishRelief, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ui:Button.Style>
+                            </ui:Button>
+                            <ui:Button Command="{Binding DataContext.RemoveModelCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                       CommandParameter="{Binding Mode=OneWay}"
+                                       Icon="{ui:SymbolIcon Dismiss24}"
+                                       Style="{StaticResource SidebarIconButton}"
+                                       ToolTip="{i18n:T 移除}" />
+                        </StackPanel>
+                        <StackPanel VerticalAlignment="Center">
+                            <DockPanel HorizontalAlignment="Left">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Border Style="{StaticResource Tag}" Visibility="{Binding SupportsImages, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}, TargetNullValue=Collapsed}">
+                                        <TextBlock Style="{StaticResource TagText}" Text="{i18n:T 能看图}" />
+                                    </Border>
+                                    <Border Style="{StaticResource Tag}" Visibility="{Binding SupportsTools, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}, TargetNullValue=Collapsed}">
+                                        <TextBlock Style="{StaticResource TagText}" Text="{i18n:T 能调用工具}" />
+                                    </Border>
+                                    <Border>
+                                        <Border.Style>
+                                            <Style BasedOn="{StaticResource Tag}" TargetType="Border">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Setter Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding SupportsTools, Mode=OneWay}" Value="False">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock FontSize="11"
+                                                   Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                                   Text="{i18n:T 只能聊天}" />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock VerticalAlignment="Center"
+                                           Text="{Binding Name, Mode=OneWay}"
+                                           TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding Name, Mode=OneWay}" />
+                            </DockPanel>
+                            <TextBlock Margin="0,2,0,0"
+                                       Style="{StaticResource ErrorText}"
+                                       Text="{Binding TestError, Mode=OneWay}"
+                                       Visibility="{Binding TestError, Mode=OneWay, Converter={StaticResource HideEmpty}}" />
+                        </StackPanel>
+                    </DockPanel>
+                    <Border Style="{StaticResource RowDivider}" />
+                </StackPanel>
+            </DataTemplate>
+
+            <!--  供应商提供的一个模型：点击加入，再点一次移除  -->
+            <DataTemplate x:Key="OfferedModel" DataType="{x:Type vm:LlmOfferedModel}">
+                <DockPanel>
+                    <ui:Button Command="{Binding DataContext.ToggleModelCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                               CommandParameter="{Binding Mode=OneWay}"
+                               DockPanel.Dock="Right">
+                        <ui:Button.Style>
+                            <Style BasedOn="{StaticResource {x:Type ui:Button}}" TargetType="ui:Button">
+                                <Setter Property="MinWidth" Value="76" />
+                                <Setter Property="Padding" Value="10,4" />
+                                <Setter Property="FontSize" Value="12.5" />
+                                <Setter Property="Content" Value="{i18n:T 加入}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsAdded, Mode=OneWay}" Value="True">
+                                        <Setter Property="Content" Value="{i18n:T 移除}" />
+                                        <Setter Property="Appearance" Value="Transparent" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ui:Button.Style>
+                    </ui:Button>
+                    <TextBlock Margin="0,0,12,0"
+                               VerticalAlignment="Center"
+                               Text="{Binding Name, Mode=OneWay}"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding Name, Mode=OneWay}" />
+                </DockPanel>
+            </DataTemplate>
+
+            <!--  可以添加的一组供应商  -->
+            <DataTemplate x:Key="PresetGroup" DataType="{x:Type vm:LlmPresetGroup}">
+                <StackPanel>
+                    <HeaderedContentControl Header="{Binding Name, Mode=OneWay}" Style="{StaticResource SettingSection}" />
+                    <ItemsControl Focusable="False" ItemsSource="{Binding Options, Mode=OneWay}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:LlmPresetOption}">
+                                <ui:Button Width="210"
+                                           Height="52"
+                                           Margin="0,0,8,8"
+                                           Padding="12,0"
+                                           HorizontalContentAlignment="Stretch"
+                                           AutomationProperties.Name="{Binding Name, Mode=OneWay}"
+                                           Command="{Binding DataContext.AddProviderCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ScrollViewer}}"
+                                           CommandParameter="{Binding Mode=OneWay}"
+                                           CornerRadius="6">
+                                    <DockPanel>
+                                        <ContentPresenter Width="28"
+                                                          Height="28"
+                                                          Content="{Binding Preset, Mode=OneWay}"
+                                                          ContentTemplate="{StaticResource ProviderMark}" />
+                                        <TextBlock Margin="10,0,0,0"
+                                                   VerticalAlignment="Center"
+                                                   Text="{Binding Name, Mode=OneWay}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                </ui:Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </DataTemplate>
+        </ResourceDictionary>
+    </ui:FluentWindow.Resources>
+
+    <DockPanel>
+        <ui:TitleBar Title="{i18n:T 模型管理}"
+                     DockPanel.Dock="Top"
+                     Icon="{ui:SymbolIcon Bot24}"
+                     ShowMinimize="False" />
+
+        <Grid Margin="24,8,24,24">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="260" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!--  供应商列表  -->
+            <Border Margin="0,0,16,0" Style="{StaticResource SidebarPanel}">
+                <DockPanel>
+                    <DockPanel Margin="0,0,0,10" DockPanel.Dock="Top">
+                        <ui:Button Command="{Binding ShowPresetsCommand, Mode=OneWay}"
+                                   DockPanel.Dock="Right"
+                                   Icon="{ui:SymbolIcon Add24}"
+                                   Style="{StaticResource SidebarIconButton}"
+                                   ToolTip="{i18n:T 添加供应商}" />
+                        <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource SidebarTitle}" Text="{i18n:T 供应商}" />
+                            <TextBlock Style="{StaticResource SidebarCount}" Text="{Binding Providers.Count, Mode=OneWay}" />
+                        </StackPanel>
+                    </DockPanel>
+                    <Border DockPanel.Dock="Bottom" Style="{StaticResource SidebarFooter}">
+                        <ui:Button HorizontalAlignment="Left"
+                                   Command="{Binding RemoveProviderCommand, Mode=OneWay}"
+                                   Content="{i18n:T 删除供应商}"
+                                   Icon="{ui:SymbolIcon Delete24}"
+                                   Style="{StaticResource SidebarTextButton}" />
+                    </Border>
+                    <ListBox AutomationProperties.Name="{i18n:T 供应商}"
+                             ItemsSource="{Binding Providers, Mode=OneWay}"
+                             SelectedItem="{Binding Selected, Mode=TwoWay}"
+                             Style="{StaticResource SidebarList}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="{x:Type llm:LlmProvider}">
+                                <DockPanel>
+                                    <ContentPresenter Width="26"
+                                                      Height="26"
+                                                      Content="{Binding Preset, Mode=OneWay}"
+                                                      ContentTemplate="{StaticResource ProviderMark}" />
+                                    <TextBlock DockPanel.Dock="Right"
+                                               Style="{StaticResource SidebarCount}"
+                                               Text="{Binding Models.Count, Mode=OneWay}"
+                                               ToolTip="{i18n:T 已加入的模型数量}" />
+                                    <TextBlock Margin="10,0,0,0"
+                                               Style="{StaticResource SidebarItemName}"
+                                               Text="{Binding Name, Mode=OneWay}"
+                                               ToolTip="{Binding Name, Mode=OneWay}" />
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+
+            <!--  可以添加的供应商  -->
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                <ScrollViewer.Style>
+                    <Style BasedOn="{StaticResource {x:Type ScrollViewer}}" TargetType="ScrollViewer">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Selected, Mode=OneWay}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ScrollViewer.Style>
+                <StackPanel Margin="0,0,14,0">
+                    <TextBlock Margin="4,4,0,0"
+                               FontSize="18"
+                               FontWeight="SemiBold"
+                               Text="{i18n:T 添加供应商}" />
+                    <TextBlock Margin="4,6,0,0"
+                               Style="{StaticResource Hint}"
+                               Text="{i18n:T 添加后填写密钥，再选择要使用的模型。AI 助手和自动连招共用这里的模型。}" />
+                    <ItemsControl Focusable="False"
+                                  ItemTemplate="{StaticResource PresetGroup}"
+                                  ItemsSource="{Binding PresetGroups, Mode=OneWay}" />
+                </StackPanel>
+            </ScrollViewer>
+
+            <!--  选中的供应商  -->
+            <ScrollViewer Grid.Column="1"
+                          VerticalScrollBarVisibility="Auto"
+                          Visibility="{Binding Selected, Mode=OneWay, Converter={StaticResource HideEmpty}}">
+                <StackPanel Margin="0,0,14,0">
+                    <!--  1. 连接  -->
+                    <HeaderedContentControl Margin="4,4,0,8"
+                                            Header="{i18n:T 连接}"
+                                            Style="{StaticResource SettingSection}" />
+                    <Border Style="{StaticResource SettingCard}">
+                        <StackPanel>
+                            <DockPanel Style="{StaticResource SettingRow}">
+                                <TextBlock Style="{StaticResource FieldName}" Text="{i18n:T 名称}" />
+                                <ui:TextBox VerticalAlignment="Center"
+                                            AutomationProperties.Name="{i18n:T 名称}"
+                                            Text="{Binding Selected.Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            </DockPanel>
+                            <StackPanel Visibility="{Binding IsFishRelief, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
+                                <Border Style="{StaticResource RowDivider}" />
+                                <DockPanel Style="{StaticResource SettingRow}">
+                                    <TextBlock Style="{StaticResource FieldName}" Text="{i18n:T 密钥}" />
+                                    <ui:Button Margin="8,0,0,0"
+                                               VerticalAlignment="Center"
+                                               Command="{Binding OpenKeyPageCommand, Mode=OneWay}"
+                                               Content="{i18n:T 获取密钥}"
+                                               DockPanel.Dock="Right"
+                                               Icon="{ui:SymbolIcon Open24}"
+                                               ToolTip="{Binding Selected.Preset.KeyPage, Mode=OneWay}"
+                                               Visibility="{Binding Selected.Preset.KeyPage, Mode=OneWay, Converter={StaticResource HideEmpty}}" />
+                                    <ui:PasswordBox VerticalAlignment="Center"
+                                                    AutomationProperties.Name="{i18n:T 密钥}"
+                                                    Password="{Binding ApiKey, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+                                        <ui:PasswordBox.Style>
+                                            <Style BasedOn="{StaticResource {x:Type ui:PasswordBox}}" TargetType="ui:PasswordBox">
+                                                <Style.Triggers>
+                                                    <!--  没有申请网页的是本机模型，或自己填写地址的服务  -->
+                                                    <DataTrigger Binding="{Binding Selected.Preset.KeyPage, Mode=OneWay}" Value="{x:Null}">
+                                                        <Setter Property="PlaceholderText" Value="{i18n:T 本机模型可以不填}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </ui:PasswordBox.Style>
+                                    </ui:PasswordBox>
+                                </DockPanel>
+                                <Border Style="{StaticResource RowDivider}" />
+                                <DockPanel Style="{StaticResource SettingRow}">
+                                    <TextBlock Style="{StaticResource FieldName}" Text="{i18n:T 服务地址}" />
+                                    <ui:Button Margin="8,0,0,0"
+                                               VerticalAlignment="Center"
+                                               Command="{Binding ResetEndpointCommand, Mode=OneWay}"
+                                               Content="{i18n:T 恢复默认}"
+                                               DockPanel.Dock="Right"
+                                               Visibility="{Binding Selected.CanResetEndpoint, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}" />
+                                    <ui:TextBox VerticalAlignment="Center"
+                                                AutomationProperties.Name="{i18n:T 服务地址}"
+                                                PlaceholderText="https://"
+                                                Text="{Binding Selected.Endpoint, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                </DockPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Margin="4,0,0,0"
+                               Style="{StaticResource Hint}"
+                               Text="{i18n:T 发鱼站只能用于自动连招，不用填写密钥。}"
+                               Visibility="{Binding IsFishRelief, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
+                    <!--  2. 已加入的模型  -->
+                    <DockPanel Margin="4,16,0,8">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <ui:Button Command="{Binding TestAllCommand, Mode=OneWay}"
+                                       Content="{i18n:T 全部测试}"
+                                       ToolTip="{i18n:T 检查能不能回复、调用工具和看图，会消耗少量额度}">
+                                <ui:Button.Style>
+                                    <Style BasedOn="{StaticResource {x:Type ui:Button}}" TargetType="ui:Button">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Selected.Models.Count, Mode=OneWay}" Value="0">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsFishRelief, Mode=OneWay}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ui:Button.Style>
+                            </ui:Button>
+                            <ui:Button Margin="8,0,0,0"
+                                       Appearance="Primary"
+                                       Command="{Binding FetchModelsCommand, Mode=OneWay}"
+                                       Content="{i18n:T 获取模型列表}"
+                                       Icon="{ui:SymbolIcon ArrowDownload24}" />
+                        </StackPanel>
+                        <HeaderedContentControl Margin="0"
+                                                VerticalAlignment="Center"
+                                                Header="{i18n:T 已加入的模型}"
+                                                Style="{StaticResource SettingSection}" />
+                    </DockPanel>
+                    <TextBlock Margin="4,0,0,8"
+                               Style="{StaticResource ErrorText}"
+                               Text="{Binding Error, Mode=OneWay}"
+                               Visibility="{Binding Error, Mode=OneWay, Converter={StaticResource HideEmpty}}" />
+                    <Border Style="{StaticResource SettingCard}">
+                        <StackPanel>
+                            <TextBlock Margin="16,14" Text="{i18n:T 还没有模型。先获取模型列表再选择，或在下面填写模型名称。}">
+                                <TextBlock.Style>
+                                    <Style BasedOn="{StaticResource Hint}" TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Selected.Models.Count, Mode=OneWay}" Value="0">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <ItemsControl Focusable="False"
+                                          ItemTemplate="{StaticResource AddedModel}"
+                                          ItemsSource="{Binding Selected.Models, Mode=OneWay}" />
+                            <DockPanel Style="{StaticResource SettingRow}">
+                                <ui:Button Margin="8,0,0,0"
+                                           VerticalAlignment="Center"
+                                           Command="{Binding AddModelCommand, Mode=OneWay}"
+                                           Content="{i18n:T 加入}"
+                                           DockPanel.Dock="Right" />
+                                <ui:TextBox VerticalAlignment="Center"
+                                            AutomationProperties.Name="{i18n:T 模型名称}"
+                                            PlaceholderText="{i18n:T 列表中没有时，在这里填写模型名称}"
+                                            Text="{Binding NewModelName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+                                    <ui:TextBox.InputBindings>
+                                        <KeyBinding Key="Return" Command="{Binding AddModelCommand, Mode=OneWay}" />
+                                    </ui:TextBox.InputBindings>
+                                </ui:TextBox>
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!--  3. 供应商提供的模型  -->
+                    <StackPanel Visibility="{Binding OfferedModels, Mode=OneWay, Converter={StaticResource HideEmpty}}">
+                        <DockPanel Margin="4,16,0,8">
+                            <ui:TextBox Width="240"
+                                        AutomationProperties.Name="{i18n:T 搜索模型}"
+                                        DockPanel.Dock="Right"
+                                        Icon="{ui:SymbolIcon Search24}"
+                                        PlaceholderText="{i18n:T 搜索模型}"
+                                        Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
+                                <HeaderedContentControl Margin="0"
+                                                        Header="{i18n:T 可以加入的模型}"
+                                                        Style="{StaticResource SettingSection}" />
+                                <TextBlock Style="{StaticResource SidebarCount}" Text="{Binding OfferedModels.Count, Mode=OneWay}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <Border Padding="8" Style="{StaticResource SettingCard}">
+                            <!--  有的供应商提供几百个模型，固定高度才能只建立看得到的部分  -->
+                            <ListBox Height="300"
+                                     AutomationProperties.Name="{i18n:T 可以加入的模型}"
+                                     ItemContainerStyle="{StaticResource SidebarCompactListItem}"
+                                     ItemTemplate="{StaticResource OfferedModel}"
+                                     ItemsSource="{Binding OfferedModels, Mode=OneWay}"
+                                     Style="{StaticResource SidebarList}"
+                                     VirtualizingPanel.ScrollUnit="Pixel" />
+                        </Border>
+                    </StackPanel>
+
+                    <TextBlock Margin="4,12,0,0"
+                               Style="{StaticResource Hint}"
+                               Text="{i18n:T 费用由所选的服务收取，对话内容和游戏画面会发送给它。密钥保存在 Windows 凭据管理器中。}" />
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</ui:FluentWindow>

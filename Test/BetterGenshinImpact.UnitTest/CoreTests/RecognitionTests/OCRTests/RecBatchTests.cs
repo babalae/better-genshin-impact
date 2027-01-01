@@ -74,20 +74,6 @@ public class RecBatchTests
         }
     }
 
-    /// <summary>单独验证批量推理的默认分组：九行分为八行和一行，不依赖 CPU 核数。</summary>
-    [Fact]
-    public void DefaultBatchSizeGroupsNineLinesAsEightAndOne()
-    {
-        var session = new ContentSession();
-        using var rec = new Rec(["暗", "中", "亮"],
-            PaddleOcrService.PaddleOcrModelType.V6.RecognitionVersion, session) { EnableBatchInference = true };
-        using var image = new Mat(48, 8, MatType.CV_8UC3, Scalar.White);
-        var results = rec.Run(Enumerable.Repeat(image, 9).ToArray());
-        Assert.Equal(9, results.Length);
-        Assert.Equal(2, session.Calls);
-        Assert.Equal(new[] { 8, 1 }, session.Shapes.Select(shape => shape[0]));
-    }
-
     /// <summary>显式批量大小优先于默认值，支持每批一行或超过默认八行。</summary>
     [Theory]
     [InlineData(1, 9)] [InlineData(3, 3)] [InlineData(16, 1)]

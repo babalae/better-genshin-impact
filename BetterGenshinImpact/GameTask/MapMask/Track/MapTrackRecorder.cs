@@ -35,9 +35,19 @@ public sealed class MapTrackRecorder : IDisposable
     private readonly object _lock = new();
 
     /// <summary>
-    /// 地图遮罩配置，记录开关在其中
+    /// 配置根。每次从这里读取，切换账号后使用新账号的设置
     /// </summary>
-    private readonly MapMaskConfig _config;
+    private readonly AllConfig _allConfig;
+
+    /// <summary>
+    /// 对记录开关的订阅，随账号切换
+    /// </summary>
+    private readonly IDisposable _configSubscription;
+
+    /// <summary>
+    /// 现在生效的地图遮罩配置，记录开关在其中
+    /// </summary>
+    private MapMaskConfig _config => _allConfig.MapMaskConfig;
 
     /// <summary>
     /// 轨迹目录
@@ -87,18 +97,18 @@ public sealed class MapTrackRecorder : IDisposable
     /// <summary>
     /// 创建记录服务
     /// </summary>
-    /// <param name="config">地图遮罩配置</param>
+    /// <param name="config">配置根</param>
     /// <param name="directory">轨迹目录</param>
     /// <param name="timeProvider">时钟</param>
     /// <param name="logger">日志</param>
-    public MapTrackRecorder(MapMaskConfig config, string directory, TimeProvider timeProvider, ILogger<MapTrackRecorder> logger)
+    public MapTrackRecorder(AllConfig config, string directory, TimeProvider timeProvider, ILogger<MapTrackRecorder> logger)
     {
-        _config = config;
+        _allConfig = config;
         _directory = directory;
         _timeProvider = timeProvider;
         _logger = logger;
         _startTimestamp = timeProvider.GetTimestamp();
-        _config.PropertyChanged += OnConfigChanged;
+        _configSubscription = config.ObserveAccount(account => account.MapMaskConfig, OnConfigChanged);
     }
 
     /// <summary>
@@ -179,16 +189,16 @@ public sealed class MapTrackRecorder : IDisposable
     /// </summary>
     public void Dispose()
     {
-        _config.PropertyChanged -= OnConfigChanged;
+        _configSubscription.Dispose();
         Stop();
     }
 
     /// <summary>
-    /// 关闭记录或地图遮罩时结束当前文件
+    /// 关闭记录或地图遮罩、换成没有开启记录的账号时结束当前文件
     /// </summary>
     private void OnConfigChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(MapMaskConfig.Enabled) or nameof(MapMaskConfig.PathAutoRecordEnabled) && !IsEnabled)
+        if (e.PropertyName is null or "" or nameof(MapMaskConfig.Enabled) or nameof(MapMaskConfig.PathAutoRecordEnabled) && !IsEnabled)
         {
             Stop();
         }

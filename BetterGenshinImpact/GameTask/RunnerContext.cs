@@ -31,24 +31,29 @@ public class RunnerContext : Singleton<RunnerContext>
     /// </summary>
     public bool IsContinuousRunGroup { get; set; }
     
-    // 低位表示暂停，进入与恢复各递增一次。一次原子写入同时发布状态和版本。
-    private int _pauseState;
+    // 低位表示是否暂停。每次实际切换都更新版本，读者可以识别两帧之间的短暂停。
+    private int _suspendVersion;
+
+    // 状态与版本共用同一原子值，避免跨线程读到不一致的组合。
+    internal int SuspendVersion => Volatile.Read(ref _suspendVersion);
 
     /// <summary>跨过暂停或恢复的截图不能继续用于操作。</summary>
-    internal int PauseVersion => Volatile.Read(ref _pauseState);
+    internal int PauseVersion => SuspendVersion;
 
-    /// <summary>当前任务是否暂停。快捷键和外部操作重复写入同一状态时不重复计数。</summary>
+    /// <summary>
+    /// 暂停逻辑
+    /// </summary>
     public bool IsSuspend
     {
-        get => (PauseVersion & 1) != 0;
+        get => (SuspendVersion & 1) != 0;
         set
         {
-            int current;
+            int version;
             do
             {
-                current = PauseVersion;
-                if (((current & 1) != 0) == value) return;
-            } while (Interlocked.CompareExchange(ref _pauseState, unchecked(current + 1), current) != current);
+                version = SuspendVersion;
+                if ((version & 1) == (value ? 1 : 0)) return;
+            } while (Interlocked.CompareExchange(ref _suspendVersion, unchecked(version + 1), version) != version);
         }
     }
 

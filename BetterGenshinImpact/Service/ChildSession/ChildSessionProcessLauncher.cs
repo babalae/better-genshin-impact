@@ -1,13 +1,11 @@
 using System;
 using System.Globalization;
 using System.IO;
-using System.Reflection;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Threading.Tasks;
-using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Service.Instance;
-using BetterGenshinImpact.Service.Interface;
 
 namespace BetterGenshinImpact.Service.ChildSession;
 
@@ -19,18 +17,15 @@ internal static class ChildSessionProcessLauncher
     private const int TaskRunLevelHighest = 1;
     private const int TaskRunUseSessionId = 0x4;
 
-    internal static Task LaunchBetterGiAsync(
-        uint childSessionId)
+    /// <summary>
+    /// 在桌面分身中启动账号的后台进程。
+    /// </summary>
+    /// <param name="childSessionId">桌面分身的会话</param>
+    /// <param name="accountId">账号 ID</param>
+    internal static Task LaunchBetterGiAsync(uint childSessionId, string accountId)
     {
-        // 分身实例共用同一个 config.json，启动前先写入防抖窗口内尚未落盘的配置改动
-        App.GetService<IConfigService>()?.Flush();
-
-        var startInfo = CreateBetterGiStartInfo();
-        return LaunchElevatedAsync(
-            childSessionId,
-            startInfo.ExecutablePath,
-            startInfo.Arguments,
-            startInfo.WorkingDirectory);
+        var (fileName, arguments) = BackgroundProcessArguments.Create(BetterGiInstanceType.ChildSession, accountId);
+        return LaunchElevatedAsync(childSessionId, fileName, string.Join(' ', arguments.Select(QuoteArgument)), AppContext.BaseDirectory);
     }
 
     internal static Task LaunchElevatedAsync(uint childSessionId, string executablePath)
@@ -55,37 +50,6 @@ internal static class ChildSessionProcessLauncher
                 executablePath,
                 arguments,
                 workingDirectory));
-    }
-
-    private static ProcessLaunchInfo CreateBetterGiStartInfo()
-    {
-        var currentProcessPath = Environment.ProcessPath
-            ?? throw new InvalidOperationException("无法取得 BetterGI 程序路径。");
-        var fullProcessPath = Path.GetFullPath(currentProcessPath);
-
-        // 通过 dotnet BetterGI.dll 启动时，计划任务也需要使用 dotnet 作为入口。
-        if (string.Equals(
-                Path.GetFileNameWithoutExtension(fullProcessPath),
-                "dotnet",
-                StringComparison.OrdinalIgnoreCase))
-        {
-            var entryAssemblyPath = Assembly.GetEntryAssembly()?.Location;
-            if (string.IsNullOrWhiteSpace(entryAssemblyPath))
-            {
-                throw new InvalidOperationException("无法取得 BetterGI 入口程序集路径。");
-            }
-
-            return new ProcessLaunchInfo(
-                fullProcessPath,
-                $"{QuoteArgument(Path.GetFullPath(entryAssemblyPath))} "
-                + $"{CommandLineOptions.InstanceArgument} childSession",
-                AppContext.BaseDirectory);
-        }
-
-        return new ProcessLaunchInfo(
-            ValidateExecutablePath(fullProcessPath),
-            $"{CommandLineOptions.InstanceArgument} childSession",
-            AppContext.BaseDirectory);
     }
 
     private static void LaunchWithTemporaryTask(
@@ -227,9 +191,4 @@ internal static class ChildSessionProcessLauncher
             Marshal.FinalReleaseComObject(value);
         }
     }
-
-    private sealed record ProcessLaunchInfo(
-        string ExecutablePath,
-        string Arguments,
-        string WorkingDirectory);
 }

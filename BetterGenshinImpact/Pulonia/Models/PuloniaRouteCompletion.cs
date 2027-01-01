@@ -4,7 +4,7 @@ using Newtonsoft.Json;
 namespace BetterGenshinImpact.Pulonia.Models;
 
 /// <summary>
-/// 一条完成记录：某个账户最近一次完整执行成功某份路线的时间。账户进度 <c>route-completions.json</c> 中每份路线只保留最新一条；
+/// 一条完成记录：某个账号最近一次完整执行成功某份路线的时间。账号进度 <c>route-completions.json</c> 中每份路线只保留最新一条；
 /// 运行记录中“本次完成的路线”（<c>route_completions</c>）使用同一结构，保存每次成功的明细。
 /// 写入后视为不可变：已读取的列表与缓存共用同一对象，只能整条替换或删除，不能原地修改。
 /// </summary>

@@ -6,7 +6,7 @@ using Newtonsoft.Json.Linq;
 namespace BetterGenshinImpact.Pulonia.QuickRun;
 
 /// <summary>
-/// 快速运行保存的内容：<c>User/Pulonia/quick-run.json</c>，主实例与子实例共用。
+/// 一个账号的快速运行保存的内容：<c>User/Pulonia/accounts/&lt;账号 ID&gt;/quick-run.json</c>。
 /// 全部是用户的选择和使用记录，删除后只会重新询问，不影响任务计划。
 /// </summary>
 public sealed class QuickRunSettings
@@ -31,6 +31,14 @@ public sealed class QuickRunSettings
     /// <summary>为角色选过的武器和圣遗物，以角色名称索引。</summary>
     [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
     public Dictionary<string, QuickRunCharacterChoice> Characters { get; set; } = [];
+
+    /// <summary>收藏的角色名称，后收藏的在前。</summary>
+    [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+    public List<string> FavoriteCharacters { get; set; } = [];
+
+    /// <summary>收藏的武器名称，后收藏的在前。</summary>
+    [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+    public List<string> FavoriteWeapons { get; set; } = [];
 
     /// <summary>取得条目的设置；没有时新建并加入。</summary>
     /// <param name="key">条目唯一键。</param>
@@ -64,9 +72,6 @@ public sealed class QuickRunEntry
     /// <summary>没刷新的路线是否也跑，只用于路线。</summary>
     public bool IgnoresCooldown { get; set; }
 
-    /// <summary>设置方案，只用于路线；为空时不使用。</summary>
-    public string? ProfileId { get; set; }
-
     /// <summary>相对默认值修改过的任务参数：秘境和首领为任务参数，脚本为脚本自己的设置；没有修改时为 null。</summary>
     public JObject? Parameters { get; set; }
 
@@ -79,17 +84,16 @@ public sealed class QuickRunEntry
         RouteOption = null;
         Team = null;
         IgnoresCooldown = false;
-        ProfileId = null;
         Parameters = null;
     }
 }
 
-/// <summary>为一个角色选过的武器和圣遗物秘境。</summary>
+/// <summary>为一个角色选过的武器和圣遗物。</summary>
 public sealed class QuickRunCharacterChoice
 {
     /// <summary>武器名称；没有选过时为 null。</summary>
     public string? Weapon { get; set; }
 
-    /// <summary>圣遗物秘境名称；没有选过时为 null。</summary>
-    public string? ArtifactDomain { get; set; }
+    /// <summary>圣遗物套装名称；没有选过时为 null。</summary>
+    public string? Artifact { get; set; }
 }

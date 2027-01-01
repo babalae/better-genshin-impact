@@ -8,17 +8,9 @@ namespace BetterGenshinImpact.Pulonia.Models;
 public sealed class PuloniaTaskRequest
 {
     /// <summary>
-    /// 主实例一步下发（<c>pulonia.run.submit</c>）到本实例的请求来源。子实例只向主实例回报、只允许主实例取消这一来源的运行，
-    /// 重新连上主实例后也按它补发尚未结束的运行状态。
-    /// </summary>
-    public const string DispatchSource = "dispatch";
-
-    /// <summary>
     /// 要运行的已保存计划 ID。
     /// </summary>
     public string PlanId { get; init; } = string.Empty;
-
-    // 请求不再携带账户 ID：运行账户在运行开始时由计划的运行账户设置和游戏里的 UID 决定。
 
     /// <summary>
     /// 服务器相对 UTC 的分钟偏移，用于计算路线 CD 的日、周重置窗口。
@@ -49,6 +41,10 @@ public sealed class PuloniaTaskRequest
     /// <summary>本次自动请求的繁忙策略。</summary>
     public PuloniaTaskBusyPolicy BusyPolicy { get; init; }
 
-    // 请求不再携带执行实例：运行总在提交它的实例执行，执行实例记在运行记录的 instance；
-    // 主实例要在子实例运行时经 pulonia.run.submit 整次下发，由子实例在本地提交。
+    // 请求不携带账号和在哪里执行：由 AccountRunScheduler 决定，执行进程从 PuloniaRunContext 得知账号。
+
+    /// <summary>
+    /// 创建一次快速运行的请求，要运行的内容由不保存的计划提供。
+    /// </summary>
+    public static PuloniaTaskRequest CreateQuickRun() => new() { PlanId = PuloniaId.QuickRunPlanId, Source = "quick_run" };
 }

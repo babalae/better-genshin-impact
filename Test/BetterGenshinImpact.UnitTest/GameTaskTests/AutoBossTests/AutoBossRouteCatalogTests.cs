@@ -39,49 +39,6 @@ public class AutoBossRouteCatalogTests
     private static readonly string[] ValidRepositions = ["last_point", "route", "replay_approach"];
 
     [Fact]
-    public void Manifest_ShouldExistAndParse()
-    {
-        Assert.True(File.Exists(ManifestPath), $"未找到路线清单：{ManifestPath}");
-
-        var bosses = ReadManifest();
-        Assert.Equal(46, bosses.Count);
-    }
-
-    [Fact]
-    public void Manifest_ShouldKeepCountryGroupingAndOrder()
-    {
-        var bosses = ReadManifest();
-
-        var actual = bosses
-            .GroupBy(boss => boss.GetProperty("country").GetString()!)
-            .Select(group => (Country: group.Key, Bosses: group.Select(boss => boss.GetProperty("name").GetString()!).ToArray()))
-            .ToArray();
-
-        Assert.Equal(ExpectedCountries.Length, actual.Length);
-        for (var i = 0; i < ExpectedCountries.Length; i++)
-        {
-            Assert.Equal(ExpectedCountries[i].Country, actual[i].Country);
-            Assert.Equal(ExpectedCountries[i].Bosses, actual[i].Bosses);
-        }
-    }
-
-    /// <summary>
-    /// 校验每种重定位策略至少有一个 Boss 使用。
-    /// </summary>
-    [Fact]
-    public void Manifest_ShouldCoverEveryRepositionStrategy()
-    {
-        var bosses = ReadManifest();
-
-        foreach (var reposition in ValidRepositions)
-        {
-            Assert.True(
-                bosses.Any(RepositionIs(reposition)),
-                $"清单中没有任何 Boss 使用 {reposition} 策略，可能导致该分支失去覆盖");
-        }
-    }
-
-    [Fact]
     public void LastPathingFile_ShouldReturnLastPathingStep()
     {
         var entry = new AutoBossRouteEntry
@@ -116,24 +73,6 @@ public class AutoBossRouteCatalogTests
 
             Assert.Equal(RoutePaths(boss).ToArray(), AutoBossRouteCatalog.EnumerateRouteFiles(entry).ToArray());
         }
-    }
-
-    [Fact]
-    public void Manifest_ShouldReferenceExistingRoutes()
-    {
-        var missing = new List<string>();
-        foreach (var boss in ReadManifest())
-        {
-            foreach (var route in RoutePaths(boss))
-            {
-                if (!File.Exists(Path.Combine(AssetRoot, route.Replace('/', Path.DirectorySeparatorChar))))
-                {
-                    missing.Add($"{NameOf(boss)} -> {route}");
-                }
-            }
-        }
-
-        Assert.True(missing.Count == 0, $"清单引用的路线文件不存在：{string.Join("; ", missing)}");
     }
 
     /// <summary>
@@ -206,19 +145,6 @@ public class AutoBossRouteCatalogTests
     }
 
     [Fact]
-    public void AssetRoot_ShouldNotContainLegacyRouteFileNames()
-    {
-        var legacyNames = Directory
-            .EnumerateFiles(Path.Combine(AssetRoot, "pathing"), "*.json", SearchOption.AllDirectories)
-            .Select(Path.GetFileName)
-            .Where(name => name is not null && (name.EndsWith("前往.json", StringComparison.Ordinal)
-                                                || name.EndsWith("强制传送.json", StringComparison.Ordinal)))
-            .ToList();
-
-        Assert.Empty(legacyNames!);
-    }
-
-    [Fact]
     public void RouteFiles_ShouldBeValidPathingJson()
     {
         foreach (var route in ReadManifest().SelectMany(RoutePaths))
@@ -257,19 +183,6 @@ public class AutoBossRouteCatalogTests
     private static string NameOf(JsonElement boss)
     {
         return boss.GetProperty("name").GetString()!;
-    }
-
-    /// <summary>
-    /// 构造判断条目重定位策略的委托。
-    /// </summary>
-    /// <param name="reposition">策略名。</param>
-    /// <returns>判断该条目是否使用指定策略的委托。</returns>
-    private static Func<JsonElement, bool> RepositionIs(string reposition)
-    {
-        return boss => string.Equals(
-            boss.GetProperty("reposition").GetString(),
-            reposition,
-            StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

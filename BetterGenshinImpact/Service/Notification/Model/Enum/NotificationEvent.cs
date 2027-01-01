@@ -34,6 +34,7 @@ public class NotificationEvent(string code, string msg)
     public static readonly NotificationEvent DragonEnd = new("dragon.end", "一条龙结束");
     public static readonly NotificationEvent PlanStart = new("plan.start", "任务计划启动");
     public static readonly NotificationEvent PlanEnd = new("plan.end", "任务计划结束");
+    public static readonly NotificationEvent PlanAttention = new("plan.attention", "任务计划需要处理");
     public static readonly NotificationEvent TcgStart = new("tcg.start", "七圣召唤启动");
     public static readonly NotificationEvent TcgEnd = new("tcg.end", "七圣召唤结束");
     public static readonly NotificationEvent AlbumStart = new("album.start", "自动音游专辑启动");
@@ -45,6 +46,7 @@ public class NotificationEvent(string code, string msg)
     public static readonly NotificationEvent AutoEatStart = new("autoeat.start", "自动吃药启动");
     public static readonly NotificationEvent AutoEatEnd = new("autoeat.end", "自动吃药结束");
     public static readonly NotificationEvent AutoEatInfo = new("autoeat.info", "自动吃药信息");
+    public static readonly NotificationEvent PluginSafeMode = new("plugin.safemode", "补丁插件安全模式");
 
     public static IReadOnlyList<NotificationEvent> GetAll()
     {

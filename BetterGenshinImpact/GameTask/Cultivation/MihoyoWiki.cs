@@ -23,6 +23,15 @@ internal static partial class MihoyoWiki
     /// <summary>在野外采集的特产、食材所带的标签。</summary>
     public const string GatherTag = "获取方式/地图探索";
 
+    /// <summary>
+    /// 摩拉的词条。它在背包中属于贵重道具，不在素材分类里；带有“首领掉落”等标签，也不能混入素材，否则会被当成突破材料。
+    /// </summary>
+    public static readonly WikiEntry Mora = new()
+    {
+        Id = 5565, Tags = ["星级/三星"],
+        Icon = "https://act-webstatic.mihoyo.com/hk4e/e20200928calculate/item_icon/67c7f6c8/fb7fc53d0cdd0ddeefda020fb16f92e7.png"
+    };
+
     /// <summary>背包道具类型标签的开头。</summary>
     private const string ItemTypeTag = "道具类型/";
 
@@ -41,10 +50,18 @@ internal static partial class MihoyoWiki
     public static string GetDetailUrl(int id)
         => $"https://api-takumi-static.mihoyo.com/hoyowiki/genshin/wapi/entry_page?app_sn=ys_obc&entry_page_id={id}";
 
-    /// <summary>列表中使用的小图：短边 96 像素，每张只有几 KB，缩放 200% 时仍然清晰。</summary>
+    /// <summary>小图短边的像素数，缩放 175% 时卡片仍然清晰。</summary>
+    public const int ThumbnailSize = 192;
+
+    /// <summary>卡片中使用的小图：短边最多 <see cref="ThumbnailSize"/> 像素，每张十几 KB；原图更小时不会放大。养成计算器的图片同样适用。</summary>
     /// <param name="icon">原图地址。</param>
     /// <returns>小图地址。</returns>
-    public static string GetThumbnailUrl(string icon) => icon + "?x-oss-process=image/resize,s_96/format,webp";
+    public static string GetThumbnailUrl(string icon) => $"{icon}?x-oss-process=image/resize,s_{ThumbnailSize}/format,webp";
+
+    /// <summary>角色页的横幅：保持原来的大小，只转换格式以减小下载量。</summary>
+    /// <param name="banner">原图地址。</param>
+    /// <returns>横幅地址。</returns>
+    public static string GetBannerUrl(string banner) => banner + "?x-oss-process=image/format,webp";
 
     /// <summary>解析一个分类的列表；同名词条只保留第一个。</summary>
     /// <param name="section">分类。</param>
@@ -62,13 +79,13 @@ internal static partial class MihoyoWiki
             var tags = ReadTags(section, item.Value<string>("ext"));
             if (name.Length == 0 || !int.TryParse(item.Value<string>("content_id"), out var id)
                 || section == WikiSection.Materials && !IsMaterial(tags)) continue;
-            entries.TryAdd(name, new WikiEntry { Id = id, Icon = item.Value<string>("icon"), Tags = tags });
+            entries.TryAdd(name, new WikiEntry { Id = id, Icon = HasCalculatorIcon(section, tags) ? null : item.Value<string>("icon"), Tags = tags });
         }
 
         return entries;
     }
 
-    /// <summary>把词条页中的材料与获得方式补充到列表词条。</summary>
+    /// <summary>把词条页中的材料、获得方式与横幅补充到列表词条。</summary>
     /// <param name="entry">列表中的词条。</param>
     /// <param name="json">词条页接口返回的全文。</param>
     /// <returns>补充后的词条。</returns>
@@ -82,8 +99,18 @@ internal static partial class MihoyoWiki
             .SelectMany(item => MaterialRegex().Matches(item.Data)).Select(match => match.Groups[1].Value.Trim()).Distinct(StringComparer.Ordinal).ToArray();
         var source = components.Where(item => item.Id == "material_base_info")
             .Select(item => JObject.Parse(item.Data).SelectToken("materials.value")?.ToString()).FirstOrDefault();
-        return entry with { Materials = materials, Source = source is null ? null : WebUtility.HtmlDecode(TagRegex().Replace(source, "")).Trim() };
+        var banner = components.Where(item => item.Id == "role_base_info")
+            .Select(item => JObject.Parse(item.Data).Value<string>("avatar_pc")).FirstOrDefault();
+        return entry with { Materials = materials, Banner = string.IsNullOrEmpty(banner) ? null : banner, Source = source is null ? null : WebUtility.HtmlDecode(TagRegex().Replace(source, "")).Trim() };
     }
+
+    /// <summary>
+    /// 是否使用养成计算器的图片：角色、武器、圣遗物、养成材料和特产。观测枢的这些图片是手工截图，带有底色和星级条，大小也不一致，因此不使用；
+    /// 矿物、食材和敌人计算器没有收录，使用观测枢的图片。
+    /// </summary>
+    private static bool HasCalculatorIcon(WikiSection section, string[] tags)
+        => section is WikiSection.Characters or WikiSection.Weapons or WikiSection.Artifacts
+           || section == WikiSection.Materials && tags.Any(tag => CalculatorTypeRegex().IsMatch(tag));
 
     /// <summary>读取筛选标签；没有填写时为空。</summary>
     private static string[] ReadTags(WikiSection section, string? ext)
@@ -111,4 +138,8 @@ internal static partial class MihoyoWiki
     /// <summary>匹配需要保留的道具类型。</summary>
     [GeneratedRegex("素材|特产|食材|矿石")]
     private static partial Regex MaterialTypeRegex();
+
+    /// <summary>匹配养成计算器中有图片的道具类型。</summary>
+    [GeneratedRegex("^道具类型/(?:角色.*素材|武器突破素材|.+地区特产)$")]
+    private static partial Regex CalculatorTypeRegex();
 }

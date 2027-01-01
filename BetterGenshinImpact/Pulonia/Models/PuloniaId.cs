@@ -27,11 +27,6 @@ public static class PuloniaId
     public static string NewTaskId() => ShortId.Create("tsk");
 
     /// <summary>
-    /// 生成共享设置方案 ID。
-    /// </summary>
-    public static string NewProfileId() => ShortId.Create("prf");
-
-    /// <summary>
     /// 生成任务触发器 ID。
     /// </summary>
     public static string NewTriggerId() => ShortId.Create("trg");

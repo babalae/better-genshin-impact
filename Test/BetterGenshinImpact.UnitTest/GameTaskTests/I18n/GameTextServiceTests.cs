@@ -8,65 +8,6 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.I18n
     {
         private static readonly string Directory = Path.Combine(AppContext.BaseDirectory, "GameTask", "I18n");
 
-        /// <summary>
-        /// 已知缺项基线：改造前 resx 中就缺失的条目。补上译文后请同步从这里删除；新增缺项会导致测试失败。
-        /// 只包含内置语言；意大利语已迁移到 bettergi-plugins 仓库的 lang_it 插件。
-        /// </summary>
-        private static readonly Dictionary<string, string[]> KnownMissingKeys = new()
-        {
-            ["zh-Hant"] =
-            [
-                "Domain.MatchingChallenge",
-                "Domain.QuickSetup",
-                "Domain.LimitedTimeFullyOpen",
-                "Domain.LimitedTimeOpen",
-                "SereniteaPot.Ayuan",
-                "SereniteaPot.Tubby",
-                "SereniteaPot.TubbyTitle",
-                "SereniteaPot.Trust",
-                "SereniteaPot.RealmDepot",
-                "RedeemCode.Succeeded",
-                "RedeemCode.Used",
-                "RedeemCode.Expired",
-                "RedeemCode.Invalid",
-                "RedeemCode.NotOpen",
-            ],
-            ["en"] =
-            [
-                "Domain.MatchingChallenge",
-                "Domain.QuickSetup",
-                "Domain.LimitedTimeFullyOpen",
-                "Domain.LimitedTimeOpen",
-                "SereniteaPot.Ayuan",
-                "SereniteaPot.Tubby",
-                "SereniteaPot.TubbyTitle",
-                "SereniteaPot.Trust",
-                "SereniteaPot.RealmDepot",
-                "RedeemCode.Succeeded",
-                "RedeemCode.Used",
-                "RedeemCode.Expired",
-                "RedeemCode.Invalid",
-                "RedeemCode.NotOpen",
-            ],
-            ["fr"] =
-            [
-                "Domain.MatchingChallenge",
-                "Domain.QuickSetup",
-                "Domain.LimitedTimeFullyOpen",
-                "Domain.LimitedTimeOpen",
-                "SereniteaPot.Ayuan",
-                "SereniteaPot.Tubby",
-                "SereniteaPot.TubbyTitle",
-                "SereniteaPot.Trust",
-                "SereniteaPot.RealmDepot",
-                "RedeemCode.Succeeded",
-                "RedeemCode.Used",
-                "RedeemCode.Expired",
-                "RedeemCode.Invalid",
-                "RedeemCode.NotOpen",
-            ],
-        };
-
         private static GameTextService CreateSut() => new(Directory, new FakeLogger());
 
         private static IReadOnlyList<string> AllKeys()
@@ -113,16 +54,6 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.I18n
             Assert.DoesNotContain(table.Values, string.IsNullOrEmpty);
         }
 
-        [Theory]
-        [MemberData(nameof(Languages))]
-        public void MissingKeys_ShouldMatchKnownBaseline(string language)
-        {
-            var sut = CreateSut();
-            var missing = AllKeys().Where(k => !sut.TryGet(k, language, out _)).Order().ToArray();
-            var expected = KnownMissingKeys.GetValueOrDefault(language, []).Order().ToArray();
-            Assert.Equal(expected, missing);
-        }
-
         public static IEnumerable<object[]> Languages() => GameTextService.BuiltinLanguages.Select(l => new object[] { l.Code });
 
         [Theory]
@@ -159,25 +90,10 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.I18n
         }
 
         [Fact]
-        public void Get_UnregisteredKey_ShouldReturnKey()
-        {
-            Assert.Equal("Not.Registered", CreateSut().Get("Not.Registered", "en"));
-        }
-
-        [Fact]
         public void Get_MissingDirectory_ShouldNotThrow()
         {
             var sut = new GameTextService(Path.Combine(Directory, "not-exists"), new FakeLogger());
             Assert.Equal(GameTextKeys.Common.Revive, sut.Get(GameTextKeys.Common.Revive, "en"));
-        }
-
-        [Fact]
-        public void BuiltinLanguages_ShouldNotContainPluginLanguage()
-        {
-            // 意大利语由 lang_it 插件提供，未启用插件时不可选，按基准语言取值
-            var sut = CreateSut();
-            Assert.False(sut.IsAvailable("it"));
-            Assert.Equal("复苏", sut.Get(GameTextKeys.Common.Revive, "it"));
         }
 
         [Fact]

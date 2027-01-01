@@ -26,6 +26,7 @@ public class PathExecutorSuspend(PathExecutor pathExecutor) : ISuspendable
         _resuming = false;
         //暂停时记录，获取点位的暂停标志
         pathExecutor.GetPositionAndTimeSuspendFlag = true;
+        pathExecutor.OnSuspended();
     }
 
     //路径过远时，检查地图追踪点位经过暂停（当前点位和后一个点位算经过暂停），并重置状态
@@ -54,6 +55,7 @@ public class PathExecutorSuspend(PathExecutor pathExecutor) : ISuspendable
     {
         //暂定恢复时，重置移动时的时间，防止因暂停而导致超时
         pathExecutor.moveToStartTime = DateTime.UtcNow;
+        pathExecutor.OnResumed();
         _isSuspended = false;
         _resuming = true;
     }

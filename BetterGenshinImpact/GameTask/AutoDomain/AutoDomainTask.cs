@@ -66,7 +66,7 @@ namespace BetterGenshinImpact.GameTask.AutoDomain;
 /// </summary>
 [SoloTaskInfo(TaskId, "自动秘境", Group = "树脂与战斗", Order = 210)]
 [SoloTaskSettingsView(typeof(AutoDomainSettingsView), typeof(AutoDomainSettingsViewModel))]
-public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
+public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>, IResinClaimTask
 {
     /// <summary>本任务支持的树脂使用方式、种类、档位及默认设置。</summary>
     public static ResinUsageCapability ResinCapability => ResinCapabilities.Domain;
@@ -155,6 +155,9 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
 
     /// <summary>本次运行的树脂候选、领奖次数与消耗记录。</summary>
     private ResinClaimSelector _selector = null!;
+
+    /// <inheritdoc />
+    public ResinClaimSelector? Claims => _selector;
     /// <summary>最近一次树脂判断的结束原因。</summary>
     private ResinStopReason _stopReason;
     /// <summary>是否已开始挑战，用于区分开始前不足与战斗后的提前结束。</summary>
@@ -349,9 +352,8 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
                 var avatars = await AutoComboBuildTask.EnsureMainUiAndRecognizeTeamAsync(_runtime, _allConfig, Logger, ct);
                 Logger.LogInformation("自动秘境：识别队伍：{Avatars}，后台启动 LLM 建树", string.Join("、", avatars.Select(a => a.Name)));
 
-                var config = _allConfig.AutoComboBuildConfig;
                 _comboBuildCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                _comboBuildTask = AutoComboBuildTask.BuildComboTreeAsync(avatars, config, Logger, _comboBuildCts.Token);
+                _comboBuildTask = AutoComboBuildTask.BuildComboTreeAsync(avatars, _allConfig, Logger, _comboBuildCts.Token);
             }
         }
 
@@ -444,9 +446,8 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
                     var avatars = await AutoComboBuildTask.EnsureMainUiAndRecognizeTeamAsync(_runtime, _allConfig, Logger, _ct);
                     Logger.LogInformation("自动秘境：识别队伍：{Avatars}，启动 LLM 建树", string.Join("、", avatars.Select(a => a.Name)));
 
-                    var config = _allConfig.AutoComboBuildConfig;
                     _comboBuildCts = CancellationTokenSource.CreateLinkedTokenSource(_ct);
-                    _comboBuildTask = AutoComboBuildTask.BuildComboTreeAsync(avatars, config, Logger, _comboBuildCts!.Token);
+                    _comboBuildTask = AutoComboBuildTask.BuildComboTreeAsync(avatars, _allConfig, Logger, _comboBuildCts!.Token);
                 }
 
                 if (!_comboBuildTask.IsCompleted)
@@ -558,7 +559,7 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
 
     private void LogScreenResolution()
     {
-        var gameScreenSize = SystemControl.GetGameScreenRect(_runtime.Window.Handle);
+        var gameScreenSize = _runtime.Window.Viewport;
         if (gameScreenSize.Width * 9 != gameScreenSize.Height * 16)
         {
             Logger.LogError("游戏窗口分辨率不是 16:9 ！当前分辨率为 {Width}x{Height} , 非 16:9 分辨率的游戏无法正常使用自动秘境功能 !",

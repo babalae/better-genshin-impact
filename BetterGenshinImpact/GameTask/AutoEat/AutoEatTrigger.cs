@@ -27,7 +27,15 @@ public class AutoEatTrigger : ITaskTrigger
     public int Priority => 25; // 中等优先级
     public bool IsExclusive => false;
 
-    private readonly AutoEatConfig _config;
+    /// <summary>
+    /// 配置根。每次从这里读取，切换账号后使用新账号的设置
+    /// </summary>
+    private readonly AllConfig _allConfig;
+
+    /// <summary>
+    /// 现在生效的自动吃药设置
+    /// </summary>
+    private AutoEatConfig _config => _allConfig.AutoEatConfig;
     private DateTime _lastRecoveryCheckTime = DateTime.MinValue;
     private DateTime _lastResurrectionTime = DateTime.MinValue;
     private DateTime _lastEatTime = DateTime.MinValue;
@@ -42,7 +50,7 @@ public class AutoEatTrigger : ITaskTrigger
     /// <param name="config">配置根</param>
     public AutoEatTrigger(GameRuntime runtime, AllConfig config)
     {
-        _config = config.AutoEatConfig;
+        _allConfig = config;
     }
 
     public void OnEnabled(object? options)

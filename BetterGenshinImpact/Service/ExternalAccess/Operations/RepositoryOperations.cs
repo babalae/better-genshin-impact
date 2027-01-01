@@ -1,5 +1,6 @@
 using BetterGenshinImpact.Pulonia.Services;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
+using BetterGenshinImpact.Service.ExternalAccess.Events;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Concurrent;
@@ -25,14 +26,16 @@ public sealed record RepositoryRequest([property: Description("仓库 ID，取�
 public sealed record RepositoryDto(string Id, string Name, bool IsOfficial, bool CanSync, bool IsSyncing, string? LastError);
 
 /// <summary>脚本仓库的查询与同步。</summary>
-public sealed class RepositoryOperations(PuloniaRepositoryManagementService repositories, ILogger<RepositoryOperations> logger)
-    : IExternalOperations
+public sealed class RepositoryOperations(
+    PuloniaRepositoryManagementService repositories,
+    ExternalDataChanges changes,
+    ILogger<RepositoryOperations> logger) : IExternalOperations
 {
     /// <summary>由接口发起的同步，键为仓库 ID，值为结果；还没有结束时为 null。</summary>
     private readonly ConcurrentDictionary<string, SyncResult?> _syncs = new();
 
     /// <summary>列出仓库。</summary>
-    [ExternalOperation("repositories.list", ExternalAccessLevel.Read, "列出脚本仓库，以及是否正在同步")]
+    [ExternalOperation("repositories.list", ExternalEffect.Read, "列出脚本仓库，以及是否正在同步", Permission = ExternalPermission.Software)]
     public async Task<IReadOnlyList<RepositoryDto>> ListAsync(CancellationToken ct)
         => (await repositories.Repositories.GetRepositoriesAsync(ct).ConfigureAwait(false)).Select(repository =>
         {
@@ -42,8 +45,8 @@ public sealed class RepositoryOperations(PuloniaRepositoryManagementService repo
         }).ToArray();
 
     /// <summary>在后台同步仓库。</summary>
-    [ExternalOperation("repositories.sync", ExternalAccessLevel.Control, "从网络同步一个脚本仓库；立即返回，用 repositories.list 查看是否完成",
-        StartsBackgroundWork = true)]
+    [ExternalOperation("repositories.sync", ExternalEffect.Control, "从网络同步一个脚本仓库；立即返回，用 repositories.list 查看是否完成",
+        Permission = ExternalPermission.Software, StartsBackgroundWork = true)]
     public async Task SyncAsync(RepositoryRequest request, CancellationToken ct)
     {
         var repository = (await repositories.Repositories.GetRepositoriesAsync(ct).ConfigureAwait(false))
@@ -60,6 +63,7 @@ public sealed class RepositoryOperations(PuloniaRepositoryManagementService repo
         }
 
         _syncs[repository.Id] = null;
+        changes.Mark(ExternalDataKind.Repositories);
         ExternalDispatch.RunInBackground(logger, $"同步脚本仓库 {repository.Name}", async () =>
         {
             string? error = null;
@@ -75,6 +79,7 @@ public sealed class RepositoryOperations(PuloniaRepositoryManagementService repo
             finally
             {
                 _syncs[repository.Id] = new SyncResult(error);
+                changes.Mark(ExternalDataKind.Repositories);
             }
         });
     }

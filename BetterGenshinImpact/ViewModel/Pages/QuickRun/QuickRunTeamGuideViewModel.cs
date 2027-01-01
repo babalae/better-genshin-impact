@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.IO;
 using System.Threading.Tasks;
@@ -40,13 +41,13 @@ public sealed partial class QuickRunTeamGuideViewModel : QuickRunPanelViewModel
     public bool CanSkip => IsCharacterGap && _preparation.AffectedRoutes < _preparation.TotalRoutes;
 
     /// <summary>“换一支队伍”的文字。</summary>
-    public string ChangeTeamText => $"换一支有{_preparation.MissingCharacters.DescribeCharacters()}的队伍";
+    public string ChangeTeamText => string.Format(I18nService.Instance.Translate("换一支有{0}的队伍"), _preparation.MissingCharacters.DescribeCharacters());
 
     /// <summary>“跳过”的文字。</summary>
-    public string SkipText => $"跳过这 {_preparation.AffectedRoutes} 条，只跑其余 {_preparation.TotalRoutes - _preparation.AffectedRoutes} 条";
+    public string SkipText => string.Format(I18nService.Instance.Translate("跳过这 {0} 条，只跑其余 {1} 条"), _preparation.AffectedRoutes, _preparation.TotalRoutes - _preparation.AffectedRoutes);
 
     /// <summary>“以后都用这支队伍”的文字。</summary>
-    public string RememberText => $"以后需要{_preparation.MissingCharacters.DescribeCharacters()}的路线都用这支队伍";
+    public string RememberText => string.Format(I18nService.Instance.Translate("以后需要{0}的路线都用这支队伍"), _preparation.MissingCharacters.DescribeCharacters());
 
     /// <summary>是否选择跳过需要特定角色的路线。</summary>
     [ObservableProperty]
@@ -70,7 +71,7 @@ public sealed partial class QuickRunTeamGuideViewModel : QuickRunPanelViewModel
     /// <param name="teamSaver">保存队伍选择。</param>
     /// <param name="continueRun">继续运行的方法。</param>
     public QuickRunTeamGuideViewModel(QuickRunPreparation preparation, QuickRunOptions options, QuickRunService service,
-        QuickRunTeamSaver teamSaver, Func<QuickRunOptions, Task> continueRun) : base(preparation.Item, () => Task.CompletedTask)
+        QuickRunTeamSaver teamSaver, Func<QuickRunOptions, Task> continueRun) : base(preparation.Item, () => Task.CompletedTask, [])
     {
         _preparation = preparation;
         _options = options;
@@ -78,9 +79,9 @@ public sealed partial class QuickRunTeamGuideViewModel : QuickRunPanelViewModel
         _continue = continueRun;
         Notice = preparation.Gap switch
         {
-            QuickRunTeamGap.Combat => "还没有选过战斗用的队伍。选一次，秘境、首领和打怪路线以后都用它；任务计划里没有单独选队伍的战斗任务也会使用。",
-            QuickRunTeamGap.Collect => "还没有选过采集用的队伍。选一次，以后采集都用它。",
-            _ => $"有 {preparation.AffectedRoutes} 条路线需要{preparation.MissingCharacters.DescribeCharacters()}，队伍里没有就跑不了。"
+            QuickRunTeamGap.Combat => I18nService.Instance.Translate("还没有选过战斗用的队伍。选一次，秘境、首领和打怪路线以后都用它；任务计划里没有单独选队伍的战斗任务也会使用。"),
+            QuickRunTeamGap.Collect => I18nService.Instance.Translate("还没有选过采集用的队伍。选一次，以后采集都用它。"),
+            _ => string.Format(I18nService.Instance.Translate("有 {0} 条路线需要{1}，队伍里没有就跑不了。"), preparation.AffectedRoutes, preparation.MissingCharacters.DescribeCharacters())
         };
         Team = new QuickRunTeamPickerViewModel(service.Teams, null, null,
             allowsCondition: preparation.Gap != QuickRunTeamGap.Combat && service.HasPartyConditions);
@@ -115,7 +116,7 @@ public sealed partial class QuickRunTeamGuideViewModel : QuickRunPanelViewModel
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            Message = "没有保存：" + ex.Message;
+            Message = I18nService.Instance.Translate("没有保存：") + ex.Message;
             return;
         }
 

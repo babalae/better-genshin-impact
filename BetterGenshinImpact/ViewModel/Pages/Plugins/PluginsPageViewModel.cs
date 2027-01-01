@@ -123,9 +123,10 @@ public sealed partial class PluginsPageViewModel : ViewModel
     /// 创建插件页 ViewModel。
     /// </summary>
     public PluginsPageViewModel(PluginManager manager, PluggableRegistry registry, PluginStoreService store, AllConfig config,
-        IPluginSettingsDialogs settingsDialogs, IPluginStoreSourcesDialog sourcesDialog, IRemoteImageService images,
-        ILogger<PluginsPageViewModel> logger)
+        IPluginSettingsDialogs settingsDialogs, IPluginStoreSourcesDialog sourcesDialog, PatchPluginsViewModel patches,
+        IRemoteImageService images, ILogger<PluginsPageViewModel> logger)
     {
+        Patches = patches;
         _manager = manager;
         _registry = registry;
         _store = store;
@@ -133,7 +134,7 @@ public sealed partial class PluginsPageViewModel : ViewModel
         _settingsDialogs = settingsDialogs;
         _images = images;
         _logger = logger;
-        _installFlow = new PluginInstallFlow(manager, registry, store, logger);
+        _installFlow = new PluginInstallFlow(manager, registry, store, patches, logger);
 
         // 每项可插拔能力一个选择控件，自己订阅注册表的变化；详情页按插件提供的能力取用
         Pluggables = new ObservableCollection<PluggableItemViewModel>(
@@ -161,6 +162,11 @@ public sealed partial class PluginsPageViewModel : ViewModel
     /// “商店”标签。
     /// </summary>
     public PluginStoreViewModel Store { get; }
+
+    /// <summary>
+    /// 补丁插件的安全模式提示和处理。
+    /// </summary>
+    public PatchPluginsViewModel Patches { get; }
 
     /// <summary>
     /// 是否可以安装、卸载插件，以及使用商店（只有主实例可以）。
@@ -353,7 +359,7 @@ public sealed partial class PluginsPageViewModel : ViewModel
         {
             if (!_items.TryGetValue(entry, out var item))
             {
-                item = new InstalledPluginItemViewModel(entry, _manager, _registry, _installFlow, _settingsDialogs, _images,
+                item = new InstalledPluginItemViewModel(entry, _manager, _registry, _installFlow, _settingsDialogs, Patches, _images,
                     UninstallAsync);
                 item.PropertyChanged += OnPluginItemPropertyChanged;
                 _items[entry] = item;

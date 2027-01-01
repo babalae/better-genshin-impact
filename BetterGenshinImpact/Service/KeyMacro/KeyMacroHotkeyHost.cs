@@ -322,7 +322,7 @@ public sealed class KeyMacroHotkeyHost : IHostedService
 
         if (!IsHotkeyAvailable)
         {
-            entry.Error = "云原神网页版实例不响应快捷键";
+            entry.Error = "云原神的后台进程不响应快捷键";
             return entry;
         }
 

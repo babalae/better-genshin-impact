@@ -226,7 +226,7 @@ public sealed class ResinPlanTask : ISoloTask<ResinPlanParam, ResinPlanData>
         var craft = Clone(param.Craft);
         craft.CraftCount = count;
         craft.MinResinToKeep = 0;
-        await ExecuteAsync(run, step, async () => await new GoToCraftingBenchTask(_runtime, _config).ExecuteAsync(craft, ct), ct);
+        await ExecuteAsync(run, step, () => new GoToCraftingBenchTask(_runtime, _config), craft, ct);
     }
 
     /// <summary>按步骤调用对应的子任务。</summary>
@@ -248,7 +248,7 @@ public sealed class ResinPlanTask : ISoloTask<ResinPlanParam, ResinPlanData>
                 boss.ResinUsage = usage;
                 boss.RewardRecognitionEnabled = true;
                 boss.TargetItems = [];
-                await ExecuteAsync(run, step, async () => await new AutoBossTask(_runtime, _config).ExecuteAsync(boss, ct), ct);
+                await ExecuteAsync(run, step, () => new AutoBossTask(_runtime, _config), boss, ct);
                 return;
             }
 
@@ -262,7 +262,7 @@ public sealed class ResinPlanTask : ISoloTask<ResinPlanParam, ResinPlanData>
                     stygian.DirePrestigeTarget = StygianDirePrestigeReader.CommendationPrestige;
                 }
 
-                await ExecuteAsync(run, step, async () => await new AutoStygianOnslaughtTask(_runtime, _config).ExecuteAsync(stygian, ct), ct);
+                await ExecuteAsync(run, step, () => new AutoStygianOnslaughtTask(_runtime, _config), stygian, ct);
                 return;
             }
 
@@ -270,7 +270,7 @@ public sealed class ResinPlanTask : ISoloTask<ResinPlanParam, ResinPlanData>
             case AutoLeyLineOutcropTask.TaskId:
             {
                 var leyLine = BuildLeyLineParam(param.LeyLine.Param, usage);
-                await ExecuteAsync(run, step, async () => await new AutoLeyLineOutcropTask(_runtime, _config).ExecuteAsync(leyLine, ct), ct);
+                await ExecuteAsync(run, step, () => new AutoLeyLineOutcropTask(_runtime, _config), leyLine, ct);
                 return;
             }
 
@@ -295,7 +295,7 @@ public sealed class ResinPlanTask : ISoloTask<ResinPlanParam, ResinPlanData>
                 var domain = domainName.Length == 0
                     ? BuildTrainingDomainParam(param.Domain.Param, usage)
                     : BuildManualDomainParam(param.Domain.Param, domainName, item.DomainSunday, usage);
-                await ExecuteAsync(run, step, async () => await new AutoDomainTask(_runtime, _config).ExecuteAsync(domain, ct), ct);
+                await ExecuteAsync(run, step, () => new AutoDomainTask(_runtime, _config), domain, ct);
                 return;
             }
 
@@ -416,7 +416,16 @@ public sealed class ResinPlanTask : ISoloTask<ResinPlanParam, ResinPlanData>
         var usage = item.BuildUsage(run.Remaining, stock);
         if (usage is null)
         {
-            Skip(step, SoloTaskReasons.ResinExhausted, ResinUsageText.Skipped);
+            // 读取持有量时可能补记了上一阶段用掉的点数，预算因此不足
+            if (run.Remaining < item.RequiredPoints)
+            {
+                Skip(step, ResinPlanReasons.BudgetReached, ResinPlanReasons.BudgetReachedMessage);
+            }
+            else
+            {
+                Skip(step, SoloTaskReasons.ResinExhausted, ResinUsageText.Skipped);
+            }
+
             return null;
         }
 
@@ -433,19 +442,26 @@ public sealed class ResinPlanTask : ISoloTask<ResinPlanParam, ResinPlanData>
 
     /// <summary>
     /// 调用子任务并记录结果；子任务的业务异常记为本阶段失败并回到主界面，取消与运行环境停止向外抛出。
+    /// 中途出错时，已经用掉的树脂照样计入预算。
     /// </summary>
     /// <param name="run">运行状态。</param>
     /// <param name="step">本阶段记录。</param>
-    /// <param name="invoke">调用子任务。</param>
+    /// <param name="create">建立子任务；建立失败也按本阶段失败处理。</param>
+    /// <param name="param">子任务参数。</param>
     /// <param name="ct">取消令牌。</param>
-    private async Task ExecuteAsync(ResinPlanRun run, ResinPlanStep step, Func<Task<ISoloTaskResult>> invoke, CancellationToken ct)
+    private async Task ExecuteAsync<TParam, TData>(ResinPlanRun run, ResinPlanStep step, Func<ISoloTask<TParam, TData>> create, TParam param,
+        CancellationToken ct)
+        where TParam : class, new()
+        where TData : class
     {
+        ISoloTask<TParam, TData>? task = null;
         step.Executed = true;
         run.MarkStockStale();
         Logger.LogInformation("{Name}：开始{Step}", TaskName, step.Name);
         try
         {
-            var result = await invoke();
+            task = create();
+            var result = await task.ExecuteAsync(param, ct);
             step.Kind = result.Kind;
             step.ReasonCode = result.ReasonCode;
             step.Message = result.Message;
@@ -468,6 +484,12 @@ public sealed class ResinPlanTask : ISoloTask<ResinPlanParam, ResinPlanData>
             step.Message = e.Message;
             Logger.LogWarning("{Name}：{Step}异常结束：{Message}", TaskName, step.Name, e.Message);
             await SafeReturnMainUiAsync(ct);
+        }
+
+        // 没有带回报告的结束方式（异常、提前中止），从任务的记账中取得已经用掉的树脂
+        if (step.Resin is null && task is IResinClaimTask { Claims: { HasConsumed: true } claims })
+        {
+            step.Resin = claims.BuildReport(ResinStopReason.Interrupted);
         }
 
         run.Complete(step);
@@ -498,9 +520,9 @@ public sealed class ResinPlanTask : ISoloTask<ResinPlanParam, ResinPlanData>
         }
 
         var stock = await ReadStockAsync(ct);
-        if (stock is not null)
+        if (stock is not null && run.UpdateStock(stock) is > 0 and var missing)
         {
-            run.UpdateStock(stock);
+            Logger.LogWarning("{Name}：上一步出错前还用掉了 {Points} 点树脂，已计入本次用量", TaskName, missing);
         }
 
         return stock;

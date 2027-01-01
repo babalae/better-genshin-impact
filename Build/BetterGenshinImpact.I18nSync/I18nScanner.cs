@@ -7,13 +7,21 @@ internal sealed record I18nScanResult(IReadOnlyList<string> Keys, int XamlFileCo
 
 internal static partial class I18nScanner
 {
-    [GeneratedRegex(@"\{i18n:T\s+(?<key>[^{}]+?)\}", RegexOptions.CultureInvariant)]
+    // XAML 的单引号用于包裹含逗号、等号或占位符的参数，不属于运行时的键。
+    [GeneratedRegex(@"\{i18n:T\s+(?:'(?:\{\})?(?<key>[^']+)'|(?<key>[^{}]+?)\s*\})", RegexOptions.CultureInvariant)]
     private static partial Regex I18nKeyRegex();
 
     [GeneratedRegex(@"I18nService\.Instance\.Translate\(\s*""(?<key>[^""]+)""\s*\)", RegexOptions.CultureInvariant)]
     private static partial Regex CodeTranslationKeyRegex();
 
-    [GeneratedRegex(@"new\s+(?:HotKeySettingModel|StatusItem)\(\s*""(?<key>[^""]+)""", RegexOptions.CultureInvariant)]
+    // 文案较多的类用 T 简写翻译，插件页通过静态导入共享 T、F。
+    [GeneratedRegex(@"static string T\(string |using static BetterGenshinImpact\.ViewModel\.Pages\.Plugins\.PluginText;")]
+    private static partial Regex ShortTranslationDeclarationRegex();
+
+    [GeneratedRegex(@"(?<![\w.])(?:T|F|Format)\(\s*""(?<key>[^""]+)""\s*[,)]", RegexOptions.CultureInvariant)]
+    private static partial Regex ShortTranslationKeyRegex();
+
+    [GeneratedRegex(@"new\s+(?:HotKeySettingModel|KeyBindingSettingModel|StatusItem)\(\s*""(?<key>[^""]+)""", RegexOptions.CultureInvariant)]
     private static partial Regex CodeModelKeyRegex();
 
     public static I18nScanResult Scan(string projectDirectory)
@@ -54,6 +62,10 @@ internal static partial class I18nScanner
             var source = RemoveComments(File.ReadAllText(filePath));
             AddMatches(CodeTranslationKeyRegex().Matches(source), keys, knownKeys, normalizeCSharpEscapes: true);
             AddMatches(CodeModelKeyRegex().Matches(source), keys, knownKeys, normalizeCSharpEscapes: true);
+            if (ShortTranslationDeclarationRegex().IsMatch(source))
+            {
+                AddMatches(ShortTranslationKeyRegex().Matches(source), keys, knownKeys, normalizeCSharpEscapes: true);
+            }
         }
 
         return new I18nScanResult(keys, xamlFileCount, codeFileCount);
@@ -67,10 +79,15 @@ internal static partial class I18nScanner
     {
         foreach (Match match in matches)
         {
-            var key = match.Groups["key"].Value.Trim();
+            var key = match.Groups["key"].Value;
             if (normalizeCSharpEscapes)
             {
                 key = NormalizeCSharpEscapes(key);
+            }
+            else
+            {
+                // 保留引号内的首尾空格（例如 Run 片段），还原标记扩展转义的路径分隔符。
+                key = key.Replace(@"\\", @"\");
             }
 
             if (key.Length > 0 && knownKeys.Add(key))

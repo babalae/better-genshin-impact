@@ -12,7 +12,7 @@
 - 标题栏右侧加一个放大镜按钮，在任何页面都能打开「快速查找」。
 - 窗口出现在主窗口上方居中的位置。输入后立即列出结果，选中一条就关闭窗口并打开它。
 - 首期内容是**设置项、页面和快捷键**。选中设置项时，切到对应页面、展开卡片、滚动到那一行并高亮约 3 秒。
-- **用自己的话也能搜到**。搜“黑屏”找到「截图模式」，搜“砍树”找到「自动伐木」。
+- **用自己的话也能搜到**。搜“黑屏”找到「截图方式」，搜“砍树”找到「自动伐木」。
 - 设置项清单从现有页面的 XAML 自动读取，新增设置项不需要登记。
 
 ![快速查找窗口](images/command-palette.png)
@@ -93,7 +93,7 @@
 ```text
 标题栏按钮、快捷键 → ICommandPaletteService → CommandPaletteWindow → CommandPaletteViewModel
                                                                       → ICommandPaletteSource（每种内容一个）
-SettingPaletteSource → SettingSearchIndex（读 XAML）、SettingSearchMatcher（匹配）
+SettingPaletteSource → SettingFinder（与 AI 助手共用）→ SettingSearchIndex（读 XAML）、SettingSearchMatcher（匹配）
                      → ISettingNavigator（切页、展开、滚动、高亮）
 ```
 
@@ -114,6 +114,8 @@ SettingPaletteSource → SettingSearchIndex（读 XAML）、SettingSearchMatcher
 **定位**：不需要给每个设置项加编号。`{i18n:T 原文}` 生成的绑定把中文原文保存在 `ConverterParameter` 中，因此用“页面 + 各级卡片原文 + 本项原文”就能在页面控件树里找到目标，与当前界面语言无关。写死的文字直接比较 `Text`。
 
 **新增设置项时**：沿用现有写法即可被搜到，即卡片标题放在 `CardControl` / `CardExpander` 的 Header 里，或者在卡片内用一个 `Grid` 同时放标题文字和控件。新增设置页或含设置项的内嵌视图时，要在项目文件的 `SettingSearch.*` 资源里加上它，设置页还要登记到 `SettingSearchIndex`。
+
+**其他用途**：读取时同时记下每个设置项里的控件绑定了哪些配置属性，对外接口据此给出设置的中文名和说明（`SettingSearchIndex.LoadBindings`）。因此控件要直接绑定 `Config.…`，经由其他属性转一次的设置取不到名称。
 
 **已处理的问题**：
 

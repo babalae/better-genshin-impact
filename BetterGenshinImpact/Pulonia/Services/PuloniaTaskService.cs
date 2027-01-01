@@ -18,8 +18,7 @@ namespace BetterGenshinImpact.Pulonia.Services;
 /// 本实例的 Pulonia 协调器：每个实例（主实例、桌面分身、云原神实例）各有一个，提交时固定快照，
 /// 本实例的运行进入本实例的串行队列，一次只执行一个运行，更新本实例的运行状态并协调取消；不同实例之间并行。
 /// 运行状态存在 <c>instances/&lt;实例目录名&gt;/state.json</c>，只由本实例写入；历史目录由所有实例共用。
-/// 运行总在提交它的实例执行；主实例经“运行于”整次下发（<c>pulonia.run.submit</c>）的运行由子实例的协调器按本地提交入队，
-/// 来源记为 <see cref="PuloniaTaskRequest.DispatchSource"/>，之后的编排与落盘都在子实例完成。
+/// 运行总在提交它的进程执行：主程序把要在桌面分身或云原神执行的计划交给对应的后台进程，由后台进程按本地提交入队。
 /// </summary>
 public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisposable
 {
@@ -91,6 +90,11 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
     private readonly object _runsGate = new();
 
     /// <summary>
+    /// 生成运行时间的时钟，测试不依赖真实计时。
+    /// </summary>
+    private readonly TimeProvider _timeProvider;
+
+    /// <summary>
     /// 本实例 state.json 的内存副本与唯一写入入口，含写入失败熔断。
     /// </summary>
     private readonly PuloniaTaskRunStateStore _runState;
@@ -129,7 +133,7 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
     /// <param name="timeProvider">时钟</param>
     /// <param name="accountSwitcher">账号切换与核验</param>
     /// <param name="logger">日志；为空时不记录</param>
-    /// <param name="accountService">账户目录与账户进度，其实例键决定读写哪个实例的运行状态；为空时按主实例使用同一存储建立</param>
+    /// <param name="accountService">账号目录与账号进度，其实例键决定读写哪个实例的运行状态；为空时按主实例使用同一存储建立</param>
     /// <param name="completion">计划“完成后”设置用到的外部能力；为空时忽略这些设置</param>
     public PuloniaTaskService(PuloniaTaskStore store, PuloniaTaskBuilder builder,
         IEnumerable<IPuloniaTaskExecutor> executors, PuloniaGameTaskCoordinator gameTaskCoordinator,
@@ -168,62 +172,29 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
     }
 
     /// <inheritdoc />
-    public Task<string> EnqueueAsync(PuloniaTaskRequest request, CancellationToken ct = default)
-        => EnqueueCoreAsync(request, null, ct);
-
-    /// <inheritdoc />
-    public Task<string> EnqueueTransientAsync(PuloniaTaskPlan plan, CancellationToken ct = default)
-    {
-        var fixedPlan = PuloniaTaskJson.ClonePlan(plan);
-        fixedPlan.Id = PuloniaId.QuickRunPlanId;
-        return EnqueueCoreAsync(new PuloniaTaskRequest { PlanId = fixedPlan.Id, Source = "quick_run" }, null, ct,
-            transientPlan: fixedPlan);
-    }
-
-    /// <inheritdoc />
-    public Task<string> EnqueueDispatchedAsync(string planId, long planRevision, string? targetTaskId,
-        CancellationToken ct = default)
-        // 与本地提交走同一入口：修订号在读取计划、固定快照的同一步核对，核对与快照使用同一份计划
-        => EnqueueCoreAsync(new PuloniaTaskRequest
-        {
-            PlanId = planId,
-            TargetTaskId = targetTaskId,
-            Source = PuloniaTaskRequest.DispatchSource
-        }, null, ct, planRevision);
-
-    /// <summary>准备完成后将请求与触发游标作为同一耐久状态提交。</summary>
-    /// <param name="request">调用方请求</param>
-    /// <param name="updateTrigger">与请求同一次写入的触发游标修改；人工提交为空</param>
-    /// <param name="ct">取消令牌</param>
-    /// <param name="expectedPlanRevision">主实例下发时要求的计划修订号；为空时不核对</param>
-    /// <param name="transientPlan">不保存的临时计划；为空时按请求读取已保存计划</param>
-    private async Task<string> EnqueueCoreAsync(PuloniaTaskRequest request,
-        Action<PuloniaTaskState, string>? updateTrigger, CancellationToken ct, long? expectedPlanRevision = null,
-        PuloniaTaskPlan? transientPlan = null)
+    public async Task<string> EnqueueAsync(PuloniaTaskRequest request, PuloniaRunContext? context = null,
+        PuloniaTaskPlan? transientPlan = null, CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposeStarted) != 0, this);
         await _initialization.WaitAsync(ct).ConfigureAwait(false);
         _runState.ThrowIfFailed();
-        // 服务器偏移入队时先按通用配置填写（UI、定时、热键、命令行、主实例下发都经过这里），调用方的取值被覆盖；
-        // 运行开始确定运行账户后改为该账户的服务器时区，不含游戏节点、没有运行账户的运行保留这个值。
+        // 服务器偏移入队时先按通用配置填写，调用方的取值被覆盖；
+        // 运行开始确定运行账号后改为该账号的服务器时区，不含游戏节点、没有运行账号的运行保留这个值。
         var validatedRequest = CloneAndValidateRequest(request, PuloniaServerTime.GetUtcOffsetMinutes());
-        var (plan, fixedRequest, snapshot) = await PrepareRunAsync(validatedRequest, ct, expectedPlanRevision, transientPlan).ConfigureAwait(false);
+        var (plan, fixedRequest, snapshot) = await PrepareRunAsync(validatedRequest, ct, transientPlan, context?.AccountId).ConfigureAwait(false);
 
         // 执行实例总是本实例：运行只在提交它的实例执行
-        var state = new RunState(CreateRunId(fixedRequest.PlanId), fixedRequest, plan.Name, snapshot)
+        var state = new RunState(context?.RunId ?? CreateRunId(fixedRequest.PlanId), fixedRequest, plan.Name, snapshot)
         {
-            Instance = _accounts.CurrentInstanceKey
+            Instance = _accounts.CurrentInstanceKey,
+            AccountId = context?.AccountId,
+            IsAttended = context?.IsAttended ?? false
         };
-        var stopCurrent = fixedRequest.TriggerId is not null && fixedRequest.BusyPolicy == PuloniaTaskBusyPolicy.StopCurrent;
         try
         {
             // 请求只在耐久写入成功后才加入运行集合，失败时不会被其他写入带进 state.json。
-            await PersistStateAsync(ct, candidate => updateTrigger?.Invoke(candidate, state.RunId), state, () =>
+            await PersistStateAsync(ct, addition: state, committed: () =>
             {
-                // 先停止当前运行，再让新请求对消费者可见：新请求不会在 StopAll 之前被挑中而被自己的停止信号取消。
-                // 此时仍持有状态门，被停止的运行要等本次提交结束才能收尾，消费者因此一定先看到新请求。
-                if (stopCurrent)
-                    _taskStopService.StopAll(TaskStopReason.UserRequested);
                 lock (_runsGate)
                     _runs.Add(state.RunId, state);
             }).ConfigureAwait(false);
@@ -240,30 +211,25 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
 
     /// <summary>
     /// 读取已保存计划并固定运行快照；提交与运行预览共用，保证预览与实际运行使用同一份快照规则。
-    /// 计划指定了账户时，快照在准备时固定该账户（普通计划和一条龙相同）；没有指定时，运行账户在运行开始时由游戏里的 UID 确定。
+    /// 有多个账号时，快照在准备时固定为哪个账号运行；只有一个账号时，由运行开始时游戏里的 UID 确定。
     /// </summary>
     /// <param name="fixedRequest">已校验并固定服务器时区的请求。</param>
     /// <param name="ct">取消令牌。</param>
-    /// <param name="expectedPlanRevision">主实例下发时要求的计划修订号；为空时不核对。</param>
-    /// <param name="transientPlan">不保存的临时计划；为空时按请求读取已保存计划。</param>
+    /// <param name="transientPlan">已经固定内容的计划，来自运行调度或快速运行；为空时按请求读取已保存计划。</param>
+    /// <param name="accountId">为哪个账号准备；为空时为当前账号。</param>
     /// <returns>计划、请求与快照。</returns>
-    /// <exception cref="InvalidOperationException">计划修订号与下发时不一致。</exception>
     private async Task<(PuloniaTaskPlan Plan, PuloniaTaskRequest Request, PuloniaTaskSnapshot Snapshot)> PrepareRunAsync(
-        PuloniaTaskRequest fixedRequest, CancellationToken ct, long? expectedPlanRevision = null,
-        PuloniaTaskPlan? transientPlan = null)
+        PuloniaTaskRequest fixedRequest, CancellationToken ct, PuloniaTaskPlan? transientPlan = null, string? accountId = null)
     {
         var plan = transientPlan ?? await _store.LoadPlanAsync(fixedRequest.PlanId, ct).ConfigureAwait(false)
                    ?? throw new PuloniaTaskValidationException(fixedRequest.PlanId, "要运行的计划不存在。");
-        // 主实例下发：共享计划在主实例保存后又被修改时拒绝，避免按用户没有看到的内容运行
-        if (expectedPlanRevision is { } revision && plan.Revision != revision)
-            throw new InvalidOperationException("计划已变更，请重新运行。");
-
-        // 快照在进入队列前固定；后续编辑计划、设置方案或账户目录都不会改变已排队运行。
+        // 快照在进入队列前固定；后续编辑计划、战斗队伍或账号目录都不会改变已排队运行。
         var snapshot = await _builder.BuildAsync(plan, new PuloniaTaskBuildOptions
         {
             Definitions = _definitions.Values.ToList(),
             BaseDirectory = AppContext.BaseDirectory,
-            TargetTaskId = fixedRequest.TargetTaskId
+            TargetTaskId = fixedRequest.TargetTaskId,
+            AccountId = accountId
         }, ct).ConfigureAwait(false);
         // 起始任务按当前计划查找；找不到时拒绝，不能悄悄从头运行
         if (fixedRequest.StartTaskAddress is { } start && !EnumerateLeafTasks(snapshot.RootTask)
@@ -397,7 +363,7 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
     }
 
     /// <summary>
-    /// 恢复本实例的运行状态、未完成队列和共享的不可变历史；遗留活动运行不会自动重放。
+    /// 恢复本实例的运行状态和共享的不可变历史；上次没有做完的运行不会自动重放。
     /// 损坏的历史文件与无法归档的运行只跳过并提示，不阻止启动。
     /// </summary>
     private async Task InitializePersistentStateAsync()
@@ -431,31 +397,28 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
                         + (history.Failures.Count > MaxListedHistoryFailures ? "……" : "。"));
         }
 
-        // 3. 排队请求恢复到运行集合；之后的写入都按运行集合重建队列
-        var loaded = _runState.Current;
-        lock (_runsGate)
-        {
-            foreach (var queuedRecord in loaded.PendingRequests)
-                _runs[queuedRecord.RunId] = RunState.FromRecord(queuedRecord);
-        }
-
-        // 4. 本实例上次进程留下的活动运行只能转为中断，绝不按成功或未执行推断。
+        // 3. 本实例上次进程留下的运行只能转为中断，绝不按成功或未执行推断；还没有轮到的由主程序决定是否重新安排。
         // 先作为待归档运行落盘，归档失败或再次崩溃后重试时内容不变，不会与已写入的历史冲突。
-        if (loaded.ActiveRun is { } active)
+        var loaded = _runState.Current;
+        var interruptedRuns = loaded.PendingRequests.Append(loaded.ActiveRun).OfType<PuloniaTaskRunRecord>().Select(record =>
         {
-            var interrupted = active.WithSnapshotJson(active.SnapshotJson);
+            var interrupted = record.WithSnapshotJson(record.SnapshotJson);
+            interrupted.Message = record.Status == PuloniaTaskRunStatus.Queued
+                ? "BetterGI 在开始之前关闭了。"
+                : "应用在运行期间中断；可在执行记录中选择任务，从该任务重新开始。";
             interrupted.Status = PuloniaTaskRunStatus.Interrupted;
-            interrupted.Message = "应用在运行期间中断；可在执行记录中选择任务，从该任务重新开始。";
             interrupted.FinishedAt = DateTimeOffset.UtcNow;
             // 当前地址只在内存中更新，落盘的值可能已过时，不作为中断位置展示。
             interrupted.CurrentTaskAddress = null;
-            await PersistStateAsync(ct, candidate => candidate.PendingArchives.Add(interrupted)).ConfigureAwait(false);
-        }
+            return interrupted;
+        }).ToArray();
+        if (interruptedRuns.Length > 0)
+            await PersistStateAsync(ct, candidate => candidate.PendingArchives.AddRange(interruptedRuns)).ConfigureAwait(false);
         // 之前未能归档的中断运行仍在待归档中，这里一并提示。
         if (_runState.Current.PendingArchives.Any(item => item.Status == PuloniaTaskRunStatus.Interrupted))
             Notify("检测到上次未正常结束的运行，已写入执行记录，可在记录中选择从哪个任务重新开始。");
 
-        // 5. 归档待归档运行；单个失败保留在待归档中，下次启动重试
+        // 4. 归档待归档运行；单个失败保留在待归档中，下次启动重试
         var archived = new HashSet<string>(StringComparer.Ordinal);
         foreach (var record in _runState.Current.PendingArchives)
         {
@@ -474,7 +437,7 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
                 _history[record.RunId] = record.WithSnapshotJson(string.Empty);
         }
 
-        // 6. 一次写入：移出已归档项；从备份回退时同时把有效状态写回正式文件
+        // 5. 一次写入：移出已归档项；从备份回退时同时把有效状态写回正式文件
         await PersistStateAsync(ct, candidate => candidate.PendingArchives.RemoveAll(item => archived.Contains(item.RunId)))
             .ConfigureAwait(false);
     }
@@ -483,7 +446,7 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
     /// 把本实例的运行集合连同可选修改写入本实例的 state.json；服务内所有状态写入都经过这里，由运行状态存储串行提交。
     /// </summary>
     /// <param name="ct">等待与保存令牌</param>
-    /// <param name="update">对候选状态的额外修改（游标、待归档）</param>
+    /// <param name="update">对候选状态的额外修改（待归档）</param>
     /// <param name="addition">尚未加入运行集合、要随本次写入一起落盘的新请求</param>
     /// <param name="committed">写入成功后在状态门内执行的回调</param>
     private Task PersistStateAsync(CancellationToken ct, Action<PuloniaTaskState>? update = null,
@@ -527,7 +490,7 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
     }
 
     /// <summary>
-    /// 本实例队列的唯一消费循环：每次被唤醒都按优先级依次执行当前可执行的排队请求；任一运行的失败不会终止后续队列。
+    /// 本实例队列的唯一消费循环：每次被唤醒都按提交顺序依次执行排队请求；任一运行的失败不会终止后续队列。
     /// </summary>
     private async Task ProcessQueueAsync()
     {
@@ -537,18 +500,12 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
             while (true)
             {
                 // 本实例的队列：一次只执行一个运行，结束后再挑下一个；其他实例有各自的队列，与本实例并行。
-                // 主实例下发到本实例的运行与本地提交的运行在同一个队列中排队。
-                // 配置失效或过期的请求在准入时先归档，再处理后续请求。
                 while (!_shutdown.IsCancellationRequested && PickNextQueuedRun() is { } state)
                 {
-                    if (await AdmitQueuedRunAsync(state).ConfigureAwait(false))
-                        await ExecuteRunAsync(state).ConfigureAwait(false);
+                    await ExecuteRunAsync(state).ConfigureAwait(false);
                     if (_runState.Failure is not null) return;
                 }
-                // 队列清空后执行登记的完成后操作；仍需等待（其他实例还在运行）时定期重试，新的运行照常唤醒
-                var isActionWaiting = await TryRunPendingActionAsync().ConfigureAwait(false);
-                await _queueSignal.WaitAsync(isActionWaiting ? CompletionRetryInterval : Timeout.InfiniteTimeSpan, _shutdown.Token)
-                    .ConfigureAwait(false);
+                await _queueSignal.WaitAsync(_shutdown.Token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (_shutdown.IsCancellationRequested)
@@ -558,16 +515,14 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
     }
 
     /// <summary>
-    /// 选出下一个可执行的排队请求：“停止当前”触发的请求优先，其余按提交时间先后。
-    /// 准入复核会把失效请求转为结束状态，因此循环不会反复挑中同一个请求。
+    /// 选出下一个排队请求，按提交时间先后。
     /// </summary>
     /// <returns>下一个排队请求；没有时为 null。</returns>
     private RunState? PickNextQueuedRun()
     {
         lock (_runsGate)
             return _runs.Values.Where(item => item.Status == PuloniaTaskRunStatus.Queued)
-                .OrderByDescending(item => item.Request.BusyPolicy == PuloniaTaskBusyPolicy.StopCurrent)
-                .ThenBy(item => item.SubmittedAt).FirstOrDefault();
+                .OrderBy(item => item.SubmittedAt).FirstOrDefault();
     }
 
     /// <summary>
@@ -601,7 +556,7 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
         }
         RaiseRunChanged(state.RunId);
 
-        // 本实例的停止热键、截图器停止与应用关闭作用于本实例的全部运行（含主实例下发的运行）
+        // 本实例的停止热键、截图器停止与应用关闭作用于本实例的全部运行
         using var stopRegistration = _taskStopService.Register(reason => RequestCancellation(state, reason));
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(state.Cancellation.Token, _shutdown.Token);
         var completionPlan = ReadCompletionPlan(state);
@@ -609,8 +564,10 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
         Exception? error = null;
         try
         {
-            // 含游戏节点的运行在执行第一个节点前确定运行账户（读取游戏里的 UID，或切换到指定账户）
+            // 含游戏节点的运行在执行第一个节点前确定运行账号（读取游戏里的 UID，或切换到选中的账号）
             await PrepareRunAccountAsync(state, runCancellation.Token).ConfigureAwait(false);
+            foreach (var notice in state.Snapshot.Notices)
+                _logger.LogWarning("→ {Name}：{Notice}", state.PlanName, notice);
             // 节点失败的结论记录在运行状态中，根节点返回的编排信号不再参与最终判定。
             await ExecuteTaskAsync(state, state.Snapshot.RootTask, runCancellation.Token).ConfigureAwait(false);
             // 任务全部走完后按计划的“完成后”设置检查奖励，仍可随本次运行停止
@@ -622,7 +579,7 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
         }
         finally
         {
-            // 执行器都已退出：释放运行账户的占用，同一账户的下一个运行（任一实例）可以开始
+            // 执行器都已退出：释放运行账号的占用，同一账号的下一个运行（任一实例）可以开始
             state.AccountOccupancy?.Dispose();
             state.AccountOccupancy = null;
         }
@@ -637,8 +594,8 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
         }
         LogRunResult(state);
         await CompleteStateAsync(state).ConfigureAwait(false);
-        // 归档之后再通知和登记完成后操作，关闭软件或电脑不会丢失执行记录
-        await FinishRunCompletionAsync(state, completionPlan, status).ConfigureAwait(false);
+        // 归档之后再通知；关闭游戏、软件或电脑由主程序在全部账号做完后执行
+        await NotifyRunFinishedAsync(state, completionPlan, status).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -654,17 +611,24 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
         // 1. 运行令牌已取消，且流程以取消结束（或刚走完就发现取消）
         if (runCancelled && error is null or OperationCanceledException)
             return (PuloniaTaskRunStatus.Cancelled, "计划已取消，当前执行器已退出并释放资源。");
-        // 2. 无法确定运行账户（读不到 UID、账户正在其他实例运行）：没有执行任何任务，原样提示用户处理
+        // 2. 无法确定运行账号（读不到 UID、账号正在其他实例运行）：没有执行任何任务，原样提示用户处理
         if (error is PuloniaRunAccountException)
             return (PuloniaTaskRunStatus.NeedsAttention, error.Message);
-        // 3. 账户准备或核验失败：没有在错误账户上继续业务，需要人工处理
+        // 3. 账号准备或核验失败：没有在错误账号上继续业务，需要人工处理
         if (error is PuloniaGenshinAccountException)
-            return (PuloniaTaskRunStatus.NeedsAttention, "账户准备或核验失败，未继续执行：" + error.Message);
-        // 4. 其余异常：关键状态写入失败后停止自动运行、等待人工处理，否则按执行基础设施失败收尾
+            return (PuloniaTaskRunStatus.NeedsAttention, "账号准备或核验失败，未继续执行：" + error.Message);
+        // 4. 其余异常：关键状态写入失败后停止自动运行、等待人工处理；一个任务都没有执行（例如本机的游戏打不开）同样要人处理，
+        //    不能当作做完了接着关机；否则按执行基础设施失败收尾
         if (error is not null)
-            return _runState.Failure is not null
-                ? (PuloniaTaskRunStatus.NeedsAttention, "执行状态持久化失败，已停止自动运行：" + error.Message)
-                : (PuloniaTaskRunStatus.Failed, "执行基础设施失败：" + error.Message);
+        {
+            bool hasResults;
+            lock (_runsGate)
+                hasResults = state.NodeResults.Count > 0;
+            return _runState.Failure is not null ? (PuloniaTaskRunStatus.NeedsAttention, "执行状态持久化失败，已停止自动运行：" + error.Message)
+                : hasResults ? (PuloniaTaskRunStatus.Failed, "执行基础设施失败：" + error.Message)
+                : (PuloniaTaskRunStatus.NeedsAttention, "没有开始执行任务：" + error.Message);
+        }
+
         // 5. 计划走完：有节点在重试耗尽后失败时，以最近一次失败说明作为原因
         string? failure;
         lock (_runsGate)
@@ -767,7 +731,7 @@ public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisp
         if (routeRule is not null)
         {
             // 路线 CD 是唯一的执行前资源限制：仍在 CD 内或一次性已完成时跳过本节点，继续后续任务。
-            // 按运行账户的完成记录判定，判定前按文件修改时间检查是否需要重读（其他实例可能刚写入或清除）。
+            // 按运行账号的完成记录判定，判定前按文件修改时间检查是否需要重读（其他实例可能刚写入或清除）。
             var cooldown = await GetRouteCooldownStatusAsync(state, routeRule, runToken).ConfigureAwait(false);
             routeData = PuloniaRouteCooldown.Describe(routeRule, cooldown.LastSuccessAt, cooldown.NextEligibleAt);
             if (cooldown.IsSkipped)

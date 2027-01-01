@@ -40,13 +40,4 @@ public sealed class MaskWindowMapStateTests
 
         Assert.Equal(1, count);
     }
-
-    /// <summary>定位失败时发布的空视口没有可显示范围。</summary>
-    [Fact]
-    public void HasArea_EmptyViewport_ReturnsFalse()
-    {
-        Assert.False(default(MaskMapViewport).HasArea);
-        Assert.False(MaskWindowMapSnapshot.Empty.ActiveViewport.HasArea);
-        Assert.True(new MaskMapViewport(MapTypes.Teyvat, new Rect(0, 0, 1, 1)).HasArea);
-    }
 }

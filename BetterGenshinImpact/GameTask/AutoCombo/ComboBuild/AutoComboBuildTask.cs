@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Core.Llm;
 using BetterGenshinImpact.GameTask.AutoCombo.ComboBuild.FishRelief;
 using BetterGenshinImpact.GameTask.AutoCombo.ComboRun;
 using BetterGenshinImpact.GameTask.AutoFight.Model;
@@ -9,15 +10,12 @@ using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.GameTask.SoloTask;
 using BetterGenshinImpact.Service;
 using BetterGenshinImpact.ViewModel.Windows;
-using Anthropic;
 using CsTrees.Blackboard;
 using CsTrees.Composites;
 using CsTrees.MEAI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
-using OpenAI;
 using System;
-using System.ClientModel;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -44,13 +42,6 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
 
     /// <summary>FunctionInvokingChatClient 单次 GetResponseAsync 允许的最大工具调用循环轮数</summary>
     private const int MaxToolCallIterations = 128;
-
-    /// <summary>
-    /// Anthropic 请求的默认最大输出 token 数。
-    /// Anthropic SDK 自身的默认值是 1024，对逐节点建树的多轮工具调用偏小；
-    /// 且开启思考（thinking）时思考内容同样计入 max_tokens，过小会直接把这一轮截断。
-    /// </summary>
-    private const int AnthropicDefaultMaxOutputTokens = 8192;
 
     /// <summary>
     /// 识别队伍所用的运行环境
@@ -90,10 +81,8 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
             var avatarNames = avatars.Select(a => a.Name).ToList();
             Logger.LogInformation("识别队伍：{Avatars}", string.Join("、", avatarNames));
 
-            var config = _config.AutoComboBuildConfig;
-
             // 只暂存建树会话；CombatScenes 的绑定与生命周期由消费方（测试按钮/后续 AutoFight）负责
-            AutoComboRuntime.Session = await BuildComboTreeAsync(avatars, config, Logger, ct);
+            AutoComboRuntime.Session = await BuildComboTreeAsync(avatars, _config, Logger, ct);
 
             // 建树会话已生成并暂存，构建结果可确认
             return SoloTaskResult.Success("连招行为树构建完成");
@@ -155,8 +144,12 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
     /// 日志由调用方注入：主任务传 TaskControl.Logger，单测可传自定义实现，避免触及主程序静态初始化
     /// 返回建树会话（含构建器、黑板与队伍成员）；异常退出时尝试打印当前已构建的行为树预览，便于定位 LLM 建树进度
     /// </summary>
-    public static async Task<ComboTreeSession> BuildComboTreeAsync(Avatar[] avatars, AutoComboBuildConfig config, ILogger logger, CancellationToken ct)
+    public static async Task<ComboTreeSession> BuildComboTreeAsync(Avatar[] avatars, AllConfig allConfig, ILogger logger, CancellationToken ct)
     {
+        var config = allConfig.AutoComboBuildConfig;
+        var model = allConfig.LlmConfig.Find(config.SelectedModel, allowsFishRelief: true)
+            ?? throw new Exception("还没有添加模型：请在任务设置页的“自动连招”卡片中添加");
+
         // 展示行为树浮窗：建树过程（含 LLM 多轮 preview）实时可见
         AutoComboTreeWindowService.Instance.Show();
         AutoComboTreeViewModel.Instance.Clear();
@@ -169,7 +162,7 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
             builder = new AutoComboBuildBuilder(avatars).WithBlackboard(blackboard);
             var tools = new AutoComboBuildTools(builder, avatars);
 
-            var chatClient = CreateChatClient(config, logger, tools, builder);
+            var chatClient = CreateChatClient(model, logger, tools, builder);
 
             var aiFunctions = tools.Tools
                 // 禁止 LLM 调用 RunTree/ShowTreeStatus
@@ -179,12 +172,12 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
 
             var messages = new List<ChatMessage>
             {
-                new(ChatRole.System, BuildSystemMessage(config, avatarNames, logger, isFallback: false)),
+                new(ChatRole.System, BuildSystemMessage(model, config, avatarNames, logger, isFallback: false)),
                 new(ChatRole.User, $"请为当前队伍构建战斗策略行为树"),
             };
             var options = new ChatOptions { Tools = aiFunctions };
 
-            logger.LogInformation("开始调用 LLM 构建行为树（模型：{Model}）", config.ModelName);
+            logger.LogInformation("开始调用 LLM 构建行为树（模型：{Model}）", model.Model.Name);
             var response = await chatClient.GetResponseAsync(messages, options, ct);
             logger.LogInformation("LLM 返回：{Text}", response.Text);
 
@@ -210,7 +203,7 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
             AutoComboBuildFallbackBuilder? fallbackBuilder = null;
             try
             {
-                fallbackBuilder = await BuildFallbackTreeAsync(avatars, blackboard, config, logger, ct);
+                fallbackBuilder = await BuildFallbackTreeAsync(avatars, blackboard, model, config, logger, ct);
             }
             catch (OperationCanceledException)
             {
@@ -268,14 +261,14 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
     /// 调用方需容错：本方法异常时兜底树缺位，运行时降级为单个普攻叶子
     /// </summary>
     private static async Task<AutoComboBuildFallbackBuilder> BuildFallbackTreeAsync(
-        Avatar[] avatars, Blackboard blackboard, AutoComboBuildConfig config, ILogger logger, CancellationToken ct)
+        Avatar[] avatars, Blackboard blackboard, LlmModelSelection model, AutoComboBuildConfig config, ILogger logger, CancellationToken ct)
     {
         var avatarNames = avatars.Select(a => a.Name).ToList();
 
         var builder = new AutoComboBuildFallbackBuilder(avatars).WithBlackboard(blackboard).PushComposite(children => new Sequence("兜底攻击序列", true, children));
         var tools = new AutoComboBuildFallbackTools(builder);
 
-        var chatClient = CreateChatClient(config, logger, tools, null, builder);
+        var chatClient = CreateChatClient(model, logger, tools, null, builder);
 
         var aiFunctions = tools.Tools
             // 禁止 LLM 调用 RunTree/ShowTreeStatus
@@ -285,12 +278,12 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
 
         var messages = new List<ChatMessage>
         {
-            new(ChatRole.System, BuildSystemMessage(config, avatarNames, logger, isFallback: true)),
+            new(ChatRole.System, BuildSystemMessage(model, config, avatarNames, logger, isFallback: true)),
             new(ChatRole.User, $"请为当前队伍构建兜底攻击行为树"),
         };
         var options = new ChatOptions { Tools = aiFunctions };
 
-        logger.LogInformation("开始调用 LLM 构建兜底行为树（模型：{Model}）", config.ModelName);
+        logger.LogInformation("开始调用 LLM 构建兜底行为树（模型：{Model}）", model.Model.Name);
         var response = await chatClient.GetResponseAsync(messages, options, ct);
         logger.LogInformation("兜底建树 LLM 返回：{Text}", response.Text);
 
@@ -313,11 +306,11 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
     }
 
     /// <summary>
-    /// 系统消息：走发鱼站时发送渲染信封（提示词与工具由网关按清单重建），其余服务商发送内置/自定义提示词
+    /// 系统消息：走发鱼站时发送渲染信封（提示词与工具由网关按清单重建），其余供应商发送内置/自定义提示词
     /// </summary>
-    private static string BuildSystemMessage(AutoComboBuildConfig config, List<string> avatarNames, ILogger logger, bool isFallback)
+    private static string BuildSystemMessage(LlmModelSelection model, AutoComboBuildConfig config, List<string> avatarNames, ILogger logger, bool isFallback)
     {
-        if (AutoComboLlmProvider.Normalize(config.Provider) == AutoComboLlmProvider.FishRelief)
+        if (model.Provider.Api == LlmApi.FishRelief)
         {
             return FishReliefEnvelope.Build(
                 isFallback ? FishReliefEnvelope.TaskFallback : FishReliefEnvelope.TaskMain,
@@ -330,25 +323,12 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
     }
 
     /// <summary>
-    /// 根据 LLM 配置创建带工具调用循环的 IChatClient
+    /// 根据选择的模型创建带工具调用循环的 IChatClient
     /// </summary>
-    private static IChatClient CreateChatClient(AutoComboBuildConfig config, ILogger logger, IBuildToolsState buildTools, AutoComboBuildBuilder? mainBuilder, AutoComboBuildFallbackBuilder? fallbackBuilder = null)
+    private static IChatClient CreateChatClient(LlmModelSelection model, ILogger logger, IBuildToolsState buildTools, AutoComboBuildBuilder? mainBuilder, AutoComboBuildFallbackBuilder? fallbackBuilder = null)
     {
-        var provider = AutoComboLlmProvider.Normalize(config.Provider);
-        var modelName = ResolveModelName(config.ModelName);
-
-        // OpenAI 兼容端点必须由用户提供（发鱼站使用内置网关地址）；Anthropic 允许留空，由 SDK 使用官方地址
-        var endpoint = AutoComboLlmEndpoint.Resolve(config.PlanningLlmEndpoint, provider, out var isLoopback);
-
-        // 密钥随每个请求发送，非 HTTPS 传输时会在网络中明文暴露；发鱼站由网关统一鉴权，本机回环地址（本地中转/本地模型）同样豁免
-        if (string.IsNullOrWhiteSpace(config.ApiKey) && AutoComboLlmEndpoint.RequiresApiKey(provider, isLoopback))
-        {
-            throw new Exception("请先在任务设置页的“自动连招”卡片中配置 LLM 密钥（本机回环地址与发鱼站除外）");
-        }
-
-        IChatClient client = provider == AutoComboLlmProvider.Anthropic
-            ? CreateAnthropicChatClient(config, endpoint, modelName)
-            : CreateOpenAiCompatibleChatClient(config, endpoint!, modelName);
+        // 地址和密钥的检查在连接中进行，见 LlmConnection.ResolveEndpoint
+        var client = model.Connect().CreateClient();
 
         // CsTrees.MEAI 自带 tree 字段裁剪装饰：每次请求前移除历史中旧的树预览（只保留最后一个），降低多轮 token 消耗
         client = new CompactResultChatClient(client);
@@ -375,55 +355,5 @@ public class AutoComboBuildTask : ISoloTask<NoParam, NoData>
 
         // 截断检查装饰：LLM 因上下文耗尽或达到 max_tokens 被截断时（finish_reason=length）显式报错
         return new LengthCutoffCheckChatClient(client, logger);
-    }
-
-    /// <summary>
-    /// 取实际请求的模型名：必须由用户明确选择，不做任何内置兜底
-    /// </summary>
-    private static string ResolveModelName(string modelName)
-    {
-        if (string.IsNullOrWhiteSpace(modelName))
-        {
-            throw new Exception("未选择 LLM 模型：请在任务设置页的“自动连招”卡片中填写或选择");
-        }
-
-        return modelName;
-    }
-
-    /// <summary>
-    /// 创建 OpenAI 兼容端点的 IChatClient。
-    /// </summary>
-    private static IChatClient CreateOpenAiCompatibleChatClient(AutoComboBuildConfig config, Uri endpoint, string modelName)
-    {
-        // 在 HTTP 传输层前注入原生 JSON 请求/响应日志，用于查验最终发送给 API 及 API 返回的原始内容
-        var openAiOptions = new OpenAIClientOptions
-        {
-            Endpoint = endpoint,
-            NetworkTimeout = TimeSpan.FromMinutes(10),
-        };
-
-        // 密钥为空时传占位符：OpenAI 客户端拒绝空密钥，而本地服务不校验该头的值
-        var apiKey = string.IsNullOrWhiteSpace(config.ApiKey) ? "missing-api-key" : config.ApiKey;
-        var openAiClient = new OpenAIClient(new ApiKeyCredential(apiKey), openAiOptions);
-        return openAiClient.GetChatClient(modelName).AsIChatClient();
-    }
-
-    /// <summary>
-    /// 创建 Anthropic 官方 Messages API 的 IChatClient。
-    /// 返回的客户端会把 stop_reason 映射到 ChatFinishReason（max_tokens → Length），
-    /// 因此外层的截断检查装饰对两个服务商同样生效。
-    /// </summary>
-    private static IChatClient CreateAnthropicChatClient(AutoComboBuildConfig config, Uri? endpoint, string modelName)
-    {
-        var anthropicClient = new AnthropicClient
-        {
-            ApiKey = config.ApiKey,
-
-            // 地址留空时回落到官方地址；填写时去掉结尾斜杠，避免与 SDK 自行拼接的 /v1/messages 组成双斜杠
-            // （此处应填服务根地址，不含 /v1）
-            BaseUrl = AutoComboLlmEndpoint.ResolveAnthropicBaseUrl(endpoint),
-        };
-
-        return anthropicClient.AsIChatClient(modelName, AnthropicDefaultMaxOutputTokens);
     }
 }

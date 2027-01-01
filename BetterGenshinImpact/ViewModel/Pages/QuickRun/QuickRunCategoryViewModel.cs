@@ -3,7 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace BetterGenshinImpact.ViewModel.Pages.QuickRun;
 
-/// <summary>首页的浏览分类按钮。</summary>
+/// <summary>浏览分类按钮。</summary>
 /// <param name="category">分类。</param>
 /// <param name="name">显示名称。</param>
 public sealed partial class QuickRunCategoryViewModel(QuickRunCategory category, string name) : ObservableObject

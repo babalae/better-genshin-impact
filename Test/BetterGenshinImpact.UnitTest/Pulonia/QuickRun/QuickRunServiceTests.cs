@@ -51,7 +51,6 @@ public sealed class QuickRunServiceTests : IAsyncLifetime
         var check = await _service.PrepareAsync(item, new QuickRunOptions());
         Assert.Equal((null, QuickRunTeamGap.Characters, QuickRunNeeds.Nahida, 1, 3),
             (check.Plan, check.Gap, check.MissingCharacters, check.AffectedRoutes, check.TotalRoutes));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.StartAsync(check));
 
         // 2. 跳过它之后只缺采集队伍；选择当前队伍也算选过
         var skip = new QuickRunOptions(SkipsCharacterRoutes: true);
@@ -164,10 +163,43 @@ public sealed class QuickRunServiceTests : IAsyncLifetime
         await Assert.ThrowsAsync<InvalidDataException>(() => _store.SavePlanAsync(new PuloniaTaskPlan { Id = PuloniaId.QuickRunPlanId }));
     }
 
+    /// <summary>检查之后窗口换了账号，运行仍记给检查时的账号；指定账号的服务不随窗口变化，也不会换成别的账号。</summary>
+    [Fact]
+    public async Task Account_StaysWhileWindowSwitches()
+    {
+        var accounts = await _store.LoadAccountSettingsAsync();
+        accounts.Accounts.Add(new PuloniaGenshinAccountProfile { Name = "小号", Uid = "100000002" });
+        await new PuloniaAccountService(_store, new PuloniaInstanceKeyProvider(PuloniaInstanceKey.Primary))
+            .SaveAccountsAsync(accounts, new Dictionary<string, (string, string)>());
+        var (first, second) = (accounts.Accounts[0].Id, accounts.Accounts[1].Id);
+        var item = _service.Index.Find("specialty:幽光星星")!;
+        await _service.UpdateAsync(settings => settings.Teams.Collect = new QuickRunTeamChoice(QuickRunTeamMode.Current));
+        var preparation = await _service.PrepareAsync(item, new QuickRunOptions(SkipsCharacterRoutes: true));
+        Assert.Equal((first, true), (preparation.AccountId, preparation.Plan is not null));
+        var fixedService = _service.ForAccount(first);
+        await fixedService.RefreshStateAsync();
+
+        // 1. 页面换到小号之后才记录
+        _environment.Configs.CurrentAccountId = second;
+        await _service.RefreshStateAsync();
+        await _service.RecordStartedAsync(preparation, "run_1");
+        Assert.Empty(_service.Settings.Entries);
+        Assert.Contains(item.Key, (await _store.LoadQuickRunAsync(accountId: first)).Entries.Keys);
+
+        // 2. 指定了大号的服务仍然读写大号
+        await fixedService.UpdateAsync(settings => settings.GetOrAddEntry(item.Key).IsPinned = true);
+        Assert.True((await _store.LoadQuickRunAsync(accountId: first)).Entries[item.Key].IsPinned);
+        Assert.Empty((await _store.LoadQuickRunAsync(accountId: second)).Entries);
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => _service.ForAccount("acc_none").RefreshStateAsync());
+    }
+
     /// <summary>检查、提交并等待一次运行结束。</summary>
     private async Task<PuloniaTaskRunView> RunAsync(QuickRunItem item, QuickRunOptions options)
     {
-        var id = await _service.StartAsync(await _service.PrepareAsync(item, options));
+        var preparation = await _service.PrepareAsync(item, options);
+        Assert.NotNull(preparation.Plan);
+        var id = await _tasks.EnqueueAsync(PuloniaTaskRequest.CreateQuickRun(), transientPlan: preparation.Plan);
+        await _service.RecordStartedAsync(preparation, id);
         return await _tasks.WaitForCompletionAsync(id).WaitAsync(TimeSpan.FromSeconds(20));
     }
 }

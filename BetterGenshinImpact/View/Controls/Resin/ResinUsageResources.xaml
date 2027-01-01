@@ -1,4 +1,5 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
     <!-- 只共用摘要和校验提示；设置行、卡片、间距及按钮由各宿主页面决定。 -->
@@ -36,5 +37,48 @@
                            Foreground="{DynamicResource SystemFillColorCautionBrush}" />
             </Grid>
         </Grid>
+    </DataTemplate>
+
+    <!-- 仅本地化显示，SelectedItem 与任务配置仍使用原值。 -->
+    <DataTemplate x:Key="TaskRegionTemplate">
+        <TextBlock x:Name="Label" Text="{Binding Mode=OneWay}" />
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="蒙德">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 蒙德}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="璃月">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 璃月}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="稻妻">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 稻妻}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="须弥">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 须弥}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="枫丹">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 枫丹}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="纳塔">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 纳塔}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="挪德卡莱">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 挪德卡莱}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="至冬">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 至冬}" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+    <!-- 仅本地化显示，SelectedItem 与任务配置仍使用原值。 -->
+    <DataTemplate x:Key="LeyLineTypeTemplate">
+        <TextBlock x:Name="Label" Text="{Binding Mode=OneWay}" />
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="启示之花">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 启示之花}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="藏金之花">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 藏金之花}" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
     </DataTemplate>
 </ResourceDictionary>

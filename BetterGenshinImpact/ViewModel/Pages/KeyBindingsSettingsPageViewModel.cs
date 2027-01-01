@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Model;
 using BetterGenshinImpact.Service.Interface;
@@ -32,9 +33,9 @@ public partial class KeyBindingsSettingsPageViewModel : ViewModel
 
     public IReadOnlyList<GenshinRegistrySourceOption> RegistrySourceOptions { get; } =
     [
-        new(GenshinRegistryType.Auto, "自动判断"),
-        new(GenshinRegistryType.Chinese, "国服"),
-        new(GenshinRegistryType.Global, "国际服")
+        new(GenshinRegistryType.Auto, I18nService.Instance.Translate("自动判断")),
+        new(GenshinRegistryType.Chinese, I18nService.Instance.Translate("国服")),
+        new(GenshinRegistryType.Global, I18nService.Instance.Translate("国际服"))
     ];
 
     [ObservableProperty]

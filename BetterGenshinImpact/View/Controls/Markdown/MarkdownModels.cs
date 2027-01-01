@@ -15,6 +15,19 @@ public enum MarkdownProfile
     Enhanced
 }
 
+/// <summary>Markdown 的排版方式。</summary>
+public enum MarkdownLayout
+{
+    /// <summary>完整的说明文档：标题大，四周留出页边距。</summary>
+    Document,
+
+    /// <summary>较窄的详情面板：标题和正文都用较小的字号。</summary>
+    Compact,
+
+    /// <summary>对话中的回复：标题只比正文略大，没有页边距，与前后的消息对齐。</summary>
+    Reply
+}
+
 public enum MarkdownHtmlPolicy
 {
     Disabled,

@@ -228,10 +228,11 @@ public class Avatar
 
                         // 重置超时，MoveTo 超时 15 秒
                         cts.CancelAfter(15000);
-                        // 使用 Climb 模式：MoveTo 内部对 Climb 模式跳过卡死脱困检测，避免水中 TrapEscaper 死循环
+                        // 使用 Climb 模式：MoveTo 不会自己切换冲刺，也不会使用护盾角色的技能，由下面一直按住冲刺键
                         AutoFightTask.FightWaypoint.MoveMode = MoveModeEnum.Climb.Code;
                         InputHub.Foreground.Mouse.RightButtonDown();
-                        pathExecutor.MoveTo(AutoFightTask.FightWaypoint).GetAwaiter().GetResult();
+                        // 这里已有 15 秒超时，失败后去七天神像，不需要自动脱困
+                        pathExecutor.MoveTo(AutoFightTask.FightWaypoint, enableUnstuck: false).GetAwaiter().GetResult();
                         Logger.LogInformation("游泳检测：移动结束");
                     }
                     catch (OperationCanceledException) when (ct.IsCancellationRequested)

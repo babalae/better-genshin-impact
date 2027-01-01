@@ -125,9 +125,9 @@ public sealed class PuloniaSoloTaskExecutor : IPuloniaTaskExecutor
         var param = descriptor.DeserializeParam(values.ToString(Formatting.None));
         if (param is AutoBossParam boss)
         {
-            // 领奖次数属于运行账户的进度（accounts/<账户 ID>/boss-rewards.json）；游戏节点的运行一定已确定运行账户。
+            // 领奖次数属于运行账号的进度（accounts/<账号 ID>/boss-rewards.json）；游戏节点的运行一定已确定运行账号。
             if (context.AccountId is not { } accountId)
-                return PuloniaTaskOutcome.Failure("本次运行没有确定运行账户，无法按账户记录首领领奖次数，未开始讨伐。");
+                return PuloniaTaskOutcome.Failure("本次运行没有确定运行账号，无法按账号记录首领领奖次数，未开始讨伐。");
             var accounts = _services.GetRequiredService<IPuloniaAccountService>();
             var completed = await accounts.GetBossRewardCountAsync(accountId, task.PlanId, task.SourceTaskId, resetId, ct)
                 .ConfigureAwait(false);

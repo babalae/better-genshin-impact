@@ -11,8 +11,13 @@ namespace BetterGenshinImpact.Helpers;
 public class CommandLineOptions
 {
     public const string InstanceArgument = "--instance";
-    public const string InstanceNameArgument = "--instance-name";
+    /// <summary>后台进程所属账号的参数，只由主程序启动后台进程时使用。</summary>
+    public const string InstanceAccountArgument = "--instance-account";
     public const string RestartFromProcessIdArgument = "--restart-from-pid";
+    /// <summary>为哪个账号执行命令的参数，后面是名称、UID 或账号 ID，可以写多次。</summary>
+    public const string AccountArgument = "--account";
+    /// <summary>安全模式参数：本次启动不加载补丁插件。</summary>
+    public const string SafeModeArgument = "--safe-mode";
 
     private static CommandLineOptions? _instance;
 
@@ -35,14 +40,19 @@ public class CommandLineOptions
     public bool HasExplicitInstanceType { get; }
 
     /// <summary>
-    /// 实例名（--instance-name），只对网页版实例有意义，未校验。
+    /// 后台进程所属的账号 ID（--instance-account）；主程序为 null。
     /// </summary>
-    public string? InstanceName { get; }
+    public string? InstanceAccountId { get; }
 
     /// <summary>
     /// 应用重启时被替换的旧进程 ID。
     /// </summary>
     public int? RestartFromProcessId { get; }
+
+    /// <summary>
+    /// 是否要求安全模式（--safe-mode）：本次启动不加载补丁插件。
+    /// </summary>
+    public bool SafeMode { get; }
 
     /// <summary>
     /// startOneDragon 时可选的配置名称（第 3 个参数）
@@ -53,6 +63,11 @@ public class CommandLineOptions
     /// --startGroups 时传入的组名列表（第 3 个参数起）
     /// </summary>
     public string[] GroupNames { get; } = [];
+
+    /// <summary>
+    /// 为哪些账号执行命令（--account），按填写的顺序；没有填写时为空，由账号列表中的第一个执行。
+    /// </summary>
+    public IReadOnlyList<string> Accounts { get; }
 
     /// <summary>
     /// 是否有命令行任务参数（startOneDragon / --startGroups / start）
@@ -73,7 +88,8 @@ public class CommandLineOptions
         BetterGiInstanceType instanceType = BetterGiInstanceType.Primary,
         bool hasExplicitInstanceType = false,
         int? restartFromProcessId = null,
-        string? instanceName = null, string? puloniaPlanId = null)
+        string? instanceAccountId = null, string? puloniaPlanId = null,
+        bool safeMode = false, IReadOnlyList<string>? accounts = null)
     {
         Action = action;
         OneDragonConfigName = oneDragonConfigName;
@@ -81,8 +97,10 @@ public class CommandLineOptions
         InstanceType = instanceType;
         HasExplicitInstanceType = hasExplicitInstanceType;
         RestartFromProcessId = restartFromProcessId;
-        InstanceName = instanceName;
+        InstanceAccountId = instanceAccountId;
         PuloniaPlanId = puloniaPlanId;
+        SafeMode = safeMode;
+        Accounts = accounts ?? [];
     }
 
     internal static CommandLineOptions Parse(string[] args)
@@ -91,7 +109,9 @@ public class CommandLineOptions
         var instanceType = BetterGiInstanceType.Primary;
         var hasExplicitInstanceType = false;
         int? restartFromProcessId = null;
-        string? instanceName = null;
+        string? instanceAccountId = null;
+        var safeMode = false;
+        var accounts = new List<string>();
         var commandArgs = new List<string>();
 
         for (var index = 0; index < launchArgs.Length; index++)
@@ -116,11 +136,11 @@ public class CommandLineOptions
                 continue;
             }
 
-            if (argument.Equals(InstanceNameArgument, StringComparison.OrdinalIgnoreCase))
+            if (argument.Equals(InstanceAccountArgument, StringComparison.OrdinalIgnoreCase))
             {
-                if (TryReadNext(launchArgs, ref index, out var instanceNameValue))
+                if (TryReadNext(launchArgs, ref index, out var accountIdValue))
                 {
-                    instanceName = instanceNameValue;
+                    instanceAccountId = accountIdValue;
                 }
                 continue;
             }
@@ -133,6 +153,21 @@ public class CommandLineOptions
                 {
                     restartFromProcessId = parsedProcessId;
                 }
+                continue;
+            }
+
+            if (argument.Equals(AccountArgument, StringComparison.OrdinalIgnoreCase))
+            {
+                if (TryReadNext(launchArgs, ref index, out var account))
+                {
+                    accounts.Add(account);
+                }
+                continue;
+            }
+
+            if (argument.Equals(SafeModeArgument, StringComparison.OrdinalIgnoreCase))
+            {
+                safeMode = true;
                 continue;
             }
 
@@ -187,7 +222,8 @@ public class CommandLineOptions
                 instanceType,
                 hasExplicitInstanceType,
                 restartFromProcessId,
-                instanceName, puloniaPlanId);
+                instanceAccountId, puloniaPlanId,
+                safeMode, accounts);
         }
     }
 
