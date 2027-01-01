@@ -61,6 +61,10 @@ public class TpTask : ITpTask
     private readonly BlessingOfTheWelkinMoonTask _blessingOfTheWelkinMoonTask;
 
     private readonly CancellationToken ct;
+
+    /// <summary>仅本次传送的子任务使用。此前各轮都因开图失败，且还在等地图打开。</summary>
+    private bool _waitingForFirstMap;
+
     /// <summary>
     /// 游戏语言，用于获取地区名的游戏内文本
     /// </summary>
@@ -445,12 +449,14 @@ public class TpTask : ITpTask
     /// <param name="mapName">独立地图名称</param>
     /// <param name="force">强制以当前的tpX,tpY坐标进行自动传送</param>
     /// <param name="retryZoomLevel">定位失败后，在当前大地图上重新识别的缩放等级</param>
+    /// <param name="onlyMapOpenFailures">此前没有发生过开图以外的传送错误</param>
     private async Task<(double, double)> TpOnce(
         double tpX,
         double tpY,
         string mapName,
         bool force,
-        double? retryZoomLevel)
+        double? retryZoomLevel,
+        bool onlyMapOpenFailures)
     {
         ct.ThrowIfCancellationRequested();
         var target = ResolveTeleportTarget(tpX, tpY, mapName, force);
@@ -466,7 +472,9 @@ public class TpTask : ITpTask
         {
             ClearRememberedAreaSwitchCenterPoint();
             // 1. 确认在地图界面，并在传送入口统一切回地表图层
+            _waitingForFirstMap = onlyMapOpenFailures;
             await OpenBigMapUi(1, mapName);
+            _waitingForFirstMap = false;
             await SwitchToGroundMapLayerIfNeeded();
             LogTeleportTarget(target);
             await SwitchToTeleportTargetMap(target);
@@ -1369,6 +1377,12 @@ public class TpTask : ITpTask
     {
     }
 
+    /// <summary>传送超时前一直未能打开地图。其他传送调用方仍可按超时处理。</summary>
+    internal sealed class BigMapOpenTimeoutException(Exception cause)
+        : TimeoutException($"传送时等待大地图打开超过 {TeleportTimeoutMs / 1000} 秒", cause)
+    {
+    }
+
     public async Task CheckInBigMapUi(string? mapName = null)
     {
         // 尝试打开地图失败后，先回到主界面后再次尝试打开地图
@@ -1429,9 +1443,18 @@ public class TpTask : ITpTask
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(TeleportTimeoutMs);
+        var task = new TpTask(_runtime, _config, timeoutCts.Token);
         try
         {
-            return await new TpTask(_runtime, _config, timeoutCts.Token).TpWithRetries(tpX, tpY, mapName, force);
+            return await task.TpWithRetries(tpX, tpY, mapName, force);
+        }
+        catch (Exception e) when (task._waitingForFirstMap && IsMapOpenTimeout(e, timeoutCts.Token, ct)
+                                  && !_runtime.IsStopping && _runtime.Window.IsAlive)
+        {
+            TrySaveTeleportFailureScreenshot("打开大地图超时");
+            // 调试截图期间也可能停止任务。这里只检查调用方，不再检查已到期的传送令牌。
+            ThrowIfStoppedBeforeMapRetry();
+            throw new BigMapOpenTimeoutException(e);
         }
         catch (OperationCanceledException e) when (!ct.IsCancellationRequested && timeoutCts.IsCancellationRequested)
         {
@@ -1439,6 +1462,14 @@ public class TpTask : ITpTask
             throw new TimeoutException($"单次传送超过 {TeleportTimeoutMs / 1000} 秒", e);
         }
     }
+
+    /// <summary>等待期间和等待开始前的取消会抛出不同异常。调用方主动停止时不重试。</summary>
+    internal static bool IsMapOpenTimeout(Exception error, CancellationToken timeoutToken, CancellationToken callerToken)
+        => IsTaskStopException(error) && timeoutToken.IsCancellationRequested && !callerToken.IsCancellationRequested;
+
+    /// <summary>交回路径段重试前，确认当前任务和游戏仍在运行。</summary>
+    private void ThrowIfStoppedBeforeMapRetry()
+        => new GameTaskWait(() => !_runtime.IsStopping && _runtime.Window.IsAlive, ct).ThrowIfStopped();
 
     private async Task<(double, double)> TpWithRetries(double tpX, double tpY, string mapName, bool force)
     {
@@ -1451,7 +1482,7 @@ public class TpTask : ITpTask
         {
             try
             {
-                return await TpOnce(tpX, tpY, mapName, force, retryZoomLevel);
+                return await TpOnce(tpX, tpY, mapName, force, retryZoomLevel, failedMapOpens == i);
             }
             catch (TeleportLocationException e)
             {
@@ -1493,6 +1524,10 @@ public class TpTask : ITpTask
             }
             catch (Exception e)
             {
+                // 两轮开图之间的等待也可能超时。其他错误不能按开图失败重试。
+                if (e is not BigMapOpenException)
+                    _waitingForFirstMap = false;
+
                 // 只有每次传送都卡在开图时，才保留对应的段重试原因。
                 if (e is BigMapOpenException openFailure && ++failedMapOpens == maxAttempts)
                 {
@@ -1507,6 +1542,12 @@ public class TpTask : ITpTask
 
                 Logger.LogDebug(e, e.Message);
                 Logger.LogWarning("第 {Attempt} 次传送失败，{Reason:l}", i + 1, e.Message);
+                if (mapOpenFailure != null)
+                {
+                    // 最后一轮不用再等，但要保留等待时对取消和游戏退出的检查。
+                    ThrowIfStoppedBeforeMapRetry();
+                    break;
+                }
                 await _runtime.Delay(300, ct);
             }
 

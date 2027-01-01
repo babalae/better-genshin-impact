@@ -811,7 +811,7 @@ public partial class PathExecutor
         await _runtime.Delay(500, ct); // 多等一会
     }
 
-    /// <summary>路径传送耗尽开图重试时，交给现有的路径段重试处理。</summary>
+    /// <summary>路径传送一直打不开地图，重试耗尽或超时时交给现有的路径段重试处理。</summary>
     internal static async Task<(double, double)> TeleportForSegment(Func<Task<(double, double)>> teleport)
     {
         try
@@ -821,6 +821,10 @@ public partial class PathExecutor
         catch (InvalidOperationException e) when (e.InnerException is TpTask.BigMapOpenException mapOpenFailure)
         {
             throw new RetryException(mapOpenFailure.Message, e);
+        }
+        catch (TpTask.BigMapOpenTimeoutException e)
+        {
+            throw new RetryException(e.Message, e);
         }
     }
 

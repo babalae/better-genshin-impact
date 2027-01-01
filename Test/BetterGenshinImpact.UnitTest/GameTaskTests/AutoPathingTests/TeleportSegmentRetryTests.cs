@@ -21,6 +21,37 @@ public sealed class TeleportSegmentRetryTests
         Assert.Same(teleportFailure, retry.InnerException);
     }
 
+    /// <summary>一直打不开地图时，传送超时也能重试当前段，并保留超时和取消的原因。</summary>
+    [Fact]
+    public async Task MapOpenTimeout_RetriesSegment()
+    {
+        var cancellation = new TaskCanceledException();
+        var timeout = new TpTask.BigMapOpenTimeoutException(cancellation);
+
+        var retry = await Assert.ThrowsAsync<RetryException>(
+            () => PathExecutor.TeleportForSegment(() => Task.FromException<(double, double)>(timeout)));
+
+        Assert.Same(timeout, retry.InnerException);
+        Assert.Same(cancellation, timeout.InnerException);
+    }
+
+    /// <summary>超时在等待中或等待前触发时都能识别，主动停止优先于超时。</summary>
+    [Fact]
+    public void MapOpenTimeout_RequiresDeadlineWithoutCallerCancellation()
+    {
+        var canceled = new CancellationToken(canceled: true);
+        var running = CancellationToken.None;
+        Exception[] interruptions = [new TaskCanceledException(), new NormalEndException("取消自动任务")];
+        foreach (var error in interruptions)
+        {
+            Assert.True(TpTask.IsMapOpenTimeout(error, canceled, running));
+            Assert.False(TpTask.IsMapOpenTimeout(error, running, running));
+            Assert.False(TpTask.IsMapOpenTimeout(error, canceled, canceled));
+        }
+
+        Assert.False(TpTask.IsMapOpenTimeout(new TimeoutException(), canceled, running));
+    }
+
     /// <summary>同样文本的通用传送失败和其他可重试原因仍按原样传给调用方。</summary>
     [Fact]
     public async Task OtherTeleportFailures_PassThrough()
@@ -41,7 +72,7 @@ public sealed class TeleportSegmentRetryTests
         }
     }
 
-    /// <summary>传送取消和超时按原样传给调用方。</summary>
+    /// <summary>传送取消和普通传送超时按原样传给调用方。</summary>
     [Fact]
     public async Task CancellationAndTimeout_PassThrough()
     {
