@@ -18,7 +18,10 @@ public class CameraOrientationFromGia
     /// </summary>
     /// <param name="mat">小地图灰度图</param>
     /// <returns>角度</returns>
-    public static float ComputeMiniMap(Mat mat)
+    public static float ComputeMiniMap(Mat mat) => ComputeMiniMap(mat, out _);
+
+    /// <summary>另外报告是否存在边缘配对，避免把全零响应产生的默认角当作试转依据。</summary>
+    internal static float ComputeMiniMap(Mat mat, out bool hasPeak)
     {
         // 如果不是灰度图，转换成灰度图
         if (mat.Channels() == 3)
@@ -76,7 +79,9 @@ public class CameraOrientationFromGia
         }
 
         // 计算结果角度
-        var maxIndex = result.ToList().IndexOf(result.Max());
+        int peak = result.Max();
+        hasPeak = peak > 0;
+        var maxIndex = result.ToList().IndexOf(peak);
         var angle = maxIndex + 45;
         if (angle > 360)
         {

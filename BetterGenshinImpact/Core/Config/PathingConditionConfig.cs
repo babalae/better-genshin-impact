@@ -18,6 +18,10 @@ public partial class PathingConditionConfig : ObservableObject
 {
     [ObservableProperty]
     private string _mapMatchingMethod = "TemplateMatch";
+
+    /// <summary>路径点初转或站定纠偏持续不收敛时，尝试根据小地图扇形变化复核朝向。</summary>
+    [ObservableProperty]
+    private bool _autoSwitchTurnRecognition;
     
     // 地图追踪条件配置
     [ObservableProperty]

@@ -258,7 +258,7 @@ public partial class PathExecutor
                             }
                             else if (waypoint.Action != ActionEnum.UpDownGrabLeaf.Code)
                             {
-                                await MoveTo(waypoint);
+                                await MoveToCore(waypoint, true, _config.PathingConditionConfig.AutoSwitchTurnRecognition);
                             }
 
                             await BeforeMoveCloseToTarget(waypoint);
@@ -834,7 +834,10 @@ public partial class PathExecutor
     /// <summary>粗略接近路径点</summary>
     /// <param name="waypoint">路径点</param>
     /// <param name="enableUnstuck">是否监测卡死并自动脱困。调用方自己处理移动失败时关闭</param>
-    public async Task MoveTo(WaypointForTrack waypoint, bool enableUnstuck)
+    public Task MoveTo(WaypointForTrack waypoint, bool enableUnstuck) => MoveToCore(waypoint, enableUnstuck, false);
+
+    /// <summary>只有路线执行器可以开启转向复核。外部独立移动不依赖路段重试机制。</summary>
+    private async Task MoveToCore(WaypointForTrack waypoint, bool enableUnstuck, bool autoSwitch)
     {
         // 切人
         await SwitchAvatar(PartyConfig.MainAvatarIndex);
@@ -848,7 +851,7 @@ public partial class PathExecutor
         }
         var targetOrientation = Navigation.GetTargetOrientation(waypoint, position);
         Logger.LogDebug("粗略接近途经点，位置({x2},{y2})", $"{waypoint.GameX:F1}", $"{waypoint.GameY:F1}");
-        await WaitUntilRotatedTo(targetOrientation, 5);
+        var recentTurn = await TurnAtWaypoint(targetOrientation, 5, autoSwitch);
         moveToStartTime = DateTime.UtcNow;
         var fastMode = false;
         var fastModeColdTime = DateTime.MinValue;
@@ -868,6 +871,7 @@ public partial class PathExecutor
         double lastDiff = 0;
 
         // 按下w，一直走
+        if (autoSwitch) await WaitForTravelInput();
         InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
         // 赶路帧间隔：始终使用配置值（5-150 钳制），不依赖是否配置赶路角色（空选也可用）
         // 选瓦雷莎时钳制上限 50ms：夜魂疾冲的 E 窗口检测依赖高频帧，间隔再大也不生效
@@ -877,6 +881,7 @@ public partial class PathExecutor
         {
             if (!InputHub.Foreground.IsKeyDown(GIActions.MoveForward.ToActionKey().ToVK()))
             {
+                if (autoSwitch) await WaitForTravelInput();
                 InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
             }
 
@@ -997,6 +1002,7 @@ public partial class PathExecutor
                     }
 
                     // 脱困时已松开前进和冲刺键，移动相关的状态需要重新开始
+                recentTurn = null;
                     fastMode = false;
                     _pendingLanding = null;
                     _xianyunJump = null;
@@ -1011,7 +1017,22 @@ public partial class PathExecutor
             // 旋转视角
             targetOrientation = Navigation.GetTargetOrientation(waypoint, position);
             //执行旋转
-            var diff = _rotateTask.RotateToApproach(targetOrientation, screen);
+            if (autoSwitch && !CanSendTravelInput())
+            {
+                await WaitForTravelInput();
+                recentTurn = null;
+                continue;
+            }
+            var diff = autoSwitch
+                ? CorrectWhileMoving(targetOrientation, screen, recentTurn, hurryOnState.FrameSuspendVersion)
+                : _rotateTask.RotateToApproach(targetOrientation, screen);
+            if (autoSwitch && !float.IsFinite(diff))
+            {
+                // 暂停或识别中途失焦后，旧图不参与纠偏或赶路技能判断。
+                recentTurn = null;
+                await _runtime.Delay(hurryFrameInterval, ct);
+                continue;
+            }
             lastDiff = diff;
             // 进入MoveTo超过2秒且至少5帧后才启用旋转纠正（绕过起步阶段的抖动）
             if ((DateTime.UtcNow - moveToStartTime).TotalSeconds > 2 && num >= 5)
@@ -1036,6 +1057,18 @@ public partial class PathExecutor
                 {
                     // 松W键，站定好转向，转完重新按下W继续走
                     InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyUp);
+                    if (autoSwitch)
+                    {
+                        // 等角色停稳再取参照；纠偏后的第一张画面重新定位，不用松键前的旧截图赶路。
+                        await _runtime.Delay(200, ct);
+                        recentTurn = await TurnAtWaypoint(targetOrientation, 2, true);
+                        consecutiveRotationCountBeyondAngle = 0;
+                        beyondAngleStartTime = DateTime.MinValue;
+                        lastDiff = 0;
+                        await WaitForTravelInput();
+                        InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
+                        continue;
+                    }
                     await WaitUntilRotatedTo(targetOrientation, 2);
                     InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
                 }

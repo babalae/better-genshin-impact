@@ -30,14 +30,20 @@ public class CameraOrientation
     /// </summary>
     /// <param name="mat">小地图彩色图</param>
     /// <returns>角度</returns>
-    public static float ComputeMiniMap(Mat mat)
+    public static float ComputeMiniMap(Mat mat) => ComputeMiniMap(mat, out _);
+
+    /// <summary>同时返回主识别的置信度，便于转向复核判断是否可以据此试转。</summary>
+    internal static float ComputeMiniMap(Mat mat, out float confidence)
     {
-       var (angle, confidence)  = _coV2.PredictRotationWithConfidence(mat);
+       var (angle, score) = _coV2.PredictRotationWithConfidence(mat);
+       confidence = score;
        if (confidence < 0.2)
        {
            Debug.WriteLine($"置信度过低, {confidence}<0.2, 不可靠视角 {angle}");
            Cv2.CvtColor(mat, mat, ColorConversionCodes.BGR2GRAY);
-           return CameraOrientationFromGia.ComputeMiniMap(mat);
+           var fallback = CameraOrientationFromGia.ComputeMiniMap(mat, out bool hasPeak);
+           if (!hasPeak) confidence = float.NaN;
+           return fallback;
        }
        return angle;
     }

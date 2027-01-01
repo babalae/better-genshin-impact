@@ -43,6 +43,19 @@
 
                 </StackPanel>
 
+                <ui:CardControl Margin="0,0,0,10">
+                    <ui:CardControl.Header>
+                        <StackPanel>
+                            <ui:TextBlock Text="{i18n:T 转向异常时自动切换识别方式}" />
+                            <ui:TextBlock Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
+                                          Text="{i18n:T 地图追踪时若视角反复转动或长时间无法对准，尝试根据小地图的变化判断朝向。}"
+                                          TextWrapping="Wrap" />
+                        </StackPanel>
+                    </ui:CardControl.Header>
+                    <ui:ToggleSwitch Margin="0,0,36,0"
+                                     IsChecked="{Binding Config.PathingConditionConfig.AutoSwitchTurnRecognition, Mode=TwoWay}" />
+                </ui:CardControl>
+
                 <ui:Card Margin="0,0,0,10">
                     <StackPanel>
 

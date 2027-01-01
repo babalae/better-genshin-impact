@@ -34,13 +34,26 @@ public class CameraRotateTask(GameRuntime runtime, CancellationToken ct)
     public float RotateToApproach(float targetOrientation, ImageRegion imageRegion)
     {
         var cao = CameraOrientation.Compute(imageRegion.SrcMat);
-        var diff = (cao - targetOrientation + 180) % 360 - 180;
-        diff += diff < -180 ? 360 : 0;
+        var diff = Difference(cao, targetOrientation);
         if (diff == 0)
         {
             return diff;
         }
 
+        InputHub.Foreground.Mouse.MoveMouseBy(GetRotationDx(diff), 0);
+        return diff;
+    }
+
+    /// <summary>计算当前朝向与目标之间的最短有符号偏角，正值需向左转。</summary>
+    internal static float Difference(float camera, float target)
+    {
+        var diff = (camera - target + 180) % 360 - 180;
+        return diff < -180 ? diff + 360 : diff;
+    }
+
+    /// <summary>复用相机原本的转向幅度。只在复核阶段另行限制输入。</summary>
+    internal int GetRotationDx(float diff)
+    {
         // 平滑的旋转视角
         // todo dpi 和分辨率都会影响转动速度
         double controlRatio = 1;
@@ -57,8 +70,7 @@ public class CameraRotateTask(GameRuntime runtime, CancellationToken ct)
             controlRatio = 2;
         }
 
-        InputHub.Foreground.Mouse.MoveMouseBy((int)Math.Round(-controlRatio * diff * _dpi), 0);
-        return diff;
+        return (int)Math.Round(-controlRatio * diff * _dpi);
     }
 
     /// <summary>
