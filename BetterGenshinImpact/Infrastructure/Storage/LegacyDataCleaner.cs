@@ -48,6 +48,20 @@ public sealed class LegacyDataCleaner(bool isRoot, ILogger<LegacyDataCleaner> lo
     ];
 
     /// <summary>
+    /// 以前自包含发布时放在程序根目录的 .NET 运行库，现在由 dotnet 目录提供（见 Docs/design/patch-plugin.md 第 4 节）。
+    /// 覆盖升级后如果残留，会优先于 dotnet 目录中的版本加载，.NET 升级后两边版本不一致
+    /// </summary>
+    private static readonly string[] LegacyRuntimeFiles =
+    [
+        "wpfgfx_cor3.dll",
+        "PresentationNative_cor3.dll",
+        "PenImc_cor3.dll",
+        "D3DCompiler_47_cor3.dll",
+        "vcruntime140_cor3.dll",
+        "aspnetcorev2_inprocess.dll",
+    ];
+
+    /// <summary>
     /// 停止服务时取消清理
     /// </summary>
     private readonly CancellationTokenSource _cts = new();
@@ -94,7 +108,7 @@ public sealed class LegacyDataCleaner(bool isRoot, ILogger<LegacyDataCleaner> lo
                 return;
             }
 
-            var allSucceeded = true;
+            var allSucceeded = MoveLegacyRuntimeFiles(Global.StartUpPath, AppPaths.Temp, logger);
             foreach (var relativePath in LegacyPaths)
             {
                 ct.ThrowIfCancellationRequested();
@@ -147,6 +161,47 @@ public sealed class LegacyDataCleaner(bool isRoot, ILogger<LegacyDataCleaner> lo
         catch (Exception e)
         {
             logger.LogWarning(e, "清理旧目录失败，下次启动重试");
+        }
+    }
+
+    /// <summary>
+    /// 把根目录残留的 .NET 运行库移到临时目录。它们可能已被当前进程加载，占用中的文件不能删除，但可以移动；
+    /// 移走后下次启动即改用 dotnet 目录中的版本，临时目录由临时文件服务在以后启动时清理
+    /// </summary>
+    /// <param name="root">程序目录</param>
+    /// <param name="tempDirectory">临时目录，必须与程序目录在同一个磁盘</param>
+    /// <param name="logger">日志</param>
+    /// <returns>是否全部移走，没有残留时也返回 true</returns>
+    internal static bool MoveLegacyRuntimeFiles(string root, string tempDirectory, ILogger logger)
+    {
+        // 没有自带运行时目录时（例如自行打包的自包含版本），根目录的运行库仍在使用
+        if (!Directory.Exists(Path.Combine(root, "dotnet")))
+        {
+            return true;
+        }
+
+        var files = LegacyRuntimeFiles.Where(name => File.Exists(Path.Combine(root, name))).ToList();
+        if (files.Count == 0)
+        {
+            return true;
+        }
+
+        try
+        {
+            var target = Path.Combine(tempDirectory, $"legacy-runtime-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(target);
+            foreach (var name in files)
+            {
+                File.Move(Path.Combine(root, name), Path.Combine(target, name));
+            }
+
+            logger.LogInformation("已移除旧版残留的运行库：{Files}", files);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(e, "移除旧版残留的运行库失败，下次启动重试");
+            return false;
         }
     }
 

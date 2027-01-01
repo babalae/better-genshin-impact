@@ -1,4 +1,6 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Pulonia.QuickRun;
@@ -25,6 +27,12 @@ public abstract partial class QuickRunPanelViewModel : ObservableObject
     /// <summary>图标地址；不是某个条目的面板时为 null。</summary>
     public string? TileIcon { get; }
 
+    /// <summary>需要这个材料的角色，点击后打开角色页；不是某个条目的面板时为空。</summary>
+    public IReadOnlyList<string> Users { get; } = [];
+
+    /// <summary>是否列出角色。</summary>
+    public bool HasUsers => Users.Count > 0;
+
     /// <summary>保存或检查失败的原因；没有问题时为空。</summary>
     [ObservableProperty] private string _message = string.Empty;
 
@@ -37,10 +45,12 @@ public abstract partial class QuickRunPanelViewModel : ObservableObject
     /// <summary>为条目建立面板。</summary>
     /// <param name="item">条目。</param>
     /// <param name="run">运行按钮的处理方法。</param>
-    protected QuickRunPanelViewModel(QuickRunItem item, Func<Task> run)
+    /// <param name="users">需要这个材料的角色。</param>
+    protected QuickRunPanelViewModel(QuickRunItem item, Func<Task> run, IReadOnlyList<string> users)
         : this(item.Name, QuickRunText.DescribeSource(item), QuickRunText.GetTileKind(item.Kind))
     {
         TileIcon = item.Icon;
+        Users = users;
         _run = run;
     }
 
@@ -79,7 +89,7 @@ public abstract partial class QuickRunPanelViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            Message = "没有保存：" + ex.Message;
+            Message = I18nService.Instance.Translate("没有保存：") + ex.Message;
         }
     }
 }

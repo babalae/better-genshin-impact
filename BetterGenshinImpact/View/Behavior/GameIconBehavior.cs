@@ -8,7 +8,7 @@ using Microsoft.Xaml.Behaviors;
 namespace BetterGenshinImpact.View.Behavior;
 
 /// <summary>
-/// 把角色头像或物品图标铺满边框。图标下载后保存在本机，载入前和没有图标时边框没有背景，由下面的首字色块显示。
+/// 在边框中完整显示角色头像或物品图标：等比缩放，不裁剪，比例不同时两侧露出下面的色块。图标下载后保存在本机，载入前和没有图标时边框没有背景，由下面的首字色块显示。
 /// 只有真正显示出来的行才会建立边框，因此滚动到哪里就载入到哪里。
 /// </summary>
 public sealed class GameIconBehavior : Behavior<Border>
@@ -43,6 +43,6 @@ public sealed class GameIconBehavior : Behavior<Border>
             image = await images.GetAsync(CachePartitions.GameIcons, url);
         // 2. 等待期间列表可能已经把这一行换成别的内容
         if (image is null || url != Url || AssociatedObject is null) return;
-        AssociatedObject.Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill };
+        AssociatedObject.Background = new ImageBrush(image) { Stretch = Stretch.Uniform };
     }
 }

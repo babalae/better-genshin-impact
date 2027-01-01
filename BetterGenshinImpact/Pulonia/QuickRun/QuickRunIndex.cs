@@ -16,6 +16,22 @@ public sealed class QuickRunIndex
     /// <summary>路线资源中各分类的目录名。</summary>
     private const string SpecialtyDirectory = "地方特产", MonsterDirectory = "敌人与魔物", MineralDirectory = "矿物", FoodDirectory = "食材与炼金";
 
+    /// <summary>不分地区的分组名称。</summary>
+    private const string EliteGroup = "精英怪物", CommonGroup = "普通怪物", MineralGroup = "矿物", FoodGroup = "食材与炼金";
+
+    /// <summary>浏览时各分组的先后：地区后开放的在前，其余按习惯顺序；没有写在这里的归到最后的“其他”。</summary>
+    private static readonly string[] GroupOrder =
+        [.. CultivationData.Regions, EliteGroup, CommonGroup, MineralGroup, FoodGroup, "单手剑", "双手剑", "长柄武器", "弓", "法器"];
+
+    /// <summary>各种资料都没有写明地区的首领、周本和特产，以来源或材料名称索引；人工维护。</summary>
+    private static readonly Dictionary<string, string> SupplementaryRegions = new(StringComparer.Ordinal)
+    {
+        ["北风狼"] = "蒙德", ["无相之风"] = "蒙德", ["无相之冰"] = "蒙德", ["黄金王兽"] = "稻妻", ["深海龙蜥之群"] = "稻妻",
+        ["冰风组曲"] = "枫丹", ["永恒超验统辖矩阵"] = "至冬",
+        // 观测枢的词条没有地区标签，正文写明是至冬野外采集
+        ["析晶褶伞"] = "至冬", ["妖精绿艾"] = "至冬"
+    };
+
     /// <summary>建立索引的数据。</summary>
     private readonly QuickRunIndexSource _source;
 
@@ -56,6 +72,7 @@ public sealed class QuickRunIndex
         AddBosses();
         AddRoutes();
         AddWeeklyMaterials();
+        AddLeyLines();
         AddScriptsAndSoloTasks();
         _orderedItems = _items.Values.OrderByDescending(item => item.Order).ToArray();
 
@@ -64,7 +81,8 @@ public sealed class QuickRunIndex
                      .ThenByDescending(item => item.Rarity).ThenByDescending(item => item.Order))
         {
             var materials = GetMaterials(character);
-            foreach (var item in materials.Talents.Concat(materials.Ascension))
+            // 经验书和摩拉每个角色都需要，不必列出
+            foreach (var item in materials.Talents.Concat(materials.Ascension).Where(item => item.Kind != QuickRunItemKind.LeyLine))
             {
                 if (!_users.TryGetValue(item.Key, out var users)) _users[item.Key] = users = [];
                 users.Add(character.Name);
@@ -109,6 +127,7 @@ public sealed class QuickRunIndex
         var ascension = new List<QuickRunItem>();
         if (character.Specialty is { } specialty && Find("specialty:" + specialty) is { } specialtyItem) ascension.Add(specialtyItem);
         if (character.BossMaterial is { } material && _bossesByMaterial.TryGetValue(material, out var boss)) ascension.Add(boss);
+        ascension.AddRange(_items.Values.Where(item => item.Kind == QuickRunItemKind.LeyLine));
         return new QuickRunCharacterMaterials(character, talents, ascension);
     }
 
@@ -118,7 +137,8 @@ public sealed class QuickRunIndex
     public IReadOnlyList<QuickRunItem> GetHighlights(CultivationCharacter character)
     {
         var materials = GetMaterials(character);
-        return [.. materials.Talents.Where(item => item.Kind == QuickRunItemKind.Talent), .. materials.Ascension];
+        return [.. materials.Talents.Where(item => item.Kind == QuickRunItemKind.Talent),
+            .. materials.Ascension.Where(item => item.Kind != QuickRunItemKind.LeyLine)];
     }
 
     /// <summary>武器的突破材料：秘境材料和怪物掉落。</summary>
@@ -141,20 +161,25 @@ public sealed class QuickRunIndex
         => DomainDropGroup.GetOpenGroup(serverTime) is { } open
             ? _source.DropGroups.FirstOrDefault(item => item.DomainName == group.DomainName && item.Group == open) : null;
 
-    /// <summary>按分类列出全部内容，用于不知道名字时浏览；后上线的在前。</summary>
-    /// <param name="category">分类。</param>
-    /// <returns>该分类的全部结果。</returns>
-    public IReadOnlyList<QuickRunSearchResult> Browse(QuickRunCategory category) => category switch
+    /// <summary>
+    /// 按分类列出全部内容，用于不知道名字时浏览。角色和素材按地区分组，武器按类型分组；组内后上线的在前。
+    /// </summary>
+    /// <param name="category">分类；常用由界面按用户的记录列出，这里没有内容。</param>
+    /// <returns>该分类的全部分组，没有内容时为空。</returns>
+    public IReadOnlyList<QuickRunGroup> Browse(QuickRunCategory category) => category switch
     {
-        QuickRunCategory.Characters => _characters.Select(item => new QuickRunSearchResult(Character: item.Character)).ToArray(),
-        QuickRunCategory.Weapons => _weapons.Select(item => new QuickRunSearchResult(Weapon: item.Weapon)).ToArray(),
-        QuickRunCategory.Domains => BrowseItems(QuickRunItemKind.Talent, QuickRunItemKind.WeaponMaterial),
+        QuickRunCategory.Characters => GroupResults(_characters.Select(item => (item.Character.Region, new QuickRunSearchResult(Character: item.Character)))),
+        QuickRunCategory.Weapons => GroupResults(_weapons.Select(item => (item.Weapon.WeaponType, new QuickRunSearchResult(Weapon: item.Weapon)))),
+        QuickRunCategory.TalentDomains => BrowseItems(QuickRunItemKind.Talent),
+        QuickRunCategory.WeaponDomains => BrowseItems(QuickRunItemKind.WeaponMaterial),
         QuickRunCategory.Artifacts => BrowseItems(QuickRunItemKind.Artifact),
-        QuickRunCategory.Bosses => BrowseItems(QuickRunItemKind.Boss, QuickRunItemKind.WeeklyBoss),
-        QuickRunCategory.Specialties => BrowseItems(QuickRunItemKind.Specialty),
+        QuickRunCategory.WeeklyBosses => BrowseItems(QuickRunItemKind.WeeklyBoss),
+        QuickRunCategory.Bosses => BrowseItems(QuickRunItemKind.Boss),
         QuickRunCategory.Monsters => BrowseItems(QuickRunItemKind.Monster),
+        QuickRunCategory.Specialties => BrowseItems(QuickRunItemKind.Specialty),
         QuickRunCategory.MineralsAndFood => BrowseItems(QuickRunItemKind.Mineral, QuickRunItemKind.Food),
-        _ => BrowseItems(QuickRunItemKind.Script)
+        QuickRunCategory.Scripts => BrowseItems(QuickRunItemKind.Script),
+        _ => []
     };
 
     /// <summary>
@@ -203,8 +228,23 @@ public sealed class QuickRunIndex
     }
 
     /// <summary>列出指定种类的条目。</summary>
-    private QuickRunSearchResult[] BrowseItems(params QuickRunItemKind[] kinds)
-        => _orderedItems.Where(item => kinds.Contains(item.Kind)).Select(item => new QuickRunSearchResult(Item: item)).ToArray();
+    private QuickRunGroup[] BrowseItems(params QuickRunItemKind[] kinds)
+        => GroupResults(_orderedItems.Where(item => kinds.Contains(item.Kind)).Select(item => (item.Group, new QuickRunSearchResult(Item: item))));
+
+    /// <summary>按组名分组，组内保持原来的顺序；全部没有组名时只有一组，不需要标题。</summary>
+    /// <param name="results">组名与内容。</param>
+    private static QuickRunGroup[] GroupResults(IEnumerable<(string Group, QuickRunSearchResult Result)> results)
+    {
+        var groups = results.GroupBy(item => Array.IndexOf(GroupOrder, item.Group), item => item.Result)
+            .OrderBy(group => group.Key < 0 ? int.MaxValue : group.Key).ToArray();
+        return groups.Select(group => new QuickRunGroup(group.Key >= 0 ? GroupOrder[group.Key] : groups.Length > 1 ? "其他" : "", group.ToArray())).ToArray();
+    }
+
+    /// <summary>秘境、首领或材料所在的地区；依次查找名称，都没有收录时为空字符串。</summary>
+    /// <param name="names">名称，例如周本材料和它的来源。</param>
+    private string FindRegion(params string?[] names)
+        => names.OfType<string>().Select(name => _source.Regions.GetValueOrDefault(name) ?? SupplementaryRegions.GetValueOrDefault(name)
+            ?? Cultivation.GetRegion(name)).FirstOrDefault(region => region.Length > 0) ?? "";
 
     /// <summary>按怪物掉落系列查找条目。</summary>
     private QuickRunItem? FindMonster(string series) => Find("monster:" + series);
@@ -212,7 +252,7 @@ public sealed class QuickRunIndex
     /// <summary>加入条目；同名条目只保留第一个。</summary>
     private void Add(QuickRunItem item) => _items.TryAdd(item.Key, item);
 
-    /// <summary>天赋书、武器材料和圣遗物秘境。</summary>
+    /// <summary>天赋书、武器材料和圣遗物，都由自动秘境执行。</summary>
     private void AddDomains()
     {
         // 同一秘境的三组先后相同，排在一起；图标用最高一档的材料
@@ -224,9 +264,10 @@ public sealed class QuickRunIndex
             var series = group.Items[0].Split('「', '」')[1];
             Add(new QuickRunItem
             {
-                Kind = QuickRunItemKind.Talent, Key = "talent:" + series, Name = $"「{series}」天赋书",
+                Kind = QuickRunItemKind.Talent, Key = "talent:" + series, Name = $"「{series}」天赋书", Title = $"「{series}」",
                 Source = group.DomainName, Keywords = group.Items, Target = group.DomainName, DropGroup = group,
-                Icon = Cultivation.FindIcon(group.Items.Reverse()), Order = orders[group.DomainName]
+                Icon = Cultivation.FindIcon(group.Items.Reverse()), Rarity = Cultivation.FindRarity(group.Items.Reverse()),
+                Order = orders[group.DomainName], Group = FindRegion(group.DomainName)
             });
         }
 
@@ -237,17 +278,20 @@ public sealed class QuickRunIndex
             {
                 Kind = QuickRunItemKind.WeaponMaterial, Key = "weapon:" + series, Name = series,
                 Source = group.DomainName, Keywords = group.Items, Target = group.DomainName, DropGroup = group,
-                Icon = Cultivation.FindIcon(group.Items.Reverse()), Order = orders[group.DomainName]
+                Icon = Cultivation.FindIcon(group.Items.Reverse()), Rarity = Cultivation.FindRarity(group.Items.Reverse()),
+                Order = orders[group.DomainName], Group = FindRegion(group.DomainName)
             });
         }
 
+        // 圣遗物每个套装一个条目，同一秘境的两套先后相同；还没有收录套装的新秘境用秘境名称
         foreach (var (domain, sets) in _source.ArtifactDomains)
-            Add(new QuickRunItem
-            {
-                Kind = QuickRunItemKind.Artifact, Key = "artifact:" + domain,
-                Name = sets.Count > 0 ? string.Join(" / ", sets) : domain, Source = domain, Keywords = sets, Target = domain,
-                Icon = Cultivation.FindIcon(sets), Order = Cultivation.GetOrder(sets)
-            });
+            foreach (var name in sets.Count > 0 ? sets : [domain])
+                Add(new QuickRunItem
+                {
+                    Kind = QuickRunItemKind.Artifact, Key = QuickRunItem.GetArtifactKey(name), Name = name, Source = domain, Target = domain,
+                    Icon = Cultivation.FindIcon([name]), Rarity = Cultivation.FindRarity([name]), Order = Cultivation.GetOrder(sets),
+                    Group = FindRegion(domain)
+                });
     }
 
     /// <summary>首领：自动首领讨伐支持的，以及养成资料里用到但还不支持的。</summary>
@@ -261,10 +305,11 @@ public sealed class QuickRunIndex
             var materials = materialsByBoss[boss].Concat(profile is null ? [] : [profile.BossMaterial]).Distinct(StringComparer.Ordinal).ToArray();
             var item = new QuickRunItem
             {
-                Kind = QuickRunItemKind.Boss, Key = "boss:" + boss, Name = boss, Target = boss,
+                Kind = QuickRunItemKind.Boss, Key = "boss:" + boss, Name = boss, Title = materials.FirstOrDefault() ?? boss, Target = boss,
                 Source = materials.Length > 0 ? "掉落 " + string.Join("、", materials) : "首领",
                 Keywords = profile is null ? materials : [.. materials, .. profile.GemFamilies.Select(gem => gem.Name)],
-                Icon = Cultivation.FindIcon(materials.Prepend(boss)), Order = Cultivation.GetOrder(materials),
+                Icon = Cultivation.FindIcon(materials.Append(boss)), Rarity = Cultivation.FindRarity(materials.Append(boss)),
+                Order = Cultivation.GetOrder(materials), Group = FindRegion(boss),
                 IsSupported = _source.SupportedBosses.Contains(boss)
             };
             Add(item);
@@ -284,32 +329,36 @@ public sealed class QuickRunIndex
         // 2. 特产：仓库里有路线的，以及养成资料里用到但没有路线的
         var countries = specialties.ToDictionary(item => item.Key, item => item.Value.Country, StringComparer.Ordinal);
         foreach (var name in specialties.Keys.Concat(Cultivation.Characters.Values.Select(item => item.Specialty).OfType<string>()).Distinct(StringComparer.Ordinal))
-            AddRoute(QuickRunItemKind.Specialty, "specialty:" + name, name, countries.GetValueOrDefault(name) ?? "地方特产", [],
+            AddRoute(QuickRunItemKind.Specialty, "specialty:" + name, name, countries.GetValueOrDefault(name) ?? "地方特产",
+                FindRegion(name) is { Length: > 0 } region ? region : countries.GetValueOrDefault(name) ?? "",
                 specialties.TryGetValue(name, out var found) ? found.Options : []);
 
         // 3. 怪物掉落：按人工对照表把掉落系列对应到怪物目录；没有收进对照表的怪物按目录名单独列出
         foreach (var series in Cultivation.MonsterSeries.Values)
             AddRoute(QuickRunItemKind.Monster, "monster:" + series.Series, string.Join("、", series.Items),
-                string.Join("、", series.Directories), [],
+                string.Join("、", series.Directories), series.Items.Any(Cultivation.IsEliteDrop) ? EliteGroup : CommonGroup,
                 [.. series.Directories.SelectMany(directory => monsters.TryGetValue(directory, out var found) ? found.Options : [])]);
         var mapped = Cultivation.MonsterSeries.Values.SelectMany(item => item.Directories).ToHashSet(StringComparer.Ordinal);
         foreach (var (name, found) in monsters.Where(item => !mapped.Contains(item.Key)))
-            AddRoute(QuickRunItemKind.Monster, "enemy:" + name, name, "怪物", [], found.Options);
+            AddRoute(QuickRunItemKind.Monster, "enemy:" + name, name, "怪物", "", found.Options);
 
         // 4. 矿物、食材与炼金材料
         foreach (var (name, found) in Group(MineralDirectory, 2))
-            AddRoute(QuickRunItemKind.Mineral, "mineral:" + name, name, "矿物", [], found.Options);
+            AddRoute(QuickRunItemKind.Mineral, "mineral:" + name, name, "矿物", MineralGroup, found.Options);
         foreach (var (name, found) in Group(FoodDirectory, 2))
-            AddRoute(QuickRunItemKind.Food, "food:" + name, name, "食材与炼金", [], found.Options);
+            AddRoute(QuickRunItemKind.Food, "food:" + name, name, "食材与炼金", FoodGroup, found.Options);
         return;
 
-        void AddRoute(QuickRunItemKind kind, string key, string name, string source, IReadOnlyList<string> keywords,
-            IReadOnlyList<QuickRunRouteOption> options) => Add(new QuickRunItem
+        void AddRoute(QuickRunItemKind kind, string key, string name, string source, string group, IReadOnlyList<QuickRunRouteOption> options)
         {
-            Kind = kind, Key = key, Name = name, Source = source, Keywords = keywords, Routes = options,
-            // 怪物掉落的标题是从低到高的几种材料，图标用最高一档
-            Icon = Cultivation.FindIcon(name.Split('、').Reverse()), Order = Cultivation.GetOrder(name.Split('、'))
-        });
+            // 怪物掉落的名称是从低到高的几种材料，卡片标题和图标用最高一档
+            var names = name.Split('、').Reverse().ToArray();
+            Add(new QuickRunItem
+            {
+                Kind = kind, Key = key, Name = name, Title = names[0], Source = source, Routes = options, Group = group,
+                Icon = Cultivation.FindIcon(names), Rarity = Cultivation.FindRarity(names), Order = Cultivation.GetOrder(names)
+            });
+        }
 
         // depth 为条目目录的层数（不含 pathing），例如“地方特产/枫丹/幽光星星”是 3
         Dictionary<string, (string Country, IReadOnlyList<QuickRunRouteOption> Options)> Group(string category, int depth) => routes
@@ -340,8 +389,20 @@ public sealed class QuickRunIndex
             Add(new QuickRunItem
             {
                 Kind = QuickRunItemKind.WeeklyBoss, Key = "weekly:" + material, Name = material,
-                Source = Cultivation.MaterialSources.TryGetValue(material, out var boss) ? "周本 " + boss : "周本", IsSupported = false,
-                Icon = Cultivation.FindIcon([material]), Order = Cultivation.GetOrder([material])
+                Source = Cultivation.MaterialSources.TryGetValue(material, out var boss) ? boss : "周本", IsSupported = false,
+                Icon = Cultivation.FindIcon([material]), Rarity = Cultivation.FindRarity([material]), Order = Cultivation.GetOrder([material]),
+                Group = FindRegion(material, boss)
+            });
+    }
+
+    /// <summary>地脉花：启示之花给经验书，藏金之花给摩拉。</summary>
+    private void AddLeyLines()
+    {
+        foreach (var (material, type, keywords) in new[] { ("大英雄的经验", "启示之花", new[] { "地脉花", "经验书" }), ("摩拉", "藏金之花", ["地脉花"]) })
+            Add(new QuickRunItem
+            {
+                Kind = QuickRunItemKind.LeyLine, Key = "leyline:" + type, Name = material, Source = type, Target = type,
+                Keywords = keywords, Icon = Cultivation.FindIcon([material]), Rarity = Cultivation.FindRarity([material])
             });
     }
 

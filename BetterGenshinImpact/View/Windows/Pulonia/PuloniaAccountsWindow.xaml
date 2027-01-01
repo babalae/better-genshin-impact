@@ -5,7 +5,7 @@
                  xmlns:controls="clr-namespace:BetterGenshinImpact.View.Controls"
                  xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-                 Title="{i18n:T 账户}"
+                 Title="{i18n:T 管理账号}"
                  Width="1000"
                  Height="700"
                  MinWidth="860"
@@ -17,7 +17,7 @@
                  WindowBackdropType="Mica"
                  ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
                  ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
-    <!--  账户窗口：关闭后停止读取运行信息，视图模型随程序保留  -->
+    <!--  “管理账号”窗口：关闭后停止读取运行信息，视图模型随程序保留  -->
     <b:Interaction.Triggers>
         <b:EventTrigger EventName="Closed">
             <b:InvokeCommandAction Command="{Binding CloseCommand, Mode=OneWay}" />
@@ -28,7 +28,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-        <ui:TitleBar Title="{i18n:T 账户}" Icon="{ui:SymbolIcon PersonAccounts24}" />
+        <ui:TitleBar Title="{i18n:T 管理账号}" Icon="{ui:SymbolIcon PersonAccounts24}" />
         <controls:PuloniaAccountsView Grid.Row="1" Margin="16,4,16,16" />
     </Grid>
 </ui:FluentWindow>

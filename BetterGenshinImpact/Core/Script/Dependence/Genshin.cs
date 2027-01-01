@@ -11,6 +11,8 @@ using Vanara.PInvoke;
 using BetterGenshinImpact.GameTask.AutoFishing;
 using BetterGenshinImpact.ViewModel.Pages;
 using System;
+using System.Collections.Generic;
+using System.Dynamic;
 using System.Threading;
 using BetterGenshinImpact.GameTask.AutoPathing;
 using BetterGenshinImpact.GameTask.Common.BgiVision;
@@ -466,10 +468,23 @@ public class Genshin
     /// <summary>
     /// 领取邮件奖励，异常直接返回给当前脚本调用者。
     /// </summary>
-    public async Task ClaimMailRewards()
+    /// <returns>脚本对象：claimed 表示是否领取到附件，rewards 是物品名称到数量的对象</returns>
+    public async Task<object> ClaimMailRewards()
     {
         using var scriptOperation = ScriptHostOperations.Enter();
-        await new ClaimMailRewardsTask(_runtime).RunAsync(NoParam.Instance, _ct);
+        var result = await new ClaimMailRewardsTask(_runtime).RunAsync(NoParam.Instance, _ct);
+
+        // 使用 ExpandoObject，JS 可以直接按属性名访问
+        IDictionary<string, object?> rewards = new ExpandoObject();
+        foreach (var (name, count) in result.Data?.Rewards.ToDictionary() ?? [])
+        {
+            rewards[name] = count;
+        }
+
+        IDictionary<string, object?> scriptResult = new ExpandoObject();
+        scriptResult["claimed"] = result.Data?.Claimed ?? false;
+        scriptResult["rewards"] = rewards;
+        return scriptResult;
     }
 
     /// <summary>

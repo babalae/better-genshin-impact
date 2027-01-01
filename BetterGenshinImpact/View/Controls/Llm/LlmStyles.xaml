@@ -1,0 +1,25 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:converters="clr-namespace:BetterGenshinImpact.View.Converters"
+                    xmlns:llm="clr-namespace:BetterGenshinImpact.Core.Llm">
+    <!--  模型管理和模型选择器共用的样式  -->
+    <converters:EmptyToCollapsedConverter x:Key="HideEmpty" />
+    <converters:StringToColorConverter x:Key="MarkColor" />
+
+    <!--  供应商的标志：底色加名称的第一个字，大小由使用的地方决定  -->
+    <DataTemplate x:Key="ProviderMark" DataType="{x:Type llm:LlmProviderPreset}">
+        <Viewbox>
+            <Border Width="28" Height="28" CornerRadius="7">
+                <Border.Background>
+                    <SolidColorBrush Color="{Binding Color, Mode=OneWay, Converter={StaticResource MarkColor}}" />
+                </Border.Background>
+                <TextBlock HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           FontSize="15"
+                           FontWeight="SemiBold"
+                           Foreground="White"
+                           Text="{Binding Initial, Mode=OneWay}" />
+            </Border>
+        </Viewbox>
+    </DataTemplate>
+</ResourceDictionary>

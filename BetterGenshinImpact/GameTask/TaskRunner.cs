@@ -18,6 +18,7 @@ using BetterGenshinImpact.GameTask.SoloTask;
 using BetterGenshinImpact.GameTask.SoloTask.Execution;
 using BetterGenshinImpact.GameTask.Common.Job;
 using BetterGenshinImpact.Helpers;
+using BetterGenshinImpact.Service.Interface;
 using Wpf.Ui.Violeta.Controls;
 
 namespace BetterGenshinImpact.GameTask;
@@ -39,6 +40,11 @@ public class TaskRunner
     /// </summary>
     private readonly WindowsNotificationSuppressionService _windowsNotificationSuppressionService =
         App.GetService<WindowsNotificationSuppressionService>()!;
+
+    /// <summary>
+    /// 任务运行期间固定使用同一个账号的设置
+    /// </summary>
+    private readonly IAccountConfigService _accountConfigs = App.GetService<IAccountConfigService>()!;
 
     /// <summary>
     /// 游戏运行环境的编排服务，用于按需启动截图器。TaskRunner 有多处直接 new，暂时从容器获取
@@ -139,21 +145,20 @@ public class TaskRunner
     /// <param name="task">任务描述符。</param>
     /// <param name="param">参数对象，类型必须是描述符的参数类型。</param>
     /// <param name="onStarted">任务构造之后、开始运行之前调用，运行服务据此切换为“运行中”。</param>
-    /// <param name="config">配置根；为空时从服务容器解析。</param>
     /// <param name="requestToken">调用方附加的取消令牌。</param>
     /// <returns>运行结果，任务正常结束时包含任务结果。</returns>
     public Task<SoloTaskRunResult> RunSoloTaskAsync(
         SoloTaskDescriptor task,
         object param,
         Action? onStarted = null,
-        AllConfig? config = null,
         CancellationToken requestToken = default)
     {
         ArgumentNullException.ThrowIfNull(task);
         ArgumentNullException.ThrowIfNull(param);
         return Task.Run(() => RunCoreAsync(async (runtime, ct) =>
         {
-            var instance = task.CreateTask(App.ServiceProvider, runtime, config);
+            // 使用注入的配置：运行期间固定为本次运行所属的账号，不随窗口切换
+            var instance = task.CreateTask(App.ServiceProvider, runtime);
             onStarted?.Invoke();
             return await task.RunAsync(instance, param, ct);
         }, task.WaitForMainUi, task.DisplayName, requestToken));
@@ -187,7 +192,7 @@ public class TaskRunner
             return new SoloTaskRunResult
             {
                 Outcome = SoloTaskRunOutcome.Rejected,
-                ErrorMessage = "当前实例存在正在运行中的独立任务"
+                ErrorMessage = "已有独立任务正在运行"
             };
         }
 
@@ -198,11 +203,14 @@ public class TaskRunner
         var stopReasonValue = -1;
         IDisposable? stopRegistration = null;
         IDisposable? notificationSuppression = null;
+        IDisposable? accountConfigUse = null;
         var result = new SoloTaskRunResult { Outcome = SoloTaskRunOutcome.Completed };
         // 进入任务模式后才有值，收尾时据此退出任务模式
         GameRuntime? taskRuntime = null;
         try
         {
+            // 运行中切换当前账号不影响任务；由计划启动的任务此时已经固定为计划的账号
+            accountConfigUse = _accountConfigs.UseForRun();
             // 成功取得独立任务锁后再修改系统设置，避免启动请求被拒绝时短暂切换勿扰。
             notificationSuppression = _windowsNotificationSuppressionService.TrySuppressForSoloTask();
             stopRegistration = _taskStopService.Register(reason =>
@@ -308,6 +316,7 @@ public class TaskRunner
                     {
                         stopRegistration?.Dispose();
                         runCancellation.Dispose();
+                        accountConfigUse?.Dispose();
 
                         // 释放锁
                         if (hasLock)

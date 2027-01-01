@@ -30,18 +30,6 @@ public partial class PuloniaTaskRunPreviewViewModel : ObservableObject
     /// <summary>最近一次预测的全部节点。</summary>
     private IReadOnlyList<PuloniaTaskRunPreviewItemViewModel> _allItems = [];
 
-    /// <summary>按计划的运行账户设置选出的账户 ID（统筹设计 5.6，不含临时选择）；会话尚未读取账户目录时为空。</summary>
-    private readonly string? _planAccountId;
-
-    /// <summary>按计划设置选出的账户名称，用于临时查看其他账户时的说明。</summary>
-    private readonly string? _planAccountName;
-
-    /// <summary>“CD 按账户”下拉框当前选中的账户 ID；预测完成后同步为实际读取的账户。</summary>
-    private string? _selectedAccountId;
-
-    /// <summary>预测版本；改选账户后重新预测时，较早的结果不再写入列表。</summary>
-    private int _loadGeneration;
-
     /// <summary>窗口标题。</summary>
     public string Title => $"预览本次执行 · {_document.Name}";
 
@@ -73,50 +61,11 @@ public partial class PuloniaTaskRunPreviewViewModel : ObservableObject
     /// <summary>用户是否选择了开始执行；窗口关闭后由页面读取。</summary>
     public bool StartRequested { get; private set; }
 
-    /// <summary>
-    /// 临时查看路线 CD 的账户 ID；为空时按计划的运行账户设置选择（指定账户或本实例最近一次运行的账户）。只影响本窗口的显示。
-    /// </summary>
-    public string? PreviewAccountId { get; set; }
-
-    /// <summary>“CD 按账户”的选项：账户目录中的各账户，顺序与账户列表一致。</summary>
-    public IReadOnlyList<PuloniaCooldownFilterOption> AccountOptions { get; }
-
-    /// <summary>是否显示“CD 按账户”：账户目录有多个账户时显示。</summary>
-    public bool ShowAccountSelector => AccountOptions.Count > 1;
-
-    /// <summary>
-    /// 本窗口按哪个账户预测路线 CD。改选后设置 <see cref="PreviewAccountId"/> 并重新预测；选回按计划设置选出的账户时恢复默认。
-    /// 只影响本窗口，不修改任务计划页的显示、计划和实例设置。
-    /// </summary>
-    public string? SelectedAccountId
-    {
-        get => _selectedAccountId;
-        set
-        {
-            // 下拉框重建选项时会先写回 null，不能据此改变预测的账户
-            if (value is null || value == _selectedAccountId)
-                return;
-            _selectedAccountId = value;
-            PreviewAccountId = value == _planAccountId ? null : value;
-            NotifyAccountChanged();
-            // 经命令重新预测：预测中再次改选时以最后一次为准（见 LoadAsync 的版本判断）
-            LoadCommand.Execute(null);
-        }
-    }
-
-    /// <summary>临时查看其他账户时的说明；按计划设置预测时为 null。</summary>
-    public string? AccountNotice => PreviewAccountId is not null && _planAccountName is not null
-        ? $"仅改变本窗口显示，开始执行后仍按“{_planAccountName}”判定"
-        : null;
-
-    /// <summary>是否显示临时查看的说明。</summary>
-    public bool HasAccountNotice => AccountNotice is not null;
-
     /// <summary>请求关闭窗口。</summary>
     public event EventHandler? CloseRequested;
 
     /// <summary>
-    /// 建立预览；“CD 按账户”默认是任务计划页当前显示路线 CD 的账户（含页面的临时选择）。
+    /// 建立预览；按计划指定的账号或当前账号预测。
     /// </summary>
     /// <param name="session">编辑会话。</param>
     /// <param name="document">要预览的计划。</param>
@@ -125,21 +74,12 @@ public partial class PuloniaTaskRunPreviewViewModel : ObservableObject
         _session = session;
         _document = document;
         _typeNames = session.TaskService.Definitions.ToDictionary(item => item.TaskType, item => item.DisplayName, StringComparer.Ordinal);
-        // 账户选项取会话最近读取的账户目录；页面临时查看其他账户时，本窗口也从该账户开始
-        AccountOptions = session.CooldownAccountProfiles.Select(account => new PuloniaCooldownFilterOption(account.Id, account.Name))
-            .ToArray();
-        var planAccount = session.GetDefaultCooldownAccount(document);
-        _planAccountId = planAccount?.Id;
-        _planAccountName = planAccount?.Name;
-        _selectedAccountId = session.GetCooldownAccount(document)?.Id;
-        PreviewAccountId = _selectedAccountId == _planAccountId ? null : _selectedAccountId;
     }
 
     /// <summary>保存未保存的修改后按已保存配置预测；失败时显示原因，不弹窗。</summary>
     [RelayCommand]
     private async Task LoadAsync()
     {
-        var generation = ++_loadGeneration;
         IsLoading = true;
         ErrorText = null;
         try
@@ -147,34 +87,25 @@ public partial class PuloniaTaskRunPreviewViewModel : ObservableObject
             // 1. 预测读取已保存的计划，先完成自动保存
             if (_document.IsDirty && !await _session.SaveDocumentAsync(_document))
             {
-                if (generation != _loadGeneration) return;
                 ErrorText = "计划保存失败，无法按当前配置预览。";
                 return;
             }
             // 2. 与提交相同地准备快照并逐项判定
-            var preview = await _session.TaskService.PreviewAsync(new PuloniaTaskRequest { PlanId = _document.Id, Source = "ui" },
-                PreviewAccountId);
-            // 预测期间改选了账户：以后开始的预测为准
-            if (generation != _loadGeneration) return;
-            // 下拉框显示实际读取的账户（会话尚未读取账户目录时，初始选中值可能为空）
-            if (_selectedAccountId != preview.AccountId)
-            {
-                _selectedAccountId = preview.AccountId;
-                NotifyAccountChanged();
-            }
+            var preview = await _session.TaskService.PreviewAsync(new PuloniaTaskRequest { PlanId = _document.Id, Source = "ui" });
+            // 只有一个账号时不需要说明是哪个账号
+            var multipleAccounts = (await _session.AccountService.LoadAccountsAsync()).Accounts.Count > 1;
             var now = DateTimeOffset.UtcNow;
             _allItems = preview.Items.Select(item => new PuloniaTaskRunPreviewItemViewModel(item,
                 _typeNames.GetValueOrDefault(item.TaskType) ?? item.TaskType, preview.AccountId, now)).ToArray();
             SummaryText = $"预计执行 {preview.ExecuteCount} 项 · 因路线 CD 跳过 {preview.CooldownSkipCount} 项"
                           + (preview.UnmatchedCount > 0 ? $" · {preview.UnmatchedCount} 项路线未识别刷新规则（会执行）" : string.Empty)
-                          + $"（{PuloniaCooldownText.Account(preview.AccountName)}）"
-                          + (preview.AccountNotice is { } notice ? "\n" + notice : string.Empty);
+                          + (multipleAccounts ? $"（账号：{preview.AccountName}）" : string.Empty)
+                          + string.Concat(preview.Notices.Select(notice => "\n" + notice));
             ApplyFilter();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            if (generation != _loadGeneration) return;
-            // 准备失败（引用的目录或计划缺失、计划无效、所选账户已删除等）只在窗口内显示原因，不中断页面
+            // 准备失败（引用的目录或计划缺失、计划无效等）只在窗口内显示原因，不中断页面
             _allItems = [];
             ApplyFilter();
             SummaryText = "无法预览。";
@@ -182,16 +113,8 @@ public partial class PuloniaTaskRunPreviewViewModel : ObservableObject
         }
         finally
         {
-            if (generation == _loadGeneration) IsLoading = false;
+            IsLoading = false;
         }
-    }
-
-    /// <summary>“CD 按账户”的选中值或临时查看状态变化后通知界面。</summary>
-    private void NotifyAccountChanged()
-    {
-        OnPropertyChanged(nameof(SelectedAccountId));
-        OnPropertyChanged(nameof(AccountNotice));
-        OnPropertyChanged(nameof(HasAccountNotice));
     }
 
     /// <summary>清除选中节点的路线 CD 记录后重新预测。</summary>
@@ -267,13 +190,13 @@ public sealed class PuloniaTaskRunPreviewItemViewModel
     /// <summary>是否已关闭。</summary>
     public bool IsDisabled { get; }
 
-    /// <summary>可清除的完成记录（预览账户与路线）；没有记录时为空。</summary>
+    /// <summary>可清除的完成记录（预览账号与路线）；没有记录时为空。</summary>
     public PuloniaCooldownRecordKey? CooldownKey { get; }
 
     /// <summary>建立一行。</summary>
     /// <param name="item">预测项。</param>
     /// <param name="typeText">任务类型显示名。</param>
-    /// <param name="accountId">预览读取完成记录的账户 ID。</param>
+    /// <param name="accountId">预览读取完成记录的账号 ID。</param>
     /// <param name="now">预测时刻。</param>
     public PuloniaTaskRunPreviewItemViewModel(PuloniaTaskRunPreviewItem item, string typeText, string accountId, DateTimeOffset now)
     {

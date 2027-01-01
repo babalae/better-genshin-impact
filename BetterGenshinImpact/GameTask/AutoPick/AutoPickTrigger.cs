@@ -1,8 +1,6 @@
 using BetterGenshinImpact.Core.Input;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Recognition;
-using BetterGenshinImpact.Core.Recognition.OCR;
-using BetterGenshinImpact.Core.Recognition.ONNX.SVTR;
 using BetterGenshinImpact.Core.Script.Dependence.Model.TimerConfig;
 using BetterGenshinImpact.GameTask.AutoPick.Assets;
 using BetterGenshinImpact.Helpers;
@@ -91,7 +89,7 @@ public partial class AutoPickTrigger : ITaskTrigger
     /// <summary>
     /// 当前名单对应的缓存键，键不变就不重读文件
     /// </summary>
-    private (AutoPickMode Mode, bool BlacklistModePickEnabled, bool WhitelistModeDoNotPickEnabled, int Version)? _loadedListKey;
+    private (AutoPickMode Mode, bool BlacklistModePickEnabled, bool WhitelistModeDoNotPickEnabled, int Version, string AccountDirectory)? _loadedListKey;
 
     /// <summary>
     /// 创建自动拾取触发器
@@ -126,11 +124,12 @@ public partial class AutoPickTrigger : ITaskTrigger
     }
 
     /// <summary>
-    /// 拾取模式、名单开关或名单文件变化时重读名单，否则直接使用缓存
+    /// 拾取模式、名单开关、名单文件或所属账号变化时重读名单，否则直接使用缓存
     /// </summary>
     internal void EnsureLists(AutoPickConfig config)
     {
-        var key = (config.Mode, config.BlacklistModePickEnabled, config.WhitelistModeDoNotPickEnabled, Volatile.Read(ref _listVersion));
+        var key = (config.Mode, config.BlacklistModePickEnabled, config.WhitelistModeDoNotPickEnabled, Volatile.Read(ref _listVersion),
+            _config.Account.DirectoryPath);
         if (_loadedListKey == key)
         {
             return;
@@ -153,21 +152,21 @@ public partial class AutoPickTrigger : ITaskTrigger
         if (config.Mode == AutoPickMode.Blacklist)
         {
             blackList = ReadJson(@"Assets\Config\Pick\default_pick_black_lists.json");
-            blackList.UnionWith(ReadText(@"User\pick_black_lists.txt"));
-            fuzzyBlackList = ReadTextList(@"User\pick_fuzzy_black_lists.txt");
+            blackList.UnionWith(ReadText(_config.Account.GetListPath("pick_black_lists.txt")));
+            fuzzyBlackList = ReadTextList(_config.Account.GetListPath("pick_fuzzy_black_lists.txt"));
 
             if (config.BlacklistModePickEnabled)
             {
-                whiteList = ReadText(@"User\pick_white_lists.txt");
+                whiteList = ReadText(_config.Account.GetListPath("pick_white_lists.txt"));
             }
         }
         else
         {
             whitelistModeFinalPickList = ReadJson(@"Assets\Config\Pick\default_pick_white_lists.json");
-            whitelistModeFinalPickList.UnionWith(ReadText(@"User\pick_whitelist_mode_pick_lists.txt"));
+            whitelistModeFinalPickList.UnionWith(ReadText(_config.Account.GetListPath("pick_whitelist_mode_pick_lists.txt")));
             if (config.WhitelistModeDoNotPickEnabled)
             {
-                whitelistModeDoNotPickList = ReadText(@"User\pick_whitelist_mode_do_not_pick_lists.txt");
+                whitelistModeDoNotPickList = ReadText(_config.Account.GetListPath("pick_whitelist_mode_do_not_pick_lists.txt"));
                 whitelistModeFinalPickList.ExceptWith(whitelistModeDoNotPickList);
             }
 
@@ -407,7 +406,7 @@ public partial class AutoPickTrigger : ITaskTrigger
         //    return;
         //}
 
-        var text = RecognizeRowText(content.CaptureRectArea, pickRect, scale, config.OcrEngine != nameof(PickOcrEngineEnum.Yap));
+        var text = RecognizeRowText(content.CaptureRectArea, pickRect, scale, Pluggable.Get<IPickTextRecognizer>());
         speedTimer.Record("文字识别");
         if (!string.IsNullOrEmpty(text))
         {
@@ -429,7 +428,7 @@ public partial class AutoPickTrigger : ITaskTrigger
             if (config.BlacklistModePickEnabled && _whiteList.Contains(text))
             {
                 LogPick(content, text);
-                InputHub.Foreground.Keyboard.KeyPress(_autoPickAssets.PickVk);
+                Interact(content, text);
                 return;
             }
 
@@ -457,7 +456,7 @@ public partial class AutoPickTrigger : ITaskTrigger
             speedTimer.Record("黑名单判断");
 
             LogPick(content, text);
-            InputHub.Foreground.Keyboard.KeyPress(_autoPickAssets.PickVk);
+            Interact(content, text);
         }
 
         speedTimer.DebugPrint();
@@ -513,33 +512,14 @@ public partial class AutoPickTrigger : ITaskTrigger
     }
 
     /// <summary>
-    /// 截取只包含文字的区域，由调用方释放
-    /// </summary>
-    /// <param name="textMat">一行选项的文字区域</param>
-    /// <returns>没有找到有效文字时返回 null</returns>
-    private static Mat? CropText(Mat textMat)
-    {
-        var boundingRect = TextRectExtractor.GetTextBoundingRect(textMat);
-        // var boundingRect = new Rect(); // 不使用自己写的文字区域提取
-        // 如果找到有效区域
-        if (boundingRect.X < 20 && boundingRect.Width > 5 && boundingRect.Height > 5)
-        {
-            return new Mat(textMat, new Rect(0, 0,
-                boundingRect.Right + 5 < textMat.Width ? boundingRect.Right + 5 : textMat.Width, textMat.Height));
-        }
-
-        return null;
-    }
-
-    /// <summary>
     /// 识别当前选中行的文字，并清理无效字符
     /// </summary>
     /// <param name="region">截图区域</param>
     /// <param name="pickRect">拾取键的位置</param>
     /// <param name="scale">画面相对 1080p 的缩放比例</param>
-    /// <param name="usePaddle">是否使用 Paddle，否则使用 Yap</param>
+    /// <param name="recognizer">使用的文字识别</param>
     /// <returns>文字区域超出画面，或者正在播放拾取动画时返回 null</returns>
-    private string? RecognizeRowText(ImageRegion region, Rect pickRect, double scale, bool usePaddle)
+    private string? RecognizeRowText(ImageRegion region, Rect pickRect, double scale, IPickTextRecognizer recognizer)
     {
         // 这类文字识别比较特殊，都是针对某个场景的文字识别，所以暂时未抽象到识别对象中
         // 计算出文字区域
@@ -560,43 +540,8 @@ public partial class AutoPickTrigger : ITaskTrigger
             return null;
         }
 
-        string text;
-        if (!usePaddle)
-        {
-            using var textMat = new Mat(region.CacheGreyMat, textRect);
-            text = TextInferenceFactory.Pick.Value.Inference(textMat);
-        }
-        else
-        {
-            using var textMat = new Mat(region.SrcMat, textRect);
-            // 截取只包含文字的区域
-            using var textOnlyMat = CropText(textMat);
-            if (textOnlyMat is not null)
-            {
-                text = OcrFactory.Paddle.OcrWithoutDetector(textOnlyMat);
-
-                // if (RuntimeHelper.IsDebug)
-                // {
-                //     // 如果不等于正确文字，则保存图片
-                //     if (text != "烹饪")
-                //     {
-                //         var path = Global.Absolute("log/pick");
-                //         Directory.CreateDirectory(path);
-                //         var str = $"{DateTime.Now:yyyyMMddHHmmssfff}";
-                //         // textMat.SaveImage(Path.Combine(path, $"pick_ocr_ori_{str}.png"));
-                //         // 画上 boundingRect
-                //         Cv2.Rectangle(textMat, boundingRect, new Scalar(0, 0, 255), 1);
-                //         textMat.SaveImage(Path.Combine(path, $"pick_ocr_rect_{str}.png"));
-                //         bin.SaveImage(Path.Combine(path, $"bin_{str}.png"));
-                //     }
-                // }
-            }
-            else
-            {
-                Debug.WriteLine("-- 无法识别到有效文字区域，尝试直接OCR DET");
-                text = OcrFactory.Paddle.Ocr(textMat);
-            }
-        }
+        using var textMat = new Mat(region.SrcMat, textRect);
+        var text = recognizer.Recognize(textMat);
 
         // 处理OCR识别结果，清理无效字符并确保引号配对
         return ProcessOcrText(text);
@@ -646,7 +591,14 @@ public partial class AutoPickTrigger : ITaskTrigger
             LogFuzzyPick(content, fuzzyRule, text);
         }
 
+        Interact(content, fuzzyRule?.Text ?? text);
+    }
+
+    /// <summary>仅在实际发出按键后传递已识别的交互名，包括滚轮白名单纠正后的名称。</summary>
+    private void Interact(CaptureContent content, string text)
+    {
         InputHub.Foreground.Keyboard.KeyPress(_autoPickAssets.PickVk);
+        content.AutoPickText = text;
     }
 
     private bool DoNotPick(string text)

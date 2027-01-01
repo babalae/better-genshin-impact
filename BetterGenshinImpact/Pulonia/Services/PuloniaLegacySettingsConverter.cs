@@ -53,19 +53,6 @@ public static class PuloniaLegacySettingsConverter
         return settings;
     }
 
-    /// <summary>
-    /// 按当前全局配置生成共享设置：队伍与角色位按地图追踪条件配置，战斗取全局自动战斗配置，
-    /// 回复时机、小道具间隔和自动吃药取地图追踪条件配置；与旧调度器“未启用配置组设置”时的行为一致。
-    /// </summary>
-    /// <param name="global">当前全局配置。</param>
-    public static JObject FromGlobalConfig(AllConfig global)
-    {
-        var settings = new JObject();
-        AddChanged(settings, PuloniaTaskCommonSettings.ToParameters("pathing",
-            new ScriptGroupConfig { PathingConfig = CreateFromGlobal(global) }), PuloniaSettingCatalog.HostCategories);
-        return settings;
-    }
-
     /// <summary>建立旧调度器回落全局配置时实际生效的行走配置。</summary>
     private static PathingPartyConfig CreateFromGlobal(AllConfig global)
     {

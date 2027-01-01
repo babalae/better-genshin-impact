@@ -28,10 +28,10 @@ internal sealed class ContinuousFrameFixture : IAsyncDisposable
     /// <summary>移植回归验证： events。</summary>
     private readonly ConcurrentDictionary<(ContinuousFrameEventKind, long), TaskCompletionSource<ContinuousFrameEvent>> _events = new();
     /// <summary>启动当前单轮管线；重复调用沿用既有启动任务。</summary>
-    public async Task StartAsync(bool ocrOnly = false, Func<IContinuousVoiceSession, IContinuousVoiceSession>? wrapVoice = null)
+    public async Task StartAsync(bool ocrOnly = false)
     {
         if (!ocrOnly) await Voice.StartAsync();
-        Session = new(ContinuousFrameGateTests.Settings, Inspect, Ocr, ocrOnly ? null : wrapVoice?.Invoke(Voice.Session) ?? Voice.Session);
+        Session = new(ContinuousFrameGateTests.Settings, Inspect, Ocr, ocrOnly ? null : Voice.Session);
         Session.Event += value =>
         {
             Events.Enqueue(value);
@@ -117,40 +117,5 @@ internal sealed class ContinuousFrameFixture : IAsyncDisposable
         { var call = new Recognition(frame, token); Add(call); if (_release) call.Complete(); return call.Result.Task; }
         /// <summary>移植回归验证：ReleaseAll。</summary>
         public void ReleaseAll() { _release = true; foreach (var call in All) call.Complete(); }
-    }
-    /// <summary>移植回归验证：ObservingVoice。</summary>
-    public sealed class ObservingVoice(IContinuousVoiceSession inner) : IContinuousVoiceSession
-    {
-        /// <summary>移植回归验证：ObservationEnding。</summary>
-        public Action? ObservationEnding { get; set; }
-        /// <summary>读取当前不可变状态快照。</summary>
-        public ContinuousVoiceSnapshot Snapshot => inner.Snapshot;
-        /// <summary>按发生顺序发布的业务事件。</summary>
-        public event Action<ContinuousVoiceEvent>? Event { add => inner.Event += value; remove => inner.Event -= value; }
-        /// <summary>启动当前单轮管线；重复调用沿用既有启动任务。</summary>
-        public Task StartAsync(CancellationToken token = default) => inner.StartAsync(token);
-        /// <summary>递增视觉版本并丢弃尚未播放的旧内容。</summary>
-        public void Invalidate(long revision) => inner.Invalidate(revision);
-        /// <summary>只接受当前版本与周期中尚未提交的对白候选。</summary>
-        public void Offer(ContinuousDialogueCandidate candidate) => inner.Offer(candidate);
-        /// <summary>转发真实路由预检，包装器不能静默退化为“姓名一变即新句”。</summary>
-        public Task<bool> MatchesCurrentDialogueAsync(ContinuousDialogueCandidate candidate, CancellationToken token = default)
-            => inner.MatchesCurrentDialogueAsync(candidate, token);
-        /// <summary>离开对白时切换周期，停止播放并等待其实际退出。</summary>
-        public Task LeaveDialogueAsync(long revision) => inner.LeaveDialogueAsync(revision);
-        /// <summary>取得观察租约，在画面版本判定之前阻止新播放。</summary>
-        public IDisposable BeginObservation() => new Lease(inner.BeginObservation(), () => ObservationEnding?.Invoke());
-        /// <summary>关闭输入后自然排空最新有效候选与播放。</summary>
-        public Task CompleteAsync(CancellationToken token = default) => inner.CompleteAsync(token);
-        /// <summary>拒绝后续工作、取消未播内容，并等待已拥有的任务排空。</summary>
-        public Task StopAsync(CancellationToken token = default) => inner.StopAsync(token);
-        /// <summary>异步排空拥有的任务，再释放本轮资源。</summary>
-        public ValueTask DisposeAsync() => inner.DisposeAsync();
-        /// <summary>移植回归验证：Lease。</summary>
-        private sealed class Lease(IDisposable inner, Action ending) : IDisposable
-        {
-            /// <summary>释放本实例拥有的本地资源。</summary>
-            public void Dispose() { try { ending(); } finally { inner.Dispose(); } }
-        }
     }
 }

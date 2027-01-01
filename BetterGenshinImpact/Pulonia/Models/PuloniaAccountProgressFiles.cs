@@ -4,7 +4,7 @@ using Newtonsoft.Json;
 namespace BetterGenshinImpact.Pulonia.Models;
 
 /// <summary>
-/// 账户进度中的完成记录文件 <c>User/Pulonia/accounts/&lt;账户 ID&gt;/route-completions.json</c>：每份路线只保留最新一条。
+/// 账号进度中的完成记录文件 <c>User/Pulonia/accounts/&lt;账号 ID&gt;/route-completions.json</c>：每份路线只保留最新一条。
 /// </summary>
 public sealed class PuloniaRouteCompletionFile
 {
@@ -21,7 +21,7 @@ public sealed class PuloniaRouteCompletionFile
 }
 
 /// <summary>
-/// 账户进度中的首领领奖次数文件 <c>User/Pulonia/accounts/&lt;账户 ID&gt;/boss-rewards.json</c>。
+/// 账号进度中的首领领奖次数文件 <c>User/Pulonia/accounts/&lt;账号 ID&gt;/boss-rewards.json</c>。
 /// </summary>
 public sealed class PuloniaBossRewardFile
 {

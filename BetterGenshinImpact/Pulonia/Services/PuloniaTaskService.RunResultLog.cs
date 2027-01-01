@@ -37,7 +37,7 @@ public sealed partial class PuloniaTaskService
     /// <param name="state">已经结束的运行。</param>
     private static string DescribeRunResult(RunState state)
     {
-        // 1. 每个任务只看最后一次尝试；账户准备、未启用和起始任务之前的任务不计入
+        // 1. 每个任务只看最后一次尝试；账号准备、未启用和起始任务之前的任务不计入
         var addresses = EnumerateLeafTasks(state.Snapshot.RootTask).Select(task => task.TaskAddress).ToHashSet(StringComparer.Ordinal);
         var results = state.NodeResults
             .Where(result => addresses.Contains(result.TaskAddress) && result.ReasonCode is not

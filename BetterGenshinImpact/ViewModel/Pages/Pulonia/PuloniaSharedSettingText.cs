@@ -29,7 +29,7 @@ internal static class PuloniaSharedSettingText
             PuloniaSettingEditorKind.Boolean => value.Value<bool>() ? "开" : "关",
             PuloniaSettingEditorKind.RouteCooldown => PuloniaRouteCooldown.DescribeSettings(value),
             PuloniaSettingEditorKind.CombatTeam when string.IsNullOrEmpty(value.Value<string>()) => "默认",
-            PuloniaSettingEditorKind.CombatTeam => teams is null ? "已指定" : teams.Find(value.Value<string>())?.Name ?? CombatTeamText.Missing,
+            PuloniaSettingEditorKind.CombatTeam => teams is null ? "已指定" : teams.Find(value.Value<string>())?.Name ?? teams.DefaultTeam.Name + "（默认）",
             _ when value.Type == JTokenType.String && string.IsNullOrEmpty(value.Value<string>()) => "空",
             _ when value.Type == JTokenType.String => value.Value<string>()!,
             _ => value.ToString(Formatting.None) + (definition.Unit is { } unit ? " " + unit : string.Empty)

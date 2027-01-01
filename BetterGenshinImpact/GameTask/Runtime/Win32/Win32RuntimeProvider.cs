@@ -7,6 +7,7 @@ using BetterGenshinImpact.View.Windows;
 using Fischless.GameCapture;
 using Microsoft.Extensions.Logging;
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -26,14 +27,15 @@ public sealed class Win32RuntimeProvider(
     public GameRuntimeKind Kind => GameRuntimeKind.Win32Window;
 
     /// <summary>
-    /// 找到游戏窗口就附着；找不到时，开启了关联启动则启动游戏后附着，否则提示并返回 null
+    /// 找到游戏窗口就附着；找不到时，开启了关联启动则启动游戏后附着，否则提示并返回原因
     /// </summary>
-    public async Task<GameRuntime?> AcquireAsync(CancellationToken ct)
+    public async Task<GameRuntimeAcquisition> AcquireAsync(CancellationToken ct)
     {
         var config = configService.Get();
         DisableGenshinHdrIfNeeded(config);
 
         var hWnd = SystemControl.FindGenshinImpactHandle();
+        var isLaunched = hWnd == IntPtr.Zero;
         if (hWnd == IntPtr.Zero)
         {
             var startConfig = config.GenshinStartConfig;
@@ -41,8 +43,12 @@ public sealed class Win32RuntimeProvider(
             {
                 if (string.IsNullOrEmpty(startConfig.InstallPath))
                 {
-                    await ThemedMessageBox.ErrorAsync("没有找到原神的安装路径");
-                    return null;
+                    return Fail("没有找到原神的安装路径");
+                }
+
+                if (!File.Exists(startConfig.InstallPath))
+                {
+                    return Fail($"原神启动路径 {startConfig.InstallPath} 不存在，请前往 启动——同时启动原神——原神安装路径 重新进行配置！");
                 }
 
                 // 两个设置都只在游戏启动时读取，必须在启动前改
@@ -62,26 +68,35 @@ public sealed class Win32RuntimeProvider(
 
                 if (hWnd == IntPtr.Zero)
                 {
-                    // 启动失败的提示已由 StartFromLocalAsync 给出
-                    return null;
+                    return GameRuntimeAcquisition.Failure("已启动原神，但一直没有找到游戏窗口");
                 }
             }
 
             if (hWnd == IntPtr.Zero)
             {
-                await ThemedMessageBox.ErrorAsync("未找到原神窗口，请先启动原神！");
-                return null;
+                return Fail("未找到原神窗口，请先启动原神！");
             }
         }
 
         ct.ThrowIfCancellationRequested();
-        return AttachTo(hWnd);
+        return GameRuntimeAcquisition.Success(AttachTo(hWnd, isLaunched));
+    }
+
+    /// <summary>
+    /// 提示用户并返回原因。不等待用户关闭提示，否则没有人在电脑前时，后面的启动请求会一直等待
+    /// </summary>
+    private static GameRuntimeAcquisition Fail(string reason)
+    {
+        _ = ThemedMessageBox.ErrorAsync(reason);
+        return GameRuntimeAcquisition.Failure(reason);
     }
 
     /// <summary>
     /// 附着到指定的游戏窗口，手动选窗也走这里。在 UI 线程上调用
     /// </summary>
-    public GameRuntime AttachTo(nint hWnd)
+    /// <param name="hWnd">游戏窗口</param>
+    /// <param name="isLaunched">游戏是否刚由 BetterGI 启动，还需要加载和进入</param>
+    public GameRuntime AttachTo(nint hWnd, bool isLaunched = false)
     {
         // 激活窗口，保证后面能够正常获取窗口信息
         SystemControl.ActivateWindow(hWnd);
@@ -103,7 +118,7 @@ public sealed class Win32RuntimeProvider(
             capture = GameCaptureFactory.Create(GetCaptureMode(config));
             capture.Start(hWnd, GameCaptureSettings.From(config));
             var runtime = new GameRuntime(Kind, window, capture, new Win32InputBackend(hWnd), systemInfo,
-                maskWindowDrawingBoard, maskWindowMapState);
+                maskWindowDrawingBoard, maskWindowMapState) { IsEntering = isLaunched };
 
             // 自动查找、关联启动、手动选窗都经过这里；同一个游戏进程只通知一次
             StarwardPlaytime.TryRecord(window, config.GenshinStartConfig);
@@ -120,7 +135,11 @@ public sealed class Win32RuntimeProvider(
     /// <summary>
     /// 结束游戏进程：已绑定时只结束绑定窗口所属的进程名
     /// </summary>
-    public void CloseGame(GameRuntime? current) => SystemControl.CloseGameProcesses(current?.Window);
+    public Task CloseGameAsync(GameRuntime? current)
+    {
+        SystemControl.CloseGameProcesses(current?.Window);
+        return Task.CompletedTask;
+    }
 
     private static CaptureModes GetCaptureMode(AllConfig config)
     {

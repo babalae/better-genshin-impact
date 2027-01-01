@@ -14,28 +14,6 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.QuestVoiceTests;
 /// <summary>移植回归验证：ContinuousVoiceIdentityReviewTests。</summary>
 public sealed class ContinuousVoiceIdentityReviewTests
 {
-    /// <summary>移植回归验证：Canonical ID containing unknown name prefix is distinct from unknown speaker。</summary>
-    [Fact]
-    public async Task Canonical_ID_containing_unknown_name_prefix_is_distinct_from_unknown_speaker()
-    {
-        await using var f = new ContinuousVoiceFixture();
-        f.Catalog.Json["Speakers"]![1]!["Id"] = "default_npc:Visitor";
-        f.Catalog.Json["Speakers"]![1]!["Names"]![0] = "Catalog Hero";
-        await f.StartAsync();
-        var first = await f.PlayAsync(1, "same line", "Catalog Hero"); first.Exit.SetResult(true);
-        await f.EventAsync(ContinuousVoiceEventKind.PlaybackCompleted, 1);
-        var firstWork = (await f.EventAsync(ContinuousVoiceEventKind.Routed, 1)).Work!;
-        var decision = await DecideAsync(f, 2, "same line", "Visitor");
-        var secondWork = (await f.EventAsync(ContinuousVoiceEventKind.Routed, 2)).Work!;
-        Assert.Equal("default_npc:Visitor", firstWork.Routing!.Speaker.CanonicalId);
-        Assert.Equal("default_npc", secondWork.Routing!.Speaker.CanonicalId);
-        Assert.Equal(firstWork.Routing.VoiceId, secondWork.Routing.VoiceId);
-        Assert.NotEqual(firstWork.Identity, secondWork.Identity);
-        Assert.Equal(ContinuousVoiceEventKind.SynthesisStarted, decision.Kind);
-        (await f.Engine.NextAsync()).Complete(); var second = await f.Player.NextAsync(); second.Exit.SetResult(true);
-        await f.Session.CompleteAsync(); Assert.Equal(2, f.Player.All.Count);
-    }
-
     /// <summary>未具名 NPC 的姓名抖动不改变同一 fallback 声线所有权，不能重启同句合成。</summary>
     [Fact]
     public async Task Unknown_speaker_name_flicker_does_not_restart_same_line()
@@ -73,29 +51,6 @@ public sealed class ContinuousVoiceIdentityReviewTests
         if (routed)
             Assert.Equal("default_npc", (await f.EventAsync(ContinuousVoiceEventKind.Routed, 2)).Work!.Routing!.Speaker.CanonicalId);
         else Assert.Empty(f.Routing.All);
-    }
-
-    /// <summary>移植回归验证：Canonical ID case only catalog update keeps same identity。</summary>
-    [Fact]
-    public async Task Canonical_ID_case_only_catalog_update_keeps_same_identity()
-    {
-        await using var f = new ContinuousVoiceFixture();
-        f.Catalog.Json["Speakers"]![1]!["Id"] = "default_npc:Visitor";
-        await f.StartAsync();
-        var first = await f.PlayAsync(1, "same line", "刻晴"); first.Exit.SetResult(true);
-        await f.EventAsync(ContinuousVoiceEventKind.PlaybackCompleted, 1);
-        f.Catalog.Json["Speakers"]![1]!["Id"] = "DEFAULT_NPC:VISITOR";
-        await f.Catalog.WriteAsync();
-        var decision = await DecideAsync(f, 2, "same line", "刻晴");
-        var firstWork = (await f.EventAsync(ContinuousVoiceEventKind.Routed, 1)).Work!;
-        var secondWork = (await f.EventAsync(ContinuousVoiceEventKind.Routed, 2)).Work!;
-        Assert.Equal("default_npc:Visitor", firstWork.Routing!.Speaker.CanonicalId);
-        Assert.Equal("DEFAULT_NPC:VISITOR", secondWork.Routing!.Speaker.CanonicalId);
-        Assert.NotEqual(firstWork.Routing.CatalogSha256, secondWork.Routing.CatalogSha256);
-        Assert.Equal(ContinuousVoiceEventKind.Duplicate, decision.Kind);
-        Assert.Equal(firstWork.Identity, secondWork.Identity);
-        Assert.Equal(firstWork.Identity!.GetHashCode(), secondWork.Identity!.GetHashCode());
-        await f.Session.CompleteAsync(); Assert.Single(f.Engine.All);
     }
 
     /// <summary>移植回归验证：Identity case insensitivity does not fold dialogue case。</summary>

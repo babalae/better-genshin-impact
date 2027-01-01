@@ -42,7 +42,7 @@ public class FeishuNotifierTests
         Assert.Equal("2.0", card.GetProperty("schema").GetString());
         Assert.Equal("自动秘境结束", card.GetProperty("header").GetProperty("title").GetProperty("content").GetString());
         Assert.Equal("green", card.GetProperty("header").GetProperty("template").GetString());
-        Assert.Equal("完成", card.GetProperty("header").GetProperty("text_tag_list")[0].GetProperty("text").GetProperty("content").GetString());
+        Assert.Equal("正常", card.GetProperty("header").GetProperty("text_tag_list")[0].GetProperty("text").GetProperty("content").GetString());
 
         var elements = card.GetProperty("body").GetProperty("elements");
         Assert.Equal(1, elements.GetArrayLength());

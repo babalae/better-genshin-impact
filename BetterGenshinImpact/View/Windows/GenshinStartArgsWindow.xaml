@@ -138,8 +138,8 @@
             <StackPanel Margin="0,0,0,12">
                 <ui:InfoBar Margin="0,0,0,12"
                             IsClosable="False"
-                            IsOpen="{Binding IsChildSession, Mode=OneWay}"
-                            Message="{i18n:T 当前是子会话实例，启动游戏时会强制使用 1920 × 1080 无边框窗口，这里的显示模式和分辨率不会生效。}"
+                            IsOpen="{Binding IsDesktop, Mode=OneWay}"
+                            Message="{i18n:T 在桌面分身里启动时固定使用 1920 × 1080 无边框窗口，这里的显示模式和分辨率不会生效。}"
                             Severity="Informational" />
 
                 <!--  快速配置  -->

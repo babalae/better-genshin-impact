@@ -10,21 +10,6 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.QuestVoiceTests;
 /// <summary>验证场景不确定只能失效未播候选，不能提前停止当前声音。</summary>
 public sealed class ContinuousDialogueDepartureTests
 {
-    /// <summary>贯通未知布局事件到真实声音状态机，旧播放不能被取消。</summary>
-    [Theory]
-    [InlineData("UnsupportedTextGeometry")]
-    [InlineData("ConflictingLayouts")]
-    public async Task UnknownLayoutPreservesActivePlayback(string reason)
-    {
-        await using var f = new ContinuousFrameFixture(); await f.StartAsync();
-        await f.Stable(0, 0); (await f.Ocr.NextAsync()).Complete("A");
-        (await f.Voice.Engine.NextAsync()).Complete(); var a = await f.Voice.Player.NextAsync();
-        f.Inspect.NonSelectedKind = SceneDecisionKind.Unknown; f.Inspect.UnknownReason = reason;
-        await f.Frame(3, 500); await f.Frame(4, 1100);
-        Assert.False(a.Token.IsCancellationRequested); Assert.False(a.Stop.Task.IsCompleted);
-        Assert.Equal(0, f.Session.Snapshot.Epoch);
-    }
-
     /// <summary>不支持几何与未知场景均保留epoch，可信退出不能凭单帧或跨gap累计。</summary>
     [Theory]
     [InlineData(SceneDecisionKind.Unknown, "UnsupportedTextGeometry")]

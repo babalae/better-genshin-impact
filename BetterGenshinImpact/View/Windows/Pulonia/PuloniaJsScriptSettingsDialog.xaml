@@ -1,5 +1,6 @@
 <ui:FluentWindow x:Class="BetterGenshinImpact.View.Windows.Pulonia.PuloniaJsScriptSettingsDialog"
                  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
                  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -68,8 +69,8 @@
                     </ComboBox.Style>
                 </ComboBox>
                 <ui:ToggleSwitch IsChecked="{Binding BooleanValue, Mode=TwoWay}"
-                                 OnContent="已开启"
-                                 OffContent="已关闭">
+                                 OnContent="{i18n:T 已开启}"
+                                 OffContent="{i18n:T 已关闭}">
                     <ui:ToggleSwitch.Style>
                         <Style TargetType="ui:ToggleSwitch" BasedOn="{StaticResource {x:Type ui:ToggleSwitch}}">
                             <Setter Property="Visibility" Value="Collapsed" />
@@ -119,7 +120,7 @@
                     </controls:CascadeSelector.Style>
                 </controls:CascadeSelector>
                 <TextBlock Foreground="{DynamicResource SystemFillColorCriticalBrush}"
-                           Text="{Binding Type, Mode=OneWay, StringFormat=不支持的脚本设置类型：{0}，保存时保留原值}"
+                           Text="{i18n:T '不支持的脚本设置类型：{0}，保存时保留原值', Argument={Binding Type, Mode=OneWay}}"
                            TextWrapping="Wrap">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
@@ -209,7 +210,7 @@
                            Content="{Binding ConfirmText, Mode=OneWay}" />
                 <ui:Button MinWidth="96"
                            Command="{Binding CancelCommand}"
-                           Content="取消"
+                           Content="{i18n:T 取消}"
                            IsCancel="True" />
             </StackPanel>
         </Border>

@@ -34,7 +34,7 @@ public sealed partial class InventoryStore
             throw new InvalidDataException("文件格式或版本不受支持。仅支持 BetterGI 库存 JSON（format=BetterGI.AccountRecords，version=1）。");
         if (package["accounts"] is not JObject accounts || accounts.Count != 1 ||
             package["sources"] is not JObject sources || package["itemDefinitions"] is not JObject definitions)
-            throw new InvalidDataException("导入文件必须只包含一个账户，并提供 sources（来源字典）和 itemDefinitions（补充字典）对象；字典无内容时可使用空对象。");
+            throw new InvalidDataException("导入文件必须只包含一个账号，并提供 sources（来源字典）和 itemDefinitions（补充字典）对象；字典无内容时可使用空对象。");
         var account = accounts.Properties().Single();
         // 先检查全部来源，避免导入部分库存后才发现后续来源无法保存。
         foreach (var entry in sources.Properties())
@@ -47,7 +47,7 @@ public sealed partial class InventoryStore
         if (!IsValidUid(account.Name))
             throw new InvalidDataException($"导入 UID“{account.Name}”无效，须为首位非零的 9～10 位数字。");
         if (account.Value is not JObject body || body["inventory"] is not JObject inventory)
-            throw new InvalidDataException($"UID {account.Name} 缺少有效库存对象。账户内容及 inventory 必须为 JSON 对象。");
+            throw new InvalidDataException($"UID {account.Name} 缺少有效库存对象。账号内容及 inventory 必须为 JSON 对象。");
         if (inventory.Count > 5000)
             throw new InvalidDataException($"UID {account.Name} 包含 {inventory.Count} 项库存，超过 5000 项上限。");
         foreach (var item in inventory.Properties())
@@ -101,11 +101,11 @@ public sealed partial class InventoryStore
     }
 
     /// <summary>导出当前项及所引用的来源和用户补充；不暴露本机路径、错误和缓存。</summary>
-    /// <param name="accountId">要导出的账户 ID</param>
-    /// <param name="uid">账户的 UID，写入文件供其他程序和导入时核对；账户没有填写 UID 时不能导出</param>
+    /// <param name="accountId">要导出的账号 ID</param>
+    /// <param name="uid">账号的 UID，写入文件供其他程序和导入时核对；账号没有填写 UID 时不能导出</param>
     public Task<JObject> ExportInventoryAsync(string accountId, string uid) => Locked(() =>
     {
-        if (!IsValidUid(uid)) throw new ArgumentException("导出库存需要账户的 UID，须为首位非零的 9～10 位数字。");
+        if (!IsValidUid(uid)) throw new ArgumentException("导出库存需要账号的 UID，须为首位非零的 9～10 位数字。");
         var data = Load(accountId);
         var sources = Sources();
         var overrides = Read<Dictionary<string, InventoryItemOverride>>(ItemOverridesPath);
@@ -137,8 +137,8 @@ public sealed partial class InventoryStore
 
     /// <summary>按来源局部合并；每批复用库存的校验、冲突记录和原子保存，不清除未提及的物品。</summary>
     /// <remarks>字典补充和各来源分别提交；后续批次失败不会回滚已保存内容。</remarks>
-    /// <param name="package">已读取的交换文件；其中的 UID 由调用方与目标账户核对</param>
-    /// <param name="accountId">目标账户 ID</param>
+    /// <param name="package">已读取的交换文件；其中的 UID 由调用方与目标账号核对</param>
+    /// <param name="accountId">目标账号 ID</param>
     /// <param name="includeDefinitions">是否用文件中的分类补充本地字典空缺</param>
     /// <param name="allowDeveloperDeltas">是否接受库存增减，仅测试使用；界面只导入当前库存总数</param>
     public async Task<InventoryReportResult> ImportInventoryAsync(JObject package, string accountId, bool includeDefinitions, bool allowDeveloperDeltas = false)

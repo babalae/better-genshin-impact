@@ -42,9 +42,9 @@ public sealed record MaskWindowDrawingText(string Text, Point Origin, MaskWindow
 
 /// <summary>
 /// 带标题的文字面板（如剧情简介）：圆角半透明底板 + 细描边 + 可选标题 + 按宽度自动折行的正文。
-/// 面板贴住展示区域左上角并按内容收缩，正文超出区域高度时以省略号截断；区域超出遮罩时会被平移回可见范围
+/// 面板贴住展示区域左上角并按内容收缩，正文超出区域高度时自动缩小字号以完整显示；区域超出遮罩时会被平移回可见范围
 /// </summary>
-/// <param name="Bounds">展示区域（面板的最大范围），单位为捕获像素</param>
+/// <param name="Bounds">展示区域（面板的最大范围，字号缩到下限仍放不下时会向下超出），单位为捕获像素</param>
 /// <param name="Body">正文纯文本</param>
 /// <param name="Style">面板样式</param>
 /// <param name="Title">标题，为空时不绘制标题行</param>

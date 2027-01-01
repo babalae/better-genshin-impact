@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -20,8 +21,8 @@ using CommunityToolkit.Mvvm.Input;
 namespace BetterGenshinImpact.ViewModel.Controls;
 
 /// <summary>
-/// 账户窗口“库存”页签：显示所选账户的库存，提供筛选、编辑、异常处理和保存设置。
-/// 账户切换与显示时机见 AccountRecordsInventoryViewModel.Account.cs，导入、导出与清空见 AccountRecordsInventoryViewModel.Exchange.cs。
+/// “管理账号”窗口“库存”页签：显示所选账号的库存，提供筛选、编辑、异常处理和保存设置。
+/// 账号切换与显示时机见 AccountRecordsInventoryViewModel.Account.cs，导入、导出与清空见 AccountRecordsInventoryViewModel.Exchange.cs。
 /// </summary>
 public partial class AccountRecordsInventoryViewModel : ObservableObject
 {
@@ -39,7 +40,7 @@ public partial class AccountRecordsInventoryViewModel : ObservableObject
     private InventoryWorkspace _workspace = new();
     /// <summary>异步切换序号，避免旧账号结果覆盖新账号。</summary>
     private int _loadVersion;
-    /// <summary>当前显示库存的账户 ID；没有选中已保存的账户时为空。</summary>
+    /// <summary>当前显示库存的账号 ID；没有选中已保存的账号时为空。</summary>
     public string? AccountId { get; private set; }
     /// <summary>显示行集合。</summary>
     public AccountRecordsInventoryRows Rows { get; } = [];
@@ -57,12 +58,12 @@ public partial class AccountRecordsInventoryViewModel : ObservableObject
     private bool _isLoading;
     /// <summary>加载或没有匹配行时展示占位说明。</summary>
     public bool ShowPlaceholder => IsLoading || IsEmpty;
-    /// <summary>占位说明：加载中、未选中已保存的账户、没有记录，或筛选后没有匹配项。</summary>
+    /// <summary>占位说明：加载中、未选中已保存的账号、没有记录，或筛选后没有匹配项。</summary>
     public string EmptyText => IsLoading ? "加载中…"
-        : !HasAccount ? "保存账户后才能记录库存。"
+        : !HasAccount ? "保存账号后才能记录库存。"
         : Rows.Count == 0 ? "还没有库存记录，可以导入 JSON 文件，或由脚本写入。"
         : "没有符合筛选条件的物品。";
-    /// <summary>各账户共用的图像缓存显示偏好。</summary>
+    /// <summary>各账号共用的图像缓存显示偏好。</summary>
     public bool UseImageCache => _workspace.Settings.UseImageCache;
 
     /// <summary>切换后重建行模型以释放旧图片引用，不删除磁盘文件。</summary>
@@ -94,7 +95,7 @@ public partial class AccountRecordsInventoryViewModel : ObservableObject
     });
     /// <summary>当前账号的总项数与搜索、分类筛选后可见的项数。</summary>
     public string ItemCountText => $"共 {Rows.Count} 项，筛选后 {Items.Cast<AccountRecordsInventoryRow>().Count()} 项";
-    /// <summary>是否选中了已保存的账户。</summary>
+    /// <summary>是否选中了已保存的账号。</summary>
     public bool HasAccount => AccountId != null;
     /// <summary>默认显示来源名称。</summary>
     public bool PreferReadableSource => _workspace.Settings.PreferReadableSource;
@@ -136,7 +137,7 @@ public partial class AccountRecordsInventoryViewModel : ObservableObject
                 using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
             });
         }
-        catch (Exception ex) { await ThemedMessageBox.ShowAsync(AccountRecordsErrorMessages.Describe(ex), "打开 Warning 规则", MessageBoxButton.OK); }
+        catch (Exception ex) { await ThemedMessageBox.ShowAsync(AccountRecordsErrorMessages.Describe(ex), I18nService.Instance.Translate("打开 Warning 规则"), MessageBoxButton.OK); }
     }
 
     /// <summary>当前搜索词。</summary>
@@ -194,7 +195,7 @@ public partial class AccountRecordsInventoryViewModel : ObservableObject
         _priorBoundary = boundary;
     }
 
-    /// <summary>切换当前账户的置顶状态，重载后保持现有排序和筛选。</summary>
+    /// <summary>切换当前账号的置顶状态，重载后保持现有排序和筛选。</summary>
     [RelayCommand]
     private async Task TogglePrior(AccountRecordsInventoryRow? row)
     {
@@ -251,7 +252,7 @@ public partial class AccountRecordsInventoryViewModel : ObservableObject
     /// <summary>刷新搜索与分类过滤，并通知空状态和可见项数。</summary>
     private void Filter() { Items.Refresh(); OnPropertyChanged(nameof(IsEmpty)); OnPropertyChanged(nameof(ShowPlaceholder)); OnPropertyChanged(nameof(EmptyText)); OnPropertyChanged(nameof(ItemCountText)); }
 
-    /// <summary>首次进入时恢复偏好，不要求已选中账户。</summary>
+    /// <summary>首次进入时恢复偏好，不要求已选中账号。</summary>
     public async Task LoadPreferencesAsync()
     {
         _workspace.Settings = await _store.GetSettingsAsync();
@@ -338,7 +339,7 @@ public partial class AccountRecordsInventoryViewModel : ObservableObject
         }
     }
 
-    /// <summary>切换账户或主动刷新时完整加载，并丢弃过期异步读取结果。</summary>
+    /// <summary>切换账号或主动刷新时完整加载，并丢弃过期异步读取结果。</summary>
     public async Task SelectAccountAsync(string? accountId)
     {
         var changedAccount = AccountId != accountId;
@@ -528,7 +529,7 @@ public partial class AccountRecordsInventoryViewModel : ObservableObject
             if (AccountId == accountId && version == _loadVersion && _hasSnapshot) await RefreshRowsAsync(refresh);
             OnPropertyChanged(nameof(PreferReadableSource)); OnPropertyChanged(nameof(SnapshotsEnabled));
         }
-        catch (Exception ex) { await ThemedMessageBox.ShowAsync(AccountRecordsErrorMessages.Describe(ex), "库存", MessageBoxButton.OK, ThemedMessageBox.MessageBoxIcon.Error); }
+        catch (Exception ex) { await ThemedMessageBox.ShowAsync(AccountRecordsErrorMessages.Describe(ex), I18nService.Instance.Translate("库存"), MessageBoxButton.OK, ThemedMessageBox.MessageBoxIcon.Error); }
     }
 
     /// <summary>打开数量编辑；已收录名称与内置非空分类只读，用户补充分类允许修订。</summary>
@@ -564,7 +565,7 @@ public partial class AccountRecordsInventoryViewModel : ObservableObject
     {
         if (AccountId == null || row == null) return;
         var accountId = AccountId;
-        if (await ThemedMessageBox.ShowAsync($"删除“{row.Name}”的库存、异常和快照中的记录？", "删除库存记录", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+        if (await ThemedMessageBox.ShowAsync(string.Format(I18nService.Instance.Translate("删除“{0}”的库存、异常和快照中的记录？"), row.Name), I18nService.Instance.Translate("删除库存记录"), MessageBoxButton.YesNo) == MessageBoxResult.Yes)
             await RunManualAsync(() => _store.DeleteItemAsync(accountId, row.Name));
     }
 
@@ -595,21 +596,21 @@ public partial class AccountRecordsInventoryViewModel : ObservableObject
         try { previous = InventoryStore.GetRetentionLimit(await _store.GetSettingsAsync(), kind); }
         catch (Exception ex)
         {
-            await ThemedMessageBox.ShowAsync(AccountRecordsErrorMessages.Describe(ex), "读取保存设置", MessageBoxButton.OK);
+            await ThemedMessageBox.ShowAsync(AccountRecordsErrorMessages.Describe(ex), I18nService.Instance.Translate("读取保存设置"), MessageBoxButton.OK);
             return;
         }
-        var prompt = events ? "每个账户保留多少条事件？（1000～50000，默认 5000）超限清理最旧的已结束记录；未解决事件保留，实际数量可能超过上限。"
+        var prompt = events ? "每个账号保留多少条事件？（1000～50000，默认 5000）超限清理最旧的已结束记录；未解决事件保留，实际数量可能超过上限。"
             : snapshots ? "保留最近几个有记录的日期？（1～30）" : "每个物品保留几个最近来源？（1～10，含当前记录）";
-        var value = PromptDialog.Prompt(prompt, "保存设置", previous.ToString(CultureInfo.InvariantCulture));
+        var value = PromptDialog.Prompt(prompt, I18nService.Instance.Translate("保存设置"), previous.ToString(CultureInfo.InvariantCulture));
         if (string.IsNullOrEmpty(value)) return;
         if (!int.TryParse(value, out var count) || count < (events ? 1000 : 1) || count > (events ? 50000 : snapshots ? 30 : 10))
-        { await ThemedMessageBox.ShowAsync($"保留数量须为 {(events ? "1000～50000" : snapshots ? "1～30" : "1～10")} 范围内的整数，设置尚未保存。", "保存设置", MessageBoxButton.OK); return; }
+        { await ThemedMessageBox.ShowAsync(string.Format(I18nService.Instance.Translate("保留数量须为 {0} 范围内的整数，设置尚未保存。"), (events ? "1000～50000" : snapshots ? "1～30" : "1～10")), I18nService.Instance.Translate("保存设置"), MessageBoxButton.OK); return; }
         if (count < previous)
         {
             var records = events ? "已结束事件" : snapshots ? "日期快照" : "每个物品的来源记录";
             if (await ThemedMessageBox.ShowAsync(
-                    $"将{records}保留数量从 {previous} 调小至 {count}，会立即清理所有账户中超出上限的旧记录。\n调大数量不会恢复已清理的记录。请先备份运行目录下的 User/Pulonia 文件夹，再继续操作。\n\n是否继续？",
-                    "减少保留数量", MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning) != MessageBoxResult.Yes)
+                    string.Format(I18nService.Instance.Translate("将{0}保留数量从 {1} 调小至 {2}，会立即清理所有账号中超出上限的旧记录。\n调大数量不会恢复已清理的记录。请先备份运行目录下的 User/Pulonia 文件夹，再继续操作。\n\n是否继续？"), records, previous, count),
+                    I18nService.Instance.Translate("减少保留数量"), MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning) != MessageBoxResult.Yes)
                 return;
         }
         await RunManualAsync(async () =>
@@ -618,24 +619,24 @@ public partial class AccountRecordsInventoryViewModel : ObservableObject
         });
     }
 
-    /// <summary>清理公共派生图片，不影响任何账户的库存。</summary>
+    /// <summary>清理公共派生图片，不影响任何账号的库存。</summary>
     [RelayCommand] private async Task ClearIconCache()
     {
-        if (await ThemedMessageBox.ShowAsync("清理所有账户共用的物品图标？删除后需重新采集或手动上传，当前尚未接入图标自动重建。库存和事件记录不受影响。",
-            "清理所有图像缓存", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+        if (await ThemedMessageBox.ShowAsync(I18nService.Instance.Translate("清理所有账号共用的物品图标？删除后需重新采集或手动上传，当前尚未接入图标自动重建。库存和事件记录不受影响。"),
+            I18nService.Instance.Translate("清理所有图像缓存"), MessageBoxButton.YesNo) == MessageBoxResult.Yes)
             await RunManualAsync(() => Task.Run(_icons.Clear), AccountRecordsRefreshKind.Icons);
     }
 
     /// <summary>按实际缓存文件判断删除入口；关闭图像显示或缓存损坏不影响清理。</summary>
     private bool CanDeleteIcon(AccountRecordsInventoryRow? row) => row != null && _icons.Exists(row.Name);
 
-    /// <summary>删除单个物品图标；缓存跨账户共用，不删除库存记录。</summary>
+    /// <summary>删除单个物品图标；缓存跨账号共用，不删除库存记录。</summary>
     [RelayCommand(CanExecute = nameof(CanDeleteIcon))]
     private async Task DeleteIcon(AccountRecordsInventoryRow? row)
     {
         if (row == null || !CanDeleteIcon(row)) return;
-        if (await ThemedMessageBox.ShowAsync($"清理“{row.Name}”的图标缓存？所有账户共用此图标，删除后需重新采集或手动上传，当前尚未接入图标自动重建。库存记录不受影响。",
-            "清理物品图标缓存", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+        if (await ThemedMessageBox.ShowAsync(string.Format(I18nService.Instance.Translate("清理“{0}”的图标缓存？所有账号共用此图标，删除后需重新采集或手动上传，当前尚未接入图标自动重建。库存记录不受影响。"), row.Name),
+            I18nService.Instance.Translate("清理物品图标缓存"), MessageBoxButton.YesNo) == MessageBoxResult.Yes)
             await RunManualAsync(() => Task.Run(() => _icons.Delete(row.Name)), AccountRecordsRefreshKind.Icons);
     }
 
@@ -646,7 +647,7 @@ public partial class AccountRecordsInventoryViewModel : ObservableObject
         if (row == null) return;
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "选择物品图标（最多 4 MiB）", Filter = "图片|*.png;*.jpg;*.jpeg;*.webp;*.bmp", CheckFileExists = true
+            Title = I18nService.Instance.Translate("选择物品图标（最多 4 MiB）"), Filter = "图片|*.png;*.jpg;*.jpeg;*.webp;*.bmp", CheckFileExists = true
         };
         if (dialog.ShowDialog() != true) return;
         await RunManualAsync(() => Task.Run(() =>

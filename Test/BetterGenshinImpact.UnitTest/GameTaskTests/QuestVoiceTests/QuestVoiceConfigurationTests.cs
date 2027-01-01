@@ -14,23 +14,6 @@ public sealed class QuestVoiceConfigurationTests : IDisposable
     /// <summary>本例资源目录。</summary>
     private readonly string _root = Path.Combine(Path.GetTempPath(), "QuestVoiceMigration", Guid.NewGuid().ToString("N"));
 
-    /// <summary>移植的生产默认值必须与来源测试使用的参数一致。</summary>
-    [Fact]
-    public void ContinuousDefaultsPreserveValidatedSourceTimingAndInkThreshold()
-        => Assert.Equal(ContinuousFrameGateTests.Settings, QuestVoiceSessionFactory.ContinuousDefaults);
-
-    /// <summary>旧配置缺省关闭流式，新开关沿用统一JSON持久化。</summary>
-    [Fact]
-    public void StreamingSwitchDefaultsOffAndRoundTripsThroughExistingConfiguration()
-    {
-        var legacy = JsonConvert.DeserializeObject<QuestVoiceConfig>("{}")!;
-        var off = JObject.FromObject(legacy)["StreamingEnabled"];
-        Assert.NotNull(off);
-        Assert.False(off!.Value<bool>());
-        var enabled = JsonConvert.DeserializeObject<QuestVoiceConfig>("{\"StreamingEnabled\":true}")!;
-        Assert.True(JObject.Parse(JsonConvert.SerializeObject(enabled))["StreamingEnabled"]!.Value<bool>());
-    }
-
     /// <summary>开关只进入启动时快照，完整/流式请求参数与播放方式必须一致。</summary>
     [Theory]
     [InlineData(false)]

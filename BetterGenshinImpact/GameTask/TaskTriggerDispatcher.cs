@@ -17,6 +17,7 @@ using BetterGenshinImpact.GameTask.AutoEat;
 using BetterGenshinImpact.GameTask.AutoPick;
 using BetterGenshinImpact.GameTask.AutoSkip;
 using BetterGenshinImpact.GameTask.Common.BgiVision;
+using BetterGenshinImpact.GameTask.MapMask;
 using BetterGenshinImpact.GameTask.MapMask.Track;
 using BetterGenshinImpact.GameTask.Runtime;
 using Fischless.GameCapture.Graphics;
@@ -43,6 +44,11 @@ namespace BetterGenshinImpact.GameTask
         /// 移动轨迹记录，触发器创建时传入，停止截图时结束当前文件
         /// </summary>
         private readonly MapTrackRecorder _mapTrackRecorder;
+
+        /// <summary>
+        /// 神瞳与宝箱的拾取记录，触发器创建时传入
+        /// </summary>
+        private readonly MapPickupService _mapPickups;
 
         private readonly System.Timers.Timer _timer = new();
         private int _inferencePauseCount;
@@ -143,13 +149,15 @@ namespace BetterGenshinImpact.GameTask
             OverlayMetricsService metricsService,
             IMaskWindowHost maskWindowHost,
             AllConfig config,
-            MapTrackRecorder mapTrackRecorder)
+            MapTrackRecorder mapTrackRecorder,
+            MapPickupService mapPickups)
         {
             _logger = logger;
             _metricsService = metricsService;
             _maskWindowHost = maskWindowHost;
             _config = config;
             _mapTrackRecorder = mapTrackRecorder;
+            _mapPickups = mapPickups;
             _timer.Elapsed += Tick;
             //_timer.Tick += Tick;
         }
@@ -309,7 +317,7 @@ namespace BetterGenshinImpact.GameTask
             // 上一次会话中仍处于启用状态的触发器交给下一帧调用 OnDisabled，清理它们留在遮罩上的内容
             // （退役触发器持有的是旧运行环境，OnDisabled 只能清理借用的遮罩单例）
             var previousSlots = _slots;
-            _slots = GameTaskManager.CreateTriggers(runtime, _config, _mapTrackRecorder).Select(t => new TriggerSlot(t)).ToList();
+            _slots = GameTaskManager.CreateTriggers(runtime, _config, _mapTrackRecorder, _mapPickups).Select(t => new TriggerSlot(t)).ToList();
             lock (_leaseLock)
             {
                 _retiredSlots.AddRange(previousSlots);
@@ -832,6 +840,12 @@ namespace BetterGenshinImpact.GameTask
         /// </summary>
         private static bool IsForegroundOwnedByBetterGiOrGame(IGameWindow window)
         {
+            // 网页版最小化后仍在运行，但桌面上已经没有画面，不保留遮罩
+            if (User32.IsIconic(window.Handle))
+            {
+                return false;
+            }
+
             var foreground = User32.GetForegroundWindow();
             if (foreground.IsNull)
             {

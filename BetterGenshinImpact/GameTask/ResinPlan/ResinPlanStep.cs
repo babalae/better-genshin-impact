@@ -33,7 +33,7 @@ public sealed class ResinPlanStep
     /// <summary>结果或跳过原因的说明。</summary>
     public string Message { get; set; } = string.Empty;
 
-    /// <summary>子任务的树脂使用报告；未执行或子任务未开始领奖时为 null。</summary>
+    /// <summary>子任务的树脂使用报告，中途出错时为出错前已经用掉的；未执行或没有用过树脂时为 null。</summary>
     public ResinUsageReport? Resin { get; set; }
 
     /// <summary>本步识别到的奖励。</summary>

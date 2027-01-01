@@ -18,7 +18,7 @@ internal sealed record PuloniaSharedSettingUsage(IReadOnlySet<string>? Keys,
 /// <summary>
 /// 设置项“值的来历”中的一层。
 /// </summary>
-/// <param name="Location">层级描述，例如“计划”“分组「蒙德」”“方案「深渊队」（分组「蒙德」）”。</param>
+/// <param name="Location">层级描述，例如“计划”“分组「蒙德」”。</param>
 /// <param name="Value">该层提供的值。</param>
 /// <param name="IsEffective">是否为最终生效的一层。</param>
 internal sealed record PuloniaSharedSettingHistoryEntry(string Location, JToken Value, bool IsEffective);
@@ -36,18 +36,18 @@ internal sealed record PuloniaMovedSettingsChange(PuloniaTaskNodeViewModel Node,
     IReadOnlyList<string> ChangedKeys, int ChangedTaskCount, IReadOnlyList<string> Details, string UndoMergeKey);
 
 /// <summary>
-/// 共享设置的读取与修改：节点设置链解析、单项覆盖与恢复继承、方案选择。全部修改走同一撤销与自动保存入口。
+/// 共享设置的读取与修改：节点设置链解析、单项覆盖与恢复继承。全部修改走同一撤销与自动保存入口。
 /// </summary>
 public partial class PuloniaTaskPlanDocumentViewModel
 {
     /// <summary>
-    /// 解析节点处的有效共享设置（含节点自身方案与自身设置）。
+    /// 解析节点处的有效共享设置（含节点自身设置）。
     /// </summary>
     internal PuloniaSettingsResolution ResolveNodeSettings(PuloniaTaskNodeViewModel node)
         => PuloniaParameterResolver.ResolveSettings(CreateNodeChain(node, includeOwnSettings: true));
 
     /// <summary>
-    /// 解析恢复继承后的有效共享设置：保留节点所挂方案，去掉节点自身的设置覆盖。
+    /// 解析恢复继承后的有效共享设置：去掉节点自身的设置覆盖。
     /// </summary>
     internal PuloniaSettingsResolution ResolveInheritedSettings(PuloniaTaskNodeViewModel node)
         => PuloniaParameterResolver.ResolveSettings(CreateNodeChain(node, includeOwnSettings: false));
@@ -147,7 +147,7 @@ public partial class PuloniaTaskPlanDocumentViewModel
         }, null);
     }
 
-    /// <summary>移除节点上的全部设置覆盖；所挂方案保留。</summary>
+    /// <summary>移除节点上的全部设置覆盖。</summary>
     internal void ResetAllSettings(PuloniaTaskNodeViewModel node)
     {
         EnsureEditableNode(node);
@@ -180,41 +180,13 @@ public partial class PuloniaTaskPlanDocumentViewModel
         return redundant.Length;
     }
 
-    /// <summary>为节点选择设置方案；为空表示不使用。选择未变化时不产生编辑。</summary>
-    internal void SelectProfile(PuloniaTaskNodeViewModel node, string? profileId)
-    {
-        EnsureEditableNode(node);
-        if (node.Model.ProfileId == profileId)
-            return;
-        ApplyMutation(() =>
-        {
-            node.Model.ProfileId = profileId;
-            node.NotifySharedSettingsChanged();
-        }, null);
-    }
-
-    /// <summary>
-    /// 让节点改用新方案并移除自身覆盖，作为一次可撤销编辑；方案内容已包含原方案与自身覆盖，有效值不变。
-    /// </summary>
-    internal void UseProfileInsteadOfSettings(PuloniaTaskNodeViewModel node, string profileId)
-    {
-        EnsureEditableNode(node);
-        ApplyMutation(() =>
-        {
-            node.Model.ProfileId = profileId;
-            node.Model.Settings = new JObject();
-            node.NotifySharedSettingsChanged();
-        }, null);
-    }
-
     /// <summary>
     /// 把设置来源转换为界面文本；<paramref name="viewer"/> 是正在查看的节点，其自身层显示为“本节点”。
     /// </summary>
     internal string DescribeSettingSource(PuloniaSettingSource source, PuloniaTaskNodeViewModel viewer) => source.Kind switch
     {
         PuloniaSettingSourceKind.Default => "默认",
-        PuloniaSettingSourceKind.Node => DescribeLevel(source.Level!.Node, viewer),
-        _ => $"方案「{source.Level!.Profile?.Name ?? source.Level.Node.ProfileId}」（{DescribeLevel(source.Level.Node, viewer)}）"
+        _ => DescribeLevel(source.Level!.Node, viewer)
     };
 
     /// <summary>
@@ -226,8 +198,6 @@ public partial class PuloniaTaskPlanDocumentViewModel
         var entries = new List<(string Location, JToken Value)> { ("默认", definition.DefaultValue) };
         foreach (var level in CreateNodeChain(node, includeOwnSettings: true))
         {
-            if (level.Profile?.Settings.TryGetValue(key, out var profileValue) == true)
-                entries.Add(($"方案「{level.Profile.Name}」（{DescribeLevel(level.Node, node)}）", profileValue));
             if (level.Node.Settings.TryGetValue(key, out var nodeValue))
                 entries.Add((DescribeLevel(level.Node, node), nodeValue));
         }
@@ -298,7 +268,7 @@ public partial class PuloniaTaskPlanDocumentViewModel
 
     /// <summary>
     /// 保留移动前的有效设置：把移动后改变的设置项按移动前外层的值写到被移动的子树根上，与移动合为一步撤销。
-    /// 子树根自身或其方案已设置的项由子树内部提供，移动不会改变，不写。
+    /// 子树根自身已设置的项由子树内部提供，移动不会改变，不写。
     /// 暂不处理：子树根是计划引用且被引用计划根自身设置了同一项时，写在引用节点上会覆盖被引用计划根的值。
     /// </summary>
     /// <returns>是否写入了设置；移动后已有其他编辑时返回 false。</returns>
@@ -307,10 +277,8 @@ public partial class PuloniaTaskPlanDocumentViewModel
         if (!CanKeepMovedSettings(change))
             return false;
         var node = change.Node;
-        var profile = node.Model.ProfileId is { } profileId ? FindProfile(profileId) : null;
         var keys = change.ChangedKeys
-            .Where(key => change.OuterSettingsBefore[key] is not null && !node.Model.Settings.ContainsKey(key)
-                          && profile?.Settings.ContainsKey(key) != true)
+            .Where(key => change.OuterSettingsBefore[key] is not null && !node.Model.Settings.ContainsKey(key))
             .ToArray();
         if (keys.Length == 0)
             return false;
@@ -355,17 +323,12 @@ public partial class PuloniaTaskPlanDocumentViewModel
     internal bool IsPlanRoot(PuloniaTaskNodeViewModel node) => node.Model.Id == _plan.RootTask.Id;
 
     /// <summary>
-    /// 建立从计划根到节点（含）的设置链；不含自身设置时以只带方案的探针代替节点。
+    /// 建立从计划根到节点（含）的设置链；不含自身设置时到父节点为止。
     /// </summary>
     private IReadOnlyList<PuloniaSettingLevel> CreateNodeChain(PuloniaTaskNodeViewModel node, bool includeOwnSettings)
     {
-        var models = GetAncestorModels(node).ToList();
-        if (!includeOwnSettings)
-            models[^1] = new PuloniaTask
-            {
-                Id = node.Model.Id, Name = node.Model.Name, TaskType = node.Model.TaskType, ProfileId = node.Model.ProfileId
-            };
-        return CreateChain(models);
+        var models = GetAncestorModels(node);
+        return CreateChain(includeOwnSettings ? models : models.SkipLast(1));
     }
 
     /// <summary>描述设置链中的一个节点。</summary>

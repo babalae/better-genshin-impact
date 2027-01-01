@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -27,45 +28,39 @@ internal sealed record PuloniaCooldownFileSet(IReadOnlySet<string> Routes, IRead
 }
 
 /// <summary>
-/// 一条可清除的完成记录的身份：账户与路线。每个账户的每份路线只有一条完成记录。
+/// 一条可清除的完成记录的身份：账号与路线。每个账号的每份路线只有一条完成记录。
 /// </summary>
-/// <param name="AccountId">账户 ID。</param>
+/// <param name="AccountId">账号 ID。</param>
 /// <param name="Route">路线身份。</param>
 public sealed record PuloniaCooldownRecordKey(string AccountId, string Route);
 
 /// <summary>
-/// 界面显示路线 CD 时选用的账户：名称、日切使用的服务器偏移与该账户的完成记录。
+/// 界面显示路线 CD 时选用的账号：名称、日切使用的服务器偏移与该账号的完成记录。
 /// </summary>
-/// <param name="Id">账户 ID。</param>
-/// <param name="Name">账户名称。</param>
-/// <param name="ServerUtcOffsetMinutes">账户服务器时区的分钟偏移。</param>
-/// <param name="Completions">该账户的完成记录。</param>
-internal sealed record PuloniaCooldownAccount(string Id, string Name, int ServerUtcOffsetMinutes, PuloniaRouteCompletionIndex Completions);
+/// <param name="Id">账号 ID。</param>
+/// <param name="Name">账号名称。</param>
+/// <param name="ServerUtcOffsetMinutes">账号服务器时区的分钟偏移。</param>
+/// <param name="Completions">该账号的完成记录。</param>
+internal sealed record PuloniaCooldownAccount(string Id, string? Name, int ServerUtcOffsetMinutes, PuloniaRouteCompletionIndex Completions);
 
 /// <summary>
-/// 任务计划页的路线 CD 标记：按计划所选账户的完成记录与节点当前规则计算任务树标记与计划摘要，提供清除记录入口。
-/// 账户选择（统筹设计 5.6）：计划指定账户时为该账户，没有指定时为本实例最近一次运行的账户；日切时区取该账户的服务器时区。
-/// 判定统一调用 <see cref="PuloniaRouteCooldown.GetStatus"/>；运行时仍在每个节点按运行账户重新判定。
+/// 任务计划页的路线 CD 标记：按计划所选账号的完成记录与节点当前规则计算任务树标记与计划摘要，提供清除记录入口。
+/// 账号选择：计划指定账号时为该账号，没有指定时为当前账号；日切时区取该账号的服务器时区。
+/// 判定统一调用 <see cref="PuloniaRouteCooldown.GetStatus"/>；运行时仍在每个节点按运行账号重新判定。
 /// </summary>
 public partial class PuloniaPlanEditingSession
 {
     /// <summary>规则变化后重新计算标记前的防抖时间。</summary>
     private const int CooldownRefreshDelayMilliseconds = 500;
 
-    /// <summary>最近一次读取的账户目录，顺序与账户列表一致。</summary>
+    /// <summary>最近一次读取的账号目录，顺序与账号列表一致。</summary>
     private IReadOnlyList<PuloniaGenshinAccountProfile> _cooldownAccounts = [];
 
-    /// <summary>最近一次读取的本实例最近一次运行的账户 ID；本实例还没有运行过时为空。</summary>
-    private string? _latestRunAccountId;
-
-    /// <summary>账户 ID → 最近一次读取的完成记录。</summary>
+    /// <summary>账号 ID → 最近一次读取的完成记录。</summary>
     private IReadOnlyDictionary<string, PuloniaRouteCompletionIndex> _completions =
         new Dictionary<string, PuloniaRouteCompletionIndex>(StringComparer.Ordinal);
 
-    /// <summary>界面临时选择查看的账户；为空时按各计划的运行账户设置选择。</summary>
-    private string? _cooldownViewAccountId;
-
-    /// <summary>是否已订阅账户与账户进度变化；会话是单例，订阅一次即可。</summary>
+    /// <summary>是否已订阅账号与账号进度变化；会话是单例，订阅一次即可。</summary>
     private bool _isCooldownSubscribed;
 
     /// <summary>当前可见并需要路线 CD 标记的页面；全部离开后停止定时刷新。</summary>
@@ -77,22 +72,16 @@ public partial class PuloniaPlanEditingSession
     /// <summary>规则变化后的防抖刷新取消源。</summary>
     private CancellationTokenSource? _cooldownRefreshDelay;
 
-    /// <summary>最近一次读取的账户目录与各账户的完成记录，供 CD 总览复用。</summary>
+    /// <summary>最近一次读取的账号目录与各账号的完成记录，供 CD 总览复用。</summary>
     internal IReadOnlyList<(PuloniaGenshinAccountProfile Account, PuloniaRouteCompletionIndex Completions)> CooldownAccounts
         => _cooldownAccounts.Select(account => (account, _completions.GetValueOrDefault(account.Id) ?? PuloniaRouteCompletionIndex.Empty))
             .ToArray();
 
-    /// <summary>最近一次读取的账户目录（不含完成记录），供“CD 按账户”选择器列出选项；尚未读取时为空。</summary>
-    internal IReadOnlyList<PuloniaGenshinAccountProfile> CooldownAccountProfiles => _cooldownAccounts;
-
-    /// <summary>界面临时选择查看的账户 ID；为空表示按各计划的运行账户设置。</summary>
-    internal string? CooldownViewAccountId => _cooldownViewAccountId;
-
-    /// <summary>完成记录或账户重新读取后触发（在 UI 线程上）。</summary>
+    /// <summary>完成记录或账号重新读取后触发（在 UI 线程上）。</summary>
     internal event EventHandler? CooldownsChanged;
 
     /// <summary>
-    /// 页面可见时登记：订阅账户进度变化，编辑后防抖重算标记，并每分钟比较一次完成记录的修改时间（其他实例的写入）
+    /// 页面可见时登记：订阅账号进度变化，编辑后防抖重算标记，并每分钟比较一次完成记录的修改时间（其他实例的写入）
     /// 并刷新剩余时间；首次读取由页面在计划加载后调用 <see cref="ReloadCooldownsAsync"/>。
     /// </summary>
     /// <param name="owner">登记的页面视图模型。</param>
@@ -118,29 +107,18 @@ public partial class PuloniaPlanEditingSession
         _cooldownMonitorCancellation = null;
     }
 
-    /// <summary>订阅账户进度与账户目录的变化；本进程写入或清除记录、修改账户后重新读取。</summary>
+    /// <summary>订阅账号进度与账号目录的变化；本进程写入或清除记录、修改账号后重新读取。</summary>
     internal void EnsureCooldownSubscription()
     {
         if (_isCooldownSubscribed) return;
         AccountService.AccountProgressChanged += OnAccountProgressChanged;
         AccountService.AccountsChanged += OnAccountsChanged;
+        AccountService.CurrentAccountChanged += OnAccountsChanged;
         _isCooldownSubscribed = true;
     }
 
     /// <summary>
-    /// 界面临时选择查看路线 CD 的账户（为空时按各计划的运行账户设置），重新计算标记；不修改计划。
-    /// </summary>
-    /// <param name="accountId">要查看的账户 ID；为空恢复按计划设置。</param>
-    internal void SetCooldownViewAccount(string? accountId)
-    {
-        if (_cooldownViewAccountId == accountId) return;
-        _cooldownViewAccountId = accountId;
-        RefreshCooldownBadges();
-        CooldownsChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    /// <summary>
-    /// 重新读取账户目录、本实例最近一次运行的账户与各账户的完成记录（按文件修改时间缓存，未变化时不重读），然后刷新标记并通知 CD 总览；
+    /// 重新读取账号目录与各账号的完成记录（按文件修改时间缓存，未变化时不重读），然后刷新标记并通知 CD 总览；
     /// 读取失败时保留上一次结果。
     /// </summary>
     internal async Task ReloadCooldownsAsync()
@@ -148,7 +126,6 @@ public partial class PuloniaPlanEditingSession
         try
         {
             var settings = await AccountService.LoadAccountsAsync();
-            var latestRunAccountId = await TaskService.GetLatestRunAccountIdAsync();
             var completions = new Dictionary<string, PuloniaRouteCompletionIndex>(StringComparer.Ordinal);
             foreach (var account in settings.Accounts)
             {
@@ -158,13 +135,12 @@ public partial class PuloniaPlanEditingSession
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    // 一个账户的完成记录读不出时不影响其他账户，保留上一次读到的结果
+                    // 一个账号的完成记录读不出时不影响其他账号，保留上一次读到的结果
                     System.Diagnostics.Debug.WriteLine(ex);
                     completions[account.Id] = _completions.GetValueOrDefault(account.Id) ?? PuloniaRouteCompletionIndex.Empty;
                 }
             }
             _cooldownAccounts = settings.Accounts;
-            _latestRunAccountId = latestRunAccountId;
             _completions = completions;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -176,24 +152,8 @@ public partial class PuloniaPlanEditingSession
     }
 
     /// <summary>
-    /// 一份计划显示路线 CD 的账户：界面临时选择的账户；否则计划指定账户时为该账户，没有指定时为本实例最近一次运行的账户；
-    /// 都没有（或已删除）时为账户列表第一个。账户目录尚未读取时为空。
-    /// </summary>
-    /// <param name="document">计划。</param>
-    internal PuloniaCooldownAccount? GetCooldownAccount(PuloniaTaskPlanDocumentViewModel document)
-        => ResolveCooldownAccount(document, _cooldownViewAccountId);
-
-    /// <summary>
-    /// 一份计划按统筹设计 5.6 默认显示路线 CD 的账户，不考虑界面临时选择：计划指定账户时为该账户，没有指定时为本实例最近一次运行的账户；
-    /// 都没有时为账户列表第一个。没有“CD 按账户”选择器的页面（新一条龙）与“选回默认”的判断使用它。账户目录尚未读取时为空。
-    /// </summary>
-    /// <param name="document">计划。</param>
-    internal PuloniaCooldownAccount? GetDefaultCooldownAccount(PuloniaTaskPlanDocumentViewModel document)
-        => ResolveCooldownAccount(document, null);
-
-    /// <summary>
-    /// 确保已读取账户目录与本实例最近一次运行的账户并订阅变化；已经读取过时不再重读（之后的变化由订阅触发重新读取）。
-    /// 供不显示路线 CD 标记的页面在需要按账户定位时调用。
+    /// 确保已读取账号目录并订阅变化；已经读取过时不再重读（之后的变化由订阅触发重新读取）。
+    /// 供不显示路线 CD 标记的页面在需要按账号定位时调用。
     /// </summary>
     internal async Task EnsureCooldownAccountsAsync()
     {
@@ -202,18 +162,16 @@ public partial class PuloniaPlanEditingSession
             await ReloadCooldownsAsync();
     }
 
-    /// <summary>按 5.6 的顺序选出账户：指定查看的账户 → 计划指定账户 → 本实例最近一次运行的账户 → 账户列表第一个。</summary>
-    /// <param name="document">计划。</param>
-    /// <param name="viewAccountId">界面临时选择的账户；为空时按计划设置。</param>
-    private PuloniaCooldownAccount? ResolveCooldownAccount(PuloniaTaskPlanDocumentViewModel document, string? viewAccountId)
+    /// <summary>
+    /// 显示哪个账号的路线 CD：当前账号，已被删除时为账号列表第一个。账号目录尚未读取时为空。
+    /// </summary>
+    internal PuloniaCooldownAccount? GetCooldownAccount()
     {
         var accounts = _cooldownAccounts;
         if (accounts.Count == 0) return null;
-        var account = Find(viewAccountId) ?? Find(document.Plan.AccountId) ?? Find(_latestRunAccountId) ?? accounts[0];
-        return new PuloniaCooldownAccount(account.Id, account.Name, PuloniaServerTime.GetUtcOffsetMinutes(account.ServerTimeZone),
+        var account = accounts.FirstOrDefault(item => item.Id == AccountService.CurrentAccountId) ?? accounts[0];
+        return new PuloniaCooldownAccount(account.Id, accounts.Count > 1 ? account.Name : null, PuloniaServerTime.GetUtcOffsetMinutes(account.ServerTimeZone),
             _completions.GetValueOrDefault(account.Id) ?? PuloniaRouteCompletionIndex.Empty);
-
-        PuloniaGenshinAccountProfile? Find(string? id) => id is null ? null : accounts.FirstOrDefault(item => item.Id == id);
     }
 
     /// <summary>计划内容变化后安排一次防抖刷新；没有页面显示标记时不计算。</summary>
@@ -245,7 +203,7 @@ public partial class PuloniaPlanEditingSession
 
     /// <summary>
     /// 计算普通计划任务树的路线 CD 标记与计划摘要：叶子按当前规则判定，分组和计划引用汇总启用的下属路线，
-    /// 目录引用只计入完成记录中仍在 CD 的路线。每份计划按自己选出的账户与其服务器时区判定。
+    /// 目录引用只计入完成记录中仍在 CD 的路线。每份计划按自己选出的账号与其服务器时区判定。
     /// </summary>
     internal void RefreshCooldownBadges()
     {
@@ -261,8 +219,8 @@ public partial class PuloniaPlanEditingSession
         {
             if (summaries.TryGetValue(document.Id, out var cached)) return cached;
             if (!visiting.Add(document.Id)) return PuloniaCooldownSummary.Empty;
-            // 账户目录尚未读取：不计算标记，等首次读取完成后再刷新
-            if (GetCooldownAccount(document) is not { } account)
+            // 账号目录尚未读取：不计算标记，等首次读取完成后再刷新
+            if (GetCooldownAccount() is not { } account)
             {
                 visiting.Remove(document.Id);
                 return PuloniaCooldownSummary.Empty;
@@ -343,21 +301,21 @@ public partial class PuloniaPlanEditingSession
     }
 
     /// <summary>
-    /// 给路线 CD 表单附上计划所选账户的状态、清除入口与跨计划规则差异；只处理地图追踪叶子。
+    /// 给路线 CD 表单附上计划所选账号的状态、清除入口与跨计划规则差异；只处理地图追踪叶子。
     /// </summary>
     /// <param name="draft">表单草稿。</param>
     /// <param name="node">被编辑的叶子。</param>
     internal void AttachCooldownStatus(PuloniaRouteCooldownViewModel draft, PuloniaTaskNodeViewModel node)
     {
         if (!node.IsLeaf || node.Document.ResolveCooldownRule(node) is not { } rule
-            || GetCooldownAccount(node.Document) is not { } initial)
+            || GetCooldownAccount() is not { } initial)
             return;
         var key = new PuloniaCooldownRecordKey(initial.Id, rule.FileIdentity);
         draft.SetStatus(DescribeStatus(), Current().Completions.Find(key.Route) is null ? null : ClearAsync);
         draft.SetConflict(FindRuleConflict(node, rule));
 
         // 清除后会重新读取完成记录，状态按最新读取结果描述
-        PuloniaCooldownAccount Current() => GetCooldownAccount(node.Document) is { Id: var id } account && id == key.AccountId
+        PuloniaCooldownAccount Current() => GetCooldownAccount() is { Id: var id } account && id == key.AccountId
             ? account : initial;
 
         string DescribeStatus()
@@ -367,7 +325,7 @@ public partial class PuloniaPlanEditingSession
                 account.ServerUtcOffsetMinutes);
             var lines = new List<string>
             {
-                $"{PuloniaCooldownText.Account(account.Name)}：{PuloniaCooldownText.State(status.State)}",
+                $"{PuloniaCooldownText.Title(account.Name)}：{PuloniaCooldownText.State(status.State)}",
                 status.Completion is null ? "上次成功：没有记录" : "上次成功：" + PuloniaCooldownText.Time(status.LastSuccessAt)
             };
             if (status.NextEligibleAt is { } next)
@@ -382,20 +340,20 @@ public partial class PuloniaPlanEditingSession
         }
     }
 
-    /// <summary>确认后清除指定的完成记录（可跨账户），并重新读取；返回删除的条目数。</summary>
+    /// <summary>确认后清除指定的完成记录（可跨账号），并重新读取；返回删除的条目数。</summary>
     /// <param name="keys">要清除的记录。</param>
     /// <param name="description">确认框中对清除对象的描述。</param>
     internal async Task<int> ClearCooldownRecordsAsync(IReadOnlyCollection<PuloniaCooldownRecordKey> keys, string description)
     {
         if (keys.Count == 0) return 0;
         var answer = await ThemedMessageBox.ShowAsync(
-            $"清除{description}的路线 CD 记录（共 {keys.Count} 条）？\n\n清除后下次运行会执行这些路线；运行历史中的成功记录不受影响；此操作不能撤销。",
-            "清除路线 CD 记录", MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning, MessageBoxResult.No);
+            string.Format(I18nService.Instance.Translate("清除{0}的路线 CD 记录（共 {1} 条）？\n\n清除后下次运行会执行这些路线；运行历史中的成功记录不受影响；此操作不能撤销。"), description, keys.Count),
+            I18nService.Instance.Translate("清除路线 CD 记录"), MessageBoxButton.YesNo, ThemedMessageBox.MessageBoxIcon.Warning, MessageBoxResult.No);
         if (answer != MessageBoxResult.Yes) return 0;
         try
         {
             var removed = 0;
-            // 完成记录按账户存放：逐个账户在写锁内读改写
+            // 完成记录按账号存放：逐个账号在写锁内读改写
             foreach (var group in keys.GroupBy(key => key.AccountId, StringComparer.Ordinal))
                 removed += await AccountService.ClearRouteCompletionsAsync(group.Key,
                     group.Select(key => key.Route).Distinct(StringComparer.Ordinal).ToArray());
@@ -408,15 +366,15 @@ public partial class PuloniaPlanEditingSession
         {
             var message = "清除路线 CD 记录失败：" + ex.Message;
             ReportStatus(message);
-            await ThemedMessageBox.ErrorAsync(message, "无法清除路线 CD 记录");
+            await ThemedMessageBox.ErrorAsync(message, I18nService.Instance.Translate("无法清除路线 CD 记录"));
             return 0;
         }
     }
 
-    /// <summary>账户进度变化来自写入线程，切换到 UI 线程后重新读取。</summary>
+    /// <summary>账号进度变化来自写入线程，切换到 UI 线程后重新读取。</summary>
     private void OnAccountProgressChanged(object? sender, PuloniaAccountProgressChangedEventArgs e) => ReloadOnDispatcher();
 
-    /// <summary>账户目录变化（新增、删除、改名、修改服务器）后重新读取。</summary>
+    /// <summary>账号目录变化（新增、删除、改名、修改服务器）后重新读取。</summary>
     private void OnAccountsChanged(object? sender, EventArgs e) => ReloadOnDispatcher();
 
     /// <summary>在 UI 线程上重新读取完成记录；程序关闭期间不再访问 UI。</summary>
@@ -450,7 +408,7 @@ public partial class PuloniaPlanEditingSession
         }
     }
 
-    /// <summary>目录引用：按该组规则判定账户完成记录中目录下的路线，只统计会跳过的条目。</summary>
+    /// <summary>目录引用：按该组规则判定账号完成记录中目录下的路线，只统计会跳过的条目。</summary>
     private static PuloniaCooldownSummary SummarizeDirectory(PuloniaCooldownDirectory directory, PuloniaCooldownAccount account,
         DateTimeOffset now)
     {
@@ -491,7 +449,7 @@ public partial class PuloniaPlanEditingSession
         if (text is null) return (null, false, null);
         var lines = new List<string>
         {
-            $"路线 CD（{PuloniaCooldownText.Account(account.Name)}）：{PuloniaCooldownText.State(status.State)}",
+            $"{PuloniaCooldownText.Title(account.Name)}：{PuloniaCooldownText.State(status.State)}",
             $"规则：{rule.MaterialName ?? "未识别"} · {rule.Description}"
         };
         if (status.LastSuccessAt is { } last) lines.Add("上次成功：" + PuloniaCooldownText.Time(last));
@@ -528,7 +486,7 @@ public partial class PuloniaPlanEditingSession
         if (summary.Skipped > 0) parts.Add($"本次 {summary.Skipped} 项会因 CD 跳过");
         if (summary.Unmatched > 0) parts.Add($"{summary.Unmatched} 项未识别刷新规则");
         var text = "路线 CD：" + (parts.Count == 0 ? "启用的路线均可执行" : string.Join(" · ", parts));
-        var toolTip = $"{PuloniaCooldownText.Account(account.Name)}。按计划的运行账户与各节点当前规则计算；运行到每个节点时会按运行账户重新判定。"
+        var toolTip = $"按{PuloniaCooldownText.Title(account.Name)}和当前规则计算，运行到每个任务时会重新判定。"
                       + (summary.EarliestNext is { } next ? "\n最早可执行：" + PuloniaCooldownText.Time(next) : string.Empty)
                       + (summary.HasDirectory ? "\n目录引用只计入仍在 CD 的记录；逐项结果请使用“预览本次执行”。" : string.Empty);
         return (text, toolTip);

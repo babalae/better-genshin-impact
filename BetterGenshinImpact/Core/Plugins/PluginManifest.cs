@@ -54,6 +54,11 @@ public sealed class PluginManifest
     public string MaxHostVersion { get; set; } = string.Empty;
 
     /// <summary>
+    /// 是否为补丁插件：在启动最早期加载，并应用程序集中的 Harmony 补丁，启用和停用在重启后生效。见 Docs/design/patch-plugin.md。
+    /// </summary>
+    public bool Patch { get; set; }
+
+    /// <summary>
     /// 对应的 NuGet 包标识，可为空。从商店的 NuGet 来源安装时用于核对安装包，见 Docs/design/plugin-store.md 第 3.1 节。
     /// </summary>
     public string PackageId { get; set; } = string.Empty;

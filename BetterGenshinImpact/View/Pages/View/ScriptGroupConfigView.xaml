@@ -125,12 +125,12 @@
                         <ui:TextBlock Grid.Row="0"
                                       Grid.Column="0"
                                       FontTypography="Body"
-                                      Text="自动跳过剧情"
+                                      Text="{i18n:T 自动跳过剧情}"
                                       TextWrapping="Wrap" />
                         <ui:TextBlock Grid.Row="1"
                                       Grid.Column="0"
                                       Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                      Text="行走途中意外进入剧情时自动脱离"
+                                      Text="{i18n:T 行走途中意外进入剧情时自动脱离}"
                                       TextWrapping="Wrap" />
                         <ui:ToggleSwitch Grid.Row="0"
                                          Grid.RowSpan="2"
@@ -175,12 +175,12 @@
                         <ui:TextBlock Grid.Row="0"
                                       Grid.Column="0"
                                       FontTypography="Body"
-                                      Text="跳过队伍切换"
+                                      Text="{i18n:T 跳过队伍切换}"
                                       TextWrapping="Wrap" />
                         <ui:TextBlock Grid.Row="1"
                                       Grid.Column="0"
                                       Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                      Text="开启后不切换队伍，直接使用当前队伍执行"
+                                      Text="{i18n:T 开启后不切换队伍，直接使用当前队伍执行}"
                                       TextWrapping="Wrap" />
                         <ui:ToggleSwitch Grid.Row="0"
                                          Grid.RowSpan="2"
@@ -676,36 +676,6 @@
                                             Height="35"
                                             HorizontalContentAlignment="Center"
                                             Text="{Binding PathingConfig.MwkJumpFlyDistance}" />
-                            </Grid>
-
-                            <!-- 跳飞间隔 -->
-                            <Grid Margin="16,0,16,10"
-                                  Visibility="{Binding IsHurryOnMwkOrAutoOrXianyun, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <ui:TextBlock Grid.Row="0"
-                                              Grid.Column="0"
-                                              FontTypography="Body"
-                                              Text="{i18n:T 跳飞/跳跃间隔（秒）}"
-                                              TextWrapping="Wrap" />
-                                <ui:TextBlock Grid.Row="1"
-                                              Grid.Column="0"
-                                              Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                              Text="{i18n:T 跳飞/跳跃赶路间隔，闲云实际使用一半值}"
-                                              TextWrapping="Wrap" />
-                                <ui:TextBox Grid.Row="0"
-                                            Grid.RowSpan="2"
-                                            Grid.Column="1"
-                                            MinWidth="60"
-                                            Height="35"
-                                            HorizontalContentAlignment="Center"
-                                            Text="{Binding PathingConfig.MwkJumpFlyIntervalSeconds}" />
                             </Grid>
 
                             <!-- 跳飞前额外冲刺次数 -->
@@ -1847,29 +1817,6 @@
                                                 Text="{Binding PathingConfig.AutoFightConfig.BattleThresholdForLoot}" />
                                 </Grid>
 
-                                <!-- 只拾取精英掉落模式 -->
-                                <Grid Margin="16,8,16,12">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                        <ui:TextBlock FontTypography="Body"
-                                                      Text="{i18n:T 只拾取精英掉落模式}"
-                                                      TextWrapping="Wrap" />
-                                        <ui:TextBlock Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                                      Text="{i18n:T 需要路径文件支持，需勾选区分怪物拾取才生效。只拾取标记为精英或传奇的点位}"
-                                                      TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <ComboBox Grid.Column="1"
-                                              MinWidth="100"
-                                              Margin="0,0,36,0"
-                                              SelectedValuePath="Key"
-                                              DisplayMemberPath="Value"
-                                              ItemsSource="{Binding OnlyPickEliteDropsSource}"
-                                              SelectedValue="{Binding PathingConfig.AutoFightConfig.OnlyPickEliteDropsMode}" />
-                                </Grid>
-
                                 <!-- 万叶拾取队伍名 -->
                                 <Grid Margin="16,8,16,16">
                                     <Grid.ColumnDefinitions>
@@ -2134,7 +2081,7 @@
                                     <Setter Property="Text" Value="{i18n:T 最长等待命令返回的时间，单位秒。如果时间小于等于0则不等待，直接返回。}" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsPulonia}" Value="True">
-                                            <Setter Property="Text" Value="等待进程退出的最长秒数；超时会结束进程。小于等于 0 时不设额外时限，仍等待进程结束。节点执行策略的超时限制也会生效。" />
+                                            <Setter Property="Text" Value="{i18n:T 等待进程退出的最长秒数；超时会结束进程。小于等于 0 时不设额外时限，仍等待进程结束。节点执行策略的超时限制也会生效。}" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>

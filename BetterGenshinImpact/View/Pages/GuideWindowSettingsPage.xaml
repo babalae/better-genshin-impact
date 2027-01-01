@@ -1,6 +1,7 @@
 <Page x:Class="BetterGenshinImpact.View.Pages.GuideWindowSettingsPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:hotKey="clr-namespace:BetterGenshinImpact.View.Controls.HotKey"
       xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
@@ -51,18 +52,7 @@
                       Text="{i18n:T 边玩边看攻略视频的置顶小窗。在游戏中按住 Alt 把鼠标移到小窗上即可操作，常用操作都可以用快捷键完成，不需要切换窗口。}"
                       TextWrapping="Wrap" />
 
-        <!--  子实例不可用的说明  -->
-        <Border Margin="0,0,0,12"
-                Padding="16,10"
-                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{DynamicResource SystemFillColorCautionBrush}"
-                BorderThickness="1"
-                CornerRadius="{DynamicResource ControlCornerRadius}"
-                Visibility="{Binding IsAvailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
-            <ui:TextBlock Text="{i18n:T 悬浮小窗只能在主实例中使用。}" TextWrapping="Wrap" />
-        </Border>
-
-        <StackPanel IsEnabled="{Binding IsAvailable, Mode=OneWay}">
+        <StackPanel>
             <!--  状态与操作  -->
             <ui:CardControl Margin="0,0,0,12" Icon="{ui:SymbolIcon VideoClip24}">
                 <ui:CardControl.Header>
@@ -72,7 +62,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center">
-                            <ui:TextBlock Style="{StaticResource GuideItemTitle}" Text="{i18n:T 小窗}" />
+                            <ui:TextBlock Style="{StaticResource GuideItemTitle}" behavior:SettingSearch.Keywords="看视频 看攻略" Text="{i18n:T 小窗}" />
                             <ui:TextBlock Style="{StaticResource GuideItemDescription}" Text="{Binding StatusText, Mode=OneWay}" />
                         </StackPanel>
                         <StackPanel Grid.Column="1"
@@ -633,7 +623,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel>
-                            <ui:TextBlock Style="{StaticResource GuideItemTitle}" Text="{i18n:T 视频跟跑}" />
+                            <ui:TextBlock Style="{StaticResource GuideItemTitle}" behavior:SettingSearch.Keywords="跟着视频跑图" Text="{i18n:T 视频跟跑}" />
                             <ui:TextBlock Style="{StaticResource GuideItemDescription}" Text="{i18n:T 识别 B 站攻略视频里的小地图，把作者的路线提前画到你的大、小地图上}" />
                         </StackPanel>
                         <ui:ToggleSwitch Grid.Column="1"

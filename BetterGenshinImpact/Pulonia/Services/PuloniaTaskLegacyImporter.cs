@@ -164,7 +164,11 @@ public sealed class PuloniaTaskLegacyImporter
             JObject? values = null;
             switch (name)
             {
-                case "领取邮件": node.TaskType = PuloniaSoloTaskExecutor.ToTaskType(ClaimMailRewardsTask.TaskId); break;
+                case "领取邮件": // 旧任务名，已被“领取兑换码与邮件”替换
+                case "领取兑换码与邮件":
+                    node.Name = "领取兑换码与邮件";
+                    node.TaskType = PuloniaSoloTaskExecutor.ToTaskType(ClaimRedeemCodeAndMailTask.TaskId);
+                    break;
                 case "合成树脂":
                     node.TaskType = PuloniaSoloTaskExecutor.ToTaskType(GoToCraftingBenchTask.TaskId);
                     node.Parameters = ToParameters(new CraftCondensedResinParam { Country = dragon.CraftingBenchCountry, MinResinToKeep = ResinUsageLegacyMapper.NormalizeMinResinToKeep(dragon.MinResinToKeep) });
@@ -193,7 +197,7 @@ public sealed class PuloniaTaskLegacyImporter
                     {
                         values[PuloniaSoloTaskExecutor.BossTotalRunCountLimitParameter] = dragon.AutoBossTotalRunCountLimit;
                         node.IsEnabled = false;
-                        result.Differences.Add(location + "/" + name + "：累计上限已迁入；旧已完成次数无账户证据，未迁入，节点暂时禁用，请核对后启用。");
+                        result.Differences.Add(location + "/" + name + "：累计上限已迁入；旧已完成次数无账号证据，未迁入，节点暂时禁用，请核对后启用。");
                     }
                     break;
                 case "自动幽境危战":
@@ -360,7 +364,7 @@ public sealed class PuloniaTaskLegacyImporter
     private static void Unsupported(PuloniaTask node, JObject raw, PuloniaTaskImportResult result, string location, string reason)
     {
         node.TaskType = "legacy.unsupported"; node.IsEnabled = false; node.Source = null; node.Children.Clear();
-        node.Settings = new JObject(); node.ProfileId = null;
+        node.Settings = new JObject();
         node.Parameters = new JObject { ["legacy_data"] = raw.DeepClone() };
         result.Differences.Add(location + "：" + reason + "；原数据保留为禁用步骤。");
     }

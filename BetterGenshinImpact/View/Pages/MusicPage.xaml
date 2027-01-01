@@ -370,7 +370,17 @@
                                             BorderBrush="Transparent"
                                             BorderThickness="1"
                                             CornerRadius="9"
+                                            Tag="{Binding DataContext.ViewModel, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ListView}}"
                                             ToolTip="{Binding Error}">
+                                        <Border.ContextMenu>
+                                            <!-- ContextMenu 不在可视树中，通过 PlacementTarget 取回当前曲目和页面 ViewModel。 -->
+                                            <ContextMenu DataContext="{Binding PlacementTarget.DataContext, Mode=OneWay, RelativeSource={RelativeSource Self}}">
+                                                <ui:MenuItem Command="{Binding PlacementTarget.Tag.DeleteMusicItemCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}"
+                                                             CommandParameter="{Binding Mode=OneWay}"
+                                                             Header="{i18n:T 删除}"
+                                                             Icon="{ui:SymbolIcon Delete24}" />
+                                            </ContextMenu>
+                                        </Border.ContextMenu>
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="40" />

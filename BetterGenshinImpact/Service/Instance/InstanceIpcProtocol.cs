@@ -11,41 +11,43 @@ using Newtonsoft.Json.Serialization;
 
 namespace BetterGenshinImpact.Service.Instance;
 
-public static class InstanceOperations
+/// <summary>
+/// 主程序与后台进程之间的消息，见 Docs/design/account-first.md 第 3 节。
+/// </summary>
+internal static class InstanceOperations
 {
-    public const string Ping = "ping";
+    /// <summary>对一条请求的响应。</summary>
     public const string Response = "response";
-    public const string ConnectionOpen = "connection.open";
-    public const string ActivationDispatch = "activation.dispatch";
-    /// <summary>
-    /// 根实例请求在线子实例正常退出。
-    /// </summary>
-    public const string ApplicationShutdown = "application.shutdown";
+
+    /// <summary>后台 → 主：连接后说明自己是哪个账号、在哪里玩。再次双击程序时也用它把命令行交给已经打开的主程序。</summary>
+    public const string Hello = "hello";
+
+    /// <summary>后台 → 主：游戏状态、任务进度和失败原因。</summary>
+    public const string State = "state";
+
+    /// <summary>后台 → 主：桌面分身里按下了需要主程序处理的快捷键。</summary>
+    public const string Hotkey = "hotkey";
+
+    /// <summary>后台 → 主：日志。</summary>
+    public const string Log = "log";
+
+    /// <summary>主 → 后台：执行一个操作，操作、参数和结果与对外接口相同。</summary>
+    public const string Invoke = "invoke";
+
+    /// <summary>主 → 后台：显示或收起游戏画面窗口。</summary>
+    public const string Window = "window";
+
+    /// <summary>主 → 后台：软件设置或账号设置已更新。</summary>
+    public const string SettingsChanged = "settings.changed";
+
+    /// <summary>主 → 后台：结束进程；先响应再退出。</summary>
+    public const string Exit = "exit";
+
+    /// <summary>桌面分身开始接收相对鼠标。</summary>
     public const string RelativeMouseSubscribe = "input.relativeMouse.subscribe";
+
+    /// <summary>桌面分身停止接收相对鼠标。</summary>
     public const string RelativeMouseUnsubscribe = "input.relativeMouse.unsubscribe";
-    public const string RelativeMouseState = "input.relativeMouse.state";
-    public const string WebViewList = "webview.list";
-    public const string WebViewSend = "webview.send";
-    public const string WebViewMessage = "webview.message";
-    public const string TaskStart = "task.start";
-    public const string TaskStop = "task.stop";
-    public const string TaskStatusGet = "task.status.get";
-    public const string TaskStatusChanged = "task.status.changed";
-
-    /// <summary>
-    /// 主实例请求子实例运行一个 Pulonia 计划（计划 ID、修订号、执行范围）；子实例核对修订号、放入本实例队列后回复运行 ID
-    /// </summary>
-    public const string PuloniaRunSubmit = "pulonia.run.submit";
-
-    /// <summary>
-    /// 主实例请求子实例停止一个由主实例下发的 Pulonia 运行；子实例只发出取消，不等待运行结束
-    /// </summary>
-    public const string PuloniaRunCancel = "pulonia.run.cancel";
-
-    /// <summary>
-    /// 子实例回报主实例下发的 Pulonia 运行的状态，只用于主实例显示；重新连上主实例后补发尚未结束的运行
-    /// </summary>
-    public const string PuloniaRunChanged = "pulonia.run.changed";
 }
 
 public sealed class InstanceIpcEnvelope
@@ -102,6 +104,14 @@ public sealed class InstanceIpcEnvelope
             ErrorMessage = errorMessage
         };
     }
+
+    /// <summary>
+    /// 读取请求或响应携带的数据。
+    /// </summary>
+    /// <exception cref="InvalidDataException">没有数据</exception>
+    internal T Read<T>() => Data is { } data && data.ToObject<T>(InstanceIpcProtocol.Serializer) is { } value
+        ? value
+        : throw new InvalidDataException($"消息 {Operation} 缺少数据。");
 }
 
 internal enum InstanceIpcPayloadType : byte
@@ -126,8 +136,11 @@ internal readonly record struct RelativeMouseResult(
 
 internal static class InstanceIpcProtocol
 {
-    internal const int Version = 2;
-    internal const int MaxPayloadLength = 1024 * 1024;
+    /// <summary>协议版本，两端不一致时拒绝连接。</summary>
+    internal const int Version = 4;
+
+    /// <summary>单帧上限；经 invoke 返回的原始大小截图以 Base64 传输，可能有几 MB。</summary>
+    internal const int MaxPayloadLength = 32 * 1024 * 1024;
     private const int FrameHeaderLength = sizeof(uint) + sizeof(byte);
     private const int RelativeMouseBatchHeaderLength = sizeof(ushort) + sizeof(ulong) + sizeof(long);
     private const int RelativeMouseSampleLength = sizeof(int) * 3;

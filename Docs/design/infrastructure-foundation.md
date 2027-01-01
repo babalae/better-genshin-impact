@@ -4,7 +4,7 @@
 
 第 2 版变更：程序生成的数据统一放到新目录 `Data/`；推理缓存、通用文件缓存、下载分目录存放；WebView2 支持多个普通环境并集中管理环境配置；旧目录每个版本清理一次，不再迁移；第 15 节的决策已确认。
 
-相关文档：[三种实例的能力边界](instance-capability-boundaries.md)（多实例共享程序目录与 `User/`）、[配置持久化链路](config-persistence.md)、[GameRuntime 设计](game-runtime.md)（云原神运行环境）。
+相关文档：[多账号、多开与多配置](account-first.md)（多个进程共用程序目录与 `User/`、设置的保存）、[GameRuntime 设计](game-runtime.md)（云原神运行环境）。
 
 ## 1. 目标与范围
 
@@ -619,7 +619,7 @@ public partial class NetworkConfig : ObservableObject
 
 启动时、在任何 HttpClient 发出请求之前，执行 `HttpClient.DefaultProxy = appWebProxy`。这样第三方 SDK（OpenAI、Anthropic 客户端）和尚未迁移的 `new HttpClient()` 也会跟随设置。显式设置了 `Proxy` 的客户端（Telegram 的独立代理）不受影响。
 
-多实例：配置由所有实例共享，但各实例只在启动时读取配置（见能力边界文档的原则 5）。在一个实例里修改代理后，其他正在运行的实例重启后才生效。
+多开：设置只由主程序保存，后台进程收到通知后在空闲时重新读取，见[多账号、多开与多配置第 4 节](account-first.md#4-配置)。
 
 ### 6.3 命名客户端
 
@@ -654,7 +654,7 @@ public static class HttpClientNames
 | Download | 不限，由下载服务控制首包和停滞超时 | `BetterGI/{版本}` | 关闭自动解压缩，避免与续传的字节偏移冲突 |
 | Notification | 30 秒 | `BetterGI/{版本}` | |
 | Script | 60 秒 | 由脚本请求头决定 | 关闭自动重定向，由 `Http.cs` 逐跳校验允许列表，最多 5 跳 |
-| AiProvider | 20 秒 | SDK 默认 | 关闭自动重定向，沿用 `AutoComboModelListFetcher` 现有配置 |
+| AiProvider | 20 秒 | SDK 默认 | 关闭自动重定向，沿用 `LlmModelListFetcher` 现有配置 |
 
 所有客户端共用同一种主处理器：`SocketsHttpHandler`，`Proxy = appWebProxy`，`AutomaticDecompression = All`（Download 除外），`PooledConnectionLifetime = 5 分钟`，`ConnectTimeout = 15 秒`。
 
@@ -695,7 +695,7 @@ services.AddHttpClient(HttpClientNames.Default, c => c.Timeout = TimeSpan.FromSe
 | `NotificationService` 共享客户端，Bark、xxtui、WechatClawbot、QqWebSocketHelper 的 HTTP 部分 | Notification |
 | `TelegramNotifier` | 启用独立代理时保留自建客户端；未启用时使用 Notification |
 | `Core/Script/Dependence/Http.cs` | Script；请求头改为写在 `HttpRequestMessage` 上 |
-| `AutoComboModelListFetcher` | AiProvider |
+| `LlmModelListFetcher` | AiProvider |
 
 ### 6.5 HTTP 以外的连接
 

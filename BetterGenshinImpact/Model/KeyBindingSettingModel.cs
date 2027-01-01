@@ -1,4 +1,5 @@
-﻿using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Service.I18n;
+using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Model;
 using CommunityToolkit.Mvvm.ComponentModel;
 using System;
@@ -22,6 +23,9 @@ public partial class KeyBindingSettingModel:ObservableObject
     private ObservableCollection<KeyBindingSettingModel> _children = [];
 
     public string ActionName { get; set; }
+
+    /// <summary>按键树展示的名称，保留原始动作名用于配置和日志。</summary>
+    public string LocalizedActionName => I18nService.Instance.Translate(ActionName);
 
     public bool IsExpanded => true;
 

@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.Pulonia.QuickRun;
 
 namespace BetterGenshinImpact.ViewModel.Pages.QuickRun;
@@ -14,17 +15,17 @@ public sealed class QuickRunRunBarViewModel(QuickRunRunSummary run, int queuedCo
     /// <summary>标题，例如“正在运行：幽光星星”。</summary>
     public string Title { get; } = run.State switch
     {
-        QuickRunRunState.Queued => "排队中：",
-        QuickRunRunState.Running => "正在运行：",
-        QuickRunRunState.Stopping => "正在停止：",
-        QuickRunRunState.Completed => "完成：",
-        QuickRunRunState.TeamProblem => "队伍不对：",
-        QuickRunRunState.Stopped => "已停止：",
-        _ => "没有完成："
+        QuickRunRunState.Queued => I18nService.Instance.Translate("排队中："),
+        QuickRunRunState.Running => I18nService.Instance.Translate("正在运行："),
+        QuickRunRunState.Stopping => I18nService.Instance.Translate("正在停止："),
+        QuickRunRunState.Completed => I18nService.Instance.Translate("完成："),
+        QuickRunRunState.TeamProblem => I18nService.Instance.Translate("队伍不对："),
+        QuickRunRunState.Stopped => I18nService.Instance.Translate("已停止："),
+        _ => I18nService.Instance.Translate("没有完成：")
     } + run.Name;
 
     /// <summary>排队说明；没有排队时为空。</summary>
-    public string QueueText { get; } = queuedCount > 0 ? $"后面还有 {queuedCount} 项排队" : string.Empty;
+    public string QueueText { get; } = queuedCount > 0 ? string.Format(I18nService.Instance.Translate("后面还有 {0} 项排队"), queuedCount) : string.Empty;
 
     /// <summary>颜色键：running、ready、caution、failed，其余为中性。</summary>
     public string StateKind { get; } = run.State switch

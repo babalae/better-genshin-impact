@@ -52,7 +52,7 @@ public enum PuloniaRouteRefreshRuleSource
 }
 
 /// <summary>
-/// 一份路线在某个账户下的路线 CD 状态；运行判定、运行预览、任务树标记和 CD 总览使用同一组状态。
+/// 一份路线在某个账号下的路线 CD 状态；运行判定、运行预览、任务树标记和 CD 总览使用同一组状态。
 /// </summary>
 public enum PuloniaRouteCooldownState
 {

@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -19,7 +20,9 @@ using System.Linq;
 using System.Windows;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.Common;
+using BetterGenshinImpact.GameTask.MapMask;
 using BetterGenshinImpact.GameTask.MapMask.Track;
+using Microsoft.Win32;
 using BetterGenshinImpact.GameTask.SkillCd;
 using Microsoft.Extensions.Logging;
 using Wpf.Ui;
@@ -29,11 +32,9 @@ namespace BetterGenshinImpact.ViewModel.Pages;
 
 public partial class TriggerSettingsPageViewModel : ViewModel
 {
-    [ObservableProperty] private string[] _clickChatOptionNames = ["优先选择第一个选项", "随机选择选项", "优先选择最后一个选项", "不选择选项"];
+    [ObservableProperty] private string[] _clickChatOptionNames = [.. SettingChoices.ClickChatOptions];
 
     [ObservableProperty] private string[] _selectChatOptionTypeNames = [SelectChatOptionTypes.UseMouse, SelectChatOptionTypes.UseInteractionKey];
-
-    [ObservableProperty] private string[] _pickOcrEngineNames = [PickOcrEngineEnum.Paddle.ToString(), PickOcrEngineEnum.Yap.ToString()];
 
     [ObservableProperty] private bool _isBlacklistAutoPickMode;
 
@@ -42,26 +43,23 @@ public partial class TriggerSettingsPageViewModel : ViewModel
     [ObservableProperty] private List<string> _pickButtonNames;
 
     [ObservableProperty] private Dictionary<string, string> _pictureInPictureSourceTypeDict =
-        new()
-        {
-            { nameof(PictureSourceType.CaptureLoop), "60帧模式" },
-            { nameof(PictureSourceType.TriggerDispatcher), "截图器供图" }
-        };
+        new(SettingChoices.PictureInPictureSourceTypes);
     
-    [ObservableProperty] private string[] _synopsisPerformanceModels = ["低", "中", "高"];
+    [ObservableProperty] private string[] _synopsisPerformanceModels = [.. SettingChoices.SynopsisPerformances];
     
     [ObservableProperty] private Dictionary<string, string> _synopsisStyleDict =
-        new()
-        {
-            { nameof(SynopsisStyleType.Serious), "正经风格" },
-            { nameof(SynopsisStyleType.Funny), "搞笑风格" }
-        };
+        new(SettingChoices.SynopsisStyles);
 
     public AllConfig Config { get; set; }
 
     public DialogueOptionVoiceDiagnosticState VoiceDiagnosticState { get; }
 
     private readonly INavigationService _navigationService;
+
+    /// <summary>
+    /// 神瞳与宝箱的拾取记录，用于导入和导出
+    /// </summary>
+    private readonly MapPickupService _mapPickups;
 
     [ObservableProperty] private List<string> _hangoutCharacters;
 
@@ -76,10 +74,12 @@ public partial class TriggerSettingsPageViewModel : ViewModel
         IConfigService configService,
         INavigationService navigationService,
         DialogueOptionVoiceDiagnosticState voiceDiagnosticState,
-        QuestVoiceCardViewModel questVoice)
+        QuestVoiceCardViewModel questVoice,
+        MapPickupService mapPickups)
     {
         Config = configService.Get();
         QuestVoice = questVoice;
+        _mapPickups = mapPickups;
         VoiceDiagnosticState = voiceDiagnosticState;
         _navigationService = navigationService;
         _hangoutCharacters = HangoutConfig.Instance.HangoutCharacters;
@@ -87,14 +87,32 @@ public partial class TriggerSettingsPageViewModel : ViewModel
         UpdateHangoutEndings();
         UpdateAutoPickModeVisibility();
 
-        _pickButtonNames = new List<string> { "F", "E", "G" };
-        if (!string.IsNullOrEmpty(Config.AutoPickConfig.PickKey)
-            && Config.AutoPickConfig.PickKey.Length == 1
-            && char.IsUpper(Config.AutoPickConfig.PickKey[0])
-            && !_pickButtonNames.Contains(Config.AutoPickConfig.PickKey))
+        _pickButtonNames = CreatePickButtonNames();
+        Config.AccountChanged += _ => LoadAccountSettings();
+    }
+
+    /// <summary>切换账号后重新读取不能直接绑定到设置的部分。</summary>
+    private void LoadAccountSettings()
+    {
+        HangoutCharacter = Config.AutoSkipConfig.AutoHangoutCharacterChoose;
+        UpdateHangoutEndings();
+        UpdateAutoPickModeVisibility();
+        PickButtonNames = CreatePickButtonNames();
+        // 候选内容更新之后再让下拉框读取一次选中的值
+        OnPropertyChanged(nameof(Config));
+    }
+
+    /// <summary>可以选择的拾取按键：常用按键，加上用户在设置文件中自行填写的字母。</summary>
+    private List<string> CreatePickButtonNames()
+    {
+        List<string> names = [.. SettingChoices.PickKeys];
+        var key = Config.AutoPickConfig.PickKey;
+        if (key is { Length: 1 } && char.IsUpper(key[0]) && !names.Contains(key))
         {
-            _pickButtonNames.Add(Config.AutoPickConfig.PickKey);
+            names.Add(key);
         }
+
+        return names;
     }
 
     partial void OnHangoutCharacterChanged(string? value)
@@ -106,21 +124,22 @@ public partial class TriggerSettingsPageViewModel : ViewModel
     private void UpdateHangoutEndings()
     {
         var character = Config.AutoSkipConfig.AutoHangoutCharacterChoose;
+        // 更换候选内容时下拉框会先清空选中的结局，所以提前取出
+        var ending = Config.AutoSkipConfig.AutoHangoutEndChoose;
         HangoutEndings = !string.IsNullOrEmpty(character)
                          && HangoutConfig.Instance.HangoutEndings.TryGetValue(character, out var endings)
             ? endings
             : [];
 
-        if (!HangoutEndings.Contains(Config.AutoSkipConfig.AutoHangoutEndChoose))
-        {
-            Config.AutoSkipConfig.AutoHangoutEndChoose = HangoutEndings.Count > 0 ? HangoutEndings[0] : string.Empty;
-        }
+        Config.AutoSkipConfig.AutoHangoutEndChoose = HangoutEndings.Contains(ending)
+            ? ending
+            : HangoutEndings.Count > 0 ? HangoutEndings[0] : string.Empty;
     }
 
     [RelayCommand]
     private void OnOpenBlacklistModeConfig()
     {
-        var window = new AutoPickBlacklistConfigWindow(Config.AutoPickConfig)
+        var window = new AutoPickBlacklistConfigWindow(Config.Account)
         {
             Owner = Application.Current.MainWindow
         };
@@ -130,7 +149,7 @@ public partial class TriggerSettingsPageViewModel : ViewModel
     [RelayCommand]
     private void OnOpenWhitelistModeConfig()
     {
-        var window = new AutoPickWhitelistConfigWindow(Config.AutoPickConfig)
+        var window = new AutoPickWhitelistConfigWindow(Config.Account)
         {
             Owner = Application.Current.MainWindow
         };
@@ -209,6 +228,64 @@ public partial class TriggerSettingsPageViewModel : ViewModel
     }
 
     /// <summary>
+    /// 选择文件，把其中的神瞳与宝箱记录合并到当前账号
+    /// </summary>
+    [RelayCommand]
+    private void ImportMapPickups()
+    {
+        var i18n = I18nService.Instance;
+        var dialog = new OpenFileDialog
+        {
+            Title = i18n.Translate("导入神瞳与宝箱记录"),
+            Filter = "JSON (*.json)|*.json"
+        };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        try
+        {
+            var count = _mapPickups.Import(Config.Account, dialog.FileName);
+            Toast.Success(string.Format(i18n.Translate("已导入 {0} 条拾取记录"), count));
+        }
+        catch (Exception ex)
+        {
+            Toast.Error(string.Format(i18n.Translate("导入拾取记录失败：{0}"), ex.Message));
+        }
+    }
+
+    /// <summary>
+    /// 选择保存位置，导出当前账号的全部神瞳与宝箱记录
+    /// </summary>
+    [RelayCommand]
+    private void ExportMapPickups()
+    {
+        var i18n = I18nService.Instance;
+        var dialog = new SaveFileDialog
+        {
+            Title = i18n.Translate("导出神瞳与宝箱记录"),
+            Filter = "JSON (*.json)|*.json",
+            FileName = $"MapPickups-{DateTime.Now:yyyyMMdd-HHmmss}.json",
+            DefaultExt = ".json"
+        };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        try
+        {
+            var count = _mapPickups.Export(Config.Account, dialog.FileName);
+            Toast.Success(string.Format(i18n.Translate("已导出 {0} 条拾取记录"), count));
+        }
+        catch (Exception ex)
+        {
+            Toast.Error(string.Format(i18n.Translate("导出拾取记录失败：{0}"), ex.Message));
+        }
+    }
+
+    /// <summary>
     /// 在资源管理器中打开移动轨迹目录
     /// </summary>
     [RelayCommand]
@@ -221,7 +298,7 @@ public partial class TriggerSettingsPageViewModel : ViewModel
         }
         catch (Exception e)
         {
-            Toast.Error($"无法打开目录：{e.Message}");
+            Toast.Error(string.Format(I18nService.Instance.Translate("无法打开目录：{0}"), e.Message));
         }
     }
 

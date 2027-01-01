@@ -1,5 +1,6 @@
 <UserControl x:Class="BetterGenshinImpact.View.Controls.AccountRecordsInventoryView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              xmlns:b="http://schemas.microsoft.com/xaml/behaviors"
@@ -9,7 +10,7 @@
              Foreground="{DynamicResource TextFillColorPrimaryBrush}"
              ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
              ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
-    <!-- 只在页签显示期间读取所选账户的库存。 -->
+    <!-- 只在页签显示期间读取所选账号的库存。 -->
     <b:Interaction.Triggers>
         <b:EventTrigger EventName="Loaded">
             <b:InvokeCommandAction Command="{Binding ShowCommand, Mode=OneWay}" />
@@ -126,7 +127,7 @@
     <Grid>
         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
         <TextBlock Margin="0,0,0,8" TextWrapping="Wrap"
-                   Text="任务运行中：人工数据修改已锁定，任务上报及查看、搜索、排序不受影响。">
+                   Text="{i18n:T 任务运行中：人工数据修改已锁定，任务上报及查看、搜索、排序不受影响。}">
             <TextBlock.Style>
                 <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
                     <Setter Property="Visibility" Value="Collapsed" />
@@ -138,7 +139,7 @@
                 </Style>
             </TextBlock.Style>
         </TextBlock>
-        <!-- 工具栏：导入、更多操作、搜索与分类筛选；账户由账户窗口选择，这里不再提供选择。 -->
+        <!-- 工具栏：导入、更多操作、搜索与分类筛选；账号由“管理账号”窗口选择，这里不再提供选择。 -->
         <Grid Grid.Row="1" Margin="0,0,0,8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -146,59 +147,59 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <ui:Button Height="34" Margin="0,0,8,0" Content="导入库存" Icon="{ui:SymbolIcon ArrowDownload24}"
-                       ToolTip="从 JSON 文件导入这个账户的当前库存"
+            <ui:Button Height="34" Margin="0,0,8,0" Content="{i18n:T 导入库存}" Icon="{ui:SymbolIcon ArrowDownload24}"
+                       ToolTip="{i18n:T 从 JSON 文件导入这个账号的当前库存}"
                        Command="{Binding ImportCommand, Mode=OneWay}" IsEnabled="{Binding HasAccount, Mode=OneWay}" />
             <ui:DropDownButton Grid.Column="1" Height="34" Margin="0,0,12,0" Icon="{ui:SymbolIcon MoreHorizontal24}"
-                               ToolTip="更多操作" AutomationProperties.Name="更多库存操作">
+                               ToolTip="{i18n:T 更多操作}" AutomationProperties.Name="{i18n:T 更多库存操作}">
                 <ui:DropDownButton.Flyout>
                     <ContextMenu>
-                        <MenuItem Header="刷新库存" Command="{Binding Data.RefreshCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
-                        <MenuItem Header="事件记录…" Command="{Binding Data.OpenEventsCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="all"
+                        <MenuItem Header="{i18n:T 刷新库存}" Command="{Binding Data.RefreshCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
+                        <MenuItem Header="{i18n:T 事件记录…}" Command="{Binding Data.OpenEventsCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="all"
                                   IsEnabled="{Binding Data.HasAccount, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
-                        <MenuItem Header="新增库存记录…" Command="{Binding Data.AddCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}"
+                        <MenuItem Header="{i18n:T 新增库存记录…}" Command="{Binding Data.AddCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}"
                                   IsEnabled="{Binding Data.HasAccount, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
-                        <MenuItem Header="导出库存…" Command="{Binding Data.ExportCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}"
+                        <MenuItem Header="{i18n:T 导出库存…}" Command="{Binding Data.ExportCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}"
                                   IsEnabled="{Binding Data.HasAccount, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
-                        <MenuItem Header="清空库存记录…" Command="{Binding Data.ClearCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}"
+                        <MenuItem Header="{i18n:T 清空库存记录…}" Command="{Binding Data.ClearCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}"
                                   IsEnabled="{Binding Data.HasAccount, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
                         <Separator />
-                        <MenuItem Header="快照设置">
-                            <MenuItem Header="查看快照（未建设）" IsEnabled="False" />
+                        <MenuItem Header="{i18n:T 快照设置}">
+                            <MenuItem Header="{i18n:T 查看快照（未建设）}" IsEnabled="False" />
                             <Separator />
-                            <MenuItem Header="自动日期快照" IsCheckable="True"
+                            <MenuItem Header="{i18n:T 自动日期快照}" IsCheckable="True"
                                       IsChecked="{Binding Data.SnapshotsEnabled, Source={StaticResource InventoryProxy}, Mode=OneWay}"
                                       Command="{Binding Data.ToggleSnapshotsCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
-                            <MenuItem Header="快照保留数量…" Command="{Binding Data.SetRetentionCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="snapshots" />
+                            <MenuItem Header="{i18n:T 快照保留数量…}" Command="{Binding Data.SetRetentionCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="snapshots" />
                         </MenuItem>
                         <Separator />
-                        <MenuItem Header="优先显示来源名称" IsCheckable="True"
+                        <MenuItem Header="{i18n:T 优先显示来源名称}" IsCheckable="True"
                                   IsChecked="{Binding Data.PreferReadableSource, Source={StaticResource InventoryProxy}, Mode=OneWay}"
                                   Command="{Binding Data.ToggleSourceNamesCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
-                        <MenuItem Header="恢复默认栏宽" Command="{Binding Data.ResetColumnWidthsCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
+                        <MenuItem Header="{i18n:T 恢复默认栏宽}" Command="{Binding Data.ResetColumnWidthsCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
                         <Separator />
-                        <MenuItem Header="高级">
+                        <MenuItem Header="{i18n:T 高级}">
                             <!--  仅占位：未来可以考虑追溯来源的可靠性、来源的判断等。  -->
-                            <MenuItem Header="追踪来源提醒（未建设）" IsCheckable="True" IsChecked="False" IsEnabled="False"
-                                      ToolTip="功能尚未建设。" />
-                            <MenuItem Header="自定义提醒规则…" ToolTip="InventoryRules 可配置多条独立规则，每条使用自己的 Id、条件和 Message；保存后刷新或等待一分钟，示例默认禁用。"
+                            <MenuItem Header="{i18n:T 追踪来源提醒（未建设）}" IsCheckable="True" IsChecked="False" IsEnabled="False"
+                                      ToolTip="{i18n:T 功能尚未建设。}" />
+                            <MenuItem Header="{i18n:T 自定义提醒规则…}" ToolTip="{i18n:T InventoryRules 可配置多条独立规则，每条使用自己的 Id、条件和 Message；保存后刷新或等待一分钟，示例默认禁用。}"
                                       Command="{Binding Data.EditWarningRulesCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
-                            <MenuItem Header="查看物品字典…" Command="{Binding Data.ViewDictionaryCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="items" />
-                            <MenuItem Header="查看补充字典…" Command="{Binding Data.ViewDictionaryCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="user" />
-                            <MenuItem Header="查看来源字典…" Command="{Binding Data.ViewDictionaryCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="sources" />
+                            <MenuItem Header="{i18n:T 查看物品字典…}" Command="{Binding Data.ViewDictionaryCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="items" />
+                            <MenuItem Header="{i18n:T 查看补充字典…}" Command="{Binding Data.ViewDictionaryCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="user" />
+                            <MenuItem Header="{i18n:T 查看来源字典…}" Command="{Binding Data.ViewDictionaryCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="sources" />
                             <Separator />
-                            <MenuItem Header="来源记录保留数量…" Command="{Binding Data.SetRetentionCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="recent" />
-                            <MenuItem Header="事件保留数量…" Command="{Binding Data.SetRetentionCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="events" />
+                            <MenuItem Header="{i18n:T 来源记录保留数量…}" Command="{Binding Data.SetRetentionCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="recent" />
+                            <MenuItem Header="{i18n:T 事件保留数量…}" Command="{Binding Data.SetRetentionCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="events" />
                             <Separator />
-                            <MenuItem Header="使用图像缓存" IsCheckable="True"
-                                      ToolTip="所有账户共用；关闭仅停用图片缓存，不删除文件。"
+                            <MenuItem Header="{i18n:T 使用图像缓存}" IsCheckable="True"
+                                      ToolTip="{i18n:T 所有账号共用；关闭仅停用图片缓存，不删除文件。}"
                                       IsChecked="{Binding Data.UseImageCache, Source={StaticResource InventoryProxy}, Mode=OneWay}"
                                       Command="{Binding Data.ToggleImageCacheCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
-                            <MenuItem Header="无图像时显示行号" IsCheckable="True"
+                            <MenuItem Header="{i18n:T 无图像时显示行号}" IsCheckable="True"
                                       IsChecked="{Binding Data.ShowMissingIconRowNumbers, Source={StaticResource InventoryProxy}, Mode=OneWay}"
                                       Command="{Binding Data.ToggleMissingIconRowNumbersCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
-                            <MenuItem Header="清理所有图像缓存…" Command="{Binding Data.ClearIconCacheCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
-                            <MenuItem Header="恢复共用设置为预设值…" ToolTip="恢复库存设置、补充字典和提醒规则；各账户的库存不受影响。"
+                            <MenuItem Header="{i18n:T 清理所有图像缓存…}" Command="{Binding Data.ClearIconCacheCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
+                            <MenuItem Header="{i18n:T 恢复共用设置为预设值…}" ToolTip="{i18n:T 恢复库存设置、补充字典和提醒规则；各账号的库存不受影响。}"
                                       Command="{Binding Data.ResetToDefaultsCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
                         </MenuItem>
                     </ContextMenu>
@@ -206,9 +207,9 @@
             </ui:DropDownButton>
             <ui:TextBox Grid.Column="2" Height="34" MaxWidth="280" HorizontalAlignment="Stretch"
                         Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                        PlaceholderText="搜索物品名称或类型" Icon="{ui:SymbolIcon Search20}" />
-            <ui:DropDownButton Grid.Column="3" Height="34" Margin="8,0,0,0" ToolTip="筛选库存类型"
-                               AutomationProperties.Name="筛选库存类型">
+                        PlaceholderText="{i18n:T 搜索物品名称或类型}" Icon="{ui:SymbolIcon Search20}" />
+            <ui:DropDownButton Grid.Column="3" Height="34" Margin="8,0,0,0" ToolTip="{i18n:T 筛选库存类型}"
+                               AutomationProperties.Name="{i18n:T 筛选库存类型}">
                 <ui:DropDownButton.Icon>
                     <!-- 已按类型筛选时图标改用强调色。 -->
                     <ui:SymbolIcon Symbol="Filter24">
@@ -235,7 +236,7 @@
                         </ContextMenu.Resources>
                         <ContextMenu.ItemsSource>
                             <CompositeCollection>
-                                <MenuItem Header="全部类型" IsCheckable="True" StaysOpenOnClick="True"
+                                <MenuItem Header="{i18n:T 全部类型}" IsCheckable="True" StaysOpenOnClick="True"
                                           IsChecked="{Binding Data.AllCategoriesSelected, Source={StaticResource InventoryProxy}, Mode=TwoWay}" />
                                 <Separator />
                                 <CollectionContainer Collection="{Binding Data.Categories, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
@@ -243,9 +244,9 @@
                                 <MenuItem IsCheckable="False" IsChecked="False" StaysOpenOnClick="True">
                                     <MenuItem.Header>
                                         <StackPanel Orientation="Horizontal">
-                                            <ui:Button Content="重置" Icon="{ui:SymbolIcon ArrowClockwise24}" Margin="0,0,8,0"
+                                            <ui:Button Content="{i18n:T 重置}" Icon="{ui:SymbolIcon ArrowClockwise24}" Margin="0,0,8,0"
                                                        Command="{Binding Data.ResetCategoriesCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
-                                            <ui:Button Content="确认" Icon="{ui:SymbolIcon Checkmark16}">
+                                            <ui:Button Content="{i18n:T 确认}" Icon="{ui:SymbolIcon Checkmark16}">
                                                 <b:Interaction.Triggers>
                                                     <b:EventTrigger EventName="Click">
                                                         <behavior:CloseContainingMenuAction />
@@ -381,19 +382,19 @@
                         <Setter.Value>
                             <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}, Mode=OneWay}">
                                 <MenuItem Header="{Binding PriorActionText, Mode=OneWay}" Command="{Binding Data.TogglePriorCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" />
-                                <MenuItem Header="查看物品详情…" ToolTip="双击物品行也可查看最近来源记录" Command="{Binding Data.ShowRecentCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" />
-                                <MenuItem Header="修改数量 / 修订字典" Command="{Binding Data.EditCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" />
-                                <MenuItem Header="归档同类未受阻的完成事件" Command="{Binding Data.ArchiveCompletedEventsCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" Visibility="{Binding CanBatchArchive, Converter={StaticResource BoolVisibility}, Mode=OneWay}" />
-                                <MenuItem Header="查看异常" Command="{Binding Data.ShowStatusCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" IsEnabled="{Binding HasStatusLight, Mode=OneWay}" />
+                                <MenuItem Header="{i18n:T 查看物品详情…}" ToolTip="{i18n:T 双击物品行也可查看最近来源记录}" Command="{Binding Data.ShowRecentCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" />
+                                <MenuItem Header="{i18n:T 修改数量 / 修订字典}" Command="{Binding Data.EditCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" />
+                                <MenuItem Header="{i18n:T 归档同类未受阻的完成事件}" Command="{Binding Data.ArchiveCompletedEventsCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" Visibility="{Binding CanBatchArchive, Converter={StaticResource BoolVisibility}, Mode=OneWay}" />
+                                <MenuItem Header="{i18n:T 查看异常}" Command="{Binding Data.ShowStatusCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" IsEnabled="{Binding HasStatusLight, Mode=OneWay}" />
                                 <Separator />
-                                <MenuItem Header="显示过期时间" IsCheckable="True"
+                                <MenuItem Header="{i18n:T 显示过期时间}" IsCheckable="True"
                                           IsChecked="{Binding Data.ShowExpirationColumn, Source={StaticResource InventoryProxy}, Mode=OneWay}"
                                           Command="{Binding Data.ToggleExpirationColumnCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" />
                                 <Separator />
-                                <MenuItem Header="删除图像缓存" Command="{Binding Data.DeleteIconCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" />
-                                <MenuItem Header="上传图标…" Command="{Binding Data.UploadIconCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" />
+                                <MenuItem Header="{i18n:T 删除图像缓存}" Command="{Binding Data.DeleteIconCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" />
+                                <MenuItem Header="{i18n:T 上传图标…}" Command="{Binding Data.UploadIconCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" />
                                 <Separator />
-                                <MenuItem Header="删除此物品记录" Command="{Binding Data.DeleteCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" />
+                                <MenuItem Header="{i18n:T 删除此物品记录}" Command="{Binding Data.DeleteCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" />
                             </ContextMenu>
                         </Setter.Value>
                     </Setter>
@@ -402,7 +403,7 @@
             <DataGrid.Columns>
                 <DataGridTemplateColumn Width="36" MinWidth="36" MaxWidth="36" CanUserResize="False" CanUserSort="False">
                     <DataGridTemplateColumn.Header>
-                        <Grid Width="36" Height="36" ToolTip="物品图标">
+                        <Grid Width="36" Height="36" ToolTip="{i18n:T 物品图标}">
                             <ui:SymbolIcon Symbol="Box24" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                         </Grid>
@@ -465,10 +466,10 @@
                         </Grid>
                     </DataTemplate></DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <!-- 账户窗口右侧较窄时各列先压缩到最小宽度，仍放不下时使用横向滚动；最小宽度保证名称和时间可读。 -->
-                <DataGridTextColumn Header="名称" Binding="{Binding Name, Mode=OneWay}" SortMemberPath="ItemNameSortKey" ElementStyle="{StaticResource InventoryName}" Width="156" MinWidth="120" />
-                <DataGridTextColumn Header="类型" Binding="{Binding Category, Mode=OneWay}" ElementStyle="{StaticResource InventoryText}" Width="112" MinWidth="64" />
-                <DataGridTemplateColumn Header="库存" SortMemberPath="Quantity" HeaderStyle="{StaticResource InventoryQuantityHeader}" Width="96" MinWidth="64">
+                <!-- “管理账号”窗口右侧较窄时各列先压缩到最小宽度，仍放不下时使用横向滚动；最小宽度保证名称和时间可读。 -->
+                <DataGridTextColumn Header="{i18n:T 名称}" Binding="{Binding Name, Mode=OneWay}" SortMemberPath="ItemNameSortKey" ElementStyle="{StaticResource InventoryName}" Width="156" MinWidth="120" />
+                <DataGridTextColumn Header="{i18n:T 类型}" Binding="{Binding Category, Mode=OneWay}" ElementStyle="{StaticResource InventoryText}" Width="112" MinWidth="64" />
+                <DataGridTemplateColumn Header="{i18n:T 库存}" SortMemberPath="Quantity" HeaderStyle="{StaticResource InventoryQuantityHeader}" Width="96" MinWidth="64">
                     <DataGridTemplateColumn.CellTemplate><DataTemplate>
                         <Grid ClipToBounds="True">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -483,7 +484,7 @@
                         </Grid>
                     </DataTemplate></DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTemplateColumn Header="记录时间" SortMemberPath="RecordedAt" Width="104" MinWidth="96">
+                <DataGridTemplateColumn Header="{i18n:T 记录时间}" SortMemberPath="RecordedAt" Width="104" MinWidth="96">
                     <DataGridTemplateColumn.CellTemplate><DataTemplate>
                         <TextBlock Style="{StaticResource InventoryText}" ToolTip="{Binding TimeText, Mode=OneWay}">
                             <TextBlock.Text>
@@ -495,21 +496,21 @@
                         </TextBlock>
                     </DataTemplate></DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTemplateColumn Header="过期时间" Width="160" MinWidth="80" SortMemberPath="EarliestExpiration"
+                <DataGridTemplateColumn Header="{i18n:T 过期时间}" Width="160" MinWidth="80" SortMemberPath="EarliestExpiration"
                     Visibility="{Binding Data.ShowExpirationColumn, Source={StaticResource InventoryProxy}, Converter={StaticResource BoolVisibility}, Mode=OneWay}">
                     <DataGridTemplateColumn.CellTemplate><DataTemplate>
                         <TextBlock Text="{Binding ExpirationText, Mode=OneWay}" ToolTip="{Binding ExpirationDetails, Mode=OneWay}" Style="{StaticResource InventoryText}" />
                     </DataTemplate></DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTemplateColumn Header="来源" Width="*" MinWidth="88" CanUserResize="True" SortMemberPath="SourceName">
+                <DataGridTemplateColumn Header="{i18n:T 来源}" Width="*" MinWidth="88" CanUserResize="True" SortMemberPath="SourceName">
                     <DataGridTemplateColumn.CellTemplate><DataTemplate>
                         <TextBlock Text="{Binding SourceName, Mode=OneWay}" ToolTip="{Binding SourceReference, Mode=OneWay}" Style="{StaticResource InventoryText}" />
                     </DataTemplate></DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTemplateColumn Header="状态" Width="44" MinWidth="44" MaxWidth="44" CanUserResize="False" CanUserReorder="False" SortMemberPath="StateRank">
+                <DataGridTemplateColumn Header="{i18n:T 状态}" Width="44" MinWidth="44" MaxWidth="44" CanUserResize="False" CanUserReorder="False" SortMemberPath="StateRank">
                     <DataGridTemplateColumn.CellTemplate><DataTemplate>
                         <Button Style="{StaticResource ErrorButton}" Visibility="{Binding HasStatusLight, Converter={StaticResource BoolVisibility}, Mode=OneWay}"
-                                AutomationProperties.Name="查看库存状态"
+                                AutomationProperties.Name="{i18n:T 查看库存状态}"
                                 Command="{Binding Data.ShowStatusCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}">
                             <b:Interaction.Triggers>
                                 <b:EventTrigger EventName="MouseEnter">
@@ -568,10 +569,10 @@
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Text="{Binding Details, Mode=OneWay}" TextWrapping="Wrap" Margin="0,0,8,0" VerticalAlignment="Bottom" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                             <WrapPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Bottom">
-                                            <ui:Button Padding="8,2" MinHeight="24" Content="打开 log" Margin="0,0,6,0" Command="{Binding Data.OpenNoticeCardEventsCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" />
-                                            <ui:Button Padding="8,2" MinHeight="24" Content="舍弃" Margin="0,0,6,0" Command="{Binding Data.ResolveNoticeCardCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" Visibility="{Binding CanResolve, Converter={StaticResource BoolVisibility}, Mode=OneWay}" />
-                                            <ui:Button Padding="8,2" MinHeight="24" Content="归档" Margin="0,0,6,0" Command="{Binding Data.ArchiveNoticeCardCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" Visibility="{Binding CanArchive, Converter={StaticResource BoolVisibility}, Mode=OneWay}" />
-                                            <ui:Button Padding="8,2" MinHeight="24" Content="批量归档" Command="{Binding Data.ArchiveNoticeCardBatchCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" Visibility="{Binding CanBatchArchive, Converter={StaticResource BoolVisibility}, Mode=OneWay}" ToolTip="归档本账户中未受阻的同类完成事件。" />
+                                            <ui:Button Padding="8,2" MinHeight="24" Content="{i18n:T 打开 log}" Margin="0,0,6,0" Command="{Binding Data.OpenNoticeCardEventsCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" />
+                                            <ui:Button Padding="8,2" MinHeight="24" Content="{i18n:T 舍弃}" Margin="0,0,6,0" Command="{Binding Data.ResolveNoticeCardCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" Visibility="{Binding CanResolve, Converter={StaticResource BoolVisibility}, Mode=OneWay}" />
+                                            <ui:Button Padding="8,2" MinHeight="24" Content="{i18n:T 归档}" Margin="0,0,6,0" Command="{Binding Data.ArchiveNoticeCardCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" Visibility="{Binding CanArchive, Converter={StaticResource BoolVisibility}, Mode=OneWay}" />
+                                            <ui:Button Padding="8,2" MinHeight="24" Content="{i18n:T 批量归档}" Command="{Binding Data.ArchiveNoticeCardBatchCommand, Source={StaticResource InventoryProxy}, Mode=OneWay}" CommandParameter="{Binding Mode=OneWay}" Visibility="{Binding CanBatchArchive, Converter={StaticResource BoolVisibility}, Mode=OneWay}" ToolTip="{i18n:T 归档本账号中未受阻的同类完成事件。}" />
                                             </WrapPanel>
                                         </Grid>
                                     </StackPanel>
@@ -582,8 +583,8 @@
                 </ScrollViewer>
                 </StackPanel>
                 <ui:Button HorizontalAlignment="Right" VerticalAlignment="Top" Width="24" Height="24" MinWidth="0" MinHeight="0" Padding="0"
-                           Icon="{ui:SymbolIcon Dismiss16}" Appearance="Transparent" ToolTip="收起全部提示，不归档事件"
-                           AutomationProperties.Name="关闭通知" Command="{Binding CloseNoticeCommand, Mode=OneWay}" />
+                           Icon="{ui:SymbolIcon Dismiss16}" Appearance="Transparent" ToolTip="{i18n:T 收起全部提示，不归档事件}"
+                           AutomationProperties.Name="{i18n:T 关闭通知}" Command="{Binding CloseNoticeCommand, Mode=OneWay}" />
             </Grid>
         </Border>
         <TextBlock Grid.Row="4" Margin="4,6,4,0" FontSize="12"

@@ -3,16 +3,18 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:b="http://schemas.microsoft.com/xaml/behaviors"
                  xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior"
+                 xmlns:agent="clr-namespace:BetterGenshinImpact.View.Controls.Agent"
                  xmlns:controls="clr-namespace:BetterGenshinImpact.View.Controls"
                  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
                  xmlns:markup="clr-namespace:BetterGenshinImpact.Markup"
                  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
                  xmlns:pages="clr-namespace:BetterGenshinImpact.View.Pages"
+                 xmlns:sidePanel="clr-namespace:BetterGenshinImpact.View.Controls.SidePanel"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  xmlns:viewModel="clr-namespace:BetterGenshinImpact.ViewModel"
                  xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
-                 Title="{Binding WindowTitle, Mode=OneWay}"
-                 Icon="{Binding InstanceIconSource, Mode=OneWay}"
+                 Title="{i18n:T 'BetterGI · 更好的原神 · {0}', Argument={Binding VersionText, Mode=OneWay}}"
+                 Icon="pack://application:,,,/Resources/Images/logo.png"
                  Width="1050"
                  Height="700"
                  d:Background="#D2D2D2"
@@ -33,25 +35,14 @@
             <ContextMenu.DataContext>
                 <markup:ServiceLocator Type="{x:Type viewModel:NotifyIconViewModel}" />
             </ContextMenu.DataContext>
-            <ui:MenuItem Header="{Binding InstanceDisplayName, Mode=OneWay}"
-                         IsEnabled="False"
-                         Visibility="{Binding IsInstanceIdentityVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <ui:MenuItem.Icon>
-                    <Ellipse Width="12"
-                             Height="12"
-                             Fill="{Binding InstanceAccentBrush, Mode=OneWay}" />
-                </ui:MenuItem.Icon>
-            </ui:MenuItem>
-            <Separator Visibility="{Binding IsInstanceIdentityVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
             <ui:MenuItem Command="{Binding ShowOrHideCommand}"
-                         Header="{i18n:T 显示或隐藏此实例窗口}"
+                         Header="{i18n:T 显示或隐藏主窗口}"
                          Icon="{ui:SymbolIcon Window24}" />
             <Separator />
             <ui:MenuItem Command="{Binding OpenChildSessionWindowCommand}"
                           Header="{i18n:T 桌面分身}"
-                          Icon="{ui:SymbolIcon DesktopCursor24}"
-                          Visibility="{Binding IsPrimaryInstance, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-            <!--  悬浮小窗：只在主实例提供  -->
+                          Icon="{ui:SymbolIcon DesktopCursor24}" />
+            <!--  悬浮小窗  -->
             <ui:MenuItem Header="{i18n:T 悬浮小窗}"
                          Icon="{ui:SymbolIcon VideoClip24}"
                          Visibility="{Binding IsGuideWindowAvailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
@@ -69,14 +60,13 @@
                              Header="{i18n:T 小窗设置}"
                              Icon="{ui:SymbolIcon Settings24}" />
             </ui:MenuItem>
-            <Separator Visibility="{Binding IsPrimaryInstance, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            <Separator />
             <ui:MenuItem Command="{Binding CheckUpdateCommand}"
                          Header="{i18n:T 检查更新}"
-                         Icon="{ui:SymbolIcon ArrowAutofitUp24}"
-                         Visibility="{Binding IsPrimaryInstance, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-            <Separator Visibility="{Binding IsPrimaryInstance, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                         Icon="{ui:SymbolIcon ArrowAutofitUp24}" />
+            <Separator />
             <ui:MenuItem Command="{Binding ExitCommand}"
-                         Header="{Binding ExitMenuText, Mode=OneWay}"
+                         Header="{i18n:T 退出 BetterGI}"
                          Icon="{ui:SymbolIcon Dismiss24}" />
         </ContextMenu>
     </Window.Resources>
@@ -97,284 +87,309 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-        </Grid.ColumnDefinitions>
 
         <!-- 自定义背景图层：置于最底层（首个子元素），覆盖标题栏与内容区，不响应鼠标 -->
         <Image Grid.Row="0"
                Grid.RowSpan="2"
-               Grid.Column="0"
-               Grid.ColumnSpan="2"
                IsHitTestVisible="False"
                Opacity="{Binding Config.CommonConfig.MainBackgroundOpacity, FallbackValue=0.35}"
                Source="{Binding MainBackgroundSource, TargetNullValue={x:Null}}"
                Stretch="{Binding Config.CommonConfig.MainBackgroundStretch, FallbackValue=UniformToFill}"
                Visibility="{Binding IsMainBackgroundVisible, Converter={StaticResource BooleanToVisibilityConverter}}" />
 
-        <ui:NavigationView x:Name="RootNavigation"
-                           Grid.Column="0"
-                           Grid.Row="1"
-                           IsBackButtonVisible="Collapsed"
-                           IsPaneToggleVisible="True"
-                           IsTopSeparatorVisible="False"
-                           IsFooterSeparatorVisible="False"
-                           OpenPaneLength="160">
-            <b:Interaction.Behaviors>
-                <behavior:AnimatedNavigationSelectionIndicatorBehavior />
-            </b:Interaction.Behaviors>
-            <ui:NavigationView.MenuItems>
-                <ui:NavigationViewItem Content="{i18n:T 启动}"
-                                       NavigationCacheMode="Enabled"
-                                       TargetPageType="{x:Type pages:HomePage}">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:SymbolIcon Symbol="Play24" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
+        <!--  页面与右侧的 AI 助手：打开助手时加宽窗口，页面的宽度不变  -->
+        <sidePanel:SidePanelHost Grid.Row="1"
+                                 IsOpen="{Binding AgentSidePanel.Panel.IsOpen, Mode=OneWay}"
+                                 IsSideHidden="{Binding AgentSidePanel.Panel.IsOnAgentPage, Mode=OneWay}">
+            <ui:NavigationView x:Name="RootNavigation"
+                               IsBackButtonVisible="Collapsed"
+                               IsPaneToggleVisible="True"
+                               IsTopSeparatorVisible="False"
+                               IsFooterSeparatorVisible="False"
+                               OpenPaneLength="160">
+                <b:Interaction.Behaviors>
+                    <behavior:AnimatedNavigationSelectionIndicatorBehavior />
+                </b:Interaction.Behaviors>
+                <b:Interaction.Triggers>
+                    <b:EventTrigger EventName="Navigated">
+                        <b:InvokeCommandAction Command="{Binding AgentSidePanel.ChangePageCommand, Mode=OneWay}" PassEventArgsToCommand="True" />
+                    </b:EventTrigger>
+                </b:Interaction.Triggers>
+                <ui:NavigationView.MenuItems>
+                    <ui:NavigationViewItem Content="{i18n:T 启动}"
+                                           NavigationCacheMode="Enabled"
+                                           TargetPageType="{x:Type pages:HomePage}">
+                        <ui:NavigationViewItem.Icon>
+                            <ui:SymbolIcon Symbol="Play24" />
+                        </ui:NavigationViewItem.Icon>
+                    </ui:NavigationViewItem>
 
-                <ui:NavigationViewItem Content="{i18n:T 实时触发}"
-                                       NavigationCacheMode="Enabled"
-                                       TargetPageType="{x:Type pages:TriggerSettingsPage}">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:SymbolIcon Symbol="Timer24" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
+                    <!--  AI 助手，见 Docs/design/ai-agent.md  -->
+                    <ui:NavigationViewItem Content="{i18n:T AI 助手}"
+                                           NavigationCacheMode="Enabled"
+                                           TargetPageType="{x:Type pages:AgentPage}">
+                        <ui:NavigationViewItem.Icon>
+                            <ui:SymbolIcon Symbol="ChatSparkle24" />
+                        </ui:NavigationViewItem.Icon>
+                    </ui:NavigationViewItem>
 
-                <!--  快速运行：搜到素材或脚本直接跑，不需要任务计划，见 Docs/design/quick-run.md  -->
-                <ui:NavigationViewItem Content="{i18n:T 快速运行}"
-                                       NavigationCacheMode="Enabled"
-                                       TargetPageType="{x:Type pages:QuickRunPage}">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:SymbolIcon Symbol="Flash24" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
+                    <ui:NavigationViewItem Content="{i18n:T 实时触发}"
+                                           NavigationCacheMode="Enabled"
+                                           TargetPageType="{x:Type pages:TriggerSettingsPage}">
+                        <ui:NavigationViewItem.Icon>
+                            <ui:SymbolIcon Symbol="Timer24" />
+                        </ui:NavigationViewItem.Icon>
+                    </ui:NavigationViewItem>
 
-                <ui:NavigationViewItem Content="{i18n:T 独立任务}"
-                                       NavigationCacheMode="Enabled"
-                                       TargetPageType="{x:Type pages:TaskSettingsPage}">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:SymbolIcon Symbol="TaskListSquareLtr24" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
+                    <!--  快速运行：搜到素材或脚本直接跑，不需要任务计划，见 Docs/design/quick-run.md  -->
+                    <ui:NavigationViewItem Content="{i18n:T 快速运行}"
+                                           NavigationCacheMode="Enabled"
+                                           TargetPageType="{x:Type pages:QuickRunPage}">
+                        <ui:NavigationViewItem.Icon>
+                            <ui:SymbolIcon Symbol="Flash24" />
+                        </ui:NavigationViewItem.Icon>
+                    </ui:NavigationViewItem>
 
-                <ui:NavigationViewItem Content="{i18n:T 任务计划}"
-                                       NavigationCacheMode="Enabled"
-                                       TargetPageType="{x:Type pages:PuloniaTaskPlanPage}">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:SymbolIcon Symbol="BranchFork24" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
+                    <ui:NavigationViewItem Content="{i18n:T 独立任务}"
+                                           NavigationCacheMode="Enabled"
+                                           TargetPageType="{x:Type pages:TaskSettingsPage}">
+                        <ui:NavigationViewItem.Icon>
+                            <ui:SymbolIcon Symbol="TaskListSquareLtr24" />
+                        </ui:NavigationViewItem.Icon>
+                    </ui:NavigationViewItem>
 
-                <!-- 新一条龙只是 Pulonia 任务计划的独立界面包装；验收前保留全部旧入口。 -->
-                <ui:NavigationViewItem Content="新一条龙"
-                                       NavigationCacheMode="Enabled"
-                                       TargetPageType="{x:Type pages:PuloniaOneDragonPage}">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:SymbolIcon Symbol="AnimalTurtle24" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
+                    <ui:NavigationViewItem Content="{i18n:T 任务计划}"
+                                           NavigationCacheMode="Enabled"
+                                           TargetPageType="{x:Type pages:PuloniaTaskPlanPage}">
+                        <ui:NavigationViewItem.Icon>
+                            <ui:SymbolIcon Symbol="BranchFork24" />
+                        </ui:NavigationViewItem.Icon>
+                    </ui:NavigationViewItem>
 
-                <!--<ui:NavigationViewItemSeparator />-->
+                    <!-- 新一条龙只是 Pulonia 任务计划的独立界面包装；验收前保留全部旧入口。 -->
+                    <ui:NavigationViewItem Content="{i18n:T 新一条龙}"
+                                           NavigationCacheMode="Enabled"
+                                           TargetPageType="{x:Type pages:PuloniaOneDragonPage}">
+                        <ui:NavigationViewItem.Icon>
+                            <ui:SymbolIcon Symbol="AnimalTurtle24" />
+                        </ui:NavigationViewItem.Icon>
+                    </ui:NavigationViewItem>
 
-                <ui:NavigationViewItem Content="{i18n:T 一条龙}"
-                                       NavigationCacheMode="Enabled"
-                                       TargetPageType="{x:Type pages:OneDragonFlowPage}">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:SymbolIcon Symbol="AnimalTurtle24" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
+                    <!--<ui:NavigationViewItemSeparator />-->
 
-                <ui:NavigationViewItem Content="{i18n:T 全自动}">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:SymbolIcon Symbol="Bot24" />
-                    </ui:NavigationViewItem.Icon>
-                    <ui:NavigationViewItem.MenuItems>
+                    <ui:NavigationViewItem Content="{i18n:T 全自动}">
+                        <ui:NavigationViewItem.Icon>
+                            <ui:SymbolIcon Symbol="Bot24" />
+                        </ui:NavigationViewItem.Icon>
+                        <ui:NavigationViewItem.MenuItems>
 
-                        <!--<ui:NavigationViewItemSeparator />-->
-                        <!--  ConvertRange20  -->
-                        <ui:NavigationViewItem Content="{i18n:T 调度器}"
-                                               NavigationCacheMode="Enabled"
-                                               TargetPageType="{x:Type pages:ScriptControlPage}">
-                            <ui:NavigationViewItem.Icon>
-                                <ui:SymbolIcon Symbol="DeveloperBoard24" />
-                            </ui:NavigationViewItem.Icon>
-                        </ui:NavigationViewItem>
-                        <!--  WebAsset24 | DocumentJs16 | Script16  -->
-                        <ui:NavigationViewItem Content="{i18n:T JS 脚本}"
-                                               NavigationCacheMode="Enabled"
-                                               TargetPageType="{x:Type pages:JsListPage}">
-                            <ui:NavigationViewItem.Icon>
-                                <ui:SymbolIcon Symbol="DocumentJs16" />
-                            </ui:NavigationViewItem.Icon>
-                        </ui:NavigationViewItem>
-                        <!--  Map24  -->
-                        <ui:NavigationViewItem Content="{i18n:T 地图追踪}"
-                                               NavigationCacheMode="Enabled"
-                                               TargetPageType="{x:Type pages:MapPathingPage}">
-                            <ui:NavigationViewItem.Icon>
-                                <ui:SymbolIcon Symbol="Map24" />
-                            </ui:NavigationViewItem.Icon>
-                        </ui:NavigationViewItem>
-                        <!--  Script16  -->
-                        <ui:NavigationViewItem Content="{i18n:T 录制回放}"
-                                               NavigationCacheMode="Enabled"
-                                               TargetPageType="{x:Type pages:KeyMouseRecordPage}">
-                            <ui:NavigationViewItem.Icon>
-                                <ui:SymbolIcon Symbol="Record24" />
-                            </ui:NavigationViewItem.Icon>
-                        </ui:NavigationViewItem>
-                    </ui:NavigationViewItem.MenuItems>
-                </ui:NavigationViewItem>
+                            <!--<ui:NavigationViewItemSeparator />-->
+                            <ui:NavigationViewItem Content="{i18n:T 一条龙}"
+                                                   NavigationCacheMode="Enabled"
+                                                   TargetPageType="{x:Type pages:OneDragonFlowPage}">
+                                <ui:NavigationViewItem.Icon>
+                                    <ui:SymbolIcon Symbol="AnimalTurtle24" />
+                                </ui:NavigationViewItem.Icon>
+                            </ui:NavigationViewItem>
+                            <!--  ConvertRange20  -->
+                            <ui:NavigationViewItem Content="{i18n:T 调度器}"
+                                                   NavigationCacheMode="Enabled"
+                                                   TargetPageType="{x:Type pages:ScriptControlPage}">
+                                <ui:NavigationViewItem.Icon>
+                                    <ui:SymbolIcon Symbol="DeveloperBoard24" />
+                                </ui:NavigationViewItem.Icon>
+                            </ui:NavigationViewItem>
+                            <!--  WebAsset24 | DocumentJs16 | Script16  -->
+                            <ui:NavigationViewItem Content="{i18n:T JS 脚本}"
+                                                   NavigationCacheMode="Enabled"
+                                                   TargetPageType="{x:Type pages:JsListPage}">
+                                <ui:NavigationViewItem.Icon>
+                                    <ui:SymbolIcon Symbol="DocumentJs16" />
+                                </ui:NavigationViewItem.Icon>
+                            </ui:NavigationViewItem>
+                            <!--  Map24  -->
+                            <ui:NavigationViewItem Content="{i18n:T 地图追踪}"
+                                                   NavigationCacheMode="Enabled"
+                                                   TargetPageType="{x:Type pages:MapPathingPage}">
+                                <ui:NavigationViewItem.Icon>
+                                    <ui:SymbolIcon Symbol="Map24" />
+                                </ui:NavigationViewItem.Icon>
+                            </ui:NavigationViewItem>
+                        </ui:NavigationViewItem.MenuItems>
+                    </ui:NavigationViewItem>
 
-                <ui:NavigationViewItem Content="{i18n:T 辅助工具}">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:SymbolIcon Symbol="BoxToolbox24" />
-                    </ui:NavigationViewItem.Icon>
-                    <ui:NavigationViewItem.MenuItems>
-                        <ui:NavigationViewItem Content="{i18n:T 辅助操控}"
-                                               NavigationCacheMode="Enabled"
-                                               TargetPageType="{x:Type pages:MacroSettingsPage}">
-                            <ui:NavigationViewItem.Icon>
-                                <ui:SymbolIcon Symbol="XboxController24" />
-                            </ui:NavigationViewItem.Icon>
-                        </ui:NavigationViewItem>
+                    <ui:NavigationViewItem Content="{i18n:T 辅助工具}">
+                        <ui:NavigationViewItem.Icon>
+                            <ui:SymbolIcon Symbol="BoxToolbox24" />
+                        </ui:NavigationViewItem.Icon>
+                        <ui:NavigationViewItem.MenuItems>
+                            <ui:NavigationViewItem Content="{i18n:T 辅助操控}"
+                                                   NavigationCacheMode="Enabled"
+                                                   TargetPageType="{x:Type pages:MacroSettingsPage}">
+                                <ui:NavigationViewItem.Icon>
+                                    <ui:SymbolIcon Symbol="XboxController24" />
+                                </ui:NavigationViewItem.Icon>
+                            </ui:NavigationViewItem>
 
-                        <!--  按键宏：不识图的键鼠宏，见 Docs/design/key-macro.md  -->
-                        <ui:NavigationViewItem Content="{i18n:T 按键宏}"
-                                               NavigationCacheMode="Enabled"
-                                               TargetPageType="{x:Type pages:KeyMacroPage}">
-                            <ui:NavigationViewItem.Icon>
-                                <ui:SymbolIcon Symbol="KeyboardLayoutFloat24" />
-                            </ui:NavigationViewItem.Icon>
-                        </ui:NavigationViewItem>
+                            <!--  按键宏：不识图的键鼠宏，见 Docs/design/key-macro.md  -->
+                            <ui:NavigationViewItem Content="{i18n:T 按键宏}"
+                                                   NavigationCacheMode="Enabled"
+                                                   TargetPageType="{x:Type pages:KeyMacroPage}">
+                                <ui:NavigationViewItem.Icon>
+                                    <ui:SymbolIcon Symbol="KeyboardLayoutFloat24" />
+                                </ui:NavigationViewItem.Icon>
+                            </ui:NavigationViewItem>
 
-                        <ui:NavigationViewItem Content="{i18n:T 自动演奏}"
-                                               NavigationCacheMode="Enabled"
-                                               TargetPageType="{x:Type pages:MusicPage}">
-                            <ui:NavigationViewItem.Icon>
-                                <ui:SymbolIcon Symbol="MusicNote224" />
-                            </ui:NavigationViewItem.Icon>
-                        </ui:NavigationViewItem>
+                            <!--  Script16  -->
+                            <ui:NavigationViewItem Content="{i18n:T 录制回放}"
+                                                   NavigationCacheMode="Enabled"
+                                                   TargetPageType="{x:Type pages:KeyMouseRecordPage}">
+                                <ui:NavigationViewItem.Icon>
+                                    <ui:SymbolIcon Symbol="Record24" />
+                                </ui:NavigationViewItem.Icon>
+                            </ui:NavigationViewItem>
 
-                        <ui:NavigationViewItem Content="{i18n:T 悬浮小窗}"
-                                               NavigationCacheMode="Enabled"
-                                               TargetPageType="{x:Type pages:GuideWindowSettingsPage}">
-                            <ui:NavigationViewItem.Icon>
-                                <ui:SymbolIcon Symbol="VideoClip24" />
-                            </ui:NavigationViewItem.Icon>
-                        </ui:NavigationViewItem>
-                    </ui:NavigationViewItem.MenuItems>
-                </ui:NavigationViewItem>
+                            <ui:NavigationViewItem Content="{i18n:T 自动演奏}"
+                                                   NavigationCacheMode="Enabled"
+                                                   TargetPageType="{x:Type pages:MusicPage}">
+                                <ui:NavigationViewItem.Icon>
+                                    <ui:SymbolIcon Symbol="MusicNote224" />
+                                </ui:NavigationViewItem.Icon>
+                            </ui:NavigationViewItem>
 
-                <ui:NavigationViewItem Content="{i18n:T 快捷键}"
-                                       NavigationCacheMode="Enabled"
-                                       TargetPageType="{x:Type pages:HotKeyPage}">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:SymbolIcon Symbol="Flash24" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-                <!--<ui:NavigationViewItem Content="按键绑定"
-                                       NavigationCacheMode="Enabled"
-                                       TargetPageType="{x:Type pages:KeyBindingsSettingsPage}" Cursor="Hand">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:SymbolIcon Symbol="KeyboardMouse16" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>-->
-                <ui:NavigationViewItem Content="{i18n:T 通知}"
-                                       NavigationCacheMode="Enabled"
-                                       TargetPageType="{x:Type pages:NotificationSettingsPage}">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:SymbolIcon Symbol="Alert24" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-            </ui:NavigationView.MenuItems>
-            <ui:NavigationView.FooterMenuItems>
-                <!--  插件：功能选择与插件管理，见 Docs/design/plugin-system.md 第 13 节  -->
-                <ui:NavigationViewItem Content="{i18n:T 插件}"
-                                       NavigationCacheMode="Enabled"
-                                       TargetPageType="{x:Type pages:PluginsPage}">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:SymbolIcon Symbol="PuzzlePiece24" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-                <ui:NavigationViewItem Content="{i18n:T 设置}"
-                                       NavigationCacheMode="Enabled"
-                                       TargetPageType="{x:Type pages:CommonSettingsPage}">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:SymbolIcon Symbol="Settings24" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-            </ui:NavigationView.FooterMenuItems>
+                            <ui:NavigationViewItem Content="{i18n:T 悬浮小窗}"
+                                                   NavigationCacheMode="Enabled"
+                                                   TargetPageType="{x:Type pages:GuideWindowSettingsPage}">
+                                <ui:NavigationViewItem.Icon>
+                                    <ui:SymbolIcon Symbol="VideoClip24" />
+                                </ui:NavigationViewItem.Icon>
+                            </ui:NavigationViewItem>
+                        </ui:NavigationViewItem.MenuItems>
+                    </ui:NavigationViewItem>
 
-            <ui:NavigationView.ContentOverlay>
-                <Grid>
-                    <!-- 兑换码更新通知卡片 -->
-                    <Border CornerRadius="8"
-                            MinWidth="240"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Top"
-                            Margin="0,8,12,0"
-                            Cursor="Hand"
-                            Visibility="{Binding IsRedeemCodeInfoBarOpen, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}">
-                        <b:Interaction.Triggers>
-                            <b:EventTrigger EventName="MouseLeftButtonDown">
-                                <b:InvokeCommandAction Command="{Binding OpenFeedCommand}" />
-                            </b:EventTrigger>
-                        </b:Interaction.Triggers>
-                        <Border.Effect>
-                            <DropShadowEffect Color="Black" Opacity="0.2" ShadowDepth="2" BlurRadius="16"/>
-                        </Border.Effect>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="4"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0"
-                                    Background="{DynamicResource SystemAccentColorPrimaryBrush}"
-                                    CornerRadius="4,0,0,4"/>
-                            <Border Grid.Column="1"
-                                    Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
-                                    CornerRadius="0"
-                                    Padding="14,12">
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock FontSize="13"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                                               Text="{i18n:T 🎁 有新的兑换码可用}"/>
-                                    <TextBlock FontSize="12"
-                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                               Margin="0,4,0,0"
-                                               TextWrapping="Wrap"
-                                               Text="{i18n:T 点击查看详情}"/>
-                                </StackPanel>
-                            </Border>
-                            <!-- 右侧关闭按钮区域 -->
-                            <Border Grid.Column="2"
-                                    Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
-                                    CornerRadius="0,4,4,0"
-                                    Padding="6,0,8,0">
-                                <ui:Button Width="28" Height="28"
-                                           Padding="0"
-                                           VerticalAlignment="Center"
-                                           Background="Transparent"
-                                           BorderBrush="Transparent"
-                                           CornerRadius="4"
-                                           Icon="{ui:SymbolIcon Dismiss16}"
-                                           Command="{Binding DismissRedeemCodeCommand}"
-                                           ToolTip="{i18n:T 关闭}" />
-                            </Border>
-                        </Grid>
-                    </Border>
-                    <ui:SnackbarPresenter x:Name="SnackbarPresenter" />
-                </Grid>
-            </ui:NavigationView.ContentOverlay>
-        </ui:NavigationView>
+                    <ui:NavigationViewItem Content="{i18n:T 快捷键}"
+                                           NavigationCacheMode="Enabled"
+                                           TargetPageType="{x:Type pages:HotKeyPage}">
+                        <ui:NavigationViewItem.Icon>
+                            <ui:SymbolIcon Symbol="Flash24" />
+                        </ui:NavigationViewItem.Icon>
+                    </ui:NavigationViewItem>
+                    <!--<ui:NavigationViewItem Content="按键绑定"
+                                           NavigationCacheMode="Enabled"
+                                           TargetPageType="{x:Type pages:KeyBindingsSettingsPage}" Cursor="Hand">
+                        <ui:NavigationViewItem.Icon>
+                            <ui:SymbolIcon Symbol="KeyboardMouse16" />
+                        </ui:NavigationViewItem.Icon>
+                    </ui:NavigationViewItem>-->
+                    <ui:NavigationViewItem Content="{i18n:T 通知}"
+                                           NavigationCacheMode="Enabled"
+                                           TargetPageType="{x:Type pages:NotificationSettingsPage}">
+                        <ui:NavigationViewItem.Icon>
+                            <ui:SymbolIcon Symbol="Alert24" />
+                        </ui:NavigationViewItem.Icon>
+                    </ui:NavigationViewItem>
+                </ui:NavigationView.MenuItems>
+                <ui:NavigationView.FooterMenuItems>
+                    <!--  插件：功能选择与插件管理，见 Docs/design/plugin-system.md 第 13 节  -->
+                    <ui:NavigationViewItem Content="{i18n:T 插件}"
+                                           NavigationCacheMode="Enabled"
+                                           TargetPageType="{x:Type pages:PluginsPage}">
+                        <ui:NavigationViewItem.Icon>
+                            <ui:SymbolIcon Symbol="PuzzlePiece24" />
+                        </ui:NavigationViewItem.Icon>
+                    </ui:NavigationViewItem>
+                    <ui:NavigationViewItem Content="{i18n:T 设置}"
+                                           NavigationCacheMode="Enabled"
+                                           TargetPageType="{x:Type pages:CommonSettingsPage}">
+                        <ui:NavigationViewItem.Icon>
+                            <ui:SymbolIcon Symbol="Settings24" />
+                        </ui:NavigationViewItem.Icon>
+                    </ui:NavigationViewItem>
+                </ui:NavigationView.FooterMenuItems>
 
-        <ui:TitleBar Grid.Row="0" Grid.Column="0">
+                <ui:NavigationView.ContentOverlay>
+                    <Grid>
+                        <!-- 兑换码更新通知卡片 -->
+                        <Border CornerRadius="8"
+                                MinWidth="240"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Top"
+                                Margin="0,8,12,0"
+                                Cursor="Hand"
+                                Visibility="{Binding IsRedeemCodeInfoBarOpen, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}">
+                            <b:Interaction.Triggers>
+                                <b:EventTrigger EventName="MouseLeftButtonDown">
+                                    <b:InvokeCommandAction Command="{Binding OpenFeedCommand}" />
+                                </b:EventTrigger>
+                            </b:Interaction.Triggers>
+                            <Border.Effect>
+                                <DropShadowEffect Color="Black" Opacity="0.2" ShadowDepth="2" BlurRadius="16"/>
+                            </Border.Effect>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="4"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0"
+                                        Background="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                        CornerRadius="4,0,0,4"/>
+                                <Border Grid.Column="1"
+                                        Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+                                        CornerRadius="0"
+                                        Padding="14,12">
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock FontSize="13"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                                   Text="{i18n:T 🎁 有新的兑换码可用}"/>
+                                        <TextBlock FontSize="12"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                   Margin="0,4,0,0"
+                                                   TextWrapping="Wrap"
+                                                   Text="{i18n:T 点击查看详情}"/>
+                                    </StackPanel>
+                                </Border>
+                                <!-- 右侧关闭按钮区域 -->
+                                <Border Grid.Column="2"
+                                        Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+                                        CornerRadius="0,4,4,0"
+                                        Padding="6,0,8,0">
+                                    <ui:Button Width="28" Height="28"
+                                               Padding="0"
+                                               VerticalAlignment="Center"
+                                               Background="Transparent"
+                                               BorderBrush="Transparent"
+                                               CornerRadius="4"
+                                               Icon="{ui:SymbolIcon Dismiss16}"
+                                               Command="{Binding DismissRedeemCodeCommand}"
+                                               ToolTip="{i18n:T 关闭}" />
+                                </Border>
+                            </Grid>
+                        </Border>
+                        <!-- 自动添加了新账号的提示 -->
+                        <controls:AccountDiscoveredView Margin="0,0,0,20"
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Bottom"
+                                                        DataContext="{Binding AccountSwitcher, Mode=OneWay}" />
+                        <ui:SnackbarPresenter x:Name="SnackbarPresenter" />
+                    </Grid>
+                </ui:NavigationView.ContentOverlay>
+            </ui:NavigationView>
+
+            <!--  第一次打开时才创建其中的视图  -->
+            <ContentControl Content="{Binding AgentSidePanel, Mode=OneWay}" Focusable="False">
+                <ContentControl.ContentTemplate>
+                    <DataTemplate>
+                        <agent:AgentSidePanelView />
+                    </DataTemplate>
+                </ContentControl.ContentTemplate>
+            </ContentControl>
+        </sidePanel:SidePanelHost>
+
+        <ui:TitleBar Grid.Row="0">
             <ui:TitleBar.Icon>
-                <ui:ImageIcon Source="{Binding InstanceIconSource, Mode=OneWay}" />
+                <ui:ImageIcon Source="pack://application:,,,/Resources/Images/logo.png" />
             </ui:TitleBar.Icon>
             <ui:TitleBar.Header>
                 <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
@@ -382,26 +397,13 @@
                         <behavior:WindowDragBehavior />
                     </b:Interaction.Behaviors>
                     <TextBlock VerticalAlignment="Center"
-                               Text="{Binding Title, Mode=OneWay}" />
-                    <Border Height="22"
-                            Margin="8,0,0,0"
-                            Padding="8,0"
-                            VerticalAlignment="Center"
-                            Background="{Binding InstanceAccentBrush, Mode=OneWay}"
-                            CornerRadius="11"
-                            Visibility="{Binding IsInstanceIdentityVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <TextBlock VerticalAlignment="Center"
-                                   FontSize="12"
-                                   FontWeight="SemiBold"
-                                   Foreground="White"
-                                   Text="{Binding InstanceTagText, Mode=OneWay}" />
-                    </Border>
+                               Text="{i18n:T 'BetterGI · 更好的原神 · {0}', Argument={Binding VersionText, Mode=OneWay}}" />
                 </StackPanel>
             </ui:TitleBar.Header>
             <ui:TitleBar.TrailingContent>
                 <StackPanel VerticalAlignment="Top" Orientation="Horizontal">
-                    <!-- 胶囊：每个在线实例正在为哪个账户做什么任务。 -->
-                    <controls:InstanceCapsuleView VerticalAlignment="Top" />
+                    <!-- 账号切换器：有多个账号时显示 -->
+                    <controls:AccountSwitcherView VerticalAlignment="Top" DataContext="{Binding AccountSwitcher, Mode=OneWay}" />
                     <!-- 下载中心：本次运行有下载任务时显示；图标外圈为进行中任务的总进度，有失败任务时显示红点 -->
                     <Grid DataContext="{Binding DownloadCenter, Mode=OneWay}"
                           Visibility="{Binding HasItems, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
@@ -444,6 +446,26 @@
                             <controls:DownloadCenterView />
                         </ui:Flyout>
                     </Grid>
+                    <!-- AI 助手：在右侧打开，与“AI 助手”页是同一个对话，见 Docs/design/ai-agent.md 第 15 节 -->
+                    <ui:Button Width="40"
+                               Height="32"
+                               AutomationProperties.Name="{i18n:T AI 助手}"
+                               Background="Transparent"
+                               BorderBrush="Transparent"
+                               Command="{Binding AgentSidePanel.ToggleCommand, Mode=OneWay}"
+                               CornerRadius="0"
+                               Icon="{ui:SymbolIcon ChatSparkle24}"
+                               ToolTip="{i18n:T 在右侧打开或收起 AI 助手}" />
+                    <!-- 快速查找：搜索设置、页面和快捷键，见 Docs/design/command-palette.md -->
+                    <ui:Button Width="40"
+                               Height="32"
+                               AutomationProperties.Name="{i18n:T 快速查找}"
+                               Background="Transparent"
+                               BorderBrush="Transparent"
+                               Command="{Binding OpenCommandPaletteCommand, Mode=OneWay}"
+                               CornerRadius="0"
+                               Icon="{ui:SymbolIcon Search24}"
+                               ToolTip="{i18n:T 快速查找设置、页面和快捷键}" />
                     <ui:Button Width="40"
                                Height="32"
                                Background="Transparent"

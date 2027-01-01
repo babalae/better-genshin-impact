@@ -66,9 +66,9 @@ public partial class PuloniaOneDragonViewModel
             fixedSettings.Edited += (_, _) => OnSettingsEdited(generation);
         foreach (var field in fields)
             TrackSettingsField(field, generation);
-        // 累计次数以按 5.6 选出的账户为主；本页没有“CD 按账户”选择器，因此不考虑任务计划页的临时选择
+        // 累计次数以按 5.6 选出的账号为主
         if (fixedSettings is AutoBossSettingsViewModel boss)
-            _ = boss.SetProgressScopeAsync(node.Document.Id, node.Id, Session.GetDefaultCooldownAccount(node.Document)?.Id);
+            _ = boss.SetProgressScopeAsync(node.Document.Id, node.Id, Session.GetCooldownAccount()?.Id);
     }
 
     /// <summary>把配置的默认战斗队伍交给设置区中的战斗队伍卡片，只刷新显示。</summary>

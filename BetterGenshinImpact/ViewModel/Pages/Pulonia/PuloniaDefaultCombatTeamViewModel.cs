@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -90,14 +91,14 @@ public sealed partial class PuloniaDefaultCombatTeamViewModel : ObservableObject
         }
 
         var selectedId = _document!.CombatTeamId;
-        var globalText = $"全局默认（{teams.DefaultTeam.Name}）";
+        var globalText = $"账号默认（{teams.DefaultTeam.Name}）";
         var selected = teams.Find(selectedId);
-        SelectedText = selectedId is null ? globalText : selected?.Name ?? CombatTeamText.Missing;
-        Warning = selectedId is not null && selected is null ? "默认战斗队伍已不存在，请重新选择。" : null;
+        SelectedText = selected?.Name ?? globalText;
+        Warning = selectedId is not null && selected is null ? CombatTeamText.DescribeFallback(teams.DefaultTeam) : null;
         Options = BuildOptions(teams, selectedId, globalText);
     }
 
-    /// <summary>生成下拉菜单：全局默认、各战斗队伍和管理入口。</summary>
+    /// <summary>生成下拉菜单：账号默认、各战斗队伍和管理入口。</summary>
     private IReadOnlyList<CombatTeamOptionViewModel> BuildOptions(PuloniaCombatTeamSettings teams, string? selectedId, string globalText)
     {
         var options = new List<CombatTeamOptionViewModel>
@@ -111,7 +112,7 @@ public sealed partial class PuloniaDefaultCombatTeamViewModel : ObservableObject
                 Header = team.Name, IsSelected = team.Id == selectedId, Command = new RelayCommand(() => Select(team.Id))
             });
         options.Add(CombatTeamOptionViewModel.Separator());
-        options.Add(new CombatTeamOptionViewModel { Header = "管理战斗队伍…", Command = ManageCommand });
+        options.Add(new CombatTeamOptionViewModel { Header = I18nService.Instance.Translate("管理战斗队伍…"), Command = ManageCommand });
         return options;
     }
 

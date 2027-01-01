@@ -19,7 +19,8 @@ public sealed class PuloniaTaskBuildOptions
     /// </summary>
     public string BaseDirectory { get; init; } = System.AppContext.BaseDirectory;
 
-    // 运行账户来自计划的 account_id，由准备入口读取账户目录固定到快照，不再作为准备选项传入。
+    /// <summary>为哪个账号准备；为空时按计划指定的账号，其次当前账号。</summary>
+    public string? AccountId { get; set; }
 
     /// <summary>
     /// 最大展开深度，同时约束计划引用与任务树。

@@ -274,7 +274,7 @@ public sealed record SoloTaskResult(SoloTaskResultKind Kind, string Message, str
 
 - 奖励统一为 `RewardSummary { Items: [{ Name, Count }] }`。
 - 秘境、首领、幽境危战、地脉花四个领奖任务的 `TData` 统一为 `ResinClaimData { Rewards, Resin }`：`Rewards` 是奖励汇总，`Resin` 是树脂使用报告（领奖次数、各类用量、结束原因）。Pulonia 结果 `Data` 中对应 `rewards.items` 与 `resin`，JS 入口把 `Rewards` 转换回原来的字典返回形状。合成浓缩树脂返回 `CraftCondensedResinData { CraftedCount }`。详见[树脂使用设置统一](resin-usage-settings.md)第 6 节。
-- 奖励是本次观测到的产出，不等于 Pulonia 账户进度中的完成记录（原“账本”，见[统筹设计 5.2](instance-account-model.md#52-完成记录)）。首领累计领奖次数由独立的内部回调逐次保存，不能从奖励物品数量推算。
+- 奖励是本次观测到的产出，不等于 Pulonia 账户进度中的完成记录（原“账本”，见[术语表](../../CONTEXT.md)）。首领累计领奖次数由独立的内部回调逐次保存，不能从奖励物品数量推算。
 - JS 专用任务 `AutoEatTask`、`CountInventoryItem` 分别返回 `AutoEatData`、`InventoryCountData`；其他任务使用 `NoData`。
 
 ### 5.5 异常约定
@@ -501,7 +501,7 @@ public sealed class SoloTaskRunResult
 
 - **启动请求：** `SoloTaskStartRequest` 从 `{RunId, TaskType: 枚举, Parameters}` 改为 `{RunId, TaskId: 字符串, Parameters}`。服务按 Id 取得描述符，反序列化参数，再调用描述符版本的 `RunSoloTaskAsync`。
 - **其他模型：** `SoloTaskStatusSnapshot`、`SoloTaskStartDefinition`、`SoloTaskRunCompletedEventArgs` 的 `TaskType` 字段同样改为 `TaskId`。
-- **最新配置：** 运行服务通过 `IConfigService.Read()` 读取磁盘上的最新 `AllConfig`，再经 `config` 参数传入任务构造。请求携带参数时直接反序列化，未携带时使用默认参数；不能据此认为任务内部已完全消除全局配置回退（见第 4 节）。
+- **最新配置：** 任务使用注入的 `AllConfig`（`IConfigService.Runtime`），与计划中的任务相同；后台进程在开始前先重新读取（见 [account-first.md](account-first.md) 第 4 节）。请求携带参数时直接反序列化，未携带时使用默认参数；不能据此认为任务内部已完全消除全局配置回退（见第 4 节）。
 - **失败提示：** 任务返回 `Failed` 时，运行服务把原因写入空闲状态的 `ErrorMessage`。界面提示与现在抛异常失败时一致。
 - **完成事件：** `RunCompleted` 事件携带的 `SoloTaskRunResult` 包含任务结果。
 
@@ -546,7 +546,7 @@ public sealed class SoloTaskRunResult
 - **IPC：** `task.start` 载荷改为 `{runId, taskId, parameters}`，状态快照中的任务字段也改为字符串 Id。
   - 主实例和子实例本来就要求版本相同，所以不做兼容。
   - 已不再按枚举序号传输，避免调整枚举顺序造成任务类型错乱。
-- **文档：** 跨实例协议与当前独立任务下发约定见 `multi-instance-ipc.md`。
+- **文档：** 进程之间的分工见[多账号、多开与多配置第 3 节](account-first.md#3-进程与通信)。
 
 ### 7.2 JS Dispatcher
 
@@ -591,7 +591,7 @@ public sealed class SoloTaskRunResult
 ```text
 添加任务
 ├─ 独立任务 ▸
-│   ├─ 领取邮件 / 合成浓缩树脂 / 领取每日奖励 / 领取尘歌壶奖励 / 领取纪行 / 领取历练点
+│   ├─ 领取兑换码与邮件 / 合成浓缩树脂 / 领取每日奖励 / 领取尘歌壶奖励 / 领取纪行 / 领取历练点
 │   ├─ ─────────
 │   ├─ 自动秘境 / 自动首领讨伐 / 自动幽境危战 / 自动地脉花 / 自动战斗
 │   ├─ ─────────
@@ -648,7 +648,7 @@ public sealed class SoloTaskRunResult
 | 任务类 | TaskId | 参数 | 数据 | 范围 | 分组 | 一条龙顺序 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `OneDragonTask` | `one_dragon` | `OneDragonParam` | `NoData` | 独立 | 日常奖励 | — | 旧一条龙入口复用独立运行及跨实例下发，不加入计划清单 |
-| `ClaimMailRewardsTask` | `claim_mail` | `NoParam` | `NoData` | 独立、计划 | 日常奖励 | 1 | 原 `DoOnce` 逻辑成为 `RunAsync` |
+| `ClaimRedeemCodeAndMailTask` | `claim_mail` | `NoParam` | `ClaimRedeemCodeAndMailData` | 独立、计划 | 日常奖励 | 1 | 替换原“领取邮件”，沿用其标识。先使用本账号未处理过的新兑换码（按 UID 记录在 `User/RedeemCode`），再领取邮件；兑换码阶段没有完成时返回 `Partial(redeem_code_incomplete)`，其余以邮件结果为准，附带物品（`rewards.items`） |
 | `GoToCraftingBenchTask` | `craft_condensed_resin` | `CraftCondensedResinParam` | `CraftCondensedResinData` | 独立、计划 | 日常奖励 | 2 | 国家和保留树脂数由参数传入，不再读旧一条龙配置文件 |
 | `AutoDomainTask` | `auto_domain` | `AutoDomainParam` | `ResinClaimData` | 独立、计划 | 树脂与战斗 | 3 | 并入原 `AutoDomainConfig` 业务字段；树脂设置为 `resin_usage` |
 | `AutoBossTask` | `auto_boss` | `AutoBossParam` | `ResinClaimData` | 独立、计划 | 树脂与战斗 | 4 | 保留不序列化的内部领奖回调；战斗配置可随参数传入；树脂设置为 `resin_usage` |
@@ -663,7 +663,7 @@ public sealed class SoloTaskRunResult
 | `AutoWoodTask` | `auto_wood` | `WoodTaskParam` | `NoData` | 独立、计划 | 采集与生活 | — | |
 | `AutoFishingTask` | `auto_fishing` | `AutoFishingTaskParam` | `NoData` | 独立、计划 | 采集与生活 | — | 截图服务从构造函数注入 |
 | `AutoArtifactSalvageTask` | `auto_artifact_salvage` | `AutoArtifactSalvageTaskParam` | `NoData` | 独立、计划 | 工具 | — | 语言和本地化器移到构造函数 |
-| `UseRedemptionCodeTask` | `redeem_code` | `UseRedemptionCodeParam` | `NoData` | 独立、计划 | 工具 | — | 参数携带兑换码列表 |
+| `UseRedemptionCodeTask` | `redeem_code` | `UseRedemptionCodeParam` | `UseRedemptionCodeData` | 独立、计划 | 工具 | — | 参数携带兑换码列表；出现“兑换成功”弹窗才算成功，数据中逐个列出结果 |
 | `AutoGeniusInvokationTask` | `auto_genius_invokation` | `GeniusInvokationTaskParam` | `NoData` | 独立 | 小游戏 | — | 不等待主界面 |
 | `AutoMusicGameTask` | `auto_music_game` | `AutoMusicGameParam` | `NoData` | 独立 | 小游戏 | — | 不等待主界面 |
 | `AutoAlbumTask` | `auto_album` | `AutoMusicGameParam` | `NoData` | 独立 | 小游戏 | — | 不等待主界面 |
@@ -677,6 +677,7 @@ public sealed class SoloTaskRunResult
 
 - `AutoFightTask`（TXT）、`AutoFightJsonTask`、`AutoFightKeyMouseTask`：`AutoFightEntryTask` 分派到的具体实现。`ICombatTaskFactory` 返回 `ISoloTask<AutoFightParam, NoData>`。
 - `AutoComboRunTask`：构造函数接收行为树会话。
+- `ClaimMailRewardsTask`：领取邮件，由 `ClaimRedeemCodeAndMailTask` 和 JS 的 `genshin.claimMailRewards()` 使用；领取到附件或没有可领取的附件时都返回 `Succeeded`，由 `Claimed` 区分；邮件页中找不到“全部领取”按钮时返回 `Unverified`。
 - `AutoEatTask`、`CountInventoryItem`：目前只有 JS 使用，数据分别包装为 `AutoEatData`、`InventoryCountData`。
 - `AutoOpenChestTask`、`ShellTask`。
 

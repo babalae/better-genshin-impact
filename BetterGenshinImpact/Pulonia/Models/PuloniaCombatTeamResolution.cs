@@ -17,12 +17,21 @@ public enum PuloniaCombatTeamSource
     /// <summary>计划的默认战斗队伍，包括外层引用计划的默认。</summary>
     Plan,
 
-    /// <summary>全局默认战斗队伍。</summary>
+    /// <summary>账号的默认战斗队伍。</summary>
     Global
 }
 
 /// <summary>一个任务位置的战斗设置取值结果，运行准备与界面预览共用。</summary>
 /// <param name="Source">取值层级。</param>
-/// <param name="Team">使用的战斗队伍；单独设置或引用的队伍不存在时为 null。</param>
-/// <param name="Setup">实际生效的战斗设置；引用的队伍不存在时为 null。</param>
-public sealed record PuloniaCombatTeamResolution(PuloniaCombatTeamSource Source, PuloniaCombatTeam? Team, CombatSetup? Setup);
+/// <param name="Team">使用的战斗队伍；单独设置或目录未加载时为 null。</param>
+/// <param name="Setup">实际生效的战斗设置；目录未加载时为 null。</param>
+/// <param name="IsFallback">所选的队伍不在这个账号的目录中，改用了账号的默认队伍。</param>
+public sealed record PuloniaCombatTeamResolution(PuloniaCombatTeamSource Source, PuloniaCombatTeam? Team, CombatSetup? Setup,
+    bool IsFallback = false)
+{
+    /// <summary>
+    /// 写入运行快照的来源文本，形如 <c>combat_team/plan/主队</c>，单独设置为 <c>combat_team/custom</c>。
+    /// 记名称而不是 ID，队伍改名或删除后历史仍可读。
+    /// </summary>
+    public string SourceText => "combat_team/" + Source.ToString().ToLowerInvariant() + (Team is null ? string.Empty : "/" + Team.Name);
+}

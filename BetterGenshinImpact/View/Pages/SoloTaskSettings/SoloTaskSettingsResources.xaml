@@ -1,4 +1,5 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                     xmlns:converters="clr-namespace:BetterGenshinImpact.View.Converters">
@@ -35,4 +36,71 @@
         <Setter Property="Margin" Value="20,12" />
         <Setter Property="MinHeight" Value="40" />
     </Style>
+
+    <!-- 仅本地化显示，SelectedItem 与任务配置仍使用原值。 -->
+    <DataTemplate x:Key="PotOptionTemplate">
+        <TextBlock x:Name="Label" Text="{Binding Mode=OneWay}" />
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="地图传送">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 地图传送}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="尘歌壶道具">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 尘歌壶道具}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="每天重复">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 每天重复}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="星期一">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 星期一}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="星期二">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 星期二}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="星期三">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 星期三}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="星期四">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 星期四}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="星期五">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 星期五}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="星期六">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 星期六}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="星期日">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 星期日}" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+    <!-- 仅本地化显示，SelectedItem 与任务配置仍使用原值。 -->
+    <DataTemplate x:Key="PotGoodsTemplate">
+        <TextBlock x:Name="Label" Text="{Binding Mode=OneWay}" />
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="布匹">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 布匹}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="须臾树脂">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 须臾树脂}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="大英雄的经验">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 大英雄的经验}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="流浪者的经验">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 流浪者的经验}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="精锻用魔矿">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 精锻用魔矿}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="摩拉">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 摩拉}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="祝圣精华">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 祝圣精华}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Mode=OneWay}" Value="祝圣油膏">
+                <Setter TargetName="Label" Property="Text" Value="{i18n:T 祝圣油膏}" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
 </ResourceDictionary>

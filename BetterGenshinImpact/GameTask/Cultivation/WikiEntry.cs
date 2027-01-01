@@ -30,9 +30,13 @@ internal sealed record WikiEntry
     [JsonProperty("id")]
     public int Id { get; init; }
 
-    /// <summary>图标地址。</summary>
+    /// <summary>图标地址。角色、武器、圣遗物和养成材料取自养成计算器，没有收录时为 null；其余取自观测枢。</summary>
     [JsonProperty("icon")]
     public string? Icon { get; init; }
+
+    /// <summary>角色词条顶部的横幅图片地址，只有角色有；来自词条页。</summary>
+    [JsonProperty("banner")]
+    public string? Banner { get; init; }
 
     /// <summary>首次祈愿的日期，只有内置的角色资料有；观测枢没有这项文字资料，由生成脚本补充。</summary>
     [JsonProperty("release")]

@@ -57,13 +57,16 @@ namespace BetterGenshinImpact.GameTask.AutoLeyLineOutcrop;
 /// </summary>
 [SoloTaskInfo(TaskId, "自动地脉花", Group = "树脂与战斗", Order = 240)]
 [SoloTaskSettingsView(typeof(AutoLeyLineOutcropSettingsView), typeof(AutoLeyLineOutcropSettingsViewModel))]
-public class AutoLeyLineOutcropTask : ISoloTask<AutoLeyLineOutcropParam, ResinClaimData>
+public class AutoLeyLineOutcropTask : ISoloTask<AutoLeyLineOutcropParam, ResinClaimData>, IResinClaimTask
 {
     /// <summary>本任务支持的树脂使用方式、种类、档位及默认设置。</summary>
     public static ResinUsageCapability ResinCapability => ResinCapabilities.LeyLineOutcrop;
 
     /// <summary>自动地脉花支持的战斗策略与打法。</summary>
     public static CombatSetupCapability CombatCapability => CombatCapabilities.LeyLineOutcrop;
+
+    /// <summary>自动地脉花支持的国家。</summary>
+    public static IReadOnlyList<string> SupportedCountries { get; } = ["蒙德", "璃月", "稻妻", "须弥", "枫丹", "纳塔", "挪德卡莱", "至冬"];
 
     /// <summary>
     /// 独立任务稳定标识。
@@ -135,6 +138,9 @@ public class AutoLeyLineOutcropTask : ISoloTask<AutoLeyLineOutcropParam, ResinCl
     private double _leyLineY;
     /// <summary>本次统一领奖目标与消耗记录。</summary>
     private ResinClaimSelector _selector = null!;
+
+    /// <inheritdoc />
+    public ResinClaimSelector? Claims => _selector;
     /// <summary>本批次的内部领奖次数上限，不改写参数。</summary>
     private int _targetRunTimes;
     /// <summary>没有可用领奖选项后停止后续路线和挑战。</summary>

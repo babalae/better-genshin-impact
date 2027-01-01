@@ -28,7 +28,7 @@ using static BetterGenshinImpact.GameTask.Common.TaskControl;
 namespace BetterGenshinImpact.GameTask.AutoPathing;
 
 /// <summary>
-/// 角色技能加速赶路逻辑（玛薇卡、瓦雷莎、希诺宁、闲云、桑多涅、恰斯卡/伊法、流浪者、法尔伽、夜兰）
+/// 角色技能加速赶路逻辑（玛薇卡、瓦雷莎、希诺宁、闲云、桑多涅、恰斯卡/伊法、流浪者、法尔伽、夜兰、安娜丝塔夏）
 /// </summary>
 public partial class PathExecutor
 {
@@ -38,10 +38,22 @@ public partial class PathExecutor
         public bool PendingApproach = true;
         public bool? RunToDash = false;
         public int MavikaSlopeCount;
+        // 本轮跳飞是否观察过切人受限。
+        public bool MavikaSawRestricted;
+        // 本路段已按过闲云 E，充能耗尽后重置。
+        public bool XianyunJumpedThisSegment;
+        // 本次跑图截图前的暂停状态版本，跨暂停后丢弃旧帧。
+        public int FrameSuspendVersion;
         public int ClimbLogo;
         public int RotationStableCount;
         public bool FlyingState;
         public int WandererFlightCheckCount;
+        /// <summary>
+        /// 新路段开始时需要执行一次“非 Run/Dash 路段是否仍在上车状态”的检查；随 HurryOnState 按路段重置。
+        /// </summary>
+        public bool PendingNewSegmentExitCheck = true;
+        /// <summary>本航点接近停车时已尝试的下车或切人轮数。</summary>
+        public int AnastasyaDismountAttempts;
         /// <summary>
         /// 上次施放瓦雷莎 E 时的剩余距离。NaN = 本段尚未放 E。
         /// </summary>
@@ -135,11 +147,11 @@ public partial class PathExecutor
     /// </summary>
     private DateTime _lastFlyStartTime = DateTime.MinValue;
     /// <summary>
-    /// 飞行中上一帧距离（夜兰专用），用于检测飞行卡顿（连续2帧距离变化不超过8）
+    /// 飞行中上一帧距离（夜兰、安娜丝塔夏共用；不同角色不会同时赶路），用于检测飞行卡顿（连续2帧距离变化不超过8）
     /// </summary>
     private double _lastFlyDistance;
     /// <summary>
-    /// 飞行中距离无明显变化的连续帧数（夜兰专用）
+    /// 赶路中连续无进展的检查次数（夜兰、安娜丝塔夏共用；不同角色不会同时赶路）
     /// </summary>
     private int _flyStillFrames;
     /// <summary>
@@ -194,6 +206,84 @@ public partial class PathExecutor
         return ((currentIdx % 4) + 1).ToString();
     }
 
+    // 跨过切人或技能输入后重新取图，并保留取消语义。
+    private bool? CapturePartyAvailability(Avatar avatar, CancellationToken ct)
+    {
+        bool? partyAvailable;
+        ct.ThrowIfCancellationRequested();
+        if (_combatScenes?.AvatarCount != 4 || _combatScenes.CurrentMultiGameStatus?.IsInMultiGame == true)
+            return null;
+        try
+        {
+            using var landingFrame = _runtime.CaptureToRectArea();
+            partyAvailable = IsPartyAvailable(landingFrame, avatar);
+        }
+        catch (Exception ex) when (ct.IsCancellationRequested && ex is not OperationCanceledException)
+        {
+            // 取消与取图失败同时发生时，不能回到通用移动分支继续冲刺。
+            throw new OperationCanceledException("安全降落检查已取消", ex, ct);
+        }
+        ct.ThrowIfCancellationRequested();
+        return partyAvailable;
+    }
+
+    // 仅使用已验证的四人队伍布局。编号白底仍可见时，才把血条和名字同时淡化视为切人受限。
+    private bool? IsPartyAvailable(ImageRegion screen, Avatar avatar)
+    {
+        if (_combatScenes?.AvatarCount != 4 || _combatScenes.CurrentMultiGameStatus?.IsInMultiGame == true)
+            return null;
+
+        return ReadPartyAvailability(screen.SrcMat, avatar.Index);
+    }
+
+    // 按固定队伍槽位读取后台血条，不能确定时返回空。
+    private static bool? ReadPartyAvailability(Mat mat, int activeIndex)
+    {
+        if (mat.Width != 1920 || mat.Height != 1080 || mat.Type() != MatType.CV_8UC3
+            || activeIndex is < 1 or > 4)
+            return null;
+
+        static bool White(Vec3b p) => p.Item0 >= 245 && p.Item1 >= 245 && p.Item2 >= 245;
+
+        int available = 0, restricted = 0;
+        for (int slot = 1; slot <= 4; slot++)
+        {
+            int y = slot switch { 1 => 290, 2 => 381, 3 => 473, _ => 564 };
+            bool whiteIndex = White(mat.At<Vec3b>(y - 15, 1863)) && White(mat.At<Vec3b>(y - 15, 1881));
+            if (slot == activeIndex)
+            {
+                if (whiteIndex) return null;
+                continue;
+            }
+            if (!whiteIndex) return null;
+
+            // 低血量时红条可能只有几像素，取填充起点内侧。
+            int hits = 0;
+            for (int row = y - 1; row <= y + 1; row++)
+            for (int x = 1692; x <= 1694; x++)
+            {
+                var p = mat.At<Vec3b>(row, x);
+                if ((p.Item2 is >= 140 and <= 160 && p.Item1 is >= 205 and <= 225 && p.Item0 is >= 24 and <= 44)
+                    || (p.Item2 >= 245 && p.Item1 is >= 92 and <= 112 && p.Item0 is >= 92 and <= 112))
+                    hits++;
+            }
+
+            // 阵亡和刚复活时没有填充色，用名字的白色笔画复核。
+            if (hits < 5)
+            {
+                hits = 0;
+                for (int row = y - 31; row <= y - 13 && hits < 5; row += 2)
+                for (int x = 1712; x <= 1750; x += 2)
+                    if (White(mat.At<Vec3b>(row, x))) hits++;
+            }
+
+            if (hits >= 5) available++;
+            else if (hits == 0) restricted++;
+        }
+
+        return available >= 2 ? true : restricted >= 2 ? false : null;
+    }
+
     private async Task SwitchToHurryAvatarAsync(ImageRegion screen2, Avatar avatar, double distance, int num, CancellationToken ct)
     {
         if (Bv.GetMotionStatus(screen2) != MotionStatus.Fly)
@@ -229,6 +319,22 @@ public partial class PathExecutor
         if (disabledAvatars is { Count: > 0 } && disabledAvatars.Contains(avatar.Name))
             return false;
 
+        // 安娜丝塔夏：每个新路段仅检查一次，进入非 Run/Dash 路段时若仍在上车状态则下车。
+        if (avatar.Name == AnastasyaName && state.PendingNewSegmentExitCheck)
+        {
+            if (!CanSendAnastasyaInput()) return true;
+            state.PendingNewSegmentExitCheck = false;
+            var isRunDash = waypoint?.MoveMode == MoveModeEnum.Run.Code
+                || waypoint?.MoveMode == MoveModeEnum.Dash.Code;
+            if (!isRunDash
+                && avatar.IsActive(screen2)
+                && GetAnastasyaESkillIconState(screen2) == AnastasyaESkillIconState.Transformed)
+            {
+                Logger.LogInformation("自动赶路：安娜丝塔夏进入非 Run/Dash 路段，执行下车");
+                return !await SimulateAnastasyaDismountAsync();
+            }
+        }
+
         if (SwimmingConfirm(screen2))
         {
             return false;
@@ -244,20 +350,42 @@ public partial class PathExecutor
         // Logger.LogInformation("[赶路调试] ExecuteHurryOnAsync: avatar={a}, dist={d}, nextDist={nd}, moveMode={m}, type={t}, num={n}, pending={pa}",
         //     avatar.Name, Math.Round(distance, 1), nextDistance, waypoint?.MoveMode, waypoint?.Type, num, state.PendingApproach);
 
-        double interval = PartyConfig.MwkJumpFlyIntervalSeconds > 0 ? PartyConfig.MwkJumpFlyIntervalSeconds : 1;
-
         switch (avatar.Name)
         {
             case "玛薇卡":
+                const double mavikaTimeoutSeconds = 1.3;
                 if (CurWaypoint.Item1 != _lastWaypointIndex)
                 {
                     _jumpFlySafetyPending = false;
                     _lastWaypointIndex = CurWaypoint.Item1;
                 }
 
+                // 在切换角色前读取本帧。只在本轮观察到虚化后，才允许通过恢复提前续跳。
+                bool? partyAvailable = null;
+                bool checkedMavikaSwitch = false;
+                if (_jumpFlySafetyPending || state.MavikaSawRestricted)
+                {
+                    partyAvailable = IsPartyAvailable(screen2, avatar);
+                    if (partyAvailable == false)
+                    {
+                        state.MavikaSawRestricted = true;
+                    }
+                    else if (partyAvailable == true && state.MavikaSawRestricted)
+                    {
+                        _jumpFlySafetyPending = false;
+                    }
+                    else if (partyAvailable == null)
+                    {
+                        // 安全降落已执行且队伍界面丢失时，按两倍超时退出等待。
+                        if (!_jumpFlySafetyPending && (DateTime.UtcNow - _lastJumpFlyTime).TotalSeconds >= mavikaTimeoutSeconds * 2)
+                            state.MavikaSawRestricted = false;
+                    }
+                }
+
                 //满足条件时，尝试上车
                 if (distance > PartyConfig.Distance)
                 {
+                    checkedMavikaSwitch = true;
                     await SwitchToHurryAvatarAsync(screen2, avatar, distance, num, ct);
 
                     var boardIconState = GetMavikaESkillIconState(screen2);
@@ -290,8 +418,11 @@ public partial class PathExecutor
                 int? iconState = null;
                 int GetMavikaIconState() => iconState ??= GetMavikaESkillIconState(screen2);
 
-                //满足条件时，尝试跳飞
-                if (PartyConfig.MwkJumpFlyEnabled
+                // 下坡超时优先走安全降落，不能让下一轮跳飞覆盖原计时。
+                bool landingDue = _jumpFlySafetyPending && state.PendingApproach
+                    && state.MavikaSawRestricted
+                    && (DateTime.UtcNow - _lastJumpFlyTime).TotalSeconds >= mavikaTimeoutSeconds;
+                if (!landingDue && PartyConfig.MwkJumpFlyEnabled
                     && distance > PartyConfig.MwkJumpFlyDistance
                     && state.RotationStableCount >= 1)
                 {
@@ -301,7 +432,7 @@ public partial class PathExecutor
                         return false;
                     }
 
-                    if ((DateTime.UtcNow - _lastJumpFlyTime).TotalSeconds < interval)
+                    if (state.MavikaSawRestricted ? partyAvailable != true : (DateTime.UtcNow - _lastJumpFlyTime).TotalSeconds < mavikaTimeoutSeconds)
                     {
                         return true;
                     }
@@ -327,6 +458,7 @@ public partial class PathExecutor
                     _jumpFlySafetyPending = true;
 
                     using var jumpCheckRegion = _runtime.CaptureToRectArea();
+                    state.MavikaSawRestricted = IsPartyAvailable(jumpCheckRegion, avatar) == false;
                     if (Bv.GetMotionStatus(jumpCheckRegion) == MotionStatus.Fly)
                     {
                         InputHub.Foreground.SimulateAction(GIActions.NormalAttack);
@@ -362,15 +494,34 @@ public partial class PathExecutor
                 if (_lastJumpFlyTime != DateTime.MinValue
                     && _jumpFlySafetyPending
                     && state.PendingApproach
-                    && ((DateTime.UtcNow - _lastJumpFlyTime).TotalSeconds > interval
+                    && ((DateTime.UtcNow - _lastJumpFlyTime).TotalSeconds >= mavikaTimeoutSeconds
                         || (mwkShouldApproach && state.PendingApproach)))
                 {
-                    InputHub.Foreground.SimulateAction(GIActions.NormalAttack);
-                    Logger.LogInformation("自动赶路：玛薇卡安全降落 距离下个节点距离 {d}", Math.Round(distance));
-                    // 普攻后点按一次空格打断后摇
-                    await _runtime.Delay(50, ct);
-                    InputHub.Foreground.SimulateAction(GIActions.Jump);
+                    // 切人检查和上车会消耗时间，仅在准备依据旧帧跳过安全降落时复核一次。
+                    if (partyAvailable == true && checkedMavikaSwitch)
+                    {
+                        partyAvailable = CapturePartyAvailability(avatar, ct);
+                    }
+
+                    // 短跳可能漏掉虚化帧。仅在本帧确认未虚化时跳过降落，不据此提前续跳。
+                    if (partyAvailable != true)
+                    {
+                        if (!CanSendTravelInput()) return true;
+                        InputHub.Foreground.SimulateAction(GIActions.NormalAttack);
+                        Logger.LogInformation("自动赶路：玛薇卡安全降落 距离下个节点距离 {d}", Math.Round(distance));
+                        // 普攻后点按一次空格打断后摇
+                        await _runtime.Delay(50, ct);
+                        if (!CanSendTravelInput()) return true;
+                        InputHub.Foreground.SimulateAction(GIActions.Jump);
+                    }
                     _jumpFlySafetyPending = false;
+                    if (landingDue && !mwkShouldApproach)
+                    {
+                        // 此轮不再移动，但要释放此前 Run 路段可能按住的冲刺键。
+                        if (PartyConfig.MwkDisableSprintEnabled && (justBoarded || GetMavikaIconState() == 3))
+                            InputHub.Foreground.SimulateAction(GIActions.SprintMouse, KeyType.KeyUp);
+                        return true;
+                    }
                 }
 
                 if (mwkShouldApproach && state.PendingApproach)
@@ -506,7 +657,10 @@ public partial class PathExecutor
                             if (Bv.GetMotionStatus(screen2) == MotionStatus.Fly)
                             {
                                 Logger.LogInformation("自动赶路：瓦雷莎接近节点时在滑翔，执行安全落地");
-                                await SafeLanding(ct);
+                                // 瓦雷莎沿用滑翔退出后的短等待，不进入其他角色的延迟检查。
+                                await _runtime.Delay(250, ct);
+                                if (CapturePartyAvailability(avatar, ct) != true)
+                                    await SafeLanding(ct);
                             }
                         }
                         return false;
@@ -652,22 +806,42 @@ public partial class PathExecutor
 
             case "闲云":
             {
-                if (distance > PartyConfig.Distance
+                var jumpDistance = state.XianyunJumpedThisSegment ? PartyConfig.ApproachStopDistance : PartyConfig.Distance;
+                if (distance > jumpDistance
                     && (waypoint?.MoveMode == MoveModeEnum.Run.Code || waypoint?.MoveMode == MoveModeEnum.Dash.Code))
                 {
-                    await SwitchToHurryAvatarAsync(screen2, avatar, distance, num, ct);
+                    bool CanContinueJump() => CanSendTravelInput()
+                        && state.FrameSuspendVersion == RunnerContext.Instance.SuspendVersion;
 
-                    // C1 闲云有两次 E 可用，直接尝试施放；E 不可用时按键无副作用，不需要 OCR 检测 CD
-                    // 使用非阻塞时间间隔（复用 _lastJumpFlyTime，类似火神跳飞），避免阻塞期间无法转向
-                    if (state.RotationStableCount >= 1
-                        && (DateTime.UtcNow - _lastJumpFlyTime).TotalSeconds >= interval / 2.0)
+                    if (!CanContinueJump()) return true;
+
+                    // 切人后等下一帧重新判断，不能用切换前的画面决定冲刺和起跳。
+                    if (!avatar.IsActive(screen2))
                     {
-                        InputHub.Foreground.SimulateAction(GIActions.ElementalSkill);
-                        _lastJumpFlyTime = DateTime.UtcNow;
+                        await SwitchToHurryAvatarAsync(screen2, avatar, distance, num, ct);
+                        return true;
+                    }
+
+                    if (IsPartyAvailable(screen2, avatar) != true)
+                        return false;
+
+                    var skillReady = ReadEskillCd(screen2) <= 0 || secondESkillAvailable(screen2);
+                    if (!CanContinueJump()) return true;
+                    if (!skillReady)
+                    {
+                        // 冷却中且没有可用充能，下一次起跳重新按赶路距离判断。
+                        state.XianyunJumpedThisSegment = false;
                         return false;
                     }
 
-                    return false;
+                    InputHub.Foreground.SimulateAction(GIActions.SprintMouse);
+                    await _runtime.Delay(150, ct);
+                    if (!CanContinueJump()) return true;
+
+                    InputHub.Foreground.SimulateAction(GIActions.ElementalSkill);
+                    state.XianyunJumpedThisSegment = true;
+                    _xianyunJump = (avatar, Environment.TickCount64, null);
+                    return true;
                 }
                 break;
             }
@@ -682,8 +856,8 @@ public partial class PathExecutor
                     {
                         state.FlyingState = false;
                         _lastSandroneSkillTime = DateTime.UtcNow;
-                        await SafeLanding(ct);
-                        Logger.LogInformation("自动赶路：桑多涅技能耗尽，安全降落");
+                        ScheduleLandingCheck(avatar);
+                        Logger.LogInformation("自动赶路：桑多涅技能耗尽，等待落地");
                         return false;
                     }
                     if (!state.FlyingState && DashAtSecondPlaceExist())
@@ -706,8 +880,7 @@ public partial class PathExecutor
                                 await _runtime.Delay(50, ct);
                                 retries++;
                             }
-                            await _runtime.Delay(150, ct);
-                            await SafeLanding(ct);
+                            ScheduleLandingCheck(avatar);
                             Logger.LogInformation("自动赶路：桑多涅接近节点");
                             return false;
                         }
@@ -736,7 +909,7 @@ public partial class PathExecutor
                                     }
                                     else
                                     {
-                                        await SafeLanding(ct);
+                                        ScheduleLandingCheck(avatar);
                                         _lastSandroneSkillTime = DateTime.UtcNow;
                                     }
                                 }
@@ -828,7 +1001,7 @@ public partial class PathExecutor
                             state.FlyingState = false;
                             _lastLandingTime = DateTime.UtcNow;
                             Logger.LogInformation($"自动赶路：{avatar.Name}飞行结束");
-                            await SafeLanding(ct);
+                            ScheduleLandingCheck(avatar);
                             return false;
                         }
                         return true;
@@ -900,7 +1073,7 @@ public partial class PathExecutor
                             {
                                 Logger.LogInformation("自动赶路：流浪者接近节点，关闭飞行状态");
                                 InputHub.Foreground.SimulateAction(GIActions.ElementalSkill);
-                                await SafeLanding(ct);
+                                ScheduleLandingCheck(avatar);
                             }
                             state.FlyingState = false;
                         }
@@ -919,7 +1092,7 @@ public partial class PathExecutor
                         state.FlyingState = false;
                         _lastLandingTime = DateTime.UtcNow;
                         Logger.LogInformation("自动赶路：流浪者飞行结束");
-                        await SafeLanding(ct);
+                        ScheduleLandingCheck(avatar);
                         return false;
                     }
                     InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
@@ -1137,6 +1310,156 @@ public partial class PathExecutor
                 break;
             }
 
+            case AnastasyaName:
+            {
+                try
+                {
+                    if (!CanSendAnastasyaInput()) return true;
+                    var isRunDash = waypoint?.MoveMode == MoveModeEnum.Run.Code
+                        || waypoint?.MoveMode == MoveModeEnum.Dash.Code;
+
+                    // 赶路需要先让安娜丝塔夏上场。先切换，下一帧用在切换后的截图上做 E 图标判定。
+                    if (isRunDash
+                        && distance > PartyConfig.Distance
+                        && !avatar.IsActive(screen2))
+                    {
+                        await SwitchToHurryAvatarAsync(screen2, avatar, distance, num, ct);
+                        return false;
+                    }
+
+                    if (!avatar.IsActive(screen2))
+                    {
+                        state.FlyingState = false;
+                        _flyStillFrames = 0;
+                        return false;
+                    }
+
+                    var anastasyaIconState = GetAnastasyaESkillIconState(screen2);
+
+                    if (state.PendingApproach)
+                    {
+                        var shouldApproach = ShouldApproach(distance, nextDistance, waypoint, nextWaypoint, avatar.Name);
+                        if (shouldApproach)
+                        {
+                            if (PartyConfig.SwitchToWalkEnabled)
+                            {
+                                if (!CanSendAnastasyaInput()) return true;
+                                if (state.AnastasyaDismountAttempts >= 3)
+                                    throw new RetryException("安娜丝塔夏接近停车失败，未能切换到步行角色");
+                                _runtime.Input.ReleaseAll();
+                                var nextIdx = GetSwitchToWalkIndex();
+                                Logger.LogInformation("自动赶路：安娜丝塔夏接近节点，切人步行 {t}", nextIdx);
+                                state.AnastasyaDismountAttempts++;
+                                var nextAvatar = await SwitchAvatar(nextIdx);
+                                if (nextAvatar != null)
+                                {
+                                    state.PendingApproach = false;
+                                    state.FlyingState = false;
+                                    _flyStillFrames = 0;
+                                }
+                            }
+                            else if (anastasyaIconState == AnastasyaESkillIconState.Transformed)
+                            {
+                                // 只在下一帧确认常态后结束接近检查，未知帧不消耗轮数。
+                                if (!CanSendAnastasyaInput()) return true;
+                                if (state.AnastasyaDismountAttempts >= 3)
+                                    throw new RetryException("安娜丝塔夏接近停车失败，仍处于变身状态");
+                                state.AnastasyaDismountAttempts++;
+                                return !await SimulateAnastasyaDismountAsync();
+                            }
+                            else if (anastasyaIconState == AnastasyaESkillIconState.Normal)
+                            {
+                                state.PendingApproach = false;
+                                state.FlyingState = false;
+                                _flyStillFrames = 0;
+                            }
+
+                            return false;
+                        }
+                    }
+
+                    if (!isRunDash)
+                    {
+                        state.FlyingState = false;
+                        _flyStillFrames = 0;
+                        return false;
+                    }
+
+                    if (anastasyaIconState == AnastasyaESkillIconState.Transformed)
+                    {
+                        if (!state.FlyingState)
+                        {
+                            state.FlyingState = true;
+                            _flyStillFrames = 0;
+                            _lastFlyDistance = distance;
+                            _lastSkillCheckTime = DateTime.UtcNow;
+                        }
+                        else if ((DateTime.UtcNow - _lastSkillCheckTime).TotalSeconds >= AnastasyaStuckCheckIntervalSeconds)
+                        {
+                            // 0.5 秒检查节拍；连续三次距离变化不超过 5 才判定卡死。
+                            _lastSkillCheckTime = DateTime.UtcNow;
+                            if (Math.Abs(distance - _lastFlyDistance) <= AnastasyaStuckDistanceThreshold)
+                            {
+                                _flyStillFrames++;
+                            }
+                            else
+                            {
+                                _flyStillFrames = 0;
+                            }
+
+                            _lastFlyDistance = distance;
+                            if (_flyStillFrames >= AnastasyaStuckConsecutiveChecks)
+                            {
+                                _flyStillFrames = 0;
+                                Logger.LogWarning("自动赶路：安娜丝塔夏卡死，执行退出流程");
+                                return !await HandleAnastasyaStuckAsync(state);
+                            }
+                        }
+
+                        // 上车期间不接管冲刺键，后续交给 Run/Dash 的普通移动逻辑处理间歇冲刺。
+                        return false;
+                    }
+
+                    state.FlyingState = false;
+                    _flyStillFrames = 0;
+
+                    // E 图标为常态 e 且距离满足时才触发上车；卡死退出成功后 3 秒内禁止上车。
+                    if (anastasyaIconState == AnastasyaESkillIconState.Normal
+                        && distance > PartyConfig.Distance
+                        && (DateTime.UtcNow - _lastLandingTime).TotalSeconds >= AnastasyaStuckCooldownSeconds)
+                    {
+                        Logger.LogInformation("自动赶路：安娜丝塔夏启动赶路");
+                        var channel = _runtime.Input.Foreground;
+                        if (!CanSendAnastasyaInput()) return true;
+                        try
+                        {
+                            channel.SimulateAction(GIActions.ElementalSkill, KeyType.KeyDown);
+                            await _runtime.Delay(AnastasyaESkillHoldMs, ct);
+                        }
+                        finally
+                        {
+                            // 取消或切换运行环境也要在原通道松键。
+                            channel.SimulateAction(GIActions.ElementalSkill, KeyType.KeyUp);
+                        }
+                        // 安娜丝塔夏 E 冷却固定 15 秒，通过 CdFallbackMap + combat_avatar.json 配置兜底。
+                        ESkillCdTracker.ApplyFallback(avatar.Name, log: false);
+                        return true;
+                    }
+
+                    return false;
+                }
+                catch (Exception e) when (e is not RetryException
+                    and not RetryNoCountException
+                    and not NormalEndException
+                    and not HandledException
+                    and not OperationCanceledException)
+                {
+                    Logger.LogError(e, $"[{avatar.Name}] 赶路逻辑异常");
+                    state.FlyingState = false;
+                    return false;
+                }
+            }
+
             default:
                 break;
         }
@@ -1158,6 +1481,31 @@ public partial class PathExecutor
 
         return false;
     }
+
+    private const string AnastasyaName = "安娜丝塔夏";
+    /// <summary>
+    /// 安娜丝塔夏E技能图标状态识别阈值（两个模型都超过时取最高分）
+    /// </summary>
+    private const double AnastasyaESkillIconThreshold = 0.7;
+    /// <summary>
+    /// 安娜丝塔夏E技能图标状态
+    /// </summary>
+    private enum AnastasyaESkillIconState
+    {
+        Unknown,
+        Normal,
+        Transformed
+    }
+    private const double AnastasyaStuckCheckIntervalSeconds = 0.5;
+    private const double AnastasyaStuckDistanceThreshold = 5;
+    private const int AnastasyaStuckConsecutiveChecks = 3;
+    private const double AnastasyaStuckCooldownSeconds = 3;
+    private const int AnastasyaESkillHoldMs = 500;
+    private const int AnastasyaESkillTapIntervalMs = 50;
+    private const int AnastasyaStuckExitDelayMs = 100;
+    private const int AnastasyaStuckRetryDelayMs = 200;
+    private const int AnastasyaStuckJumpCount = 4;
+    private const int AnastasyaStuckNormalAttackDelayMs = 300;
 
     /// <summary>
     /// 玛薇卡E技能图标状态识别阈值（评分须严格大于该值才视为匹配，防止空模型误判）
@@ -1282,6 +1630,140 @@ public partial class PathExecutor
     };
 
     /// <summary>
+    /// 安娜丝塔夏E技能图标状态模型：常态e
+    /// 特征模型数据由训练工具导出（冰神-常态e.json）
+    /// </summary>
+    private static readonly FeatureScorerExportData AnastasyaESkillNormalModel = new()
+    {
+        Features =
+        {
+            new FeatureScorerItem
+            {
+                Type = "F2", Channel = "S", X = 1691, Y = 986, W = 2, H = 2,
+                IsCircular = false, Range = 1, RefVal = 0.9807, Weight = 0.8933,
+                RefHist = [0, 0, 0.05229188308888532, 0.946081026356725, 0.001627090554389694, 0, 0, 0],
+                ProbTable = [0, 0, 0, 0, 0, 0.0001, 0.0002, 0.0007, 0.0018, 0.005, 0.0134, 0.0357, 0.0915, 0.215, 0.4267, 0.6692, 0.8461, 0.9373, 0.976, 0.991, 0.9967],
+            },
+            new FeatureScorerItem
+            {
+                Type = "F2", Channel = "S", X = 1709, Y = 987, W = 2, H = 2,
+                IsCircular = false, Range = 1, RefVal = 0.9779, Weight = 0.9663,
+                RefHist = [0.002253194742358394, 0, 0, 0.004358012692518498, 0.9741366109633954, 0.0167430573660974, 0, 0.0025091242356302256],
+                ProbTable = [0.0004, 0.0011, 0.003, 0.0082, 0.0221, 0.0579, 0.1431, 0.3122, 0.5524, 0.7704, 0.9012, 0.9612, 0.9854, 0.9946, 0.998, 0.9993, 0.9997, 0.9999, 1, 1, 1],
+            },
+            new FeatureScorerItem
+            {
+                Type = "F2", Channel = "V", X = 1708, Y = 987, W = 2, H = 2,
+                IsCircular = false, Range = 1, RefVal = 0.9878, Weight = 0.9094,
+                RefHist = [0.0022300288235446736, 0.003588520135814099, 0.0022583072993459566, 0.007333213851862963, 0.973460439486671, 0.008590155706219554, 0.0025393346965419017, 0],
+                ProbTable = [0, 0.0001, 0.0003, 0.0008, 0.0021, 0.0057, 0.0152, 0.0403, 0.1025, 0.237, 0.4577, 0.6965, 0.8618, 0.9443, 0.9788, 0.9921, 0.9971, 0.9989, 0.9996, 0.9999, 0.9999],
+            },
+            new FeatureScorerItem
+            {
+                Type = "F2", Channel = "S", X = 1690, Y = 991, W = 3, H = 2,
+                IsCircular = false, Range = 1, RefVal = 0.992, Weight = 0.953,
+                RefHist = [0, 0, 0, 0.0011843974166746683, 0.9821114839818482, 0.016704118601477115, 0, 0],
+                ProbTable = [0, 0, 0, 0, 0, 0.0001, 0.0002, 0.0005, 0.0012, 0.0034, 0.0091, 0.0243, 0.0634, 0.1555, 0.3336, 0.5764, 0.7872, 0.9095, 0.9647, 0.9867, 0.9951],
+            },
+            new FeatureScorerItem
+            {
+                Type = "F2", Channel = "V", X = 1695, Y = 990, W = 2, H = 2,
+                IsCircular = false, Range = 1, RefVal = 0.9807, Weight = 0.8965,
+                RefHist = [0, 0.044741395802849145, 0.9473594915652173, 0.007899112631933438, 0, 0, 0, 0],
+                ProbTable = [0, 0, 0, 0, 0, 0.0001, 0.0002, 0.0004, 0.0012, 0.0033, 0.0088, 0.0237, 0.0618, 0.152, 0.3275, 0.5697, 0.7826, 0.9073, 0.9638, 0.9864, 0.9949],
+            },
+            new FeatureScorerItem
+            {
+                Type = "F2", Channel = "S", X = 1706, Y = 991, W = 2, H = 2,
+                IsCircular = false, Range = 1, RefVal = 0.9857, Weight = 0.9482,
+                RefHist = [0, 0.001716214278463365, 0.014450753277839425, 0.9812524013702976, 0.002580631073399651, 0, 0, 0],
+                ProbTable = [0, 0.0001, 0.0003, 0.0007, 0.0019, 0.0051, 0.0137, 0.0364, 0.093, 0.218, 0.4312, 0.6732, 0.8485, 0.9384, 0.9764, 0.9912, 0.9967, 0.9988, 0.9996, 0.9998, 0.9999],
+            },
+            new FeatureScorerItem
+            {
+                Type = "F2", Channel = "V", X = 1706, Y = 991, W = 2, H = 2,
+                IsCircular = false, Range = 1, RefVal = 0.9923, Weight = 0.8983,
+                RefHist = [0, 0.0017383530012944142, 0.0035640432260876207, 0.9764919740228802, 0.018205629749737638, 0, 0, 0],
+                ProbTable = [0, 0, 0, 0, 0, 0, 0, 0.0001, 0.0004, 0.001, 0.0026, 0.0072, 0.0192, 0.0506, 0.1265, 0.2824, 0.5169, 0.7441, 0.8877, 0.9555, 0.9832],
+            },
+        }
+    };
+
+    /// <summary>
+    /// 安娜丝塔夏E技能图标状态模型：变身e
+    /// 特征模型数据由训练工具导出（冰神-变身e.json）
+    /// </summary>
+    private static readonly FeatureScorerExportData AnastasyaESkillTransformedModel = new()
+    {
+        Features =
+        {
+            new FeatureScorerItem
+            {
+                Type = "F2", Channel = "V", X = 1720, Y = 978, W = 2, H = 2,
+                IsCircular = false, Range = 1, RefVal = 0.9902, Weight = 0.9723,
+                RefHist = [0, 0, 0.01657809916551924, 0.9834219008344809, 0, 0, 0, 0],
+                ProbTable = [0, 0, 0, 0, 0.0001, 0.0002, 0.0005, 0.0014, 0.0039, 0.0106, 0.0282, 0.0731, 0.1765, 0.3681, 0.6129, 0.8115, 0.9213, 0.9695, 0.9886, 0.9958, 0.9984],
+            },
+            new FeatureScorerItem
+            {
+                Type = "F2", Channel = "S", X = 1674, Y = 991, W = 2, H = 2,
+                IsCircular = false, Range = 1, RefVal = 0.9894, Weight = 0.9792,
+                RefHist = [0, 0, 0, 0, 0, 0.009419109977175199, 0.9854006444243254, 0.005180245598499389],
+                ProbTable = [0, 0, 0, 0, 0.0001, 0.0002, 0.0006, 0.0016, 0.0043, 0.0117, 0.0312, 0.0804, 0.192, 0.3924, 0.6371, 0.8268, 0.9284, 0.9724, 0.9897, 0.9962, 0.9986],
+            },
+            new FeatureScorerItem
+            {
+                Type = "F2", Channel = "S", X = 1687, Y = 1005, W = 2, H = 2,
+                IsCircular = false, Range = 1, RefVal = 0.9815, Weight = 0.9708,
+                RefHist = [0.007138626451101695, 0.9763071774437234, 0.003733683284661897, 0, 0, 0, 0.0041143705598990585, 0.008706142260613762],
+                ProbTable = [0.0013, 0.0036, 0.0096, 0.0257, 0.0669, 0.163, 0.3462, 0.59, 0.7964, 0.914, 0.9666, 0.9874, 0.9953, 0.9983, 0.9994, 0.9998, 0.9999, 1, 1, 1, 1],
+            },
+            new FeatureScorerItem
+            {
+                Type = "F2", Channel = "V", X = 1689, Y = 1003, W = 2, H = 2,
+                IsCircular = false, Range = 1, RefVal = 0.9925, Weight = 0.9791,
+                RefHist = [0, 0.9911491360872079, 0.008850863912792054, 0, 0, 0, 0, 0],
+                ProbTable = [0, 0, 0, 0, 0, 0.0001, 0.0003, 0.0008, 0.0021, 0.0056, 0.015, 0.0397, 0.1009, 0.2338, 0.4534, 0.6928, 0.8597, 0.9434, 0.9784, 0.9919, 0.997],
+            },
+            new FeatureScorerItem
+            {
+                Type = "F2", Channel = "V", X = 1709, Y = 1005, W = 2, H = 2,
+                IsCircular = false, Range = 1, RefVal = 0.9998, Weight = 0.9889,
+                RefHist = [0, 0, 0, 0, 0, 0.0027509733241716738, 0.9972490266758285, 0],
+                ProbTable = [0, 0, 0, 0.0001, 0.0003, 0.0009, 0.0024, 0.0064, 0.0173, 0.0457, 0.1151, 0.2612, 0.4901, 0.7232, 0.8766, 0.9507, 0.9813, 0.993, 0.9974, 0.9991, 0.9997],
+            },
+            new FeatureScorerItem
+            {
+                Type = "F2", Channel = "V", X = 1725, Y = 996, W = 2, H = 3,
+                IsCircular = false, Range = 1, RefVal = 0.9907, Weight = 0.9721,
+                RefHist = [0.0013858714981501972, 0, 0, 0, 0, 0.004042754614273135, 0.9850684548972873, 0.00950291899028922],
+                ProbTable = [0, 0, 0, 0, 0.0001, 0.0003, 0.0008, 0.0021, 0.0058, 0.0155, 0.041, 0.1041, 0.2401, 0.462, 0.7001, 0.8639, 0.9452, 0.9791, 0.9922, 0.9971, 0.9989],
+            },
+            new FeatureScorerItem
+            {
+                Type = "F2", Channel = "S", X = 1698, Y = 1013, W = 2, H = 2,
+                IsCircular = false, Range = 1, RefVal = 0.9718, Weight = 0.977,
+                RefHist = [0.022002855887798524, 0.0018842891248445036, 0, 0, 0, 0.0007264811380522537, 0.006642152388546653, 0.968744221460758],
+                ProbTable = [0, 0.0001, 0.0003, 0.0008, 0.0022, 0.0061, 0.0163, 0.0431, 0.1092, 0.2499, 0.4753, 0.7112, 0.87, 0.9479, 0.9802, 0.9926, 0.9973, 0.999, 0.9996, 0.9999, 0.9999],
+            },
+            new FeatureScorerItem
+            {
+                Type = "F2", Channel = "S", X = 1710, Y = 1012, W = 2, H = 2,
+                IsCircular = false, Range = 1, RefVal = 0.9738, Weight = 0.9742,
+                RefHist = [0, 0, 0.0012094244336137451, 0.02651144452897401, 0.97017557054278, 0, 0, 0.0021035604946321403],
+                ProbTable = [0, 0.0001, 0.0002, 0.0006, 0.0015, 0.0041, 0.011, 0.0294, 0.0761, 0.183, 0.3784, 0.6234, 0.8181, 0.9244, 0.9708, 0.9891, 0.9959, 0.9985, 0.9994, 0.9998, 0.9999],
+            },
+            new FeatureScorerItem
+            {
+                Type = "F2", Channel = "V", X = 1713, Y = 1010, W = 2, H = 2,
+                IsCircular = false, Range = 1, RefVal = 0.9811, Weight = 0.9896,
+                RefHist = [0, 0, 0, 0, 0, 0.020908951302754993, 0.9790910486972451, 0],
+                ProbTable = [0.0001, 0.0002, 0.0005, 0.0015, 0.0039, 0.0107, 0.0284, 0.0737, 0.1778, 0.3702, 0.6151, 0.8129, 0.9219, 0.9698, 0.9887, 0.9958, 0.9985, 0.9994, 0.9998, 0.9999, 1],
+            },
+        }
+    };
+
+    /// <summary>
     /// 识别当前帧玛薇卡E技能图标状态。
     /// 1=续技能图标，2=上车图标，3=下车图标，4=其他/未知。
     /// 对三种图标特征模型分别评分，取最高分且严格超过阈值者作为当前状态。
@@ -1313,6 +1795,128 @@ public partial class PathExecutor
             Logger.LogWarning("玛薇卡E技能图标状态识别异常: {Message}", e.Message);
             return 4;
         }
+    }
+
+    /// <summary>
+    /// 识别当前帧安娜丝塔夏E技能图标状态。
+    /// 两个模型分别评分，超过阈值的最高分对应状态；都不超过时返回 Unknown。
+    /// </summary>
+    private AnastasyaESkillIconState GetAnastasyaESkillIconState(ImageRegion screen)
+    {
+        try
+        {
+            var normalScore = ImageFeatureScorer.Score(AnastasyaESkillNormalModel, screen.SrcMat);
+            var transformedScore = ImageFeatureScorer.Score(AnastasyaESkillTransformedModel, screen.SrcMat);
+
+            if (normalScore > AnastasyaESkillIconThreshold && normalScore >= transformedScore)
+            {
+                return AnastasyaESkillIconState.Normal;
+            }
+
+            if (transformedScore > AnastasyaESkillIconThreshold && transformedScore > normalScore)
+            {
+                return AnastasyaESkillIconState.Transformed;
+            }
+
+            return AnastasyaESkillIconState.Unknown;
+        }
+        catch (Exception e)
+        {
+            Logger.LogWarning("安娜丝塔夏E技能图标状态识别异常: {Message}", e.Message);
+            return AnastasyaESkillIconState.Unknown;
+        }
+    }
+
+    /// <summary>
+    /// 等待期间可能暂停或失焦。中断本组动作后由主循环等待并重新识别，避免向其他窗口发送输入。
+    /// </summary>
+    private bool CanSendAnastasyaInput() => CanSendTravelInput();
+
+    // 识图或等待后，确认输入仍指向本次任务的游戏窗口。
+    private bool CanSendTravelInput()
+    {
+        ct.ThrowIfCancellationRequested();
+        var window = _runtime.Window;
+        if (_runtime.IsStopping || !ReferenceEquals(_runtime.Input, InputHub.Backend)
+            || !ReferenceEquals(_runtime.Input.Foreground, InputHub.Foreground) || !window.IsAlive)
+            throw new NormalEndException("游戏运行环境已停止或切换");
+
+        return !RunnerContext.Instance.IsSuspend && !window.IsMinimized
+            && (!window.RequiresForeground || window.IsForeground);
+    }
+
+    /// <summary>
+    /// 安娜丝塔夏下车动作：松开全部按键后间隔 50ms 连点三次 E。中断时返回 false。
+    /// </summary>
+    private async Task<bool> SimulateAnastasyaDismountAsync()
+    {
+        if (!CanSendAnastasyaInput()) return false;
+        _runtime.Input.ReleaseAll();
+        for (var i = 0; i < 3; i++)
+        {
+            if (!CanSendAnastasyaInput()) return false;
+            _runtime.Input.Foreground.SimulateAction(GIActions.ElementalSkill);
+            if (i < 2)
+            {
+                await _runtime.Delay(AnastasyaESkillTapIntervalMs, ct);
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// 安娜丝塔夏卡死退出：三次 E → 100ms → 四次空格 → 一次普攻 → 检查状态；失败则等待 200ms 重试，最多执行三轮。
+    /// 中途不检查状态，四次空格和普攻后才检查；成功后记录退出时间，用于 3 秒上车硬冷却。
+    /// </summary>
+    private async Task<bool> HandleAnastasyaStuckAsync(HurryOnState state)
+    {
+        const int maxAttempts = 3;
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
+        {
+            if (!await SimulateAnastasyaDismountAsync()) return false;
+            await _runtime.Delay(AnastasyaStuckExitDelayMs, ct);
+
+            for (var i = 0; i < AnastasyaStuckJumpCount; i++)
+            {
+                if (!CanSendAnastasyaInput()) return false;
+                _runtime.Input.Foreground.SimulateAction(GIActions.Jump);
+                await _runtime.Delay(AnastasyaESkillTapIntervalMs, ct);
+            }
+
+            if (!CanSendAnastasyaInput()) return false;
+            _runtime.Input.Foreground.SimulateAction(GIActions.NormalAttack);
+            await _runtime.Delay(AnastasyaStuckNormalAttackDelayMs, ct);
+
+            if (!CanSendAnastasyaInput()) return false;
+            AnastasyaESkillIconState icon;
+            try
+            {
+                using var checkScreen = _runtime.CaptureToRectArea();
+                icon = GetAnastasyaESkillIconState(checkScreen);
+            }
+            catch (Exception e) when (e.GetType() == typeof(Exception))
+            {
+                // CaptureGameImage 连续空帧会抛出普通异常，本轮计为未确认。
+                Logger.LogWarning(e, "安娜丝塔夏卡死退出复查截图失败");
+                icon = AnastasyaESkillIconState.Unknown;
+            }
+            if (icon == AnastasyaESkillIconState.Normal)
+            {
+                state.FlyingState = false;
+                _flyStillFrames = 0;
+                _lastLandingTime = DateTime.UtcNow;
+                Logger.LogInformation("自动赶路：安娜丝塔夏卡死退出成功");
+                return true;
+            }
+
+            if (attempt < maxAttempts)
+            {
+                await _runtime.Delay(AnastasyaStuckRetryDelayMs, ct);
+            }
+        }
+
+        ct.ThrowIfCancellationRequested();
+        throw new RetryException("安娜丝塔夏卡死退出失败，未能确认恢复常态");
     }
 
     /// <summary>
@@ -1354,6 +1958,7 @@ public partial class PathExecutor
 
     private bool ShouldApproach(double distance, double? nextDistance, WaypointForTrack waypoint, WaypointForTrack? nextWaypoint, string avatarName)
     {
+        var isAnastasya = avatarName == AnastasyaName;
         var effectiveStopDist = Math.Min(PartyConfig.ApproachStopDistance, PartyConfig.Distance);
 
         // 精确接近模式下直接使用停止距离阈值
@@ -1367,12 +1972,13 @@ public partial class PathExecutor
             && distance < Math.Max(effectiveStopDist, 15)                   // 距离当前航点足够近
             && (nextDistance < 25                                           // 下一个航点也很近（密集区域）
                 || nextWaypoint?.Type == WaypointType.Target.Code           // 下一个是目标点
-                || (nextWaypoint == null                                        // 终点节点
-                    || nextWaypoint?.Type == WaypointType.Teleport.Code)     // 或传送节点
-                || (nextWaypoint?.MoveMode != MoveModeEnum.Run.Code         // 下一个节点不是Run/Dash
-                    && nextWaypoint?.MoveMode != MoveModeEnum.Dash.Code)
-                || waypoint?.Action == ActionEnum.Fight.Code                // 当前是战斗节点
-                || waypoint.Type == WaypointType.Target.Code                // 当前是目标点
+                || nextWaypoint?.Type == WaypointType.Teleport.Code         // 下一个是传送节点
+                || (!isAnastasya && nextWaypoint == null)                   // 终点节点：安娜丝塔夏不因终点退出
+                || (nextWaypoint != null                                    // 下一个节点不是Run/Dash
+                    && nextWaypoint.MoveMode != MoveModeEnum.Run.Code
+                    && nextWaypoint.MoveMode != MoveModeEnum.Dash.Code)
+                || (!isAnastasya && waypoint?.Action == ActionEnum.Fight.Code) // 战斗节点：安娜丝塔夏不因战斗退出
+                || waypoint.Type == WaypointType.Target.Code                // 当前是目标点（安娜丝塔夏也要下车）
                 || waypoint?.Action == ActionEnum.CombatScript.Code         // 当前节点有简易策略脚本
                 || IsTurnTooSharp(waypoint, nextWaypoint, avatarName)))      // 路径转向角过大
         {
@@ -1525,6 +2131,12 @@ public partial class PathExecutor
     private bool secondESkillAvailable()
     {
         using var region = _runtime.CaptureToRectArea();
+        return secondESkillAvailable(region);
+    }
+
+    // 闲云复用跑图画面检查第二个充能点。
+    private static bool secondESkillAvailable(ImageRegion region)
+    {
         // 参考 AutoFightAssets：以 1920 宽为基准，按实际捕获宽度缩放坐标（不超过1）
         var scale = Math.Min(region.Width / 1920d, 1d);
         // 技能槽位中心 (1691,953) → 11×11 区域左上角 (1686,948)
@@ -1634,9 +2246,96 @@ public partial class PathExecutor
         return pixels;
     }
 
+    // 闲云按 E 后只跟踪本次起跳，首个明确虚化帧开始计时。
+    private (Avatar Avatar, long StartedAt, long? RestrictedAt)? _xianyunJump;
+
+    // 仅在起跳后持续虚化超时时点按一次普攻。
+    private bool CheckXianyunJump(ImageRegion screen)
+    {
+        if (_xianyunJump is not { } jump) return false;
+
+        const int timeoutMs = 2300;
+        long now = Environment.TickCount64;
+        if (!jump.Avatar.IsActive(screen)
+            || (jump.RestrictedAt == null && now - jump.StartedAt > timeoutMs))
+        {
+            _xianyunJump = null;
+            return false;
+        }
+
+        var available = IsPartyAvailable(screen, jump.Avatar);
+        if (available == true && jump.RestrictedAt != null)
+            _xianyunJump = null;
+        if (available != false) return false;
+
+        if (jump.RestrictedAt is not long restrictedAt)
+        {
+            _xianyunJump = (jump.Avatar, jump.StartedAt, now);
+            return false;
+        }
+        if (now - restrictedAt < timeoutMs) return false;
+
+        if (!CanSendTravelInput()) return false;
+        // 先清除本轮标记，即使后续仍虚化也不重复普攻。
+        _xianyunJump = null;
+        InputHub.Foreground.SimulateAction(GIActions.NormalAttack);
+        return true;
+    }
+
+    // 退出技能后仍由跑图主循环控制方向和冲刺，不在后台异步发按键。
+    private (Avatar Avatar, long DueAt)? _pendingLanding;
+
+    // 记录退出飞行的角色和检查时间，不阻塞移动。
+    private void ScheduleLandingCheck(Avatar avatar)
+    {
+        _pendingLanding = (avatar, Environment.TickCount64 + 900);
+    }
+
+    // 仅连续的普通跑图点可以沿用计时。切人、精确接近、执行动作及离开路段前先收尾。
+    private bool CanCarryLandingCheck(WaypointForTrack waypoint, Avatar avatar)
+    {
+        var points = CurWaypoints.Item2;
+        int nextIndex = CurWaypoint.Item1 + 1;
+        if (points == null || nextIndex <= 0 || nextIndex >= points.Count
+            || waypoint.Type != WaypointType.Path.Code || !string.IsNullOrEmpty(waypoint.Action)
+            || (!string.IsNullOrEmpty(PartyConfig.MainAvatarIndex) && PartyConfig.MainAvatarIndex != avatar.Index.ToString()))
+            return false;
+
+        var next = points[nextIndex];
+        return (next.Type == WaypointType.Path.Code || next.Type == WaypointType.Target.Code)
+            && (next.MoveMode == MoveModeEnum.Run.Code || next.MoveMode == MoveModeEnum.Dash.Code)
+            && next.Action != ActionEnum.UpDownGrabLeaf.Code;
+    }
+
+    // 普通路段复用当前帧，动作边界松键等到检查时间。
+    private async Task<bool> ResolvePendingLandingAsync(ImageRegion? screen)
+    {
+        if (_pendingLanding is not { } pending) return false;
+        _pendingLanding = null;
+        ct.ThrowIfCancellationRequested();
+
+        // 距离已到、即将执行节点动作时，松键等完剩余时间，不继续向前冲。
+        if (screen == null)
+        {
+            InputHub.Foreground.SimulateAction(GIActions.SprintMouse, KeyType.KeyUp);
+            long remaining = pending.DueAt - Environment.TickCount64;
+            if (remaining > 0) await _runtime.Delay((int)remaining, ct);
+        }
+
+        bool? available = screen == null
+            ? CapturePartyAvailability(pending.Avatar, ct)
+            : IsPartyAvailable(screen, pending.Avatar);
+        ct.ThrowIfCancellationRequested();
+        // 只对仍明确虚化的原角色执行保护。切人、界面消失或编号不符时不补发动作。
+        if (available != false) return false;
+        await SafeLanding(ct);
+        return true;
+    }
+
     private async Task SafeLanding(CancellationToken ct)
     {
-        await _runtime.Delay(250, ct);
+        if (!CanSendTravelInput()) return;
+
         InputHub.Foreground.SimulateAction(GIActions.Jump);
         await _runtime.Delay(150, ct);
 
@@ -1646,6 +2345,7 @@ public partial class PathExecutor
             || stamina == 0
             || stamina == 240)
         {
+            if (!CanSendTravelInput()) return;
             InputHub.Foreground.SimulateAction(GIActions.NormalAttack);
             await _runtime.Delay(300, ct);
             for (int i = 0; i < 5; i++)
@@ -1653,6 +2353,7 @@ public partial class PathExecutor
                 using var retryRegion = _runtime.CaptureToRectArea();
                 if (Bv.GetMotionStatus(retryRegion) == MotionStatus.Fly)
                 {
+                    if (!CanSendTravelInput()) return;
                     InputHub.Foreground.SimulateAction(GIActions.NormalAttack);
                     await _runtime.Delay(300, ct);
                 }
@@ -1739,15 +2440,7 @@ public partial class PathExecutor
     private async Task<double> ReadEskillCdAsync(string avatarName, bool updateTracking = true)
     {
         using var cdRegion = _runtime.CaptureToRectArea();
-        var eRa = cdRegion.DeriveCrop(AutoFightAssets.Get(cdRegion).ECooldownRect);
-        using var eRaWhite = OpenCvCommonHelper.InRangeHsv(eRa.SrcMat, new Scalar(0, 0, 235), new Scalar(0, 25, 255));
-        var text = OcrFactory.Paddle.OcrWithoutDetector(eRaWhite);
-        var cd = StringUtils.TryParseDouble(text);
-        // OCR 常丢失小数点：如 "0.3" 被读成 "03"，此时按 0.x 秒处理
-        if (text != null && text.Length == 2 && text[0] == '0' && char.IsAsciiDigit(text[1]))
-        {
-            cd = (text[1] - '0') / 10.0;
-        }
+        var cd = ReadEskillCd(cdRegion);
         if (updateTracking)
         {
             ESkillCdTracker.Record(avatarName, cd);
@@ -1755,6 +2448,21 @@ public partial class PathExecutor
             {
                 ESkillCdTracker.ApplyFallback(avatarName, log: false);
             }
+        }
+        return cd;
+    }
+
+    // 读取当前帧的技能冷却，不更新冷却跟踪器。
+    private static double ReadEskillCd(ImageRegion cdRegion)
+    {
+        using var eRa = cdRegion.DeriveCrop(AutoFightAssets.Get(cdRegion).ECooldownRect);
+        using var eRaWhite = OpenCvCommonHelper.InRangeHsv(eRa.SrcMat, new Scalar(0, 0, 235), new Scalar(0, 25, 255));
+        var text = OcrFactory.Paddle.OcrWithoutDetector(eRaWhite);
+        var cd = StringUtils.TryParseDouble(text);
+        // OCR 常丢失小数点：如 "0.3" 被读成 "03"，此时按 0.x 秒处理
+        if (text != null && text.Length == 2 && text[0] == '0' && char.IsAsciiDigit(text[1]))
+        {
+            cd = (text[1] - '0') / 10.0;
         }
         return cd;
     }

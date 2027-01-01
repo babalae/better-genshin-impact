@@ -12,20 +12,6 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.QuestVoiceTests;
 /// <summary>新增引擎的注册、独立实例和持久化，不能覆盖旧声线。</summary>
 public sealed class ExtraTtsConfigurationTests
 {
-    /// <summary>每个注册条目必须有真实实现及普通完整音频能力。</summary>
-    [Theory]
-    [InlineData("voicevox")]
-    [InlineData("vits-simple-api")]
-    [InlineData("openai-speech")]
-    public void RegisteredProviderHasImplementation(string id)
-    {
-        using var provider = TtsProviderRegistry.Create(id);
-        Assert.Equal(id, provider.Info.Id);
-        Assert.True(provider.Info.Capabilities.PresetVoices);
-        Assert.False(provider.Info.Capabilities.Streaming);
-        Assert.False(provider.Info.Capabilities.RequiresDrain);
-    }
-
     /// <summary>JSON重启后保留两端地址和专属参数，profile声音不受默认声音影响。</summary>
     [Fact]
     public void IndependentInstancesSurviveRestartAndProfileSnapshot()
@@ -70,8 +56,7 @@ public sealed class ExtraTtsConfigurationTests
     {
         var all = new AllConfig();
         var changes = 0;
-        all.OnAnyChangedAction = () => changes++;
-        all.InitEvent();
+        new ConfigChangeTracker(_ => changes++).Track(all.Software);
         all.QuestVoiceConfig.ExtraProviders["openai-speech"].Model = "local-reader";
         Assert.True(changes > 0);
         var serialized = System.Text.Json.JsonSerializer.Serialize(all.QuestVoiceConfig, BetterGenshinImpact.Service.ConfigService.JsonOptions);

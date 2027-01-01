@@ -146,6 +146,11 @@ public sealed partial class PluginDetailViewModel : ObservableObject
                 parts.Add(T("不在当前商店源中"));
             }
 
+            if (IsPatch)
+            {
+                parts.Add(T("补丁插件"));
+            }
+
             return string.Join(" · ", parts);
         }
     }
@@ -248,6 +253,37 @@ public sealed partial class PluginDetailViewModel : ObservableObject
     /// 是否显示“功能”与“插件设置”：插件已安装。
     /// </summary>
     public bool ShowManagement => Installed is not null;
+
+    /// <summary>
+    /// 是否为补丁插件：已安装时以清单为准。
+    /// </summary>
+    public bool IsPatch => Installed?.IsPatch ?? StoreItem?.IsPatch ?? false;
+
+    /// <summary>
+    /// 补丁插件正在修改的方法。
+    /// </summary>
+    public IReadOnlyList<PatchedMethodItem> PatchedMethods => Installed?.Entry.PatchedMethods
+        .Select(m => new PatchedMethodItem(m.Name, m.OtherPlugins.Count == 0
+            ? string.Empty
+            : F("也被 {0} 修改", string.Join("、", m.OtherPlugins))))
+        .ToList() ?? [];
+
+    /// <summary>
+    /// 是否有正在修改的方法。
+    /// </summary>
+    public bool HasPatchedMethods => Installed?.Entry.PatchedMethods.Count > 0;
+
+    /// <summary>
+    /// 当前 BetterGI 比补丁插件开发时使用的版本新时的提示，没有时为空。
+    /// </summary>
+    public string UnverifiedText => IsPatch && Installed?.Entry.Manifest.SdkVersion is { } sdkVersion && PluginCompatibility.IsHostNewer(sdkVersion)
+        ? F("基于 BetterGI {0} 开发，尚未在当前版本验证。", sdkVersion)
+        : string.Empty;
+
+    /// <summary>
+    /// 是否显示尚未验证的提示。
+    /// </summary>
+    public bool HasUnverifiedText => UnverifiedText.Length > 0;
 
     /// <summary>
     /// 该插件提供实现的可插拔能力的选择控件。
@@ -412,6 +448,8 @@ public sealed partial class PluginDetailViewModel : ObservableObject
         {
             RebuildPluggables();
             OnPropertyChanged(nameof(NoPluggablesText));
+            OnPropertyChanged(nameof(PatchedMethods));
+            OnPropertyChanged(nameof(HasPatchedMethods));
             OnPropertyChanged(nameof(InfoRows));
             OnPropertyChanged(nameof(InstalledText));
         }
@@ -463,6 +501,19 @@ public sealed partial class PluginDetailViewModel : ObservableObject
     private static string DescribePackage(StorePackageSource package)
         => package.Nuget is not null ? "NuGet"
             : Uri.TryCreate(package.Url, UriKind.Absolute, out var url) ? url.Host : string.Empty;
+}
+
+/// <summary>
+/// 补丁插件修改的一个方法。
+/// </summary>
+/// <param name="Name">方法名。</param>
+/// <param name="ConflictText">同样修改了它的其他插件，没有时为空。</param>
+public sealed record PatchedMethodItem(string Name, string ConflictText)
+{
+    /// <summary>
+    /// 是否与其他插件修改了同一个方法。
+    /// </summary>
+    public bool HasConflict => ConflictText.Length > 0;
 }
 
 /// <summary>

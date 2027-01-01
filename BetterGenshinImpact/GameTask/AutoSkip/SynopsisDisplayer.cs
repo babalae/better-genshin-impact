@@ -70,7 +70,11 @@ namespace BetterGenshinImpact.GameTask.AutoSkip;
 public partial class SynopsisDisplayer
 {
     private readonly ILogger<SynopsisDisplayer> _logger = App.GetLogger<SynopsisDisplayer>();
-    private readonly AutoSkipConfig _config;
+    /// <summary>取得当前生效的自动剧情配置；切换账号后是另一个对象，因此不保存引用</summary>
+    private readonly Func<AutoSkipConfig> _getConfig;
+
+    /// <summary>当前生效的自动剧情配置</summary>
+    private AutoSkipConfig _config => _getConfig();
 
     /// <summary>
     /// 遮罩配置：剧情简介的展示区域、字号与颜色
@@ -167,10 +171,10 @@ public partial class SynopsisDisplayer
     private bool _shownThisDialogue = false;
     public void ResetDialogueShownFlag() => _shownThisDialogue = false;
 
-    public SynopsisDisplayer(AutoSkipConfig config, MaskWindowConfig maskConfig, GameRuntime runtime)
+    public SynopsisDisplayer(Func<AutoSkipConfig> getConfig, MaskWindowConfig maskConfig, GameRuntime runtime)
     {
         _runtime = runtime;
-        _config = config;
+        _getConfig = getConfig;
         _maskConfig = maskConfig;
         SynopsisStyle = _config.SynopsisStyle;
         

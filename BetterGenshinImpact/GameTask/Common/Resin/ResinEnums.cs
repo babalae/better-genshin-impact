@@ -61,5 +61,7 @@ public enum ResinStopReason
     /// <summary>允许的树脂已不足以继续领奖。</summary>
     ResinExhausted,
     /// <summary>界面未提供可用的树脂选项。</summary>
-    NoUsableOption
+    NoUsableOption,
+    /// <summary>任务中途出错，没有走到正常的结束判断。</summary>
+    Interrupted
 }

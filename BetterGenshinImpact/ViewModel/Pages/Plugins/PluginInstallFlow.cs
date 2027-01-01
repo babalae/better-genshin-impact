@@ -39,6 +39,11 @@ public sealed class PluginInstallFlow
     private readonly PluginStoreService _store;
 
     /// <summary>
+    /// 补丁插件启用后询问是否重启。
+    /// </summary>
+    private readonly PatchPluginsViewModel _patches;
+
+    /// <summary>
     /// 日志。
     /// </summary>
     private readonly ILogger _logger;
@@ -46,8 +51,10 @@ public sealed class PluginInstallFlow
     /// <summary>
     /// 创建安装流程。
     /// </summary>
-    public PluginInstallFlow(PluginManager manager, PluggableRegistry registry, PluginStoreService store, ILogger logger)
+    public PluginInstallFlow(PluginManager manager, PluggableRegistry registry, PluginStoreService store,
+        PatchPluginsViewModel patches, ILogger logger)
     {
+        _patches = patches;
         _manager = manager;
         _registry = registry;
         _store = store;
@@ -91,7 +98,8 @@ public sealed class PluginInstallFlow
 
         // 2. 确认
         if (await ThemedMessageBox.QuestionAsync(BuildConfirmation(package.Manifest.Name, package.Manifest.Id,
-                package.Manifest.Version, package.Manifest.Authors.ToArray(), package.TotalBytes, source: null, thirdParty: false),
+                package.Manifest.Version, package.Manifest.Authors.ToArray(), package.TotalBytes, source: null, thirdParty: false,
+                package.Manifest.Patch),
                 T("安装插件")) != MessageBoxResult.Yes)
         {
             return false;
@@ -116,7 +124,7 @@ public sealed class PluginInstallFlow
         // 1. 确认：显示索引中的信息，大小为第一个来源的大小
         var size = version.Packages.FirstOrDefault()?.Size ?? 0;
         if (await ThemedMessageBox.QuestionAsync(BuildConfirmation(plugin.Name, plugin.Id, version.Version,
-                plugin.Authors.ToArray(), size, source.Name, !source.IsBuiltin), T("安装插件")) != MessageBoxResult.Yes)
+                plugin.Authors.ToArray(), size, source.Name, !source.IsBuiltin, version.Patch), T("安装插件")) != MessageBoxResult.Yes)
         {
             return false;
         }
@@ -156,7 +164,10 @@ public sealed class PluginInstallFlow
                 ? F("安装包中的插件（{0} {1}）与商店中的信息（{2} {3}）不一致。", manifest.Id, manifest.Version, plugin.Id, version.Version)
                 : downloaded.Source.Nuget is { } nuget && !string.Equals(manifest.PackageId, nuget.Id, StringComparison.OrdinalIgnoreCase)
                     ? F("安装包的 NuGet 包标识（{0}）与商店中的信息（{1}）不一致。", manifest.PackageId, nuget.Id)
-                    : null;
+                    // 确认框按索引说明是否为补丁插件，索引没有如实标明时不能继续安装
+                    : manifest.Patch != version.Patch
+                        ? T("安装包是否为补丁插件与商店中的信息不一致。")
+                        : null;
             if (mismatch is not null)
             {
                 _logger.LogWarning("商店安装包与索引不一致：{Message}", mismatch);
@@ -227,7 +238,14 @@ public sealed class PluginInstallFlow
             {
                 if (_manager.Enable(result.Entry))
                 {
-                    await OfferToUseAsync(result.Entry);
+                    if (manifest.Patch)
+                    {
+                        await _patches.OfferRestartAsync(result.Entry);
+                    }
+                    else
+                    {
+                        await OfferToUseAsync(result.Entry);
+                    }
                 }
                 else
                 {
@@ -255,8 +273,9 @@ public sealed class PluginInstallFlow
     /// <param name="bytes">大小：本地安装包为解压后大小，商店为下载大小。</param>
     /// <param name="source">商店源名称，从文件安装时为 null。</param>
     /// <param name="thirdParty">是否来自第三方源。</param>
+    /// <param name="patch">是否为补丁插件。</param>
     private string BuildConfirmation(string name, string id, string version, string[] authors, long bytes, string? source,
-        bool thirdParty)
+        bool thirdParty, bool patch)
     {
         var installed = _manager.Find(id);
         var text = new StringBuilder();
@@ -289,6 +308,11 @@ public sealed class PluginInstallFlow
         if (thirdParty)
         {
             text.AppendLine(T("此插件来自第三方源，未经 BetterGI 审核。"));
+        }
+
+        if (patch)
+        {
+            text.AppendLine(T("这是补丁插件，会直接修改 BetterGI 的内部代码，可能导致功能异常或无法启动。BetterGI 更新后它可能失效。"));
         }
 
         text.Append(T("插件拥有与 BetterGI 相同的系统权限（管理员），请只安装可信来源的插件。是否安装？"));

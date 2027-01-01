@@ -20,7 +20,7 @@ public partial class AccountRecordsInventoryEditViewModel : ObservableObject
     private readonly InventoryCatalog _catalog;
     /// <summary>叠加后的目录。</summary>
     private readonly IReadOnlyDictionary<string, string> _definitions;
-    /// <summary>编辑开始时固定账户，账户切换不能改变写入目标。</summary>
+    /// <summary>编辑开始时固定账号，账号切换不能改变写入目标。</summary>
     private readonly string _accountId;
     /// <summary>待修订的原行。</summary>
     private readonly AccountRecordsInventoryRow? _original;

@@ -56,17 +56,43 @@ public sealed class WebView2InputBridge : IWebInputBridge, IDisposable
         """;
 
     /// <summary>
-    /// 状态查询脚本：SDK 未注入或页面尚未加载到游戏时 status() 会抛错，统一转成 error 字段
+    /// 状态查询脚本：SDK 未注入或页面尚未加载到游戏时 status() 会抛错，统一转成 error 字段。
+    /// 需要登录的依据是下面任意一项可见：登录框（米哈游通行证的内嵌页面）、未登录首页的“开始游戏”按钮、文字为“登录”的按钮。
+    /// 用户关掉登录框后只剩“开始游戏”按钮；登录后的首页和排队界面没有它。选择器取自页面结构，页面改版后需要重新确认
     /// </summary>
     private const string StatusScript = """
         (() => {
+          const isVisible = e => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
+          let needsLogin = false;
+          try {
+            needsLogin = [...document.querySelectorAll('iframe[src*="login-platform"], .welcome-wrapper__btn')].some(isVisible)
+              || [...document.querySelectorAll("button, a, [class*=login]")].some(e =>
+                /^(登录|立即登录|登录\/注册|登录注册)$/.test((e.textContent ?? "").trim()) && isVisible(e));
+          } catch { }
           try {
             const s = window.__ysInputInject?.status();
-            if (!s) return { error: "sdk not installed" };
-            return { rtcDataChannelState: s.rtcDataChannelState ?? null, gameDataStarted: s.gameDataStarted ?? null };
+            if (!s) return { needsLogin, error: "sdk not installed" };
+            return { needsLogin, rtcDataChannelState: s.rtcDataChannelState ?? null, gameDataStarted: s.gameDataStarted ?? null };
           } catch (e) {
-            return { error: String(e?.message ?? e) };
+            return { needsLogin, error: String(e?.message ?? e) };
           }
+        })()
+        """;
+
+    /// <summary>
+    /// 退出脚本：与页面悬浮菜单中的“退出游戏”按钮调用同一个方法（Pinia 中 client 的 stopGame），第二个参数为 false 表示不弹确认框，
+    /// reason 1 为用户主动退出。它向云端发送停止请求后断开连接，页面自己最多等 1 秒，等到断开后才能销毁页面。
+    /// 没有开始游戏时返回 false。方法取自页面的实现，页面改版后需要重新确认
+    /// </summary>
+    private const string ExitScript = """
+        (async () => {
+          const client = document.querySelector("#app")?.__vue_app__?.config.globalProperties.$pinia?._s.get("client");
+          if (typeof client?.stopGame !== "function") throw new Error("client store not found");
+          if (!client.isStart) return false;
+          await client.stopGame(false, false, { reason: 1 });
+          const { stateMachine } = window.__ysInputInject.getCore();
+          while (stateMachine.getState() === "StoppingGame") await new Promise(resolve => setTimeout(resolve, 50));
+          return true;
         })()
         """;
 
@@ -147,7 +173,8 @@ public sealed class WebView2InputBridge : IWebInputBridge, IDisposable
             return new WebSdkStatus(
                 result?.Value<string>("rtcDataChannelState"),
                 result?.Value<bool?>("gameDataStarted"),
-                result?.Value<string>("error"));
+                result?.Value<string>("error"),
+                result?.Value<bool?>("needsLogin") ?? false);
         }
         catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException or JsonException
                                       or System.Runtime.InteropServices.COMException)
@@ -155,6 +182,24 @@ public sealed class WebView2InputBridge : IWebInputBridge, IDisposable
             // 页面正在导航或 WebView2 已关闭
             return new WebSdkStatus(null, null, e.Message);
         }
+    }
+
+    /// <summary>
+    /// 从页面内退出游戏，等到页面断开连接后返回。在 UI 线程上调用，等待时间由调用方限制
+    /// </summary>
+    /// <returns>是否退出了一局游戏；还没有开始游戏（未登录、排队）时为 false</returns>
+    /// <exception cref="InvalidOperationException">页面中的退出脚本执行失败</exception>
+    public async Task<bool> ExitGameAsync()
+    {
+        // ExecuteScriptAsync 不等待 Promise，所以用调试协议执行
+        var parameters = JsonConvert.SerializeObject(new { expression = ExitScript, awaitPromise = true, returnByValue = true });
+        var response = JObject.Parse(await _core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", parameters));
+        if (response["exceptionDetails"] is { } error)
+        {
+            throw new InvalidOperationException(error.SelectToken("exception.description")?.Value<string>() ?? error.Value<string>("text"));
+        }
+
+        return response.SelectToken("result.value")?.Value<bool>() == true;
     }
 
     public void Dispose()
@@ -250,7 +295,8 @@ public sealed class WebView2InputBridge : IWebInputBridge, IDisposable
 /// <param name="RtcDataChannelState">RTC 数据通道状态，open 时输入才能发往云端</param>
 /// <param name="GameDataStarted">游戏数据通道是否已开始，即已进入游戏画面</param>
 /// <param name="Error">SDK 未注入、页面未加载到游戏或查询失败时的原因</param>
-public sealed record WebSdkStatus(string? RtcDataChannelState, bool? GameDataStarted, string? Error)
+/// <param name="NeedsLogin">页面上是否显示着登录框，或停在未登录的首页</param>
+public sealed record WebSdkStatus(string? RtcDataChannelState, bool? GameDataStarted, string? Error, bool NeedsLogin = false)
 {
     public bool IsReady => RtcDataChannelState == "open" && GameDataStarted == true;
 }

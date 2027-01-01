@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using System.Collections.Generic;
 using BetterGenshinImpact.GameTask.AutoFight.Strategy;
@@ -110,14 +111,15 @@ public sealed partial class CombatTeamEntryViewModel : ObservableObject
         SelectedText = source switch
         {
             PuloniaCombatTeamSource.Custom => "单独设置",
-            PuloniaCombatTeamSource.Task => teams is null ? "已指定" : resolution!.Team?.Name ?? CombatTeamText.Missing,
+            PuloniaCombatTeamSource.Task => resolution!.Team?.Name ?? "已指定",
+            _ when resolution is { IsFallback: true, Team: { } fallback } => fallback.Name + "（默认）",
             _ => defaultName
         };
         // 目录未加载时不能判断引用是否缺失，只说明无法显示
         Summary = EffectiveSetup is not null ? CombatSetupText.Summary(EffectiveSetup)
             : teams is null && problem is null ? "战斗队伍尚未加载" : "没有可用的战斗设置";
-        Warning = problem ?? (teams is null && !IsCustom ? null : DescribeWarning(source));
-        Options = teams is null ? [] : BuildOptions(teams, source, resolution?.Team, defaultName);
+        Warning = problem ?? (EffectiveSetup is { } setup ? DescribeWarning(setup, resolution!) : null);
+        Options = teams is null ? [] : BuildOptions(teams, source, resolution, defaultName);
         OnPropertyChanged(nameof(CanSelect));
         EditCommand.NotifyCanExecuteChanged();
     }
@@ -156,15 +158,13 @@ public sealed partial class CombatTeamEntryViewModel : ObservableObject
 
     /// <summary>默认选项的文字，括号内为实际使用的默认队伍。</summary>
     private string DescribeDefault(PuloniaCombatTeamSettings? teams)
-        => teams is null ? "默认" : $"默认（{teams.Find(_planTeamId ?? teams.DefaultTeamId)?.Name ?? CombatTeamText.Missing}）";
+        => teams is null ? "默认" : $"默认（{PuloniaCombatTeamResolver.Resolve(null, _planTeamId, teams).Team?.Name}）";
 
     /// <summary>检查引用、任务能力、策略文件和任务的附加要求，返回第一条问题。</summary>
-    private string? DescribeWarning(PuloniaCombatTeamSource source)
+    private string? DescribeWarning(CombatSetup setup, PuloniaCombatTeamResolution resolution)
     {
-        if (EffectiveSetup is not { } setup)
-            return source == PuloniaCombatTeamSource.Task
-                ? "选择的战斗队伍已不存在，请重新选择。"
-                : "默认战斗队伍已不存在，请重新选择默认战斗队伍。";
+        if (resolution is { IsFallback: true, Team: { } fallback })
+            return CombatTeamText.DescribeFallback(fallback);
         if (setup.Validate(_capability) is { } unsupported)
             return unsupported;
         return CombatStrategyResolver.Parse(setup.Strategy).Exists
@@ -174,14 +174,14 @@ public sealed partial class CombatTeamEntryViewModel : ObservableObject
 
     /// <summary>生成下拉菜单：默认、各战斗队伍、单独设置和管理；任务不支持的队伍置灰并说明原因。</summary>
     private IReadOnlyList<CombatTeamOptionViewModel> BuildOptions(PuloniaCombatTeamSettings teams,
-        PuloniaCombatTeamSource source, PuloniaCombatTeam? current, string defaultName)
+        PuloniaCombatTeamSource source, PuloniaCombatTeamResolution? current, string defaultName)
     {
         var options = new List<CombatTeamOptionViewModel>
         {
             new()
             {
                 Header = defaultName,
-                IsSelected = source is PuloniaCombatTeamSource.Plan or PuloniaCombatTeamSource.Global,
+                IsSelected = source is PuloniaCombatTeamSource.Plan or PuloniaCombatTeamSource.Global && current is not { IsFallback: true },
                 Command = new RelayCommand(() => SetValue(null))
             },
             CombatTeamOptionViewModel.Separator()
@@ -194,13 +194,13 @@ public sealed partial class CombatTeamEntryViewModel : ObservableObject
                 Header = team.Name,
                 Hint = problem ?? string.Empty,
                 IsEnabled = problem is null,
-                IsSelected = source == PuloniaCombatTeamSource.Task && ReferenceEquals(team, current),
+                IsSelected = source == PuloniaCombatTeamSource.Task && ReferenceEquals(team, current?.Team),
                 Command = new RelayCommand(() => SetValue(PuloniaCombatTeamResolver.CreateReference(team.Id)))
             });
         }
         options.Add(CombatTeamOptionViewModel.Separator());
-        options.Add(new CombatTeamOptionViewModel { Header = "单独设置…", IsSelected = IsCustom, Command = EditCommand });
-        options.Add(new CombatTeamOptionViewModel { Header = "管理战斗队伍…", Command = ManageCommand });
+        options.Add(new CombatTeamOptionViewModel { Header = I18nService.Instance.Translate("单独设置…"), IsSelected = IsCustom, Command = EditCommand });
+        options.Add(new CombatTeamOptionViewModel { Header = I18nService.Instance.Translate("管理战斗队伍…"), Command = ManageCommand });
         return options;
     }
 

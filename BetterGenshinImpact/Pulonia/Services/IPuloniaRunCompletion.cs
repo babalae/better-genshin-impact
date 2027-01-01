@@ -6,8 +6,8 @@ using BetterGenshinImpact.Pulonia.Models;
 namespace BetterGenshinImpact.Pulonia.Services;
 
 /// <summary>
-/// 计划“完成后”设置用到的外部能力：发送通知、检查每日奖励、关闭游戏或电脑。
-/// 何时执行由 <see cref="PuloniaTaskService"/> 决定，单元测试替换本接口以避免触碰游戏和电脑。
+/// 计划“完成后”设置用到的外部能力：发送通知、检查每日奖励。
+/// 何时执行由 <see cref="PuloniaTaskService"/> 决定，单元测试替换本接口以避免触碰游戏。
 /// </summary>
 public interface IPuloniaRunCompletion
 {
@@ -23,12 +23,12 @@ public interface IPuloniaRunCompletion
     /// <param name="summary">结果说明。</param>
     Task NotifyFinishedAsync(string planName, PuloniaTaskPlanPurpose purpose, bool isSuccess, string summary);
 
+    /// <summary>运行停下来等用户处理时，发送通知。</summary>
+    /// <param name="message">要用户做什么。</param>
+    void NotifyAttention(string message);
+
     /// <summary>在游戏中检查每日委托奖励是否领取，并发送检查结果。</summary>
     /// <param name="runtime">调用方已取得的游戏运行环境。</param>
     /// <param name="ct">取消令牌。</param>
     Task CheckRewardsAsync(GameRuntime runtime, CancellationToken ct);
-
-    /// <summary>执行完成后操作。</summary>
-    /// <param name="action">操作。</param>
-    Task RunActionAsync(PuloniaCompletionAction action);
 }

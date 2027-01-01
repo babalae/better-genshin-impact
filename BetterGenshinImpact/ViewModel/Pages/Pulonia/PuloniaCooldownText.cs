@@ -1,25 +1,26 @@
+using BetterGenshinImpact.Service.I18n;
 using System;
 using BetterGenshinImpact.Pulonia.Models;
 
 namespace BetterGenshinImpact.ViewModel.Pages.Pulonia;
 
 /// <summary>
-/// 路线 CD 在界面上的统一文字：状态名称、时间格式与账户说明；任务树标记、CD 总览、运行预览和设置表单共用。
+/// 路线 CD 在界面上的统一文字：状态名称、时间格式与账号说明；任务树标记、CD 总览、运行预览和设置表单共用。
 /// </summary>
 internal static class PuloniaCooldownText
 {
     /// <summary>状态的中文名称。</summary>
     public static string State(PuloniaRouteCooldownState state) => state switch
     {
-        PuloniaRouteCooldownState.CoolingDown => "CD 中",
-        PuloniaRouteCooldownState.Completed => "已完成（一次性）",
-        PuloniaRouteCooldownState.Unmatched => "未识别刷新规则",
-        PuloniaRouteCooldownState.NotChecked => "不检查 CD",
-        _ => "可执行"
+        PuloniaRouteCooldownState.CoolingDown => I18nService.Instance.Translate("CD 中"),
+        PuloniaRouteCooldownState.Completed => I18nService.Instance.Translate("已完成（一次性）"),
+        PuloniaRouteCooldownState.Unmatched => I18nService.Instance.Translate("未识别刷新规则"),
+        PuloniaRouteCooldownState.NotChecked => I18nService.Instance.Translate("不检查 CD"),
+        _ => I18nService.Instance.Translate("可执行")
     };
 
     /// <summary>按本机时区显示的绝对时间；为空时显示“无”。</summary>
-    public static string Time(DateTimeOffset? value) => value?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "无";
+    public static string Time(DateTimeOffset? value) => value?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? I18nService.Instance.Translate("无");
 
     /// <summary>
     /// 距下次可执行的简短说明：24 小时内显示剩余时长，更远显示“明天 04:00”或“10-30 04:00”。
@@ -30,13 +31,13 @@ internal static class PuloniaCooldownText
     {
         var remaining = next - now;
         if (remaining <= TimeSpan.FromMinutes(1))
-            return "即将可执行";
+            return I18nService.Instance.Translate("即将可执行");
         if (remaining < TimeSpan.FromHours(24))
             return remaining.TotalHours >= 1
-                ? $"剩 {(int)remaining.TotalHours} 小时" + (remaining.Minutes > 0 ? $" {remaining.Minutes} 分" : string.Empty)
-                : $"剩 {remaining.Minutes} 分";
+                ? string.Format(I18nService.Instance.Translate("剩 {0} 小时"), (int)remaining.TotalHours) + (remaining.Minutes > 0 ? string.Format(I18nService.Instance.Translate(" {0} 分"), remaining.Minutes) : string.Empty)
+                : string.Format(I18nService.Instance.Translate("剩 {0} 分"), remaining.Minutes);
         var local = next.ToLocalTime();
-        return local.Date == now.ToLocalTime().Date.AddDays(1) ? $"明天 {local:HH:mm}" : $"{local:MM-dd HH:mm}";
+        return local.Date == now.ToLocalTime().Date.AddDays(1) ? string.Format(I18nService.Instance.Translate("明天 {0:HH:mm}"), local) : $"{local:MM-dd HH:mm}";
     }
 
     /// <summary>
@@ -50,8 +51,8 @@ internal static class PuloniaCooldownText
             : Time(next);
 
     /// <summary>
-    /// 路线 CD 所按账户的说明，例如“CD 按账户：小号”。完成记录按账户存放，界面始终说明按哪个账户显示。
+    /// “路线 CD”的标题；有多个账号时写明是谁的，例如“小号的路线 CD”。
     /// </summary>
-    /// <param name="accountName">账户名称。</param>
-    public static string Account(string accountName) => "CD 按账户：" + accountName;
+    /// <param name="accountName">账号名称；只有一个账号时为 null。</param>
+    public static string Title(string? accountName) => accountName is null ? I18nService.Instance.Translate("路线 CD") : accountName + I18nService.Instance.Translate("的路线 CD");
 }

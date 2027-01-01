@@ -7,7 +7,6 @@ using System.Windows.Interop;
 using System.Windows.Threading;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Mask;
-using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Service.Interface;
 using Microsoft.Extensions.Logging;
@@ -62,7 +61,7 @@ public sealed class MaskWindowHost : IMaskWindowHost
 
     public event EventHandler<MaskWindowState>? StateChanged;
 
-    public void Attach(nint gameHandle)
+    public void Attach(RECT gameBounds)
     {
         lock (_lock)
         {
@@ -70,7 +69,7 @@ public sealed class MaskWindowHost : IMaskWindowHost
             _lastReport = null;
             _lastGameActive = true;
             _desiredVisible = true;
-            _desiredBounds = SystemControl.GetCaptureRect(gameHandle);
+            _desiredBounds = gameBounds;
             _bringToTopPending = true;
         }
 
@@ -90,19 +89,8 @@ public sealed class MaskWindowHost : IMaskWindowHost
         RunOnUiThread(Apply);
     }
 
-    public void Close()
-    {
-        Detach();
-        RunOnUiThread(() =>
-        {
-            var window = _window;
-            _window = null;
-            window?.Close();
-        });
-    }
-
     /// <summary>
-    /// 生命周期操作（Attach / Detach / Close）调用方需要等待完成，非 UI 线程时同步切换
+    /// 生命周期操作（Attach / Detach）调用方需要等待完成，非 UI 线程时同步切换
     /// </summary>
     private static void RunOnUiThread(Action action)
     {

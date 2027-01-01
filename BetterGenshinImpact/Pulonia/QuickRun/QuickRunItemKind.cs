@@ -15,6 +15,9 @@ public enum QuickRunItemKind
     /// <summary>首领材料：自动首领讨伐。</summary>
     Boss,
 
+    /// <summary>经验书和摩拉：自动地脉花。</summary>
+    LeyLine,
+
     /// <summary>地方特产：采集路线。</summary>
     Specialty,
 

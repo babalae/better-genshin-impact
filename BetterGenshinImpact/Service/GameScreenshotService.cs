@@ -103,7 +103,7 @@ public sealed class GameScreenshotService(AllConfig config, ILogger<GameScreensh
     /// <summary>
     /// 用白色矩形遮住右下角的 UID。比例按帧自身尺寸计算，原始帧和归一到 1080P 的帧都适用
     /// </summary>
-    private static void CoverUid(Mat frame)
+    internal static void CoverUid(Mat frame)
     {
         var scale = Math.Min(frame.Width / 1920d, frame.Height / 1080d);
         var cover = MaskWindowConfig.UidCoverRightBottomRect;

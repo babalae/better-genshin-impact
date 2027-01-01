@@ -1,55 +1,57 @@
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Pulonia.Models;
+using BetterGenshinImpact.Pulonia.Services;
+using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.Service.Interface;
-using BetterGenshinImpact.View.Windows;
+using BetterGenshinImpact.Service.Notification;
 using OpenCvSharp;
 using System;
+using System.Collections.Generic;
 using System.IO;
-using System.Runtime.ExceptionServices;
-using System.Text;
+using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using System.Threading;
+using System.Text.Json.Serialization.Metadata;
 using System.Threading.Tasks;
-using System.Windows.Threading;
 using Application = System.Windows.Application;
 
 namespace BetterGenshinImpact.Service;
 
 /// <summary>
-/// 配置读写服务。
+/// 配置服务：持有软件设置和各账号的设置，见 Docs/design/account-first.md 第 4 节。
 /// <para>
-/// 保存链路（详见 Docs/design/config-persistence.md）：
-/// 1. 任意线程修改配置 → <see cref="RequestSave"/> 只登记改动，500ms 窗口内的多次改动合并为一次写盘；
-/// 2. 快照（序列化）在 UI 线程生成，避免与 UI 线程上的集合修改竞争；
-/// 3. 写盘在后台线程完成，先写临时文件再原子替换，避免写一半导致配置损坏。
+/// 对外提供两份组合好的 <see cref="AllConfig"/>：<see cref="Get"/> 跟随当前账号，供界面使用；
+/// <see cref="Runtime"/> 供触发器和任务使用，没有任务时使用本机的游戏所属的账号（没有打开时为当前账号），任务运行期间固定为任务所属的账号，
+/// 因此运行中切换当前账号不影响任务。
 /// </para>
+/// 每份文件的保存方式见 <see cref="PersistedConfigFile{T}"/>。
 /// </summary>
-public class ConfigService : IConfigService
+public class ConfigService : IConfigService, IAccountConfigService
 {
-    private const string ConfigRelativePath = @"User/config.json";
-    private const string ConfigFileName = "config.json";
-    private const string BackupFolderName = "backup";
+    /// <summary>
+    /// 软件设置文件相对程序目录的路径。启动最早期的补丁插件加载也从这里读取启用列表
+    /// </summary>
+    internal const string ConfigRelativePath = @"User/config.json";
 
     /// <summary>
-    /// 防抖窗口：窗口内的多次改动合并为一次写盘
+    /// 账号设置的文件名，位于账号目录
     /// </summary>
-    private static readonly TimeSpan SaveDelay = TimeSpan.FromMilliseconds(500);
+    internal const string AccountConfigFileName = "settings.json";
 
     /// <summary>
-    /// 等待 UI 线程生成快照的最长时间，超时后退回当前线程生成
+    /// 账号的名单文件目录名，位于账号目录
     /// </summary>
-    private static readonly TimeSpan UiSnapshotTimeout = TimeSpan.FromSeconds(3);
+    internal const string ListDirectoryName = "lists";
 
     /// <summary>
-    /// 残留临时文件的清理阈值（避免误删其他实例正在写的临时文件）
+    /// 随账号保存的名单文件；升级前位于 User 目录
     /// </summary>
-    private static readonly TimeSpan StaleTempFileAge = TimeSpan.FromMinutes(1);
-
-    private const int MaxSnapshotFailures = 3;
-    private const int ReplaceRetryCount = 5;
-    private const int ReplaceRetryDelayMs = 50;
-
-    private static readonly UTF8Encoding Utf8NoBom = new(false);
+    internal static readonly string[] ListFileNames =
+    [
+        "pick_black_lists.txt", "pick_fuzzy_black_lists.txt", "pick_white_lists.txt",
+        "pick_whitelist_mode_pick_lists.txt", "pick_whitelist_mode_do_not_pick_lists.txt"
+    ];
 
     public static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -64,69 +66,134 @@ public class ConfigService : IConfigService
         WriteIndented = true,
         AllowTrailingCommas = true,
         ReadCommentHandling = JsonCommentHandling.Skip,
+        // 明确指定，否则在第一次读写配置之前不能查询类型信息（对外接口修改设置时使用）
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
     };
 
-    private readonly object _initLocker = new();
-
     /// <summary>
-    /// 保证快照按顺序生成，使版本号顺序与内容新旧一致
+    /// 账号目录的存储：提供账号列表和每个账号的数据目录
     /// </summary>
-    private readonly object _snapshotLocker = new();
+    private readonly PuloniaTaskStore _accountStore;
 
     /// <summary>
-    /// 只串行化本进程内的文件写入（写与写之间），读取不受影响
+    /// 软件设置文件的完整路径
     /// </summary>
-    private readonly object _fileLocker = new();
-
-    private readonly object _scheduleLocker = new();
-    private readonly Timer _saveTimer;
-    private bool _saveScheduled;
+    private readonly string _filePath;
 
     /// <summary>
-    /// 每次保存请求 +1
+    /// 后台进程所属的账号：始终使用它的设置，并且只读取、不写回。主程序为 null
     /// </summary>
-    private long _changeSeq;
+    private readonly string? _backgroundAccountId;
 
     /// <summary>
-    /// 已落盘快照对应的 <see cref="_changeSeq"/>
+    /// 保护首次加载、账号设置的字典和运行占用计数；可重入
     /// </summary>
-    private long _persistedSeq;
-
-    private int _snapshotFailures;
+    private readonly object _gate = new();
 
     /// <summary>
-    /// 全局唯一的配置实例，任何线程都可以读写。
-    /// 写入只会登记改动并异步落盘，序列化统一在 UI 线程进行。
+    /// 软件设置文件，首次 <see cref="Get"/> 时读取
+    /// </summary>
+    private PersistedConfigFile<SoftwareConfig>? _software;
+
+    /// <summary>
+    /// 已读取的账号设置，以账号 ID 索引
+    /// </summary>
+    private readonly Dictionary<string, PersistedConfigFile<AccountConfig>> _accounts = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 由 <see cref="GetFor"/> 建立的视图，以账号 ID 索引
+    /// </summary>
+    private readonly Dictionary<string, AllConfig> _views = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 各账号的服务器时区；来自账号资料，不随设置保存
+    /// </summary>
+    private readonly Dictionary<string, TimeSpan> _serverOffsets = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 界面用的配置，跟随当前账号
+    /// </summary>
+    private AllConfig? _current;
+
+    /// <summary>
+    /// 触发器和任务用的配置
+    /// </summary>
+    private AllConfig? _runtime;
+
+    /// <summary>
+    /// 当前账号的设置，<see cref="_current"/> 应该使用它
+    /// </summary>
+    private AccountConfig? _currentAccount;
+
+    /// <summary>
+    /// 运行中的账号的设置，<see cref="_runtime"/> 应该使用它
+    /// </summary>
+    private AccountConfig? _runtimeAccount;
+
+    /// <summary>
+    /// 本机打开着的游戏所属账号的设置；没有打开时为 null
+    /// </summary>
+    private AccountConfig? _gameAccount;
+
+    /// <summary>
+    /// 正在运行的任务数；为 0 时运行用的配置跟随本机的游戏，没有打开时跟随当前账号
+    /// </summary>
+    private int _runCount;
+
+    /// <summary>
+    /// 运行用的配置，与 <see cref="Runtime"/> 是同一个实例，供任务参数等没有注入入口的代码读取。
+    /// 任何线程都可以读写，写入只会登记改动并异步落盘。
     /// </summary>
     public static AllConfig? Config { get; private set; }
 
-    public ConfigService()
+    /// <summary>
+    /// 使用程序目录下的软件设置文件。
+    /// </summary>
+    /// <param name="accountStore">账号目录的存储</param>
+    /// <param name="context">当前进程的角色；后台进程固定使用所属账号的设置</param>
+    public ConfigService(PuloniaTaskStore accountStore, InstanceContext context)
+        : this(accountStore, Global.Absolute(ConfigRelativePath), context.AccountId)
     {
-        _saveTimer = new Timer(OnSaveTimerElapsed, null, Timeout.Infinite, Timeout.Infinite);
     }
 
-    private void OnSaveTimerElapsed(object? state)
+    /// <summary>
+    /// 使用指定的软件设置文件，供单元测试在临时目录中验证升级。
+    /// </summary>
+    internal ConfigService(PuloniaTaskStore accountStore, string filePath, string? backgroundAccountId = null)
     {
-        _ = SaveScheduledAsync();
+        _accountStore = accountStore;
+        _filePath = filePath;
+        _backgroundAccountId = backgroundAccountId;
     }
 
-    private bool HasPendingChanges => Interlocked.Read(ref _changeSeq) != Interlocked.Read(ref _persistedSeq);
+    /// <inheritdoc />
+    public event Action? Changed;
 
+    /// <inheritdoc />
+    public event Action? CurrentAccountChanged;
+
+    /// <inheritdoc />
+    public event Action? Saved;
+
+    /// <inheritdoc />
+    public AllConfig Runtime
+    {
+        get
+        {
+            Get();
+            return _runtime!;
+        }
+    }
+
+    /// <inheritdoc />
+    public string CurrentAccountId => Get().Software.CurrentAccountId;
+
+    /// <inheritdoc />
     public AllConfig Get()
     {
-        lock (_initLocker)
+        lock (_gate)
         {
-            if (Config == null)
-            {
-                CleanupStaleTempFiles();
-                Config = Read();
-                Config.OnAnyChangedAction = RequestSave;
-                Config.InitEvent();
-                // 覆盖 Environment.Exit 等不经过 Application.Exit 的退出路径
-                AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
-            }
-
-            return Config;
+            return _current ??= Load();
         }
     }
 
@@ -135,75 +202,558 @@ public class ConfigService : IConfigService
     /// </summary>
     public void Save()
     {
-        if (Config == null)
+        var (software, accounts) = GetFiles();
+        software?.Save();
+        foreach (var account in accounts)
         {
-            return;
+            account.Save();
         }
-
-        // 让本次快照成为最新版本：即使有未通知的改动（如直接修改 List），也不会被更早生成的后台快照覆盖
-        Interlocked.Increment(ref _changeSeq);
-        SaveNow(showDialogOnError: true);
     }
 
     /// <summary>
     /// 有未保存的改动时立即同步写盘
     /// </summary>
-    public void Flush()
+    public void Flush() => Flush(showDialogOnError: true);
+
+    /// <summary>
+    /// 从磁盘重新读取一份独立的配置，用于取得主程序刚保存的内容；修改它不会保存
+    /// </summary>
+    private AllConfig Read()
     {
-        if (Config == null || !HasPendingChanges)
+        var software = ReadSoftware(out var json);
+        var accountId = software.CurrentAccountId = _backgroundAccountId ?? software.CurrentAccountId;
+        var accountFile = accountId.Length == 0 ? null : GetAccountFilePath(accountId);
+        var account = accountFile is not null && File.Exists(accountFile)
+            ? ReadAccount(accountFile)
+            : ExtractLegacyAccount(json) ?? new AccountConfig();
+        if (accountId.Length > 0 && GetLoadedAccount(accountId) is { } loaded)
         {
+            CopyAccountIdentity(loaded, account);
+        }
+
+        return new AllConfig(software, account);
+    }
+
+    /// <inheritdoc />
+    public AllConfig GetFor(string accountId)
+    {
+        var current = Get();
+        if (accountId.Length == 0)
+        {
+            // 账号列表读不出时没有账号，只有内存中的这一份
+            return current;
+        }
+
+        lock (_gate)
+        {
+            // 窗口当前的账号也不返回界面用的那一份：它会随窗口换成别的账号，而调用方要的始终是这个账号
+            if (!_views.TryGetValue(accountId, out var view))
+            {
+                _views[accountId] = view = new AllConfig(current.Software, GetOrCreateAccount(accountId, _currentAccount));
+            }
+
+            return view;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task ReloadAsync()
+    {
+        var current = Get();
+        var latest = await Task.Run(Read).ConfigureAwait(false);
+        // 界面绑定着其中的列表，必须在 UI 线程上修改；没有界面时（单元测试）直接执行
+        if (Application.Current?.Dispatcher is { } dispatcher)
+        {
+            await dispatcher.InvokeAsync(() => ApplyLatest(current, latest));
+        }
+        else
+        {
+            ApplyLatest(current, latest);
+        }
+    }
+
+    /// <summary>
+    /// 把重新读取的内容写进正在使用的设置对象。
+    /// </summary>
+    private static void ApplyLatest(AllConfig current, AllConfig latest)
+    {
+        ConfigObjectCopier.Copy(latest.Software, current.Software);
+        ConfigObjectCopier.Copy(latest.Account, current.Account);
+    }
+
+    /// <inheritdoc />
+    public void SelectAccount(string accountId)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(accountId);
+        var config = Get();
+        lock (_gate)
+        {
+            _currentAccount = GetOrCreateAccount(accountId, _currentAccount);
+            _accountStore.CurrentAccountId = accountId;
+            if (_runCount == 0)
+            {
+                _runtimeAccount = _gameAccount ?? _currentAccount;
+            }
+        }
+
+        config.Software.CurrentAccountId = accountId;
+        ApplyAccounts();
+    }
+
+    /// <inheritdoc />
+    public void SetGameAccount(string? accountId)
+    {
+        Get();
+        lock (_gate)
+        {
+            var account = accountId is null ? null : GetOrCreateAccount(accountId, _currentAccount);
+            if (ReferenceEquals(account, _gameAccount))
+            {
+                return;
+            }
+
+            _gameAccount = account;
+            if (_runCount == 0)
+            {
+                _runtimeAccount = _gameAccount ?? _currentAccount;
+            }
+        }
+
+        ApplyAccounts();
+    }
+
+    /// <inheritdoc />
+    public void EnsureAccount(string accountId)
+    {
+        Get();
+        lock (_gate)
+        {
+            GetOrCreateAccount(accountId, _currentAccount);
+        }
+    }
+
+    /// <inheritdoc />
+    public void SetServerTimeZone(string accountId, TimeSpan utcOffset)
+    {
+        lock (_gate)
+        {
+            _serverOffsets[accountId] = utcOffset;
+            if (_accounts.TryGetValue(accountId, out var file))
+            {
+                file.Value.ServerTimeZoneOffset = utcOffset;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public IDisposable UseForRun(string? accountId = null)
+    {
+        Get();
+        lock (_gate)
+        {
+            if (accountId is not null)
+            {
+                _runtimeAccount = GetOrCreateAccount(accountId, _currentAccount);
+            }
+
+            _runCount++;
+        }
+
+        ApplyAccounts();
+        return new RunScope(this);
+    }
+
+    /// <inheritdoc />
+    public void CopyAccount(string sourceId, string targetId)
+    {
+        Get();
+        // 被覆盖的账号可能还有没落盘的改动，先写完再另存
+        Flush();
+        lock (_gate)
+        {
+            // 1. 覆盖前另存一份，再写入来源现在的内容（包括还没有落盘的改动）
+            var source = GetOrCreateAccount(sourceId, _currentAccount);
+            var target = _accounts.GetValueOrDefault(targetId);
+            target?.Discard();
+            var copy = Clone(source);
+            var file = CreateAccountFile(targetId, copy);
+            file.Backup("before_copy");
+            BackupLists(copy.DirectoryPath);
+            _accounts[targetId] = file;
+            file.SaveInitial();
+            CopyLists(source.DirectoryPath, copy.DirectoryPath);
+
+            // 2. 正在使用目标账号的配置换到新内容
+            if (target is not null)
+            {
+                _currentAccount = ReferenceEquals(_currentAccount, target.Value) ? copy : _currentAccount;
+                _runtimeAccount = ReferenceEquals(_runtimeAccount, target.Value) ? copy : _runtimeAccount;
+                _gameAccount = ReferenceEquals(_gameAccount, target.Value) ? copy : _gameAccount;
+            }
+
+            if (_views.TryGetValue(targetId, out var view))
+            {
+                view.UseAccount(copy);
+            }
+        }
+
+        ApplyAccounts();
+    }
+
+    /// <inheritdoc />
+    public void ForgetAccount(string accountId)
+    {
+        lock (_gate)
+        {
+            if (_accounts.Remove(accountId, out var file))
+            {
+                file.Discard();
+            }
+        }
+    }
+
+    /// <summary>
+    /// 首次读取：软件设置 → 确定当前账号 → 需要时把旧文件中的账号部分移出 → 组合两份配置。
+    /// </summary>
+    private AllConfig Load()
+    {
+        // 1. 软件设置；旧版本的文件还包含账号部分
+        var software = ReadSoftware(out var json);
+        var legacyAccount = ExtractLegacyAccount(json);
+        _software = new PersistedConfigFile<SoftwareConfig>(_filePath, software, OnFileChanged, OnFileSaved);
+        if (_backgroundAccountId is not null)
+        {
+            _software.Discard();
+            software.CurrentAccountId = _backgroundAccountId;
+        }
+
+        // 2. 当前账号：保存的账号已不存在时使用第一个
+        var accounts = LoadAccounts(GetLegacyServerTimeZone(json));
+        var profile = accounts.FirstOrDefault(item => item.Id == software.CurrentAccountId) ?? accounts.FirstOrDefault();
+        var accountId = profile?.Id ?? software.CurrentAccountId;
+        AccountConfig account;
+        if (accountId.Length == 0)
+        {
+            // 账号列表读不出，也不知道上次是哪个账号：只在内存中使用，不写进任何账号
+            _software.Backup("before_accounts");
+            account = legacyAccount ?? MigrateLegacyConfig(new AccountConfig());
+        }
+        else
+        {
+            foreach (var item in accounts)
+            {
+                _serverOffsets[item.Id] = TimeSpan.FromMinutes(PuloniaServerTime.GetUtcOffsetMinutes(item.ServerTimeZone));
+            }
+
+            var isUpgrade = legacyAccount is not null && !File.Exists(GetAccountFilePath(accountId));
+            if (isUpgrade)
+            {
+                _software.Backup("before_accounts");
+            }
+
+            account = GetOrCreateAccount(accountId, legacyAccount);
+
+            // 3. 账号部分已经落盘，才从软件设置文件中去掉
+            software.CurrentAccountId = accountId;
+            _accountStore.CurrentAccountId = accountId;
+            if (isUpgrade && File.Exists(GetAccountFilePath(accountId)))
+            {
+                MoveLegacyLists(account.DirectoryPath);
+                _software.Save();
+            }
+        }
+
+        // 4. 界面和运行各一份，共用同一组设置对象
+        software.NotificationConfig.PropertyChanged += (_, _) => NotificationService.Instance().RefreshNotifiers();
+        _currentAccount = _runtimeAccount = account;
+        _runtime = new AllConfig(software, account);
+        Config = _runtime;
+        // 覆盖 Environment.Exit 等不经过 Application.Exit 的退出路径
+        AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
+        return new AllConfig(software, account);
+    }
+
+    /// <summary>
+    /// 读取账号列表，首次使用时建立。读不出时记录原因并返回空列表，不阻止程序启动。
+    /// </summary>
+    /// <param name="serverTimeZone">首次建立时第一个账号的服务器时区</param>
+    private IReadOnlyList<PuloniaGenshinAccountProfile> LoadAccounts(PuloniaTaskServerTimeZone serverTimeZone)
+    {
+        try
+        {
+            // 存储内部的等待都不回到调用线程，在界面启动前同步等待不会死锁
+            return _accountStore.LoadAccountSettingsAsync(serverTimeZone).GetAwaiter().GetResult().Accounts;
+        }
+        catch (Exception e)
+        {
+            Serilog.Log.Error(e, "账号列表读取失败");
+            PersistedConfigFile<SoftwareConfig>.ShowConfigExceptionDialog("读取账号列表", e);
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// 取得账号的设置；第一次使用时从文件读取，没有文件时按模板建立并立即落盘。调用方必须持有 <see cref="_gate"/>。
+    /// </summary>
+    /// <param name="accountId">账号 ID</param>
+    /// <param name="template">没有设置文件时复制的内容，为空时使用默认值</param>
+    private AccountConfig GetOrCreateAccount(string accountId, AccountConfig? template)
+    {
+        if (_accounts.TryGetValue(accountId, out var loaded))
+        {
+            return loaded.Value;
+        }
+
+        var path = GetAccountFilePath(accountId);
+        var isNew = !File.Exists(path);
+        var file = CreateAccountFile(accountId, isNew
+            ? template is null ? MigrateLegacyConfig(new AccountConfig()) : Clone(template)
+            : ReadAccount(path));
+        _accounts[accountId] = file;
+        if (isNew)
+        {
+            file.SaveInitial();
+            if (template is { DirectoryPath.Length: > 0 })
+            {
+                CopyLists(template.DirectoryPath, file.Value.DirectoryPath);
+            }
+        }
+
+        return file.Value;
+    }
+
+    /// <summary>
+    /// 建立账号设置的文件对象，不写盘。
+    /// </summary>
+    private PersistedConfigFile<AccountConfig> CreateAccountFile(string accountId, AccountConfig account)
+    {
+        account.DirectoryPath = _accountStore.GetAccountDirectory(accountId);
+        if (_serverOffsets.TryGetValue(accountId, out var offset))
+        {
+            account.ServerTimeZoneOffset = offset;
+        }
+
+        var file = new PersistedConfigFile<AccountConfig>(GetAccountFilePath(accountId), account, OnFileChanged, OnFileSaved);
+        if (_backgroundAccountId is not null)
+        {
+            file.Discard();
+        }
+
+        return file;
+    }
+
+    /// <summary>已读取的账号设置；没有读取过时为 null。</summary>
+    private AccountConfig? GetLoadedAccount(string accountId)
+    {
+        lock (_gate)
+        {
+            return _accounts.GetValueOrDefault(accountId)?.Value;
+        }
+    }
+
+    /// <summary>账号设置文件的完整路径。</summary>
+    private string GetAccountFilePath(string accountId)
+        => Path.Combine(_accountStore.GetAccountDirectory(accountId), AccountConfigFileName);
+
+    /// <summary>任意一份文件的内容变化后转发给订阅者。</summary>
+    private void OnFileChanged() => Changed?.Invoke();
+
+    /// <summary>任意一份文件有新内容落盘后转发给订阅者。</summary>
+    private void OnFileSaved() => Saved?.Invoke();
+
+    /// <summary>
+    /// 让两份配置换到各自应该使用的账号。通知在锁外发出，订阅者可以再次读取配置；
+    /// 界面和任务同时切换时，由后完成的一方按最新的结果纠正。
+    /// </summary>
+    private void ApplyAccounts()
+    {
+        while (true)
+        {
+            AccountConfig current;
+            AccountConfig runtime;
+            lock (_gate)
+            {
+                current = _currentAccount!;
+                runtime = _runtimeAccount!;
+            }
+
+            if (ReferenceEquals(_current!.Account, current) && ReferenceEquals(_runtime!.Account, runtime))
+            {
+                return;
+            }
+
+            _runtime!.UseAccount(runtime);
+            UseCurrentAccount(current);
+        }
+    }
+
+    /// <summary>
+    /// 界面用的配置换到另一份账号设置。界面绑定着其中的列表，必须在 UI 线程上更换；没有界面时（单元测试）直接执行。
+    /// </summary>
+    /// <param name="account">要使用的账号设置</param>
+    private void UseCurrentAccount(AccountConfig account)
+    {
+        if (Application.Current?.Dispatcher is { HasShutdownStarted: false } dispatcher && !dispatcher.CheckAccess())
+        {
+            dispatcher.Invoke(() => UseCurrentAccount(account));
             return;
         }
 
-        SaveNow(showDialogOnError: true);
+        if (!ReferenceEquals(_current!.Account, account))
+        {
+            _current.UseAccount(account);
+            CurrentAccountChanged?.Invoke();
+        }
     }
 
-    /// <summary>
-    /// 登记一次改动并在防抖窗口结束后写盘，任意线程可调用
-    /// </summary>
-    public void RequestSave()
+    /// <summary>一次运行结束；没有其他运行时回到本机游戏所属的账号。</summary>
+    private void EndRun()
     {
-        Interlocked.Increment(ref _changeSeq);
-        ScheduleSave();
+        lock (_gate)
+        {
+            if (--_runCount == 0)
+            {
+                _runtimeAccount = _gameAccount ?? _currentAccount;
+            }
+        }
+
+        ApplyAccounts();
     }
 
-    /// <summary>
-    /// 从磁盘读取配置。
-    /// 不与写入互斥：写入是"临时文件 + 原子替换"，读取方只会看到完整的旧文件或新文件，不会被写入阻塞
-    /// </summary>
-    public AllConfig Read()
+    /// <summary>有未保存的改动时写盘。</summary>
+    /// <param name="showDialogOnError">失败时是否弹窗</param>
+    private void Flush(bool showDialogOnError)
     {
-        var filePath = Global.Absolute(ConfigRelativePath);
+        var (software, accounts) = GetFiles();
+        software?.Flush(showDialogOnError);
+        foreach (var account in accounts)
+        {
+            account.Flush(showDialogOnError);
+        }
+    }
+
+    /// <summary>取得已经读取的全部文件。写盘要等 UI 线程生成快照，必须在锁外进行，否则会与等锁的 UI 线程互相等待。</summary>
+    private (PersistedConfigFile<SoftwareConfig>? Software, PersistedConfigFile<AccountConfig>[] Accounts) GetFiles()
+    {
+        lock (_gate)
+        {
+            return (_software, [.. _accounts.Values]);
+        }
+    }
+
+    /// <summary>进程退出前写盘；进程即将结束，弹窗没有意义。</summary>
+    private void OnProcessExit(object? sender, EventArgs e)
+    {
         try
         {
-            if (!File.Exists(filePath))
+            Flush(showDialogOnError: false);
+        }
+        catch
+        {
+            // 退出阶段不抛异常
+        }
+    }
+
+    /// <summary>
+    /// 从磁盘读取软件设置，同时返回原始内容供升级使用。
+    /// 不与写入互斥：写入是"临时文件 + 原子替换"，读取方只会看到完整的旧文件或新文件，不会被写入阻塞
+    /// </summary>
+    /// <param name="json">文件的原始内容；文件不存在或损坏时为 null</param>
+    private SoftwareConfig ReadSoftware(out JsonObject? json)
+    {
+        json = null;
+        try
+        {
+            if (!File.Exists(_filePath))
             {
-                return MigrateLegacyConfig(new AllConfig());
+                return new SoftwareConfig();
             }
 
-            var json = File.ReadAllText(filePath);
-            var config = JsonSerializer.Deserialize<AllConfig>(json, JsonOptions);
-            if (config == null)
+            json = JsonNode.Parse(File.ReadAllText(_filePath), documentOptions: new JsonDocumentOptions
             {
-                return MigrateLegacyConfig(new AllConfig());
-            }
-
-            return MigrateLegacyConfig(config);
+                AllowTrailingCommas = JsonOptions.AllowTrailingCommas, CommentHandling = JsonOptions.ReadCommentHandling
+            }) as JsonObject;
+            return json.Deserialize<SoftwareConfig>(JsonOptions) ?? new SoftwareConfig();
         }
         catch (Exception e)
         {
             Console.WriteLine(e.Message);
             Console.WriteLine(e.StackTrace);
-            BackupConfigFile(filePath);
-            ShowConfigExceptionDialog("读取", e);
-            return MigrateLegacyConfig(new AllConfig());
+            new PersistedConfigFile<SoftwareConfig>(_filePath, new SoftwareConfig()).Backup();
+            PersistedConfigFile<SoftwareConfig>.ShowConfigExceptionDialog("读取", e);
+            return new SoftwareConfig();
         }
     }
 
-    /// <summary>统一迁移读取或新建的配置；所有 Read 返回分支均经过这里。</summary>
+    /// <summary>
+    /// 读取账号设置并迁移旧字段；文件损坏时另存一份并使用默认值。
+    /// </summary>
+    /// <param name="path">账号设置文件的完整路径</param>
+    private static AccountConfig ReadAccount(string path)
+    {
+        try
+        {
+            return MigrateLegacyConfig(JsonSerializer.Deserialize<AccountConfig>(File.ReadAllText(path), JsonOptions) ?? new AccountConfig());
+        }
+        catch (Exception e)
+        {
+            Serilog.Log.Error(e, "账号设置读取失败：{Path}", path);
+            new PersistedConfigFile<AccountConfig>(path, new AccountConfig()).Backup();
+            PersistedConfigFile<AccountConfig>.ShowConfigExceptionDialog("读取", e);
+            return MigrateLegacyConfig(new AccountConfig());
+        }
+    }
+
+    /// <summary>
+    /// 取出旧版本 config.json 中属于账号的部分；已经升级过的文件不包含它们，返回 null。
+    /// </summary>
+    /// <param name="json">config.json 的原始内容</param>
+    internal static AccountConfig? ExtractLegacyAccount(JsonObject? json)
+    {
+        if (json is null)
+        {
+            return null;
+        }
+
+        // 1. 大部分是整段移动，段名不变
+        var account = new JsonObject();
+        foreach (var property in JsonOptions.GetTypeInfo(typeof(AccountConfig)).Properties)
+        {
+            if (json.TryGetPropertyValue(property.Name, out var value))
+            {
+                account[property.Name] = value?.DeepClone();
+            }
+        }
+
+        if (account.Count == 0)
+        {
+            return null;
+        }
+
+        // 2. 原“其他配置”中只有这两项属于账号
+        var general = new JsonObject();
+        foreach (var name in new[] { "autoFetchDispatchAdventurersGuildCountry", "miyousheConfig" })
+        {
+            if (json["otherConfig"]?[name] is { } value)
+            {
+                general[name] = value.DeepClone();
+            }
+        }
+
+        account["accountGeneralConfig"] = general;
+        return MigrateLegacyConfig(account.Deserialize<AccountConfig>(JsonOptions)!);
+    }
+
+    /// <summary>旧版本“其他配置”中的服务器时区；没有时为 UTC+8。</summary>
+    private static PuloniaTaskServerTimeZone GetLegacyServerTimeZone(JsonObject? json)
+        => TimeSpan.TryParse(json?["otherConfig"]?["serverTimeZoneOffset"]?.ToString(), out var offset)
+            ? PuloniaServerTime.ToServerTimeZone(offset)
+            : PuloniaTaskServerTimeZone.UtcPlus8;
+
+    /// <summary>统一迁移读取或新建的账号设置；所有读取返回分支均经过这里。</summary>
     /// <param name="config">反序列化或新建的配置。</param>
     /// <returns>已完成旧字段迁移的配置。</returns>
-    private static AllConfig MigrateLegacyConfig(AllConfig config)
+    internal static AccountConfig MigrateLegacyConfig(AccountConfig config)
     {
         config.AutoPickConfig.MigrateLegacyConfig();
         config.AutoDomainConfig.MigrateLegacyResinUsage();
@@ -213,397 +763,101 @@ public class ConfigService : IConfigService
         return config;
     }
 
-    public void Write(AllConfig config)
+    /// <summary>复制一份账号设置，不包含账号身份。</summary>
+    private static AccountConfig Clone(AccountConfig source)
+        => JsonSerializer.Deserialize<AccountConfig>(JsonSerializer.Serialize(source, JsonOptions), JsonOptions)!;
+
+    /// <summary>复制不随设置保存的账号身份：服务器时区和数据目录。</summary>
+    private static void CopyAccountIdentity(AccountConfig source, AccountConfig target)
     {
-        if (ReferenceEquals(config, Config))
-        {
-            Save();
-            return;
-        }
-
-        // 非当前实例：保持旧接口语义，直接序列化并写入
-        try
-        {
-            var json = JsonSerializer.Serialize(config, JsonOptions);
-            lock (_fileLocker)
-            {
-                WriteJsonAtomically(json);
-            }
-        }
-        catch (Exception e)
-        {
-            Console.WriteLine(e.Message);
-            Console.WriteLine(e.StackTrace);
-            ShowConfigExceptionDialog("写入", e);
-        }
-    }
-
-    private void OnProcessExit(object? sender, EventArgs e)
-    {
-        try
-        {
-            if (Config != null && HasPendingChanges)
-            {
-                // 进程即将结束，弹窗没有意义
-                SaveNow(showDialogOnError: false);
-            }
-        }
-        catch
-        {
-            // 退出阶段不抛异常
-        }
-    }
-
-    private void ScheduleSave()
-    {
-        lock (_scheduleLocker)
-        {
-            if (_saveScheduled)
-            {
-                return;
-            }
-
-            _saveScheduled = true;
-            _saveTimer.Change(SaveDelay, Timeout.InfiniteTimeSpan);
-        }
+        target.ServerTimeZoneOffset = source.ServerTimeZoneOffset;
+        target.DirectoryPath = source.DirectoryPath;
     }
 
     /// <summary>
-    /// 防抖定时器回调（线程池线程）
+    /// 首次升级：把 User 目录下的名单文件移到第一个账号，原文件留在 User/backup。失败时只记录，不影响启动。
     /// </summary>
-    private async Task SaveScheduledAsync()
+    private void MoveLegacyLists(string accountDirectory)
     {
-        lock (_scheduleLocker)
+        var userDirectory = Path.GetDirectoryName(_filePath)!;
+        foreach (var name in ListFileNames)
         {
-            _saveScheduled = false;
-        }
-
-        try
-        {
-            if (Config == null || !HasPendingChanges)
-            {
-                return;
-            }
-
-            ConfigSnapshot snapshot;
+            var source = Path.Combine(userDirectory, name);
             try
             {
-                snapshot = await CaptureSnapshotOnUiThreadAsync().ConfigureAwait(false);
-                Interlocked.Exchange(ref _snapshotFailures, 0);
+                if (!File.Exists(source))
+                {
+                    continue;
+                }
+
+                CopyFile(source, Path.Combine(accountDirectory, ListDirectoryName, name));
+                var backup = Path.Combine(userDirectory, "backup", name);
+                Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
+                File.Move(source, backup, overwrite: true);
             }
             catch (Exception e)
             {
-                // 多半是其他线程正在修改集合，稍后重试
-                var failures = Interlocked.Increment(ref _snapshotFailures);
-                Serilog.Log.Warning(e, "配置序列化失败（第 {Count} 次）", failures);
-                if (failures < MaxSnapshotFailures)
-                {
-                    ScheduleSave();
-                }
-                else
-                {
-                    // 停止自动重试，等待下一次改动或退出时再尝试
-                    Interlocked.Exchange(ref _snapshotFailures, 0);
-                    ShowConfigExceptionDialog("序列化", e);
-                }
-
-                return;
-            }
-
-            WriteSnapshot(snapshot, showDialogOnError: true);
-        }
-        catch (Exception e)
-        {
-            // 定时器回调中的异常不能抛出
-            Serilog.Log.Error(e, "配置保存失败");
-        }
-    }
-
-    private void SaveNow(bool showDialogOnError)
-    {
-        ConfigSnapshot snapshot;
-        try
-        {
-            snapshot = CaptureSnapshotOnUiThread();
-        }
-        catch (Exception)
-        {
-            try
-            {
-                // 可能与其他线程的集合修改冲突，在当前线程重试一次
-                snapshot = CaptureSnapshot();
-            }
-            catch (Exception e)
-            {
-                Console.WriteLine(e.Message);
-                Console.WriteLine(e.StackTrace);
-                if (showDialogOnError)
-                {
-                    ShowConfigExceptionDialog("序列化", e);
-                }
-
-                return;
-            }
-        }
-
-        WriteSnapshot(snapshot, showDialogOnError);
-    }
-
-    private ConfigSnapshot CaptureSnapshot()
-    {
-        lock (_snapshotLocker)
-        {
-            // 版本号必须在序列化之前读取：序列化期间发生的改动会使版本号更大，从而继续被视为未保存
-            var seq = Interlocked.Read(ref _changeSeq);
-            var json = JsonSerializer.Serialize(Config!, JsonOptions);
-            return new ConfigSnapshot(seq, json);
-        }
-    }
-
-    /// <summary>
-    /// 在 UI 线程上执行时使用：异常以返回值带回调用方，避免进入 Dispatcher 的未处理异常流程
-    /// </summary>
-    private SnapshotResult TryCaptureSnapshot()
-    {
-        try
-        {
-            return new SnapshotResult(CaptureSnapshot(), null);
-        }
-        catch (Exception e)
-        {
-            return new SnapshotResult(null, e);
-        }
-    }
-
-    private static ConfigSnapshot Unwrap(SnapshotResult result)
-    {
-        if (result.Error != null)
-        {
-            ExceptionDispatchInfo.Capture(result.Error).Throw();
-        }
-
-        return result.Snapshot!;
-    }
-
-    private static bool CanCaptureOnCurrentThread(out Dispatcher? dispatcher)
-    {
-        dispatcher = Application.Current?.Dispatcher;
-        return dispatcher == null || dispatcher.CheckAccess() || dispatcher.HasShutdownStarted;
-    }
-
-    private ConfigSnapshot CaptureSnapshotOnUiThread()
-    {
-        if (CanCaptureOnCurrentThread(out var dispatcher))
-        {
-            return CaptureSnapshot();
-        }
-
-        SnapshotResult? result = null;
-        try
-        {
-            result = dispatcher!.Invoke(TryCaptureSnapshot, DispatcherPriority.Send, CancellationToken.None, UiSnapshotTimeout);
-        }
-        catch (Exception e) when (e is OperationCanceledException or TimeoutException)
-        {
-            // Dispatcher 关闭或 UI 线程繁忙
-        }
-
-        // 超时未执行时 Invoke 返回 null，退回当前线程生成
-        return result == null ? CaptureSnapshot() : Unwrap(result);
-    }
-
-    private async Task<ConfigSnapshot> CaptureSnapshotOnUiThreadAsync()
-    {
-        if (CanCaptureOnCurrentThread(out var dispatcher))
-        {
-            return CaptureSnapshot();
-        }
-
-        var operation = dispatcher!.InvokeAsync(TryCaptureSnapshot, DispatcherPriority.Background);
-        try
-        {
-            return Unwrap(await operation.Task.WaitAsync(UiSnapshotTimeout).ConfigureAwait(false));
-        }
-        catch (TimeoutException)
-        {
-            // UI 线程长时间繁忙：未开始执行则取消并在当前线程生成，已开始则等它完成
-            if (operation.Abort())
-            {
-                return CaptureSnapshot();
-            }
-
-            return Unwrap(await operation.Task.ConfigureAwait(false));
-        }
-        catch (OperationCanceledException)
-        {
-            // Dispatcher 已关闭
-            return CaptureSnapshot();
-        }
-    }
-
-    private void WriteSnapshot(ConfigSnapshot snapshot, bool showDialogOnError)
-    {
-        lock (_fileLocker)
-        {
-            if (snapshot.Seq <= Interlocked.Read(ref _persistedSeq))
-            {
-                // 更新的快照已经落盘
-                return;
-            }
-
-            try
-            {
-                WriteJsonAtomically(snapshot.Json);
-                Interlocked.Exchange(ref _persistedSeq, snapshot.Seq);
-            }
-            catch (Exception e)
-            {
-                // 未更新 _persistedSeq，下次改动或退出时会再次尝试
-                Console.WriteLine(e.Message);
-                Console.WriteLine(e.StackTrace);
-                Serilog.Log.Error(e, "配置写入失败");
-                if (showDialogOnError)
-                {
-                    ShowConfigExceptionDialog("写入", e);
-                }
+                Serilog.Log.Error(e, "名单文件移动失败：{Path}", source);
             }
         }
     }
 
-    /// <summary>
-    /// 先写临时文件再原子替换，读取方只会看到完整的旧文件或新文件
-    /// </summary>
-    private static void WriteJsonAtomically(string json)
+    /// <summary>把一个账号的名单文件复制到另一个账号；来源没有的名单在目标中删除，保证两边相同。</summary>
+    private static void CopyLists(string sourceDirectory, string targetDirectory)
     {
-        var file = Global.Absolute(ConfigRelativePath);
-        var directory = Path.GetDirectoryName(file)!;
-        Directory.CreateDirectory(directory);
-
-        // 带上进程号和 GUID，避免主实例与桌面分身等多个实例互相踩到同一个临时文件
-        var tempFile = Path.Combine(directory, $"{ConfigFileName}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp");
-        try
+        foreach (var name in ListFileNames)
         {
-            using (var stream = new FileStream(tempFile, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            var source = Path.Combine(sourceDirectory, ListDirectoryName, name);
+            var target = Path.Combine(targetDirectory, ListDirectoryName, name);
+            if (File.Exists(source))
             {
-                var bytes = Utf8NoBom.GetBytes(json);
-                stream.Write(bytes, 0, bytes.Length);
-                stream.Flush(flushToDisk: true);
+                CopyFile(source, target);
             }
-
-            ReplaceWithRetry(tempFile, file);
-        }
-        finally
-        {
-            TryDeleteFile(tempFile);
-        }
-    }
-
-    private static void ReplaceWithRetry(string source, string destination)
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            try
+            else if (File.Exists(target))
             {
-                // 同卷 rename，替换是原子的
-                File.Move(source, destination, overwrite: true);
-                return;
-            }
-            catch (Exception e) when (attempt < ReplaceRetryCount && e is IOException or UnauthorizedAccessException)
-            {
-                // 目标文件可能正被其他进程读取（未开放删除共享），稍后重试
-                Thread.Sleep(ReplaceRetryDelayMs);
+                File.Delete(target);
             }
         }
     }
 
-    private static void CleanupStaleTempFiles()
+    /// <summary>覆盖前另存账号的名单文件。</summary>
+    private static void BackupLists(string accountDirectory)
     {
-        try
-        {
-            var directory = Path.GetDirectoryName(Global.Absolute(ConfigRelativePath))!;
-            if (!Directory.Exists(directory))
-            {
-                return;
-            }
-
-            var threshold = DateTime.UtcNow - StaleTempFileAge;
-            foreach (var tempFile in Directory.EnumerateFiles(directory, $"{ConfigFileName}.*.tmp"))
-            {
-                if (File.GetLastWriteTimeUtc(tempFile) < threshold)
-                {
-                    TryDeleteFile(tempFile);
-                }
-            }
-        }
-        catch (Exception e)
-        {
-            Console.WriteLine(e.Message);
-        }
-    }
-
-    private static void TryDeleteFile(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-        catch
-        {
-            // 清理失败不影响主流程
-        }
-    }
-
-    private static void BackupConfigFile(string filePath)
-    {
-        try
-        {
-            if (!File.Exists(filePath))
-            {
-                return;
-            }
-
-            var directoryPath = Path.GetDirectoryName(filePath);
-            if (string.IsNullOrWhiteSpace(directoryPath))
-            {
-                return;
-            }
-
-            var backupDirectory = Path.Combine(directoryPath, BackupFolderName);
-            Directory.CreateDirectory(backupDirectory);
-
-            var backupFileName = $"config_{DateTime.Now:yyyyMMdd_HHmmss_fff}.json.bak";
-            var backupFilePath = Path.Combine(backupDirectory, backupFileName);
-            File.Copy(filePath, backupFilePath, false);
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine(ex.Message);
-            Console.WriteLine(ex.StackTrace);
-        }
-    }
-
-    private static void ShowConfigExceptionDialog(string operation, Exception exception)
-    {
-        var current = Application.Current;
-        if (current?.Dispatcher == null)
+        var lists = Path.Combine(accountDirectory, ListDirectoryName);
+        if (!Directory.Exists(lists))
         {
             return;
         }
 
-        var coreException = exception.GetBaseException();
-        var coreStack = string.IsNullOrWhiteSpace(coreException.StackTrace) ? "无可用堆栈信息" : coreException.StackTrace;
-        var message = $"配置文件{operation}失败\n错误：{coreException.Message}\n堆栈：\n{coreStack}";
-        _ = ThemedMessageBox.ErrorAsync(message, "配置文件异常");
+        var backup = Path.Combine(accountDirectory, "backup", $"{ListDirectoryName}_before_copy_{DateTime.Now:yyyyMMdd_HHmmss_fff}");
+        foreach (var file in Directory.EnumerateFiles(lists))
+        {
+            CopyFile(file, Path.Combine(backup, Path.GetFileName(file)));
+        }
     }
 
-    /// <param name="Seq">生成快照时的改动版本号</param>
-    /// <param name="Json">序列化后的配置内容</param>
-    private sealed record ConfigSnapshot(long Seq, string Json);
+    /// <summary>复制文件，需要时建立目录。</summary>
+    private static void CopyFile(string source, string target)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.Copy(source, target, overwrite: true);
+    }
 
-    private sealed record SnapshotResult(ConfigSnapshot? Snapshot, Exception? Error);
+    /// <summary>一次运行对账号设置的占用，释放时结束。</summary>
+    private sealed class RunScope(ConfigService owner) : IDisposable
+    {
+        /// <summary>防止重复释放。</summary>
+        private int _disposed;
+
+        /// <inheritdoc />
+        public void Dispose()
+        {
+            if (System.Threading.Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                owner.EndRun();
+            }
+        }
+    }
 }
 
 public class OpenCvRectJsonConverter : JsonConverter<Rect>

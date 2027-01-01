@@ -2,7 +2,7 @@
 
 	<PropertyGroup>
 		<AssemblyName>BetterGI</AssemblyName>
-		<Version>0.68.1-alpha.1</Version>
+		<Version>0.69.0</Version>
 		<IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
 		<OutputType>WinExe</OutputType>
 		<TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
@@ -41,6 +41,9 @@
 		<!-- 云原神网页版输入 SDK，由 WebView2InputBridge.InstallAsync 读取并注入页面 -->
 		<None Remove="Resources\JavaScript\ys-input-inject.js" />
 		<EmbeddedResource Include="Resources\JavaScript\ys-input-inject.js" LogicalName="BetterGenshinImpact.Resources.JavaScript.ys-input-inject.js" />
+		<!-- 云原神网页版视频流取帧，由 WebPageVideoBridge 注入页面 -->
+		<None Remove="Resources\JavaScript\ys-video-stream.js" />
+		<EmbeddedResource Include="Resources\JavaScript\ys-video-stream.js" LogicalName="BetterGenshinImpact.Resources.JavaScript.ys-video-stream.js" />
 		<!-- 悬浮小窗播放桥：B 站适配与通用播放桥，由 GuidePlayerBridge 按顺序注入页面 -->
 		<None Remove="Resources\JavaScript\guide-site-bilibili.js" />
 		<EmbeddedResource Include="Resources\JavaScript\guide-site-bilibili.js" LogicalName="BetterGenshinImpact.Resources.JavaScript.guide-site-bilibili.js" />
@@ -56,6 +59,8 @@
 		<EmbeddedResource Include="Resources\Cultivation\cultivation-data.json" LogicalName="BetterGenshinImpact.Resources.Cultivation.cultivation-data.json" />
 		<None Remove="Resources\Cultivation\monster-routes.json" />
 		<EmbeddedResource Include="Resources\Cultivation\monster-routes.json" LogicalName="BetterGenshinImpact.Resources.Cultivation.monster-routes.json" />
+		<!-- 设置搜索：内嵌设置页的 XAML 源码，由 SettingSearchIndex 从中提取设置项。页面里引用的、含设置项的子视图也要列在这里 -->
+		<EmbeddedResource Include="View\Pages\HomePage.xaml;View\Pages\TriggerSettingsPage.xaml;View\Pages\TaskSettingsPage.xaml;View\Pages\MacroSettingsPage.xaml;View\Pages\GuideWindowSettingsPage.xaml;View\Pages\NotificationSettingsPage.xaml;View\Pages\CommonSettingsPage.xaml;View\Pages\QuestVoiceCard.xaml;View\Pages\View\NetworkSettingsView.xaml" LogicalName="SettingSearch.%(Filename)%(Extension)" />
 	</ItemGroup>
 
 	<ItemGroup>
@@ -83,6 +88,8 @@
 		<PackageReference Include="DeviceId.Windows.Wmi" Version="6.9.0" />
 		<PackageReference Include="Emoji.Wpf" Version="0.3.4" />
 		<PackageReference Include="HungarianAlgorithm" Version="2.3.5" />
+		<!-- 补丁插件在运行时修改主程序的方法。预览版，升级前按 Docs/design/patch-plugin.md 第 3.2 节重新扫描全部方法 -->
+		<PackageReference Include="Lib.Harmony" Version="3.0.0-rc.11" />
 		<PackageReference Include="LibGit2Sharp" Version="0.31.0" />
 		<PackageReference Include="LazyCache" Version="2.4.0" />
 		<PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
@@ -90,7 +97,9 @@
 		<PackageReference Include="Markdig" Version="1.3.2" />
 		<PackageReference Include="Melanchall.DryWetMidi" Version="8.0.3" />
 		<PackageReference Include="Meziantou.Framework.Win32.CredentialManager" Version="1.7.4" />
-		<PackageReference Include="Microsoft.Extensions.AI" Version="10.6.0" />
+		<!-- AI 助手的对话、工具调用和确认流程，见 Docs/design/ai-agent.md；它要求 Microsoft.Extensions.AI 11 -->
+		<PackageReference Include="Microsoft.Agents.AI" Version="1.29.0" />
+		<PackageReference Include="Microsoft.Extensions.AI" Version="11.0.1" />
 		<PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="10.6.0" />
 		<PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.12" />
 		<PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="10.0.12" />
@@ -326,6 +335,31 @@
 	<Target Name="RemoveDryWetMidiUnusedNativeLibs" BeforeTargets="AssignTargetPaths">
 		<ItemGroup>
 			<None Remove="@(None)" Condition="'%(Filename)' == 'Melanchall_DryWetMidi_Native32' Or ('%(Filename)' == 'Melanchall_DryWetMidi_Native64' And '%(Extension)' == '.dylib')" />
+		</ItemGroup>
+	</Target>
+
+	<!--
+		AI 助手读取的源码：把主程序和 Fischless 的 .cs、.xaml 以及 CONTEXT.md 打包后内嵌进程序，由 AgentSourceArchive 读取，
+		保证助手看到的源码与正在运行的版本一致。Debug 不内嵌，直接读取仓库目录，不影响日常编译速度。
+	-->
+	<Target Name="EmbedAgentSource" BeforeTargets="AssignTargetPaths"
+	        Condition="'$(Configuration)' != 'Debug' And !$(MSBuildProjectName.EndsWith('_wpftmp'))">
+		<PropertyGroup>
+			<AgentSourceDirectory>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)agent-source\</AgentSourceDirectory>
+			<AgentSourceZip>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)agent-source.zip</AgentSourceZip>
+		</PropertyGroup>
+		<ItemGroup>
+			<AgentSourceFile Include="**\*.cs;**\*.xaml" Exclude="bin\**;obj\**" Folder="BetterGenshinImpact" />
+			<AgentSourceFile Include="..\Fischless.GameCapture\**\*.cs" Exclude="..\Fischless.GameCapture\bin\**;..\Fischless.GameCapture\obj\**" Folder="Fischless.GameCapture" />
+			<AgentSourceFile Include="..\Fischless.HotkeyCapture\**\*.cs" Exclude="..\Fischless.HotkeyCapture\bin\**;..\Fischless.HotkeyCapture\obj\**" Folder="Fischless.HotkeyCapture" />
+			<AgentSourceFile Include="..\Fischless.WindowsInput\**\*.cs" Exclude="..\Fischless.WindowsInput\bin\**;..\Fischless.WindowsInput\obj\**" Folder="Fischless.WindowsInput" />
+			<AgentSourceFile Include="..\CONTEXT.md" Folder="" />
+		</ItemGroup>
+		<RemoveDir Directories="$(AgentSourceDirectory)" />
+		<Copy SourceFiles="@(AgentSourceFile)" DestinationFiles="@(AgentSourceFile->'$(AgentSourceDirectory)%(Folder)\%(RecursiveDir)%(Filename)%(Extension)')" />
+		<ZipDirectory SourceDirectory="$(AgentSourceDirectory)" DestinationFile="$(AgentSourceZip)" Overwrite="true" />
+		<ItemGroup>
+			<EmbeddedResource Include="$(AgentSourceZip)" LogicalName="BetterGenshinImpact.AgentSource.zip" />
 		</ItemGroup>
 	</Target>
 

@@ -135,4 +135,4 @@ BetterGI · 更好的原神， 一个基于计算机视觉技术，意图让原�
 
 ## 问题反馈
 
-提 [Issue](https://github.com/babalae/better-genshin-impact/issues) 或 QQ群[1130033946](https://qm.qq.com/q/BeAhBCX67e)
+提 [Issue](https://github.com/babalae/better-genshin-impact/issues) 或 QQ群[1085491029](https://qm.qq.com/q/GX9Uv04hOs)

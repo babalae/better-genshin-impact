@@ -6,14 +6,14 @@ using Wpf.Ui.Controls;
 
 namespace BetterGenshinImpact.View.Windows.Pulonia;
 
-/// <summary>账户窗口；由 <see cref="PuloniaWindowService"/> 打开，有未保存的修改时关闭前确认。</summary>
+/// <summary>“管理账号”窗口；由 <see cref="PuloniaWindowService"/> 打开，有未保存的修改时关闭前确认。</summary>
 public partial class PuloniaAccountsWindow : FluentWindow
 {
-    /// <summary>账户窗口的视图模型，随程序存在。</summary>
+    /// <summary>“管理账号”窗口的视图模型，随程序存在。</summary>
     private readonly PuloniaAccountsViewModel _viewModel;
 
-    /// <summary>使用账户视图模型建立窗口。</summary>
-    /// <param name="viewModel">账户视图模型</param>
+    /// <summary>使用账号视图模型建立窗口。</summary>
+    /// <param name="viewModel">账号视图模型</param>
     public PuloniaAccountsWindow(PuloniaAccountsViewModel viewModel)
     {
         DataContext = _viewModel = viewModel;

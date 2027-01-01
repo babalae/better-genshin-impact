@@ -25,12 +25,12 @@ public sealed partial class ResinPlanPreviewViewModel : ObservableObject
     private static readonly TimeSpan DailyReset = TimeSpan.FromHours(4);
 
     /// <summary>日历各行的活动及名称。</summary>
-    private static readonly (ResinCalendarEvent Event, string Name)[] CalendarEvents =
+    private static (ResinCalendarEvent Event, string Name)[] CalendarEvents =>
     [
-        (ResinCalendarEvent.LeyLineOverflow, "地脉移涌"),
-        (ResinCalendarEvent.MaterialOverflow, "盛材移涌"),
-        (ResinCalendarEvent.BlessingOverflow, "祝圣移涌"),
-        (ResinCalendarEvent.StygianBurst, "紊乱爆发期")
+        (ResinCalendarEvent.LeyLineOverflow, T("地脉移涌")),
+        (ResinCalendarEvent.MaterialOverflow, T("盛材移涌")),
+        (ResinCalendarEvent.BlessingOverflow, T("祝圣移涌")),
+        (ResinCalendarEvent.StygianBurst, T("紊乱爆发期"))
     ];
 
     /// <summary>上次填写的体力；切换任务会重建设置页，程序运行期间保留填写的内容。只在界面线程访问。</summary>
@@ -183,7 +183,7 @@ public sealed partial class ResinPlanPreviewViewModel : ObservableObject
         var left = Format("剩余 {0} 原粹、{1} 浓缩", preview.Left.Original, preview.Left.KnownCondensed);
         var dependsOnDemand = runs.Any(step => step.Item.DependsOnDemand);
         var summary = preview.SpentPoints == 0 ? Format("按当前设置不会消耗体力，{0}", left)
-            : Format(dependsOnDemand ? "最多消耗 {0} 点体力，{1}" : "预计消耗 {0} 点体力，{1}", preview.SpentPoints, left);
+            : dependsOnDemand ? Format("最多消耗 {0} 点体力，{1}", preview.SpentPoints, left) : Format("预计消耗 {0} 点体力，{1}", preview.SpentPoints, left);
         if (dependsOnDemand)
         {
             // 养成需求只有游戏内才知道，同时说明需求不足时体力去哪里
@@ -223,14 +223,14 @@ public sealed partial class ResinPlanPreviewViewModel : ObservableObject
         CalendarRows = CalendarEvents.Select(row =>
         {
             var window = calendar.FindCurrentOrNext(row.Event, now);
-            return new ResinCalendarRow(T(row.Name), DescribeWindow(calendar, row.Event, window, now), window?.Contains(now) == true,
+            return new ResinCalendarRow(row.Name, DescribeWindow(calendar, row.Event, window, now), window?.Contains(now) == true,
                 dates.Select(date => new ResinCalendarCell(
                     calendar.IsOpen(row.Event, date + DailyReset, date.AddDays(1) + DailyReset), date == today)).ToArray());
         }).ToArray();
-        TimeText = Format(_clock?.SimulatedTime is null ? "服务器时间 {0:yyyy-MM-dd HH:mm}" : "模拟时间 {0:yyyy-MM-dd HH:mm}", now);
-        CalendarSource = T(_calendar?.IsUpdated == true
-            ? "移涌活动时间来自原神 WIKI（BWIKI），紊乱爆发期按版本周期推算。"
-            : "移涌活动使用内置数据，紊乱爆发期按版本周期推算。");
+        TimeText = _clock?.SimulatedTime is null ? Format("服务器时间 {0:yyyy-MM-dd HH:mm}", now) : Format("模拟时间 {0:yyyy-MM-dd HH:mm}", now);
+        CalendarSource = _calendar?.IsUpdated == true
+            ? T("移涌活动时间来自原神 WIKI（BWIKI），紊乱爆发期按版本周期推算。")
+            : T("移涌活动使用内置数据，紊乱爆发期按版本周期推算。");
     }
 
     /// <summary>描述活动的开放时间。</summary>
@@ -269,7 +269,9 @@ public sealed partial class ResinPlanPreviewViewModel : ObservableObject
             { CraftedCount: > 0 } => Format("用 {0} 原粹合成 {1} 个浓缩", step.CraftedCount * ResinPlanBudget.CondensedPoints, step.CraftedCount),
             { State: ResinPlanPreviewState.Standby } => Format("备用：养成需求提前满足时，最多用 {0}", DescribeCost(step.Cost!)),
             { Item.DependsOnDemand: true } => Format("按养成需求领取，最多用 {0}", DescribeCost(step.Cost!)),
-            _ => Format(step.Cost!.IsClaimCountApproximate ? "约领取 {0} 次，用 {1}" : "领取 {0} 次，用 {1}", step.Cost.Claims, DescribeCost(step.Cost))
+            _ => step.Cost!.IsClaimCountApproximate
+                ? Format("约领取 {0} 次，用 {1}", step.Cost.Claims, DescribeCost(step.Cost))
+                : Format("领取 {0} 次，用 {1}", step.Cost.Claims, DescribeCost(step.Cost))
         };
         if (step.Item.Stage != ResinPlanStage.Event)
         {

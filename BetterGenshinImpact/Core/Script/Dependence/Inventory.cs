@@ -11,8 +11,8 @@ using Microsoft.Extensions.Logging;
 namespace BetterGenshinImpact.Core.Script.Dependence;
 
 /// <summary>
-/// 脚本宿主对象 <c>inventory</c>：把脚本识别到的物品数量写入本次运行账户的库存。
-/// 只接收当前总数，不接收增减；目标账户由任务计划的运行账户决定，脚本不能指定其他账户。
+/// 脚本宿主对象 <c>inventory</c>：把脚本识别到的物品数量写入本次运行账号的库存。
+/// 只接收当前总数，不接收增减；目标账号由任务计划的运行账号决定，脚本不能指定其他账号。
 /// </summary>
 public class Inventory
 {
@@ -22,7 +22,7 @@ public class Inventory
     /// <summary>库存存储。</summary>
     private readonly InventoryStore _store;
 
-    /// <summary>本次运行的账户 ID；不在任务计划中运行时为空。</summary>
+    /// <summary>本次运行的账号 ID；不在任务计划中运行时为空。</summary>
     private readonly string? _accountId;
 
     /// <summary>写入记录的来源，即当前脚本。</summary>
@@ -33,7 +33,7 @@ public class Inventory
 
     /// <summary>为一次脚本运行创建库存宿主。</summary>
     /// <param name="store">库存存储</param>
-    /// <param name="accountId">本次运行的账户 ID；没有运行账户时为空</param>
+    /// <param name="accountId">本次运行的账号 ID；没有运行账号时为空</param>
     /// <param name="scriptName">脚本清单中的名称，作为记录来源</param>
     /// <param name="logger">日志</param>
     public Inventory(InventoryStore store, string? accountId, string scriptName, ILogger? logger = null)
@@ -50,13 +50,13 @@ public class Inventory
     /// </summary>
     /// <param name="items">物品名称到当前总数；名称须为物品的标准中文名称，数量须为整数</param>
     /// <returns>成功写入的物品数量；未写入的物品记入日志，并在库存中显示为异常</returns>
-    /// <exception cref="InvalidOperationException">脚本不是由任务计划运行，没有可写入的账户</exception>
+    /// <exception cref="InvalidOperationException">脚本不是由任务计划运行，没有可写入的账号</exception>
     /// <exception cref="ArgumentException">参数不是“名称: 数量”对象，或数量不是整数</exception>
     public async Task<int> Report(object items)
     {
         using var scriptOperation = ScriptHostOperations.Enter();
         if (_accountId is not { } accountId)
-            throw new InvalidOperationException("没有可写入库存的账户：请把脚本加入任务计划运行，库存会记到该次运行的账户。");
+            throw new InvalidOperationException("没有可写入库存的账号：请把脚本加入任务计划运行，库存会记到该次运行的账号。");
         var quantities = ReadQuantities(items);
         var now = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
 

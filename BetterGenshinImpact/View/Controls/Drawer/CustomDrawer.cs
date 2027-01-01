@@ -294,6 +294,17 @@ public class CustomDrawer : ContentControl
             {
                 drawerAnimation.Completed += (s, e) => OnOpened();
             }
+            // 如果是关闭操作，在动画完成时隐藏；事件要在开始动画之前添加，之后添加的不会触发
+            else
+            {
+                drawerAnimation.Completed += (s, e) =>
+                {
+                    if (!IsOpen)
+                    {
+                        Visibility = Visibility.Collapsed;
+                    }
+                };
+            }
 
             switch (DrawerPosition)
             {
@@ -337,17 +348,6 @@ public class CustomDrawer : ContentControl
                     drawerAnimation.To = IsOpen ? 0 : OpenHeight;
                     transform.BeginAnimation(TranslateTransform.YProperty, drawerAnimation);
                     break;
-            }
-
-            if (!IsOpen)
-            {
-                drawerAnimation.Completed += (s, e) =>
-                {
-                    if (!IsOpen)
-                    {
-                        Visibility = Visibility.Collapsed;
-                    }
-                };
             }
         }
         else

@@ -9,7 +9,7 @@ namespace BetterGenshinImpact.Pulonia.Services;
 
 /// <summary>
 /// 地图追踪路线 CD 的设置校验、刷新规则解析、时间计算与状态判定，不解析路线正文。
-/// 路线 CD 不单独存储：由刷新规则（计划设置，快照中固定）和完成记录（运行账户的进度）推算。
+/// 路线 CD 不单独存储：由刷新规则（计划设置，快照中固定）和完成记录（运行账号的进度）推算。
 /// 运行判定、运行预览、任务树标记和 CD 总览都通过 <see cref="GetStatus"/> 得到同一口径的状态。
 /// </summary>
 public static class PuloniaRouteCooldown
@@ -168,9 +168,9 @@ public static class PuloniaRouteCooldown
     /// 唯一的状态判定：规则修改后始终从原完成时间按当前规则重新计算，完成记录不保存下次可执行时间。
     /// </summary>
     /// <param name="rule">节点固定或当前有效的刷新规则。</param>
-    /// <param name="latest">该账户这份路线的完成记录；没有时为空。</param>
+    /// <param name="latest">该账号这份路线的完成记录；没有时为空。</param>
     /// <param name="now">判定时刻。</param>
-    /// <param name="serverUtcOffsetMinutes">账户服务器相对 UTC 的分钟偏移。</param>
+    /// <param name="serverUtcOffsetMinutes">账号服务器相对 UTC 的分钟偏移。</param>
     public static PuloniaRouteCooldownStatus GetStatus(PuloniaRouteRefreshRule rule,
         PuloniaRouteCompletion? latest, DateTimeOffset now, int serverUtcOffsetMinutes)
     {

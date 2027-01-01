@@ -28,6 +28,32 @@ public class InstanceIpcProtocolTests
         Assert.Equal(CommandLineAction.Start, options.Action);
     }
 
+    /// <summary>
+    /// --safe-mode 可以与任务参数一起使用，不影响任务参数的解析。
+    /// </summary>
+    [Fact]
+    public void CommandLine_SafeModeDoesNotAffectTaskArgs()
+    {
+        var options = CommandLineOptions.Parse(["BetterGI.exe", "--safe-mode", "startOneDragon", "默认配置"]);
+
+        Assert.True(options.SafeMode);
+        Assert.Equal(CommandLineAction.StartOneDragon, options.Action);
+        Assert.Equal("默认配置", options.OneDragonConfigName);
+        Assert.False(CommandLineOptions.Parse(["BetterGI.exe", "start"]).SafeMode);
+    }
+
+    /// <summary>
+    /// --account 可以写多次、放在任何位置，不会被当作配置组名称。
+    /// </summary>
+    [Fact]
+    public void CommandLine_AccountsAreSeparatedFromTaskArgs()
+    {
+        var options = CommandLineOptions.Parse(["BetterGI.exe", "--account", "大号", "--startGroups", "采集", "--account", "100000002", "锄地"]);
+
+        Assert.Equal(["大号", "100000002"], options.Accounts);
+        Assert.Equal(["采集", "锄地"], options.GroupNames);
+    }
+
     [Fact]
     public void CommandLineParser_ShouldRecognizeWebViewWithoutTaskArguments()
     {
@@ -119,7 +145,7 @@ public class InstanceIpcProtocolTests
     [Fact]
     public async Task JsonFrame_ShouldRoundTrip()
     {
-        var request = InstanceIpcEnvelope.Request(InstanceOperations.Ping);
+        var request = InstanceIpcEnvelope.Request(InstanceOperations.SettingsChanged);
         await using var stream = new MemoryStream();
 
         await InstanceIpcProtocol.WriteJsonAsync(stream, request, CancellationToken.None);
@@ -129,7 +155,7 @@ public class InstanceIpcProtocolTests
 
         Assert.Equal(InstanceIpcProtocol.Version, result.Version);
         Assert.Equal(request.RequestId, result.RequestId);
-        Assert.Equal(InstanceOperations.Ping, result.Operation);
+        Assert.Equal(InstanceOperations.SettingsChanged, result.Operation);
         Assert.Null(result.ErrorCode);
     }
 

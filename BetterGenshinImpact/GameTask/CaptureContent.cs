@@ -1,4 +1,4 @@
-﻿using BetterGenshinImpact.GameTask.Model;
+using BetterGenshinImpact.GameTask.Model;
 using BetterGenshinImpact.GameTask.Model.Area;
 using System;
 using BetterGenshinImpact.GameTask.Common.BgiVision;
@@ -21,6 +21,9 @@ public class CaptureContent : IDisposable
     public ImageRegion CaptureRectArea { get; }
     
     public GameUiCategory CurrentGameUiCategory;
+
+    /// <summary>本帧自动拾取已发出交互按键的物品名称，供后续触发器使用。</summary>
+    internal string? AutoPickText { get; set; }
 
     /// <summary>
     /// 从一帧截图构建区域树：以桌面为根派生出游戏捕获区域，大于 1080P 时再缩放到 1080P
