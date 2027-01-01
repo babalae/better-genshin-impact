@@ -65,6 +65,13 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
     [InlineData("assets/targetItems/保留/*/*/*.png", "assets/targetItems/保留/甲/乙/a.png", "assets/targetItems/保留/甲/乙/丙/a.png")]
     [InlineData("data/*", "data/a.txt", "data/sub/a.txt")]
     [InlineData("data/*.*", "data/notes", "data/sub/notes.txt")]
+    [InlineData("data/file.*", "data/file.txt", "data/file2.js")]
+    [InlineData("data/file.*", "data/file.txt", "data/file/sub.js")]
+    [InlineData("data/rec.*.bak", "data/rec.1.bak", "metadata/rec.2.bak")]
+    [InlineData("data/file.*/records.json", "data/file.1/records.json", "data/file.2/sub/records.json")]
+    [InlineData(@"data\file.*", "data/file.txt", "data/file2.js")]
+    [InlineData("./file.*", "file.json", "archive/file2.js")]
+    [InlineData(@".\file.*", "file.json", "sub/file.json")]
     [InlineData("*.txt", "a.txt", "data/a.txt")]
     [InlineData("data/progress?.json", "data/progress.json", "data/progress12.json")]
     public void Wildcards_MatchOnlyDeclaredSegments(string pattern, string saved, string excluded)
@@ -116,6 +123,11 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
     [InlineData("accounts/*/data./", "accounts/1/data/user.json", "accounts/1/other/user.json")]
     [InlineData("data./file.*", "data/file.json", "data/other.json")]
     [InlineData(@"config\d./", "config/d/user.json", "config/other/user.json")]
+    [InlineData(@"config\\data/", "config/data/user.json", "other/user.json")]
+    [InlineData(@"config/\d/", "config/d/records.json", "other/file.txt")]
+    // 原先的负例只考虑了正则零命中。旧版会优先保存真实存在的同名目录。
+    [InlineData(@"^config\d", "^config/d/records.json", "other/file.txt")]
+    [InlineData("^foo/", "^foo/state.json", "other/state.json")]
     public void LiteralDirectorySegments_PreserveOnlyDeclaredFiles(string pattern, string saved, string other)
     {
         CreateScript("a", pattern);
@@ -226,6 +238,11 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
     [InlineData(@"progress_\wbackup.json", "progress_xbackup.json")]
     [InlineData(@"config\d", "config2.json")]
     [InlineData(@"uid*\data.json", "uid1ata.json")]
+    [InlineData("progress_.*json", "archive/progress_2.json")]
+    [InlineData("data.*", "data2.json")]
+    [InlineData("file.*", "archive/file.json")]
+    [InlineData(@"progress_\d.", "progress_2.json")]
+    [InlineData(@"progress_\d\.", "progress_2.json")]
     public void LegacyRegex_KeepsFileWithEmbeddedCharacter(string pattern, string name)
     {
         CreateScript("a", pattern);
@@ -244,6 +261,8 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
     [InlineData(@"config\w.json", "configX.json", "config/w.json")]
     [InlineData(@"config\d./", "config2x/extra.json", "config/d/records.json")]
     [InlineData("data./file.*", "dataX/file.json", "data/file.json")]
+    [InlineData(@"config\\data", "config/database/other.js", "config/data/user.json")]
+    [InlineData("^foo/", "foo/other.json", "^foo/records.json")]
     public void ConflictingMatches_StopBeforeDeletion(string pattern, string regexFile, string pathFile)
     {
         CreateScript("a", pattern);
@@ -344,6 +363,8 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
     [InlineData(@"config/\d\d\q.json")]
     [InlineData(@"progress_\d\q\.json$")]
     [InlineData(@"^progress_\d+\q\.json$")]
+    [InlineData(@"progress_\dbackup[.json")]
+    [InlineData(@"progress_\dbackup+\q.json")]
     public void InvalidRegexEscape_StopsBeforeDeletion(string pattern)
     {
         CreateScript("a", pattern);
@@ -357,9 +378,14 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
         Assert.False(Directory.Exists(Backups));
     }
 
-    /// <summary>明确的正则不应在零命中时，把字符类误作一个同名目录。</summary>
+    /// <summary>只有真实目录才参与旧版的目录优先判断，缺失目录和零命中的正则都不能误还原普通文件。</summary>
     [Theory]
-    [InlineData(@"^config\d", "^config/d/records.json")]
+    [InlineData(@"^config\d", "^config/d")]
+    [InlineData("data/.", "data")]
+    [InlineData(@"data\.", "data")]
+    [InlineData("data/*/.", "data/old.json")]
+    [InlineData(@"config\d/", "config2/other.js")]
+    [InlineData(@"config\w/", "configX/other.js")]
     [InlineData(@"config/\d+/records.json", "config/d+/records.json")]
     [InlineData(@"config/\d\d.json", "config/d/d.json")]
     [InlineData(@"config\\\d\d.json", "config/d/d.json")]
@@ -372,6 +398,27 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
         Assert.Equal((1, 0), Update("js/a"));
         Assert.Equal("new", File.ReadAllText(path));
         Assert.False(Directory.Exists(Backups));
+    }
+
+    /// <summary>旧正则可用反斜杠限制层级和排除目录，不能在另一种分隔符下重新纳入排除项。</summary>
+    [Theory]
+    [InlineData(@"^[^\\]+\.txt$", "root.txt", "sub/file.txt")]
+    [InlineData(@"^(?!cache\\).*\.txt$", "user.txt", "cache/internal.txt")]
+    [InlineData(@"^config[/\\][^\\]+\.json$", "config/keep.json", "config/sub/other.json")]
+    [InlineData(@"^(?!cache\\).*[/\\]log\.json$", "data/log.json", "cache/log.json")]
+    [InlineData(@"^config/[^/]+\.json$", "config/keep.json", "config/sub/other.json")]
+    [InlineData("progress_[0-9]*.*json", "progress_2.json", "other.json")]
+    public void Regex_RespectsOriginalSelection(string pattern, string saved, string excluded)
+    {
+        CreateScript("a", pattern);
+        var keep = Write(Scripts, $"a/{saved}", "user");
+        var drop = Write(Scripts, $"a/{excluded}", "obsolete");
+        Write(Source, $"js/a/{saved}", "default");
+        Write(Source, $"js/a/{excluded}", "new");
+
+        Assert.Equal((1, 0), Update("js/a"));
+        Assert.Equal("user", File.ReadAllText(keep));
+        Assert.Equal("new", File.ReadAllText(drop));
     }
 
     /// <summary>首次订阅、无匹配或未声明 saved_files 都允许检出，不产生空备份。</summary>
@@ -468,6 +515,116 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
         Assert.Equal("second", File.ReadAllText(second));
         Assert.Equal("// new", File.ReadAllText(Path.Combine(Scripts, "b/main.js")));
         Assert.Empty(Directory.GetDirectories(Backups));
+    }
+
+    /// <summary>宽泛通配更新时不能退回旧清单和入口，尤其旧版 main 指向已下架文件时。</summary>
+    [Theory]
+    [InlineData("*.*")]
+    [InlineData("*.json")]
+    [InlineData("*")]
+    public void BroadGlob_KeepsNewManifestAndEntry(string pattern)
+    {
+        var next = JsonSerializer.Serialize(new { main = "main.js", version = "2", saved_files = new[] { pattern } });
+        Write(Source, "js/a/manifest.json", next);
+        Write(Source, "js/a/main.js", "// new");
+        var manifest = Write(Scripts, "a/manifest.json", """{"main":"lib/old.js","version":"1"}""");
+        var old = Write(Scripts, "a/lib/old.js", "// removed");
+        var entry = Write(Scripts, "a/main.js", "// old");
+        var progress = Write(Scripts, "a/progress.json", "saved");
+
+        Assert.Equal((1, 0), Update("js/a"));
+        Assert.Equal(next, File.ReadAllText(manifest));
+        Assert.Equal("// new", File.ReadAllText(entry));
+        Assert.False(File.Exists(old));
+        Assert.Equal("saved", File.ReadAllText(progress));
+    }
+
+    /// <summary>自定义入口相对路径忽略大小写，其他命中文件照常保留。</summary>
+    [Fact]
+    public void BroadGlob_ProtectsCustomEntryOnly()
+    {
+        Write(Source, "js/a/manifest.json", """{"main":"./lib/Entry.js","saved_files":["lib/*.js"]}""");
+        Write(Source, "js/a/lib/Entry.js", "// new");
+        var entry = Write(Scripts, "a/lib/entry.js", "// old");
+        var settings = Write(Scripts, "a/lib/settings.js", "// user");
+
+        Assert.Equal((1, 0), Update("js/a"));
+        Assert.Equal("// new", File.ReadAllText(entry));
+        Assert.Equal("// user", File.ReadAllText(settings));
+    }
+
+    /// <summary>显式指定清单或入口与更新要求冲突，不能静默删掉旧文件，也不能回写旧版本后报成功。</summary>
+    [Theory]
+    [InlineData("MANIFEST.json")]
+    [InlineData("main.js")]
+    [InlineData(@"^main\.js$")]
+    [InlineData("lib/start.js")]
+    public void ConflictingProjectFile_StopsBeforeDeletion(string pattern)
+    {
+        var next = new { main = "lib/start.js", saved_files = new[] { "*.json", pattern } };
+        Write(Source, "js/a/manifest.json", JsonSerializer.Serialize(next));
+        Write(Source, "js/a/lib/start.js", "// new");
+        var manifest = Write(Scripts, "a/manifest.json", "{}");
+        var main = Write(Scripts, "a/main.js", "// old");
+        var custom = Write(Scripts, "a/lib/start.js", "// user");
+
+        Assert.Equal((0, 1), Update("js/a"));
+        Assert.Equal("{}", File.ReadAllText(manifest));
+        Assert.Equal("// old", File.ReadAllText(main));
+        Assert.Equal("// user", File.ReadAllText(custom));
+    }
+
+    /// <summary>无论恢复是否全部成功，都要解析新版和已恢复脚本的依赖，且不清除已恢复的用户数据。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Restore_StillResolvesDependencies(bool conflict)
+    {
+        CreateScript("a", "config/", "hooks.js", "packages/state.json");
+        Write(Source, "js/a/main.js", "import 'packages/x.js';");
+        Write(Source, "js/a/packages/unused.js", "// stale");
+        Write(_root, "packages/x.js", "// entry dependency");
+        Write(_root, "packages/y.js", "// restored dependency");
+        Write(Scripts, "a/hooks.js", "import 'packages/y.js';");
+        var progress = Write(Scripts, "a/packages/state.json", "saved");
+        Write(Scripts, "a/config/user.txt", "settings");
+        if (conflict)
+            Write(Source, "js/a/config", "conflict");
+
+        Assert.Equal(conflict ? (0, 1) : (1, 0), Update("js/a"));
+        Assert.Equal("// entry dependency", File.ReadAllText(Path.Combine(Scripts, "a/packages/x.js")));
+        Assert.Equal("// restored dependency", File.ReadAllText(Path.Combine(Scripts, "a/packages/y.js")));
+        Assert.Equal("saved", File.ReadAllText(progress));
+        Assert.False(File.Exists(Path.Combine(Scripts, "a/packages/unused.js")));
+        if (conflict)
+        {
+            var session = Assert.Single(Directory.GetDirectories(Backups));
+            Assert.Equal("settings", File.ReadAllText(Path.Combine(session, "js/a/config/user.txt")));
+            Assert.Equal("saved", File.ReadAllText(Path.Combine(session, "js/a/packages/state.json")));
+        }
+        else
+        {
+            Assert.Empty(Directory.GetDirectories(Backups));
+        }
+    }
+
+    /// <summary>补全扩展名或整个依赖目录时，只添加缺少的文件，不覆盖按 saved_files 恢复的内容。</summary>
+    [Theory]
+    [InlineData("packages/x", "packages/x.js")]
+    [InlineData("packages/tools", "packages/tools/sub/state.json")]
+    public void Dependencies_KeepRestoredFiles(string import, string saved)
+    {
+        CreateScript("a", saved);
+        Write(Source, "js/a/main.js", $"import '{import}';");
+        var user = Write(Scripts, $"a/{saved}", "saved");
+        Write(_root, saved, "default");
+        if (import == "packages/tools")
+            Write(_root, "packages/tools/sub/helper.js", "// helper");
+
+        Assert.Equal((1, 0), Update("js/a"));
+        Assert.Equal("saved", File.ReadAllText(user));
+        if (import == "packages/tools")
+            Assert.Equal("// helper", File.ReadAllText(Path.Combine(Scripts, "a/packages/tools/sub/helper.js")));
     }
 
     /// <summary>新版把目录换成同名文件导致恢复失败，仍应恢复其他文件且保留完整备份。</summary>
