@@ -17,6 +17,7 @@ using OpenCvSharp;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -184,6 +185,18 @@ public class GeniusInvokationControl
     public List<Rect> GetCharacterRects()
     {
         using var srcMat = CaptureGameMat();
+        // 标准开局使用静止卡位。三处血量徽标均可见后才采用预设位置。
+        if (srcMat.Width == 1920 && srcMat.Height == 1080 && _config.DefaultCharacterCardRects.Count == 3)
+        {
+            using var grey = new Mat();
+            Cv2.CvtColor(srcMat, grey, ColorConversionCodes.BGR2GRAY);
+            var crest = RecognitionAssets.Get("AutoGeniusInvokation", "CharacterHpUpper", grey.Width, grey.Height);
+            if (_config.DefaultCharacterCardRects.All(card => HasHpCrest(grey, crest.TemplateImageGreyMat!, card, 0.48)))
+            {
+                return [.. _config.DefaultCharacterCardRects];
+            }
+        }
+
         var halfHeight = srcMat.Height / 2;
         using var bottomMat = new Mat(srcMat, new Rect(0, halfHeight, srcMat.Width, srcMat.Height - halfHeight));
 
@@ -1119,9 +1132,14 @@ public class GeniusInvokationControl
 
     public void AppendCharacterStatus(Character character, Mat greyMat, int hp = -2)
     {
+        AppendCharacterStatus(character, greyMat, character.Area, hp);
+    }
+
+    /// <summary>按当前画面上的卡牌区域读取状态，保留待机卡位供切人使用。</summary>
+    private void AppendCharacterStatus(Character character, Mat greyMat, Rect area, int hp)
+    {
         // 截取出战角色区域扩展，钳位到图像边界防止越界
-        var charRect = new Rect(character.Area.X, character.Area.Y,
-            character.Area.Width + 40, character.Area.Height + 10).ClampTo(greyMat);
+        var charRect = new Rect(area.X, area.Y, area.Width + 40, area.Height + 10).ClampTo(greyMat);
         using var characterMat = new Mat(greyMat, charRect);
         // 识别角色异常状态
         var pCharacterStatusFreeze = MatchTemplateHelper.MatchTemplate(characterMat, _assets.CharacterStatusFreezeMat,
@@ -1230,11 +1248,123 @@ public class GeniusInvokationControl
         throw new RetryException("未识别到个出战角色");
     }
 
+    /// <summary>在牌左上角查找血量徽标。上移和待机位置分别检查，以排除闪卡上的亮斑。</summary>
+    private static bool HasHpCrest(Mat grey, Mat crest, Rect card, double threshold)
+    {
+        var bounds = new Rect(card.X - 19, card.Y - 8, 54, 30).ClampTo(grey);
+        if (bounds.Width < crest.Width || bounds.Height < crest.Height)
+        {
+            return false;
+        }
+
+        using var band = new Mat(grey, bounds);
+        return MatchTemplateHelper.MatchTemplateMulti(band, crest, threshold).Count > 0;
+    }
+
+    /// <summary>使用同一帧确认唯一出战角色，读取该角色的血量、充能与状态。</summary>
+    private Character ReadActiveCharacterByCrest(Duel duel)
+    {
+        using var frame = _runtime.CaptureToRectArea();
+        var grey = frame.CacheGreyMat;
+        var crest = RecognitionAssets.Get("AutoGeniusInvokation", "CharacterHpUpper", grey.Width, grey.Height).TemplateImageGreyMat!;
+        Character? active = null;
+        Rect activeArea = default;
+        var living = 0;
+        var benchSeen = false;
+        for (var i = 0; i < duel.CharacterCardRects.Count; i++)
+        {
+            var character = duel.Characters[i + 1];
+            if (character.IsDefeated)
+            {
+                continue;
+            }
+
+            living++;
+            var resting = duel.CharacterCardRects[i];
+            var raised = new Rect(resting.X, resting.Y - _config.ActiveCharacterCardSpace, resting.Width, resting.Height);
+            if (HasHpCrest(grey, crest, raised, 0.56))
+            {
+                if (active != null || HasHpCrest(grey, crest, resting, 0.56))
+                {
+                    throw new RetryException("血量徽标未确认出战角色");
+                }
+
+                active = character;
+                activeArea = raised;
+            }
+            else
+            {
+                benchSeen |= HasHpCrest(grey, crest, resting, 0.34);
+            }
+        }
+
+        if (active == null || (living > 1 && !benchSeen))
+        {
+            throw new RetryException("血量徽标未确认出战角色");
+        }
+
+        var hp = ReadActiveHp(frame.SrcMat, activeArea);
+        AppendCharacterStatus(active, grey, activeArea, hp);
+        duel.CurrentCharacter = active;
+        return active;
+    }
+
+    /// <summary>读取已确认的出战牌血量。文字检测漏掉小数字时，在两种裁切范围内交叉核对。</summary>
+    private int ReadActiveHp(Mat color, Rect activeArea)
+    {
+        var offset = _config.CharacterCardExtendHpRect;
+        var bounds = new Rect(activeArea.X + offset.X, activeArea.Y + offset.Y, offset.Width, offset.Height).ClampTo(color);
+        if (bounds.Width <= 0 || bounds.Height <= 0)
+        {
+            return -2;
+        }
+
+        try
+        {
+            using var crop = new Mat(color, bounds);
+            var ocr = OcrFactory.Paddle;
+            if (TryParseHp(ocr.Ocr(crop), out var hp))
+            {
+                return hp;
+            }
+
+            // 小数字可能未被文字检测器框出。两次单行识别一致时才采信。
+            if (crop.Width != offset.Width || crop.Height != offset.Height)
+            {
+                return -2;
+            }
+
+            using var digits = new Mat(crop, new Rect(5, 5, 44, 39));
+            if (!TryParseHp(ocr.OcrWithoutDetector(digits), out hp))
+            {
+                return -2;
+            }
+
+            using var innerDigits = new Mat(crop, new Rect(7, 8, 35, 34));
+            return TryParseHp(ocr.OcrWithoutDetector(innerDigits), out var other) && other == hp ? hp : -2;
+        }
+        catch (System.Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "未能读取出战角色的血量");
+            return -2;
+        }
+    }
+
+    /// <summary>只接受正整数。空结果、非数字和溢出均按原约定记作未识别。</summary>
+    private static bool TryParseHp(string text, out int hp)
+        => int.TryParse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, CultureInfo.InvariantCulture, out hp) && hp > 0;
+
     public Character WhichCharacterActiveByHpOcr(Duel duel)
     {
         if (duel.CharacterCardRects == null || duel.CharacterCardRects.Count != 3)
         {
             throw new System.Exception("未能获取到我方角色卡位置");
+        }
+
+        var capture = _runtime.SystemInfo.ScaleMax1080PCaptureRect;
+        if (capture.Width == 1920 && capture.Height == 1080)
+        {
+            return NewRetry.Do(() => ReadActiveCharacterByCrest(duel), TimeSpan.FromSeconds(0.3), 6);
         }
 
         using var imageRegion = _runtime.CaptureToRectArea();
