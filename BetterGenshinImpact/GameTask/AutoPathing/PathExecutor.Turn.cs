@@ -45,22 +45,23 @@ public partial class PathExecutor
         for (int count = 0; count < 52 || (retry && turn.ContinueRecovery()); count++)
         {
             if (count != 0) await _runtime.Delay(50, ct);
-            await WaitForTravelInput();
+            await WaitForTravelInput(retry ? turn : null);
             if (retry && count == 0) Logger.LogInformation("转向异常，已启用自适应纠偏");
             long frameMs = Environment.TickCount64;
             if (retry && !turn.Ready(frameMs)) continue;
 
             int version = RunnerContext.Instance.SuspendVersion;
+            if (retry) turn.BeginFrame(CanSendTravelInput(), version, frameMs);
             using var screen = _runtime.CaptureToRectArea();
             var frame = screen.SrcMat;
             var area = MapAssets.Get(frame.Width, frame.Height).MimiMapRect;
             using var miniMap = new Mat(frame, area);
             float angle = CameraOrientation.ComputeMiniMap(miniMap, out float confidence);
-            if (!CanSendTravelInput() || version != RunnerContext.Instance.SuspendVersion) continue;
+            if (!ValidTurnFrame(turn, retry, version)) continue;
             if (retry) angle = turn.Select(frame, area, angle, ref confidence);
             float diff = CameraRotateTask.Difference(angle, target);
-            if (!float.IsFinite(diff)) continue;
-            if (!CanSendTravelInput() || version != RunnerContext.Instance.SuspendVersion) continue;
+            // 即使识别没有返回角度，也要丢弃暂停或失焦期间写入的参照。
+            if (!ValidTurnFrame(turn, retry, version) || !float.IsFinite(diff)) continue;
 
             int dx = _rotateTask.GetRotationDx(diff);
             if (retry) dx = turn.PickDx(dx, diff, _runtime.SystemInfo.DpiScale);
@@ -75,6 +76,14 @@ public partial class PathExecutor
         }
 
         return false;
+    }
+
+    /// <summary>首轮仅校验窗口和暂停版本，复核还需要保证相邻确认均来自有效画面。</summary>
+    private bool ValidTurnFrame(TurnRecovery turn, bool retry, int version)
+    {
+        bool available = CanSendTravelInput();
+        int current = RunnerContext.Instance.SuspendVersion;
+        return retry ? turn.CheckFrame(available, current, Environment.TickCount64) : available && current == version;
     }
 
     /// <summary>行进中不做帧差。刚刚复核成功时，暂时忽略与已确认方向冲突的大幅跳变。</summary>
@@ -92,8 +101,12 @@ public partial class PathExecutor
     }
 
     /// <summary>复用赶路的窗口、运行环境和暂停检查，失焦时沿用原版等待行为。</summary>
-    private async Task WaitForTravelInput()
+    private async Task WaitForTravelInput(TurnRecovery? turn = null)
     {
-        while (!CanSendTravelInput()) await _runtime.Delay(50, ct);
+        while (!CanSendTravelInput())
+        {
+            turn?.ResetTracking();
+            await _runtime.Delay(50, ct);
+        }
     }
 }

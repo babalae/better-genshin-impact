@@ -38,6 +38,49 @@ internal sealed class TurnRecovery
     private readonly long[] _times = new long[52];
     private readonly int[] _moves = new int[52];
 
+    // 截图前的暂停版本、时间和计数。失焦或过期时，本帧不能参与到位确认和输入等待。
+    private int _frameVersion;
+    private long _captureMs;
+    private int _beforeFrame;
+    private bool _captureAllowed;
+
+    /// <summary>暂停可能在两帧之间结束。延时内部也可能已等过一次窗口恢复。</summary>
+    internal void BeginFrame(bool available, int version, long nowMs)
+    {
+        if (!available || version != _frameVersion || nowMs - _captureMs > 450)
+            ResetTracking();
+        _captureAllowed = available;
+        _frameVersion = version;
+        _captureMs = nowMs;
+        _beforeFrame = _observations;
+    }
+
+    /// <summary>从截图到使用读数最多 100 毫秒。失效时撤销本次采样，保留已发指令与全轮预算。</summary>
+    internal bool CheckFrame(bool available, int version, long nowMs)
+    {
+        if (_captureAllowed && available && version == _frameVersion && nowMs - _captureMs is >= 0 and <= 100)
+            return true;
+
+        _captureAllowed = false;
+        _observations = Math.Max(_beforeFrame, _lastSend);
+        ResetTracking();
+        return false;
+    }
+
+    /// <summary>丢弃旧画面的参照、转角估计和连续确认，不补发已经用掉的试转。</summary>
+    internal void ResetTracking()
+    {
+        _reference = _other = null;
+        _motionFrames = _lastMotion = _totalDx = _lastDx = 0;
+        _gain = 0;
+        _reanchored = false;
+        _previousEdge = _lastAngle = float.NaN;
+        _lastConfirmed = 0;
+        _aligned = _confirmedAt = _usedEdge = 0;
+        _previousWeak = float.NaN;
+        _weakProbe = false;
+    }
+
     // 常规超时也可能有尚未显示的输入，不能让迟到的转角混进首张复核参照。
     internal bool Ready(long frameMs)
     {
@@ -130,23 +173,23 @@ internal sealed class TurnRecovery
     {
         ++_observations;
         float edge = Measure(frame, area, out bool textured, out int[]? sample);
+        if (!textured || sample == null)
+        {
+            ResetTracking();
+            return float.NaN;
+        }
         float delta = Math.Abs(edge - _previousEdge);
         _previousEdge = edge;
         bool confirmed = float.IsFinite(delta) && Math.Min(delta, 360f - delta) <= 7f;
-        bool reliable = textured && float.IsFinite(primary) && float.IsFinite(confidence) && confidence >= 0.2f;
+        bool reliable = float.IsFinite(primary) && float.IsFinite(confidence) && confidence >= 0.2f;
         float weakDiff = (float)Math.IEEERemainder(primary - _target, 360);
-        bool weak = textured && !float.IsFinite(edge) && confidence is >= 0 and < 0.2f &&
+        bool weak = !float.IsFinite(edge) && confidence is >= 0 and < 0.2f &&
                     float.IsFinite(primary) && _inputs >= 2 && _commands == 0 &&
                     Math.Abs(weakDiff) >= 15 && weakDiff * _lastError > 0;
         _weakProbe = weak && Math.Abs(Math.IEEERemainder(primary - _previousWeak, 360)) <= 3;
         _previousWeak = weak ? primary : float.NaN;
         _lastConfirmed = 0;
-        float change = sample != null && textured ? ObserveChange(sample) : float.NaN;
-        if (!textured)
-        {
-            _reference = _other = null;
-            _lastConfirmed = 0;
-        }
+        float change = ObserveChange(sample);
         if (float.IsFinite(change))
         {
             _motionFrames++;
@@ -191,9 +234,14 @@ internal sealed class TurnRecovery
     // 距初始角过远就换参照，另留一张参照用于刚换帧或回转到原朝向的情况。
     private float ObserveChange(int[] sample)
     {
-        if (_reference == null || _commands == 0)
+        if (_reference == null || _lastDx == 0)
         {
-            _reference = sample;
+            // 丢失参照后，等之前的输入稳定，再以新试转前的画面为起点。
+            if (_lastSend == 0 || _observations - _lastSend >= 4)
+            {
+                _reference = sample;
+                _reanchored = _commands == 1;
+            }
             return float.NaN;
         }
         int width;
@@ -322,7 +370,7 @@ internal sealed class TurnRecovery
     // 在有主角度、没有独立佐证时，至多两次小幅试转，等候画面反馈。
     internal bool NeedProbe() => _lastConfirmed != 0
         ? _early && Math.Abs(Math.IEEERemainder(_target-_lastAngle,360)) >= AimLimit()
-        : _commands < 2 && _motionFrames == 0;
+        : _reference != null && _commands < 2 && _motionFrames == 0;
 
     /// <summary>第二次转向才限幅，等待输入生效，不让迟到的命令在转完后继续改变视角。</summary>
     internal int PickDx(int requested, float diff, double dpi)
