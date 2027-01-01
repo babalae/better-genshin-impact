@@ -230,12 +230,7 @@ public sealed class AccountGameActions
     /// <summary>
     /// 眼前的游戏所属的账号；焦点不在任何游戏上时为当前账号。
     /// </summary>
-    public string GetFocusedAccountId() => GetFocusedGameAccountId() ?? CurrentAccountId;
-
-    /// <summary>
-    /// 键盘焦点所在的游戏属于哪个账号；焦点不在任何游戏上时为 null。
-    /// </summary>
-    public string? GetFocusedGameAccountId() => _games.FindFocusedAccountId();
+    public string GetFocusedAccountId() => _games.FindFocusedAccountId() ?? CurrentAccountId;
 
     /// <summary>
     /// 启动停止快捷键：没有打开时打开，正在打开时取消，正在做任务时停止；本机同时不再操作游戏。
@@ -324,11 +319,6 @@ public sealed class AccountGameActions
             return null;
         }
     }
-
-    /// <summary>
-    /// 本机的游戏窗口是否已最小化。
-    /// </summary>
-    public bool IsLocalGameMinimized => _games.IsLocalGameMinimized;
 
     /// <summary>
     /// 执行需要占用一个地方的操作，有冲突时询问用户，处理后重试。

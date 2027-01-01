@@ -18,11 +18,11 @@ using OpenCvSharp;
 namespace BetterGenshinImpact.ViewModel.Games;
 
 /// <summary>
-/// 启动页上当前账号的游戏画面。三个地方的取得方式不同：
+/// 启动页上当前账号的游戏画面。在哪里玩决定取得方式：
 /// <list type="bullet">
-/// <item>本机：每秒截取一张。游戏窗口通常就在屏幕上，很少有人看这里，不值得占用性能；</item>
+/// <item>本机：不显示。游戏窗口就在屏幕上，不需要再看一份；</item>
 /// <item>桌面分身：把 RDP 控件嵌入页面，由它自己显示，见 <see cref="Desktop"/>；</item>
-/// <item>网页版云原神：直接读取视频流所在的共享内存，每秒约 30 帧；没有视频流时与本机相同。</item>
+/// <item>网页版云原神：直接读取视频流所在的共享内存，每秒约 30 帧；没有视频流时每秒截取一张。</item>
 /// </list>
 /// 方法都在 UI 线程上调用
 /// </summary>
@@ -87,7 +87,7 @@ public sealed partial class GamePreviewViewModel(AccountGameActions games, Child
     public int DisplayWidth { get; set; }
 
     /// <summary>
-    /// 是否可以显示画面。
+    /// 是否可以显示画面；在本机玩时始终为 false。
     /// </summary>
     [ObservableProperty] private bool _isAvailable;
 
@@ -143,7 +143,7 @@ public sealed partial class GamePreviewViewModel(AccountGameActions games, Child
     {
         var accountId = games.CurrentAccountId;
         var game = games.Find(accountId);
-        IsAvailable = game is { IsClosing: false }
+        IsAvailable = game is { IsClosing: false, Place: not GamePlace.Local }
                       && (game.State is GameState.Ready or GameState.Busy
                           // 桌面分身登录后就有画面，不必等到进入游戏
                           || game is { State: GameState.Opening, Place: GamePlace.Desktop } && childSession.IsLoggedIn);
@@ -180,21 +180,12 @@ public sealed partial class GamePreviewViewModel(AccountGameActions games, Child
         try
         {
             var accountId = _accountId!;
-            var game = games.Find(accountId);
-            if (game?.Place == GamePlace.Cloud)
+            if (await OpenVideoAsync(accountId))
             {
-                if (await OpenVideoAsync(accountId))
-                {
-                    return;
-                }
-            }
-            else if (games.IsLocalGameMinimized || Image is not null && games.GetFocusedGameAccountId() == accountId)
-            {
-                // 焦点在原神上时，用户正看着游戏本身，有一张画面就够了
                 return;
             }
 
-            // 截图和解码都不占用 UI 线程
+            // 没有视频流时改用截图。截图和解码都不占用 UI 线程
             var width = Math.Max(DisplayWidth, MinScreenshotWidth);
             var image = await Task.Run(async () => await games.CaptureAsync(accountId, width) is { } bytes ? Decode(bytes) : null);
             if (image is not null && CanShow(accountId))
@@ -322,7 +313,6 @@ public sealed partial class GamePreviewViewModel(AccountGameActions games, Child
 
         return game.Place switch
         {
-            GamePlace.Local when games.IsLocalGameMinimized => T("游戏已最小化"),
             GamePlace.Desktop when childSession.IsDesktopVisible => T("正在单独的窗口中显示"),
             GamePlace.Desktop when !childSession.IsLoggedIn => T("正在连接桌面分身"),
             _ => ""

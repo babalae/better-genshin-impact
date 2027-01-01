@@ -418,11 +418,6 @@ public sealed class AccountGameService(IPuloniaAccountService accounts, IAccount
     }
 
     /// <summary>
-    /// 本机的游戏窗口是否已最小化，此时取不到画面。
-    /// </summary>
-    public bool IsLocalGameMinimized => runtime.Current?.Window.IsMinimized == true;
-
-    /// <summary>
     /// 打开网页版云原神的视频流画面，用于预览。画面直接从共享内存读取，后台进程不需要逐帧处理。
     /// </summary>
     /// <param name="accountId">在网页版云原神玩的账号 ID，它的游戏必须已经打开</param>

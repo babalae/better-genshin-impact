@@ -75,7 +75,7 @@ public partial class HomePageViewModel : ViewModel, IDisposable
     [ObservableProperty] private IReadOnlyList<GameActionItem> _actions = [];
 
     /// <summary>
-    /// 当前账号的游戏画面。
+    /// 当前账号在桌面分身或网页版云原神中的游戏画面；在本机玩时没有。
     /// </summary>
     public GamePreviewViewModel Preview { get; }
 

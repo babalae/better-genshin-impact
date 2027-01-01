@@ -2831,7 +2831,6 @@
   "游戏和任务可能仍在继续": "The game and tasks may still be running",
   "游戏失去焦点时候，强制恢复激活游戏窗口": "Force-refocus the game window when it loses focus",
   "游戏失焦时展示小窗，滚轮缩放，左键返回游戏，右键关闭": "Show a mini window when the game is unfocused. Scroll to zoom, left-click to return, right-click to close",
-  "游戏已最小化": "The game is minimized",
   "游戏截图": "Game Screenshot",
   "游戏最小化或切到后台时隐藏": "Hide when the game is minimized or switched to background",
   "游戏流畅优先": "Prioritize game smoothness",
