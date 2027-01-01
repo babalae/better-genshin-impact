@@ -894,6 +894,36 @@
                         </Grid>
 
                         <StackPanel Grid.Row="1" Margin="0,10,0,0">
+                            <!--  拾取状态，只有神瞳和宝箱显示  -->
+                            <Grid Margin="0,0,0,10"
+                                  Visibility="{Binding CanMarkPickup, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock VerticalAlignment="Center"
+                                           Foreground="#B3FFFFFF"
+                                           ToolTip="{i18n:T 当前地图上同类点位的拾取数量}">
+                                    <Run Text="{i18n:T 已拾取}" />
+                                    <Run Text="{Binding PickupSummary, Mode=OneWay}" />
+                                </TextBlock>
+                                <ui:Button Height="28"
+                                           Padding="8,0"
+                                           HorizontalAlignment="Right"
+                                           Background="#2FFFFFFF"
+                                           BorderBrush="#26FFFFFF"
+                                           Cursor="Hand"
+                                           Icon="{ui:SymbolIcon CheckmarkCircle24}"
+                                           Content="{i18n:T 标记已拾取}"
+                                           Visibility="{Binding IsCurrentPointPickedUp, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}"
+                                           Command="{Binding TogglePickedUpCommand}" />
+                                <ui:Button Height="28"
+                                           Padding="8,0"
+                                           HorizontalAlignment="Right"
+                                           Background="#2FFFFFFF"
+                                           BorderBrush="#26FFFFFF"
+                                           Cursor="Hand"
+                                           Icon="{ui:SymbolIcon ArrowUndo24}"
+                                           Content="{i18n:T 取消标记}"
+                                           Visibility="{Binding IsCurrentPointPickedUp, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                           Command="{Binding TogglePickedUpCommand}" />
+                            </Grid>
                             <StackPanel Orientation="Horizontal"
                                         Height="16"
                                         Visibility="{Binding IsTextLoading, Converter={StaticResource BooleanToVisibilityConverter}}">

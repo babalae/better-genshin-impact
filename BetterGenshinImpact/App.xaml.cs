@@ -32,6 +32,7 @@ using BetterGenshinImpact.GameTask.ResinPlan.Calendar;
 using BetterGenshinImpact.GameTask.QuestVoice;
 using BetterGenshinImpact.GameTask.QuestVoice.Features.Diagnostics;
 using BetterGenshinImpact.GameTask.QuestVoice.Features.Routing;
+using BetterGenshinImpact.GameTask.MapMask;
 using BetterGenshinImpact.GameTask.MapMask.Track;
 using BetterGenshinImpact.GameTask.Operator;
 using BetterGenshinImpact.GameTask.Runtime;
@@ -472,6 +473,8 @@ public partial class App : Application
                 services.AddSingleton(sp => new MapTrackRecorder(sp.GetRequiredService<AllConfig>(),
                     MapTrackRecorder.DefaultDirectory, sp.GetRequiredService<TimeProvider>(),
                     sp.GetRequiredService<ILogger<MapTrackRecorder>>()));
+                // 神瞳与宝箱的拾取记录，见 Docs/technical/map-mask-pickups.md
+                services.AddSingleton<MapPickupService>();
                 services.AddSingleton<TaskTriggerDispatcher>();
                 services.AddSingleton<GameScreenshotService>();
                 // 供 AI 助手和对外接口看画面、操作键鼠，见 Docs/design/game-operator.md

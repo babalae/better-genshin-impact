@@ -224,7 +224,8 @@ public sealed class MiniMapPointsCanvas : FrameworkElement
 
     private void DrawPoint(DrawingContext dc, MaskMapPoint point, double centerX, double centerY, double width, double height)
     {
-        if (point.IsHidden)
+        // 小地图上图标太小，不画对勾，已拾取的与隐藏的一样调淡
+        if (point.IsHidden || point.IsPickedUp)
         {
             dc.PushOpacity(0.35);
         }
@@ -281,7 +282,7 @@ public sealed class MiniMapPointsCanvas : FrameworkElement
             dc.DrawEllipse(brush, null, new Point(centerX, centerY), width / 2.0, height / 2.0);
         }
 
-        if (point.IsHidden)
+        if (point.IsHidden || point.IsPickedUp)
         {
             dc.Pop();
         }

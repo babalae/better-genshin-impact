@@ -60,7 +60,17 @@ public class MapMaskTrigger : ITaskTrigger
     private readonly MapTrackRecorder _trackRecorder;
 
     /// <summary>
-    /// 只为记录轨迹而定位时的间隔。轨迹最多每 0.5 秒一个点，不需要像遮罩那样每帧定位
+    /// 神瞳与宝箱的拾取记录
+    /// </summary>
+    private readonly MapPickupRecorder _pickupRecorder;
+
+    /// <summary>
+    /// 是否自动记录拾取
+    /// </summary>
+    private bool IsPickupRecordEnabled => _maskConfig is { Enabled: true, AutoRecordPickupsEnabled: true };
+
+    /// <summary>
+    /// 只为记录轨迹或拾取而定位时的间隔。轨迹最多每 0.5 秒一个点，不需要像遮罩那样每帧定位
     /// </summary>
     private static readonly TimeSpan TrackLocateInterval = TimeSpan.FromMilliseconds(250);
 
@@ -122,9 +132,11 @@ public class MapMaskTrigger : ITaskTrigger
     /// <param name="runtime">本触发器所属的运行环境</param>
     /// <param name="config">配置根</param>
     /// <param name="trackRecorder">移动轨迹记录</param>
-    public MapMaskTrigger(GameRuntime runtime, AllConfig config, MapTrackRecorder trackRecorder)
+    /// <param name="mapPickups">神瞳与宝箱的拾取记录</param>
+    public MapMaskTrigger(GameRuntime runtime, AllConfig config, MapTrackRecorder trackRecorder, MapPickupService mapPickups)
     {
         _trackRecorder = trackRecorder;
+        _pickupRecorder = new MapPickupRecorder(config, mapPickups, _logger);
         _runtime = runtime;
         _config = config;
     }
@@ -192,6 +204,13 @@ public class MapMaskTrigger : ITaskTrigger
             PollJumpKey(now);
         }
 
+        var isPickupEnabled = IsPickupRecordEnabled;
+        if (isPickupEnabled)
+        {
+            // 同样放在间隔判断之前，避免漏掉自动拾取在这一帧的交互
+            RecordPickups(content, now);
+        }
+
         if ((DateTime.Now - _prevExecute).TotalMilliseconds <= 50)
         {
             return;
@@ -243,9 +262,9 @@ public class MapMaskTrigger : ITaskTrigger
             else
             {
                 // 主界面上展示小地图
-                // 只为记录轨迹时降低定位频率
+                // 只为记录轨迹或拾取时降低定位频率
                 if (_maskConfig.MiniMapMaskEnabled || _runtime.MaskWindowMapState.IsPositionRequested
-                    || (isTrackEnabled && IsElapsed(_prevMiniMapEnqueue, now, TrackLocateInterval)))
+                    || ((isTrackEnabled || isPickupEnabled) && IsElapsed(_prevMiniMapEnqueue, now, TrackLocateInterval)))
                 {
                     if (Bv.IsInMainUi(region))
                     {
@@ -414,10 +433,35 @@ public class MapMaskTrigger : ITaskTrigger
 
             // 自动记录路径
             RecordTrack(imageRegion, located.MapType, located.Match, sceneMap, workItem.CapturedAt);
+
+            // 拾取记录需要最近的角色位置
+            if (IsPickupRecordEnabled
+                && sceneMap.ConvertImageCoordinatesToGenshinMapCoordinates(located.Match.ImagePosition) is { } position)
+            {
+                _pickupRecorder.ReportLocation(
+                    new MapTrackSample(workItem.CapturedAt, located.MapType, position.X, position.Y, MapTrackMotion.Normal));
+            }
         }
         else
         {
             PublishMapState(miniMapViewport: default(MaskMapViewport));
+        }
+    }
+
+    /// <summary>
+    /// 识别并记录本帧的拾取，出错时不影响遮罩的定位
+    /// </summary>
+    /// <param name="content">捕获到的画面内容</param>
+    /// <param name="now">截图时间</param>
+    private void RecordPickups(CaptureContent content, TimeSpan now)
+    {
+        try
+        {
+            _pickupRecorder.OnCapture(content, now);
+        }
+        catch (Exception e)
+        {
+            _logger.LogDebug(e, "识别拾取时发生异常");
         }
     }
 

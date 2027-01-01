@@ -39,7 +39,7 @@ public sealed class MapTrackTriggerTests : IDisposable
         using var recorder = new MapTrackRecorder(config, _directory, TimeProvider.System, NullLogger<MapTrackRecorder>.Instance);
         var systemInfo = new FakeSystemInfo(new RECT(0, 0, 1920, 1080), 1);
         using var runtime = TestGameRuntime.Create(systemInfo);
-        var trigger = new MapMaskTrigger(runtime, config, recorder);
+        var trigger = new MapMaskTrigger(runtime, config, recorder, new MapPickupService());
         using var image = MapMaskTestImages.Load("minimap-city");
 
         // 重复同一帧，直到确认第一段路线

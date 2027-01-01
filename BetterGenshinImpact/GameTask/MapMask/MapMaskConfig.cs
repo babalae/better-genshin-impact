@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 namespace BetterGenshinImpact.GameTask.MapMask;
 
 /// <summary>
-/// 自动吃药配置
+/// 地图遮罩配置
 /// </summary>
 [Serializable]
 public partial class MapMaskConfig : ObservableObject
@@ -37,6 +37,12 @@ public partial class MapMaskConfig : ObservableObject
     /// </summary>
     [ObservableProperty]
     private bool _pathAutoRecordEnabled = false;
+
+    /// <summary>
+    /// 自动记录拾取的神瞳和打开的宝箱，并在遮罩上标记为已拾取
+    /// </summary>
+    [ObservableProperty]
+    private bool _autoRecordPickupsEnabled;
 
     private MapPointApiProvider _mapPointApiProvider = MapPointApiProvider.MihoyoMap;
 
