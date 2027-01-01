@@ -1,4 +1,4 @@
-﻿using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask.AutoFight.Config;
 using BetterGenshinImpact.GameTask.AutoGeniusInvokation.Config;
 using BetterGenshinImpact.GameTask.AutoGeniusInvokation.Model;
@@ -8,7 +8,6 @@ using BetterGenshinImpact.View.Windows;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Windows.Forms;
 
 namespace BetterGenshinImpact.GameTask.AutoGeniusInvokation;
@@ -75,26 +74,20 @@ public class ScriptParser
                 {
                     MyAssert(duel.Characters[3] != null, "角色未定义");
 
-                    string[] actionParts = line.Split(" ", StringSplitOptions.RemoveEmptyEntries);
-                    MyAssert(actionParts.Length >= 3 && actionParts.Length <= 4, "策略中的行动命令解析错误");
-                    MyAssert(actionParts[1] == "使用", "策略中的行动命令解析错误");
-
-                    var actionCommand = new ActionCommand();
-                    var action = actionParts[1].ChineseToActionEnum();
-                    actionCommand.Action = action;
-
-                    int j = 1;
-                    for (j = 1; j <= 3; j++)
+                    // 部分别名包含空格（如 Raiden Shogun），以“使用”分隔角色名和技能。
+                    var actionParts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    var useIndex = Array.LastIndexOf(actionParts, "使用");
+                    if (useIndex > 1)
                     {
-                        var character = duel.Characters[j];
-                        if (character != null && character.Name == actionParts[0])
-                        {
-                            actionCommand.Character = character;
-                            break;
-                        }
+                        actionParts = [string.Join(" ", actionParts, 0, useIndex), .. actionParts[useIndex..]];
                     }
 
-                    MyAssert(j <= 3, "策略中的行动命令解析错误：角色名称无法从角色定义中匹配到");
+                    MyAssert(actionParts.Length is 3 or 4 && actionParts[1] == "使用", "策略中的行动命令解析错误");
+                    var actionCommand = new ActionCommand
+                    {
+                        Action = actionParts[1].ChineseToActionEnum(),
+                        Character = ResolveActionCharacter(duel.Characters, actionParts[0])
+                    };
 
                     int skillNum = int.Parse(RegexHelper.ExcludeNumberRegex().Replace(actionParts[2], ""));
                     MyAssert(skillNum < 5, "策略中的行动命令解析错误：技能编号错误");
@@ -140,6 +133,46 @@ public class ScriptParser
     }
 
     /// <summary>
+    /// 优先使用七圣召唤卡牌正式名称，再通过自动战斗别名表查找对应的角色卡。
+    /// </summary>
+    private static CharacterCard? FindCharacterCard(string name)
+    {
+        var cards = DefaultTcgConfig.CharacterCardMap;
+        if (cards.TryGetValue(name, out var card))
+        {
+            return card;
+        }
+
+        return DefaultAutoFightConfig.CombatAvatarAliasToNameMap.TryGetValue(name, out var standardName)
+            && cards.TryGetValue(standardName, out card) ? card : null;
+    }
+
+    /// <summary>
+    /// 先按策略原名匹配，保留自定义名称。只有唯一对应同一张卡时才允许混用正式名称和别名。
+    /// </summary>
+    private static Character ResolveActionCharacter(Character[] characters, string name)
+    {
+        var exact = Array.Find(characters, c => c?.Name == name);
+        if (exact != null)
+        {
+            return exact;
+        }
+
+        var card = FindCharacterCard(name);
+        if (card != null)
+        {
+            var matches = Array.FindAll(characters, c => c != null && FindCharacterCard(c.Name) == card);
+            MyAssert(matches.Length <= 1, $"角色【{name}】匹配到多个角色，请使用角色定义中的名称");
+            if (matches.Length == 1)
+            {
+                return matches[0];
+            }
+        }
+
+        throw new System.Exception($"策略中的行动命令解析错误：角色【{name}】无法从角色定义中匹配到");
+    }
+
+    /// <summary>
     /// 解析示例
     /// 角色1=刻晴|雷{技能3消耗=1雷骰子+2任意,技能2消耗=3雷骰子,技能1消耗=4雷骰子}
     /// 角色2=雷神|雷{技能3消耗=1雷骰子+2任意,技能2消耗=3雷骰子,技能1消耗=4雷骰子}
@@ -157,10 +190,18 @@ public class ScriptParser
         character.Index = int.Parse(RegexHelper.ExcludeNumberRegex().Replace(parts[0].Trim(), ""));
         MyAssert(character.Index >= 1 && character.Index <= 3, "角色序号必须在1-3之间");
 
-        if (parts[1].Contains('|'))
+        var nameAndElement = parts[1].Split('|');
+        character.Name = nameAndElement[0].Trim();
+        // 自定义骰子消耗仍可使用卡牌的充能要求。未收录的自定义角色保留原行为。
+        var characterCard = FindCharacterCard(character.Name);
+        character.Energy = characterCard?.Energy ?? 0;
+        if (nameAndElement.Length > 1)
         {
-            var nameAndElement = parts[1].Split('|');
-            character.Name = nameAndElement[0];
+            if (characterCard == null)
+            {
+                MyLogger.LogWarning("自定义角色【{Name}】未匹配到角色卡，将跳过充能检查和元素爆发施放确认。建议使用七圣召唤卡牌的正式名称。", character.Name);
+            }
+
             character.Element = nameAndElement[1][..1].ChineseToElementalType();
 
             // 技能
@@ -178,21 +219,12 @@ public class ScriptParser
         else
         {
             // 没有配置直接使用默认配置
-            character.Name = parts[1];
-            var standardName = DefaultTcgConfig.CharacterCardMap.Keys.FirstOrDefault(x => x.Equals(character.Name));
-            if (string.IsNullOrEmpty(standardName))
+            if (characterCard == null)
             {
-                standardName = DefaultAutoFightConfig.AvatarAliasToStandardName(character.Name);
+                throw new System.Exception($"角色【{character.Name}】暂无默认卡牌定义配置，请自行进行角色定义");
             }
 
-            if (DefaultTcgConfig.CharacterCardMap.TryGetValue(standardName, out var characterCard))
-            {
-                CharacterCard.CopyCardProperty(character, characterCard);
-            }
-            else
-            {
-                throw new System.Exception($"角色【{standardName}】暂无默认卡牌定义配置，请自行进行角色定义");
-            }
+            CharacterCard.CopyCardProperty(character, characterCard);
         }
 
         return character;
