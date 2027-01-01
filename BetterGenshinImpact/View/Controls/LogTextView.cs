@@ -47,7 +47,8 @@ public sealed class LogTextView : RichTextBox
     {
         IsReadOnly = true;
         IsUndoEnabled = false;
-        Document = new FlowDocument { PagePadding = new Thickness(0) };
+        // 上方的空白随内容滚动：第一行不贴着边缘，往下滚动后不占位置
+        Document = new FlowDocument { PagePadding = new Thickness(0, 10, 0, 0) };
         AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(OnScrollChanged));
     }
 

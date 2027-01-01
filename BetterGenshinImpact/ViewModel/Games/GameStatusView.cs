@@ -45,6 +45,9 @@ public sealed record GameStatusView(GameStatusLevel Level, string Title, string 
     /// <summary>计划的进度，0 到 1；不知道时为 null。</summary>
     public double? Progress { get; init; }
 
+    /// <summary>是否在等待打开、关闭或重新连接，没有进度可以显示。</summary>
+    public bool IsWaiting => Level == GameStatusLevel.Progress && ElapsedText.Length == 0;
+
     /// <summary>最该点的按钮；正在关闭等不能操作的时候为 null。</summary>
     public GameActionItem? PrimaryAction => Actions.Count > 0 ? Actions[0] : null;
 

@@ -26,6 +26,12 @@ public sealed class RdpPreview : Decorator
         new PropertyMetadata(null, (preview, _) => ((RdpPreview)preview).UpdateRequest()));
 
     /// <summary>
+    /// 圆角，与所在的卡片一致；只支持上方两个角。系统窗口不受 WPF 的裁剪影响，要自己设置
+    /// </summary>
+    public static readonly DependencyProperty CornerRadiusProperty = DependencyProperty.Register(
+        nameof(CornerRadius), typeof(CornerRadius), typeof(RdpPreview), new FrameworkPropertyMetadata(default(CornerRadius), FrameworkPropertyMetadataOptions.AffectsArrange));
+
+    /// <summary>
     /// 放置 RDP 控件的容器，第一次显示时才创建
     /// </summary>
     private ReadOnlyFormsHost? _container;
@@ -57,6 +63,13 @@ public sealed class RdpPreview : Decorator
         set => SetValue(SessionProperty, value);
     }
 
+    /// <inheritdoc cref="CornerRadiusProperty" />
+    public CornerRadius CornerRadius
+    {
+        get => (CornerRadius)GetValue(CornerRadiusProperty);
+        set => SetValue(CornerRadiusProperty, value);
+    }
+
     /// <summary>
     /// 放入或取走 RDP 控件，由 <see cref="ChildSessionService"/> 决定
     /// </summary>
@@ -70,7 +83,7 @@ public sealed class RdpPreview : Decorator
                 return;
             }
 
-            Child = _container = new ReadOnlyFormsHost();
+            Child = _container = new ReadOnlyFormsHost(this);
         }
 
         _container.Child = rdpHost;
@@ -134,15 +147,22 @@ public sealed class RdpPreview : Decorator
     private sealed class ReadOnlyFormsHost : WindowsFormsHost
     {
         /// <summary>
-        /// 已经设置的裁剪区域，相对于容器左上角的物理像素
+        /// 所在的控件，圆角由它决定
         /// </summary>
-        private Int32Rect? _clip;
+        private readonly RdpPreview _owner;
+
+        /// <summary>
+        /// 已经设置的裁剪区域，相对于容器左上角的物理像素，以及当时的大小和圆角
+        /// </summary>
+        private (Int32Rect Clip, Size Size, CornerRadius Radius)? _applied;
 
         /// <summary>
         /// 创建容器，布局变化和滚动时重新裁剪
         /// </summary>
-        public ReadOnlyFormsHost()
+        /// <param name="owner">所在的控件</param>
+        public ReadOnlyFormsHost(RdpPreview owner)
         {
+            _owner = owner;
             Focusable = false;
             LayoutUpdated += (_, _) => UpdateClip();
         }
@@ -183,13 +203,23 @@ public sealed class RdpPreview : Decorator
                 clip.Height = (int)Math.Ceiling(visible.Bottom) - clip.Y;
             }
 
-            if (clip == _clip)
+            var radius = _owner.CornerRadius;
+            if (_applied == (clip, RenderSize, radius))
             {
                 return;
             }
 
-            _clip = clip;
+            _applied = (clip, RenderSize, radius);
             using var region = Gdi32.CreateRectRgn(clip.X, clip.Y, clip.X + clip.Width, clip.Y + clip.Height);
+            if (radius.TopLeft > 0)
+            {
+                // 不需要圆角的一侧向外多出一截，圆角落在画面以外
+                var size = target.TransformToDevice.Transform(new Point(ActualWidth, ActualHeight));
+                var diameter = (int)Math.Round(radius.TopLeft * 2 * target.TransformToDevice.M11);
+                using var rounded = Gdi32.CreateRoundRectRgn(0, 0, (int)Math.Ceiling(size.X) + (radius.TopRight > 0 ? 1 : diameter), (int)Math.Ceiling(size.Y) + diameter, diameter, diameter);
+                Gdi32.CombineRgn(region, region, rounded, Gdi32.RGN_COMB.RGN_AND);
+            }
+
             if (User32.SetWindowRgn(Handle, region, true) != 0)
             {
                 // 设置成功后，区域由系统释放

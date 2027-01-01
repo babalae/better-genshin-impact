@@ -7,114 +7,92 @@
              xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              Foreground="{DynamicResource TextFillColorPrimaryBrush}">
-    <!--  本视图只使用本地声明的资源与主题资源，构造时不依赖父视图的资源树  -->
-    <UserControl.Resources>
-        <BooleanToVisibilityConverter x:Key="LogVisibility" />
-        <!--  标题：整个左侧都可以点击，展开和收起  -->
-        <Style x:Key="LogHeader" TargetType="ToggleButton">
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ToggleButton">
-                        <StackPanel Background="Transparent" Orientation="Horizontal">
-                            <ui:SymbolIcon x:Name="Chevron"
-                                           Margin="12,0,8,0"
-                                           VerticalAlignment="Center"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                           Symbol="ChevronRight16" />
-                            <ContentPresenter VerticalAlignment="Center" />
-                        </StackPanel>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Chevron" Property="Symbol" Value="ChevronDown16" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-    </UserControl.Resources>
-
-    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-            BorderThickness="1"
-            CornerRadius="6">
-        <DockPanel>
-            <DockPanel Height="34" DockPanel.Dock="Top">
-                <ui:Button Width="28"
-                           Height="28"
-                           Margin="0,0,4,0"
-                           Padding="0"
-                           Appearance="Transparent"
-                           AutomationProperties.Name="{i18n:T 打开日志目录}"
-                           BorderThickness="0"
-                           Command="{Binding OpenLogFolderCommand, Mode=OneWay}"
-                           DockPanel.Dock="Right"
-                           Icon="{ui:SymbolIcon FolderOpen24}"
-                           ToolTip="{i18n:T 打开日志目录}" />
-                <ToggleButton Content="{i18n:T 日志}"
-                              IsChecked="{Binding Config.GameLogExpanded, Mode=TwoWay}"
-                              Style="{StaticResource LogHeader}" />
-            </DockPanel>
-            <!--  约 6 行  -->
-            <Grid Height="122" Visibility="{Binding Config.GameLogExpanded, Mode=OneWay, Converter={StaticResource LogVisibility}}">
-                <controls:LogTextView x:Name="LogText"
-                                      Margin="0,0,2,8"
-                                      Padding="12,0"
-                                      behavior:ScrollChaining.IsEnabled="True"
-                                      AutomationProperties.Name="{i18n:T 日志}"
-                                      FontSize="12"
-                                      Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                                      Items="{Binding Items, Mode=OneWay}"
-                                      SelectionBrush="{DynamicResource AccentFillColorDefaultBrush}">
-                    <controls:LogTextView.ContextMenu>
-                        <ContextMenu DataContext="{Binding PlacementTarget.DataContext, Mode=OneWay, RelativeSource={RelativeSource Self}}">
-                            <ui:MenuItem Command="ApplicationCommands.Copy" Header="{i18n:T 复制}" Icon="{ui:SymbolIcon Copy24}" />
-                            <ui:MenuItem Command="ApplicationCommands.SelectAll" Header="{i18n:T 全选}" />
-                            <Separator />
-                            <!--  没有选中文字时，问的是点击的那一条  -->
-                            <ui:MenuItem Command="{Binding AskAgentCommand, Mode=OneWay}"
-                                         CommandParameter="{Binding PlacementTarget.MenuText, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                                         Header="{i18n:T 问 AI 助手}"
-                                         Icon="{ui:SymbolIcon ChatSparkle24}" />
-                        </ContextMenu>
-                    </controls:LogTextView.ContextMenu>
-                    <controls:LogTextView.Template>
-                        <ControlTemplate TargetType="controls:LogTextView">
-                            <ScrollViewer x:Name="PART_ContentHost"
-                                          Background="Transparent"
-                                          HorizontalScrollBarVisibility="Disabled"
-                                          VerticalScrollBarVisibility="Auto" />
-                        </ControlTemplate>
-                    </controls:LogTextView.Template>
-                </controls:LogTextView>
-                <!--  往上翻或选中文字后停住时才出现  -->
-                <ui:Button Height="28"
-                           Margin="0,0,20,8"
-                           Padding="10,0"
-                           HorizontalAlignment="Right"
-                           VerticalAlignment="Bottom"
-                           Appearance="Primary"
-                           Content="{i18n:T 回到最新}"
-                           Icon="{ui:SymbolIcon ArrowDown16}">
-                    <ui:Button.Style>
-                        <Style BasedOn="{StaticResource {x:Type ui:Button}}" TargetType="ui:Button">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsFollowing, ElementName=LogText, Mode=OneWay}" Value="True">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </ui:Button.Style>
-                    <b:Interaction.Triggers>
-                        <b:EventTrigger EventName="Click">
-                            <b:ChangePropertyAction PropertyName="IsFollowing" TargetName="LogText" Value="True" />
-                        </b:EventTrigger>
-                    </b:Interaction.Triggers>
-                </ui:Button>
-            </Grid>
-        </DockPanel>
-    </Border>
+    <!--  大小由外层决定；展开和收起在启动页的控制栏上  -->
+    <Grid x:Name="Root" Background="Transparent">
+        <controls:LogTextView x:Name="LogText"
+                              Margin="0,0,0,8"
+                              Padding="20,0,12,0"
+                              behavior:ScrollChaining.IsEnabled="True"
+                              AutomationProperties.Name="{i18n:T 日志}"
+                              FontSize="12"
+                              Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                              Items="{Binding Items, Mode=OneWay}"
+                              SelectionBrush="{DynamicResource AccentFillColorDefaultBrush}">
+            <!--  上沿淡出，滚动到一半的行不会被生硬地切断  -->
+            <controls:LogTextView.OpacityMask>
+                <LinearGradientBrush MappingMode="Absolute" StartPoint="0,0" EndPoint="0,16">
+                    <GradientStop Offset="0" Color="Transparent" />
+                    <GradientStop Offset="1" Color="White" />
+                </LinearGradientBrush>
+            </controls:LogTextView.OpacityMask>
+            <controls:LogTextView.ContextMenu>
+                <ContextMenu DataContext="{Binding PlacementTarget.DataContext, Mode=OneWay, RelativeSource={RelativeSource Self}}">
+                    <ui:MenuItem Command="ApplicationCommands.Copy" Header="{i18n:T 复制}" Icon="{ui:SymbolIcon Copy24}" />
+                    <ui:MenuItem Command="ApplicationCommands.SelectAll" Header="{i18n:T 全选}" />
+                    <ui:MenuItem Command="{Binding OpenLogFolderCommand, Mode=OneWay}" Header="{i18n:T 打开日志目录}" Icon="{ui:SymbolIcon FolderOpen24}" />
+                    <Separator />
+                    <!--  没有选中文字时，问的是点击的那一条  -->
+                    <ui:MenuItem Command="{Binding AskAgentCommand, Mode=OneWay}"
+                                 CommandParameter="{Binding PlacementTarget.MenuText, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                 Header="{i18n:T 问 AI 助手}"
+                                 Icon="{ui:SymbolIcon ChatSparkle24}" />
+                </ContextMenu>
+            </controls:LogTextView.ContextMenu>
+            <controls:LogTextView.Template>
+                <ControlTemplate TargetType="controls:LogTextView">
+                    <ScrollViewer x:Name="PART_ContentHost"
+                                  Background="Transparent"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Auto" />
+                </ControlTemplate>
+            </controls:LogTextView.Template>
+        </controls:LogTextView>
+        <!--  往上翻或选中文字后停住时才出现  -->
+        <ui:Button Height="28"
+                   Margin="0,0,16,8"
+                   Padding="10,0"
+                   HorizontalAlignment="Right"
+                   VerticalAlignment="Bottom"
+                   Appearance="Primary"
+                   Content="{i18n:T 回到最新}"
+                   Icon="{ui:SymbolIcon ArrowDown16}">
+            <ui:Button.Style>
+                <Style BasedOn="{StaticResource {x:Type ui:Button}}" TargetType="ui:Button">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsFollowing, ElementName=LogText, Mode=OneWay}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </ui:Button.Style>
+            <b:Interaction.Triggers>
+                <b:EventTrigger EventName="Click">
+                    <b:ChangePropertyAction PropertyName="IsFollowing" TargetName="LogText" Value="True" />
+                </b:EventTrigger>
+            </b:Interaction.Triggers>
+        </ui:Button>
+        <!--  鼠标移到日志上时才出现，平时不占日志的宽度  -->
+        <ui:Button Width="28"
+                   Height="28"
+                   Margin="0,6,16,0"
+                   Padding="0"
+                   HorizontalAlignment="Right"
+                   VerticalAlignment="Top"
+                   AutomationProperties.Name="{i18n:T 打开日志目录}"
+                   Command="{Binding OpenLogFolderCommand, Mode=OneWay}"
+                   Icon="{ui:SymbolIcon FolderOpen24}"
+                   ToolTip="{i18n:T 打开日志目录}">
+            <ui:Button.Style>
+                <Style BasedOn="{StaticResource {x:Type ui:Button}}" TargetType="ui:Button">
+                    <Setter Property="Background" Value="{DynamicResource SolidBackgroundFillColorQuarternaryBrush}" />
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsMouseOver, ElementName=Root, Mode=OneWay}" Value="True">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </ui:Button.Style>
+        </ui:Button>
+    </Grid>
 </UserControl>
