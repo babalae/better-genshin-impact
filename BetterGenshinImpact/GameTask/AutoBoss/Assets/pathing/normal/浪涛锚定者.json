@@ -21,25 +21,6 @@
     {
       "action": "",
       "action_params": "",
-      "id": 1,
-      "locked": false,
-      "move_mode": "walk",
-      "type": "teleport",
-      "x": 3412.2422,
-      "y": 8892.4902
-    },
-    {
-      "action": "log_output",
-      "action_params": "先传送到附近，再传送到boss，避免从至冬主城直接拖动到boss时偶现位置识别出错",
-      "id": 2,
-      "move_mode": "walk",
-      "type": "orientation",
-      "x": 3412.2422,
-      "y": 8892.4902
-    },
-    {
-      "action": "force_tp",
-      "action_params": "",
       "id": 3,
       "move_mode": "walk",
       "point_ext_params": {
@@ -54,7 +35,7 @@
         },
         "monster_tag": ""
       },
-      "type": "teleport",
+      "type": "path",
       "x": 3702.3721,
       "y": 8923.4678
     },

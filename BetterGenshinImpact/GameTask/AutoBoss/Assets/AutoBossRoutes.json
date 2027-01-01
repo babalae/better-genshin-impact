@@ -3,6 +3,7 @@
     {
       "name": "急冻树",
       "country": "蒙德",
+      "icon": "boss_icons/急冻树.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/急冻树.json" }
       ],
@@ -11,6 +12,7 @@
     {
       "name": "无相之雷",
       "country": "蒙德",
+      "icon": "boss_icons/无相之雷.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/无相之雷.json" }
       ],
@@ -19,6 +21,7 @@
     {
       "name": "守望者·堕天",
       "country": "蒙德",
+      "icon": "boss_icons/守望者·堕天.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/守望者·堕天.json" }
       ],
@@ -27,6 +30,7 @@
     {
       "name": "爆炎树",
       "country": "璃月",
+      "icon": "boss_icons/爆炎树.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/爆炎树.json" }
       ],
@@ -35,6 +39,7 @@
     {
       "name": "纯水精灵",
       "country": "璃月",
+      "icon": "boss_icons/纯水精灵.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/纯水精灵.json" }
       ],
@@ -44,6 +49,7 @@
     {
       "name": "古岩龙蜥",
       "country": "璃月",
+      "icon": "boss_icons/古岩龙蜥.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/古岩龙蜥.json" }
       ],
@@ -52,6 +58,7 @@
     {
       "name": "无相之岩",
       "country": "璃月",
+      "icon": "boss_icons/无相之岩.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/无相之岩.json" }
       ],
@@ -60,6 +67,7 @@
     {
       "name": "遗迹巨蛇",
       "country": "璃月",
+      "icon": "boss_icons/遗迹巨蛇.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/遗迹巨蛇.json" }
       ],
@@ -68,6 +76,7 @@
     {
       "name": "隐山猊兽",
       "country": "璃月",
+      "icon": "boss_icons/隐山猊兽.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/隐山猊兽.json" }
       ],
@@ -76,6 +85,7 @@
     {
       "name": "无相之火",
       "country": "稻妻",
+      "icon": "boss_icons/无相之火.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/无相之火.json" }
       ],
@@ -84,6 +94,7 @@
     {
       "name": "恒常机关阵列",
       "country": "稻妻",
+      "icon": "boss_icons/恒常机关阵列.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/恒常机关阵列.json" }
       ],
@@ -92,6 +103,7 @@
     {
       "name": "雷音权现",
       "country": "稻妻",
+      "icon": "boss_icons/雷音权现.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/雷音权现.json" }
       ],
@@ -100,6 +112,7 @@
     {
       "name": "魔偶剑鬼",
       "country": "稻妻",
+      "icon": "boss_icons/魔偶剑鬼.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/魔偶剑鬼.json" }
       ],
@@ -108,6 +121,7 @@
     {
       "name": "无相之水",
       "country": "稻妻",
+      "icon": "boss_icons/无相之水.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/无相之水.json" }
       ],
@@ -116,6 +130,7 @@
     {
       "name": "掣电树",
       "country": "须弥",
+      "icon": "boss_icons/掣电树.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/掣电树.json" }
       ],
@@ -124,6 +139,7 @@
     {
       "name": "半永恒统辖矩阵",
       "country": "须弥",
+      "icon": "boss_icons/半永恒统辖矩阵.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/半永恒统辖矩阵.json" }
       ],
@@ -132,6 +148,7 @@
     {
       "name": "翠翎恐蕈",
       "country": "须弥",
+      "icon": "boss_icons/翠翎恐蕈.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/翠翎恐蕈.json" }
       ],
@@ -140,6 +157,7 @@
     {
       "name": "风蚀沙虫",
       "country": "须弥",
+      "icon": "boss_icons/风蚀沙虫.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/风蚀沙虫.json" }
       ],
@@ -148,6 +166,7 @@
     {
       "name": "无相之草",
       "country": "须弥",
+      "icon": "boss_icons/无相之草.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/无相之草.json" }
       ],
@@ -156,6 +175,7 @@
     {
       "name": "深罪浸礼者",
       "country": "须弥",
+      "icon": "boss_icons/深罪浸礼者.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/深罪浸礼者.json" }
       ],
@@ -164,6 +184,7 @@
     {
       "name": "兆载永劫龙兽",
       "country": "须弥",
+      "icon": "boss_icons/兆载永劫龙兽.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/兆载永劫龙兽.json" }
       ],
@@ -172,6 +193,8 @@
     {
       "name": "歌裴莉娅的葬送",
       "country": "枫丹",
+      "handbook_name": "「冰风组曲」",
+      "icon": "boss_icons/冰风组曲.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/歌裴莉娅的葬送.json" }
       ],
@@ -181,6 +204,8 @@
     {
       "name": "科培琉司的劫罚",
       "country": "枫丹",
+      "handbook_name": "「冰风组曲」",
+      "icon": "boss_icons/冰风组曲.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/科培琉司的劫罚.json" }
       ],
@@ -190,6 +215,7 @@
     {
       "name": "实验性场力发生装置",
       "country": "枫丹",
+      "icon": "boss_icons/实验性场力发生装置.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/实验性场力发生装置.json" }
       ],
@@ -198,6 +224,7 @@
     {
       "name": "魔像督军",
       "country": "枫丹",
+      "icon": "boss_icons/魔像督军.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/魔像督军.json" }
       ],
@@ -206,6 +233,7 @@
     {
       "name": "千年珍珠骏麟",
       "country": "枫丹",
+      "icon": "boss_icons/千年珍珠骏麟.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/千年珍珠骏麟.json" }
       ],
@@ -214,6 +242,7 @@
     {
       "name": "水形幻人",
       "country": "枫丹",
+      "icon": "boss_icons/水形幻人.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/水形幻人.json" }
       ],
@@ -222,6 +251,7 @@
     {
       "name": "铁甲熔火帝皇",
       "country": "枫丹",
+      "icon": "boss_icons/铁甲熔火帝皇.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/铁甲熔火帝皇.json" }
       ],
@@ -230,6 +260,7 @@
     {
       "name": "金焰绒翼龙暴君",
       "country": "纳塔",
+      "icon": "boss_icons/金焰绒翼龙暴君.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/金焰绒翼龙暴君.json" }
       ],
@@ -238,6 +269,7 @@
     {
       "name": "灵觉隐修的迷者",
       "country": "纳塔",
+      "icon": "boss_icons/灵觉隐修的迷者.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/灵觉隐修的迷者.json" }
       ],
@@ -246,6 +278,7 @@
     {
       "name": "秘源机兵·构型械",
       "country": "纳塔",
+      "icon": "boss_icons/秘源机兵·构型械.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/秘源机兵·构型械.json" }
       ],
@@ -254,6 +287,7 @@
     {
       "name": "秘源机兵·统御械",
       "country": "纳塔",
+      "icon": "boss_icons/秘源机兵·统御械.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/秘源机兵·统御械.json" }
       ],
@@ -262,6 +296,7 @@
     {
       "name": "熔岩辉龙像",
       "country": "纳塔",
+      "icon": "boss_icons/熔岩辉龙像.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/熔岩辉龙像.json" }
       ],
@@ -270,6 +305,7 @@
     {
       "name": "深邃摹结株",
       "country": "纳塔",
+      "icon": "boss_icons/深邃摹结株.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/深邃摹结株.json" }
       ],
@@ -278,6 +314,7 @@
     {
       "name": "贪食匿叶龙山王",
       "country": "纳塔",
+      "icon": "boss_icons/贪食匿叶龙山王.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/贪食匿叶龙山王.json" }
       ],
@@ -286,8 +323,8 @@
     {
       "name": "蕴光月守宫",
       "country": "挪德卡莱",
+      "icon": "boss_icons/蕴光月守宫.png",
       "approach": [
-        { "type": "pathing", "file": "pathing/force_tp/蕴光月守宫.json" },
         { "type": "key_mouse", "file": "pathing/km/蕴光月守宫.json" }
       ],
       "reposition": "replay_approach"
@@ -295,6 +332,7 @@
     {
       "name": "深黯魇语之主",
       "country": "挪德卡莱",
+      "icon": "boss_icons/深黯魇语之主.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/深黯魇语之主.json" }
       ],
@@ -303,8 +341,8 @@
     {
       "name": "超重型陆巡舰·机动战垒",
       "country": "挪德卡莱",
+      "icon": "boss_icons/超重型陆巡舰·机动战垒.png",
       "approach": [
-        { "type": "pathing", "file": "pathing/force_tp/超重型陆巡舰·机动战垒.json" },
         { "type": "key_mouse", "file": "pathing/km/超重型陆巡舰·机动战垒.json" }
       ],
       "reposition": "replay_approach"
@@ -312,6 +350,7 @@
     {
       "name": "霜夜巡天灵主",
       "country": "挪德卡莱",
+      "icon": "boss_icons/霜夜巡天灵主.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/霜夜巡天灵主.json" }
       ],
@@ -320,6 +359,7 @@
     {
       "name": "蕴光月幻蝶",
       "country": "挪德卡莱",
+      "icon": "boss_icons/蕴光月幻蝶.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/蕴光月幻蝶.json" }
       ],
@@ -328,6 +368,7 @@
     {
       "name": "重拳出击鸭",
       "country": "挪德卡莱",
+      "icon": "boss_icons/重拳出击鸭.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/重拳出击鸭.json" }
       ],
@@ -337,6 +378,7 @@
     {
       "name": "不灭衍生造物",
       "country": "至冬",
+      "icon": "boss_icons/不灭衍生造物.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/不灭衍生造物.json" }
       ],
@@ -345,6 +387,7 @@
     {
       "name": "嵌合翼骏狮",
       "country": "至冬",
+      "icon": "boss_icons/嵌合翼骏狮.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/嵌合翼骏狮.json" }
       ],
@@ -353,6 +396,7 @@
     {
       "name": "游雪的护刃",
       "country": "至冬",
+      "icon": "boss_icons/游雪的护刃.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/游雪的护刃.json" }
       ],
@@ -361,6 +405,7 @@
     {
       "name": "浪涛锚定者",
       "country": "至冬",
+      "icon": "boss_icons/浪涛锚定者.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/浪涛锚定者.json" }
       ],
@@ -369,6 +414,7 @@
     {
       "name": "嵌合海盘兽",
       "country": "至冬",
+      "icon": "boss_icons/嵌合海盘兽.png",
       "approach": [
         { "type": "pathing", "file": "pathing/normal/嵌合海盘兽.json" }
       ],

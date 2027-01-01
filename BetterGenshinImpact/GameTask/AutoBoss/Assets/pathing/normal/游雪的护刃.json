@@ -19,7 +19,7 @@
   },
   "positions": [
     {
-      "action": "force_tp",
+      "action": "",
       "action_params": "",
       "id": 1,
       "locked": false,
@@ -36,7 +36,7 @@
         },
         "monster_tag": ""
       },
-      "type": "teleport",
+      "type": "path",
       "x": 6278.2637,
       "y": 7655.835
     },

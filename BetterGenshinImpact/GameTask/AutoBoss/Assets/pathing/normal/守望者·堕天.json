@@ -23,7 +23,7 @@
       "action_params": "",
       "id": 1,
       "move_mode": "fly",
-      "type": "teleport",
+      "type": "path",
       "x": -227.951171875,
       "y": 4109.8828125
     },

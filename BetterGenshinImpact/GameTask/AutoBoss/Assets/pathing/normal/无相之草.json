@@ -23,7 +23,7 @@
       "action_params": "",
       "id": 1,
       "move_mode": "walk",
-      "type": "teleport",
+      "type": "path",
       "x": 4036.583,
       "y": -2464.6309
     },

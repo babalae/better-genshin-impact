@@ -21,7 +21,7 @@
       "id": 1,
       "x": 3602.185546875,
       "y": 3529.386474609375,
-      "type": "teleport",
+      "type": "path",
       "move_mode": "walk",
       "action": "",
       "action_params": ""

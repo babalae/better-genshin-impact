@@ -30,9 +30,25 @@
       "threshold": 0.8,
       "draw": false
     },
-    "IncreaseResinUsageQuantityButton": {
+    "AdventurerHandbook": {
       "type": "TemplateMatch",
-      "template": "increase_resin_usage_quantity_button.png",
+      "template": "adventurer_handbook.png",
+      "roi": "rect(1513 * s, 439 * s, 261 * s, 506 * s)",
+      "threshold": 0.8,
+      "draw": false
+    },
+    "AdventurerHandbookResin": {
+      "type": "TemplateMatch",
+      "template": "adventurer_handbook_resin.png",
+      "roi": "rect(1288 * s, 177 * s, 315 * s, 52 * s)",
+      "threshold": 0.8,
+      "draw": false
+    },
+    "BossSelectionArrow": {
+      "type": "TemplateMatch",
+      "template": "boss_selection_arrow.png",
+      "templateMode": "Unchanged",
+      "useMask": true,
       "threshold": 0.8,
       "draw": false
     }

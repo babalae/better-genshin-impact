@@ -20,7 +20,7 @@
       "action": "",
       "move_mode": "walk",
       "action_params": "",
-      "type": "teleport"
+      "type": "path"
     },
     {
       "id": 2,
