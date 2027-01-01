@@ -803,11 +803,25 @@ public partial class PathExecutor
         var forceTp = waypoint.Action == ActionEnum.ForceTp.Code;
         var tpTask = Pluggable.Get<ITpTaskFactory>().Create(_runtime, _config, ct);
         await TryGetExpeditionRewardsDispatch(tpTask);
-        var (tpX, tpY) = await tpTask.Tp(waypoint.GameX, waypoint.GameY, waypoint.MapName, forceTp);
+        var (tpX, tpY) = await TeleportForSegment(
+            () => tpTask.Tp(waypoint.GameX, waypoint.GameY, waypoint.MapName, forceTp));
         var (tprX, tprY) = MapManager.GetMap(waypoint.MapName, waypoint.MapMatchMethod)
             .ConvertGenshinMapCoordinatesToImageCoordinates(new Point2f((float)tpX, (float)tpY));
         Navigation.SetPrevPosition(tprX, tprY); // 通过上一个位置直接进行局部特征匹配
         await _runtime.Delay(500, ct); // 多等一会
+    }
+
+    /// <summary>路径传送耗尽开图重试时，交给现有的路径段重试处理。</summary>
+    internal static async Task<(double, double)> TeleportForSegment(Func<Task<(double, double)>> teleport)
+    {
+        try
+        {
+            return await teleport();
+        }
+        catch (InvalidOperationException e) when (e.InnerException is TpTask.BigMapOpenException mapOpenFailure)
+        {
+            throw new RetryException(mapOpenFailure.Message, e);
+        }
     }
 
     public async Task FaceTo(WaypointForTrack waypoint)

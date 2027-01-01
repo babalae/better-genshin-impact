@@ -1364,6 +1364,11 @@ public class TpTask : ITpTask
         return (clickX, clickY);
     }
 
+    /// <summary>两次尝试后仍未打开大地图时的可重试错误。</summary>
+    internal sealed class BigMapOpenException() : RetryException("打开大地图失败，请检查按键绑定中「打开地图」按键设置是否和原神游戏中一致！")
+    {
+    }
+
     public async Task CheckInBigMapUi(string? mapName = null)
     {
         // 尝试打开地图失败后，先回到主界面后再次尝试打开地图
@@ -1373,7 +1378,7 @@ public class TpTask : ITpTask
             await _runtime.Delay(500, ct);
             if (!await TryToOpenBigMapUi(mapName))
             {
-                throw new RetryException("打开大地图失败，请检查按键绑定中「打开地图」按键设置是否和原神游戏中一致！");
+                throw new BigMapOpenException();
             }
         }
     }
@@ -1438,6 +1443,8 @@ public class TpTask : ITpTask
     private async Task<(double, double)> TpWithRetries(double tpX, double tpY, string mapName, bool force)
     {
         const int maxAttempts = 3;
+        var failedMapOpens = 0;
+        BigMapOpenException? mapOpenFailure = null;
         double? retryZoomLevel = null;
         double? previousFailedZoom = null;
         for (var i = 0; i < maxAttempts; i++)
@@ -1486,6 +1493,12 @@ public class TpTask : ITpTask
             }
             catch (Exception e)
             {
+                // 只有每次传送都卡在开图时，才保留对应的段重试原因。
+                if (e is BigMapOpenException openFailure && ++failedMapOpens == maxAttempts)
+                {
+                    mapOpenFailure = openFailure;
+                }
+
                 if (RuntimeHelper.IsDebuggerAttached)
                 {
                     var reason = string.IsNullOrWhiteSpace(e.Message) ? e.GetType().Name : e.Message;
@@ -1501,7 +1514,7 @@ public class TpTask : ITpTask
             previousFailedZoom = null;
         }
 
-        throw new InvalidOperationException("传送失败");
+        throw new InvalidOperationException("传送失败", mapOpenFailure);
     }
 
     /// <summary>
