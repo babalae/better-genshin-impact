@@ -58,7 +58,10 @@ public sealed class MusicLibraryService(
             {
                 OutputProfileName = x.Value.OutputProfileName,
                 Transpose = x.Value.Transpose,
-                DisabledTrackIndexes = [.. x.Value.DisabledTrackIndexes ?? []]
+                DisabledTrackIndexes = [.. x.Value.DisabledTrackIndexes ?? []],
+                IsFavorite = x.Value.IsFavorite,
+                PlayCount = x.Value.PlayCount,
+                LastPlayedAt = x.Value.LastPlayedAt
             },
             StringComparer.OrdinalIgnoreCase);
         // 目录枚举和曲谱解析不能占用 WPF UI 线程。串行解析也能避免目录较大时
@@ -110,6 +113,9 @@ public sealed class MusicLibraryService(
 
                 score.OutputProfileName = preference.OutputProfileName;
                 score.Transpose = preference.Transpose;
+                score.IsFavorite = preference.IsFavorite;
+                score.PlayCount = Math.Max(0, preference.PlayCount);
+                score.LastPlayedAt = preference.LastPlayedAt;
                 foreach (var track in score.Tracks)
                 {
                     track.IsEnabled = !preference.DisabledTrackIndexes.Contains(track.Index);

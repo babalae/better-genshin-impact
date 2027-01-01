@@ -7,6 +7,7 @@ using BetterGenshinImpact.GameTask.Music.Service;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.View;
+using BetterGenshinImpact.View.Controls;
 using BetterGenshinImpact.View.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -41,7 +42,7 @@ public partial class MusicPageViewModel : ViewModel
     private readonly IMusicStateStore _stateStore;
     private readonly ISnackbarService _snackbarService;
 
-    /// <summary>游戏运行环境服务；引导式跟弹每次读取 Current，不持有运行环境</summary>
+    /// <summary>游戏运行环境服务；练习模式每次读取 Current，不持有运行环境</summary>
     private readonly GameRuntimeService _runtimeService;
     private readonly ILogger<MusicPageViewModel> _logger = App.GetLogger<MusicPageViewModel>();
     private CancellationTokenSource? _refreshCancellationTokenSource;
@@ -56,6 +57,11 @@ public partial class MusicPageViewModel : ViewModel
     private bool _isInitialized;
     private string _lastSavedPlaybackPath = string.Empty;
     private long _lastSavedPlaybackSecond = -1;
+    private int _autoPickSuppressionCount;
+    private bool _autoPickOriginalEnabled;
+    private bool _guidedAutoPickSuppressed;
+    private Task? _lastRecordedSessionTask;
+    private int _lastRecordedQueueIndex = -1;
 
     public MusicPageViewModel(
         IMusicLibraryService libraryService,
@@ -91,8 +97,14 @@ public partial class MusicPageViewModel : ViewModel
             SelectedMusicFolder = Config.MusicConfig.MusicFolder;
         }
 
+        _showFavoritesOnly = _stateStore.State.FavoritesOnly;
+        _selectedSortOption = SortOptions.FirstOrDefault(x =>
+                                  string.Equals(x.Key, _stateStore.State.SortMode, StringComparison.OrdinalIgnoreCase))
+                              ?? SortOptions[0];
+
         MusicItemsView = CollectionViewSource.GetDefaultView(MusicItems);
         MusicItemsView.Filter = FilterMusicItem;
+        ApplyMusicSort();
         MusicItems.CollectionChanged += OnMusicItemsCollectionChanged;
 
         Profiles = profileService.Profiles;
@@ -111,6 +123,35 @@ public partial class MusicPageViewModel : ViewModel
         _libraryService.FilesChanged += OnLibraryFilesChanged;
         _libraryService.ScoreParseFailed += OnScoreParseFailed;
         _playbackService.SnapshotChanged += OnPlaybackSnapshotChanged;
+        _runtimeService.Stopped += OnGameRuntimeStopped;
+        if (Application.Current != null)
+        {
+            Application.Current.Exit += OnApplicationExit;
+        }
+    }
+
+    private void OnApplicationExit(object? sender, ExitEventArgs e)
+    {
+        StopGuidedSession("应用退出");
+        _playbackService.Stop();
+        RestoreAutoPickSuppressionImmediately();
+    }
+
+    private void OnGameRuntimeStopped(object? sender, EventArgs e)
+    {
+        if (_guidedSession == null && _guidedWindow == null && !IsGuidedPlaying)
+        {
+            return;
+        }
+
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher != null && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(() => StopGuidedSession("截图器已停止"));
+            return;
+        }
+
+        StopGuidedSession("截图器已停止");
     }
 
     public AllConfig Config { get; }
@@ -128,6 +169,31 @@ public partial class MusicPageViewModel : ViewModel
     public ObservableCollection<string> FormatFilters { get; } = ["全部格式"];
 
     public ObservableCollection<string> InstrumentFilters { get; } = ["全部乐器"];
+
+    public IReadOnlyList<MusicSortOption> SortOptions { get; } =
+    [
+        new MusicSortOption(MusicSortMode.FavoriteFirst, nameof(MusicSortMode.FavoriteFirst), "收藏优先"),
+        new MusicSortOption(MusicSortMode.RecentlyPlayed, nameof(MusicSortMode.RecentlyPlayed), "最近演奏"),
+        new MusicSortOption(MusicSortMode.MostPlayed, nameof(MusicSortMode.MostPlayed), "演奏最多"),
+        new MusicSortOption(MusicSortMode.Name, nameof(MusicSortMode.Name), "默认名称")
+    ];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FavoritesFilterAppearance))]
+    [NotifyPropertyChangedFor(nameof(FavoritesFilterButtonText))]
+    [NotifyPropertyChangedFor(nameof(EmptyFilterMessage))]
+    private bool _showFavoritesOnly;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FavoritesFilterButtonText))]
+    private int _favoriteCount;
+
+    [ObservableProperty]
+    private MusicSortOption _selectedSortOption;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEmptyFilteredView))]
+    private bool _hasVisibleMusicItems;
 
     [ObservableProperty]
     private PerformanceScore? _selectedMusicItem;
@@ -155,20 +221,20 @@ public partial class MusicPageViewModel : ViewModel
     [NotifyPropertyChangedFor(nameof(InputModeToolTip))]
     private bool _useBackgroundInput = true;
 
-    /// <summary>true = 引导式跟弹，false = 自动演奏</summary>
+    /// <summary>true = 练习模式，false = 自动演奏</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PlayModeDisplayText))]
     private bool _isGuidedPlayMode;
 
-    /// <summary>引导式跟弹进行中（用于界面上显示进度）</summary>
+    /// <summary>练习模式进行中（用于界面上显示进度）</summary>
     [ObservableProperty]
     private bool _isGuidedPlaying;
 
-    /// <summary>引导进度文本，例如「第 2 / 12 段」</summary>
+    /// <summary>练习进度文本，例如「第 2 / 12 段」</summary>
     [ObservableProperty]
     private string _guidedStatusText = string.Empty;
 
-    public string PlayModeDisplayText => IsGuidedPlayMode ? "引导式跟弹" : "自动演奏";
+    public string PlayModeDisplayText => IsGuidedPlayMode ? "练习模式" : "自动演奏";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PlaybackModeSymbol))]
@@ -203,7 +269,22 @@ public partial class MusicPageViewModel : ViewModel
     private bool _isRefreshing;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEmptyFilteredView))]
     private bool _hasMusicItems;
+
+    public bool IsEmptyFilteredView => HasMusicItems && !HasVisibleMusicItems;
+
+    public ControlAppearance FavoritesFilterAppearance => ShowFavoritesOnly
+        ? ControlAppearance.Primary
+        : ControlAppearance.Secondary;
+
+    public string FavoritesFilterButtonText => FavoriteCount > 0
+        ? $"仅收藏 ({FavoriteCount})"
+        : "仅收藏";
+
+    public string EmptyFilterMessage => ShowFavoritesOnly
+        ? "还没有收藏曲目，点击曲目右侧星标即可收藏置顶。"
+        : "没有符合当前筛选条件的曲目。";
 
     [ObservableProperty]
     private string _libraryStatusText = "尚未扫描曲谱目录";
@@ -245,7 +326,7 @@ public partial class MusicPageViewModel : ViewModel
 
     public override void OnNavigatedFrom()
     {
-        // 离开音乐页时不要留下置顶的引导层和键盘钩子。
+        // 离开音乐页时不要留下置顶的覆盖层和键盘钩子。
         StopGuidedSession("已离开音乐页面");
     }
 
@@ -326,17 +407,77 @@ public partial class MusicPageViewModel : ViewModel
 
     partial void OnSearchTextChanged(string value)
     {
-        MusicItemsView.Refresh();
+        RefreshLibraryView();
     }
 
     partial void OnSelectedFormatFilterChanged(string value)
     {
-        MusicItemsView.Refresh();
+        RefreshLibraryView();
     }
 
     partial void OnSelectedInstrumentFilterChanged(string value)
     {
-        MusicItemsView.Refresh();
+        RefreshLibraryView();
+    }
+
+    partial void OnShowFavoritesOnlyChanged(bool value)
+    {
+        _stateStore.State.FavoritesOnly = value;
+        _stateStore.Save();
+        RefreshLibraryView();
+        if (value
+            && _playbackService.Snapshot.State == MusicPlaybackState.Stopped
+            && !IsGuidedPlaying
+            && (SelectedMusicItem == null || !SelectedMusicItem.IsFavorite))
+        {
+            var firstFavorite = MusicItemsView.Cast<PerformanceScore>().FirstOrDefault();
+            if (firstFavorite != null)
+            {
+                SelectedMusicItem = firstFavorite;
+            }
+        }
+    }
+
+    partial void OnSelectedSortOptionChanged(MusicSortOption value)
+    {
+        if (value == null)
+        {
+            return;
+        }
+
+        _stateStore.State.SortMode = value.Key;
+        _stateStore.Save();
+        ApplyMusicSort();
+    }
+
+    [RelayCommand]
+    private void ToggleFavoritesOnly()
+    {
+        ShowFavoritesOnly = !ShowFavoritesOnly;
+    }
+
+    [RelayCommand]
+    private void ToggleFavorite(PerformanceScore? score)
+    {
+        if (score == null)
+        {
+            return;
+        }
+
+        score.IsFavorite = !score.IsFavorite;
+        SavePreference(score);
+        _stateStore.Save();
+        UpdateFavoriteCount();
+        RefreshLibraryView();
+
+        if (ShowFavoritesOnly && !score.IsFavorite && ReferenceEquals(SelectedMusicItem, score))
+        {
+            var nextVisible = MusicItemsView.Cast<PerformanceScore>().FirstOrDefault();
+            if (nextVisible != null)
+            {
+                SelectedMusicItem = nextVisible;
+            }
+        }
     }
 
     partial void OnUseBackgroundInputChanged(bool value)
@@ -354,7 +495,7 @@ public partial class MusicPageViewModel : ViewModel
     {
         Config.MusicConfig.PlayMode = value ? MusicPlayModeNames.Guided : MusicPlayModeNames.Auto;
 
-        // 切模式时把另一条通路停下来，避免「自动演奏」和「引导式跟弹」同时跑。
+        // 切模式时把另一条通路停下来，避免「自动演奏」和「练习模式」同时跑。
         if (value)
         {
             _playbackService.Stop();
@@ -601,6 +742,7 @@ public partial class MusicPageViewModel : ViewModel
             }
 
             RebuildFilters();
+            UpdateFavoriteCount();
 
             if (isSelectedTrack)
             {
@@ -720,7 +862,7 @@ public partial class MusicPageViewModel : ViewModel
         {
             if (IsGuidedPlaying)
             {
-                StopGuidedSession("已停止引导式跟弹");
+                StopGuidedSession("已停止练习模式");
                 return;
             }
 
@@ -784,7 +926,7 @@ public partial class MusicPageViewModel : ViewModel
     {
         if (IsGuidedPlaying)
         {
-            StopGuidedSession("已停止引导式跟弹");
+            StopGuidedSession("已停止练习模式");
         }
 
         _playbackService.Stop();
@@ -911,10 +1053,12 @@ public partial class MusicPageViewModel : ViewModel
                 MusicItems.Add(score);
             }
 
+            RebuildFilters();
+            UpdateFavoriteCount();
             SelectedMusicItem = MusicItems.FirstOrDefault(x =>
                                     string.Equals(x.FullPath, selectedPath, StringComparison.OrdinalIgnoreCase))
+                                ?? MusicItemsView.Cast<PerformanceScore>().FirstOrDefault()
                                 ?? MusicItems.FirstOrDefault();
-            RebuildFilters();
             if (_playbackService.Snapshot.State == MusicPlaybackState.Stopped)
             {
                 RestorePlaybackState();
@@ -1008,25 +1152,39 @@ public partial class MusicPageViewModel : ViewModel
             StopGuidedSession("已切换到自动演奏");
         }
 
-        if (SelectedMusicItem is not { IsValid: true })
+        // 播放队列应与用户当前看到的筛选结果保持一致，上一首、下一首和自动续播都使用该快照。
+        var visibleItems = MusicItemsView.Cast<PerformanceScore>().ToList();
+        if (SelectedMusicItem is { IsValid: false } && visibleItems.Contains(SelectedMusicItem))
         {
             _snackbarService.Show(
                 I18nService.Instance.Translate("无法播放"),
-                SelectedMusicItem?.Error ?? I18nService.Instance.Translate("请选择一首有效曲谱。"),
+                SelectedMusicItem.Error ?? I18nService.Instance.Translate("请选择一首有效曲谱。"),
                 ControlAppearance.Danger,
                 null,
                 TimeSpan.FromSeconds(4));
             return;
         }
 
-        SaveAllPreferences();
-        // 播放队列应与用户当前看到的筛选结果保持一致，上一首、下一首和自动续播都使用该快照。
-        var queue = MusicItemsView.Cast<PerformanceScore>().Where(x => x.IsValid).ToList();
-        var startIndex = queue.IndexOf(SelectedMusicItem);
+        var queue = visibleItems.Where(x => x.IsValid).ToList();
+        var startIndex = ResolvePlaybackStartIndex(queue, SelectedMusicItem);
         if (startIndex < 0)
         {
+            _snackbarService.Show(
+                I18nService.Instance.Translate("无法播放"),
+                SelectedMusicItem?.Error ?? I18nService.Instance.Translate("当前筛选列表没有可播放的曲谱。"),
+                ControlAppearance.Danger,
+                null,
+                TimeSpan.FromSeconds(4));
             return;
         }
+
+        var startTrack = queue[startIndex];
+        if (!ReferenceEquals(SelectedMusicItem, startTrack))
+        {
+            SelectedMusicItem = startTrack;
+        }
+
+        SaveAllPreferences();
 
         var options = new MusicPlaybackOptions
         {
@@ -1038,19 +1196,80 @@ public partial class MusicPageViewModel : ViewModel
                 : null,
             AutoSwitchInstrument = Config.MusicConfig.AutoSwitchInstrument,
             StartPosition = restoreSavedPosition
-                ? GetSavedPlaybackPosition(SelectedMusicItem)
+                ? GetSavedPlaybackPosition(startTrack)
                 : TimeSpan.Zero
         };
 
         _activePlaybackQueue = queue;
-        // 演奏服务是进程级服务，自行读取当前运行环境，这里只需要本轮取消令牌
-        _sessionTask = new TaskRunner().RunThreadAsync(
-            (_, ct) => _playbackService.RunPlaylistAsync(
-                queue,
-                startIndex,
-                options,
-                ct));
+        AcquireAutoPickSuppression();
+        _sessionTask = RunPlaybackSessionAsync(queue, startIndex, options);
         _ = ObserveSessionAsync(_sessionTask);
+    }
+
+    private async Task RunPlaybackSessionAsync(
+        IReadOnlyList<PerformanceScore> queue,
+        int startIndex,
+        MusicPlaybackOptions options)
+    {
+        try
+        {
+            // 演奏服务是进程级服务，自行读取当前运行环境，这里只需要本轮取消令牌
+            await new TaskRunner().RunThreadAsync(
+                (_, ct) => _playbackService.RunPlaylistAsync(
+                    queue,
+                    startIndex,
+                    options,
+                    ct));
+        }
+        finally
+        {
+            ReleaseAutoPickSuppression();
+        }
+    }
+
+    private void AcquireAutoPickSuppression()
+    {
+        if (_autoPickSuppressionCount == 0)
+        {
+            _autoPickOriginalEnabled = Config.AutoPickConfig.Enabled;
+            if (Config.AutoPickConfig.Enabled)
+            {
+                Config.AutoPickConfig.Enabled = false;
+                _logger.LogInformation("开始自动演奏或练习模式，暂时关闭自动拾取。");
+            }
+        }
+
+        _autoPickSuppressionCount++;
+    }
+
+    private void ReleaseAutoPickSuppression()
+    {
+        if (_autoPickSuppressionCount <= 0)
+        {
+            return;
+        }
+
+        _autoPickSuppressionCount--;
+        if (_autoPickSuppressionCount == 0 && Config.AutoPickConfig.Enabled != _autoPickOriginalEnabled)
+        {
+            Config.AutoPickConfig.Enabled = _autoPickOriginalEnabled;
+            _logger.LogInformation("自动演奏或练习模式结束，恢复自动拾取设置：{Enabled}", _autoPickOriginalEnabled);
+        }
+    }
+
+    private void RestoreAutoPickSuppressionImmediately()
+    {
+        _guidedAutoPickSuppressed = false;
+        if (_autoPickSuppressionCount <= 0)
+        {
+            return;
+        }
+
+        _autoPickSuppressionCount = 0;
+        if (Config.AutoPickConfig.Enabled != _autoPickOriginalEnabled)
+        {
+            Config.AutoPickConfig.Enabled = _autoPickOriginalEnabled;
+        }
     }
 
     private async Task ObserveSessionAsync(Task sessionTask)
@@ -1066,14 +1285,14 @@ public partial class MusicPageViewModel : ViewModel
     }
 
     /// <summary>
-    /// 开始引导式跟弹：不再自动按键，只在游戏画面上显示每一段的引导圈。
+    /// 开始练习模式：不再自动按键，只在游戏画面上显示每一段的提示圈。
     /// </summary>
     private void StartGuidedSessionAsync(PerformanceScore? musicItem)
     {
         if (musicItem is not { IsValid: true })
         {
             _snackbarService.Show(
-                I18nService.Instance.Translate("无法引导"),
+                I18nService.Instance.Translate("无法开始练习"),
                 musicItem?.Error ?? I18nService.Instance.Translate("请选择一首有效曲谱。"),
                 ControlAppearance.Danger,
                 null,
@@ -1088,13 +1307,15 @@ public partial class MusicPageViewModel : ViewModel
 
         var profile = _profileService.Find(musicItem.OutputProfileName);
         musicItem.OutputProfileName = profile.Name;
+        var sourceProfile = _profileService.Find(musicItem.Instrument);
 
         var timeline = _timelineBuilder.Build(musicItem, profile, Transpose);
-        var presses = MusicGuidedSegmentBuilder.Build(timeline);
+        var chart = MusicGuidedSegmentBuilder.Build(musicItem, timeline, profile, sourceProfile, Transpose);
+        var presses = chart.Presses;
         if (presses.Count == 0)
         {
             _snackbarService.Show(
-                I18nService.Instance.Translate("无法引导"),
+                I18nService.Instance.Translate("无法开始练习"),
                 I18nService.Instance.Translate("这首曲谱在当前乐器下没有任何可弹奏的按键。"),
                 ControlAppearance.Danger,
                 null,
@@ -1107,11 +1328,29 @@ public partial class MusicPageViewModel : ViewModel
         // 覆盖层与会话共用同一份键位参数：这样在覆盖层上现场微调（按住 Ctrl + 方向键）
         // 时，窗口改的就是会话正在用的那份配置，改完立刻重画。
         _guidedWindow.KeyLayout = layoutConfig;
+        _guidedWindow.NotationMode = Config.MusicConfig.GuidedNotationMode switch
+        {
+            MusicGuidedNotationModes.Numbered => MusicNotationMode.Numbered,
+            MusicGuidedNotationModes.Staff => MusicNotationMode.Staff,
+            _ => MusicNotationMode.None
+        };
+        var keyMidiNotes = new Dictionary<char, int>();
+        foreach (var mapping in profile.Mappings)
+        {
+            if (mapping.Key.Length == 1)
+            {
+                keyMidiNotes[char.ToUpperInvariant(mapping.Key[0])] = mapping.MidiNote;
+            }
+        }
+
+        _guidedWindow.KeyMidiNotes = keyMidiNotes;
         _guidedWindow.ExitRequested += OnGuidedExitRequested;
 
         var options = new MusicGuidedSessionOptions
         {
             SegmentSize = Math.Max(1, Config.MusicConfig.GuidedSegmentSize),
+            PreviewSize = Math.Max(0, Config.MusicConfig.GuidedPreviewSize),
+            NotationNotes = chart.NotationNotes,
             OverlayEnabled = Config.MusicConfig.GuidedOverlayEnabled,
             ErrorFlashMilliseconds = Config.MusicConfig.GuidedErrorFlashMilliseconds,
             TrackName = musicItem.DisplayTitle,
@@ -1122,20 +1361,27 @@ public partial class MusicPageViewModel : ViewModel
             AutoDetectKeys = Config.MusicConfig.GuidedAutoDetectKeys,
             // 段内必须按从左往右的顺序弹（默认开；关掉则段内任意顺序都算对）
             StrictOrder = Config.MusicConfig.GuidedStrictOrder,
+            RollbackMode = Config.MusicConfig.GuidedRollbackMode,
+            RollbackNoteCount = Math.Max(1, Config.MusicConfig.GuidedRollbackNoteCount),
+            RollbackMeasureCount = Math.Max(1, Config.MusicConfig.GuidedRollbackMeasureCount),
             Overlay = _guidedWindow,
-            // 截图器未绑定时「按进程判断前台」而不是按窗口句柄：引导模式不要求截图器已经绑定游戏窗口，
+            // 截图器未绑定时「按进程判断前台」而不是按窗口句柄：练习模式不要求截图器已经绑定游戏窗口，
             // 玩家切出游戏去聊天时也不会把聊天按键误判成琴键。
             IsGameActive = IsGuidedGameForeground,
             Logger = message => _logger.LogInformation("{Message}", message),
             OnSegmentChanged = OnGuidedSegmentChanged,
+            OnCompleted = OnGuidedCompleted,
             // 截图器已启动时用当前运行环境截图与定位窗口，否则会话临时创建截图器
             CurrentRuntime = () => _runtimeService.Current,
             Config = Config
         };
 
+        AcquireAutoPickSuppression();
+        _guidedAutoPickSuppressed = true;
+
         // 自动识别琴键位置要截到「演奏界面」，所以先把游戏窗口切到前台再开始：
         // 识别发生在 session.Start() 内部、且在贴覆盖层之前截图（覆盖层也画在游戏画面上，
-        // 先贴上去再截图就可能把引导圈一起截进去）。
+        // 先贴上去再截图就可能把提示圈一起截进去）。
         // 手动校准过的参数不会再去识别，也就不用为了截图切前台。
         if (Config.MusicConfig.GuidedAutoDetectKeys && !layoutConfig.ManualCalibrated)
         {
@@ -1148,9 +1394,9 @@ public partial class MusicPageViewModel : ViewModel
             if (!session.Start())
             {
                 session.Dispose();
-                StopGuidedSession("引导启动失败");
+                StopGuidedSession("练习启动失败");
                 _snackbarService.Show(
-                    I18nService.Instance.Translate("无法引导"),
+                    I18nService.Instance.Translate("无法开始练习"),
                     I18nService.Instance.Translate("启动键盘监听失败，请检查是否有其他程序占用了输入。"),
                     ControlAppearance.Danger,
                     null,
@@ -1161,6 +1407,7 @@ public partial class MusicPageViewModel : ViewModel
             _guidedSession = session;
             _guidedWindow.Session = session;
             IsGuidedPlaying = true;
+            GuidedStatusText = $"第 1 / {session.SegmentCount} 段";
 
             // 玩家是在 BetterGI 界面上双击曲谱的，不把前台还给游戏，
             // 接下来敲的琴键就全落在 BetterGI 自己的窗口上（游戏收不到，判定却会当成按错）。
@@ -1169,19 +1416,24 @@ public partial class MusicPageViewModel : ViewModel
             CurrentPositionMilliseconds = 0;
             CurrentTrackName = musicItem.DisplayTitle;
             CurrentMusicItem = musicItem;
+            RecordTrackPlayed(musicItem);
             _snackbarService.Show(
-                I18nService.Instance.Translate("引导式跟弹已开始"),
-                string.Format(I18nService.Instance.Translate("共 {0} 段，每段 {1} 次按键；按 Esc 退出。"), session.SegmentCount, options.SegmentSize),
+                I18nService.Instance.Translate("练习模式已开始"),
+                string.Format(
+                    I18nService.Instance.Translate(options.PreviewSize > 0
+                        ? "共 {0} 段，每段 {1} 次按键，后续预览 {2} 次；按 Esc 退出。"
+                        : "共 {0} 段，每段 {1} 次按键；按 Esc 退出。"),
+                    session.SegmentCount, options.SegmentSize, options.PreviewSize),
                 ControlAppearance.Success,
                 null,
                 TimeSpan.FromSeconds(4));
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "启动引导式跟弹失败：{TrackName}", musicItem.DisplayTitle);
-            StopGuidedSession("引导启动失败");
+            _logger.LogError(ex, "启动练习模式失败：{TrackName}", musicItem.DisplayTitle);
+            StopGuidedSession("练习启动失败");
             _snackbarService.Show(
-                I18nService.Instance.Translate("无法引导"),
+                I18nService.Instance.Translate("无法开始练习"),
                 ex.Message,
                 ControlAppearance.Danger,
                 null,
@@ -1190,13 +1442,13 @@ public partial class MusicPageViewModel : ViewModel
     }
 
     /// <summary>
-    /// 引导式跟弹判断游戏是否在前台：有运行环境时看它的窗口，截图器未启动时按前台窗口的进程名判断。
+    /// 练习模式判断游戏是否在前台：有运行环境时看它的窗口，截图器未启动时按前台窗口的进程名判断。
     /// </summary>
     /// <returns>游戏在前台时返回 true。</returns>
     private bool IsGuidedGameForeground() => SystemControl.IsGameForeground(_runtimeService.Current?.Window);
 
     /// <summary>
-    /// 引导开始后把前台交还给游戏窗口（覆盖层自己是 WS_EX_NOACTIVATE + 点击穿透的，不会再抢走焦点）。
+    /// 练习开始后把前台交还给游戏窗口（覆盖层自己是 WS_EX_NOACTIVATE + 点击穿透的，不会再抢走焦点）。
     /// </summary>
     private void FocusGameWindow()
     {
@@ -1214,29 +1466,23 @@ public partial class MusicPageViewModel : ViewModel
                 return;
             }
 
-            _logger.LogWarning("引导式跟弹：没有找到原神窗口，无法自动切回游戏，请手动点击游戏窗口。");
+            _logger.LogWarning("练习模式：没有找到原神窗口，无法自动切回游戏，请手动点击游戏窗口。");
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "引导式跟弹：切回游戏窗口失败。");
+            _logger.LogWarning(ex, "练习模式：切回游戏窗口失败。");
         }
     }
 
     /// <summary>
-    /// 引导过程中切换段落：0 表示整首已经弹完，自动收尾。
+    /// 练习过程中切换段落：回退或前进时同步主界面上的段号。
     /// </summary>
     private void OnGuidedSegmentChanged(int segmentIndex, int totalSegments)
     {
         void Update()
         {
-            if (segmentIndex <= 0)
+            if (!IsGuidedPlaying)
             {
-                if (IsGuidedPlaying)
-                {
-                    _logger.LogInformation("引导式跟弹：整首曲目已弹完。");
-                    StopGuidedSession("整首曲目已弹完");
-                }
-
                 return;
             }
 
@@ -1255,16 +1501,40 @@ public partial class MusicPageViewModel : ViewModel
         }
     }
 
+    private void OnGuidedCompleted()
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher == null || dispatcher.CheckAccess())
+        {
+            ReleaseGuidedAutoPickSuppression();
+        }
+        else
+        {
+            dispatcher.BeginInvoke(ReleaseGuidedAutoPickSuppression);
+        }
+    }
+
+    private void ReleaseGuidedAutoPickSuppression()
+    {
+        if (!_guidedAutoPickSuppressed)
+        {
+            return;
+        }
+
+        _guidedAutoPickSuppressed = false;
+        ReleaseAutoPickSuppression();
+    }
+
     private void OnGuidedExitRequested()
     {
         var dispatcher = Application.Current?.Dispatcher;
         if (dispatcher == null || dispatcher.CheckAccess())
         {
-            StopGuidedSession("已退出引导式跟弹");
+            StopGuidedSession("已退出练习模式");
         }
         else
         {
-            dispatcher.BeginInvoke(() => StopGuidedSession("已退出引导式跟弹"));
+            dispatcher.BeginInvoke(() => StopGuidedSession("已退出练习模式"));
         }
     }
 
@@ -1286,6 +1556,8 @@ public partial class MusicPageViewModel : ViewModel
             _guidedWindow = null;
         }
 
+        ReleaseGuidedAutoPickSuppression();
+
         IsGuidedPlaying = false;
         GuidedStatusText = string.Empty;
     }
@@ -1297,6 +1569,7 @@ public partial class MusicPageViewModel : ViewModel
             return false;
         }
 
+        var matchesFavorite = !ShowFavoritesOnly || score.IsFavorite;
         var matchesSearch = string.IsNullOrWhiteSpace(SearchText)
                             || score.DisplayTitle.Contains(SearchText, StringComparison.OrdinalIgnoreCase)
                             || score.Author.Contains(SearchText, StringComparison.OrdinalIgnoreCase)
@@ -1308,7 +1581,7 @@ public partial class MusicPageViewModel : ViewModel
                                 || SelectedInstrumentFilter == "全部乐器"
                                 || score.Instrument.Split(',', StringSplitOptions.TrimEntries)
                                     .Contains(SelectedInstrumentFilter, StringComparer.OrdinalIgnoreCase);
-        return matchesSearch && matchesFormat && matchesInstrument;
+        return matchesFavorite && matchesSearch && matchesFormat && matchesInstrument;
     }
 
     private void RebuildFilters()
@@ -1341,7 +1614,7 @@ public partial class MusicPageViewModel : ViewModel
                                    && InstrumentFilters.Contains(selectedInstrument)
             ? selectedInstrument
             : "全部乐器";
-        MusicItemsView.Refresh();
+        RefreshLibraryView();
     }
 
     private void SaveSelectedPreference()
@@ -1371,8 +1644,131 @@ public partial class MusicPageViewModel : ViewModel
         {
             OutputProfileName = score.OutputProfileName,
             Transpose = score.Transpose,
-            DisabledTrackIndexes = score.Tracks.Where(x => !x.IsEnabled).Select(x => x.Index).ToList()
+            DisabledTrackIndexes = score.Tracks.Where(x => !x.IsEnabled).Select(x => x.Index).ToList(),
+            IsFavorite = score.IsFavorite,
+            PlayCount = score.PlayCount,
+            LastPlayedAt = score.LastPlayedAt
         };
+    }
+
+    private void RecordTrackPlayed(PerformanceScore score)
+    {
+        score.PlayCount++;
+        score.LastPlayedAt = DateTime.UtcNow;
+        SavePreference(score);
+        _stateStore.Save();
+        if (SelectedSortOption.Mode is MusicSortMode.RecentlyPlayed or MusicSortMode.MostPlayed)
+        {
+            RefreshLibraryView();
+        }
+    }
+
+    private void ApplyMusicSort()
+    {
+        if (MusicItemsView is ListCollectionView listCollectionView)
+        {
+            listCollectionView.CustomSort = new MusicScoreComparer(SelectedSortOption.Mode);
+        }
+        else
+        {
+            MusicItemsView.Refresh();
+        }
+
+        UpdateVisibleItemsFlag();
+    }
+
+    private void RefreshLibraryView()
+    {
+        MusicItemsView.Refresh();
+        UpdateVisibleItemsFlag();
+    }
+
+    private void UpdateVisibleItemsFlag()
+    {
+        HasVisibleMusicItems = !MusicItemsView.IsEmpty;
+    }
+
+    private void UpdateFavoriteCount()
+    {
+        FavoriteCount = MusicItems.Count(x => x.IsFavorite);
+    }
+
+    internal static int ResolvePlaybackStartIndex(
+        IReadOnlyList<PerformanceScore> queue,
+        PerformanceScore? selected)
+    {
+        if (queue.Count == 0)
+        {
+            return -1;
+        }
+
+        if (selected != null)
+        {
+            for (var i = 0; i < queue.Count; i++)
+            {
+                if (ReferenceEquals(queue[i], selected))
+                {
+                    return i;
+                }
+            }
+        }
+
+        return 0;
+    }
+
+    internal static int CompareScores(PerformanceScore? left, PerformanceScore? right, MusicSortMode mode)
+    {
+        if (ReferenceEquals(left, right))
+        {
+            return 0;
+        }
+
+        if (left == null)
+        {
+            return -1;
+        }
+
+        if (right == null)
+        {
+            return 1;
+        }
+
+        int result = mode switch
+        {
+            MusicSortMode.FavoriteFirst => right.IsFavorite.CompareTo(left.IsFavorite),
+            MusicSortMode.RecentlyPlayed => CompareLastPlayedDescending(left, right),
+            MusicSortMode.MostPlayed => ComparePlayCountDescending(left, right),
+            _ => 0
+        };
+
+        if (result != 0)
+        {
+            return result;
+        }
+
+        if (mode is MusicSortMode.RecentlyPlayed or MusicSortMode.MostPlayed)
+        {
+            result = right.IsFavorite.CompareTo(left.IsFavorite);
+            if (result != 0)
+            {
+                return result;
+            }
+        }
+
+        return StringComparer.OrdinalIgnoreCase.Compare(left.RelativePath, right.RelativePath);
+    }
+
+    private static int CompareLastPlayedDescending(PerformanceScore left, PerformanceScore right)
+    {
+        var leftTicks = left.LastPlayedAt?.Ticks ?? 0L;
+        var rightTicks = right.LastPlayedAt?.Ticks ?? 0L;
+        return rightTicks.CompareTo(leftTicks);
+    }
+
+    private static int ComparePlayCountDescending(PerformanceScore left, PerformanceScore right)
+    {
+        var countCompare = right.PlayCount.CompareTo(left.PlayCount);
+        return countCompare != 0 ? countCompare : CompareLastPlayedDescending(left, right);
     }
 
     private void AddMusicFolderToHistory(string folder)
@@ -1513,6 +1909,12 @@ public partial class MusicPageViewModel : ViewModel
             IsPlaying = snapshot.State == MusicPlaybackState.Playing;
             IsPaused = snapshot.State == MusicPlaybackState.Paused;
 
+            if (snapshot.State == MusicPlaybackState.Stopped)
+            {
+                _lastRecordedSessionTask = null;
+                _lastRecordedQueueIndex = -1;
+            }
+
             // 对外接口发起的演奏使用自己的队列，序号与页面列表无关
             if (_sessionTask is { IsCompleted: false }
                 && snapshot.QueueIndex >= 0
@@ -1523,6 +1925,15 @@ public partial class MusicPageViewModel : ViewModel
                 if (!ReferenceEquals(SelectedMusicItem, currentItem))
                 {
                     SelectedMusicItem = currentItem;
+                }
+
+                if (snapshot.State == MusicPlaybackState.Playing
+                    && (!ReferenceEquals(_lastRecordedSessionTask, _sessionTask)
+                        || _lastRecordedQueueIndex != snapshot.QueueIndex))
+                {
+                    _lastRecordedSessionTask = _sessionTask;
+                    _lastRecordedQueueIndex = snapshot.QueueIndex;
+                    RecordTrackPlayed(currentItem);
                 }
 
                 if (snapshot.State is MusicPlaybackState.Playing or MusicPlaybackState.Paused)
@@ -1565,6 +1976,16 @@ public partial class MusicPageViewModel : ViewModel
         var trimmedPath = folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var folderName = Path.GetFileName(trimmedPath);
         return string.IsNullOrWhiteSpace(folderName) ? folder : folderName;
+    }
+}
+
+public sealed record MusicSortOption(MusicSortMode Mode, string Key, string DisplayName);
+
+internal sealed class MusicScoreComparer(MusicSortMode mode) : System.Collections.IComparer
+{
+    public int Compare(object? x, object? y)
+    {
+        return MusicPageViewModel.CompareScores(x as PerformanceScore, y as PerformanceScore, mode);
     }
 }
 

@@ -6,7 +6,7 @@ using System.Windows.Forms;
 namespace BetterGenshinImpact.GameTask.Music.Service;
 
 /// <summary>
-/// 引导式跟弹用的键盘输入捕获。
+/// 练习模式用的键盘输入捕获。
 ///
 /// 为什么不能复用 <see cref="BetterGenshinImpact.Model.KeyboardHook"/>：
 /// 它是热键用的「每个按键只能注册一个实例」的字典（AllKeyboardHooks），

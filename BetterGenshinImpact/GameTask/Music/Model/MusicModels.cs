@@ -35,6 +35,14 @@ public enum MusicPlaybackMode
     Shuffle
 }
 
+public enum MusicSortMode
+{
+    FavoriteFirst,
+    RecentlyPlayed,
+    MostPlayed,
+    Name
+}
+
 public enum MusicPlaybackState
 {
     Stopped,
@@ -55,6 +63,35 @@ public enum PerformanceEventType
 }
 
 public sealed record PerformanceEvent(TimeSpan Time, char Key, PerformanceEventType Type);
+
+/// <summary>
+/// 曲谱里的一个记谱音符（含休止符）。yuanqin 和 AutoYuanQin 的 midi JSON 格式可提供小节与时值信息。
+/// </summary>
+public sealed record MusicScoreNote
+{
+    public TimeSpan Time { get; init; }
+
+    public TimeSpan Duration { get; init; }
+
+    /// <summary>原始谱面键位（已转大写并过滤为支持的琴键）；休止符为空</summary>
+    public char[] Keys { get; init; } = [];
+
+    public bool IsRest { get; init; }
+
+    /// <summary>时值分母：4=四分音符、8=八分音符、16=十六分音符…；0 表示无法识别，显示时按四分音符处理</summary>
+    public double NoteType { get; init; } = 4;
+
+    public bool IsDotted { get; init; }
+
+    public bool IsGrace { get; init; }
+
+    public bool IsTuplet { get; init; }
+
+    public bool TupletEnd { get; init; }
+
+    /// <summary>小节序号（0 起）；-1 表示该曲谱没有小节信息</summary>
+    public int MeasureIndex { get; init; } = -1;
+}
 
 public sealed class PerformanceTimeline
 {
@@ -136,6 +173,9 @@ public partial class PerformanceScore : ObservableObject
 
     public PerformanceTimeline SourceTimeline { get; init; } = PerformanceTimeline.Empty;
 
+    /// <summary>带小节/时值元数据的谱面音符（yuanqin 与 AutoYuanQin midi JSON 格式填充）</summary>
+    public IReadOnlyList<MusicScoreNote> SourceNotes { get; init; } = [];
+
     public IReadOnlyList<MidiNoteData> MidiNotes { get; init; } = [];
 
     public ObservableCollection<MusicTrackInfo> Tracks { get; init; } = [];
@@ -152,9 +192,29 @@ public partial class PerformanceScore : ObservableObject
     [ObservableProperty]
     private ImageSource? _artwork;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FavoriteToolTip))]
+    [NotifyPropertyChangedFor(nameof(FavoriteActionText))]
+    private bool _isFavorite;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PlayCountSuffixText))]
+    private int _playCount;
+
+    [ObservableProperty]
+    private DateTime? _lastPlayedAt;
+
+    public string FavoriteToolTip => IsFavorite ? "取消收藏" : "收藏并置顶";
+
+    public string FavoriteActionText => IsFavorite ? "取消收藏" : "收藏并置顶";
+
+    public string PlayCountSuffixText => PlayCount > 0 ? $"  ·  已演奏 {PlayCount} 次" : string.Empty;
+
     public bool IsValid => string.IsNullOrEmpty(Error);
 
     public bool IsMidi => Format == MusicScoreFormat.MidiFile;
+
+    public bool IsGuidedModeFullySupported => IsValid && Format == MusicScoreFormat.YuanQin;
 
     public int NoteCount => IsMidi
         ? MidiNotes.Count

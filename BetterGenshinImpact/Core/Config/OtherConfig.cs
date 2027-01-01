@@ -24,6 +24,13 @@ public partial class OtherConfig : ObservableObject
     private ItemIconRecognitionMode _itemIconRecognitionMode = ItemIconRecognitionMode.Item;
     // OCR 模型改为可插拔能力，选择保存在 PluginConfig.Selections；旧的 ocrConfig 字段不再读取，所有用户使用 PP-OCRv6
     
+    //切换队伍时，单次滑动的距离（单位：栏）
+    [ObservableProperty]
+    private double _switchPartyScrollDistance = 3;
+
+    //切换队伍时，所有硬编码延迟的放大系数，数值越大等待越久（默认1）
+    [ObservableProperty]
+    private double _switchPartyHardcodeDelayFactor = 1;
 
     //public partial class OtherConfig : ObservableObject
     
