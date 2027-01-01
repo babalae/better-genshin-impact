@@ -126,19 +126,28 @@ public sealed class RunOperations(AccountRunScheduler scheduler, PuloniaRunOverv
         IReadOnlyList<ExternalAccount> targets = request.Accounts is { Length: > 0 } names
             ? await accounts.FindAllAsync(names, ct).ConfigureAwait(false)
             : [account];
-        if (!request.AllowDuplicate)
-        {
-            await CheckDuplicateAsync(request.PlanId, targets, ct).ConfigureAwait(false);
-        }
 
-        var runs = await scheduler.SubmitAsync(new AccountRunRequest(new PuloniaTaskRequest
+        try
         {
-            PlanId = request.PlanId,
-            TargetTaskId = request.TargetTaskId,
-            StartTaskAddress = request.StartTaskAddress,
-            Source = Source
-        }, targets.Select(target => target.Id).ToArray()) { Mode = request.Mode }, ct: ct).ConfigureAwait(false);
-        return new RunsStartedDto(targets.Zip(runs, (target, runId) => new AccountRunStartedDto(target.Id, runId)).ToArray());
+            // 有账号还没跑完同一计划时拒绝，避免机器人重复发送消息造成重复运行
+            var runs = await scheduler.SubmitAsync(new AccountRunRequest(new PuloniaTaskRequest
+            {
+                PlanId = request.PlanId,
+                TargetTaskId = request.TargetTaskId,
+                StartTaskAddress = request.StartTaskAddress,
+                Source = Source
+            }, targets.Select(target => target.Id).ToArray())
+            {
+                Mode = request.Mode,
+                UnfinishedPolicy = request.AllowDuplicate ? UnfinishedRunPolicy.Queue : UnfinishedRunPolicy.Reject
+            }, ct: ct).ConfigureAwait(false);
+            return new RunsStartedDto(targets.Zip(runs, (target, runId) => new AccountRunStartedDto(target.Id, runId)).ToArray());
+        }
+        catch (RunUnfinishedException exception)
+        {
+            throw new ExternalAccessException(ExternalErrorCodes.Busy, exception.Message,
+                new { account = exception.Run.AccountId, runId = exception.Run.RunId, status = exception.Run.Status });
+        }
     }
 
     /// <summary>列出运行，最近提交的在前。</summary>
@@ -174,17 +183,4 @@ public sealed class RunOperations(AccountRunScheduler scheduler, PuloniaRunOverv
     private async Task<PuloniaTaskRunView> FindAsync(string runId, CancellationToken ct)
         => (await overview.ListAsync(ct).ConfigureAwait(false)).Runs.FirstOrDefault(run => run.RunId == runId)
            ?? throw new KeyNotFoundException($"没有运行 {runId}。");
-
-    /// <summary>有账号还没跑完同一计划时拒绝，避免机器人重复发送消息造成重复运行。</summary>
-    private async Task CheckDuplicateAsync(string planId, IReadOnlyList<ExternalAccount> targets, CancellationToken ct)
-    {
-        var active = (await overview.ListAsync(ct).ConfigureAwait(false)).Runs
-            .FirstOrDefault(run => run.PlanId == planId && PuloniaTaskRunClassifier.IsActive(run.Status)
-                && targets.Any(target => target.Id == run.AccountId));
-        if (active is not null)
-        {
-            throw new ExternalAccessException(ExternalErrorCodes.Busy, $"计划“{active.PlanName}”还没有跑完。",
-                new { account = active.AccountId, runId = active.RunId, status = active.Status });
-        }
-    }
 }

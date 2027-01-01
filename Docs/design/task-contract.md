@@ -501,7 +501,7 @@ public sealed class SoloTaskRunResult
 
 - **启动请求：** `SoloTaskStartRequest` 从 `{RunId, TaskType: 枚举, Parameters}` 改为 `{RunId, TaskId: 字符串, Parameters}`。服务按 Id 取得描述符，反序列化参数，再调用描述符版本的 `RunSoloTaskAsync`。
 - **其他模型：** `SoloTaskStatusSnapshot`、`SoloTaskStartDefinition`、`SoloTaskRunCompletedEventArgs` 的 `TaskType` 字段同样改为 `TaskId`。
-- **最新配置：** 运行服务通过 `IConfigService.Read()` 读取磁盘上的最新 `AllConfig`，再经 `config` 参数传入任务构造。请求携带参数时直接反序列化，未携带时使用默认参数；不能据此认为任务内部已完全消除全局配置回退（见第 4 节）。
+- **最新配置：** 任务使用注入的 `AllConfig`（`IConfigService.Runtime`），与计划中的任务相同；后台进程在开始前先重新读取（见 [account-first.md](account-first.md) 第 4 节）。请求携带参数时直接反序列化，未携带时使用默认参数；不能据此认为任务内部已完全消除全局配置回退（见第 4 节）。
 - **失败提示：** 任务返回 `Failed` 时，运行服务把原因写入空闲状态的 `ErrorMessage`。界面提示与现在抛异常失败时一致。
 - **完成事件：** `RunCompleted` 事件携带的 `SoloTaskRunResult` 包含任务结果。
 

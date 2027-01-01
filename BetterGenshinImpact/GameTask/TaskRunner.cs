@@ -145,21 +145,20 @@ public class TaskRunner
     /// <param name="task">任务描述符。</param>
     /// <param name="param">参数对象，类型必须是描述符的参数类型。</param>
     /// <param name="onStarted">任务构造之后、开始运行之前调用，运行服务据此切换为“运行中”。</param>
-    /// <param name="config">配置根；为空时从服务容器解析。</param>
     /// <param name="requestToken">调用方附加的取消令牌。</param>
     /// <returns>运行结果，任务正常结束时包含任务结果。</returns>
     public Task<SoloTaskRunResult> RunSoloTaskAsync(
         SoloTaskDescriptor task,
         object param,
         Action? onStarted = null,
-        AllConfig? config = null,
         CancellationToken requestToken = default)
     {
         ArgumentNullException.ThrowIfNull(task);
         ArgumentNullException.ThrowIfNull(param);
         return Task.Run(() => RunCoreAsync(async (runtime, ct) =>
         {
-            var instance = task.CreateTask(App.ServiceProvider, runtime, config);
+            // 使用注入的配置：运行期间固定为本次运行所属的账号，不随窗口切换
+            var instance = task.CreateTask(App.ServiceProvider, runtime);
             onStarted?.Invoke();
             return await task.RunAsync(instance, param, ct);
         }, task.WaitForMainUi, task.DisplayName, requestToken));

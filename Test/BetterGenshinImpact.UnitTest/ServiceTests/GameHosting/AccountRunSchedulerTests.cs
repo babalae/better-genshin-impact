@@ -1,5 +1,6 @@
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Pulonia.Services;
+using BetterGenshinImpact.Service.GameHosting;
 
 namespace BetterGenshinImpact.UnitTest.ServiceTests.GameHosting;
 
@@ -145,6 +146,109 @@ public sealed class AccountRunSchedulerTests
         Assert.Equal(PuloniaTaskRunStatus.Cancelled, (await host.WaitForRecordAsync(runs[0])).Status);
         Assert.Equal(PuloniaTaskRunStatus.Cancelled, (await host.WaitForRecordAsync(runs[1])).Status);
         await host.ExpectEventsAsync("开始 大号");
+    }
+
+    /// <summary>同时运行时停止其中一个账号：另一个继续做完并关闭自动打开的游戏，但整组不再关机。</summary>
+    [Fact]
+    public async Task Cancel_DropsCompletionOfTheWholeGroup()
+    {
+        await using var host = await RunScheduleTestHost.CreateAsync(("大号", GamePlace.Cloud), ("小号", GamePlace.Cloud));
+        var runs = await host.SubmitAsync(await host.SavePlanAsync(action: PuloniaCompletionAction.Shutdown), ["大号", "小号"]);
+        await RunScheduleTestHost.WaitAsync(() => host.Events.Count(item => item.StartsWith("开始")) == 2, "没有同时开始");
+
+        await host.Scheduler.CancelAsync(runs[0]);
+        await host.WaitForRecordAsync(runs[0]);
+        await host.FinishAsync("小号");
+        await host.WaitForRecordAsync(runs[1]);
+        await Task.Delay(200);
+
+        Assert.Equal("关闭 小号", host.Events[^1]);
+    }
+
+    /// <summary>执行进程没有接受运行，一个任务都没有做：不关机，也不关闭用户自己打开的游戏。</summary>
+    [Fact]
+    public async Task Rejected_DoesNotRunCompletion()
+    {
+        await using var host = await RunScheduleTestHost.CreateAsync(("小号", GamePlace.Cloud));
+        host.OpenByUser("小号", GamePlace.Cloud);
+        host.RejectsRuns = true;
+
+        var runs = await host.SubmitAsync(await host.SavePlanAsync(action: PuloniaCompletionAction.Shutdown | PuloniaCompletionAction.CloseGame), ["小号"]);
+
+        Assert.Equal(PuloniaTaskRunStatus.Failed, (await host.WaitForRecordAsync(runs[0])).Status);
+        await Task.Delay(200);
+        Assert.StartsWith("通知", Assert.Single(host.Events));
+    }
+
+    /// <summary>“完成后”以轮到时的计划为准；开始以后取消勾选仍然有效，开始以后才勾选的从下次开始。</summary>
+    [Theory]
+    [InlineData(false, PuloniaCompletionAction.Shutdown, PuloniaCompletionAction.None, false)]
+    [InlineData(false, PuloniaCompletionAction.None, PuloniaCompletionAction.Shutdown, true)]
+    [InlineData(true, PuloniaCompletionAction.Shutdown, PuloniaCompletionAction.None, false)]
+    [InlineData(true, PuloniaCompletionAction.None, PuloniaCompletionAction.Shutdown, false)]
+    public async Task Completion_FollowsPlanEdits(bool isStarted, PuloniaCompletionAction before, PuloniaCompletionAction after, bool shutsDown)
+    {
+        await using var host = await RunScheduleTestHost.CreateAsync(("大号", GamePlace.Local));
+        var previous = await host.SubmitAsync(await host.SavePlanAsync("前面的"), ["大号"]);
+        await host.ExpectEventsAsync("开始 大号");
+        var plan = await host.SavePlanAsync(action: before);
+        var runs = await host.SubmitAsync(plan, ["大号"]);
+        if (isStarted)
+        {
+            await host.FinishAsync("大号");
+            await host.WaitForRecordAsync(previous[0]);
+            await host.ExpectEventsAsync("开始 大号", "开始 大号");
+        }
+
+        plan.Completion = new PuloniaPlanCompletion { Action = after };
+        await host.Store.SavePlanAsync(plan);
+        if (!isStarted)
+        {
+            await host.FinishAsync("大号");
+            await host.WaitForRecordAsync(previous[0]);
+        }
+
+        await host.FinishAsync("大号");
+        await host.WaitForRecordAsync(runs[0]);
+        await RunScheduleTestHost.WaitAsync(() => !shutsDown || host.Events.Contains("完成后 Shutdown"), "没有关机");
+        await Task.Delay(200);
+        Assert.Equal(shutsDown, host.Events.Contains("完成后 Shutdown"));
+    }
+
+    /// <summary>要求不重复开始时，几个来源同时提交同一计划也只有一个成功。</summary>
+    [Fact]
+    public async Task Reject_AcceptsOneOfConcurrentSubmissions()
+    {
+        await using var host = await RunScheduleTestHost.CreateAsync(("大号", GamePlace.Local));
+        var request = new AccountRunRequest(new PuloniaTaskRequest { PlanId = (await host.SavePlanAsync()).Id }, [host.Id("大号")])
+        {
+            UnfinishedPolicy = UnfinishedRunPolicy.Reject
+        };
+
+        var submissions = Enumerable.Range(0, 8).Select(_ => Task.Run(() => host.Scheduler.SubmitAsync(request))).ToArray();
+        await Task.WhenAll(submissions.Select(task => task.ContinueWith(_ => { }, TaskScheduler.Default)));
+
+        Assert.Single(submissions, task => task.IsCompletedSuccessfully);
+        Assert.All(submissions.Where(task => task.IsFaulted), task => Assert.IsType<RunUnfinishedException>(task.Exception!.InnerException));
+    }
+
+    /// <summary>轮到时账号文件恰好读不出：没有新的变化也会自己再试。</summary>
+    [Fact]
+    public async Task StartFailure_IsRetried()
+    {
+        await using var host = await RunScheduleTestHost.CreateAsync(("大号", GamePlace.Local));
+        var plan = await host.SavePlanAsync();
+        await host.SubmitAsync(plan, ["大号"]);
+        await host.ExpectEventsAsync("开始 大号");
+        var runs = await host.SubmitAsync(plan, ["大号"]);
+        await using (File.Open(Path.Combine(host.Store.RootDirectory, "accounts.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await host.FinishAsync("大号");
+            await Task.Delay(200);
+            Assert.Equal(runs[0], Assert.Single(host.Scheduler.GetUnfinished()).RunId);
+        }
+
+        await host.ExpectEventsAsync("开始 大号", "开始 大号");
     }
 
     /// <summary>要求停止当前任务的运行先做；被停下的那一组中，其他账号照常继续。</summary>

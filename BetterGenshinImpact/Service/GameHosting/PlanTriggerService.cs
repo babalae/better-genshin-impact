@@ -221,19 +221,8 @@ public sealed class PlanTriggerService(PuloniaTaskStore store, AccountRunSchedul
                 throw new InvalidOperationException("选择的账号都已经删除，请重新选择为谁运行。");
             }
 
-            // 2. 这个账号的同一计划还没做完时跳过，或最多再排一个
-            var unfinished = scheduler.GetUnfinished().Where(run => run.PlanId == plan.Id).ToLookup(run => run.AccountId);
-            var targets = selected.Where(id => trigger.BusyPolicy == PuloniaTaskBusyPolicy.Skip
-                ? !unfinished.Contains(id)
-                : unfinished[id].All(run => run.Status != PuloniaTaskRunStatus.Queued)).ToArray();
-            if (targets.Length == 0)
-            {
-                await AdvanceAsync(cursor, occurrence).ConfigureAwait(false);
-                SetFeedback(plan, trigger, PuloniaTaskTriggerOutcome.Merged, "同一计划还没有做完，按忙碌时的设置跳过。", next);
-                return;
-            }
-
-            // 3. 进度与运行在同一次写盘中提交，重启和时钟回拨都不会重复运行同一时刻
+            // 2. 进度与运行在同一次写盘中提交，重启和时钟回拨都不会重复运行同一时刻。
+            //    这个账号的同一计划还没做完时跳过，或最多再排一个；全部跳过时只推进进度
             var isHotkey = trigger.Kind == PuloniaTaskTriggerKind.Hotkey;
             if (cursor is not null)
             {
@@ -245,8 +234,17 @@ public sealed class PlanTriggerService(PuloniaTaskStore store, AccountRunSchedul
                 PlanId = plan.Id, TargetTaskId = trigger.TargetTaskId, Source = isHotkey ? "hotkey" : "schedule",
                 TriggerId = trigger.Id, TriggerActivatedAtUtc = trigger.ActivatedAtUtc, OccurrenceUtc = occurrence,
                 DeadlineUtc = occurrence.AddMinutes(trigger.WindowMinutes), BusyPolicy = trigger.BusyPolicy
-            }, targets) { Mode = trigger.RunMode, IsAttended = isHotkey }, cursor is null ? null : state => Put(state.Triggers, cursor), ct)
-                .ConfigureAwait(false);
+            }, selected)
+            {
+                Mode = trigger.RunMode, IsAttended = isHotkey,
+                UnfinishedPolicy = trigger.BusyPolicy == PuloniaTaskBusyPolicy.Skip ? UnfinishedRunPolicy.SkipUnfinished : UnfinishedRunPolicy.SkipQueued
+            }, cursor is null ? null : state => Put(state.Triggers, cursor), ct).ConfigureAwait(false);
+            if (runIds.Count == 0)
+            {
+                SetFeedback(plan, trigger, PuloniaTaskTriggerOutcome.Merged, "同一计划还没有做完，按忙碌时的设置跳过。", next);
+                return;
+            }
+
             SetFeedback(plan, trigger, PuloniaTaskTriggerOutcome.Submitted, "", next, runIds);
         }
         catch (Exception exception) when (exception is not (OperationCanceledException or ObjectDisposedException))

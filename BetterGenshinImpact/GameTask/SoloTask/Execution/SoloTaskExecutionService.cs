@@ -1,4 +1,3 @@
-using BetterGenshinImpact.Service.Interface;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Threading;
@@ -62,14 +61,12 @@ public sealed class SoloTaskExecutionService
     public event EventHandler<SoloTaskRunCompletedEventArgs>? RunCompleted;
 
     /// <summary>
-    /// 使用真实任务注册表创建进程内独立任务协调器。
+    /// 使用真实任务注册表创建进程内独立任务协调器。任务使用本进程正在玩的账号的设置，与计划中的任务相同。
     /// </summary>
     /// <param name="registry">独立任务注册表。</param>
-    /// <param name="configService">配置服务；任务启动时读取磁盘上的最新配置，供多个实例共用同一份配置文件。</param>
     /// <param name="logger">日志。</param>
     public SoloTaskExecutionService(
         SoloTaskRegistry registry,
-        IConfigService configService,
         ILogger<SoloTaskExecutionService> logger)
     {
         _registry = registry;
@@ -81,8 +78,7 @@ public sealed class SoloTaskExecutionService
             var param = request.Parameters is null
                 ? descriptor.CreateDefaultParam()
                 : descriptor.DeserializeParam(request.Parameters.ToString());
-            return new TaskRunner().RunSoloTaskAsync(descriptor, param, markRunning, configService.Read(),
-                cancellationToken);
+            return new TaskRunner().RunSoloTaskAsync(descriptor, param, markRunning, cancellationToken);
         };
     }
 
