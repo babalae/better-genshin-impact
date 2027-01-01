@@ -46,7 +46,7 @@ public sealed class ExternalLogEvent
     public string? Exception { get; init; }
 
     /// <summary>
-    /// 在哪个账号的桌面分身或云原神中产生；主程序自己的日志为空。
+    /// 在哪个账号的桌面分身或网页版云原神中产生；主程序自己的日志为空。
     /// </summary>
     public string? Account { get; init; }
 

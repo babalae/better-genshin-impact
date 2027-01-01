@@ -11,7 +11,7 @@ public enum InputBackendKind
     Win32,
 
     /// <summary>
-    /// 云原神网页版 JS SDK
+    /// 网页版云原神 JS SDK
     /// </summary>
     WebSdk,
 

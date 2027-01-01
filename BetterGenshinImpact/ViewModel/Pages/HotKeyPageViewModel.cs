@@ -139,7 +139,7 @@ public partial class HotKeyPageViewModel : ObservableObject, IViewModel
     private bool _isFilterResultEmpty;
 
     /// <summary>
-    /// 云原神的后台进程不响应任何热键（全局热键与键鼠监听都不注册），由主程序处理：
+    /// 网页版云原神的后台进程不响应任何热键（全局热键与键鼠监听都不注册），由主程序处理：
     /// 同一 Windows Session 中全局热键只能被先启动的进程注册，键鼠监听也会与主程序重复响应。
     /// 桌面分身是独立的 Windows Session，它的后台进程自己注册
     /// </summary>

@@ -22,7 +22,7 @@ namespace BetterGenshinImpact.ViewModel.Games;
 /// <list type="bullet">
 /// <item>本机：每秒截取一张。游戏窗口通常就在屏幕上，很少有人看这里，不值得占用性能；</item>
 /// <item>桌面分身：把 RDP 控件嵌入页面，由它自己显示，见 <see cref="Desktop"/>；</item>
-/// <item>云原神：直接读取视频流所在的共享内存，每秒约 30 帧；没有视频流时与本机相同。</item>
+/// <item>网页版云原神：直接读取视频流所在的共享内存，每秒约 30 帧；没有视频流时与本机相同。</item>
 /// </list>
 /// 方法都在 UI 线程上调用
 /// </summary>
@@ -296,7 +296,7 @@ public sealed partial class GamePreviewViewModel(AccountGameActions games, Child
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            logger.LogTrace(exception, "读取云原神的视频流画面失败");
+            logger.LogTrace(exception, "读取网页版云原神的视频流画面失败");
         }
         finally
         {

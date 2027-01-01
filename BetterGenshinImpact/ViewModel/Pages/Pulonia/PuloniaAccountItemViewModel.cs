@@ -66,7 +66,7 @@ public sealed partial class PuloniaAccountItemViewModel : ObservableObject
     private string _loginPassword = "";
 
     /// <summary>
-    /// 账号正在做什么，如“正在云原神 · 小号a 做 每日一条龙”；没有在运行时为空。窗口打开期间按账号占用定时读取。
+    /// 账号正在做什么，如“正在网页版云原神 · 小号a 做 每日一条龙”；没有在运行时为空。窗口打开期间按账号占用定时读取。
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsRunning))]
@@ -77,7 +77,7 @@ public sealed partial class PuloniaAccountItemViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasLastRun))]
     private string _lastRunSummary = "";
 
-    /// <summary>“资料”中最近一次运行的完整说明，如“每日委托 · 已完成 · 2026-11-01 04:31:00 · 云原神 · a”。</summary>
+    /// <summary>“资料”中最近一次运行的完整说明，如“每日委托 · 已完成 · 2026-11-01 04:31:00 · 网页版云原神 · a”。</summary>
     [ObservableProperty] private string _lastRunText = "";
 
     /// <summary>

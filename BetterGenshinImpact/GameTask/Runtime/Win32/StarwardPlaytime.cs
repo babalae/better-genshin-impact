@@ -76,7 +76,7 @@ internal static partial class StarwardPlaytime
 
     /// <summary>
     /// GenshinImpact.exe 为国际服；YuanShen.exe 读同目录 config.ini 的 channel（1 官服、14 B 服），
-    /// 仍无法判断时读注册表。其他 exe（例如云原神）不记录
+    /// 仍无法判断时读注册表。其他 exe（例如Windows 版云原神）不记录
     /// </summary>
     private static string? ResolveGameBiz(string? exePath)
     {

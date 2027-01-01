@@ -50,7 +50,7 @@ curl -X POST http://127.0.0.1:30648/api/v1/runs \
 - 在 `GET`、`DELETE` 请求中写在查询字符串，在其他请求中写在请求体，在 `/accounts/{account}/…` 中写在路径。
 - 与账号无关的操作（例如读取计划）没有这个参数，传入时返回 `invalid_argument`。
 
-不需要关心账号在本机、桌面分身还是云原神玩，也不需要先打开游戏：
+不需要关心账号在本机、桌面分身还是网页版云原神玩，也不需要先打开游戏：
 
 ```text
 1. POST /runs                开始运行，游戏没有打开时自动打开，得到 runId
@@ -181,11 +181,11 @@ data: {"type":"run.changed","time":"2026-12-27T20:30:01+08:00","account":"acc_ma
 ws://127.0.0.1:30648/ws/v1/logs?minimumLevel=Information
 ```
 
-包括主程序，以及在桌面分身、云原神中操作游戏的后台进程的日志，用 `account` 区分：后台进程的日志带它的账号 ID，主程序的为 `null`。在本机玩的账号由主程序操作，它的日志也是 `null`。
+包括主程序，以及在桌面分身、网页版云原神中操作游戏的后台进程的日志，用 `account` 区分：后台进程的日志带它的账号 ID，主程序的为 `null`。在本机玩的账号由主程序操作，它的日志也是 `null`。
 
 - 令牌放在 `Authorization` 请求头中；浏览器不能设置请求头，可以改用 `&access_token=<令牌>`。只有这个地址接受这种写法。
 - `minimumLevel` 可以是 `Verbose`、`Debug`、`Information`、`Warning`、`Error`、`Fatal`，默认 `Information`。
-- `account` 填账号的名称、UID 或 ID 时，只接收它在桌面分身或云原神中产生的日志。
+- `account` 填账号的名称、UID 或 ID 时，只接收它在桌面分身或网页版云原神中产生的日志。
 - 连接后先发送最近的日志（主程序和每个后台进程各最多 1000 条），再持续推送新日志，每条是一个 [ExternalLogEvent](#externallogevent)。
 - 接收过慢时会丢弃最旧的日志，并发送 `{ "type": "dropped", "count": 12 }`。
 
@@ -390,14 +390,14 @@ GET /accounts
 
 ### PUT /accounts/{account}/place
 
-改变账号在哪里玩：本机、桌面分身或云原神；下次打开游戏时生效，不影响已经打开的游戏。
+改变账号在哪里玩：本机、桌面分身或网页版云原神；下次打开游戏时生效，不影响已经打开的游戏。
 
 操作 ID `accounts.setPlace` · MCP 工具 `accounts_set_place` · 权限：修改账号设置
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
 | `account` | 路径 | 字符串 | 是 | 账号的名称、UID 或 ID，取自 accounts.list |
-| `place` | 请求体 | [GamePlace](#gameplace) | 是 | 在哪里玩：local 本机，会占用鼠标键盘；desktop 桌面分身，不占用鼠标键盘；cloud 云原神，不用安装游戏 |
+| `place` | 请求体 | [GamePlace](#gameplace) | 是 | 在哪里玩：local 本机，会占用鼠标键盘；desktop 桌面分身，不占用鼠标键盘；cloud 网页版云原神，不用安装游戏 |
 
 请求：
 
@@ -511,7 +511,7 @@ GET /accounts/acc_main/inventory
 
 ### POST /runtime/start
 
-打开账号的游戏，在它所选的地方（本机、桌面分身或云原神）启动，直到能够截图和操作；已经打开时不做任何事。立即返回，用 accounts.list 查看是否已打开、是否需要登录，失败原因在 error 中。
+打开账号的游戏，在它所选的地方（本机、桌面分身或网页版云原神）启动，直到能够截图和操作；已经打开时不做任何事。立即返回，用 accounts.list 查看是否已打开、是否需要登录，失败原因在 error 中。
 
 操作 ID `runtime.start` · MCP 工具 `runtime_start` · 权限：操作游戏
 
@@ -533,7 +533,7 @@ POST /runtime/start
 
 ### POST /runtime/stop
 
-停止截图和正在运行的任务，不关闭游戏；立即返回。只用于在本机玩的账号，在桌面分身和云原神里玩的请用 activity.stop 停止任务，或用 runtime.closeGame 关闭。
+停止截图和正在运行的任务，不关闭游戏；立即返回。只用于在本机玩的账号，在桌面分身和网页版云原神里玩的请用 activity.stop 停止任务，或用 runtime.closeGame 关闭。
 
 操作 ID `runtime.stop` · MCP 工具 `runtime_stop` · 权限：操作游戏
 
@@ -573,7 +573,7 @@ POST /runtime/close-game
 
 ### POST /runtime/activate-window
 
-显示账号的游戏画面：在本机玩的切到前台，在桌面分身和云原神里玩的打开它的窗口。需要登录时，显示后由用户在窗口中登录。操作键鼠前不需要调用。
+显示账号的游戏画面：在本机玩的切到前台，在桌面分身和网页版云原神里玩的打开它的窗口。需要登录时，显示后由用户在窗口中登录。操作键鼠前不需要调用。
 
 操作 ID `runtime.activateWindow` · MCP 工具 `runtime_activate_window` · 权限：操作游戏
 
@@ -739,7 +739,7 @@ GET /system/update
 
 ### POST /system/shutdown
 
-退出 BetterGI，全部账号正在运行的任务也会停止，云原神和桌面分身会一并关闭。
+退出 BetterGI，全部账号正在运行的任务也会停止，网页版云原神和桌面分身会一并关闭。
 
 操作 ID `system.shutdown` · MCP 工具 `system_shutdown` · 权限：退出 BetterGI
 
@@ -765,7 +765,7 @@ POST /system/shutdown
 
 ### GET /logs
 
-查询 BetterGI 最近的日志，按时间从旧到新，包括桌面分身和云原神中产生的。
+查询 BetterGI 最近的日志，按时间从旧到新，包括桌面分身和网页版云原神中产生的。
 
 操作 ID `logs.list` · MCP 工具 `logs_list` · 权限：管理软件
 
@@ -773,7 +773,7 @@ POST /system/shutdown
 | --- | --- | --- | --- | --- |
 | `minimumLevel` | 查询 | 字符串 | 否 | 最低级别：Debug、Information、Warning、Error，默认 Information |
 | `limit` | 查询 | 整数 | 否 | 最多返回最近多少条，默认 200；主程序和每个后台进程各保留 1000 条 |
-| `account` | 查询 | 字符串 | 否 | 账号的名称、UID 或 ID，只返回它在桌面分身或云原神中产生的日志；不填则返回全部 |
+| `account` | 查询 | 字符串 | 否 | 账号的名称、UID 或 ID，只返回它在桌面分身或网页版云原神中产生的日志；不填则返回全部 |
 
 请求：
 
@@ -799,7 +799,7 @@ GET /logs?minimumLevel=Warning&limit=50
 ]
 ```
 
-- `account` 只有桌面分身和云原神中产生的日志才有；在本机玩的账号由主程序操作，它的日志与主程序的其他日志在一起。
+- `account` 只有桌面分身和网页版云原神中产生的日志才有；在本机玩的账号由主程序操作，它的日志与主程序的其他日志在一起。
 - 后台进程的日志由它自己转发到主程序，会晚约 0.2 秒；正文和异常超过 3000 字的部分被截断。
 - 实时日志见[实时日志](#实时日志)。
 
@@ -1058,7 +1058,7 @@ POST /input
 - 任何一个动作不能执行时返回 `invalid_argument`，此时一个动作也没有执行。
 - 不能按 Windows 键。
 
-后台操作的限制：只支持按键、左右键点击和等待；带坐标的点击会短暂移动鼠标；部分界面在后台没有反应，操作后请查看画面确认。云原神不需要前台，忽略 `background`，但不支持输入文字。
+后台操作的限制：只支持按键、左右键点击和等待；带坐标的点击会短暂移动鼠标；部分界面在后台没有反应，操作后请查看画面确认。网页版云原神不需要前台，忽略 `background`，但不支持输入文字。
 
 ## 实时触发
 
@@ -2110,7 +2110,7 @@ GET /solo-tasks
 
 ### GET /solo-tasks/{taskId}
 
-取得一个独立任务的参数说明，以及按账号当前设置生成的参数；在桌面分身或云原神里玩的账号，打开游戏后才有生成的参数。
+取得一个独立任务的参数说明，以及按账号当前设置生成的参数；在桌面分身或网页版云原神里玩的账号，打开游戏后才有生成的参数。
 
 操作 ID `soloTasks.get` · MCP 工具 `solo_tasks_get` · 权限：运行任务
 
@@ -2196,7 +2196,7 @@ POST /solo-runs
 
 ### GET /solo-runs
 
-列出账号正在运行和最近结束的独立任务，包括从软件界面启动的，最近开始的在前；关闭桌面分身、云原神或重启软件后不再保留。
+列出账号正在运行和最近结束的独立任务，包括从软件界面启动的，最近开始的在前；关闭桌面分身、网页版云原神或重启软件后不再保留。
 
 操作 ID `soloRuns.list` · MCP 工具 `solo_runs_list` · 权限：基本信息
 
@@ -2227,11 +2227,11 @@ GET /solo-runs
 ]
 ```
 
-包括从软件界面启动的独立任务。只保留最近 20 次，关闭桌面分身、云原神或重启软件后清空。游戏没有打开时返回 `runtime_not_running`。
+包括从软件界面启动的独立任务。只保留最近 20 次，关闭桌面分身、网页版云原神或重启软件后清空。游戏没有打开时返回 `runtime_not_running`。
 
 ### GET /solo-runs/{runId}
 
-查询一次独立任务运行的状态和结果；关闭桌面分身、云原神或重启软件后不再保留。
+查询一次独立任务运行的状态和结果；关闭桌面分身、网页版云原神或重启软件后不再保留。
 
 操作 ID `soloRuns.get` · MCP 工具 `solo_runs_get` · 权限：基本信息
 
@@ -2261,7 +2261,7 @@ GET /solo-runs/3f0c9a52-6f0e-4b43-9d0e-7a7e3c1c2b10
 }
 ```
 
-`status` 为 `completed` 只表示执行完毕，任务是否成功看 `result.kind`。只保留最近 20 次，关闭桌面分身、云原神或重启软件后清空。
+`status` 为 `completed` 只表示执行完毕，任务是否成功看 `result.kind`。只保留最近 20 次，关闭桌面分身、网页版云原神或重启软件后清空。
 
 ### POST /solo-runs/{runId}/stop
 
@@ -3310,7 +3310,7 @@ POST /storage/cache:inference/cleanup
 | --- | --- |
 | `local` | 本机 |
 | `desktop` | 桌面分身 |
-| `cloud` | 云原神 |
+| `cloud` | 网页版云原神 |
 
 ### GameState
 
@@ -3319,7 +3319,7 @@ POST /storage/cache:inference/cleanup
 | 值 | 说明 |
 | --- | --- |
 | `closed` | 没有打开。 |
-| `opening` | 正在打开，包括启动游戏、云原神排队。 |
+| `opening` | 正在打开，包括启动游戏、网页版云原神排队。 |
 | `needsLogin` | 需要用户登录，或打开桌面分身时需要输入 Windows 密码；登录后自动继续。 |
 | `ready` | 已进入游戏，没有任务在运行，实时触发正在工作。 |
 | `busy` | 正在做任务，见 `activity`。 |
@@ -3373,7 +3373,7 @@ POST /storage/cache:inference/cleanup
 | `source` | 字符串 | 是 | 日志来源上下文。 |
 | `message` | 字符串 |  | 已渲染的日志正文。 |
 | `exception` | 字符串 | 是 | 异常详情；没有异常时为空。 |
-| `account` | 字符串 | 是 | 在桌面分身或云原神中产生时，那个账号的 ID；主程序的日志为 null。 |
+| `account` | 字符串 | 是 | 在桌面分身或网页版云原神中产生时，那个账号的 ID；主程序的日志为 null。 |
 | `instance` | 字符串 |  | 产生该日志的 BetterGI 进程标识，与日志文件中的一致。 |
 
 ### Health

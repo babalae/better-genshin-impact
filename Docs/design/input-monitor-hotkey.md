@@ -325,7 +325,7 @@ public sealed class HotkeyService : IDisposable
 
 **注册流程**
 
-1. 网页版实例（`InstanceBootstrap.Current.Context.IsWebView`）返回错误"云原神网页版实例不响应快捷键"。目前这个判断分散在 `HotKeyPageViewModel.IsHotKeyEnabled` 和 `KeyMacroHotkeyHost.IsHotkeyAvailable`。
+1. 网页版实例（`InstanceBootstrap.Current.Context.IsWebView`）返回错误"网页版云原神实例不响应快捷键"。目前这个判断分散在 `HotKeyPageViewModel.IsHotKeyEnabled` 和 `KeyMacroHotkeyHost.IsHotkeyAvailable`。
 2. 空热键返回未激活的句柄，没有错误。
 3. `HotKeyRules.Validate` 不通过时返回其原因。
 4. 与已激活的注册冲突时返回"此快捷键已由其他功能、任务计划或按键宏使用"。
@@ -509,7 +509,7 @@ public sealed class HotkeyService : IDisposable
 | 16 | 长按 F / 空格连发；Wine 下同样测试 | 与改造前一致 |
 | 17 | 自动演奏跟弹 | 与改造前一致 |
 | 18 | 停止截图器再启动 | 键鼠监听热键恢复 |
-| 19 | 云原神网页版实例 | 不响应快捷键 |
+| 19 | 网页版云原神实例 | 不响应快捷键 |
 
 ## 8. 决策记录
 

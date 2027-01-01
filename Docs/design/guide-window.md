@@ -57,7 +57,7 @@
 - 导航辅助（用 SIFT 匹配小地图位置）。按需求本期不设计、不实现，另见[视频跟跑设计](guide-route.md)。
 - 参考项目中的本地视频播放、导入字幕文件、B 站弹幕搬到桌面、鼠标 X 光透明孔、攻略画面箭头识别、Chrome 登录同步。
 - 多标签页、下载视频、绕过网站的登录和会员限制。
-- 云原神网页版实例、桌面分身等子实例中使用（Q3）。
+- 网页版云原神实例、桌面分身等子实例中使用（Q3）。
 - 游戏独占全屏时显示。与现有遮罩相同，置顶窗口无法盖在独占全屏画面上。
 
 ## 3. 参考项目对照
@@ -123,7 +123,7 @@
 - `Microsoft.Web.WebView2` 升级到 1.0.4258.31（与参考项目相同的稳定版，不低于 1.0.2957.106）。运行时会自动更新，过旧时沿用现有的初始化失败提示。
 - BetterGI 的目标框架已经是 `net10.0-windows10.0.22621.0`，包含该控件依赖的 Windows SDK 投影，不需要再改。
 - `WebViewSetup.InitializeAsync` 的参数类型从 `WebView2` 改为两种控件都实现的 `IWebView2`，现有调用方不用改。
-- 升级后回归软件内网页、脚本 HTML 遮罩和云原神宿主窗口（后者直接使用 `CoreWebView2Controller`）。
+- 升级后回归软件内网页、脚本 HTML 遮罩和网页版云原神宿主窗口（后者直接使用 `CoreWebView2Controller`）。
 
 ### 5.2 独立的 WebView2 环境
 
@@ -174,7 +174,7 @@ public static readonly WebViewProfile Guide = new(WebViewEnvironments.Guide, Web
 | 在调度器 Tick 中增加事件 | 要改每 50 ms 运行一次的核心循环；暂停、推理测速期间 Tick 不上报 | 不采用 |
 | 小窗服务自己监听系统事件（采用） | `SetWinEventHook` 监听 `EVENT_SYSTEM_FOREGROUND`（全部进程）和游戏进程的 `EVENT_SYSTEM_MINIMIZESTART/END`；位置变化沿用 `IGameWindow.ViewportChanged` | 事件驱动，与 Tick 解耦 |
 
-监听随 `GameRuntimeService.Started/Stopped` 挂接和解除，回调在界面线程。没有运行环境时（截图器未启动）不做自动显示隐藏和跟随，小窗按普通置顶窗口工作。云原神网页版运行环境不挂接。
+监听随 `GameRuntimeService.Started/Stopped` 挂接和解除，回调在界面线程。没有运行环境时（截图器未启动）不做自动显示隐藏和跟随，小窗按普通置顶窗口工作。网页版云原神运行环境不挂接。
 
 ### 5.5 按住临时加速
 
@@ -462,7 +462,7 @@ sequenceDiagram
 - 小窗未打开时，只有“显示/隐藏小窗”快捷键会打开小窗，其他快捷键不做任何事。
 - 小窗已打开但隐藏时，播放类快捷键仍然生效，可以只听声音。
 - 游戏聊天框打开时，全局热键由 `ChatUiHotkeyGuard` 屏蔽，与其他功能一致。
-- 云原神网页版实例不注册任何热键（现有规则）。首版小窗只在主实例可用，子实例中这组快捷键的回调直接返回（Q3）。
+- 网页版云原神实例不注册任何热键（现有规则）。首版小窗只在主实例可用，子实例中这组快捷键的回调直接返回（Q3）。
 
 ### 8.3 按住临时加速
 
@@ -1013,7 +1013,7 @@ services.AddView<GuideWindowSettingsPage, GuideWindowSettingsPageViewModel>();
 19. 开启鼠标穿透和智能透明，在对话界面把指针移到小窗上：小窗淡化到 25%，可以点到下方的对话选项；移开指针或回到跑图（指针隐藏）后恢复。
 20. 一键填入默认快捷键：只恢复四个方向键中的空值，已被其他功能使用的按键被跳过，其余八项保持空值，原有绑定不变。
 21. 在存储空间窗口清理“悬浮小窗 · 网页缓存”后重启：B 站仍是登录状态。
-22. SDK 升级后，软件内网页、脚本 HTML 遮罩、云原神网页版都正常工作。
+22. SDK 升级后，软件内网页、脚本 HTML 遮罩、网页版云原神都正常工作。
 23. 在子实例中：设置页提示只能在主实例使用，这组快捷键不响应。
 
 ## 16. 风险
@@ -1081,7 +1081,7 @@ services.AddView<GuideWindowSettingsPage, GuideWindowSettingsPageViewModel>();
 - 智能透明：`GetCursorInfo` 在原神隐藏指针（跑图、战斗）时返回不可见，在对话、地图、菜单中返回可见。
 - 置顶层级：小窗在 MaskWindow 之上；原神窗口化、无边框、全屏三种模式下的表现。
 - `--autoplay-policy=no-user-gesture-required` 下，快捷键触发的 `play()` 不被拒绝。
-- SDK 升级后，云原神宿主窗口、软件内网页、脚本 HTML 遮罩的回归。
+- SDK 升级后，网页版云原神宿主窗口、软件内网页、脚本 HTML 遮罩的回归。
 - 小窗不出现在 BetterGI 的识图截图中（每种截图方式各确认一次）。
 - 窗口 `ResizeMode=NoResize` 时，拖到屏幕边缘不会触发贴靠。
 

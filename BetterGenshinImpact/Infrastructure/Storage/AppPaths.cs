@@ -45,7 +45,7 @@ public static class AppPaths
     public static string WebView => Path.Combine(Root, "WebView2");
 
     /// <summary>
-    /// 云原神网页版实例数据根目录，一个实例一个子目录
+    /// 网页版云原神实例数据根目录，一个实例一个子目录
     /// </summary>
     public static string WebViewCloudGame => Path.Combine(WebView, "CloudGame");
 

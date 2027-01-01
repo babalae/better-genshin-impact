@@ -256,7 +256,7 @@ public sealed class PuloniaAccountService : IPuloniaAccountService
     }
 
     /// <summary>
-    /// 占用者的说明，例如“云原神（运行 run_…）”；文件内容读不出时为“另一处”。
+    /// 占用者的说明，例如“网页版云原神（运行 run_…）”；文件内容读不出时为“另一处”。
     /// </summary>
     /// <param name="occupant">占用者</param>
     internal static string DescribeOccupant(PuloniaLockOwner occupant)

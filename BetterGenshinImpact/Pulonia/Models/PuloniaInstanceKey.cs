@@ -6,7 +6,7 @@ namespace BetterGenshinImpact.Pulonia.Models;
 
 /// <summary>
 /// 实例键：实例的稳定标识，重启后不变。主实例为 <c>primary</c>，桌面分身为 <c>child_session</c>，
-/// 云原神实例为 <c>webview:&lt;小写实例名&gt;</c>；实例目录名把 <c>:</c> 换成 <c>-</c>。
+/// 网页版云原神实例为 <c>webview:&lt;小写实例名&gt;</c>；实例目录名把 <c>:</c> 换成 <c>-</c>。
 /// 只描述键的格式与映射，不读取当前进程的实例上下文。
 /// </summary>
 public static class PuloniaInstanceKey
@@ -17,16 +17,16 @@ public static class PuloniaInstanceKey
     /// <summary>桌面分身的实例键；每个 Windows 用户同时只有一个桌面分身，因此不带会话号。</summary>
     public const string ChildSession = "child_session";
 
-    /// <summary>云原神实例键的前缀，后接小写实例名。</summary>
+    /// <summary>网页版云原神实例键的前缀，后接小写实例名。</summary>
     public const string WebViewPrefix = "webview:";
 
-    /// <summary>云原神实例名的最大长度，与实例名校验一致；实例目录名因此最长 40 个字符。</summary>
+    /// <summary>网页版云原神实例名的最大长度，与实例名校验一致；实例目录名因此最长 40 个字符。</summary>
     private const int MaxWebViewNameLength = 32;
 
     /// <summary>
-    /// 云原神实例的实例键。
+    /// 网页版云原神实例的实例键。
     /// </summary>
-    /// <param name="instanceName">已校验的云原神实例名</param>
+    /// <param name="instanceName">已校验的网页版云原神实例名</param>
     /// <returns><c>webview:&lt;小写实例名&gt;</c></returns>
     public static string ForWebView(string instanceName)
     {
@@ -36,7 +36,7 @@ public static class PuloniaInstanceKey
     }
 
     /// <summary>
-    /// 实例键对应的界面名称：本机、桌面分身或云原神；无法识别时原样返回。为哪个账号运行由调用方另外显示。
+    /// 实例键对应的界面名称：本机、桌面分身或网页版云原神；无法识别时原样返回。为哪个账号运行由调用方另外显示。
     /// </summary>
     /// <param name="instanceKey">实例键</param>
     /// <returns>界面显示名称</returns>
@@ -44,7 +44,7 @@ public static class PuloniaInstanceKey
     {
         Primary => "本机",
         ChildSession => "桌面分身",
-        _ when instanceKey.StartsWith(WebViewPrefix, StringComparison.Ordinal) => "云原神",
+        _ when instanceKey.StartsWith(WebViewPrefix, StringComparison.Ordinal) => "网页版云原神",
         _ => instanceKey
     };
 

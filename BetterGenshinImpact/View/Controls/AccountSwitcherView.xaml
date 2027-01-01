@@ -88,7 +88,7 @@
                    VerticalAlignment="Bottom"
                    IsOpen="{Binding IsOpen, Mode=TwoWay}"
                    Placement="Left">
-            <StackPanel Width="360">
+            <StackPanel Width="400">
                 <ScrollViewer MaxHeight="420"
                               HorizontalScrollBarVisibility="Disabled"
                               VerticalScrollBarVisibility="Auto">
@@ -129,8 +129,14 @@
                                             </Grid>
                                             <!-- 给右侧的按钮留出位置 -->
                                             <StackPanel Margin="0,0,124,0" VerticalAlignment="Center">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <TextBlock MaxWidth="110" Text="{Binding Name, Mode=OneWay}" TextTrimming="CharacterEllipsis">
+                                                <!-- 靠左排列时各列只占内容的宽度；放不下时截断账号名称，“在哪里玩”保持完整 -->
+                                                <Grid HorizontalAlignment="Left">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{Binding Name, Mode=OneWay}" TextTrimming="CharacterEllipsis">
                                                         <TextBlock.Style>
                                                             <Style TargetType="TextBlock">
                                                                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
@@ -142,16 +148,18 @@
                                                             </Style>
                                                         </TextBlock.Style>
                                                     </TextBlock>
-                                                    <ui:SymbolIcon Margin="10,0,4,0"
+                                                    <ui:SymbolIcon Grid.Column="1"
+                                                                   Margin="10,0,4,0"
                                                                    VerticalAlignment="Center"
                                                                    FontSize="13"
                                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                                                    Symbol="{Binding PlaceIcon, Mode=OneWay}" />
-                                                    <TextBlock VerticalAlignment="Center"
+                                                    <TextBlock Grid.Column="2"
+                                                               VerticalAlignment="Center"
                                                                FontSize="12"
                                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                                                Text="{Binding PlaceName, Mode=OneWay}" />
-                                                </StackPanel>
+                                                </Grid>
                                                 <TextBlock Margin="0,2,0,0"
                                                            FontSize="12"
                                                            Text="{Binding StatusText, Mode=OneWay}"

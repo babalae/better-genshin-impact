@@ -71,7 +71,7 @@ public sealed class AccountGameService(IPuloniaAccountService accounts, IAccount
     private readonly object _gate = new();
 
     /// <summary>
-    /// 在桌面分身和云原神中打开的游戏，键为账号 ID。
+    /// 在桌面分身和网页版云原神中打开的游戏，键为账号 ID。
     /// </summary>
     private readonly Dictionary<string, RemoteGame> _games = new(StringComparer.Ordinal);
 
@@ -159,7 +159,7 @@ public sealed class AccountGameService(IPuloniaAccountService accounts, IAccount
     /// <summary>
     /// 键盘焦点所在的游戏属于哪个账号。桌面分身获得焦点时，按键由分身里的后台进程处理，不会用到这里。
     /// </summary>
-    /// <returns>焦点不在本机原神和云原神窗口上时为 null</returns>
+    /// <returns>焦点不在本机原神和网页版云原神窗口上时为 null</returns>
     public string? FindFocusedAccountId()
     {
         var foreground = User32.GetForegroundWindow();
@@ -204,7 +204,7 @@ public sealed class AccountGameService(IPuloniaAccountService accounts, IAccount
         => OpenAsync(accountId, IsOtherOpen(accountId), ct);
 
     /// <summary>
-    /// 用户自己点了“启动”：与 <see cref="OpenAsync(string, CancellationToken)"/> 相同，并在云原神打开时直接显示它的窗口。
+    /// 用户自己点了“启动”：与 <see cref="OpenAsync(string, CancellationToken)"/> 相同，并在网页版云原神打开时直接显示它的窗口。
     /// 任务和对外接口打开的留在后台，不打断用户。
     /// </summary>
     /// <param name="accountId">账号 ID</param>
@@ -224,7 +224,7 @@ public sealed class AccountGameService(IPuloniaAccountService accounts, IAccount
     /// </summary>
     /// <param name="accountId">账号 ID</param>
     /// <param name="isOtherPlaying">是否有别的账号正在另一处玩</param>
-    /// <param name="showsCloudWindow">新打开云原神时是否显示它的窗口</param>
+    /// <param name="showsCloudWindow">新打开网页版云原神时是否显示它的窗口</param>
     /// <param name="ct">取消打开</param>
     private async Task OpenAsync(string accountId, bool isOtherPlaying, bool showsCloudWindow, CancellationToken ct)
     {
@@ -234,7 +234,7 @@ public sealed class AccountGameService(IPuloniaAccountService accounts, IAccount
             return;
         }
 
-        // 没有登录资料时不能提前换账号，照常进入，之后再核对。云原神各登录各的，不需要换
+        // 没有登录资料时不能提前换账号，照常进入，之后再核对。网页版云原神各登录各的，不需要换
         var switchTo = isOtherPlaying && place != GamePlace.Cloud
                        && (await accounts.LoadAccountsAsync(ct).ConfigureAwait(false)).Accounts
                        .Any(account => account.Id == accountId && account.CanSwitchTo)
@@ -266,7 +266,7 @@ public sealed class AccountGameService(IPuloniaAccountService accounts, IAccount
                 _games.Remove(other.AccountId);
             }
 
-            // 连接断开的云原神沿用原来的进程，由它换一个新页面
+            // 连接断开的网页版云原神沿用原来的进程，由它换一个新页面
             game = existing ?? new RemoteGame(accountId, place);
             _games[accountId] = game;
             game.BeginOpen(ct);
@@ -411,7 +411,7 @@ public sealed class AccountGameService(IPuloniaAccountService accounts, IAccount
         }
         else if (game.Endpoint is { } endpoint)
         {
-            // 用户刚点了按钮，本进程有权把前台交给云原神窗口
+            // 用户刚点了按钮，本进程有权把前台交给网页版云原神窗口
             User32.AllowSetForegroundWindow((uint)endpoint.ProcessId);
             await processes.SetWindowVisibleAsync(endpoint, isVisible).ConfigureAwait(false);
         }
@@ -423,9 +423,9 @@ public sealed class AccountGameService(IPuloniaAccountService accounts, IAccount
     public bool IsLocalGameMinimized => runtime.Current?.Window.IsMinimized == true;
 
     /// <summary>
-    /// 打开云原神的视频流画面，用于预览。画面直接从共享内存读取，后台进程不需要逐帧处理。
+    /// 打开网页版云原神的视频流画面，用于预览。画面直接从共享内存读取，后台进程不需要逐帧处理。
     /// </summary>
-    /// <param name="accountId">在云原神玩的账号 ID，它的游戏必须已经打开</param>
+    /// <param name="accountId">在网页版云原神玩的账号 ID，它的游戏必须已经打开</param>
     /// <returns>画面，由调用方释放；改用 WGC 截图等没有视频流时为 null</returns>
     /// <exception cref="ExternalAccessException">没有打开，或后台进程无法提供</exception>
     public async Task<WebPageVideoView?> OpenVideoAsync(string accountId)
@@ -761,7 +761,7 @@ public sealed class AccountGameService(IPuloniaAccountService accounts, IAccount
             if (showsCloudWindow && game.Snapshot.Place == GamePlace.Cloud)
             {
                 // 与打开同时进行：显示失败不影响进入游戏，用户还可以点“显示画面”
-                ExternalDispatch.RunInBackground(logger, "显示云原神窗口", () => SetWindowVisibleAsync(game.AccountId, true));
+                ExternalDispatch.RunInBackground(logger, "显示网页版云原神窗口", () => SetWindowVisibleAsync(game.AccountId, true));
             }
         }
 
@@ -782,7 +782,7 @@ public sealed class AccountGameService(IPuloniaAccountService accounts, IAccount
     }
 
     /// <summary>
-    /// 启动云原神的后台进程。
+    /// 启动网页版云原神的后台进程。
     /// </summary>
     private static void StartCloudProcess(string accountId)
     {
@@ -793,7 +793,7 @@ public sealed class AccountGameService(IPuloniaAccountService accounts, IAccount
             startInfo.ArgumentList.Add(argument);
         }
 
-        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("启动云原神失败。");
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("启动网页版云原神失败。");
     }
 
     /// <summary>
@@ -1173,7 +1173,7 @@ public sealed class AccountGameService(IPuloniaAccountService accounts, IAccount
     private void RaiseChanged() => Changed?.Invoke();
 
     /// <summary>
-    /// 在桌面分身或云原神中打开的游戏。除 <see cref="AccountId"/> 外都在 <see cref="_gate"/> 内修改。
+    /// 在桌面分身或网页版云原神中打开的游戏。除 <see cref="AccountId"/> 外都在 <see cref="_gate"/> 内修改。
     /// </summary>
     private sealed class RemoteGame(string accountId, GamePlace place)
     {

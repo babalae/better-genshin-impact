@@ -291,7 +291,7 @@ public partial class App : Application
                 services.AddSingleton<IStorageAreaProvider, InferenceCacheStorageAreaProvider>();
                 services.AddSingleton<IStorageAreaProvider, AppStorageAreaProvider>();
                 services.AddSingleton<IStorageAreaProvider, MapTrackStorageAreaProvider>();
-                // WebView2：环境入口是创建环境的唯一位置，同时登记软件内网页的 Profile；云原神的数据按账号登记
+                // WebView2：环境入口是创建环境的唯一位置，同时登记软件内网页的 Profile；网页版云原神的数据按账号登记
                 services.AddSingleton(sp => new WebViewEnvironmentProvider(
                     instanceContext.AccountId, sp.GetRequiredService<ILogger<WebViewEnvironmentProvider>>()));
                 services.AddSingleton<IWebViewEnvironmentProvider>(sp => sp.GetRequiredService<WebViewEnvironmentProvider>());
@@ -544,7 +544,7 @@ public partial class App : Application
                     sp.GetRequiredService<AccountRunScheduler>()));
                 services.AddSingleton(TimeProvider.System);
                 services.AddSingleton<PuloniaTaskTriggerHost>();
-                // 云原神的计划由主程序启动；桌面分身是独立的 Windows 会话，主程序收不到其中的按键，由它自己注册计划热键
+                // 网页版云原神的计划由主程序启动；桌面分身是独立的 Windows 会话，主程序收不到其中的按键，由它自己注册计划热键
                 if (!instanceContext.IsWebView)
                 {
                     services.AddHostedService(sp => sp.GetRequiredService<PuloniaTaskTriggerHost>());

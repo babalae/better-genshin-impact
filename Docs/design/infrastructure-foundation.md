@@ -4,13 +4,13 @@
 
 第 2 版变更：程序生成的数据统一放到新目录 `Data/`；推理缓存、通用文件缓存、下载分目录存放；WebView2 支持多个普通环境并集中管理环境配置；旧目录每个版本清理一次，不再迁移；第 15 节的决策已确认。
 
-相关文档：[多账号、多开与多配置](account-first.md)（多个进程共用程序目录与 `User/`、设置的保存）、[GameRuntime 设计](game-runtime.md)（云原神运行环境）。
+相关文档：[多账号、多开与多配置](account-first.md)（多个进程共用程序目录与 `User/`、设置的保存）、[GameRuntime 设计](game-runtime.md)（网页版云原神运行环境）。
 
 ## 1. 目标与范围
 
 本次重构把四类分散的基础能力收拢为统一的基础设施服务：
 
-1. **WebView2**：所有 WebView2 环境由一个入口创建。云原神网页版使用"云原神环境"，其他网页使用"普通环境"，二者在代码、数据目录和清理方式上明确区分。普通环境目前只有一个，以后可以有多个，它们的配置集中定义、统一管理。
+1. **WebView2**：所有 WebView2 环境由一个入口创建。网页版云原神使用"网页版云原神环境"，其他网页使用"普通环境"，二者在代码、数据目录和清理方式上明确区分。普通环境目前只有一个，以后可以有多个，它们的配置集中定义、统一管理。
 2. **网络**：对外 HTTP 请求统一由命名 HttpClient 发出，代理在一处设置、全局生效。文件下载统一由下载服务完成，下载进度由下载监视器统一提供给界面。
 3. **缓存**：可再生的图片和数据缓存放在统一目录，由一个缓存服务读写，提供界面查看和清理。
 4. **临时文件**：统一的临时目录和临时文件服务，按实例隔离、按功能分类，可按功能清理。
@@ -27,16 +27,16 @@
 |---|---|---|---|
 | `WebpagePanel`（被 `WebpageWindow`、`CheckUpdateWindow` 使用） | 更新日志、脚本仓库、地图路径编辑器 | WPF 控件隐式创建 | `Environment.ProcessPath` 所在目录下的 `WebView2Data` |
 | `HtmlMaskWindow` | 脚本 HTML 遮罩 | 每个窗口各自 `CreateAsync`，Profile 为 `HtmlMask` | `AppContext.BaseDirectory` 下的 `WebView2Data` |
-| `CloudWebHostWindow` | 云原神网页版 | `CreateAsync` 加 4 项禁用后台降频的浏览器参数，窗口句柄直接托管 Controller | `Global.Absolute("WebView2Data/CloudGame/{实例名}")` |
+| `CloudWebHostWindow` | 网页版云原神 | `CreateAsync` 加 4 项禁用后台降频的浏览器参数，窗口句柄直接托管 Controller | `Global.Absolute("WebView2Data/CloudGame/{实例名}")` |
 
 问题：
 
 - 三处用三种方式拼路径。以 `dotnet BetterGI.dll` 启动时，`Environment.ProcessPath` 指向 dotnet.exe，`WebpagePanel` 的数据会写进 dotnet 安装目录。
 - 前两行共用同一个用户数据目录，目前都没有浏览器参数所以能共存。WebView2 要求同一目录的所有环境参数一致，只要有人给其中一处加参数，另一处就会初始化失败，而代码里没有任何地方保证这一点。
 - 运行时检测只有 `WebpagePanel` 有。它的"下载 WebView2"按钮调用 `Process.Start(url)`，.NET 下默认 `UseShellExecute=false`，链接打不开。`HtmlMaskWindow` 缺运行时时记录日志后直接关闭窗口，用户看不到原因。
-- 全仓库没有 `ProcessFailed` 处理。云原神页面进程崩溃后，只能靠每秒一次的就绪轮询间接发现。
+- 全仓库没有 `ProcessFailed` 处理。网页版云原神页面进程崩溃后，只能靠每秒一次的就绪轮询间接发现。
 - `WebpagePanel.EnsureWebView2DataFolder` 给 `Everyone` 授予完全控制权限，范围过大。
-- 网页数据没有清理入口。云原神实例只能整个删除，同时丢失登录状态。
+- 网页数据没有清理入口。网页版云原神实例只能整个删除，同时丢失登录状态。
 
 ### 2.2 HTTP、下载与代理
 
@@ -66,7 +66,7 @@
 
 | 用法 | 目录 | 问题 |
 |---|---|---|
-| `TempManager` | `User/Temp` | 启动和退出时删除整个目录。主实例、桌面分身、云原神实例共用该目录，一个实例退出会删掉其他实例正在用的文件。异常被吞掉，没有日志 |
+| `TempManager` | `User/Temp` | 启动和退出时删除整个目录。主实例、桌面分身、网页版云原神实例共用该目录，一个实例退出会删掉其他实例正在用的文件。异常被吞掉，没有日志 |
 | `WindowsUwpNotifier` 通知图片 | `User/Temp` | 用后不删，依赖整目录清理 |
 | 订阅脚本更新前备份用户文件 | `User/Temp/{脚本路径}` | 更新中途崩溃后，下次启动的整目录清理会删掉备份，用户保存的脚本文件丢失。脚本路径来自订阅链接（剪贴板内容，属于外部输入），没有校验 `..` |
 | 脚本仓库 ZIP 导入 | `Repos/Temp/importZipFile` | 自成一套目录 |
@@ -151,7 +151,7 @@ BetterGenshinImpact/Infrastructure/
     Temp/{进程目录}/{分类}/       临时文件
     WebView2/
       App/                       软件内网页环境（Profile：Default、HtmlMask）
-      CloudGame/{实例名}/         云原神实例，一个实例一个目录
+      CloudGame/{实例名}/         网页版云原神实例，一个实例一个目录
       {以后新增的环境 Id}/
     legacy-cleanup.json          旧目录清理标记（见 3.4）
     pending-cleanup.json         推迟到下次启动的清理（见 3.5）
@@ -166,7 +166,7 @@ BetterGenshinImpact/Infrastructure/
 | `Data/Downloads/{分类}/` | 下载的安装包、未完成的 `.part` | IDownloadService | 可清，清理后需重新下载 |
 | `Data/Temp/{进程目录}/{分类}/` | 临时文件 | ITempFileService | 进程退出时删除，残留在下次启动回收 |
 | `Data/WebView2/{环境 Id}/` | 软件内网页数据 | IWebViewEnvironmentProvider | 清理缓存，或清除某个 Profile |
-| `Data/WebView2/CloudGame/{实例名}/` | 云原神实例数据 | WebViewInstanceStore | 实例未运行时清理缓存；删除实例清除全部 |
+| `Data/WebView2/CloudGame/{实例名}/` | 网页版云原神实例数据 | WebViewInstanceStore | 实例未运行时清理缓存；删除实例清除全部 |
 | `User/` | 配置、脚本、录制、任务数据 | 各业务模块 | 不清理，存储空间窗口只展示占用 |
 | `User/Backup/ScriptUpdate/` | 脚本更新前的用户文件备份 | ScriptRepoUpdater | 需确认后清除 |
 | `log/` | 日志、截图、调试图片 | Serilog 与各功能 | 日志自动保留；截图和调试图片手动清理 |
@@ -209,7 +209,7 @@ public static class AppPaths
     /// <summary>WebView2 用户数据根目录，按环境 Id 分子目录。</summary>
     public static string WebView => Path.Combine(Root, "WebView2");
 
-    /// <summary>云原神网页版实例数据根目录。</summary>
+    /// <summary>网页版云原神实例数据根目录。</summary>
     public static string WebViewCloudGame => Path.Combine(WebView, "CloudGame");
 }
 ```
@@ -232,13 +232,13 @@ public static class AppPaths
 | `Plugins/OnnxRuntime/.downloads` | 旧运行库安装包与未完成的下载 | 4 |
 | `User/Cache/MemoryFileCache`，删除后 `User/Cache` 为空时一并删除 | 旧通用缓存 | 5 |
 | `User/Music/Artwork` | 旧音乐封面缓存 | 5 |
-| `WebView2Data/` | 旧网页数据，包括 `WebView2Data/CloudGame` 下的云原神实例 | 6 |
+| `WebView2Data/` | 旧网页数据，包括 `WebView2Data/CloudGame` 下的网页版云原神实例 | 6 |
 
 用户可感知的影响，需要写进对应版本的更新说明：
 
 - 阶段 2：TensorRT、OpenVINO 的编译缓存被删除，升级后第一次识别需要重新编译，会变慢一次。
 - 阶段 4：运行库未完成的下载进度被删除，需要重新下载。
-- 阶段 6：旧的云原神网页版实例（含登录状态）和 HtmlMask 页面保存的网页数据被删除，需要重新创建实例并登录。
+- 阶段 6：旧的网页版云原神实例（含登录状态）和 HtmlMask 页面保存的网页数据被删除，需要重新创建实例并登录。
 
 ### 3.5 存储区域：统一的展示与清理登记
 
@@ -289,7 +289,7 @@ public sealed record StorageCleanupResult(long FreedBytes, int SkippedFiles, boo
 ```
 
 ```csharp
-/// <summary>存储区域来源。各功能实现它来登记区域，可以返回动态数量的区域（如每个云原神实例一项）。</summary>
+/// <summary>存储区域来源。各功能实现它来登记区域，可以返回动态数量的区域（如每个网页版云原神实例一项）。</summary>
 public interface IStorageAreaProvider
 {
     IEnumerable<StorageArea> GetAreas();
@@ -327,11 +327,11 @@ public interface IStorageService
 | 用户数据 | `User/`（只展示） | 2 |
 | DownloadService | 每个下载分类一项 | 4 |
 | FileCache | 每个缓存分区一项 | 5 |
-| WebView | 每个普通环境的每个 Profile、已不再使用的环境目录、每个云原神实例 | 6 |
+| WebView | 每个普通环境的每个 Profile、已不再使用的环境目录、每个网页版云原神实例 | 6 |
 
-阶段 2 先上线存储空间窗口时，尚未重构的部分（现有 `MemoryFileCache` 目录、运行库安装包目录、云原神实例整目录）以临时区域登记，到对应阶段再替换为正式区域。阶段 6 完成后这些临时区域已全部替换，过渡用的 `LegacyStorageAreaProvider` 已删除。
+阶段 2 先上线存储空间窗口时，尚未重构的部分（现有 `MemoryFileCache` 目录、运行库安装包目录、网页版云原神实例整目录）以临时区域登记，到对应阶段再替换为正式区域。阶段 6 完成后这些临时区域已全部替换，过渡用的 `LegacyStorageAreaProvider` 已删除。
 
-云原神实例的区域需要判断实例是否在运行（`WebViewInstanceStore` 的命名互斥体），按依赖规则不能放在 Infrastructure，因此由 Service 层的 `CloudGameStorageAreaProvider` 登记。
+网页版云原神实例的区域需要判断实例是否在运行（`WebViewInstanceStore` 的命名互斥体），按依赖规则不能放在 Infrastructure，因此由 Service 层的 `CloudGameStorageAreaProvider` 登记。
 
 ### 3.6 依赖注册
 
@@ -362,7 +362,7 @@ services.AddSingleton<IDownloadService>(sp => sp.GetRequiredService<DownloadServ
 services.AddSingleton<IDownloadMonitor>(sp => sp.GetRequiredService<DownloadService>());
 services.AddSingleton<IStorageAreaProvider>(sp => sp.GetRequiredService<DownloadService>());
 
-// WebView2：环境入口同时登记软件内网页的 Profile；云原神实例的缓存由 Service 层的 CloudGameStorageAreaProvider 登记
+// WebView2：环境入口同时登记软件内网页的 Profile；网页版云原神实例的缓存由 Service 层的 CloudGameStorageAreaProvider 登记
 services.AddSingleton(sp => new WebViewEnvironmentProvider(
     instanceContext.InstanceName, sp.GetRequiredService<ILogger<WebViewEnvironmentProvider>>()));
 services.AddSingleton<IWebViewEnvironmentProvider>(sp => sp.GetRequiredService<WebViewEnvironmentProvider>());
@@ -872,9 +872,9 @@ var archivePath = await task.Completion;
 
 WebView2 的"环境"对应一个用户数据目录和一组固定的浏览器参数，同一环境下可以有多个 Profile 隔离 Cookie 和网页存储。本设计把环境分为两类：
 
-| | 普通环境 | 云原神环境 |
+| | 普通环境 | 网页版云原神环境 |
 |---|---|---|
-| 使用者 | 更新日志、脚本仓库、地图路径编辑器、脚本 HTML 遮罩，以及以后新增的普通网页 | 云原神网页版实例 |
+| 使用者 | 更新日志、脚本仓库、地图路径编辑器、脚本 HTML 遮罩，以及以后新增的普通网页 | 网页版云原神实例 |
 | 数量 | 目前 1 个（`App`），以后可以按需新增 | 每个实例一个 |
 | 定义位置 | `WebViewEnvironments` 中的静态定义 | 环境入口内部，按实例名生成 |
 | 所在进程 | 任意实例进程，每个进程每个环境一个对象 | 只在同名的网页版实例进程中 |
@@ -885,7 +885,7 @@ WebView2 的"环境"对应一个用户数据目录和一组固定的浏览器参
 | 代理 | 跟随系统 | 跟随系统 |
 | 清理 | 清理缓存（保留网页数据），或清除某个 Profile 的全部数据 | 实例未运行时清理缓存（保留登录），或删除实例 |
 
-浏览器参数必须是定义里的常量，不能读取用户配置。WebView2 要求同一用户数据目录的所有环境参数一致，否则后创建的环境会初始化失败。主实例、桌面分身和云原神实例进程可能同时使用同一个普通环境目录，参数随配置变化就会出现这种失败。
+浏览器参数必须是定义里的常量，不能读取用户配置。WebView2 要求同一用户数据目录的所有环境参数一致，否则后创建的环境会初始化失败。主实例、桌面分身和网页版云原神实例进程可能同时使用同一个普通环境目录，参数随配置变化就会出现这种失败。
 
 "统一管理"落在四件事上：只有环境入口能创建环境；所有普通环境的配置集中写在一个定义类里；普通网页只通过 `WebViewSetup` 初始化，套用同一套安全设置和异常处理；网页数据统一登记为存储区域。
 
@@ -955,10 +955,10 @@ public interface IWebViewEnvironmentProvider
     /// <summary>获取普通环境，每个进程每个环境只创建一次。</summary>
     Task<CoreWebView2Environment> GetAsync(WebViewEnvironmentDefinition environment);
 
-    /// <summary>云原神实例的环境。只能在同名的网页版实例进程中调用，否则抛出异常。</summary>
+    /// <summary>网页版云原神实例的环境。只能在同名的网页版实例进程中调用，否则抛出异常。</summary>
     Task<CoreWebView2Environment> CreateCloudGameAsync(string instanceName);
 
-    /// <summary>记录网页进程异常退出，供 WebViewSetup 和云原神宿主窗口统一写日志。</summary>
+    /// <summary>记录网页进程异常退出，供 WebViewSetup 和网页版云原神宿主窗口统一写日志。</summary>
     void ReportProcessFailed(string source, CoreWebView2ProcessFailedEventArgs e);
 }
 ```
@@ -996,7 +996,7 @@ public static class WebViewSetup
 
 各使用方保留自己的特有逻辑：脚本仓库的虚拟主机映射和 HostObject、HtmlMask 的资源请求拦截和消息桥、地图编辑器的文件访问桥。`WebpagePanel` 改为内部调用 `WebViewSetup`，外部用法不变。
 
-云原神：`CloudWebHostWindow.OnLoaded` 改为调用 `CreateCloudGameAsync`，浏览器参数常量连同现有注释移入环境入口。Controller 的创建和固定尺寸配置仍由宿主窗口负责，它们属于云原神运行环境。宿主窗口另外处理 `ProcessFailed`：标记为未就绪、停止截图，并提示用户重新加载页面，不再只靠就绪轮询发现。
+网页版云原神：`CloudWebHostWindow.OnLoaded` 改为调用 `CreateCloudGameAsync`，浏览器参数常量连同现有注释移入环境入口。Controller 的创建和固定尺寸配置仍由宿主窗口负责，它们属于网页版云原神运行环境。宿主窗口另外处理 `ProcessFailed`：标记为未就绪、停止截图，并提示用户重新加载页面，不再只靠就绪轮询发现。
 
 ### 8.4 运行时检测
 
@@ -1018,22 +1018,22 @@ public static class WebViewSetup
 | 脚本遮罩网页数据（`HtmlMask` Profile） | 清除该 Profile 的全部数据，脚本保存在网页中的设置会丢失 | 是 | 否 |
 | 以后新增的 Profile | 由 Profile 定义说明清理影响，默认按"只清缓存"处理 | 按定义 | 按定义 |
 | 已不再使用的网页数据 | 删除不在定义中的环境目录 | 否 | 是 |
-| 云原神 · {实例名} | 实例未运行时删除该实例目录下的缓存子目录，保留 Cookie 和登录状态；运行中时按钮不可用，并说明"请先关闭该实例" | 否 | 否 |
+| 网页版云原神 · {实例名} | 实例未运行时删除该实例目录下的缓存子目录，保留 Cookie 和登录状态；运行中时按钮不可用，并说明"请先关闭该实例" | 否 | 否 |
 
-开发环境中已观察到云原神实例的缓存位于 `{实例目录}/EBWebView/Default/Cache/Cache_Data`。普通环境多 Profile 时各 Profile 子目录的位置、`Code Cache` 和 `GPUCache` 的位置，需要实测确认后再写入代码。删除实例（含登录状态）沿用现有流程。云原神实例的数据区域只在主实例中登记，与"子实例不操作其他实例"的边界一致。
+开发环境中已观察到网页版云原神实例的缓存位于 `{实例目录}/EBWebView/Default/Cache/Cache_Data`。普通环境多 Profile 时各 Profile 子目录的位置、`Code Cache` 和 `GPUCache` 的位置，需要实测确认后再写入代码。删除实例（含登录状态）沿用现有流程。网页版云原神实例的数据区域只在主实例中登记，与"子实例不操作其他实例"的边界一致。
 
 实施结果（阶段 6）：
 
 - 已实测确认目录：默认 Profile 为 `EBWebView/Default`，命名 Profile 为 `EBWebView/WV2Profile_{小写名称}`（与 `CoreWebView2Profile.ProfilePath` 一致）。缓存子目录为 `Cache`、`Code Cache`、`GPUCache`、`DawnGraphiteCache`、`DawnWebGPUCache`；登录状态在 `Network/Cookies`，网页存储在 `Local Storage`、`IndexedDB`，都不在清理范围内。
 - 软件内网页缓存和脚本遮罩数据都登记为"下次启动时清理"：网页进程长期占用这些文件，并且多个实例进程可能共用 `Data/WebView2/App`。没有实现"本进程有存活 WebView 时调用 `ClearBrowsingDataAsync`"，因此也不需要把 `CoreWebView2` 弱引用登记到环境入口。
-- 云原神实例在未运行时立即清理缓存目录；存储空间窗口和云原神实例管理窗口（"更多操作"菜单中的"清理缓存（保留登录）"）都提供入口。实例行没有增加数据大小，占用在存储空间窗口查看。
+- 网页版云原神实例在未运行时立即清理缓存目录；存储空间窗口和网页版云原神实例管理窗口（"更多操作"菜单中的"清理缓存（保留登录）"）都提供入口。实例行没有增加数据大小，占用在存储空间窗口查看。
 
 ### 8.6 代理
 
 WebView2 页面第一版跟随系统代理，不接入自定义代理：
 
 - WebView2 的代理只能通过浏览器参数设置，而浏览器参数必须是定义里的常量，并在所有进程中保持一致。多实例运行时修改代理，会让后启动的进程初始化失败。
-- 云原神是实时串流，经代理会增加延迟。
+- 网页版云原神是实时串流，经代理会增加延迟。
 
 设置页会明确写出这一范围（见 9.2）。
 
@@ -1080,7 +1080,7 @@ WebView2 页面第一版跟随系统代理，不接入自定义代理：
   ✓ CNB 45 ms    ✓ GitHub 230 ms    ✗ 米游社：连接超时
   ────────────────────────────────────────────────────────────
   ⓘ 生效范围：软件内的网络请求、通知推送、JS 脚本请求；自定义代理模式下
-    也用于脚本仓库的 Git 拉取。网页窗口和云原神网页版跟随系统代理，
+    也用于脚本仓库的 Git 拉取。网页窗口和网页版云原神跟随系统代理，
     更新程序不受影响。其他已打开的 BetterGI 实例需要重启后生效。
 ```
 
@@ -1096,7 +1096,7 @@ WebView2 页面第一版跟随系统代理，不接入自定义代理：
 
 入口：`CommonSettingsPage` 新增 `ui:CardControl`「存储空间」。说明文字显示"缓存、下载、网页数据和临时文件共占用 3.2 GB"，页面打开后在后台计算，计算期间显示"正在计算…"。右侧"管理"按钮打开 `StorageManagementWindow`。
 
-使用独立窗口而不放在设置页内展开：内容是十几行带统计和操作的列表，还有总览和自动清理设置，放进已经很长的设置页不便浏览；项目已有同类的管理窗口（脚本仓库、云原神实例管理）。窗口启用主题背景。
+使用独立窗口而不放在设置页内展开：内容是十几行带统计和操作的列表，还有总览和自动清理设置，放进已经很长的设置页不便浏览；项目已有同类的管理窗口（脚本仓库、网页版云原神实例管理）。窗口启用主题背景。
 
 ```text
 存储空间
@@ -1119,7 +1119,7 @@ WebView2 页面第一版跟随系统代理，不接入自定义代理：
   软件内网页 · 网页缓存      保留网页登录与设置          120 MB  [清理]
   软件内网页 · 脚本遮罩数据  会清除脚本保存在网页中的设置   8 MB  [清除…]
   已不再使用的网页数据       旧功能留下的网页目录          15 MB  [清理]
-  云原神 · 小号A      保留登录状态。运行中，请先关闭该实例 340 MB  [清理]（禁用）
+  网页版云原神 · 小号A       保留登录状态。运行中，请先关闭该实例 340 MB  [清理]（禁用）
 
 临时文件
   脚本仓库导入与更新  正在使用的文件会跳过                  0 B  [清理]
@@ -1150,7 +1150,7 @@ WebView2 页面第一版跟随系统代理，不接入自定义代理：
 - 每个分组按占用从大到小排序，帮助用户先看到大头。
 - 网页数据按"环境 · Profile"命名，以后新增普通环境时自动多出对应的行；"已不再使用的网页数据"只在存在遗留目录时显示。
 - 用户数据和日志不在 `Data/` 下，窗口顶部只显示数据目录，这两组的"打开"按钮各自打开对应目录。
-- 桌面分身和云原神实例也能打开这个窗口，统计的是同一个程序目录；云原神实例的数据行只在主实例中显示。
+- 桌面分身和网页版云原神实例也能打开这个窗口，统计的是同一个程序目录；网页版云原神实例的数据行只在主实例中显示。
 
 ### 9.4 下载中心
 
@@ -1178,7 +1178,7 @@ WebView2 页面第一版跟随系统代理，不接入自定义代理：
 - 退出程序时仍有下载在进行，提示"有 1 个下载正在进行，退出后下次可以继续下载"，提供"退出"和"取消"。
 - 发起下载的页面（如硬件加速）保留原有进度条，两处显示的是同一个任务。
 
-### 9.5 云原神实例管理窗口
+### 9.5 网页版云原神实例管理窗口
 
 实例列表每行增加数据大小和"清理缓存（保留登录）"按钮，实例运行时禁用并写明原因。删除实例的确认文字强调"会清除该实例的登录状态"。
 
@@ -1242,18 +1242,18 @@ dotnet msbuild BetterGenshinImpact.sln -restore -p:Configuration=Debug -nologo -
 
 | 阶段 | 内容 | 验收 |
 |---|---|---|
-| 1. 存储基础与临时文件 | `AppPaths`、`StorageArea` 与 `IStorageService`、`PendingCleanupStore`、`LegacyDataCleaner`、`AtomicFile`、`ITempFileService`；迁移 `TempManager` 的全部用法、脚本更新备份、仓库导入与克隆的临时目录、通知图片；旧目录清单加入 `User/Temp`、`Repos/Temp` | 主实例和云原神实例同时运行时，任一实例退出不影响另一实例的临时文件；结束进程后重启会回收残留；脚本更新中途结束进程后备份仍在，并有提示；带 `..` 的订阅路径被拒绝；旧目录清理每个版本只执行一次，有文件被占用时下次启动重试 |
+| 1. 存储基础与临时文件 | `AppPaths`、`StorageArea` 与 `IStorageService`、`PendingCleanupStore`、`LegacyDataCleaner`、`AtomicFile`、`ITempFileService`；迁移 `TempManager` 的全部用法、脚本更新备份、仓库导入与克隆的临时目录、通知图片；旧目录清单加入 `User/Temp`、`Repos/Temp` | 主实例和网页版云原神实例同时运行时，任一实例退出不影响另一实例的临时文件；结束进程后重启会回收残留；脚本更新中途结束进程后备份仍在，并有提示；带 `..` 的订阅路径被拒绝；旧目录清理每个版本只执行一次，有文件被占用时下次启动重试 |
 | 1 的实施说明（已完成） | 与上一行的差异：`DownloadRepoAndUnzip` 依赖被删除的 `Repos/Temp`，且没有活跃调用，提前在阶段 1 删除；脚本更新备份改为每个脚本一个时间戳目录，全部恢复成功才删除，未恢复的备份在下次启动时以对话框提示并可打开目录；订阅路径和 `savedFiles` 都校验为安全的相对路径；不定义"其他"临时分类，新功能按需新增 | 编译通过；临时验证测试覆盖了路径校验、租约与遗留目录回收、分类清理、存储区域清理和推迟清理，验证后删除；多实例同时运行与中途结束进程的场景需在真实环境验收 |
 | 2. 存储空间窗口与推理缓存 | 窗口、ViewModel、设置页入口；推理缓存改到 `Data/Cache/Inference`，删除 `BgiOnnxModel` 的按版本缓存目录；旧目录清单加入根目录 `Cache/`；登记推理缓存、日志与诊断、用户数据，以及尚未重构部分的临时区域（见 3.5） | 统计与清理不阻塞界面；被占用的文件被跳过并有提示；下次启动清理的区域在重启后被清理；启动后程序根目录不再出现 `Cache/` |
-| 2 的实施说明（已完成） | 存储空间窗口为模态窗口，入口在设置页"本机外部访问服务"卡片之后；过渡区域由 `LegacyStorageAreaProvider` 登记（`MemoryFileCache` 目录、音乐封面、运行库安装包、软件内网页数据、云原神实例），网页数据与云原神实例暂只展示占用；推理编译缓存不参与一键清理（重新编译耗时长）；调试图片可单独清理但不参与一键清理；"文件缓存上限"设置随阶段 5 加入 | 编译通过；临时测试验证了分组、排序、一键清理金额、待清理标记，并实际加载窗口 XAML、实例化数据模板、完成布局，验证后删除 |
+| 2 的实施说明（已完成） | 存储空间窗口为模态窗口，入口在设置页"本机外部访问服务"卡片之后；过渡区域由 `LegacyStorageAreaProvider` 登记（`MemoryFileCache` 目录、音乐封面、运行库安装包、软件内网页数据、网页版云原神实例），网页数据与网页版云原神实例暂只展示占用；推理编译缓存不参与一键清理（重新编译耗时长）；调试图片可单独清理但不参与一键清理；"文件缓存上限"设置随阶段 5 加入 | 编译通过；临时测试验证了分组、排序、一键清理金额、待清理标记，并实际加载窗口 XAML、实例化数据模板、完成布局，验证后删除 |
 | 3. 网络与代理 | `NetworkConfig`、`AppWebProxy`、接管 `DefaultProxy`、命名客户端与公共处理器；迁移 6.4 的全部调用点；Git 与 WebSocket 代理；JS 重定向校验；网络设置子视图与连接测试；删除 `DownloadRepoAndUnzip`；修复灰度判定哈希 | 跟随系统模式下行为与改造前一致；切换为自定义代理后，新请求经过本地代理（以代理软件的连接记录确认）；除 Infrastructure、Telegram 独立代理和测试代码外，不再出现 `new HttpClient(`；同一设备多次启动的灰度判定结果相同 |
 | 3 的实施说明（已完成） | 与上一行的差异：`OnnxRuntimeInstaller` 仍自建客户端（跟随 `DefaultProxy`），阶段 4 改用下载服务；`ScriptRepoWindow` 中的 `new HttpClient()` 位于已注释的代码中，不处理；`KongyingTavernApiService` 需要设置登录后的 `Authorization` 默认请求头，因此长期持有一个 GameApi 客户端；获取远程分支列表（`ListReferences`）与克隆、拉取一样按网络设置决定是否走代理；Script 客户端逐跳校验重定向，最多 5 跳，不允许从 https 降级到 http；命名客户端不保存 Cookie，并关闭工厂默认的请求日志 | 编译通过；临时验证测试覆盖了三种代理模式与绕过列表、代理地址校验、Git 代理选择、重定向校验、灰度哈希稳定性，并实际加载网络设置视图，验证后删除；经本地代理转发的实际效果需在真实环境验收 |
 | 4. 下载服务与下载中心 | `DownloadService`、`IDownloadMonitor`、标题栏下载中心；迁移 `OnnxRuntimeInstaller`、`BannerImageService`；旧目录清单加入 `Plugins/OnnxRuntime/.downloads`；可选接入 Git 进度 | 下载 TensorRT 包中途断网，恢复后续传；取消后重试会续传；校验失败有明确提示；离开硬件加速页后仍能在下载中心看到进度 |
 | 4 的实施说明（已完成） | 与上一行的差异：下载分类改为 `DownloadCategory` 类型（与临时文件分类相同的写法），存储空间窗口按分类各一行，并标出未完成的下载数；`DownloadRequest` 增加 `Origin`，运行库安装包设为"硬件加速设置"，下载中心对这类任务不提供重试和打开文件夹，提示回到设置页（下载完成后还要解压安装，单独重试下载不会安装）；`IDownloadService` 增加 `GetDirectory`，安装器据此清理下载目录；同一地址的任务依次执行，后来的任务复用或续传；`RuntimePackageDownloader` 只保留解压与 CRC 校验；标题栏弹出层使用 WPF-UI `Flyout`，定位点放在按钮右下角并以 `Left` 方式展开，使右边缘与按钮对齐；退出确认覆盖主窗口关闭和托盘退出，确认一次后不再重复询问；Git 进度（7.4）本阶段不接入 | 编译通过；临时验证测试覆盖了 200 重写、206 续传、断线与提前关闭后续传、5xx 重试次数、4xx 换备用地址、哈希失败删除 `.part`、大小上限、取消后续传重试、最多 3 个并发、已完成文件复用、同一地址并发、目标路径校验、存储区域、行文字，并实际加载下载中心视图、检查弹出层位置，验证后删除；真实断网续传需在真实环境验收 |
 | 5. 缓存 | `IFileCache`、`CachePartitions`、`CacheMaintenanceService`、`IRemoteImageService`；迁移 5.5 中的用法；删除 `MemoryFileCache`；旧目录清单加入 `User/Cache/MemoryFileCache`、`User/Music/Artwork`；缓存分区登记为存储区域 | 缓存超过上限后自动降到 80%；地图上大量图标滚动时，内存中的图片数量不超过上限；清理某个分区后功能正常并重新下载 |
 | 5 的实施说明（已完成） | 与上一行的差异：`IFileCache` 只实现有调用方的方法，内存层改用带总量上限（64 MB）的 `MemoryCache`，内存条目与磁盘条目同时到期（见 5.2）；`IRemoteImageService` 以 `GetBytesAsync` 取代 `GetLocalFileAsync`，单张上限 20 MB（见 5.4）；`MapIconImageCache` 的程序内置图标（pack 资源和程序目录文件）不再写入磁盘缓存，直接解码保存在内存；在存储空间窗口清理缓存分区时同时清空内存层；缓存维护还会删除超过 1 小时的残留临时文件，记录文件写入失败时本进程内也不会重复执行；`User/Cache` 在清理后为空时一并删除；存储空间窗口新增"自动清理"卡片，提供缓存上限下拉框 | 编译通过；临时验证测试覆盖了并发只调用一次 factory、跨实例读磁盘、过期重新获取、空结果不缓存、大条目不进内存、调用方取消不影响共享获取、`RetainOnly` 与 `Remove`、分区存储区域与清理、维护的过期删除和上限淘汰、远程图片的请求合并和 512 张上限，并实际加载存储空间窗口检查分区行和下拉框绑定，验证后删除；地图图标的实际显示需在真实环境验收 |
-| 6. WebView2 | 环境定义与 Profile、环境入口、`WebViewSetup`、运行时提示；迁移 `WebpagePanel`、`HtmlMaskWindow`、`CloudWebHostWindow`、`WebViewInstanceStore`、实例管理窗口；`ProcessFailed` 处理；网页数据存储区域；旧目录清单加入 `WebView2Data/` | 全仓库只有环境入口调用 `CoreWebView2Environment.CreateAsync`；未安装运行时能看到说明并跳转下载页；以 dotnet 宿主启动时数据目录仍在 `Data/WebView2/`；云原神实例清理缓存后登录状态保留；在 `WebViewEnvironments` 中临时增加一个测试环境，能在存储空间窗口看到对应行，删除定义后其目录显示为"已不再使用的网页数据" |
-| 6 的实施说明（已完成） | 与上一行的差异：网页数据清理统一推迟到下次启动，未实现存活 WebView 的即时清理（见 8.5）；云原神实例的存储区域由 Service 层的 `CloudGameStorageAreaProvider` 登记，`LegacyStorageAreaProvider` 已删除；`IWebViewEnvironmentProvider` 增加 `ReportProcessFailed` 统一记录网页进程退出，`WebViewOptions` 增加 `ProcessCrashed`，由 `WebpagePanel` 隐藏网页并显示说明和"重新加载"（网页是原生窗口，提示不能叠在上面）；`WebpagePanel` 改为第一次加载或导航时初始化，导航请求等初始化完成后执行，初始化 Action 在首次导航之前调用；脚本仓库自己的 `NewWindowRequested` 处理已删除，统一只把 http、https 交给系统浏览器；HtmlMask 与软件内网页一样只在 Debug 下开启开发者工具；云原神页面进程退出时立即标记未就绪，并询问是否重新加载；`.agents/code-review.md` 加入第 14 节的检查项 | 编译通过；临时验证测试覆盖了定义校验、Profile 与缓存目录的存储区域、已不再使用的环境目录、云原神环境只能在同名实例进程创建、清理实例缓存后 Cookie 保留，并用真实 WebView2 初始化两个 Profile，确认 `ProfilePath` 与代码中的目录一致、同一环境只创建一次，验证后删除；运行时缺失提示、崩溃恢复和云原神实例的实际运行需在真实环境验收 |
+| 6. WebView2 | 环境定义与 Profile、环境入口、`WebViewSetup`、运行时提示；迁移 `WebpagePanel`、`HtmlMaskWindow`、`CloudWebHostWindow`、`WebViewInstanceStore`、实例管理窗口；`ProcessFailed` 处理；网页数据存储区域；旧目录清单加入 `WebView2Data/` | 全仓库只有环境入口调用 `CoreWebView2Environment.CreateAsync`；未安装运行时能看到说明并跳转下载页；以 dotnet 宿主启动时数据目录仍在 `Data/WebView2/`；网页版云原神实例清理缓存后登录状态保留；在 `WebViewEnvironments` 中临时增加一个测试环境，能在存储空间窗口看到对应行，删除定义后其目录显示为"已不再使用的网页数据" |
+| 6 的实施说明（已完成） | 与上一行的差异：网页数据清理统一推迟到下次启动，未实现存活 WebView 的即时清理（见 8.5）；网页版云原神实例的存储区域由 Service 层的 `CloudGameStorageAreaProvider` 登记，`LegacyStorageAreaProvider` 已删除；`IWebViewEnvironmentProvider` 增加 `ReportProcessFailed` 统一记录网页进程退出，`WebViewOptions` 增加 `ProcessCrashed`，由 `WebpagePanel` 隐藏网页并显示说明和"重新加载"（网页是原生窗口，提示不能叠在上面）；`WebpagePanel` 改为第一次加载或导航时初始化，导航请求等初始化完成后执行，初始化 Action 在首次导航之前调用；脚本仓库自己的 `NewWindowRequested` 处理已删除，统一只把 http、https 交给系统浏览器；HtmlMask 与软件内网页一样只在 Debug 下开启开发者工具；网页版云原神页面进程退出时立即标记未就绪，并询问是否重新加载；`.agents/code-review.md` 加入第 14 节的检查项 | 编译通过；临时验证测试覆盖了定义校验、Profile 与缓存目录的存储区域、已不再使用的环境目录、网页版云原神环境只能在同名实例进程创建、清理实例缓存后 Cookie 保留，并用真实 WebView2 初始化两个 Profile，确认 `ProfilePath` 与代码中的目录一致、同一环境只创建一次，验证后删除；运行时缺失提示、崩溃恢复和网页版云原神实例的实际运行需在真实环境验收 |
 
 建议补充的单元测试（`Test/BetterGenshinImpact.UnitTest`）：
 
@@ -1290,7 +1290,7 @@ dotnet msbuild BetterGenshinImpact.sln -restore -p:Configuration=Debug -nologo -
 
 1. 程序生成的数据放在程序目录下的 `Data/`，不放在 `User/` 下；`Data/` 内按缓存、下载、临时文件、网页数据分目录，推理缓存与通用文件缓存分开（3.3）。
 2. 默认"跟随系统代理"。Git 拉取只在"自定义代理"模式下走代理，另外两种模式保持现在的直连（6.5）。
-3. WebView2 页面（含云原神）第一版不接入自定义代理（8.6）。
+3. WebView2 页面（含网页版云原神）第一版不接入自定义代理（8.6）。
 4. 存储空间使用独立窗口，入口在设置页；下载中心入口在标题栏（9.3、9.4）。
 5. 截图可以清除但需确认，不参与一键清理，也不自动删除（9.3）。
 6. 灰度判定改为按设备稳定的哈希，在阶段 3 修复（2.5）。

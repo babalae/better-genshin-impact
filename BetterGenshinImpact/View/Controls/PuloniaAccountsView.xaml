@@ -222,7 +222,7 @@
                                                        ToolTip="{Binding Name, Mode=OneWay}" />
                                         </DockPanel>
                                         <TextBlock Style="{StaticResource SidebarItemDetail}" Text="{Binding UidText, Mode=OneWay}" />
-                                        <!-- 正在运行时显示“正在云原神 · 小号a 做 每日一条龙”，没有运行时显示最近一次运行的时间和任务。 -->
+                                        <!-- 正在运行时显示“正在网页版云原神 · 小号a 做 每日一条龙”，没有运行时显示最近一次运行的时间和任务。 -->
                                         <TextBlock Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
                                                    Style="{StaticResource SidebarItemDetail}"
                                                    Text="{Binding RunningText, Mode=OneWay}"
@@ -377,7 +377,7 @@
                         <StackPanel Width="440" Margin="4,0,12,12" HorizontalAlignment="Left">
                             <TextBlock Margin="0,18,0,0"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       Text="{i18n:T 在本机或桌面分身里需要自动换成这个账号时使用，只支持官服客户端。云原神各登录各的，不用填写。}"
+                                       Text="{i18n:T 在本机或桌面分身里需要自动换成这个账号时使用，只支持官服客户端。网页版云原神各登录各的，不用填写。}"
                                        TextWrapping="Wrap" />
 
                             <TextBlock Style="{StaticResource FieldLabel}" Text="{i18n:T 登录方式}" />

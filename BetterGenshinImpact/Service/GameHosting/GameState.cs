@@ -8,7 +8,7 @@ public enum GameState
     /// <summary>没有打开。</summary>
     Closed,
 
-    /// <summary>正在打开，包括云原神排队。</summary>
+    /// <summary>正在打开，包括网页版云原神排队。</summary>
     Opening,
 
     /// <summary>需要登录，登录后自动继续。</summary>

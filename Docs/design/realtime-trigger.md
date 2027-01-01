@@ -499,7 +499,7 @@ flowchart LR
 | 时机 | `Win32RuntimeProvider.AttachTo` 组装好 `GameRuntime` 之后调用 `StarwardPlaytime.TryRecord(window, config.GenshinStartConfig)`。自动查找、关联启动、手动选窗都经过这里，网页版不经过 |
 | 条件 | 与现在相同，只看 `RecordGameTimeEnabled` 和协议是否注册，不看是否由 BetterGI 启动游戏、是否开启自动进入游戏 |
 | 去重 | 记住上一次通知的游戏进程 ID，相同就跳过。任务结束、截图器重启都不会重复通知；游戏重启后进程 ID 变化，会再通知一次。协议未注册时不记录进程 ID，之后注册了还能补上 |
-| 区服 | 从绑定的游戏进程取 exe 路径（`QueryFullProcessImageName`，`PROCESS_QUERY_LIMITED_INFORMATION`），取不到时退回 `InstallPath`。`GenshinImpact.exe` 为国际服；`YuanShen.exe` 读同目录 `config.ini` 的 `channel`，1 为官服、14 为 B 服；仍无法判断时读注册表（官服、B 服）。其他 exe（例如云原神）不通知，与现在一致 |
+| 区服 | 从绑定的游戏进程取 exe 路径（`QueryFullProcessImageName`，`PROCESS_QUERY_LIMITED_INFORMATION`），取不到时退回 `InstallPath`。`GenshinImpact.exe` 为国际服；`YuanShen.exe` 读同目录 `config.ini` 的 `channel`，1 为官服、14 为 B 服；仍无法判断时读注册表（官服、B 服）。其他 exe（例如网页版云原神）不通知，与现在一致 |
 | 参数 | 带上 `pid`，Starward 直接按进程 ID 记录，不再按进程名轮询 |
 | 线程 | `Process.Start` 放到线程池执行，不阻塞 UI 线程 |
 

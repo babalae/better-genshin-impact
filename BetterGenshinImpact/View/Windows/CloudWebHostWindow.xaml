@@ -1,5 +1,5 @@
 <!--
-    云原神网页版的固定分辨率渲染宿主。约束（见 Docs/design/game-runtime.md 7.2）：
+    网页版云原神的固定分辨率渲染宿主。约束（见 Docs/design/game-runtime.md 7.2）：
     - 客户区从上到下只有两部分：自绘标题栏和游戏画面。标题栏属于客户区，所以游戏画面不等于客户区，
       读取画面区域一律用 WebPageGameWindow.Viewport，不要按窗口句柄取客户区
     - 画面区域不放任何 WPF 内容：WebView2 由代码后置直接托管（CoreWebView2Controller），固定在客户区底部
@@ -12,7 +12,7 @@
                  xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                 Title="{i18n:T 云原神}"
+                 Title="{i18n:T 网页版云原神}"
                  Width="1280"
                  Height="752"
                  ExtendsContentIntoTitleBar="True"

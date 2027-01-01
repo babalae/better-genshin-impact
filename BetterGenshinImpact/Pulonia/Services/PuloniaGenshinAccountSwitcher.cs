@@ -46,7 +46,7 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
         // 只有计划指定的账号才会进入账号准备，指定的账号必须填写 UID。
         if (!Regex.IsMatch(account.Uid ?? "", "^[0-9]{9,10}$"))
             throw new InvalidOperationException("指定账号需要填写完整 UID，不能按未指定目标切换。");
-        // 不能切换的运行环境（云原神等）仍可以只读核验：游戏中已登录目标账号时照常运行
+        // 不能切换的运行环境（网页版云原神等）仍可以只读核验：游戏中已登录目标账号时照常运行
         var unsupportedReason = GetUnsupportedRuntimeReason(runtime);
         using var recognition = new PuloniaGenshinAccountRecognition();
         // 游戏刚启动时登录界面上没有 UID，等它出现后直接切换；加载的时间不计入准备时限
@@ -126,7 +126,7 @@ public sealed class PuloniaGenshinAccountSwitcher(PuloniaTaskStore store) : IPul
     private static string? GetUnsupportedRuntimeReason(GameRuntime runtime)
     {
         if (InputHub.Backend is not Win32InputBackend)
-            return "自动切换账号只支持 PC 官服，云原神不能切换账号";
+            return "自动切换账号只支持 PC 官服，网页版云原神不能切换账号";
         User32.GetWindowThreadProcessId(runtime.Window.Handle, out var processId);
         using var process = Process.GetProcessById((int)processId);
         // B 服同为 YuanShen 进程，但登录界面与官服模板不同，会在模板匹配阶段停止而不会误操作，因此不再读取 config.ini 区分渠道。

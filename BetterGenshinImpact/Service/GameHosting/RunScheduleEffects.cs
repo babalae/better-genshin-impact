@@ -9,7 +9,7 @@ using BetterGenshinImpact.Service.Notification.Model.Enum;
 namespace BetterGenshinImpact.Service.GameHosting;
 
 /// <inheritdoc />
-/// <param name="games">关闭软件前先关闭桌面分身和云原神，它们不会随主程序一起退出</param>
+/// <param name="games">关闭软件前先关闭桌面分身和网页版云原神，它们不会随主程序一起退出</param>
 public sealed class RunScheduleEffects(AccountGameService games) : IRunScheduleEffects
 {
     /// <summary>关闭软件前的等待时间：通知在后台发送，立即退出会丢失。</summary>

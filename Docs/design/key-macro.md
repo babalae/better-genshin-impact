@@ -381,7 +381,7 @@ flowchart TB
 
 - 启动时在 UI 线程载入宏目录，订阅宏列表、每个宏和总开关的变化，200 ms 防抖后只重建签名变化的宏（名称、快捷键、类型、触发方式、启用）。
 - 每个宏创建一个 `HotKeySettingModel`，`ConfigPropertyName` 为 `"KeyMacro/{名称}"`。
-- 以下情况不注册：总开关关闭、宏被禁用、快捷键为空、云原神网页版实例（与应用热键规则相同）。
+- 以下情况不注册：总开关关闭、宏被禁用、快捷键为空、网页版云原神实例（与应用热键规则相同）。
 - 冲突：先按 `HotKeyConfig` 预检查（与 `PuloniaTaskTriggerHost` 共用 `HotKeySettingModel.ConflictsWithHotKeyConfig`），再调用 `RegisterHotKey`。失败原因保存在宿主中，界面显示在快捷键下方。冲突提示改为“……其他功能、任务计划或按键宏使用”。
 - 在 `Dispatcher.ShutdownStarted` 时注销全部热键。
 

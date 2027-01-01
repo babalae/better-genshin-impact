@@ -13,7 +13,7 @@ public enum GameActionKind
     /// <summary>取消正在进行的打开。</summary>
     CancelOpen,
 
-    /// <summary>显示云原神窗口，让用户登录。</summary>
+    /// <summary>显示网页版云原神窗口，让用户登录。</summary>
     Login,
 
     /// <summary>停止正在做的任务。</summary>

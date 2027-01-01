@@ -16,7 +16,7 @@ using Serilog.Events;
 namespace BetterGenshinImpact.ViewModel.Games;
 
 /// <summary>
-/// 一个账号在桌面分身或云原神中的日志，内容与遮罩上的相同。遮罩在游戏失去焦点或收起时看不到，因此在主窗口里也显示一份。
+/// 一个账号在桌面分身或网页版云原神中的日志，内容与遮罩上的相同。遮罩在游戏失去焦点或收起时看不到，因此在主窗口里也显示一份。
 /// 只显示这次打开游戏以来的日志，游戏关闭后清空。方法都在 UI 线程上调用
 /// </summary>
 /// <param name="logHub">全部进程的日志</param>
@@ -67,7 +67,7 @@ public sealed partial class GameLogViewModel(LogHub logHub, CommonConfig config,
     /// <summary>
     /// 显示这次打开游戏以来的日志，已经在显示时不做任何事。
     /// </summary>
-    /// <param name="game">在桌面分身或云原神中打开着的游戏；没有时为 null，清空日志</param>
+    /// <param name="game">在桌面分身或网页版云原神中打开着的游戏；没有时为 null，清空日志</param>
     public void Show(AccountGame? game)
     {
         var accountId = game?.AccountId;

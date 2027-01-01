@@ -23,7 +23,7 @@ internal partial class GameExePath
     ]);
 
     /// <summary>
-    /// 游戏路径（云原神除外）
+    /// 游戏路径（Windows 版云原神除外）
     /// </summary>
     public static string? GetWithoutCloud()
     {
@@ -34,7 +34,7 @@ internal partial class GameExePath
     /// 从注册表查找游戏路径
     /// </summary>
     /// <param name="key"></param>
-    /// <param name="isCloud">云原神</param>
+    /// <param name="isCloud">Windows 版云原神</param>
     /// <returns></returns>
     private static string? GetGameExePathFromRegistry(string key, bool isCloud)
     {

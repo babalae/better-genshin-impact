@@ -80,7 +80,7 @@ public partial class HomePageViewModel : ViewModel, IDisposable
     public GamePreviewViewModel Preview { get; }
 
     /// <summary>
-    /// 当前账号在桌面分身或云原神中的日志；在本机玩时没有，游戏上的遮罩已经能看到。
+    /// 当前账号在桌面分身或网页版云原神中的日志；在本机玩时没有，游戏上的遮罩已经能看到。
     /// </summary>
     public GameLogViewModel GameLog { get; }
 
@@ -111,7 +111,7 @@ public partial class HomePageViewModel : ViewModel, IDisposable
     /// <summary>是否在桌面分身玩。</summary>
     public bool IsDesktop => Place == GamePlace.Desktop;
 
-    /// <summary>是否在云原神玩。</summary>
+    /// <summary>是否在网页版云原神玩。</summary>
     public bool IsCloud => Place == GamePlace.Cloud;
 
     /// <summary>所选地方的设置标题，例如“本机设置”。</summary>
@@ -205,7 +205,7 @@ public partial class HomePageViewModel : ViewModel, IDisposable
     {
         _statusTimer.Start();
         Preview.Start();
-        // 其他窗口可能清理过云原神的缓存
+        // 其他窗口可能清理过网页版云原神的缓存
         _measuredCloudAccountId = null;
         _refresh.Request();
     }
@@ -294,7 +294,7 @@ public partial class HomePageViewModel : ViewModel, IDisposable
         Preview.Refresh();
         if (_statusTimer.IsEnabled)
         {
-            // 只在桌面分身或云原神开着时显示，关闭后收起
+            // 只在桌面分身或网页版云原神开着时显示，关闭后收起
             GameLog.Show(game is { IsOpen: true, Place: not GamePlace.Local } ? game : null);
         }
 

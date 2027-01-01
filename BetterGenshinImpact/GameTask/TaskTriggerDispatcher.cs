@@ -451,7 +451,7 @@ namespace BetterGenshinImpact.GameTask
                 // 检查游戏是否在前台
                 var hasBackgroundTriggerToRun = false;
                 var autoSkipConfig = _config.AutoSkipConfig;
-                // WebView2 云原神实例始终禁用画中画，不受开关和图像来源配置影响。
+                // 网页版云原神实例始终禁用画中画，不受开关和图像来源配置影响。
                 var shouldShowPictureInPicture = runtime.Kind != GameRuntimeKind.WebPage
                                                  && autoSkipConfig.Enabled
                                                  && autoSkipConfig.PictureInPictureEnabled

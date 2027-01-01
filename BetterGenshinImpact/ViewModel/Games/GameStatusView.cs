@@ -80,10 +80,10 @@ public sealed record GameStatusView(GameStatusLevel Level, string Title, string 
         {
             GameState.Opening => new GameStatusView(GameStatusLevel.Progress, T("正在打开"), game.Place switch
             {
-                GamePlace.Cloud => T("正在进入云原神，可能需要排队"),
+                GamePlace.Cloud => T("正在进入网页版云原神，可能需要排队"),
                 GamePlace.Desktop => T("正在打开桌面分身和原神"),
                 _ => T("正在等待进入游戏")
-                // 云原神的页面可能停在程序认不出来的提示上，要能打开窗口查看和处理，否则只能取消
+                // 网页版云原神的页面可能停在程序认不出来的提示上，要能打开窗口查看和处理，否则只能取消
             }, game.Place == GamePlace.Cloud ? [GetWindowAction(game), Cancel] : [Cancel]),
             GameState.NeedsLogin when game.Place == GamePlace.Desktop => new GameStatusView(GameStatusLevel.Attention,
                 T("需要输入 Windows 密码"), T("登录桌面分身后会自动继续"),
@@ -116,7 +116,7 @@ public sealed record GameStatusView(GameStatusLevel Level, string Title, string 
             ? new GameStatusView(GameStatusLevel.Attention, T("没有打开成功"), error, actions)
             : new GameStatusView(GameStatusLevel.Neutral, T("原神没有打开"), place switch
             {
-                GamePlace.Cloud => T("点“启动”会打开云原神窗口，第一次需要登录"),
+                GamePlace.Cloud => T("点“启动”会打开网页版云原神窗口，第一次需要登录"),
                 GamePlace.Desktop => T("点“启动”会在桌面分身里打开原神，不占用鼠标键盘"),
                 _ => T("点“启动”会打开原神，进入游戏后就能使用各项功能")
             }, actions);

@@ -15,7 +15,7 @@ public enum BetterGiInstanceType
     /// <summary>后台进程：操作桌面分身里的游戏。</summary>
     ChildSession,
 
-    /// <summary>后台进程：操作一个账号的云原神。</summary>
+    /// <summary>后台进程：操作一个账号的网页版云原神。</summary>
     WebView
 }
 

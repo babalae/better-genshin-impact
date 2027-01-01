@@ -45,7 +45,7 @@ public partial class PuloniaAccountsViewModel
     [ObservableProperty] private string _accountImageText = "";
 
     /// <summary>
-    /// “测试切换”的说明：在云原神里玩的账号各登录各的，不需要切换；账号没有 UID 时不能切换；否则说明会做什么。
+    /// “测试切换”的说明：在网页版云原神里玩的账号各登录各的，不需要切换；账号没有 UID 时不能切换；否则说明会做什么。
     /// </summary>
     public string TestSwitchHint
     {
@@ -54,7 +54,7 @@ public partial class PuloniaAccountsViewModel
             if (SelectedAccount is not { } account)
                 return "";
             if (account.Saved?.Place == GamePlace.Cloud)
-                return "这个账号在云原神里玩，不需要切换。";
+                return "这个账号在网页版云原神里玩，不需要切换。";
             if (string.IsNullOrEmpty(account.Saved?.Uid))
                 return "先在“资料”中填写 UID 并保存，才能测试切换。";
             return "在本机的游戏中切换到这个账号并核对 UID，使用已保存的资料。";
@@ -94,7 +94,7 @@ public partial class PuloniaAccountsViewModel
     /// <summary>是否可以对所选账号执行游戏操作。</summary>
     private bool CanRunGameOperation() => CanEdit && SelectedAccount is not null;
 
-    /// <summary>能否测试切换：所选账号不在云原神里玩，已保存并填写了 UID。</summary>
+    /// <summary>能否测试切换：所选账号不在网页版云原神里玩，已保存并填写了 UID。</summary>
     private bool CanTestSwitch() => CanRunGameOperation() && SelectedAccount?.Saved is { Place: not GamePlace.Cloud, Uid.Length: > 0 };
 
     /// <summary>
@@ -160,7 +160,7 @@ public partial class PuloniaAccountsViewModel
     }
 
     /// <summary>
-    /// 测试切换：在本实例取得游戏租约，按已保存的登录资料切换到所选账号并核验 UID。云原神实例与没有 UID 的账号不可用。
+    /// 测试切换：在本实例取得游戏租约，按已保存的登录资料切换到所选账号并核验 UID。网页版云原神实例与没有 UID 的账号不可用。
     /// </summary>
     /// <remarks>
     /// 切换期间同样取得目标账号的占用，账号正在别处运行时不切换。

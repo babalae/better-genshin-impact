@@ -12,7 +12,7 @@ using Vanara.PInvoke;
 namespace BetterGenshinImpact.GameTask.Runtime.WebPage;
 
 /// <summary>
-/// 云原神页面的视频流取帧桥：注入取帧脚本，分配共享内存并交给页面。画面从 <see cref="Frames"/> 读取。
+/// 网页版云原神页面的视频流取帧桥：注入取帧脚本，分配共享内存并交给页面。画面从 <see cref="Frames"/> 读取。
 /// 除 <see cref="Frames"/> 外，只能在 WebView2 所在的 UI 线程上使用
 /// </summary>
 public sealed class WebPageVideoBridge : IDisposable
@@ -113,7 +113,7 @@ public sealed class WebPageVideoBridge : IDisposable
         catch (Exception e) when (e is COMException or InvalidOperationException)
         {
             // 页面已崩溃或正在关闭，不需要通知
-            _logger.LogDebug(e, "通知云原神页面停止取帧失败");
+            _logger.LogDebug(e, "通知网页版云原神页面停止取帧失败");
         }
     }
 
@@ -155,13 +155,13 @@ public sealed class WebPageVideoBridge : IDisposable
                     PostBuffer();
                     break;
                 case "error":
-                    _logger.LogWarning("云原神视频流取帧失败：{Error}", message["message"]?.ToString());
+                    _logger.LogWarning("网页版云原神视频流取帧失败：{Error}", message["message"]?.ToString());
                     break;
             }
         }
         catch (Exception exception) when (exception is JsonException or COMException or InvalidOperationException)
         {
-            _logger.LogDebug(exception, "处理云原神视频流消息失败");
+            _logger.LogDebug(exception, "处理网页版云原神视频流消息失败");
         }
     }
 }

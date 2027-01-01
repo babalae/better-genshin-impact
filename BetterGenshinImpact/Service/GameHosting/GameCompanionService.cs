@@ -25,7 +25,7 @@ public sealed class GameCompanionService(GameRuntimeService runtime, IMaskWindow
     CustomHtmlMaskService customHtmlMaskService, ILogger<GameCompanionService> logger) : IHostedService, IDisposable
 {
     /// <summary>
-    /// 本机和桌面分身的键鼠监听；云原神的键鼠由主程序处理。
+    /// 本机和桌面分身的键鼠监听；网页版云原神的键鼠由主程序处理。
     /// </summary>
     private readonly MouseKeyMonitor _mouseKeyMonitor = new();
 

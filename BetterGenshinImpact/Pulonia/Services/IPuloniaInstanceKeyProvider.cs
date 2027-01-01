@@ -40,7 +40,7 @@ public sealed class PuloniaInstanceKeyProvider : IPuloniaInstanceKeyProvider
         => new(GetInstanceKey(context.InstanceType, context.AccountId));
 
     /// <summary>
-    /// 把进程的角色与所属账号映射到实例键：主程序 <c>primary</c>，桌面分身 <c>child_session</c>，云原神 <c>webview:&lt;账号 ID&gt;</c>。
+    /// 把进程的角色与所属账号映射到实例键：主程序 <c>primary</c>，桌面分身 <c>child_session</c>，网页版云原神 <c>webview:&lt;账号 ID&gt;</c>。
     /// </summary>
     /// <param name="instanceType">进程的角色</param>
     /// <param name="accountId">后台进程所属的账号 ID；主程序为空</param>

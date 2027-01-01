@@ -97,7 +97,7 @@ public sealed class PuloniaGenshinAccountTests : IDisposable
     public void ServerTimeZoneFollowsGeneralConfig(int hours, PuloniaTaskServerTimeZone expected)
         => Assert.Equal(expected, PuloniaServerTime.ToServerTimeZone(TimeSpan.FromHours(hours)));
 
-    /// <summary>实例键与实例目录名：主实例、桌面分身、云原神（小写实例名），目录名把冒号换成短横线。</summary>
+    /// <summary>实例键与实例目录名：主实例、桌面分身、网页版云原神（小写实例名），目录名把冒号换成短横线。</summary>
     [Fact] public void InstanceKeysMapToDirectories()
     {
         Assert.Equal("primary", PuloniaInstanceKeyProvider.GetInstanceKey(BetterGiInstanceType.Primary, null));
@@ -106,11 +106,11 @@ public sealed class PuloniaGenshinAccountTests : IDisposable
         Assert.Equal("primary", PuloniaInstanceKey.ToDirectoryName("primary"));
         Assert.Equal("child_session", PuloniaInstanceKey.ToDirectoryName("child_session"));
         Assert.Equal("webview-小号a", PuloniaInstanceKey.ToDirectoryName("webview:小号a"));
-        Assert.Equal("云原神", PuloniaInstanceKey.DescribeDirectory("webview-小号a"));
+        Assert.Equal("网页版云原神", PuloniaInstanceKey.DescribeDirectory("webview-小号a"));
         // 运行记录的执行实例按实例键显示
         Assert.Equal("本机", PuloniaInstanceKey.Describe("primary"));
         Assert.Equal("桌面分身", PuloniaInstanceKey.Describe("child_session"));
-        Assert.Equal("云原神", PuloniaInstanceKey.Describe("webview:小号a"));
+        Assert.Equal("网页版云原神", PuloniaInstanceKey.Describe("webview:小号a"));
         foreach (var invalid in new[] { "", "webview:", "webview:A", "webview:a/b", "child_session:3", "other" })
             Assert.Throws<PuloniaTaskValidationException>(() => PuloniaInstanceKey.Validate(invalid));
     }

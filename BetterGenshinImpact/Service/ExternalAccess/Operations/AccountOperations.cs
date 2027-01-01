@@ -17,7 +17,7 @@ namespace BetterGenshinImpact.Service.ExternalAccess.Operations;
 /// <param name="Name">名称。</param>
 /// <param name="Uid">UID。</param>
 /// <param name="ServerTimeZone">服务器时区。</param>
-/// <param name="Place">在哪里玩：本机、桌面分身或云原神。</param>
+/// <param name="Place">在哪里玩：本机、桌面分身或网页版云原神。</param>
 /// <param name="State">游戏的状态。</param>
 /// <param name="Activity">正在做的任务；空闲时为 null。</param>
 /// <param name="QueuedRuns">在排队、还没有开始的计划数量。</param>
@@ -42,7 +42,7 @@ public sealed record AccountActivityDto(ActivityKind Kind, string? Id, string? N
 /// <summary>改变账号在哪里玩的参数。</summary>
 /// <param name="Place">在哪里玩。</param>
 public sealed record SetAccountPlaceRequest(
-    [property: Description("在哪里玩：local 本机，会占用鼠标键盘；desktop 桌面分身，不占用鼠标键盘；cloud 云原神，不用安装游戏")] GamePlace Place);
+    [property: Description("在哪里玩：local 本机，会占用鼠标键盘；desktop 桌面分身，不占用鼠标键盘；cloud 网页版云原神，不用安装游戏")] GamePlace Place);
 
 /// <summary>改变后的结果。</summary>
 /// <param name="Place">账号所选的地方。</param>
@@ -86,7 +86,7 @@ public sealed class AccountOperations(AccountReader reader, IPuloniaAccountServi
     public Task<IReadOnlyList<AccountDto>> ListAsync(CancellationToken ct) => reader.ListAsync(ct);
 
     /// <summary>改变账号在哪里玩。</summary>
-    [ExternalOperation("accounts.setPlace", ExternalEffect.Manage, "改变账号在哪里玩：本机、桌面分身或云原神；下次打开游戏时生效，不影响已经打开的游戏",
+    [ExternalOperation("accounts.setPlace", ExternalEffect.Manage, "改变账号在哪里玩：本机、桌面分身或网页版云原神；下次打开游戏时生效，不影响已经打开的游戏",
         Permission = ExternalPermission.Settings)]
     public async Task<AccountPlaceDto> SetPlaceAsync(SetAccountPlaceRequest request, ExternalAccount account, CancellationToken ct)
     {

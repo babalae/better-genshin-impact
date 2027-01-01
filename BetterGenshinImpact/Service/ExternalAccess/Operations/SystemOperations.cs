@@ -74,7 +74,7 @@ public sealed class SystemOperations(
     }
 
     /// <summary>退出软件。</summary>
-    [ExternalOperation("system.shutdown", ExternalEffect.Manage, "退出 BetterGI，全部账号正在运行的任务也会停止，云原神和桌面分身会一并关闭",
+    [ExternalOperation("system.shutdown", ExternalEffect.Manage, "退出 BetterGI，全部账号正在运行的任务也会停止，网页版云原神和桌面分身会一并关闭",
         Permission = ExternalPermission.Shutdown, StartsBackgroundWork = true)]
     public async Task ShutdownAsync(ShutdownRequest request, CancellationToken ct)
     {

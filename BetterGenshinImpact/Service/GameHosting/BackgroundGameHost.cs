@@ -57,7 +57,7 @@ internal sealed class BackgroundGameHost(RootProcessClient client, GameReporter 
     internal const string RunScriptGroupsOperation = "game.runScriptGroups";
 
     /// <summary>
-    /// 把云原神的视频流画面交给主程序直接读取，参数为主程序的进程标识，返回共享内存在主程序中的句柄；没有视频流时为 0。
+    /// 把网页版云原神的视频流画面交给主程序直接读取，参数为主程序的进程标识，返回共享内存在主程序中的句柄；没有视频流时为 0。
     /// </summary>
     internal const string ShareVideoOperation = "game.shareVideo";
 
@@ -161,7 +161,7 @@ internal sealed class BackgroundGameHost(RootProcessClient client, GameReporter 
 
         if (request.Operation == OpenOperation)
         {
-            // 云原神需要登录或排队时一直等待，进度由状态上报
+            // 网页版云原神需要登录或排队时一直等待，进度由状态上报
             await entry.OpenAsync(JsonSerializer.Deserialize<string?>(request.Arguments, ExternalAccessJson.WriteOptions), ct).ConfigureAwait(false);
             return new InvokeResponse();
         }
@@ -259,7 +259,7 @@ internal sealed class BackgroundGameHost(RootProcessClient client, GameReporter 
             await runtime.CloseGameAsync();
         }
 
-        // 没有打开云原神时由这里结束进程；关闭云原神时进程已经开始退出，重复调用不起作用
+        // 没有打开网页版云原神时由这里结束进程；关闭网页版云原神时进程已经开始退出，重复调用不起作用
         RootProcessClient.ShutdownApplication();
     });
 

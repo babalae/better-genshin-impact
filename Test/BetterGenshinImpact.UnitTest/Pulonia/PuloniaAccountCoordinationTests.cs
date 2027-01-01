@@ -14,7 +14,7 @@ namespace BetterGenshinImpact.UnitTest.Pulonia;
 /// </summary>
 public sealed class PuloniaAccountCoordinationTests : IDisposable
 {
-    /// <summary>云原神实例 a 的实例键。</summary>
+    /// <summary>网页版云原神实例 a 的实例键。</summary>
     private const string KeyA = "webview:a";
 
     /// <summary>等待运行结束或条件成立的上限。</summary>
@@ -31,7 +31,7 @@ public sealed class PuloniaAccountCoordinationTests : IDisposable
         var account = (await primaryStore.LoadAccountSettingsAsync()).Accounts[0];
         Assert.Null(primaryStore.GetAccountOccupant(account.Id));
 
-        // 1. 云原神 a 的运行取得占用
+        // 1. 网页版云原神 a 的运行取得占用
         var runId = PuloniaId.NewRunId(DateTimeOffset.Now);
         var held = otherStore.TryAcquireAccountOccupancy(account.Id, Owner(KeyA, runId), out var none);
         Assert.NotNull(held);
@@ -41,7 +41,7 @@ public sealed class PuloniaAccountCoordinationTests : IDisposable
         Assert.Null(primaryStore.TryAcquireAccountOccupancy(account.Id, Owner(PuloniaInstanceKey.Primary, null), out var occupant));
         Assert.Equal((KeyA, runId), (occupant?.InstanceKey, occupant?.RunId));
         Assert.Equal(KeyA, primaryStore.GetAccountOccupant(account.Id)?.InstanceKey);
-        Assert.Equal($"云原神（运行 {runId}）", PuloniaAccountService.DescribeOccupant(occupant!));
+        Assert.Equal($"网页版云原神（运行 {runId}）", PuloniaAccountService.DescribeOccupant(occupant!));
 
         // 3. 释放后文件仍在，但不再算占用，主实例可以取得
         held!.Dispose();
@@ -61,7 +61,7 @@ public sealed class PuloniaAccountCoordinationTests : IDisposable
         Assert.NotNull(held);
 
         // 1. 占用期间：删除前检查与保存都拒绝
-        Assert.Contains("正在云原神", await accounts.CheckAccountRemovalAsync(alt.Id));
+        Assert.Contains("正在网页版云原神", await accounts.CheckAccountRemovalAsync(alt.Id));
         var settings = await accounts.LoadAccountsAsync();
         settings.Accounts.RemoveAll(account => account.Id == alt.Id);
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -119,14 +119,14 @@ public sealed class PuloniaAccountCoordinationTests : IDisposable
         await blocking.Entered.Task.WaitAsync(WaitLimit);
         Assert.Equal(PuloniaInstanceKey.Primary, primaryStore.GetAccountOccupant(my.Id)?.InstanceKey);
 
-        // 2. 云原神 a 为同一账号运行：进入待处理，说明账号正在哪里运行
+        // 2. 网页版云原神 a 为同一账号运行：进入待处理，说明账号正在哪里运行
         var refused = await RunAsync(other, new PuloniaTaskRequest { PlanId = plan.Id });
         Assert.Equal(PuloniaTaskRunStatus.NeedsAttention, refused.Status);
         Assert.Contains("正在本机", refused.Message);
         Assert.Contains("同一账号不能同时在两处运行", refused.Message);
         Assert.Equal(0, otherExecutor.Executions);
 
-        // 3. 主实例结束并释放占用后，云原神 a 可以运行
+        // 3. 主实例结束并释放占用后，网页版云原神 a 可以运行
         blocking.Release.SetResult();
         Assert.Equal(PuloniaTaskRunStatus.Succeeded, (await primary.WaitForCompletionAsync(first).WaitAsync(WaitLimit)).Status);
         await WaitUntilAsync(() => primaryStore.GetAccountOccupant(my.Id) is null);

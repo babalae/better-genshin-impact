@@ -136,7 +136,7 @@ public static class AgentWaitingTexts
         ], OnlyWhileRunning: true)
     ];
 
-    /// <summary>在桌面分身或云原神里操作键鼠：不占用用户的鼠标，不用提醒。</summary>
+    /// <summary>在桌面分身或网页版云原神里操作键鼠：不占用用户的鼠标，不用提醒。</summary>
     public static readonly string[] RemoteInput = ["正在用肉垫按键盘"];
 
     /// <summary>用户在回复途中又发了一句，助手停下来先处理它。</summary>

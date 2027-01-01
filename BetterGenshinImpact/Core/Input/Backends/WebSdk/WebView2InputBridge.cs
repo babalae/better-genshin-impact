@@ -151,7 +151,7 @@ public sealed class WebView2InputBridge : IWebInputBridge, IDisposable
         ArgumentException.ThrowIfNullOrEmpty(method);
         if (_disposed)
         {
-            throw new InvalidOperationException("云原神 WebView2 输入桥已释放");
+            throw new InvalidOperationException("网页版云原神 WebView2 输入桥已释放");
         }
 
         var json = JsonConvert.SerializeObject(new { channel = RequestChannel, method, args });
@@ -283,7 +283,7 @@ public sealed class WebView2InputBridge : IWebInputBridge, IDisposable
             // 页面已关闭或正在导航。调用方已经返回，只能记录
             if (ShouldWarn(ref _lastPostWarnTicks))
             {
-                Logger.LogWarning("云原神 SDK 调用投递失败：{Method}，{Error}", method, e.Message);
+                Logger.LogWarning("网页版云原神 SDK 调用投递失败：{Method}，{Error}", method, e.Message);
             }
         }
     }
@@ -309,7 +309,7 @@ public sealed class WebView2InputBridge : IWebInputBridge, IDisposable
         // 页面断开由宿主的状态轮询发现，这里只记录调用错误
         if (ShouldWarn(ref _lastErrorWarnTicks))
         {
-            Logger.LogWarning("云原神 SDK 调用失败：{Method}，{Error}",
+            Logger.LogWarning("网页版云原神 SDK 调用失败：{Method}，{Error}",
                 message.Value<string>("method") ?? string.Empty,
                 message.Value<string>("error") ?? "未知错误");
         }

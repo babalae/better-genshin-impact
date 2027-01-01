@@ -22,10 +22,10 @@ public sealed class PuloniaRunOverviewTests : IDisposable
     /// <summary>主实例（本实例）的实例键。</summary>
     private const string Primary = PuloniaInstanceKey.Primary;
 
-    /// <summary>云原神实例“a”的实例键。</summary>
+    /// <summary>网页版云原神实例“a”的实例键。</summary>
     private static readonly string KeyA = PuloniaInstanceKey.ForWebView("a");
 
-    /// <summary>云原神实例“b”的实例键。</summary>
+    /// <summary>网页版云原神实例“b”的实例键。</summary>
     private static readonly string KeyB = PuloniaInstanceKey.ForWebView("b");
 
     /// <summary>
@@ -165,7 +165,7 @@ public sealed class PuloniaRunOverviewTests : IDisposable
         // 2. 执行记录页显示说明，文件修好后清除
         var vm = new PuloniaTaskHistoryViewModel(service, store, overview);
         await vm.RefreshAsync();
-        Assert.Contains("云原神", vm.StatusMessage);
+        Assert.Contains("网页版云原神", vm.StatusMessage);
         Assert.Contains("无法读取", vm.StatusMessage);
         Assert.Equal(queued.RunId, Assert.Single(vm.Runs).RunId);
         await otherStore.SaveStateAsync(KeyB, new PuloniaTaskState());

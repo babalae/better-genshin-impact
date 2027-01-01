@@ -99,7 +99,7 @@ public sealed class GameRuntimeService
     public string? LastStartError { get; private set; }
 
     /// <summary>
-    /// 启动后又失去了游戏：游戏已退出，或云原神断线。重新启动或主动停止后为 false
+    /// 启动后又失去了游戏：游戏已退出，或网页版云原神断线。重新启动或主动停止后为 false
     /// </summary>
     public bool IsLost { get; private set; }
 
@@ -230,7 +230,7 @@ public sealed class GameRuntimeService
     }
 
     /// <summary>
-    /// 关闭游戏。本地游戏：截图器会在下一次调度时发现游戏已退出并自动停止；云原神：先停止截图器，再退出并关闭窗口
+    /// 关闭游戏。本地游戏：截图器会在下一次调度时发现游戏已退出并自动停止；网页版云原神：先停止截图器，再退出并关闭窗口
     /// </summary>
     public Task CloseGameAsync()
     {

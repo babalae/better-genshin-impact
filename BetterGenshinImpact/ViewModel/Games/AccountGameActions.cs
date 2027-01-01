@@ -115,7 +115,7 @@ public sealed class AccountGameActions
     };
 
     /// <summary>
-    /// 用户自己打开账号的游戏，等到能够操作；云原神会直接显示窗口。启动页会显示失败原因，所以失败时不弹窗。
+    /// 用户自己打开账号的游戏，等到能够操作；网页版云原神会直接显示窗口。启动页会显示失败原因，所以失败时不弹窗。
     /// </summary>
     /// <param name="accountId">账号 ID</param>
     /// <returns>是否已经打开</returns>
@@ -307,9 +307,9 @@ public sealed class AccountGameActions
     }
 
     /// <summary>
-    /// 打开云原神的视频流画面，用于预览。
+    /// 打开网页版云原神的视频流画面，用于预览。
     /// </summary>
-    /// <param name="accountId">在云原神玩的账号 ID</param>
+    /// <param name="accountId">在网页版云原神玩的账号 ID</param>
     /// <returns>画面，由调用方释放；现在没有视频流时为 null</returns>
     public async Task<WebPageVideoView?> OpenVideoAsync(string accountId)
     {
@@ -320,7 +320,7 @@ public sealed class AccountGameActions
         catch (Exception exception)
         {
             // 刚关闭、正在换页面等，下一次再打开
-            _logger.LogTrace(exception, "打开云原神的视频流画面失败");
+            _logger.LogTrace(exception, "打开网页版云原神的视频流画面失败");
             return null;
         }
     }
