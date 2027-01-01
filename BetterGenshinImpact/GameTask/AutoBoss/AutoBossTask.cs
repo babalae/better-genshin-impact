@@ -410,10 +410,10 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     {
         var page = new BvPage(_runtime, _ct);
         //树脂图标
-        // 当新老深渊都有战绩时，左边界需要放宽到 900
+        // 当新老深渊都有战绩时图标会左移，搜索范围见 ResinRecognition.TopBarSearchRect1080P
         var resinIconLocator = page
             .Locator(LoadRecognitionObject("OriginalResinTopIcon"))
-            .WithRoi(ScaleRect(900, 25, 880, 50));
+            .WithRoi(ScaleRect(ResinRecognition.TopBarSearchRect1080P));
         
         await page.Flow()
             .Do((Action)(() =>
@@ -426,8 +426,8 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
             }))
             .UntilAny(BuildBigMapLocators(page))
             .WaitUntil(resinIconLocator)
-            // 树脂详情弹窗随图标左移，扫描区左边界与新图标 ROI 对齐，右边界保持不变
-            .Click().UntilAnyText(new[] { "全部恢复", "原粹树脂已完全恢复" }, ScaleRect(900, 75, 900, 200))
+            // 详情弹窗跟随树脂图标左右移动，OCR 范围需覆盖图标搜索范围
+            .Click().UntilAnyText(new[] { "全部恢复", "原粹树脂已完全恢复" }, ScaleRect(880, 75, 920, 200))
             .Run();
 
         //根据树脂图标位置偏移，计算出体力恢复时间的弹窗位置
@@ -647,7 +647,7 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
 
         var openButtonLocator = page.Locator(LoadRecognitionObject("OpenResinSupplementPaneButton"))
             // 浓缩树脂为 0 时顶栏不显示浓缩条目，"+"按钮随原粹药丸整体左移，搜索区与图标 ROI 保持一致
-            .WithRoi(ScaleRect(900, 25, 880, 50))
+            .WithRoi(ScaleRect(ResinRecognition.TopBarSearchRect1080P))
             .WithRetryInterval(300);
 
         try
@@ -1702,6 +1702,14 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     private Rect ScaleRect(int x, int y, int width, int height)
     {
         return new Rect(ScaleX(x), ScaleY(y), ScaleX(width), ScaleY(height));
+    }
+
+    /// <summary>
+    /// 将 1080P 基准矩形缩放到当前资源比例。
+    /// </summary>
+    private Rect ScaleRect(Rect rect)
+    {
+        return ScaleRect(rect.X, rect.Y, rect.Width, rect.Height);
     }
 
     /// <summary>
