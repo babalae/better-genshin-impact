@@ -20,6 +20,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Xml.Linq;
 using BetterGenshinImpact.Service.Model.MirrorChyan;
 using Wpf.Ui.Violeta.Controls;
 
@@ -331,10 +332,87 @@ public class UpdateService : IUpdateService
         }
         catch (Exception e)
         {
-            _ = e;
+            _logger.LogWarning(e, "通过 GitHub API 获取更新日志失败，尝试 releases.atom 回退");
+        }
+
+        // API 匿名调用受出口 IP 限额（60 次/小时）影响，失败后回退非 API 的订阅源
+        try
+        {
+            string? atomHtml = await GetReleaseHtmlFromAtomAsync();
+            if (!string.IsNullOrWhiteSpace(atomHtml))
+            {
+                return atomHtml;
+            }
+        }
+        catch (Exception e)
+        {
+            _logger.LogWarning(e, "通过 releases.atom 获取更新日志失败");
         }
 
         return GetReleaseMarkdownHtmlFallback();
+    }
+
+    /// <summary>
+    /// 通过 GitHub releases.atom 获取最新一条 Release 的更新日志 HTML，不受 API 匿名限额影响。
+    /// </summary>
+    /// <returns>更新日志 HTML；无有效条目或正文时返回 null</returns>
+    private async Task<string?> GetReleaseHtmlFromAtomAsync()
+    {
+        var httpClient = _httpClientFactory.CreateClient(HttpClientNames.Default);
+        string xml = await httpClient.GetStringAsync(
+            "https://github.com/babalae/better-genshin-impact/releases.atom");
+
+        XDocument doc = XDocument.Parse(xml);
+        XNamespace ns = "http://www.w3.org/2005/Atom";
+        XElement? entry = doc.Root?.Element(ns + "entry");
+        if (entry == null)
+        {
+            return null;
+        }
+
+        string title = entry.Element(ns + "title")?.Value ?? "最新版本";
+        string link = entry.Element(ns + "link")?.Attribute("href")?.Value
+                      ?? "https://github.com/babalae/better-genshin-impact/releases/latest";
+        // atom 的 content type="html" 解码后本身就是 HTML 片段
+        string contentHtml = entry.Element(ns + "content")?.Value ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(contentHtml))
+        {
+            return null;
+        }
+
+        string titleHtml = WebUtility.HtmlEncode(title);
+        string linkHtml = WebUtility.HtmlEncode(link);
+        return
+            $$"""
+             <!DOCTYPE html>
+             <html lang="zh">
+             <head>
+                 <meta charset="UTF-8">
+                 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                 <title>更新日志</title>
+                 <style>
+                     body {
+                         background-color: #212121;
+                         color: #f0f0f0;
+                         font-family: "Microsoft YaHei", "Segoe UI", Arial, sans-serif;
+                         margin: 0;
+                         padding: 24px 32px;
+                         line-height: 1.7;
+                     }
+                     h3 { margin-top: 0; font-size: 20px; }
+                     a { color: #4da3ff; }
+                     ul { padding-left: 22px; }
+                     code { background-color: #333; padding: 2px 5px; border-radius: 3px; }
+                     .tip { color: #9e9e9e; font-size: 12px; margin-bottom: 12px; }
+                 </style>
+             </head>
+             <body>
+                 <div class="tip">GitHub API 暂不可用，内容来自 Release 订阅源（完整版：<a href="{{linkHtml}}" target="_blank">GitHub Release</a>）</div>
+                 <h3>{{titleHtml}}</h3>
+                 <div class="content">{{contentHtml}}</div>
+             </body>
+             </html>
+             """;
     }
 
     private string GetReleaseMarkdownHtmlFallback()
