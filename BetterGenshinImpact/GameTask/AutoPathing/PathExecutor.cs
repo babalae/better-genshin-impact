@@ -760,13 +760,13 @@ public partial class PathExecutor
             return false;
         }
 
-        //打开大地图操作
-        await tpTask.OpenBigMapUi();
         bool changeBigMap = false;
         string adventurersGuildCountry =
             _config.AccountGeneralConfig.AutoFetchDispatchAdventurersGuildCountry;
         if (!RunnerContext.Instance.isAutoFetchDispatch && adventurersGuildCountry != "无" && !string.IsNullOrEmpty(adventurersGuildCountry))
         {
+            // 只有检查派遣奖励才需要提前开图，传送本身会负责打开地图。
+            await tpTask.OpenBigMapUi();
             using var ra1 = _runtime.CaptureToRectArea();
             var textRect = new Rect(60, 20, 160, 260);
             using var textMat = new Mat(ra1.SrcMat, textRect);
