@@ -115,18 +115,34 @@ public partial class FeedWindowViewModel : ViewModel
         IsGlobalServerSelected = true;
     }
 
+    /// <summary>复制用户点击的单个兑换码。</summary>
+    /// <param name="code">当前标签显示的兑换码。</param>
     [RelayCommand]
-    private void CopyItemCodes(FeedItem item)
+    private void CopyCode(string? code)
+    {
+        if (!string.IsNullOrWhiteSpace(code))
+            CopyCodesToClipboard(code);
+    }
+
+    /// <summary>按原顺序逐行复制当前条目的全部兑换码。</summary>
+    /// <param name="item">包含兑换码的动态条目。</param>
+    [RelayCommand]
+    private void CopyItemCodes(FeedItem? item)
+    {
+        if (item?.Codes is { Count: > 0 } codes)
+            CopyCodesToClipboard(string.Join("\n", codes));
+    }
+
+    /// <summary>将兑换码写入剪贴板并提示复制结果。</summary>
+    /// <param name="text">单个兑换码或按行拼接的多个兑换码。</param>
+    private static void CopyCodesToClipboard(string text)
     {
         try
         {
-            if (item?.Codes != null && item.Codes.Any())
-            {
-                var codes = string.Join("\n", item.Codes);
-                UIDispatcherHelper.Invoke(() => Clipboard.SetDataObject(codes));
-                RedeemCodeManager.AddNotDetectClipboardText(codes);
-                Toast.Information(I18nService.Instance.Translate("兑换码已复制到剪贴板"));
-            }
+            UIDispatcherHelper.Invoke(() => Clipboard.SetDataObject(text));
+            // 按实际复制的整段文本登记，避免主窗口再次激活时提示自动兑换。
+            RedeemCodeManager.AddNotDetectClipboardText(text);
+            Toast.Information(I18nService.Instance.Translate("兑换码已复制到剪贴板"));
         }
         catch (Exception ex)
         {

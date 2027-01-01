@@ -2831,6 +2831,7 @@
   "点击后按下快捷键；Delete / Backspace / Esc 清空。键鼠监听支持鼠标侧键": "Click, then press a hotkey. Use Delete / Backspace / Esc to clear. Keyboard and mouse monitoring supports side mouse buttons.",
   "点击后按下快捷键；Delete / Backspace / Esc 清空。键鼠监听支持鼠标侧键。": "Click, then press a hotkey. Use Delete / Backspace / Esc to clear. Keyboard and mouse monitoring supports side mouse buttons.",
   "点击后按下要发送的键": "Click, then press the key to send",
+  "点击复制此兑换码": "Click to copy this redemption code",
   "点击对话框确认按钮之前的延迟（毫秒）": "Delay Before Clicking Dialog Confirm (ms)",
   "点击显示游戏窗口": "Click to show the game window",
   "点击查看 Javascript 脚本使用与编写教程": "View the JavaScript scripting tutorial",
