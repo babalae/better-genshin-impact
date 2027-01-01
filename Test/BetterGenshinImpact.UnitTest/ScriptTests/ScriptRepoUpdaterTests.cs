@@ -451,6 +451,9 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
     [InlineData("""{"saved_files":[". /"]}""")]
     [InlineData("""{"saved_files":["data/. ./"]}""")]
     [InlineData("""{"saved_files":["data/.. /"]}""")]
+    [InlineData("""{"main":"../outside.json","saved_files":["*.js"]}""")]
+    [InlineData("""{"main":"C:/outside.js"}""")]
+    [InlineData("""{"main":".","saved_files":["*.js"]}""")]
     public void InvalidManifest_LeavesOldScriptIntact(string? manifest)
     {
         Write(Source, "js/a/main.js", "// new");
@@ -539,6 +542,46 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
         Assert.Equal("saved", File.ReadAllText(progress));
     }
 
+    /// <summary>指定 runner.js 后，main.js 是普通用户模块，通配或显式声明都应保留。</summary>
+    [Theory]
+    [InlineData("*.js")]
+    [InlineData("*.*")]
+    [InlineData("main.js")]
+    [InlineData(@"^main\.js$")]
+    public void CustomEntry_KeepsUserMainModule(string pattern)
+    {
+        var next = JsonSerializer.Serialize(new { main = "runner.js", saved_files = new[] { pattern } });
+        Write(Source, "js/a/manifest.json", next);
+        Write(Source, "js/a/runner.js", "// new entry");
+        var manifest = Write(Scripts, "a/manifest.json", """{"main":"runner.js","version":"1"}""");
+        var entry = Write(Scripts, "a/runner.js", "// old entry");
+        var module = Write(Scripts, "a/main.js", "// user module");
+
+        Assert.Equal((1, 0), Update("js/a"));
+        Assert.Equal("// user module", File.ReadAllText(module));
+        Assert.Equal("// new entry", File.ReadAllText(entry));
+        Assert.Equal(next, File.ReadAllText(manifest));
+        Assert.Empty(Directory.GetDirectories(Backups));
+    }
+
+    /// <summary>缺失或空白的 main 仍使用默认入口，不能由宽泛通配回写旧版本。</summary>
+    [Theory]
+    [InlineData("""{"saved_files":["*.js"]}""")]
+    [InlineData("""{"main":null,"saved_files":["*.js"]}""")]
+    [InlineData("""{"main":"  ","saved_files":["*.js"]}""")]
+    [InlineData("""{"main":"main.js","saved_files":["*.js"]}""")]
+    public void DefaultEntry_KeepsNewMainAndUserModules(string next)
+    {
+        Write(Source, "js/a/manifest.json", next);
+        Write(Source, "js/a/main.js", "// new entry");
+        var entry = Write(Scripts, "a/main.js", "// old entry");
+        var module = Write(Scripts, "a/user.js", "// user module");
+
+        Assert.Equal((1, 0), Update("js/a"));
+        Assert.Equal("// new entry", File.ReadAllText(entry));
+        Assert.Equal("// user module", File.ReadAllText(module));
+    }
+
     /// <summary>自定义入口相对路径忽略大小写，其他命中文件照常保留。</summary>
     [Fact]
     public void BroadGlob_ProtectsCustomEntryOnly()
@@ -555,15 +598,16 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
 
     /// <summary>显式指定清单或入口与更新要求冲突，不能静默删掉旧文件，也不能回写旧版本后报成功。</summary>
     [Theory]
-    [InlineData("MANIFEST.json")]
-    [InlineData("main.js")]
-    [InlineData(@"^main\.js$")]
-    [InlineData("lib/start.js")]
-    public void ConflictingProjectFile_StopsBeforeDeletion(string pattern)
+    [InlineData("MANIFEST.json", "lib/start.js")]
+    [InlineData("main.js", "main.js")]
+    [InlineData(@"^main\.js$", "main.js")]
+    [InlineData("main.js", " ")]
+    [InlineData("lib/start.js", "lib/start.js")]
+    public void ConflictingProjectFile_StopsBeforeDeletion(string pattern, string entry)
     {
-        var next = new { main = "lib/start.js", saved_files = new[] { "*.json", pattern } };
+        var next = new { main = entry, saved_files = new[] { "*.json", pattern } };
         Write(Source, "js/a/manifest.json", JsonSerializer.Serialize(next));
-        Write(Source, "js/a/lib/start.js", "// new");
+        Write(Source, "js/a/" + (string.IsNullOrWhiteSpace(entry) ? "main.js" : entry), "// new");
         var manifest = Write(Scripts, "a/manifest.json", "{}");
         var main = Write(Scripts, "a/main.js", "// old");
         var custom = Write(Scripts, "a/lib/start.js", "// user");

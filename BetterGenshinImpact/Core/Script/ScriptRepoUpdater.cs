@@ -3305,14 +3305,18 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
             ? ReadFileFromGitRepository(repoPath, manifestPath) ?? throw new IOException($"无法读取脚本清单: {manifestPath}")
             : File.ReadAllText(SafePath.Combine(repoPath, manifestPath));
         var manifest = Manifest.FromJson(content);
+        // 只保护待检出版本的实际入口。声明自定义入口时，main.js 可以是用户维护的普通模块。
+        // 非空入口必须在脚本目录内，即使没有保存规则也不能忽略不安全的路径后删除旧目录。
+        var main = string.IsNullOrWhiteSpace(manifest.Main) ? "main.js" : manifest.Main;
+        var entryPath = SafePath.Combine(scriptUserPath, main);
         var patterns = manifest.SavedFiles ?? throw new InvalidDataException("saved_files 不能为 null。");
         if (patterns.Length == 0)
             return null;
 
-        // 清单和入口必须与待检出的版本一致。兼容未声明 main 的旧清单及使用相对路径的自定义入口。
-        var projectFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "manifest.json", "main.js" };
-        if (SafePath.IsSafeRelativePath(manifest.Main))
-            projectFiles.Add(Path.GetRelativePath(scriptUserPath, SafePath.Combine(scriptUserPath, manifest.Main)));
+        var projectFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "manifest.json", Path.GetRelativePath(scriptUserPath, entryPath)
+        };
 
         // 备份目录在实际复制文件时才创建，重叠的规则只需复制一次。
         var sessionDir = Path.Combine(backupRoot, $"{DateTime.Now:yyyyMMdd-HHmmss}-{ShortId.Create(null, 8)}");
