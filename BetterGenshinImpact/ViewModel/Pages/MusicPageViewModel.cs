@@ -57,6 +57,8 @@ public partial class MusicPageViewModel : ViewModel
     private int _autoPickSuppressionCount;
     private bool _autoPickOriginalEnabled;
     private bool _guidedAutoPickSuppressed;
+    private Task? _lastRecordedSessionTask;
+    private int _lastRecordedQueueIndex = -1;
 
     public MusicPageViewModel(
         IMusicLibraryService libraryService,
@@ -92,8 +94,14 @@ public partial class MusicPageViewModel : ViewModel
             SelectedMusicFolder = Config.MusicConfig.MusicFolder;
         }
 
+        _showFavoritesOnly = _stateStore.State.FavoritesOnly;
+        _selectedSortOption = SortOptions.FirstOrDefault(x =>
+                                  string.Equals(x.Key, _stateStore.State.SortMode, StringComparison.OrdinalIgnoreCase))
+                              ?? SortOptions[0];
+
         MusicItemsView = CollectionViewSource.GetDefaultView(MusicItems);
         MusicItemsView.Filter = FilterMusicItem;
+        ApplyMusicSort();
         MusicItems.CollectionChanged += OnMusicItemsCollectionChanged;
 
         Profiles = profileService.Profiles;
@@ -158,6 +166,31 @@ public partial class MusicPageViewModel : ViewModel
     public ObservableCollection<string> FormatFilters { get; } = ["全部格式"];
 
     public ObservableCollection<string> InstrumentFilters { get; } = ["全部乐器"];
+
+    public IReadOnlyList<MusicSortOption> SortOptions { get; } =
+    [
+        new MusicSortOption(MusicSortMode.FavoriteFirst, nameof(MusicSortMode.FavoriteFirst), "收藏优先"),
+        new MusicSortOption(MusicSortMode.RecentlyPlayed, nameof(MusicSortMode.RecentlyPlayed), "最近演奏"),
+        new MusicSortOption(MusicSortMode.MostPlayed, nameof(MusicSortMode.MostPlayed), "演奏最多"),
+        new MusicSortOption(MusicSortMode.Name, nameof(MusicSortMode.Name), "默认名称")
+    ];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FavoritesFilterAppearance))]
+    [NotifyPropertyChangedFor(nameof(FavoritesFilterButtonText))]
+    [NotifyPropertyChangedFor(nameof(EmptyFilterMessage))]
+    private bool _showFavoritesOnly;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FavoritesFilterButtonText))]
+    private int _favoriteCount;
+
+    [ObservableProperty]
+    private MusicSortOption _selectedSortOption;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEmptyFilteredView))]
+    private bool _hasVisibleMusicItems;
 
     [ObservableProperty]
     private PerformanceScore? _selectedMusicItem;
@@ -233,7 +266,22 @@ public partial class MusicPageViewModel : ViewModel
     private bool _isRefreshing;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEmptyFilteredView))]
     private bool _hasMusicItems;
+
+    public bool IsEmptyFilteredView => HasMusicItems && !HasVisibleMusicItems;
+
+    public ControlAppearance FavoritesFilterAppearance => ShowFavoritesOnly
+        ? ControlAppearance.Primary
+        : ControlAppearance.Secondary;
+
+    public string FavoritesFilterButtonText => FavoriteCount > 0
+        ? $"仅收藏 ({FavoriteCount})"
+        : "仅收藏";
+
+    public string EmptyFilterMessage => ShowFavoritesOnly
+        ? "还没有收藏曲目，点击曲目右侧星标即可收藏置顶。"
+        : "没有符合当前筛选条件的曲目。";
 
     [ObservableProperty]
     private string _libraryStatusText = "尚未扫描曲谱目录";
@@ -356,17 +404,77 @@ public partial class MusicPageViewModel : ViewModel
 
     partial void OnSearchTextChanged(string value)
     {
-        MusicItemsView.Refresh();
+        RefreshLibraryView();
     }
 
     partial void OnSelectedFormatFilterChanged(string value)
     {
-        MusicItemsView.Refresh();
+        RefreshLibraryView();
     }
 
     partial void OnSelectedInstrumentFilterChanged(string value)
     {
-        MusicItemsView.Refresh();
+        RefreshLibraryView();
+    }
+
+    partial void OnShowFavoritesOnlyChanged(bool value)
+    {
+        _stateStore.State.FavoritesOnly = value;
+        _stateStore.Save();
+        RefreshLibraryView();
+        if (value
+            && _playbackService.Snapshot.State == MusicPlaybackState.Stopped
+            && !IsGuidedPlaying
+            && (SelectedMusicItem == null || !SelectedMusicItem.IsFavorite))
+        {
+            var firstFavorite = MusicItemsView.Cast<PerformanceScore>().FirstOrDefault();
+            if (firstFavorite != null)
+            {
+                SelectedMusicItem = firstFavorite;
+            }
+        }
+    }
+
+    partial void OnSelectedSortOptionChanged(MusicSortOption value)
+    {
+        if (value == null)
+        {
+            return;
+        }
+
+        _stateStore.State.SortMode = value.Key;
+        _stateStore.Save();
+        ApplyMusicSort();
+    }
+
+    [RelayCommand]
+    private void ToggleFavoritesOnly()
+    {
+        ShowFavoritesOnly = !ShowFavoritesOnly;
+    }
+
+    [RelayCommand]
+    private void ToggleFavorite(PerformanceScore? score)
+    {
+        if (score == null)
+        {
+            return;
+        }
+
+        score.IsFavorite = !score.IsFavorite;
+        SavePreference(score);
+        _stateStore.Save();
+        UpdateFavoriteCount();
+        RefreshLibraryView();
+
+        if (ShowFavoritesOnly && !score.IsFavorite && ReferenceEquals(SelectedMusicItem, score))
+        {
+            var nextVisible = MusicItemsView.Cast<PerformanceScore>().FirstOrDefault();
+            if (nextVisible != null)
+            {
+                SelectedMusicItem = nextVisible;
+            }
+        }
     }
 
     partial void OnUseBackgroundInputChanged(bool value)
@@ -631,6 +739,7 @@ public partial class MusicPageViewModel : ViewModel
             }
 
             RebuildFilters();
+            UpdateFavoriteCount();
 
             if (isSelectedTrack)
             {
@@ -941,10 +1050,12 @@ public partial class MusicPageViewModel : ViewModel
                 MusicItems.Add(score);
             }
 
+            RebuildFilters();
+            UpdateFavoriteCount();
             SelectedMusicItem = MusicItems.FirstOrDefault(x =>
                                     string.Equals(x.FullPath, selectedPath, StringComparison.OrdinalIgnoreCase))
+                                ?? MusicItemsView.Cast<PerformanceScore>().FirstOrDefault()
                                 ?? MusicItems.FirstOrDefault();
-            RebuildFilters();
             if (_playbackService.Snapshot.State == MusicPlaybackState.Stopped)
             {
                 RestorePlaybackState();
@@ -1038,25 +1149,39 @@ public partial class MusicPageViewModel : ViewModel
             StopGuidedSession("已切换到自动演奏");
         }
 
-        if (SelectedMusicItem is not { IsValid: true })
+        // 播放队列应与用户当前看到的筛选结果保持一致，上一首、下一首和自动续播都使用该快照。
+        var visibleItems = MusicItemsView.Cast<PerformanceScore>().ToList();
+        if (SelectedMusicItem is { IsValid: false } && visibleItems.Contains(SelectedMusicItem))
         {
             _snackbarService.Show(
                 "无法播放",
-                SelectedMusicItem?.Error ?? "请选择一首有效曲谱。",
+                SelectedMusicItem.Error ?? "请选择一首有效曲谱。",
                 ControlAppearance.Danger,
                 null,
                 TimeSpan.FromSeconds(4));
             return;
         }
 
-        SaveAllPreferences();
-        // 播放队列应与用户当前看到的筛选结果保持一致，上一首、下一首和自动续播都使用该快照。
-        var queue = MusicItemsView.Cast<PerformanceScore>().Where(x => x.IsValid).ToList();
-        var startIndex = queue.IndexOf(SelectedMusicItem);
+        var queue = visibleItems.Where(x => x.IsValid).ToList();
+        var startIndex = ResolvePlaybackStartIndex(queue, SelectedMusicItem);
         if (startIndex < 0)
         {
+            _snackbarService.Show(
+                "无法播放",
+                SelectedMusicItem?.Error ?? "当前筛选列表没有可播放的曲谱。",
+                ControlAppearance.Danger,
+                null,
+                TimeSpan.FromSeconds(4));
             return;
         }
+
+        var startTrack = queue[startIndex];
+        if (!ReferenceEquals(SelectedMusicItem, startTrack))
+        {
+            SelectedMusicItem = startTrack;
+        }
+
+        SaveAllPreferences();
 
         var options = new MusicPlaybackOptions
         {
@@ -1068,7 +1193,7 @@ public partial class MusicPageViewModel : ViewModel
                 : null,
             AutoSwitchInstrument = Config.MusicConfig.AutoSwitchInstrument,
             StartPosition = restoreSavedPosition
-                ? GetSavedPlaybackPosition(SelectedMusicItem)
+                ? GetSavedPlaybackPosition(startTrack)
                 : TimeSpan.Zero
         };
 
@@ -1285,6 +1410,7 @@ public partial class MusicPageViewModel : ViewModel
             CurrentTrackName = musicItem.DisplayTitle;
             CurrentMusicItem = musicItem;
             var previewNote = options.PreviewSize > 0 ? $"，后续预览 {options.PreviewSize} 次" : string.Empty;
+            RecordTrackPlayed(musicItem);
             _snackbarService.Show(
                 "练习模式已开始",
                 $"共 {session.SegmentCount} 段，每段 {options.SegmentSize} 次按键{previewNote}；按 Esc 退出。",
@@ -1427,6 +1553,7 @@ public partial class MusicPageViewModel : ViewModel
             return false;
         }
 
+        var matchesFavorite = !ShowFavoritesOnly || score.IsFavorite;
         var matchesSearch = string.IsNullOrWhiteSpace(SearchText)
                             || score.DisplayTitle.Contains(SearchText, StringComparison.OrdinalIgnoreCase)
                             || score.Author.Contains(SearchText, StringComparison.OrdinalIgnoreCase)
@@ -1438,7 +1565,7 @@ public partial class MusicPageViewModel : ViewModel
                                 || SelectedInstrumentFilter == "全部乐器"
                                 || score.Instrument.Split(',', StringSplitOptions.TrimEntries)
                                     .Contains(SelectedInstrumentFilter, StringComparer.OrdinalIgnoreCase);
-        return matchesSearch && matchesFormat && matchesInstrument;
+        return matchesFavorite && matchesSearch && matchesFormat && matchesInstrument;
     }
 
     private void RebuildFilters()
@@ -1471,7 +1598,7 @@ public partial class MusicPageViewModel : ViewModel
                                    && InstrumentFilters.Contains(selectedInstrument)
             ? selectedInstrument
             : "全部乐器";
-        MusicItemsView.Refresh();
+        RefreshLibraryView();
     }
 
     private void SaveSelectedPreference()
@@ -1501,8 +1628,131 @@ public partial class MusicPageViewModel : ViewModel
         {
             OutputProfileName = score.OutputProfileName,
             Transpose = score.Transpose,
-            DisabledTrackIndexes = score.Tracks.Where(x => !x.IsEnabled).Select(x => x.Index).ToList()
+            DisabledTrackIndexes = score.Tracks.Where(x => !x.IsEnabled).Select(x => x.Index).ToList(),
+            IsFavorite = score.IsFavorite,
+            PlayCount = score.PlayCount,
+            LastPlayedAt = score.LastPlayedAt
         };
+    }
+
+    private void RecordTrackPlayed(PerformanceScore score)
+    {
+        score.PlayCount++;
+        score.LastPlayedAt = DateTime.UtcNow;
+        SavePreference(score);
+        _stateStore.Save();
+        if (SelectedSortOption.Mode is MusicSortMode.RecentlyPlayed or MusicSortMode.MostPlayed)
+        {
+            RefreshLibraryView();
+        }
+    }
+
+    private void ApplyMusicSort()
+    {
+        if (MusicItemsView is ListCollectionView listCollectionView)
+        {
+            listCollectionView.CustomSort = new MusicScoreComparer(SelectedSortOption.Mode);
+        }
+        else
+        {
+            MusicItemsView.Refresh();
+        }
+
+        UpdateVisibleItemsFlag();
+    }
+
+    private void RefreshLibraryView()
+    {
+        MusicItemsView.Refresh();
+        UpdateVisibleItemsFlag();
+    }
+
+    private void UpdateVisibleItemsFlag()
+    {
+        HasVisibleMusicItems = !MusicItemsView.IsEmpty;
+    }
+
+    private void UpdateFavoriteCount()
+    {
+        FavoriteCount = MusicItems.Count(x => x.IsFavorite);
+    }
+
+    internal static int ResolvePlaybackStartIndex(
+        IReadOnlyList<PerformanceScore> queue,
+        PerformanceScore? selected)
+    {
+        if (queue.Count == 0)
+        {
+            return -1;
+        }
+
+        if (selected != null)
+        {
+            for (var i = 0; i < queue.Count; i++)
+            {
+                if (ReferenceEquals(queue[i], selected))
+                {
+                    return i;
+                }
+            }
+        }
+
+        return 0;
+    }
+
+    internal static int CompareScores(PerformanceScore? left, PerformanceScore? right, MusicSortMode mode)
+    {
+        if (ReferenceEquals(left, right))
+        {
+            return 0;
+        }
+
+        if (left == null)
+        {
+            return -1;
+        }
+
+        if (right == null)
+        {
+            return 1;
+        }
+
+        int result = mode switch
+        {
+            MusicSortMode.FavoriteFirst => right.IsFavorite.CompareTo(left.IsFavorite),
+            MusicSortMode.RecentlyPlayed => CompareLastPlayedDescending(left, right),
+            MusicSortMode.MostPlayed => ComparePlayCountDescending(left, right),
+            _ => 0
+        };
+
+        if (result != 0)
+        {
+            return result;
+        }
+
+        if (mode is MusicSortMode.RecentlyPlayed or MusicSortMode.MostPlayed)
+        {
+            result = right.IsFavorite.CompareTo(left.IsFavorite);
+            if (result != 0)
+            {
+                return result;
+            }
+        }
+
+        return StringComparer.OrdinalIgnoreCase.Compare(left.RelativePath, right.RelativePath);
+    }
+
+    private static int CompareLastPlayedDescending(PerformanceScore left, PerformanceScore right)
+    {
+        var leftTicks = left.LastPlayedAt?.Ticks ?? 0L;
+        var rightTicks = right.LastPlayedAt?.Ticks ?? 0L;
+        return rightTicks.CompareTo(leftTicks);
+    }
+
+    private static int ComparePlayCountDescending(PerformanceScore left, PerformanceScore right)
+    {
+        var countCompare = right.PlayCount.CompareTo(left.PlayCount);
+        return countCompare != 0 ? countCompare : CompareLastPlayedDescending(left, right);
     }
 
     private void AddMusicFolderToHistory(string folder)
@@ -1643,6 +1893,12 @@ public partial class MusicPageViewModel : ViewModel
             IsPlaying = snapshot.State == MusicPlaybackState.Playing;
             IsPaused = snapshot.State == MusicPlaybackState.Paused;
 
+            if (snapshot.State == MusicPlaybackState.Stopped)
+            {
+                _lastRecordedSessionTask = null;
+                _lastRecordedQueueIndex = -1;
+            }
+
             if (snapshot.QueueIndex >= 0
                 && snapshot.QueueIndex < playbackQueue.Count)
             {
@@ -1651,6 +1907,15 @@ public partial class MusicPageViewModel : ViewModel
                 if (!ReferenceEquals(SelectedMusicItem, currentItem))
                 {
                     SelectedMusicItem = currentItem;
+                }
+
+                if (snapshot.State == MusicPlaybackState.Playing
+                    && (!ReferenceEquals(_lastRecordedSessionTask, _sessionTask)
+                        || _lastRecordedQueueIndex != snapshot.QueueIndex))
+                {
+                    _lastRecordedSessionTask = _sessionTask;
+                    _lastRecordedQueueIndex = snapshot.QueueIndex;
+                    RecordTrackPlayed(currentItem);
                 }
 
                 if (snapshot.State is MusicPlaybackState.Playing or MusicPlaybackState.Paused)
@@ -1693,6 +1958,16 @@ public partial class MusicPageViewModel : ViewModel
         var trimmedPath = folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var folderName = Path.GetFileName(trimmedPath);
         return string.IsNullOrWhiteSpace(folderName) ? folder : folderName;
+    }
+}
+
+public sealed record MusicSortOption(MusicSortMode Mode, string Key, string DisplayName);
+
+internal sealed class MusicScoreComparer(MusicSortMode mode) : System.Collections.IComparer
+{
+    public int Compare(object? x, object? y)
+    {
+        return MusicPageViewModel.CompareScores(x as PerformanceScore, y as PerformanceScore, mode);
     }
 }
 

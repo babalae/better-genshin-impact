@@ -29,6 +29,14 @@ public enum MusicPlaybackMode
     Shuffle
 }
 
+public enum MusicSortMode
+{
+    FavoriteFirst,
+    RecentlyPlayed,
+    MostPlayed,
+    Name
+}
+
 public enum MusicPlaybackState
 {
     Stopped,
@@ -177,6 +185,24 @@ public partial class PerformanceScore : ObservableObject
 
     [ObservableProperty]
     private ImageSource? _artwork;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FavoriteToolTip))]
+    [NotifyPropertyChangedFor(nameof(FavoriteActionText))]
+    private bool _isFavorite;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PlayCountSuffixText))]
+    private int _playCount;
+
+    [ObservableProperty]
+    private DateTime? _lastPlayedAt;
+
+    public string FavoriteToolTip => IsFavorite ? "取消收藏" : "收藏并置顶";
+
+    public string FavoriteActionText => IsFavorite ? "取消收藏" : "收藏并置顶";
+
+    public string PlayCountSuffixText => PlayCount > 0 ? $"  ·  已演奏 {PlayCount} 次" : string.Empty;
 
     public bool IsValid => string.IsNullOrEmpty(Error);
 
