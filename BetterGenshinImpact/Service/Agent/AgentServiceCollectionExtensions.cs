@@ -1,5 +1,6 @@
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Llm;
+using BetterGenshinImpact.Infrastructure.Storage;
 using BetterGenshinImpact.Pulonia.Models;
 using BetterGenshinImpact.Service.Agent.Tools;
 using BetterGenshinImpact.Service.ExternalAccess.Core;
@@ -37,5 +38,6 @@ public static class AgentServiceCollectionExtensions
             provider.GetRequiredService<ILogger<AgentGameLog>>()));
         services.AddSingleton<AgentRunTracker>();
         services.AddSingleton<AgentService>();
+        services.AddSingleton<IStorageAreaProvider>(provider => new AgentStorageAreaProvider(provider.GetRequiredService<AgentService>));
     }
 }
