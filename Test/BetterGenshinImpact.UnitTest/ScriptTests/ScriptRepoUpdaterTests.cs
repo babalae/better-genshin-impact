@@ -53,6 +53,8 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
     [InlineData("config/*/settings.json.bak*", "config/123/settings.json.bak1", "config/settings.json.bak1")]
     [InlineData(@"config\*\data.json", "config/abc/data.json", "config/abc/data.json.old")]
     [InlineData(@"config\*\d.json", "config/123/d.json", "config/123/4.json")]
+    [InlineData(@"config\data.json", "config/data.json", "config/data.json.old")]
+    [InlineData(@"config\work\list.json", "config/work/list.json", "config/work/list.json.old")]
     [InlineData("config/?/a?.txt", "config/甲/a1.txt", "config/甲乙/a1.txt")]
     [InlineData("pathing/0-保留/*/*/*/*.json", "pathing/0-保留/甲/乙/丙/a.json", "pathing/0-保留/甲/乙/a.json")]
     [InlineData("assets/targetItems/保留/*/*/*.png", "assets/targetItems/保留/甲/乙/a.png", "assets/targetItems/保留/甲/乙/丙/a.png")]
@@ -92,6 +94,7 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
     [Theory]
     [InlineData(@"^config\\\d+\\records\.json$")]
     [InlineData(@"^config/\d+/records\.json$")]
+    [InlineData(@"config/\d+/records.json")]
     [InlineData(@"config/.*/records\.json")]
     [InlineData(@".*?records.json")]
     public void Regex_MatchesRelativePaths(string pattern)
@@ -105,15 +108,65 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
         Assert.False(File.Exists(drop));
     }
 
-    /// <summary>未以 ^ 开头的旧正则仍可通过 \d、\w 等标记识别，避免误当成 Windows 目录。</summary>
-    [Fact]
-    public void LegacyRegex_KeepsFileWithEmbeddedDigit()
+    /// <summary>旧正则的字符类后可直接跟字母，不要求转义点或结束锚点。</summary>
+    [Theory]
+    [InlineData(@"progress_\d_backup\.json$", "progress_2_backup.json")]
+    [InlineData(@"progress_\dbackup.json", "progress_2backup.json")]
+    [InlineData(@"progress_\wbackup.json", "progress_xbackup.json")]
+    [InlineData(@"uid*\data.json", "uid1ata.json")]
+    public void LegacyRegex_KeepsFileWithEmbeddedCharacter(string pattern, string name)
     {
-        CreateScript("a", @"progress_\d_backup\.json$");
-        var keep = Write(Scripts, "a/progress_2_backup.json", "saved");
+        CreateScript("a", pattern);
+        var keep = Write(Scripts, $"a/{name}", "saved");
+        Write(Source, $"js/a/{name}", "default");
 
         Assert.Equal((1, 0), Update("js/a"));
         Assert.Equal("saved", File.ReadAllText(keep));
+    }
+
+    /// <summary>旧正则和 Windows 路径各自命中不同文件时，不猜测用户要保留哪份。</summary>
+    [Fact]
+    public void ConflictingMatches_StopBeforeDeletion()
+    {
+        CreateScript("a", @"progress_\dbackup.json");
+        var old = Write(Scripts, "a/main.js", "// old");
+        var byRegex = Write(Scripts, "a/progress_2backup.json", "regex");
+        var byPath = Write(Scripts, "a/progress_/dbackup.json", "path");
+
+        Assert.Equal((0, 1), Update("js/a"));
+        Assert.Equal("// old", File.ReadAllText(old));
+        Assert.Equal("regex", File.ReadAllText(byRegex));
+        Assert.Equal("path", File.ReadAllText(byPath));
+        Assert.False(Directory.Exists(Backups));
+    }
+
+    /// <summary>重复导入单个 JS 文件只覆盖该文件，不要求它有目录清单。</summary>
+    [Fact]
+    public void SingleFile_CanBeImportedTwice()
+    {
+        const string path = "js/a/main.js";
+        Write(Source, path, "// first");
+        Assert.Equal((1, 0), Update(path));
+        var main = Path.Combine(Scripts, "a/main.js");
+        Assert.Equal("// first", File.ReadAllText(main));
+
+        var sibling = Write(Scripts, "a/settings.json", "saved");
+        Write(Source, path, "// second");
+        Assert.Equal((1, 0), Update(path));
+        Assert.Equal("// second", File.ReadAllText(main));
+        Assert.Equal("saved", File.ReadAllText(sibling));
+        Assert.False(Directory.Exists(Backups));
+    }
+
+    /// <summary>仅末级允许普通文件，中间路径必须仍为目录。</summary>
+    [Fact]
+    public void FileInParentPath_LeavesOriginalIntact()
+    {
+        var parent = Write(Scripts, "a", "original");
+        Write(Source, "js/a/main.js", "// new");
+
+        Assert.Equal((0, 1), Update("js/a/main.js"));
+        Assert.Equal("original", File.ReadAllText(parent));
     }
 
     /// <summary>首次订阅、无匹配或未声明 saved_files 都允许检出，不产生空备份。</summary>
@@ -139,6 +192,7 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
     [InlineData("{")]
     [InlineData("""{"saved_files":null}""")]
     [InlineData("""{"saved_files":["^["]}""")]
+    [InlineData("""{"saved_files":["progress_\\d[.json"]}""")]
     [InlineData("""{"saved_files":["../outside.json"]}""")]
     [InlineData("""{"saved_files":["C:/outside.json"]}""")]
     [InlineData("""{"saved_files":["."]}""")]

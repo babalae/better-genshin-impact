@@ -424,7 +424,7 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
 
                 // 备份失败时必须在删除前退出当前项，不能拿不完整的备份继续更新。
                 ScriptFileBackup? backup = null;
-                if (first == "js" && HasInstalledScript(userPath, destPath))
+                if (first == "js" && HasInstalledScriptDirectory(userPath, destPath))
                 {
                     backup = BackupScriptFiles(path, repoPath, destPath, backupRoot);
                 }
@@ -3070,7 +3070,7 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
     }
 
     /// <summary>
-    /// 沿用旧版正则标记，区分 Windows 路径中的 \data、\work 和正则中的 \d、\w。
+    /// 判断明确的正则写法。返回 false 时仍要核对可能与 Windows 路径混淆的旧正则。
     /// </summary>
     private static bool IsSavedFileRegex(string pattern)
     {
@@ -3115,7 +3115,33 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
         if (parts.Length == 0)
             throw new InvalidDataException("saved_files 不能指向脚本根目录。");
 
-        return EnumerateSavedFiles(root, parts, Path.EndsInDirectorySeparator(pattern));
+        var byPath = EnumerateSavedFiles(root, parts, Path.EndsInDirectorySeparator(pattern));
+        if (!pattern.Contains(@"\d") && !pattern.Contains(@"\w"))
+            return byPath;
+
+        // 旧版把含 \d 或 \w 的规则当作正则，即使字符类后紧跟字母（如 progress_\dbackup.json）。
+        Regex legacy;
+        try
+        {
+            legacy = new Regex(pattern, RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
+        }
+        catch (RegexParseException)
+        {
+            // 普通 Windows 路径也可能包含不合法的正则转义。
+            return byPath;
+        }
+
+        // 仅在有歧义时按旧版的原生相对路径核对，避免把斜杠通配符额外解释为跨目录正则。
+        var byRegex = EnumerateSavedFiles(root, [], false)
+            .Where(file => legacy.IsMatch(Path.GetRelativePath(basePath, file)))
+            .ToHashSet(StringComparer.Ordinal);
+        if (byRegex.Count == 0)
+            return byPath;
+
+        var pathFiles = byPath.ToList();
+        if (pathFiles.Count > 0 && !byRegex.SetEquals(pathFiles))
+            throw new InvalidDataException($"saved_files 规则按路径和正则匹配到不同文件，请使用正斜杠路径或以 ^ 开头的正则: {pattern}");
+        return byRegex;
     }
 
     /// <summary>
@@ -3158,20 +3184,27 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
     private sealed record ScriptFileBackup(string SessionDirectory, string ScriptDirectory, HashSet<string> Files);
 
     /// <summary>
-    /// 逐级确认脚本目录存在且不穿过链接。Directory.Exists 会把访问失败也当成不存在，
-    /// 只有明确不存在的旧目录才可按首次安装处理。
+    /// 逐级检查订阅路径。不存在的路径和单文件订阅无需读取目录清单，访问失败或遇到链接则中止。
     /// </summary>
-    private static bool HasInstalledScript(string root, string scriptUserPath)
+    private static bool HasInstalledScriptDirectory(string root, string scriptUserPath)
     {
         var current = root;
+        var parts = Path.GetRelativePath(root, scriptUserPath).Split(Path.DirectorySeparatorChar);
         try
         {
-            foreach (var part in Path.GetRelativePath(root, scriptUserPath).Split(Path.DirectorySeparatorChar))
+            for (var i = 0; i < parts.Length; i++)
             {
-                current = Path.Combine(current, part);
+                current = Path.Combine(current, parts[i]);
                 var attributes = File.GetAttributes(current);
-                if (attributes.HasFlag(FileAttributes.ReparsePoint) || !attributes.HasFlag(FileAttributes.Directory))
+                if (attributes.HasFlag(FileAttributes.ReparsePoint))
+                    throw new IOException($"脚本路径不能包含链接: {current}");
+                if (!attributes.HasFlag(FileAttributes.Directory))
+                {
+                    // 末级可以是单文件订阅（例如 js/a/main.js），中间各级必须是目录。
+                    if (i == parts.Length - 1)
+                        return false;
                     throw new IOException($"脚本路径不是普通目录: {current}");
+                }
             }
             return true;
         }
