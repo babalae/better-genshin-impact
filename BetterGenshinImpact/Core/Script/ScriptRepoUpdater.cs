@@ -3070,7 +3070,7 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
     }
 
     /// <summary>
-    /// 判断明确的正则写法。返回 false 时仍要核对可能与 Windows 路径混淆的旧正则。
+    /// 判断是否沿用正则的匹配和报错规则。含 \d 或 \w 时仍需核对实际的 Windows 路径。
     /// </summary>
     private static bool IsSavedFileRegex(string pattern)
     {
@@ -3092,6 +3092,13 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
         return pattern.Contains(".*") && !pattern.Contains("*.*") || Regex.IsMatch(pattern, @"\\[dw](?!\p{L})");
     }
 
+    /// <summary>解析失败时只允许普通 Windows 路径回退，含锚点、分组、量词或正则转义的规则仍需报错。</summary>
+    private static bool IsPlainWindowsPath(string pattern)
+    {
+        return !pattern.Contains(".*") && !pattern.Contains(@"\.") && !pattern.Contains(@"\\")
+               && pattern.IndexOfAny(['^', '$', '+', '(', ')', '[', ']', '{', '}', '|']) < 0;
+    }
+
     /// <summary>
     /// 按脚本内相对路径匹配 saved_files。通配符只作用于一个路径段，正则兼容两种路径分隔符。
     /// </summary>
@@ -3101,47 +3108,53 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
             throw new InvalidDataException($"不安全的 saved_files 路径: {pattern}");
 
         var root = new DirectoryInfo(basePath);
-        if (IsSavedFileRegex(pattern))
-        {
-            var regex = new Regex(pattern, RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
-            return EnumerateSavedFiles(root, [], false).Where(file =>
-            {
-                var relative = Path.GetRelativePath(basePath, file);
-                return regex.IsMatch(relative) || regex.IsMatch(relative.Replace('\\', '/'));
-            });
-        }
-
         var parts = pattern.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries).Where(p => p != ".").ToArray();
         if (parts.Length == 0)
             throw new InvalidDataException("saved_files 不能指向脚本根目录。");
 
         var byPath = EnumerateSavedFiles(root, parts, Path.EndsInDirectorySeparator(pattern));
-        if (!pattern.Contains(@"\d") && !pattern.Contains(@"\w"))
+        var isRegex = IsSavedFileRegex(pattern);
+        // 旧版对所有含 \d 或 \w 的路径再核对一次正则，例如 progress_\dbackup.json。
+        var hasCharacterClass = pattern.Contains(@"\d") || pattern.Contains(@"\w");
+        if (!isRegex && !hasCharacterClass)
             return byPath;
 
-        // 旧版把含 \d 或 \w 的规则当作正则，即使字符类后紧跟字母（如 progress_\dbackup.json）。
-        Regex legacy;
+        // 反过来，正则 config\d 也可能是实际目录。字符类前已有分隔符的正则（如 config/\d\d.json）
+        // 不再拆成同名目录。按段枚举时若访问失败或遇到链接，必须在删除前中止。
+        var regexOnly = isRegex && (!hasCharacterClass || pattern.StartsWith('^')
+            || pattern.StartsWith(".*", StringComparison.Ordinal) || Regex.IsMatch(pattern, @"[/\\]\\[dw]"));
+        var pathFiles = regexOnly ? null : byPath.ToList();
+        Regex regex;
         try
         {
-            legacy = new Regex(pattern, RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
+            regex = new Regex(pattern, RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
         }
-        catch (RegexParseException)
+        catch (RegexParseException) when (pathFiles != null && (!isRegex || IsPlainWindowsPath(pattern)))
         {
-            // 普通 Windows 路径也可能包含不合法的正则转义。
-            return byPath;
+            // Windows 路径中的 \list.json 或末尾的反斜杠并非有效的正则转义，目录尚未创建时也允许空匹配。
+            return pathFiles;
         }
 
-        // 仅在有歧义时按旧版的原生相对路径核对，避免把斜杠通配符额外解释为跨目录正则。
+        // 旧正则的兼容核对只用原生路径，避免把普通斜杠通配符额外解释为跨目录正则。
         var byRegex = EnumerateSavedFiles(root, [], false)
-            .Where(file => legacy.IsMatch(Path.GetRelativePath(basePath, file)))
-            .ToHashSet(StringComparer.Ordinal);
-        if (byRegex.Count == 0)
-            return byPath;
+            .Where(file =>
+            {
+                var relative = Path.GetRelativePath(basePath, file);
+                return regex.IsMatch(relative) || (isRegex && regex.IsMatch(relative.Replace('\\', '/')));
+            });
+        if (pathFiles == null)
+            return byRegex;
 
-        var pathFiles = byPath.ToList();
-        if (pathFiles.Count > 0 && !byRegex.SetEquals(pathFiles))
+        var regexFiles = byRegex.ToHashSet(StringComparer.Ordinal);
+        if (regexFiles.Count == 0)
+            return pathFiles;
+
+        // 按段枚举已完成。即使显式目录为空，也不能用碰巧匹配的旧正则覆盖新版文件。
+        var matchedPath = pathFiles.Count > 0 ||
+                          (pattern.IndexOfAny(['*', '?']) < 0 && Directory.Exists(SafePath.Combine(basePath, pattern)));
+        if (matchedPath && !regexFiles.SetEquals(pathFiles))
             throw new InvalidDataException($"saved_files 规则按路径和正则匹配到不同文件，请使用正斜杠路径或以 ^ 开头的正则: {pattern}");
-        return byRegex;
+        return regexFiles;
     }
 
     /// <summary>

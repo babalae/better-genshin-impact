@@ -54,6 +54,11 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
     [InlineData(@"config\*\data.json", "config/abc/data.json", "config/abc/data.json.old")]
     [InlineData(@"config\*\d.json", "config/123/d.json", "config/123/4.json")]
     [InlineData(@"config\data.json", "config/data.json", "config/data.json.old")]
+    [InlineData(@"config\d.json", "config/d.json", "config/d.json.old")]
+    [InlineData(@"config\w.json", "config/w.json", "config/w.json.old")]
+    [InlineData(@"config\d\records.json", "config/d/records.json", "config/d/extra.json")]
+    [InlineData(@"config\w\list.json", "config/w/list.json", "config/w/other.json")]
+    [InlineData(@"config\d\*.json", "config/d/a.json", "config/d/sub/a.json")]
     [InlineData(@"config\work\list.json", "config/work/list.json", "config/work/list.json.old")]
     [InlineData("config/?/a?.txt", "config/甲/a1.txt", "config/甲乙/a1.txt")]
     [InlineData("pathing/0-保留/*/*/*/*.json", "pathing/0-保留/甲/乙/丙/a.json", "pathing/0-保留/甲/乙/a.json")]
@@ -72,6 +77,29 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
         Assert.Equal((1, 0), Update("js/a"));
         Assert.Equal("user", File.ReadAllText(keep));
         Assert.False(File.Exists(drop));
+        Assert.Equal("// new", File.ReadAllText(Path.Combine(Scripts, "a/main.js")));
+        Assert.Empty(Directory.GetDirectories(Backups));
+    }
+
+    /// <summary>目录名也可能是正则字符类。显式目录需要递归保留，不能用新版默认文件覆盖用户数据。</summary>
+    [Theory]
+    [InlineData(@"config\d", "d")]
+    [InlineData(@"config\w", "w")]
+    [InlineData(@"config\d\", "d")]
+    [InlineData(@"config\d/", "d")]
+    [InlineData(@"config\w2", "w2")]
+    public void ExplicitDirectory_KeepsNestedUserFiles(string pattern, string directory)
+    {
+        CreateScript("a", pattern);
+        var saved = Write(Scripts, $"a/config/{directory}/records.json", "user");
+        var nested = Write(Scripts, $"a/config/{directory}/sub/extra.json", "nested");
+        var other = Write(Scripts, "a/config/other/records.json", "obsolete");
+        Write(Source, $"js/a/config/{directory}/records.json", "default");
+
+        Assert.Equal((1, 0), Update("js/a"));
+        Assert.Equal("user", File.ReadAllText(saved));
+        Assert.Equal("nested", File.ReadAllText(nested));
+        Assert.False(File.Exists(other));
         Assert.Equal("// new", File.ReadAllText(Path.Combine(Scripts, "a/main.js")));
         Assert.Empty(Directory.GetDirectories(Backups));
     }
@@ -112,7 +140,10 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
     [Theory]
     [InlineData(@"progress_\d_backup\.json$", "progress_2_backup.json")]
     [InlineData(@"progress_\dbackup.json", "progress_2backup.json")]
+    [InlineData(@"progress_\dbackup.json(/\wextra)?", "progress_2backup.json")]
+    [InlineData(@"(config/\d+/)?progress_\dbackup.json", "progress_2backup.json")]
     [InlineData(@"progress_\wbackup.json", "progress_xbackup.json")]
+    [InlineData(@"config\d", "config2.json")]
     [InlineData(@"uid*\data.json", "uid1ata.json")]
     public void LegacyRegex_KeepsFileWithEmbeddedCharacter(string pattern, string name)
     {
@@ -125,19 +156,54 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
     }
 
     /// <summary>旧正则和 Windows 路径各自命中不同文件时，不猜测用户要保留哪份。</summary>
-    [Fact]
-    public void ConflictingMatches_StopBeforeDeletion()
+    [Theory]
+    [InlineData(@"progress_\dbackup.json", "progress_2backup.json", "progress_/dbackup.json")]
+    [InlineData(@"config\d", "config2.json", "config/d/records.json")]
+    [InlineData(@"config\d", "config/d/config1.json", "config/d/records.json")]
+    [InlineData(@"config\w.json", "configX.json", "config/w.json")]
+    public void ConflictingMatches_StopBeforeDeletion(string pattern, string regexFile, string pathFile)
     {
-        CreateScript("a", @"progress_\dbackup.json");
+        CreateScript("a", pattern);
         var old = Write(Scripts, "a/main.js", "// old");
-        var byRegex = Write(Scripts, "a/progress_2backup.json", "regex");
-        var byPath = Write(Scripts, "a/progress_/dbackup.json", "path");
+        var byRegex = Write(Scripts, $"a/{regexFile}", "regex");
+        var byPath = Write(Scripts, $"a/{pathFile}", "path");
 
         Assert.Equal((0, 1), Update("js/a"));
         Assert.Equal("// old", File.ReadAllText(old));
         Assert.Equal("regex", File.ReadAllText(byRegex));
         Assert.Equal("path", File.ReadAllText(byPath));
         Assert.False(Directory.Exists(Backups));
+    }
+
+    /// <summary>真实空目录与正则命中冲突时，不能把无关的旧脚本文件覆盖到新版中。</summary>
+    [Fact]
+    public void EmptyDirectory_WithUnrelatedRegexMatch_StopsBeforeDeletion()
+    {
+        CreateScript("a", @"config\d");
+        var empty = Directory.CreateDirectory(Path.Combine(Scripts, "a/config/d"));
+        var old = Write(Scripts, "a/main.js", "// old");
+        var other = Write(Scripts, "a/config2.js", "// unrelated");
+        Write(Source, "js/a/config2.js", "// new");
+
+        Assert.Equal((0, 1), Update("js/a"));
+        Assert.True(Directory.Exists(empty.FullName));
+        Assert.Equal("// old", File.ReadAllText(old));
+        Assert.Equal("// unrelated", File.ReadAllText(other));
+        Assert.False(Directory.Exists(Backups));
+    }
+
+    /// <summary>正则与显式目录命中相同文件时允许更新，且只恢复这份数据。</summary>
+    [Fact]
+    public void IdenticalMatches_AllowCheckout()
+    {
+        CreateScript("a", @"config\d");
+        var saved = Write(Scripts, "a/config/d/config1.json", "user");
+        var drop = Write(Scripts, "a/other.json", "obsolete");
+
+        Assert.Equal((1, 0), Update("js/a"));
+        Assert.Equal("user", File.ReadAllText(saved));
+        Assert.False(File.Exists(drop));
+        Assert.Equal("// new", File.ReadAllText(Path.Combine(Scripts, "a/main.js")));
     }
 
     /// <summary>重复导入单个 JS 文件只覆盖该文件，不要求它有目录清单。</summary>
@@ -167,6 +233,60 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
 
         Assert.Equal((0, 1), Update("js/a/main.js"));
         Assert.Equal("original", File.ReadAllText(parent));
+    }
+
+    /// <summary>尚未生成的 Windows 路径可能含有无效正则转义，仍是正常的空匹配。</summary>
+    [Theory]
+    [InlineData(@"config\w\list.json")]
+    [InlineData(@"config\d\")]
+    [InlineData(@"config\d\user.json")]
+    [InlineData(@"config\w\progress.json")]
+    public void MissingWindowsPath_DoesNotBlockCheckout(string pattern)
+    {
+        CreateScript("a", pattern);
+        var main = Write(Scripts, "a/main.js", "// old");
+
+        Assert.Equal((1, 0), Update("js/a"));
+        Assert.Equal("// new", File.ReadAllText(main));
+        Assert.False(Directory.Exists(Backups));
+    }
+
+    /// <summary>带正则语法的非法转义不能按缺失目录处理，即使未使用起始锚点。</summary>
+    [Theory]
+    [InlineData(@"progress_\d+\q\.json$")]
+    [InlineData(@"progress_\d+\q.json")]
+    [InlineData(@"progress_\d.*\q.json")]
+    [InlineData(@"config/\d\d\q.json")]
+    [InlineData(@"progress_\d\q\.json$")]
+    [InlineData(@"^progress_\d+\q\.json$")]
+    public void InvalidRegexEscape_StopsBeforeDeletion(string pattern)
+    {
+        CreateScript("a", pattern);
+        var main = Write(Scripts, "a/main.js", "// old");
+        var saved = Write(Scripts, "a/progress_2.json", "saved");
+        Write(Source, "js/a/progress_2.json", "default");
+
+        Assert.Equal((0, 1), Update("js/a"));
+        Assert.Equal("// old", File.ReadAllText(main));
+        Assert.Equal("saved", File.ReadAllText(saved));
+        Assert.False(Directory.Exists(Backups));
+    }
+
+    /// <summary>明确的正则不应在零命中时，把字符类误作一个同名目录。</summary>
+    [Theory]
+    [InlineData(@"^config\d", "^config/d/records.json")]
+    [InlineData(@"config/\d+/records.json", "config/d+/records.json")]
+    [InlineData(@"config/\d\d.json", "config/d/d.json")]
+    [InlineData(@"config\\\d\d.json", "config/d/d.json")]
+    public void RegexWithoutMatch_DoesNotRestoreUnrelatedFile(string pattern, string file)
+    {
+        CreateScript("a", pattern);
+        var path = Write(Scripts, $"a/{file}", "obsolete");
+        Write(Source, $"js/a/{file}", "new");
+
+        Assert.Equal((1, 0), Update("js/a"));
+        Assert.Equal("new", File.ReadAllText(path));
+        Assert.False(Directory.Exists(Backups));
     }
 
     /// <summary>首次订阅、无匹配或未声明 saved_files 都允许检出，不产生空备份。</summary>
@@ -211,12 +331,14 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
     }
 
     /// <summary>让临时目录仍可查询属性但不可列举，验证枚举失败不会当成空匹配。</summary>
-    [Fact]
-    public void InaccessibleDirectory_StopsBeforeDeletion()
+    [Theory]
+    [InlineData("config/*/records.json", "1")]
+    [InlineData(@"config\d", "d")]
+    public void InaccessibleDirectory_StopsBeforeDeletion(string pattern, string name)
     {
-        CreateScript("a", "config/*/records.json");
+        CreateScript("a", pattern);
         var old = Write(Scripts, "a/main.js", "// old");
-        var userFile = Write(Scripts, "a/config/1/records.json", "user");
+        var userFile = Write(Scripts, $"a/config/{name}/records.json", "user");
         var directory = new DirectoryInfo(Path.GetDirectoryName(userFile)!);
         var restricted = directory.GetAccessControl();
         using var identity = WindowsIdentity.GetCurrent();
