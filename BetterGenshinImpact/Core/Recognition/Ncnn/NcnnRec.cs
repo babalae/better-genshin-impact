@@ -79,13 +79,15 @@ internal sealed class NcnnRec : IOcrRecognizer
         {
             if (tensor is not DenseTensor<float> dense)
                 throw new InvalidOperationException("ResizeNormImg 应返回 DenseTensor<float>");
-            dense.Buffer.CopyTo(_session.InputBuffer);
-            // ResizeNormImg 返回实际缩放宽度（≤ 请求宽度）：不足部分清零（归一化后为中性灰 0.0），
-            // 避免请求宽度大于实际宽度时读到上一次推理的残留数据；正常情况二者相等，无尾部。
-            var copied = (int)dense.Buffer.Length;
-            var total = width * ModelHeight * 3;
-            if (copied < total) Array.Clear(_session.InputBuffer, copied, total - copied);
-            var output = _session.Infer(NcnnInput.FromFloat("in0", _session.InputBuffer, width, ModelHeight, 3));
+            var output = _session.Infer(width, ModelHeight, 3, buffer =>
+            {
+                dense.Buffer.CopyTo(buffer);
+                // ResizeNormImg 返回实际缩放宽度（≤ 请求宽度）：不足部分清零（归一化后为中性灰 0.0），
+                // 避免请求宽度大于实际宽度时读到上一次推理的残留数据；正常情况二者相等，无尾部。
+                var copied = (int)dense.Buffer.Length;
+                var total = width * ModelHeight * 3;
+                if (copied < total) Array.Clear(buffer, copied, total - copied);
+            });
             var (charCount, labelCount) =
                 NcnnRecDecoder.ResolveOutputShape(output.Info, output.Data.Length, width);
             return NcnnRecDecoder.Decode(output.Data, charCount, labelCount, _labels);

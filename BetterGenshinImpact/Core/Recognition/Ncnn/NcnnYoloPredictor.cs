@@ -60,7 +60,7 @@ internal sealed class NcnnYoloPredictor : IYoloPredictorBackend
         try
         {
             // 预热：首次 extract 会编译 Vulkan 管线，挪到构造时避免计入首次检测
-            _ = _session.Infer(NcnnInput.FromFloat("in0", _session.InputBuffer, _width, _height, _channels));
+            _ = _session.Infer(_width, _height, _channels, _ => { });
         }
         catch
         {
@@ -169,23 +169,19 @@ internal sealed class NcnnYoloPredictor : IYoloPredictorBackend
     {
         var preSw = Stopwatch.StartNew();
         using var resized = YoloBackendShared.ResizeLetterbox(image, _width, _height, out var padX, out var padY);
-        byte[] pixels = [];
-        if (_tuning.UsePixelInput)
-        {
-            pixels = BuildRgbCanvas(resized, padX, padY);
-        }
-        else
-        {
-            Array.Clear(_session.InputBuffer);
-            YoloBackendShared.WriteToTensor(resized, _session.InputBuffer, _width, padX, padY);
-        }
-
+        var pixels = _tuning.UsePixelInput ? BuildRgbCanvas(resized, padX, padY) : null;
         var preMs = preSw.Elapsed.TotalMilliseconds;
         var inferSw = Stopwatch.StartNew();
-        var input = pixels.Length > 0
-            ? NcnnInput.FromPixels("in0", pixels, _width, _height, NcnnPixelFormat.Rgb888)
-            : NcnnInput.FromFloat("in0", _session.InputBuffer, _width, _height, _channels);
-        var output = _session.Infer(input);
+        var output = pixels is not null
+            ? _session.Infer(NcnnInput.FromPixels("in0", pixels, _width, _height, NcnnPixelFormat.Rgb888))
+            : _session.Infer(_width, _height, _channels, buffer =>
+            {
+                // 写入输入计入预处理用时
+                Array.Clear(buffer);
+                YoloBackendShared.WriteToTensor(resized, buffer, _width, padX, padY);
+                preMs = preSw.Elapsed.TotalMilliseconds;
+                inferSw.Restart();
+            });
         var inferMs = inferSw.Elapsed.TotalMilliseconds;
 
         var pooled = ArrayPool<float>.Shared.Rent(Math.Max(output.Data.Length, 1));
