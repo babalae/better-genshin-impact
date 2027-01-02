@@ -18,6 +18,7 @@ using BetterGenshinImpact.GameTask.AutoTrackPath;
 using BetterGenshinImpact.GameTask.Common;
 using BetterGenshinImpact.GameTask.Common.BgiVision;
 using BetterGenshinImpact.GameTask.Common.Job;
+using BetterGenshinImpact.GameTask.Common.Map.Maps;
 using BetterGenshinImpact.GameTask.Common.Reward;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.GameTask.Runtime;
@@ -64,6 +65,9 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     /// 日志与通知中使用的任务名称。
     /// </summary>
     private const string TaskName = "自动首领讨伐";
+
+    /// <summary>冒险之证传送落地阈值：小地图位置与路线首个路径点的游戏坐标距离小于该值时判定到达。</summary>
+    private const double RouteStartArriveDistance = 10;
 
     private readonly ILogger<AutoBossTask> _logger = App.GetLogger<AutoBossTask>();
 
@@ -1239,12 +1243,12 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     }
 
     /// <summary>
-    /// 等待冒险之证传送落地：主界面出现且小地图位置连续稳定；键鼠路线只要求回到主界面，因为落点无法正确识别位置采用的键鼠寻路。
+    /// 等待冒险之证传送落地：主界面出现且小地图位置接近当前路线首个路径点；键鼠路线只要求回到主界面，因为落点无法正确识别位置采用的键鼠寻路。
     /// </summary>
     private async Task WaitForHandbookTeleportArrivalAsync()
     {
         var entry = GetBossRouteEntry();
-        var requireStablePosition = !HasKeyMouseApproach(entry);
+        var isKeyMouseApproach = HasKeyMouseApproach(entry);
         var stopwatch = Stopwatch.StartNew();
         while (stopwatch.ElapsedMilliseconds < 30000)
         {
@@ -1256,27 +1260,20 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
                 continue;
             }
 
-            if (!requireStablePosition)
+            if (isKeyMouseApproach)
             {
                 _logger.LogInformation("{Name}：传送完成", TaskName);
                 return;
             }
 
-            if (await WaitForStableMiniMapPositionAsync())
+            if (await WaitForRouteStartPositionAsync())
             {
-                _logger.LogInformation("{Name}：传送完成且小地图位置稳定", TaskName);
-                return;
-            }
-
-            using var finalCapture = _runtime.CaptureToRectArea();
-            if (Bv.IsInMainUi(finalCapture))
-            {
-                _logger.LogInformation("{Name}：传送完成（小地图位置未稳定，仍在主界面）", TaskName);
+                _logger.LogInformation("{Name}：传送完成且已接近路线起点", TaskName);
                 return;
             }
         }
 
-        throw new TimeoutException("等待冒险之证传送完成超时：未回到主界面");
+        throw new TimeoutException("等待冒险之证传送完成超时");
     }
 
     /// <summary>
@@ -1289,18 +1286,19 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     }
 
     /// <summary>
-    /// 等待小地图位置连续多次一致且非 (0,0)，最多等待 5 秒。
+    /// 等待小地图位置接近当前寻路路线的第一个路径点，最多等待 5 秒。
     /// </summary>
-    private async Task<bool> WaitForStableMiniMapPositionAsync()
+    private async Task<bool> WaitForRouteStartPositionAsync()
     {
         var routePath = GetBossRouteEntry().LastPathingFile();
         var pathingTask = AutoBossAssets.LoadPathingTask(routePath)
                           ?? throw new Exception($"路径文件解析失败：{routePath}");
+        var firstPosition = pathingTask.Positions.FirstOrDefault()
+                            ?? throw new Exception($"路径文件缺少路径点：{routePath}");
         var mapName = pathingTask.Info.MapName;
         var matchingMethod = pathingTask.Info.MapMatchMethod;
+        var map = MapManager.GetMap(mapName, matchingMethod);
         Navigation.WarmUp(matchingMethod);
-        Point2f? lastPosition = null;
-        var stableCount = 0;
         var stopwatch = Stopwatch.StartNew();
         while (stopwatch.ElapsedMilliseconds < 5000)
         {
@@ -1309,35 +1307,27 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
             using var capture = _runtime.CaptureToRectArea();
             if (!Bv.IsInMainUi(capture))
             {
-                lastPosition = null;
-                stableCount = 0;
                 continue;
             }
 
             var position = Navigation.GetPositionStable(capture, mapName, matchingMethod);
-            if (IsValidMiniMapPosition(position))
+            if (!IsValidMiniMapPosition(position))
             {
-                if (lastPosition.HasValue && MiniMapDistance(position, lastPosition.Value) <= 1)
-                {
-                    stableCount++;
-                }
-                else
-                {
-                    stableCount = 1;
-                }
-
-                lastPosition = position;
-                _logger.LogDebug("{Name}：小地图位置 ({X:F1},{Y:F1})，连续稳定 {Count}/{Required}",
-                    TaskName, position.X, position.Y, stableCount, 3);
-                if (stableCount >= 3)
-                {
-                    return true;
-                }
+                continue;
             }
-            else
+
+            var gamePosition = map.ConvertImageCoordinatesToGenshinMapCoordinates(position);
+            if (gamePosition is not { } currentPosition)
             {
-                lastPosition = null;
-                stableCount = 0;
+                continue;
+            }
+
+            var distance = Navigation.GetDistance(firstPosition, currentPosition);
+            _logger.LogDebug("{Name}：小地图位置 ({X:F1},{Y:F1})，距离路线起点 {Distance:F1}", TaskName,
+                currentPosition.X, currentPosition.Y, distance);
+            if (distance < RouteStartArriveDistance)
+            {
+                return true;
             }
         }
 
@@ -1352,16 +1342,6 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
         return float.IsFinite(position.X)
                && float.IsFinite(position.Y)
                && (position.X != 0 || position.Y != 0);
-    }
-
-    /// <summary>
-    /// 计算两个地图坐标之间的距离。
-    /// </summary>
-    private static double MiniMapDistance(Point2f left, Point2f right)
-    {
-        var dx = left.X - right.X;
-        var dy = left.Y - right.Y;
-        return Math.Sqrt(dx * dx + dy * dy);
     }
 
     /// <summary>
