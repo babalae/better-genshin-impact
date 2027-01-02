@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Media;
+using BetterGenshinImpact.GameTask.Music.Pitch;
 using BetterGenshinImpact.GameTask.Music.Service;
 
 namespace BetterGenshinImpact.View.Controls;
@@ -95,7 +96,6 @@ public sealed class MusicNotationView : FrameworkElement
     private readonly HashSet<int> _satisfiedPressIndices = [];
     private readonly List<MusicGuidedNotationNote> _notes = [];
     private IReadOnlyList<MusicGuidedNotationNote> _incomingNotes = Array.Empty<MusicGuidedNotationNote>();
-    private IReadOnlyDictionary<char, int> _keyMidiNotes = new Dictionary<char, int>();
     private MusicNotationMode _mode = MusicNotationMode.None;
     private int _firstPressIndex;
     private int _currentPressCount;
@@ -143,7 +143,6 @@ public sealed class MusicNotationView : FrameworkElement
     public void SetState(
         MusicNotationMode mode,
         IReadOnlyList<MusicGuidedNotationNote> notes,
-        IReadOnlyDictionary<char, int> keyMidiNotes,
         int firstPressIndex,
         int currentPressCount,
         IReadOnlySet<int> satisfiedPressIndices,
@@ -151,9 +150,8 @@ public sealed class MusicNotationView : FrameworkElement
         int errorPressStart,
         int errorPressEndExclusive)
     {
-        var baseChanged = _mode != mode || !ReferenceEquals(_keyMidiNotes, keyMidiNotes);
+        var baseChanged = _mode != mode;
         _mode = mode;
-        _keyMidiNotes = keyMidiNotes;
         _firstPressIndex = firstPressIndex;
         _currentPressCount = currentPressCount;
         _activePressIndex = activePressIndex;
@@ -182,7 +180,7 @@ public sealed class MusicNotationView : FrameworkElement
 
     public void Clear()
     {
-        SetState(MusicNotationMode.None, [], new Dictionary<char, int>(), 0, 0, new HashSet<int>(), -1, 0, 0);
+        SetState(MusicNotationMode.None, [], 0, 0, new HashSet<int>(), -1, 0, 0);
         ScrollOffsetX = 0;
     }
 
@@ -217,7 +215,7 @@ public sealed class MusicNotationView : FrameworkElement
         {
             foreach (var candidate in _layout.Items)
             {
-                if (candidate.Note.PressIndex == pressIndex)
+                if (!candidate.Note.IsRest && candidate.Note.PressIndex == pressIndex)
                 {
                     item = candidate;
                     return true;
@@ -432,8 +430,8 @@ public sealed class MusicNotationView : FrameworkElement
         for (var i = startIndex; i < incoming.Count; i++)
         {
             var note = incoming[i];
-            var midiNotes = GetMidiNotes(note);
-            var metrics = MeasureNote(note, midiNotes);
+            var pitches = note.Pitches;
+            var metrics = MeasureNote(note, pitches);
             var newMeasure = note.MeasureIndex >= 0
                              && previousMeasure != int.MinValue
                              && note.MeasureIndex != previousMeasure;
@@ -450,7 +448,7 @@ public sealed class MusicNotationView : FrameworkElement
             _layout.Items.Add(new PlacedNote
             {
                 Note = note,
-                MidiNotes = midiNotes,
+                Pitches = pitches,
                 X = x,
                 Width = metrics.Width,
                 GlyphWidth = metrics.GlyphWidth,
@@ -480,7 +478,7 @@ public sealed class MusicNotationView : FrameworkElement
         return RenderSize.Width > 0d ? RenderSize.Width : 0d;
     }
 
-    private NoteMetrics MeasureNote(MusicGuidedNotationNote note, int[] midiNotes)
+    private NoteMetrics MeasureNote(MusicGuidedNotationNote note, int[] pitches)
     {
         var chipWidth = 0d;
         if (!note.IsRest && note.Keys.Length > 0)
@@ -496,23 +494,23 @@ public sealed class MusicNotationView : FrameworkElement
                 return new NoteMetrics(27d, 21d, 23d);
             }
 
-            var intrinsicWidth = note.IsGrace ? 18d : 27d;
-            var leftExtent = note.IsGrace ? 8d : 10d;
+            const double intrinsicWidth = 27d;
+            const double leftExtent = 10d;
             var staffRightExtent = intrinsicWidth - leftExtent + (note.IsDotted ? 6d : 0d);
             var halfWidth = Math.Max(chipWidth / 2d, Math.Max(leftExtent, staffRightExtent));
             return new NoteMetrics(halfWidth * 2d, intrinsicWidth - 6d, intrinsicWidth - 4d);
         }
 
-        var font = note.IsGrace ? 14d : 20d;
-        var digitWidth = font * 0.62d;
-        var hasAccidental = !note.IsRest && midiNotes.Any(m => PitchClassHasSharp(m));
+        const double font = 20d;
+        const double digitWidth = font * 0.62d;
+        var hasAccidental = !note.IsRest && pitches.Any(m => PitchNumberedNotation.ToNumbered(m, note.KeyTonic ?? 0).Sharp);
         var glyphWidth = Math.Max(11d, digitWidth + (hasAccidental ? font * 0.64d : 0d));
         var dottedWidth = note.IsDotted ? 6d : 0d;
         var dashes = GetDashCount(note);
         var visualWidth = glyphWidth + dottedWidth + dashes * 10d;
         var glyphHalfExtent = glyphWidth / 2d;
         var rightExtent = glyphHalfExtent + dottedWidth + dashes * 10d;
-        var padding = note.IsGrace ? 2d : 4d;
+        const double padding = 4d;
         var slotHalfWidth = Math.Max(chipWidth / 2d, Math.Max(glyphHalfExtent, rightExtent) + padding);
         return new NoteMetrics(slotHalfWidth * 2d, glyphWidth, visualWidth);
     }
@@ -550,22 +548,6 @@ public sealed class MusicNotationView : FrameworkElement
         }
 
         return NoteVisualState.Preview;
-    }
-
-    private int[] GetMidiNotes(MusicGuidedNotationNote note)
-    {
-        if (note.IsRest || note.Keys.Length == 0)
-        {
-            return [];
-        }
-
-        var result = new int[note.Keys.Length];
-        for (var i = 0; i < note.Keys.Length; i++)
-        {
-            result[i] = _keyMidiNotes.TryGetValue(note.Keys[i], out var midi) ? midi : 60;
-        }
-
-        return result;
     }
 
     private static Brush GetStateBrush(NoteVisualState state)
@@ -656,12 +638,12 @@ public sealed class MusicNotationView : FrameworkElement
             return;
         }
 
-        if (item.MidiNotes.Length == 0)
+        if (item.Pitches.Length == 0)
         {
             return;
         }
 
-        var steps = item.MidiNotes.Select(MidiToDiatonicStep).ToArray();
+        var steps = item.Pitches.Select(MidiToDiatonicStep).ToArray();
         var yValues = steps.Select(step => StaffY(StaffTop, step)).ToArray();
         var minY = yValues.Min();
         var maxY = yValues.Max();
@@ -688,18 +670,18 @@ public sealed class MusicNotationView : FrameworkElement
         }
 
         var noteType = NormalizeNoteType(note.NoteType);
-        var isHollow = !note.IsGrace && noteType <= 2.5;
-        var radiusX = note.IsGrace ? 3.8d : 5.2d;
-        var radiusY = note.IsGrace ? 2.8d : 3.8d;
-        var headPen = new Pen(brush, note.IsGrace ? 1.2d : 1.7d);
+        var isHollow = noteType <= 2.5;
+        const double radiusX = 5.2d;
+        const double radiusY = 3.8d;
+        var headPen = new Pen(brush, 1.7d);
 
         for (var i = 0; i < steps.Length; i++)
         {
             var y = yValues[i];
-            var midi = item.MidiNotes[i];
+            var midi = item.Pitches[i];
             if (PitchClassHasSharp(midi))
             {
-                var sharp = CreateSymbolText("♯", note.IsGrace ? 10d : 13d, brush);
+                var sharp = CreateSymbolText("♯", 13d, brush);
                 dc.DrawText(sharp, new Point(centerX - radiusX - sharp.WidthIncludingTrailingWhitespace - 1d,
                     y - sharp.Height / 2d));
             }
@@ -719,17 +701,17 @@ public sealed class MusicNotationView : FrameworkElement
         }
 
         var flagCount = GetFlagCount(note);
-        if (!note.IsGrace && noteType <= 1.5)
+        if (noteType <= 1.5)
         {
             flagCount = 0;
         }
 
         var averageStep = steps.Average();
         var stemUp = averageStep < 34d;
-        var stemLength = note.IsGrace ? 22d : 28d;
+        const double stemLength = 28d;
         var stemX = centerX + (stemUp ? radiusX - 0.5d : -radiusX + 0.5d);
-        var stemPen = new Pen(brush, note.IsGrace ? 1.3d : 1.7d);
-        var hasStem = !(!note.IsGrace && noteType <= 1.5);
+        var stemPen = new Pen(brush, 1.7d);
+        var hasStem = noteType > 1.5;
         if (hasStem)
         {
             if (stemUp)
@@ -740,12 +722,6 @@ public sealed class MusicNotationView : FrameworkElement
                 {
                     DrawFlag(dc, stemX, stemTop, true, i, stemPen);
                 }
-
-                if (note.IsGrace)
-                {
-                    dc.DrawLine(new Pen(brush, 1.2d),
-                        new Point(stemX - 4d, stemTop + 13d), new Point(stemX + 4d, stemTop + 4d));
-                }
             }
             else
             {
@@ -754,12 +730,6 @@ public sealed class MusicNotationView : FrameworkElement
                 for (var i = 0; i < flagCount; i++)
                 {
                     DrawFlag(dc, stemX, stemBottom, false, i, stemPen);
-                }
-
-                if (note.IsGrace)
-                {
-                    dc.DrawLine(new Pen(brush, 1.2d),
-                        new Point(stemX - 4d, stemBottom - 4d), new Point(stemX + 4d, stemBottom - 13d));
                 }
             }
         }
@@ -859,18 +829,20 @@ public sealed class MusicNotationView : FrameworkElement
         var note = item.Note;
         var state = ResolveState(note);
         var brush = GetStateBrush(state);
-        var fontSize = note.IsGrace ? 14d : 20d;
-        var lineSpacing = note.IsGrace ? 14d : 18d;
+        const double fontSize = 20d;
+        const double lineSpacing = 18d;
         var underlineCount = GetUnderlineCount(note);
         var dashCount = GetDashCount(note);
-        var pitchCount = note.IsRest ? 1 : Math.Max(1, item.MidiNotes.Length);
+        var pitchCount = note.IsRest ? 1 : Math.Max(1, item.Pitches.Length);
+        var keyTonic = note.KeyTonic ?? 0;
+        var keyOctave = note.KeyOctave ?? 4;
         var maxUp = 0;
         var maxDown = 0;
         if (!note.IsRest)
         {
-            foreach (var midi in item.MidiNotes)
+            foreach (var midi in item.Pitches)
             {
-                var offset = OctaveOffset(midi);
+                var offset = OctaveOffset(midi, keyTonic, keyOctave);
                 if (offset > 0)
                 {
                     maxUp = Math.Max(maxUp, offset);
@@ -908,8 +880,8 @@ public sealed class MusicNotationView : FrameworkElement
             }
             else
             {
-                midi = item.MidiNotes.Length == 0 ? 60 : item.MidiNotes[Math.Min(index, item.MidiNotes.Length - 1)];
-                var (digit, isSharp) = ToNumbered(midi);
+                midi = item.Pitches.Length == 0 ? 60 : item.Pitches[Math.Min(index, item.Pitches.Length - 1)];
+                var (digit, isSharp) = ToNumbered(midi, keyTonic);
                 text = digit.ToString(CultureInfo.InvariantCulture);
                 sharp = isSharp;
             }
@@ -931,7 +903,7 @@ public sealed class MusicNotationView : FrameworkElement
 
             if (!note.IsRest)
             {
-                var offset = OctaveOffset(midi);
+                var offset = OctaveOffset(midi, keyTonic, keyOctave);
                 var digitCenterX = tokenStartX + digitText.WidthIncludingTrailingWhitespace / 2d;
                 if (offset > 0)
                 {
@@ -986,7 +958,9 @@ public sealed class MusicNotationView : FrameworkElement
 
             var start = i;
             var end = i;
-            while (end + 1 < endIndex && items[end + 1].Note.IsTuplet && !items[end].Note.TupletEnd)
+            while (end + 1 < endIndex
+                   && items[end + 1].Note.IsTuplet
+                   && SameTupletGroup(items[start].Note, items[end + 1].Note))
             {
                 end++;
             }
@@ -1002,11 +976,21 @@ public sealed class MusicNotationView : FrameworkElement
             dc.DrawLine(TupletPen, new Point(x1, TupletLineY), new Point(x2, TupletLineY));
             dc.DrawLine(TupletPen, new Point(x1, TupletLineY), new Point(x1, TupletLineY + 4d));
             dc.DrawLine(TupletPen, new Point(x2, TupletLineY), new Point(x2, TupletLineY + 4d));
-            var label = CreateText((end - start + 1).ToString(CultureInfo.InvariantCulture),
+            var count = items[start].Note.TupletSize ?? (end - start + 1);
+            var label = CreateText(count.ToString(CultureInfo.InvariantCulture),
                 10d, TupletBrush, FontWeights.SemiBold);
             dc.DrawText(label, new Point((x1 + x2 - label.WidthIncludingTrailingWhitespace) / 2d,
                 TupletLineY - label.Height - 1d));
         }
+    }
+
+    private static bool SameTupletGroup(MusicGuidedNotationNote current, MusicGuidedNotationNote next)
+    {
+        if (current.TupletGroupId is { } group)
+        {
+            return next.TupletGroupId == group;
+        }
+        return !next.TupletGroupId.HasValue;
     }
 
     private FormattedText CreateText(string text, double fontSize, Brush brush, FontWeight weight)
@@ -1031,7 +1015,7 @@ public sealed class MusicNotationView : FrameworkElement
         var noteType = NormalizeNoteType(note.NoteType);
         if (noteType < 8d)
         {
-            return note.IsGrace ? 1 : 0;
+            return 0;
         }
 
         return Math.Clamp((int)Math.Round(Math.Log2(noteType / 4d)), 1, 4);
@@ -1050,11 +1034,6 @@ public sealed class MusicNotationView : FrameworkElement
 
     private static int GetDashCount(MusicGuidedNotationNote note)
     {
-        if (note.IsGrace)
-        {
-            return 0;
-        }
-
         var noteType = NormalizeNoteType(note.NoteType);
         if (noteType > 2.001d)
         {
@@ -1065,36 +1044,16 @@ public sealed class MusicNotationView : FrameworkElement
         return Math.Clamp((int)Math.Round(beats) - 1, 0, 6);
     }
 
-    private static (int Digit, bool Sharp) ToNumbered(int midi)
-    {
-        var pitchClass = ((midi % 12) + 12) % 12;
-        return pitchClass switch
-        {
-            0 => (1, false),
-            1 => (1, true),
-            2 => (2, false),
-            3 => (2, true),
-            4 => (3, false),
-            5 => (4, false),
-            6 => (4, true),
-            7 => (5, false),
-            8 => (5, true),
-            9 => (6, false),
-            10 => (6, true),
-            11 => (7, false),
-            _ => (1, false)
-        };
-    }
+    private static (int Digit, bool Sharp) ToNumbered(int midi, int keyTonic = 0)
+        => PitchNumberedNotation.ToNumbered(midi, keyTonic);
 
     private static bool PitchClassHasSharp(int midi)
     {
         return ToNumbered(midi).Sharp;
     }
 
-    private static int OctaveOffset(int midi)
-    {
-        return midi / 12 - 5;
-    }
+    private static int OctaveOffset(int midi, int keyTonic = 0, int keyOctave = 4)
+        => PitchNumberedNotation.OctaveOffset(midi, keyTonic, keyOctave);
 
     private static int MidiToDiatonicStep(int midi)
     {
@@ -1151,7 +1110,7 @@ public sealed class MusicNotationView : FrameworkElement
     private sealed class PlacedNote
     {
         public MusicGuidedNotationNote Note { get; init; } = null!;
-        public int[] MidiNotes { get; init; } = [];
+        public int[] Pitches { get; init; } = [];
         public double X { get; init; }
         public double Width { get; init; }
         public double GlyphWidth { get; init; }

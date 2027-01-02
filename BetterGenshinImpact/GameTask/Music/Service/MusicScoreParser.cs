@@ -1,4 +1,5 @@
 using BetterGenshinImpact.GameTask.Music.Model;
+using BetterGenshinImpact.GameTask.Music.Pitch;
 using Melanchall.DryWetMidi.Core;
 using Melanchall.DryWetMidi.Interaction;
 using Newtonsoft.Json.Linq;
@@ -8,33 +9,14 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace BetterGenshinImpact.GameTask.Music.Service;
 
-public sealed partial class MusicScoreParser : IMusicScoreParser
+public sealed class MusicScoreParser : IMusicScoreParser
 {
     private const double LowestLatencyMilliseconds = 30;
-    private const string SupportedKeys = "QWERTYUASDFGHJZXCVBNM";
-    private static readonly (double Quarters, double NoteType, bool IsDotted)[] MidiDurationCandidates =
-    [
-        (6.0, 1, true),
-        (4.0, 1, false),
-        (3.0, 2, true),
-        (2.0, 2, false),
-        (1.5, 4, true),
-        (1.0, 4, false),
-        (0.75, 8, true),
-        (0.5, 8, false),
-        (0.375, 16, true),
-        (0.25, 16, false),
-        (0.1875, 32, true),
-        (0.125, 32, false),
-        (0.09375, 64, true),
-        (0.0625, 64, false)
-    ];
 
     public bool CanParse(string path)
     {
@@ -73,56 +55,76 @@ public sealed partial class MusicScoreParser : IMusicScoreParser
     {
         var text = await File.ReadAllTextAsync(path, cancellationToken);
         var json = JObject.Parse(text);
-        var type = GetString(json, "type", "yuanqin").Trim().ToLowerInvariant();
-        var bpm = GetDouble(json, "bpm", 120);
-        var ticks = Math.Max(1, (int)Math.Round(GetDouble(json, "ticks", 480)));
-        var timeSignature = GetString(json, "time_signature", "4/4");
-        var notes = json["notes"] ?? throw new FormatException("曲谱缺少 notes 字段");
-
+        var type = GetString(json, "type", string.Empty).Trim().ToLowerInvariant();
         var format = type switch
         {
-            "yuanqin" => MusicScoreFormat.YuanQin,
-            "midi" => MusicScoreFormat.MidiJson,
-            "keyboard" => MusicScoreFormat.Keyboard,
+            "staff" => MusicScoreFormat.Staff,
+            "jianpu" => MusicScoreFormat.Jianpu,
+            "midi" => MusicScoreFormat.PitchMidi,
             _ => throw new FormatException($"不支持的 AutoYuanQin 曲谱类型：{type}")
         };
-
-        var timeline = PerformanceTimeline.Empty;
-        var sourceNotes = new List<MusicScoreNote>();
-        switch (format)
+        var timeSignature = GetString(json, "time_signature", "4/4");
+        var notes = json["notes"] ?? throw new FormatException("曲谱缺少 notes 字段");
+        if (notes.Type != JTokenType.Array)
         {
-            case MusicScoreFormat.YuanQin:
-                (timeline, sourceNotes) = ParseYuanQinTimeline(notes, bpm, timeSignature);
-                break;
-            case MusicScoreFormat.MidiJson:
-            {
-                var sheet = GetNotesString(notes, format);
-                timeline = ParseMidiJsonTimeline(sheet, bpm, ticks);
-                sourceNotes = ParseMidiJsonNotes(sheet, bpm, ticks, timeSignature);
-                break;
-            }
-            case MusicScoreFormat.Keyboard:
-                timeline = ParseKeyboardTimeline(GetNotesString(notes, format), bpm);
-                break;
+            throw new FormatException($"{format} 曲谱的 notes 必须是字符串列表");
         }
 
+        var lines = new List<string>();
+        foreach (var token in notes)
+        {
+            if (token.Type != JTokenType.String)
+            {
+                throw new FormatException($"{format} 曲谱的 notes 行必须是字符串");
+            }
+            lines.Add(token.Value<string>() ?? string.Empty);
+        }
+
+        double? explicitBpm = null;
+        var bpmToken = json["bpm"];
+        if (bpmToken != null && bpmToken.Type != JTokenType.Null)
+        {
+            if (!double.TryParse(bpmToken.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedBpm)
+                || double.IsNaN(parsedBpm) || double.IsInfinity(parsedBpm) || parsedBpm <= 0)
+            {
+                throw new FormatException("非法 BPM");
+            }
+            explicitBpm = parsedBpm;
+        }
+
+        var tickCount = 480;
+        var ticksToken = json["ticks"];
+        if (ticksToken != null && ticksToken.Type != JTokenType.Null)
+        {
+            if (!double.TryParse(ticksToken.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedTicks)
+                || double.IsNaN(parsedTicks) || double.IsInfinity(parsedTicks) || parsedTicks <= 0)
+            {
+                throw new FormatException("非法 ticks");
+            }
+            tickCount = (int)Math.Round(parsedTicks);
+            if (tickCount <= 0)
+            {
+                throw new FormatException("非法 ticks");
+            }
+        }
+
+        var document = PitchScoreParser.Parse(type, lines, explicitBpm, timeSignature, tickCount);
+        var instrument = GetString(json, "instrument", "风物之诗琴");
         return new PerformanceScore
         {
             FullPath = path,
             RelativePath = Path.GetRelativePath(rootFolder, path),
             Name = GetString(json, "name", Path.GetFileNameWithoutExtension(path)),
             Author = GetString(json, "author", "未知作者"),
-            Instrument = GetString(json, "instrument", "风物之诗琴"),
+            Instrument = instrument,
             Description = GetString(json, "description", "无描述"),
             Composer = GetString(json, "composer", "未知作曲者"),
             Arranger = GetString(json, "arranger", "未知编曲者"),
             Format = format,
-            Bpm = bpm,
-            TimeSignature = timeSignature,
-            TicksPerQuarterNote = ticks,
-            SourceTimeline = timeline,
-            SourceNotes = sourceNotes,
-            MappedNoteCount = timeline.Events.Count(x => x.Type == PerformanceEventType.KeyDown)
+            Bpm = document.Bpm,
+            TimeSignature = document.TimeSignature,
+            TicksPerQuarterNote = document.Ticks,
+            PitchDocument = document
         };
     }
 
@@ -133,7 +135,12 @@ public sealed partial class MusicScoreParser : IMusicScoreParser
     {
         cancellationToken.ThrowIfCancellationRequested();
         var midiFile = MidiFile.Read(path);
+        if (midiFile.TimeDivision is not TicksPerQuarterNoteTimeDivision division)
+        {
+            throw new FormatException("不支持 SMPTE 时间分辨率的 MIDI 文件");
+        }
         var tempoMap = midiFile.GetTempoMap();
+        var ticksPerQuarterNote = (int)division.TicksPerQuarterNote;
         var notes = new List<MidiNoteData>();
         var tracks = new ObservableCollection<MusicTrackInfo>();
         var trackChunks = midiFile.GetTrackChunks().ToList();
@@ -158,12 +165,16 @@ public sealed partial class MusicScoreParser : IMusicScoreParser
                 {
                     lengthTime = TimeSpan.FromMilliseconds(LowestLatencyMilliseconds);
                 }
+                // 小节号由 MIDI 的拍号变化换算；记谱时值直接用原始拍数（ticks / 四分音符 ticks），不受上面为按键最短时长做的保底影响。
+                var barBeat = TimeConverter.ConvertTo<BarBeatTicksTimeSpan>(note.Time, tempoMap);
 
                 notes.Add(new MidiNoteData(
                     trackIndex,
                     note.NoteNumber,
                     startTime,
-                    startTime + lengthTime));
+                    startTime + lengthTime,
+                    note.Length,
+                    (int)barBeat.Bars));
             }
 
             var trackName = chunk.Events
@@ -188,796 +199,10 @@ public sealed partial class MusicScoreParser : IMusicScoreParser
             Instrument = "风物之诗琴",
             Description = "标准 MIDI 文件",
             Format = MusicScoreFormat.MidiFile,
+            TicksPerQuarterNote = ticksPerQuarterNote,
             MidiNotes = notes,
             Tracks = tracks
         };
-    }
-
-    private static (PerformanceTimeline Timeline, List<MusicScoreNote> Notes) ParseYuanQinTimeline(
-        JToken sheet,
-        double initialBpm,
-        string timeSignature)
-    {
-        var tokens = sheet.Type switch
-        {
-            JTokenType.String => ParseYuanQinTokens(sheet.Value<string>() ?? string.Empty),
-            JTokenType.Array => ParseYuanQinTokens((JArray)sheet),
-            _ => throw new FormatException("yuanqin 曲谱的 notes 必须是字符串或音符对象数组")
-        };
-        var events = new List<PerformanceEvent>();
-        var notes = new List<MusicScoreNote>();
-        var cursor = TimeSpan.Zero;
-        var bpm = initialBpm;
-        var beatDenominator = ParseBeatDenominator(timeSignature);
-
-        for (var i = 0; i < tokens.Count; i++)
-        {
-            var token = tokens[i];
-            if (token.Special == "%")
-            {
-                bpm = token.Denominator > 0 ? token.Denominator : bpm;
-                continue;
-            }
-
-            if (token.Special is "^" or "&")
-            {
-                AddExplicitEvents(events, cursor, token.Keys, token.Special == "^");
-                if (token.Special == "^")
-                {
-                    notes.Add(CreateScoreNote(cursor, TimeSpan.Zero, token, 4));
-                }
-                else
-                {
-                    cursor += TimeSpan.FromMilliseconds(LowestLatencyMilliseconds);
-                }
-
-                continue;
-            }
-
-            if (TupletSpecialRegex().IsMatch(token.Special))
-            {
-                var group = new List<YuanQinToken>();
-                while (i < tokens.Count)
-                {
-                    group.Add(tokens[i]);
-                    if (tokens[i].Special.EndsWith('$'))
-                    {
-                        break;
-                    }
-
-                    i++;
-                }
-
-                if (!group[^1].Special.EndsWith('$'))
-                {
-                    throw new FormatException("连音缺少 .$ 结束标记");
-                }
-
-                var totalDuration = GetNoteDuration(bpm, beatDenominator, token.Denominator);
-                var weights = group.Select(x =>
-                {
-                    var match = TupletSpecialRegex().Match(x.Special);
-                    return 1d / double.Parse(match.Groups["display"].Value, CultureInfo.InvariantCulture);
-                }).ToList();
-                var weightSum = weights.Sum();
-
-                for (var groupIndex = 0; groupIndex < group.Count; groupIndex++)
-                {
-                    var duration = TimeSpan.FromTicks(
-                        (long)Math.Round(totalDuration.Ticks * weights[groupIndex] / weightSum));
-                    var groupToken = group[groupIndex];
-                    AddNote(events, cursor, duration, groupToken.Keys);
-                    var displayMatch = TupletSpecialRegex().Match(groupToken.Special);
-                    var displayType = displayMatch.Success
-                        ? double.Parse(displayMatch.Groups["display"].Value, CultureInfo.InvariantCulture)
-                        : token.Denominator;
-                    notes.Add(CreateScoreNote(cursor, duration, groupToken, displayType,
-                        isTuplet: true, tupletEnd: groupToken.Special.EndsWith('$')));
-                    cursor += duration;
-                }
-
-                continue;
-            }
-
-            var noteDuration = token.Special == "#"
-                ? TimeSpan.FromMilliseconds(60000d / bpm / 16d)
-                : GetNoteDuration(bpm, beatDenominator, token.Denominator);
-            if (token.Special == "*")
-            {
-                noteDuration = TimeSpan.FromTicks((long)Math.Round(noteDuration.Ticks * 1.5));
-            }
-
-            if (token.Special is "none" or "*")
-            {
-                var ornamentCount = 0;
-                for (var next = i + 1; next < tokens.Count && tokens[next].Special == "#"; next++)
-                {
-                    ornamentCount++;
-                }
-
-                var ornamentsDuration = TimeSpan.FromMilliseconds(60000d / bpm / 16d * ornamentCount);
-                if (ornamentsDuration < noteDuration)
-                {
-                    noteDuration -= ornamentsDuration;
-                }
-            }
-
-            AddNote(events, cursor, noteDuration, token.Keys);
-            notes.Add(CreateScoreNote(cursor, noteDuration, token, token.Denominator,
-                isDotted: token.Special == "*",
-                isGrace: token.Special == "#"));
-            cursor += noteDuration;
-        }
-
-        return (new PerformanceTimeline(ApplyRepeatedKeyGap(events), cursor), notes);
-    }
-
-    private static List<YuanQinToken> ParseYuanQinTokens(string sheet)
-    {
-        var normalized = sheet.Replace("\r", string.Empty);
-        var hasBars = normalized.Contains('|');
-        var segments = hasBars ? normalized.Split('|') : normalized.Split('\n');
-        var tokens = new List<YuanQinToken>();
-        var measureIndex = -1;
-        foreach (var segment in segments)
-        {
-            // 有 | 时小节内部可能还夹着换行；没有 | 的旧谱把换行当作小节分隔。
-            var measure = segment.Replace("\n", string.Empty).Trim();
-            if (measure.Length == 0)
-            {
-                continue;
-            }
-
-            measureIndex++;
-            ParseYuanQinMeasureTokens(measure, measureIndex, tokens);
-        }
-
-        return tokens;
-    }
-
-    private static void ParseYuanQinMeasureTokens(string sheet, int measureIndex, List<YuanQinToken> tokens)
-    {
-        var index = 0;
-        while (index < sheet.Length)
-        {
-            string keys;
-            if (sheet[index] == '(')
-            {
-                var end = sheet.IndexOf(')', index + 1);
-                if (end < 0)
-                {
-                    throw new FormatException("和弦缺少右括号");
-                }
-
-                keys = sheet[(index + 1)..end];
-                index = end + 1;
-            }
-            else
-            {
-                keys = sheet[index].ToString();
-                index++;
-            }
-
-            if (index >= sheet.Length || sheet[index] != '[')
-            {
-                throw new FormatException($"音符 {keys} 缺少时值");
-            }
-
-            var bracketEnd = sheet.IndexOf(']', index + 1);
-            if (bracketEnd < 0)
-            {
-                throw new FormatException($"音符 {keys} 的时值缺少右方括号");
-            }
-
-            var value = sheet[(index + 1)..bracketEnd];
-            index = bracketEnd + 1;
-            if (value is "^" or "&")
-            {
-                tokens.Add(new YuanQinToken(keys, 0, value, measureIndex));
-                continue;
-            }
-
-            var separator = value.IndexOf('-');
-            var denominatorText = separator >= 0 ? value[..separator] : value;
-            var special = separator >= 0 ? value[(separator + 1)..] : "none";
-            if (!double.TryParse(denominatorText, NumberStyles.Float, CultureInfo.InvariantCulture,
-                    out var denominator))
-            {
-                throw new FormatException($"无法解析音符 {keys} 的时值：{value}");
-            }
-
-            tokens.Add(new YuanQinToken(keys, denominator, special, measureIndex));
-        }
-    }
-
-    private static List<YuanQinToken> ParseYuanQinTokens(JArray notes)
-    {
-        var tokens = new List<YuanQinToken>(notes.Count);
-        foreach (var item in notes)
-        {
-            if (item is not JObject note)
-            {
-                throw new FormatException("yuanqin 音符数组中包含非对象元素");
-            }
-
-            var keys = GetString(note, "note", string.Empty);
-            if (string.IsNullOrWhiteSpace(keys))
-            {
-                throw new FormatException("yuanqin 音符对象缺少 note 字段");
-            }
-
-            var special = GetString(note, "spl", "none");
-            if (special is "^" or "&")
-            {
-                tokens.Add(new YuanQinToken(keys, 0, special, -1));
-                continue;
-            }
-
-            if (!double.TryParse(
-                    note["type"]?.ToString(),
-                    NumberStyles.Float,
-                    CultureInfo.InvariantCulture,
-                    out var denominator))
-            {
-                throw new FormatException($"无法解析音符 {keys} 的时值");
-            }
-
-            tokens.Add(new YuanQinToken(keys, denominator, special, -1));
-        }
-
-        return tokens;
-    }
-
-    private static PerformanceTimeline ParseMidiJsonTimeline(string sheet, double initialBpm, int ticks)
-    {
-        var events = new List<PerformanceEvent>();
-        var cursor = TimeSpan.Zero;
-        var bpm = initialBpm;
-        string previousStatus = string.Empty;
-        string previousKeys = string.Empty;
-        var previousWasEvent = false;
-        var rawParts = sheet.Split(
-            '|',
-            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-        for (var index = 0; index < rawParts.Length; index++)
-        {
-            var rawPart = rawParts[index];
-            if (rawPart.StartsWith('*'))
-            {
-                if (!double.TryParse(rawPart[1..], NumberStyles.Float, CultureInfo.InvariantCulture, out bpm)
-                    || bpm <= 0)
-                {
-                    throw new FormatException($"无法解析 MIDI JSON 变速标记：{rawPart}");
-                }
-
-                previousWasEvent = false;
-                continue;
-            }
-
-            var match = MidiJsonEventRegex().Match(rawPart);
-            if (!match.Success)
-            {
-                throw new FormatException($"无法解析 MIDI JSON 事件：{rawPart}");
-            }
-
-            var status = match.Groups["status"].Value;
-            var keys = match.Groups["keys"].Value;
-            var deltaTicks = long.Parse(match.Groups["ticks"].Value, CultureInfo.InvariantCulture);
-            var delay = TimeSpan.FromMilliseconds(deltaTicks * 60000d / (bpm * ticks));
-            cursor += delay;
-
-            if (status == "D"
-                && previousWasEvent
-                && previousStatus == "U"
-                && previousKeys.Any(keys.Contains)
-                && delay.TotalMilliseconds < LowestLatencyMilliseconds)
-            {
-                cursor += TimeSpan.FromMilliseconds(LowestLatencyMilliseconds);
-            }
-            else if (status == "U"
-                     && keys != "@"
-                     && delay.TotalMilliseconds >= LowestLatencyMilliseconds
-                     && index + 1 < rawParts.Length)
-            {
-                var nextMatch = MidiJsonEventRegex().Match(rawParts[index + 1]);
-                if (nextMatch.Success
-                    && nextMatch.Groups["status"].Value == "D"
-                    && nextMatch.Groups["keys"].Value.Any(keys.Contains))
-                {
-                    cursor -= TimeSpan.FromMilliseconds(LowestLatencyMilliseconds);
-                }
-            }
-
-            if (keys != "@")
-            {
-                AddExplicitEvents(events, cursor, keys, status == "D");
-            }
-
-            previousStatus = status;
-            previousKeys = keys;
-            previousWasEvent = true;
-        }
-
-        return new PerformanceTimeline(events, cursor);
-    }
-
-    private static List<MusicScoreNote> ParseMidiJsonNotes(
-        string sheet,
-        double initialBpm,
-        int ticks,
-        string timeSignature)
-    {
-        var rawParts = sheet.Split(
-            '|',
-            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var tempoChanges = new SortedDictionary<long, double> { [0] = initialBpm };
-        var pending = new Dictionary<char, Queue<(long StartTick, int Order)>>();
-        var intervals = new List<(long StartTick, long EndTick, char Key, int Order)>();
-        var currentTick = 0L;
-        var nextOrder = 0;
-
-        foreach (var rawPart in rawParts)
-        {
-            if (rawPart.StartsWith('*'))
-            {
-                if (!double.TryParse(rawPart[1..], NumberStyles.Float, CultureInfo.InvariantCulture, out var bpm)
-                    || bpm <= 0)
-                {
-                    throw new FormatException($"无法解析 MIDI JSON 变速标记：{rawPart}");
-                }
-
-                tempoChanges[currentTick] = bpm;
-                continue;
-            }
-
-            var match = MidiJsonEventRegex().Match(rawPart);
-            if (!match.Success)
-            {
-                throw new FormatException($"无法解析 MIDI JSON 事件：{rawPart}");
-            }
-
-            var status = match.Groups["status"].Value;
-            var keys = match.Groups["keys"].Value;
-            var deltaTicks = long.Parse(match.Groups["ticks"].Value, CultureInfo.InvariantCulture);
-            currentTick += deltaTicks;
-
-            var distinctKeys = keys
-                .Select(char.ToUpperInvariant)
-                .Where(SupportedKeys.Contains)
-                .Distinct()
-                .ToArray();
-            if (distinctKeys.Length == 0)
-            {
-                continue;
-            }
-
-            if (status == "D")
-            {
-                foreach (var key in distinctKeys)
-                {
-                    if (!pending.TryGetValue(key, out var queue))
-                    {
-                        queue = new Queue<(long, int)>();
-                        pending[key] = queue;
-                    }
-
-                    queue.Enqueue((currentTick, nextOrder++));
-                }
-            }
-            else
-            {
-                foreach (var key in distinctKeys)
-                {
-                    if (pending.TryGetValue(key, out var queue) && queue.Count > 0)
-                    {
-                        var start = queue.Dequeue();
-                        if (currentTick > start.StartTick)
-                        {
-                            intervals.Add((start.StartTick, currentTick, key, start.Order));
-                        }
-                    }
-                }
-            }
-        }
-
-        foreach (var pair in pending)
-        {
-            while (pair.Value.Count > 0)
-            {
-                var start = pair.Value.Dequeue();
-                if (currentTick > start.StartTick)
-                {
-                    intervals.Add((start.StartTick, currentTick, pair.Key, start.Order));
-                }
-            }
-        }
-
-        if (intervals.Count == 0)
-        {
-            return [];
-        }
-
-        var (numerator, denominator) = ParseTimeSignature(timeSignature);
-        var ticksPerMeasure = ticks * numerator * 4d / denominator;
-        var orderedTempos = tempoChanges.ToArray();
-        var notes = new List<MusicScoreNote>();
-
-        foreach (var group in intervals.GroupBy(x => x.StartTick).OrderBy(x => x.Key))
-        {
-            var groupNotes = group.OrderBy(x => x.Order).ToList();
-            var keys = groupNotes
-                .Select(x => x.Key)
-                .Distinct()
-                .ToArray();
-            var durations = groupNotes
-                .Select(x => x.EndTick - x.StartTick)
-                .OrderBy(x => x)
-                .ToArray();
-            var durationTicks = durations[durations.Length / 2];
-            var (noteType, isDotted) = QuantizeMidiDuration(durationTicks, ticks);
-            var startTime = MidiTickToTime(group.Key, orderedTempos, ticks);
-            var endTime = MidiTickToTime(group.Key + durationTicks, orderedTempos, ticks);
-            var duration = endTime - startTime;
-            if (duration <= TimeSpan.Zero)
-            {
-                duration = TimeSpan.FromMilliseconds(LowestLatencyMilliseconds);
-            }
-
-            notes.Add(new MusicScoreNote
-            {
-                Time = startTime,
-                Duration = duration,
-                Keys = keys,
-                NoteType = noteType,
-                IsDotted = isDotted,
-                MeasureIndex = ticksPerMeasure > 0 ? (int)Math.Floor(group.Key / ticksPerMeasure) : -1
-            });
-        }
-
-        return notes;
-    }
-
-    private static (double NoteType, bool IsDotted) QuantizeMidiDuration(long durationTicks, int ticks)
-    {
-        if (durationTicks <= 0 || ticks <= 0)
-        {
-            return (4, false);
-        }
-
-        var quarters = durationTicks / (double)ticks;
-        var bestType = 4d;
-        var bestDotted = false;
-        var bestError = double.MaxValue;
-        foreach (var (candidateQuarters, noteType, isDotted) in MidiDurationCandidates)
-        {
-            var error = Math.Abs(quarters - candidateQuarters) / candidateQuarters;
-            if (isDotted)
-            {
-                error *= 1.15;
-            }
-
-            if (error < bestError)
-            {
-                bestError = error;
-                bestType = noteType;
-                bestDotted = isDotted;
-            }
-        }
-
-        return (bestType, bestDotted);
-    }
-
-    private static TimeSpan MidiTickToTime(
-        long tick,
-        IReadOnlyList<KeyValuePair<long, double>> tempoChanges,
-        int ticks)
-    {
-        if (tick <= 0 || tempoChanges.Count == 0)
-        {
-            return TimeSpan.Zero;
-        }
-
-        var totalMilliseconds = 0d;
-        var previousTick = 0L;
-        var bpm = tempoChanges[0].Value;
-        for (var i = 1; i < tempoChanges.Count; i++)
-        {
-            var change = tempoChanges[i];
-            if (change.Key >= tick)
-            {
-                break;
-            }
-
-            if (change.Key > previousTick)
-            {
-                totalMilliseconds += (change.Key - previousTick) * 60000d / (bpm * ticks);
-                previousTick = change.Key;
-            }
-
-            bpm = change.Value;
-        }
-
-        if (tick > previousTick)
-        {
-            totalMilliseconds += (tick - previousTick) * 60000d / (bpm * ticks);
-        }
-
-        return TimeSpan.FromMilliseconds(totalMilliseconds);
-    }
-
-    private static PerformanceTimeline ParseKeyboardTimeline(string sheet, double bpm)
-    {
-        var processed = Regex.Replace(sheet, @"/\(([^)]+)\)", "{$1}");
-        processed = Regex.Replace(processed, @"/([A-Z])", "{$1}");
-        processed = processed.Replace(" ", "0");
-        processed = Regex.Replace(processed, @"/\[([^\]]+)\]", "{[$1]}");
-        processed = processed.Replace("/", string.Empty).Replace(">", string.Empty);
-
-        var index = 0;
-        var nodes = ParseKeyboardNodes(processed, ref index, null);
-        var notes = new List<KeyboardNote>();
-        var cumulativeBeats = 0d;
-        foreach (var node in nodes)
-        {
-            UnfoldKeyboardNode(node, cumulativeBeats, node.Multiplier, notes);
-            cumulativeBeats += node.Multiplier;
-        }
-
-        var beatDuration = 60000d / bpm;
-        var events = new List<PerformanceEvent>();
-        foreach (var note in notes)
-        {
-            var start = TimeSpan.FromMilliseconds((note.StartBeat + note.OffsetBeat) * beatDuration);
-            var duration = TimeSpan.FromMilliseconds(note.DurationBeat * beatDuration);
-            AddNote(events, start, duration, note.Key.ToString());
-        }
-
-        var totalDuration = TimeSpan.FromMilliseconds(cumulativeBeats * beatDuration);
-        return new PerformanceTimeline(ApplyRepeatedKeyGap(events), totalDuration);
-    }
-
-    private static List<KeyboardNode> ParseKeyboardNodes(string text, ref int index, char? closing)
-    {
-        var nodes = new List<KeyboardNode>();
-        while (index < text.Length)
-        {
-            var current = text[index];
-            if (closing.HasValue && current == closing.Value)
-            {
-                index++;
-                return nodes;
-            }
-
-            KeyboardNode node;
-            if (current is '(' or '[' or '{')
-            {
-                index++;
-                var expectedClosing = current switch
-                {
-                    '(' => ')',
-                    '[' => ']',
-                    '{' => '}',
-                    _ => throw new InvalidOperationException()
-                };
-                node = new KeyboardNode(current, null, ParseKeyboardNodes(text, ref index, expectedClosing));
-            }
-            else if (current is ')' or ']' or '}')
-            {
-                throw new FormatException($"键谱出现不匹配的括号：{current}");
-            }
-            else if (current == '-')
-            {
-                if (nodes.Count == 0)
-                {
-                    throw new FormatException("键谱延音符号前没有音符");
-                }
-
-                nodes[^1].Multiplier++;
-                index++;
-                continue;
-            }
-            else
-            {
-                node = new KeyboardNode('\0', current, []);
-                index++;
-            }
-
-            while (index < text.Length && text[index] == '-')
-            {
-                node.Multiplier++;
-                index++;
-            }
-
-            nodes.Add(node);
-        }
-
-        if (closing.HasValue)
-        {
-            throw new FormatException($"键谱缺少右括号：{closing.Value}");
-        }
-
-        return nodes;
-    }
-
-    private static void UnfoldKeyboardNode(
-        KeyboardNode node,
-        double startBeat,
-        double durationBeat,
-        ICollection<KeyboardNote> output)
-    {
-        if (node.Value.HasValue)
-        {
-            var key = char.ToUpperInvariant(node.Value.Value);
-            if (key != '0' && SupportedKeys.Contains(key))
-            {
-                output.Add(new KeyboardNote(key, startBeat, 0, durationBeat));
-            }
-
-            return;
-        }
-
-        var offset = node.Type == '{' ? 0.001 : 0;
-        if (node.Type == '[' && node.Children.Count > 0)
-        {
-            var unit = durationBeat / node.Children.Count;
-            for (var i = 0; i < node.Children.Count; i++)
-            {
-                UnfoldKeyboardNode(node.Children[i], startBeat + i * unit, unit, output);
-            }
-        }
-        else
-        {
-            foreach (var child in node.Children)
-            {
-                UnfoldKeyboardNode(child, startBeat + offset, durationBeat, output);
-            }
-        }
-    }
-
-    private static void AddNote(
-        ICollection<PerformanceEvent> events,
-        TimeSpan start,
-        TimeSpan duration,
-        string keys)
-    {
-        if (keys == "@")
-        {
-            return;
-        }
-
-        foreach (var key in keys.Select(char.ToUpperInvariant).Where(SupportedKeys.Contains).Distinct())
-        {
-            events.Add(new PerformanceEvent(start, key, PerformanceEventType.KeyDown));
-            events.Add(new PerformanceEvent(start + duration, key, PerformanceEventType.KeyUp));
-        }
-    }
-
-    private static MusicScoreNote CreateScoreNote(
-        TimeSpan time,
-        TimeSpan duration,
-        YuanQinToken token,
-        double noteType,
-        bool isDotted = false,
-        bool isGrace = false,
-        bool isTuplet = false,
-        bool tupletEnd = false)
-    {
-        var isRest = token.Keys == "@";
-        char[] keys;
-        if (isRest)
-        {
-            keys = [];
-        }
-        else
-        {
-            keys = token.Keys
-                .Select(char.ToUpperInvariant)
-                .Where(SupportedKeys.Contains)
-                .Distinct()
-                .ToArray();
-        }
-
-        return new MusicScoreNote
-        {
-            Time = time,
-            Duration = duration,
-            Keys = keys,
-            IsRest = isRest,
-            NoteType = noteType,
-            IsDotted = isDotted,
-            IsGrace = isGrace,
-            IsTuplet = isTuplet,
-            TupletEnd = tupletEnd,
-            MeasureIndex = token.MeasureIndex
-        };
-    }
-
-    private static void AddExplicitEvents(
-        ICollection<PerformanceEvent> events,
-        TimeSpan time,
-        string keys,
-        bool isDown)
-    {
-        foreach (var key in keys.Select(char.ToUpperInvariant).Where(SupportedKeys.Contains).Distinct())
-        {
-            events.Add(new PerformanceEvent(
-                time,
-                key,
-                isDown ? PerformanceEventType.KeyDown : PerformanceEventType.KeyUp));
-        }
-    }
-
-    private static IReadOnlyList<PerformanceEvent> ApplyRepeatedKeyGap(List<PerformanceEvent> source)
-    {
-        var events = source
-            .OrderBy(x => x.Time)
-            .ThenBy(x => x.Type == PerformanceEventType.KeyUp ? 0 : 1)
-            .ToList();
-        var previousDown = new Dictionary<char, TimeSpan>();
-        var previousUpIndex = new Dictionary<char, int>();
-
-        for (var i = 0; i < events.Count; i++)
-        {
-            var item = events[i];
-            if (item.Type == PerformanceEventType.KeyDown)
-            {
-                if (previousUpIndex.TryGetValue(item.Key, out var upIndex)
-                    && events[upIndex].Time == item.Time
-                    && previousDown.TryGetValue(item.Key, out var downTime))
-                {
-                    var earlyTime = item.Time - TimeSpan.FromMilliseconds(LowestLatencyMilliseconds);
-                    if (earlyTime > downTime)
-                    {
-                        events[upIndex] = events[upIndex] with { Time = earlyTime };
-                    }
-                }
-
-                previousDown[item.Key] = item.Time;
-            }
-            else
-            {
-                previousUpIndex[item.Key] = i;
-            }
-        }
-
-        return events
-            .OrderBy(x => x.Time)
-            .ThenBy(x => x.Type == PerformanceEventType.KeyUp ? 0 : 1)
-            .ToList();
-    }
-
-    private static TimeSpan GetNoteDuration(double bpm, int beatDenominator, double noteDenominator)
-    {
-        if (bpm <= 0 || noteDenominator <= 0)
-        {
-            throw new FormatException("BPM 和音符时值必须大于 0");
-        }
-
-        return TimeSpan.FromMilliseconds(60000d / bpm * beatDenominator / noteDenominator);
-    }
-
-    private static int ParseBeatDenominator(string timeSignature)
-    {
-        var parts = timeSignature.Split('/');
-        return parts.Length == 2 && int.TryParse(parts[1], out var denominator) && denominator > 0
-            ? denominator
-            : 4;
-    }
-
-    private static (int Numerator, int Denominator) ParseTimeSignature(string timeSignature)
-    {
-        var parts = timeSignature.Split('/');
-        if (parts.Length == 2
-            && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var numerator)
-            && numerator > 0
-            && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var denominator)
-            && denominator > 0)
-        {
-            return (numerator, denominator);
-        }
-
-        return (4, 4);
     }
 
     private static TimeSpan ToTimeSpan(MetricTimeSpan time)
@@ -993,22 +218,6 @@ public sealed partial class MusicScoreParser : IMusicScoreParser
             : token.ToString();
     }
 
-    private static double GetDouble(JObject json, string propertyName, double fallback)
-    {
-        var value = GetString(json, propertyName, fallback.ToString(CultureInfo.InvariantCulture));
-        return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var result)
-               && result > 0
-            ? result
-            : fallback;
-    }
-
-    private static string GetNotesString(JToken notes, MusicScoreFormat format)
-    {
-        return notes.Type == JTokenType.String
-            ? notes.Value<string>() ?? string.Empty
-            : throw new FormatException($"{format} 曲谱的 notes 必须是字符串");
-    }
-
     private static PerformanceScore CreateInvalidScore(string path, string rootFolder, string error)
     {
         return new PerformanceScore
@@ -1017,30 +226,9 @@ public sealed partial class MusicScoreParser : IMusicScoreParser
             RelativePath = Path.GetRelativePath(rootFolder, path),
             Name = Path.GetFileNameWithoutExtension(path),
             Format = Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase)
-                ? MusicScoreFormat.YuanQin
+                ? MusicScoreFormat.Unknown
                 : MusicScoreFormat.MidiFile,
             Error = error
         };
     }
-
-    [GeneratedRegex(@"^(?<status>[DU])(?<keys>[A-Z@]+)(?<ticks>\d+)$", RegexOptions.CultureInvariant)]
-    private static partial Regex MidiJsonEventRegex();
-
-    [GeneratedRegex(@"^(?<display>\d+)\.(?<end>[36$])$", RegexOptions.CultureInvariant)]
-    private static partial Regex TupletSpecialRegex();
-
-    private sealed record YuanQinToken(string Keys, double Denominator, string Special, int MeasureIndex);
-
-    private sealed class KeyboardNode(char type, char? value, List<KeyboardNode> children)
-    {
-        public char Type { get; } = type;
-
-        public char? Value { get; } = value;
-
-        public List<KeyboardNode> Children { get; } = children;
-
-        public double Multiplier { get; set; } = 1;
-    }
-
-    private sealed record KeyboardNote(char Key, double StartBeat, double OffsetBeat, double DurationBeat);
 }

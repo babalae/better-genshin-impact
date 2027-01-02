@@ -2,6 +2,7 @@ using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Script;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.Music.Model;
+using BetterGenshinImpact.GameTask.Music.Pitch;
 using BetterGenshinImpact.GameTask.Music.Service;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Service.Interface;
@@ -37,7 +38,7 @@ public partial class MusicPageViewModel : ViewModel
     private readonly IMusicCoverService _coverService;
     private readonly IMusicPlaybackService _playbackService;
     private readonly IInstrumentProfileService _profileService;
-    private readonly IMusicTimelineBuilder _timelineBuilder;
+    private readonly IMusicScoreCompiler _scoreCompiler;
     private readonly IMusicStateStore _stateStore;
     private readonly ISnackbarService _snackbarService;
     private readonly GameRuntimeService _gameRuntimeService;
@@ -48,6 +49,7 @@ public partial class MusicPageViewModel : ViewModel
     private IReadOnlyList<PerformanceScore> _activePlaybackQueue = [];
     private MusicGuidedSession? _guidedSession;
     private MusicGuidedWindow? _guidedWindow;
+    private InstrumentProfile? _lastPitchedInstrumentProfile;
     private bool _isLoading;
     private bool _isUpdatingSelection;
     private bool _isSeeking;
@@ -65,7 +67,7 @@ public partial class MusicPageViewModel : ViewModel
         IMusicCoverService coverService,
         IMusicPlaybackService playbackService,
         IInstrumentProfileService profileService,
-        IMusicTimelineBuilder timelineBuilder,
+        IMusicScoreCompiler scoreCompiler,
         IMusicStateStore stateStore,
         IConfigService configService,
         ISnackbarService snackbarService,
@@ -75,7 +77,7 @@ public partial class MusicPageViewModel : ViewModel
         _coverService = coverService;
         _playbackService = playbackService;
         _profileService = profileService;
-        _timelineBuilder = timelineBuilder;
+        _scoreCompiler = scoreCompiler;
         _stateStore = stateStore;
         _snackbarService = snackbarService;
         _gameRuntimeService = gameRuntimeService;
@@ -105,6 +107,7 @@ public partial class MusicPageViewModel : ViewModel
         MusicItems.CollectionChanged += OnMusicItemsCollectionChanged;
 
         Profiles = profileService.Profiles;
+        RefreshAvailableProfiles();
         MappingModes = new ObservableCollection<InstrumentMappingMode>(
             Enum.GetValues<InstrumentMappingMode>());
         UseBackgroundInput = Config.MusicConfig.InputMode != nameof(MusicInputMode.ForegroundSendInput);
@@ -158,6 +161,9 @@ public partial class MusicPageViewModel : ViewModel
     public ICollectionView MusicItemsView { get; }
 
     public ObservableCollection<InstrumentProfile> Profiles { get; }
+
+    /// <summary>当前曲目可选的乐器档案：音高曲谱只列音高乐器，MIDI 等键盘类曲谱保留鼓类档案。</summary>
+    public ObservableCollection<InstrumentProfile> AvailableProfiles { get; } = [];
 
     public ObservableCollection<InstrumentMappingMode> MappingModes { get; }
 
@@ -349,11 +355,24 @@ public partial class MusicPageViewModel : ViewModel
             return;
         }
 
-        _isUpdatingSelection = true;
+        RefreshAvailableProfiles();
         var preferredProfile = string.IsNullOrWhiteSpace(value.OutputProfileName)
             ? _profileService.Find(value.Instrument)
             : _profileService.Find(value.OutputProfileName);
+        if (value.IsPitchScore && !preferredProfile.IsPitched)
+        {
+            preferredProfile = _profileService.Find(value.Instrument);
+            if (!preferredProfile.IsPitched)
+            {
+                preferredProfile = _profileService.StandardProfile;
+            }
+        }
+        _isUpdatingSelection = true;
         SelectedInstrumentProfile = preferredProfile;
+        if (preferredProfile.IsPitched)
+        {
+            _lastPitchedInstrumentProfile = preferredProfile;
+        }
         value.OutputProfileName = preferredProfile.Name;
         Transpose = value.Transpose;
         _isUpdatingSelection = false;
@@ -373,6 +392,27 @@ public partial class MusicPageViewModel : ViewModel
             return;
         }
 
+        if (SelectedMusicItem.IsPitchScore && !value.IsPitched)
+        {
+            var fallback = _lastPitchedInstrumentProfile is { IsPitched: true }
+                ? _lastPitchedInstrumentProfile
+                : _profileService.StandardProfile;
+            _isUpdatingSelection = true;
+            SelectedInstrumentProfile = fallback;
+            _isUpdatingSelection = false;
+            _snackbarService.Show(
+                "该乐器不能演奏音高曲谱",
+                $"“{value.Name}”不是音高乐器，仅可用于标准 MIDI 等键盘类曲谱。",
+                ControlAppearance.Danger,
+                null,
+                TimeSpan.FromSeconds(3));
+            return;
+        }
+
+        if (value.IsPitched)
+        {
+            _lastPitchedInstrumentProfile = value;
+        }
         SelectedMusicItem.OutputProfileName = value.Name;
         Config.MusicConfig.SelectedInstrumentProfile = value.Name;
         SaveSelectedPreference();
@@ -992,7 +1032,51 @@ public partial class MusicPageViewModel : ViewModel
             return;
         }
 
-        _timelineBuilder.Build(SelectedMusicItem, SelectedInstrumentProfile, Transpose);
+        try
+        {
+            ApplyCompiled(SelectedMusicItem, _scoreCompiler.Compile(SelectedMusicItem, SelectedInstrumentProfile, Transpose));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "映射曲谱失败：{TrackName}", SelectedMusicItem.DisplayTitle);
+            ApplyCompiled(SelectedMusicItem, new CompiledScore
+            {
+                Diagnostics = [new PitchDiagnostic("warning", "compile-error", ex.Message)]
+            });
+        }
+    }
+
+    /// <summary>把本次编译结果写入曲谱的展示状态（列表比例、诊断文本）。</summary>
+    private void ApplyCompiled(PerformanceScore score, CompiledScore compiled)
+    {
+        score.MappedNoteCount = score.IsMidi ? compiled.MappedNoteCount : 0;
+        if (score.IsMidi)
+        {
+            foreach (var track in score.Tracks)
+            {
+                track.MappedNoteCount = compiled.TrackMappedNoteCounts.GetValueOrDefault(track.Index);
+            }
+        }
+        score.Diagnostics = compiled.Diagnostics;
+        score.RefreshPlayableRatio();
+        foreach (var diagnostic in compiled.Diagnostics)
+        {
+            _logger.LogWarning("曲谱 {TrackName} 适配提示 [{Code}]：{Message}",
+                score.DisplayTitle, diagnostic.Code, diagnostic.Message);
+        }
+    }
+
+    private void RefreshAvailableProfiles()
+    {
+        AvailableProfiles.Clear();
+        var pitchOnly = SelectedMusicItem?.IsPitchScore == true;
+        foreach (var profile in Profiles)
+        {
+            if (!pitchOnly || profile.IsPitched)
+            {
+                AvailableProfiles.Add(profile);
+            }
+        }
     }
 
     [RelayCommand]
@@ -1302,87 +1386,97 @@ public partial class MusicPageViewModel : ViewModel
         SaveAllPreferences();
 
         var profile = _profileService.Find(musicItem.OutputProfileName);
-        musicItem.OutputProfileName = profile.Name;
-        var sourceProfile = _profileService.Find(musicItem.Instrument);
-
-        var timeline = _timelineBuilder.Build(musicItem, profile, Transpose);
-        var chart = MusicGuidedSegmentBuilder.Build(musicItem, timeline, profile, sourceProfile, Transpose);
-        var presses = chart.Presses;
-        if (presses.Count == 0)
+        if (musicItem.IsPitchScore && !profile.IsPitched)
         {
+            var rejected = profile;
+            profile = _lastPitchedInstrumentProfile is { IsPitched: true }
+                ? _lastPitchedInstrumentProfile
+                : _profileService.StandardProfile;
+            _isUpdatingSelection = true;
+            SelectedInstrumentProfile = profile;
+            _isUpdatingSelection = false;
+            musicItem.OutputProfileName = profile.Name;
             _snackbarService.Show(
                 "无法开始练习",
-                "这首曲谱在当前乐器下没有任何可弹奏的按键。",
+                $"“{rejected.Name}”不是音高乐器，不能用它演奏音高曲谱。",
                 ControlAppearance.Danger,
                 null,
                 TimeSpan.FromSeconds(4));
             return;
         }
-
-        var layoutConfig = Config.MusicConfig.GuidedKeyLayout;
-        _guidedWindow = new MusicGuidedWindow();
-        // 覆盖层与会话共用同一份键位参数：这样在覆盖层上现场微调（按住 Ctrl + 方向键）
-        // 时，窗口改的就是会话正在用的那份配置，改完立刻重画。
-        _guidedWindow.KeyLayout = layoutConfig;
-        _guidedWindow.NotationMode = Config.MusicConfig.GuidedNotationMode switch
-        {
-            MusicGuidedNotationModes.Numbered => MusicNotationMode.Numbered,
-            MusicGuidedNotationModes.Staff => MusicNotationMode.Staff,
-            _ => MusicNotationMode.None
-        };
-        var keyMidiNotes = new Dictionary<char, int>();
-        foreach (var mapping in profile.Mappings)
-        {
-            if (mapping.Key.Length == 1)
-            {
-                keyMidiNotes[char.ToUpperInvariant(mapping.Key[0])] = mapping.MidiNote;
-            }
-        }
-
-        _guidedWindow.KeyMidiNotes = keyMidiNotes;
-        _guidedWindow.ExitRequested += OnGuidedExitRequested;
-
-        var options = new MusicGuidedSessionOptions
-        {
-            SegmentSize = Math.Max(1, Config.MusicConfig.GuidedSegmentSize),
-            PreviewSize = Math.Max(0, Config.MusicConfig.GuidedPreviewSize),
-            NotationNotes = chart.NotationNotes,
-            OverlayEnabled = Config.MusicConfig.GuidedOverlayEnabled,
-            ErrorFlashMilliseconds = Config.MusicConfig.GuidedErrorFlashMilliseconds,
-            TrackName = musicItem.DisplayTitle,
-            InstrumentName = profile.Name,
-            KeyProfile = profile,
-            KeyLayout = layoutConfig,
-            // 开始前先从游戏画面里把琴键的实际位置量出来（1080P / 2K / 4K 都不用自己配键位参数）
-            AutoDetectKeys = Config.MusicConfig.GuidedAutoDetectKeys,
-            // 段内必须按从左往右的顺序弹（默认开；关掉则段内任意顺序都算对）
-            StrictOrder = Config.MusicConfig.GuidedStrictOrder,
-            RollbackMode = Config.MusicConfig.GuidedRollbackMode,
-            RollbackNoteCount = Math.Max(1, Config.MusicConfig.GuidedRollbackNoteCount),
-            RollbackMeasureCount = Math.Max(1, Config.MusicConfig.GuidedRollbackMeasureCount),
-            Overlay = _guidedWindow,
-            // 用「按进程判断前台」而不是按窗口句柄：练习模式不要求截图器已经绑定游戏窗口，
-            // 玩家切出游戏去聊天时也不会把聊天按键误判成琴键。
-            IsGameActive = SystemControl.IsGenshinImpactActiveByProcess,
-            Logger = message => _logger.LogInformation("{Message}", message),
-            OnSegmentChanged = OnGuidedSegmentChanged,
-            OnCompleted = OnGuidedCompleted
-        };
-
-        AcquireAutoPickSuppression();
-        _guidedAutoPickSuppressed = true;
-
-        // 自动识别琴键位置要截到「演奏界面」，所以先把游戏窗口切到前台再开始：
-        // 识别发生在 session.Start() 内部、且在贴覆盖层之前截图（覆盖层也画在游戏画面上，
-        // 先贴上去再截图就可能把提示圈一起截进去）。
-        // 手动校准过的参数不会再去识别，也就不用为了截图切前台。
-        if (Config.MusicConfig.GuidedAutoDetectKeys && !layoutConfig.ManualCalibrated)
-        {
-            FocusGameWindow();
-        }
+        musicItem.OutputProfileName = profile.Name;
 
         try
         {
+            var compiled = _scoreCompiler.Compile(musicItem, profile, Transpose);
+            ApplyCompiled(musicItem, compiled);
+            var presses = compiled.Chart.Presses;
+            if (presses.Count == 0)
+            {
+                var reason = compiled.Diagnostics.FirstOrDefault()?.Message;
+                _snackbarService.Show(
+                    "无法开始练习",
+                    string.IsNullOrWhiteSpace(reason)
+                        ? "这首曲谱在当前乐器下没有任何可弹奏的按键。"
+                        : $"这首曲谱在当前乐器下没有任何可弹奏的按键：{reason}",
+                    ControlAppearance.Danger,
+                    null,
+                    TimeSpan.FromSeconds(4));
+                return;
+            }
+
+            var layoutConfig = Config.MusicConfig.GuidedKeyLayout;
+            _guidedWindow = new MusicGuidedWindow();
+            // 覆盖层与会话共用同一份键位参数：这样在覆盖层上现场微调（按住 Ctrl + 方向键）
+            // 时，窗口改的就是会话正在用的那份配置，改完立刻重画。
+            _guidedWindow.KeyLayout = layoutConfig;
+            _guidedWindow.NotationMode = Config.MusicConfig.GuidedNotationMode switch
+            {
+                MusicGuidedNotationModes.Numbered => MusicNotationMode.Numbered,
+                MusicGuidedNotationModes.Staff => MusicNotationMode.Staff,
+                _ => MusicNotationMode.None
+            };
+            _guidedWindow.ExitRequested += OnGuidedExitRequested;
+
+            var options = new MusicGuidedSessionOptions
+            {
+                SegmentSize = Math.Max(1, Config.MusicConfig.GuidedSegmentSize),
+                PreviewSize = Math.Max(0, Config.MusicConfig.GuidedPreviewSize),
+                NotationNotes = compiled.Chart.NotationNotes,
+                OverlayEnabled = Config.MusicConfig.GuidedOverlayEnabled,
+                ErrorFlashMilliseconds = Config.MusicConfig.GuidedErrorFlashMilliseconds,
+                TrackName = musicItem.DisplayTitle,
+                InstrumentName = profile.Name,
+                KeyProfile = profile,
+                KeyLayout = layoutConfig,
+                // 开始前先从游戏画面里把琴键的实际位置量出来（1080P / 2K / 4K 都不用自己配键位参数）
+                AutoDetectKeys = Config.MusicConfig.GuidedAutoDetectKeys,
+                // 段内必须按从左往右的顺序弹（默认开；关掉则段内任意顺序都算对）
+                StrictOrder = Config.MusicConfig.GuidedStrictOrder,
+                RollbackMode = Config.MusicConfig.GuidedRollbackMode,
+                RollbackNoteCount = Math.Max(1, Config.MusicConfig.GuidedRollbackNoteCount),
+                RollbackMeasureCount = Math.Max(1, Config.MusicConfig.GuidedRollbackMeasureCount),
+                Overlay = _guidedWindow,
+                // 用「按进程判断前台」而不是按窗口句柄：练习模式不要求截图器已经绑定游戏窗口，
+                // 玩家切出游戏去聊天时也不会把聊天按键误判成琴键。
+                IsGameActive = SystemControl.IsGenshinImpactActiveByProcess,
+                Logger = message => _logger.LogInformation("{Message}", message),
+                OnSegmentChanged = OnGuidedSegmentChanged,
+                OnCompleted = OnGuidedCompleted
+            };
+
+            AcquireAutoPickSuppression();
+            _guidedAutoPickSuppressed = true;
+
+            // 自动识别琴键位置要截到「演奏界面」，所以先把游戏窗口切到前台再开始：
+            // 识别发生在 session.Start() 内部、且在贴覆盖层之前截图（覆盖层也画在游戏画面上，
+            // 先贴上去再截图就可能把提示圈一起截进去）。
+            // 手动校准过的参数不会再去识别，也就不用为了截图切前台。
+            if (Config.MusicConfig.GuidedAutoDetectKeys && !layoutConfig.ManualCalibrated)
+            {
+                FocusGameWindow();
+            }
+
             var session = new MusicGuidedSession(presses, options);
             if (!session.Start())
             {
@@ -1405,7 +1499,7 @@ public partial class MusicPageViewModel : ViewModel
             // 玩家是在 BetterGI 界面上双击曲谱的，不把前台还给游戏，
             // 接下来敲的琴键就全落在 BetterGI 自己的窗口上（游戏收不到，判定却会当成按错）。
             FocusGameWindow();
-            TotalDurationMilliseconds = Math.Max(1, timeline.Duration.TotalMilliseconds);
+            TotalDurationMilliseconds = Math.Max(1, compiled.Timeline.Duration.TotalMilliseconds);
             CurrentPositionMilliseconds = 0;
             CurrentTrackName = musicItem.DisplayTitle;
             CurrentMusicItem = musicItem;

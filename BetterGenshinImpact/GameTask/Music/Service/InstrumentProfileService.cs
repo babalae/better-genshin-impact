@@ -1,5 +1,6 @@
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask.Music.Model;
+using BetterGenshinImpact.GameTask.Music.Pitch;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using System;
@@ -17,24 +18,11 @@ public sealed class InstrumentProfileService : IInstrumentProfileService
     private readonly ILogger<InstrumentProfileService> _logger = App.GetLogger<InstrumentProfileService>();
     private readonly string _profilePath = Global.Absolute(@"User\Music\instrument-profiles.json");
 
-    private static readonly (char Key, int Note)[] StandardMappings =
-    [
-        ('Z', 48), ('X', 50), ('C', 52), ('V', 53), ('B', 55), ('N', 57), ('M', 59),
-        ('A', 60), ('S', 62), ('D', 64), ('F', 65), ('G', 67), ('H', 69), ('J', 71),
-        ('Q', 72), ('W', 74), ('E', 76), ('R', 77), ('T', 79), ('Y', 81), ('U', 83)
-    ];
-
-    private static readonly string[] BuiltInProfileNames =
-    [
-        "风物之诗琴", "老旧的诗琴", "镜花之琴", "谐律键琴", "跃律琴",
-        "悠可琴", "晚风圆号", "余音", "绮筵之鼓", "聚聚鼓"
-    ];
-
     public InstrumentProfileService()
     {
         Profiles = Load();
         EnsureBuiltInProfiles();
-        StandardProfile = Profiles.First(x => x.Name == "风物之诗琴");
+        StandardProfile = Profiles.First(x => x.Name == BuiltInInstruments.DefaultName);
     }
 
     public ObservableCollection<InstrumentProfile> Profiles { get; }
@@ -86,6 +74,17 @@ public sealed class InstrumentProfileService : IInstrumentProfileService
                     {
                         profile.Aliases ??= [];
                         profile.Mappings ??= [];
+                        if (string.IsNullOrWhiteSpace(profile.Kind))
+                        {
+                            profile.Kind = "pitched";
+                        }
+                        foreach (var mapping in profile.Mappings)
+                        {
+                            if (mapping.Pitches.Length == 0)
+                            {
+                                mapping.Pitches = [mapping.MidiNote];
+                            }
+                        }
                     }
 
                     return new ObservableCollection<InstrumentProfile>(profiles);
@@ -102,36 +101,9 @@ public sealed class InstrumentProfileService : IInstrumentProfileService
 
     private void EnsureBuiltInProfiles()
     {
-        var changed = false;
-        foreach (var name in BuiltInProfileNames)
-        {
-            if (Profiles.Any(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase)))
-            {
-                continue;
-            }
-
-            var mode = name is "绮筵之鼓" or "聚聚鼓"
-                ? InstrumentMappingMode.Exact
-                : InstrumentMappingMode.MelodicOctaveFold;
-            Profiles.Add(CreateProfile(name, mode));
-            changed = true;
-        }
-
-        if (changed)
+        if (BuiltInInstruments.SyncProfiles(Profiles))
         {
             Save();
         }
-    }
-
-    private static InstrumentProfile CreateProfile(string name, InstrumentMappingMode mode)
-    {
-        return new InstrumentProfile
-        {
-            Name = name,
-            MappingMode = mode,
-            Aliases = new ObservableCollection<string> { name },
-            Mappings = new ObservableCollection<InstrumentKeyMapping>(
-                StandardMappings.Select(x => new InstrumentKeyMapping(x.Key, x.Note)))
-        };
     }
 }
