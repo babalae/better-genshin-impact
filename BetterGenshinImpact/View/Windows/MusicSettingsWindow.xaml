@@ -291,6 +291,24 @@
                                               Value="{Binding Config.MusicConfig.GuidedRollbackMeasureCount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                             </StackPanel>
                         </Grid>
+
+                        <Separator Margin="0,14" />
+
+                        <CheckBox Content="{i18n:T 按顺序或和弦渐进显示引导}"
+                                  IsChecked="{Binding Config.MusicConfig.GuidedProgressiveReveal, Mode=TwoWay}" />
+                        <TextBlock Margin="22,3,0,10"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                   TextWrapping="Wrap"
+                                   Text="{i18n:T 仅显现当前应按的单音或和弦，弹对后再逐步显现下一步；关闭则整段同时显示}" />
+
+                        <CheckBox Content="{i18n:T 已正确按下后固定引导位置不消失}"
+                                  IsChecked="{Binding Config.MusicConfig.GuidedKeepSatisfiedPinned, Mode=TwoWay}" />
+                        <TextBlock Margin="22,3,0,0"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                   TextWrapping="Wrap"
+                                   Text="{i18n:T 弹对后的琴键引导保持原始位置与尺寸固定保留，直到切换下一段}" />
                     </StackPanel>
                 </Border>
 

@@ -183,6 +183,25 @@ public partial class MusicConfig : ObservableObject
     private bool _guidedAutoDetectKeys = true;
 
     /// <summary>
+    /// 练习模式：按前后顺序或和弦逐拍渐进显示琴键引导（默认开启）。
+    /// 开启后仅显现当前应按的单音或和弦，弹对后再逐步显现下一步；关闭则整段键位同时显示。
+    /// </summary>
+    [ObservableProperty]
+    private bool _guidedProgressiveReveal = true;
+
+    /// <summary>
+    /// 练习模式：按键正确按下后，将对应琴键的引导 UI 以 1:1 原始位置与尺寸固定保留不消失，直到切换下一段（默认开启）。
+    /// </summary>
+    [ObservableProperty]
+    private bool _guidedKeepSatisfiedPinned = true;
+
+    /// <summary>
+    /// 练习模式：整段最后一拍弹对后短暂定格全段完成态再切入下一段的时长（毫秒）。
+    /// </summary>
+    [ObservableProperty]
+    private int _guidedSegmentTransitionMilliseconds = 180;
+
+    /// <summary>
     /// 练习模式：提示圈的键位参数（1080P 基准，横向按画面宽度、纵向按画面高度等比换算）
     /// </summary>
     [ObservableProperty]

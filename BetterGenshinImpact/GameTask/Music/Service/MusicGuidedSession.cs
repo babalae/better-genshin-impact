@@ -117,6 +117,11 @@ public sealed class MusicGuidedSession : IDisposable
     /// </summary>
     private bool _redetecting;
 
+    /// <summary>
+    /// 整段最后一拍弹对后短暂定格展示全段完成态并准备切入下一段。
+    /// </summary>
+    private bool _transitioning;
+
     /// <summary>自动识别次数与间隔：第一次就失败时再给两次机会，避开游戏界面正在切换的那一瞬间</summary>
     private const int DetectAttempts = 3;
 
@@ -712,7 +717,7 @@ public sealed class MusicGuidedSession : IDisposable
         var wrong = default(WrongKeyOutcome);
         lock (_sync)
         {
-            if (IsFinished || _redetecting || _options.IsGameActive?.Invoke() == false)
+            if (IsFinished || _redetecting || _transitioning || _options.IsGameActive?.Invoke() == false)
             {
                 return;
             }
@@ -725,6 +730,10 @@ public sealed class MusicGuidedSession : IDisposable
             else
             {
                 advance = HandleCorrectKeyLocked(value, out wrong);
+                if (advance)
+                {
+                    _transitioning = true;
+                }
             }
         }
 
@@ -736,7 +745,7 @@ public sealed class MusicGuidedSession : IDisposable
 
         if (advance)
         {
-            AdvanceLocked();
+            _ = AdvanceAfterTransitionAsync();
         }
     }
 
@@ -756,7 +765,7 @@ public sealed class MusicGuidedSession : IDisposable
             // 没记过的键（比如 Ctrl+R 里的 R）自然删不掉，直接返回即可。
             var removed = _heldKeys.Remove(value);
             var cancelled = CancelChordAttemptsContainingLocked(value);
-            if (IsFinished || _redetecting || (!removed && !cancelled))
+            if (IsFinished || _redetecting || _transitioning || (!removed && !cancelled))
             {
                 return;
             }
@@ -1138,6 +1147,29 @@ public sealed class MusicGuidedSession : IDisposable
         }
     }
 
+    private async Task AdvanceAfterTransitionAsync()
+    {
+        try
+        {
+            var delay = Math.Clamp(_options.SegmentTransitionMilliseconds, 0, 1200);
+            if (delay > 0)
+            {
+                await Task.Delay(delay);
+            }
+
+            AdvanceLocked();
+        }
+        catch (Exception ex)
+        {
+            lock (_sync)
+            {
+                _transitioning = false;
+            }
+
+            _options.Logger?.Invoke($"练习模式切段异常：{ex.Message}");
+        }
+    }
+
     private void AdvanceLocked()
     {
         MusicGuidedSegmentUpdate? nextUpdate = null;
@@ -1146,7 +1178,8 @@ public sealed class MusicGuidedSession : IDisposable
 
         lock (_sync)
         {
-            if (IsFinished)
+            _transitioning = false;
+            if (IsFinished || _disposed)
             {
                 return;
             }
@@ -1230,7 +1263,11 @@ public sealed class MusicGuidedSession : IDisposable
             VisiblePreviewCount = visiblePreviewCount,
             Positions = _positions,
             TrackName = _options.TrackName,
-            SatisfiedPressIndices = _satisfiedPresses.ToArray()
+            SatisfiedPressIndices = _satisfiedPresses.ToArray(),
+            TotalPressCount = _presses.Count,
+            ProgressiveReveal = _options.ProgressiveReveal,
+            KeepSatisfiedPinned = _options.KeepSatisfiedPinned,
+            StrictOrder = _options.StrictOrder
         };
     }
 
@@ -1385,6 +1422,15 @@ public sealed class MusicGuidedSessionOptions
 
     /// <summary>段内是否必须按从左往右的顺序弹（默认开；关掉则段内任意顺序都算对）</summary>
     public bool StrictOrder { get; init; } = true;
+
+    /// <summary>是否按前后顺序或和弦逐拍渐进显现琴键引导</summary>
+    public bool ProgressiveReveal { get; init; } = true;
+
+    /// <summary>按键正确按下后是否以 1:1 原始位置与尺寸固定保留不消失</summary>
+    public bool KeepSatisfiedPinned { get; init; } = true;
+
+    /// <summary>整段最后一拍弹对后短暂定格展示全段完成态再切入下一段的时长（毫秒）</summary>
+    public int SegmentTransitionMilliseconds { get; init; } = 180;
 
     /// <summary>弹错回退方式（Segment / Notes / Measures / None）</summary>
     public string RollbackMode { get; init; } = MusicGuidedRollbackModes.Segment;
