@@ -2888,11 +2888,26 @@ public class TpTask : ITpTask
         };
     }
 
-    private static bool IsSwitchAreaCandidateMatch(string candidateText, string localizedAreaName, string areaName)
+    /// <summary>判断抽屉中的 OCR 文本是否匹配目标区域。</summary>
+    internal static bool IsSwitchAreaCandidateMatch(string candidateText, string localizedAreaName, string areaName)
     {
         var normalizedCandidate = NormalizeSwitchAreaCandidateText(candidateText);
-        return normalizedCandidate.Contains(NormalizeSwitchAreaCandidateText(localizedAreaName)) ||
-               normalizedCandidate.Contains(NormalizeSwitchAreaCandidateText(areaName));
+        var normalizedArea = NormalizeSwitchAreaCandidateText(areaName);
+        if (normalizedArea.Length == 0)
+        {
+            return false;
+        }
+
+        // 已登记的地区有完整显示名，避免把底图地名或抽屉顶部的任务提示当成可点击项。
+        if (AreaNameGameTextKeys.ContainsKey(areaName))
+        {
+            var localized = NormalizeSwitchAreaCandidateText(localizedAreaName);
+            return normalizedCandidate == normalizedArea ||
+                   (localized.Length > 0 && normalizedCandidate == localized);
+        }
+
+        // 子地图可能只提供简称，如“层岩巨渊”对应“层岩巨渊·地下矿区”。
+        return normalizedCandidate.Contains(normalizedArea);
     }
 
     private static string NormalizeSwitchAreaCandidateText(string text)
