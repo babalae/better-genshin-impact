@@ -158,6 +158,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     private bool _keepSatisfiedPinned = true;
     private bool _strictOrder = true;
     private int _activePressIndex = -1;
+    private bool _hasActiveChordHeld;
     private int _historySize;
     private int _visiblePreviewCount;
     private int _chipsStartPressIndex = -1;
@@ -451,7 +452,6 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         }
 
         var previousSatisfiedCount = _satisfiedGlobal.Count;
-        var hadErrorFlash = _errorPressStart < _errorPressEndExclusive;
         _errorPressStart = 0;
         _errorPressEndExclusive = 0;
         _notationErrorTimer?.Stop();
@@ -483,50 +483,10 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
             : null;
         var activeKeys = activePress == null ? null : new HashSet<char>(activePress.Keys);
         var isCurrentChord = activePress != null && activePress.Keys.Length > 1;
-        var hasActiveChordHeld = isCurrentChord && held != null && activeKeys != null && activeKeys.Any(held.Contains);
+        _hasActiveChordHeld = isCurrentChord && held != null && activeKeys != null && activeKeys.Any(held.Contains);
 
         // 1. 更新 1:1 圆角矩形键帽 + > 顺序箭头样式
-        foreach (var chip in _chips)
-        {
-            if (chip.Kind != ChipKind.Press)
-            {
-                continue;
-            }
-
-            if (chip.IsHistory)
-            {
-                chip.ApplySatisfied();
-                continue;
-            }
-
-            if (chip.IsPreview)
-            {
-                chip.ApplyPreview();
-                continue;
-            }
-
-            if (satisfied.Contains(chip.LocalIndex))
-            {
-                chip.ApplySatisfied();
-            }
-            else if (chip.LocalIndex == activeLocal)
-            {
-                chip.ApplyActive(hasActiveChordHeld);
-            }
-            else if (!_progressiveReveal && !_strictOrder)
-            {
-                chip.ApplyActive(false);
-            }
-            else
-            {
-                chip.ApplyUpcoming();
-            }
-        }
-
-        if (hadErrorFlash)
-        {
-            RestoreCurrentChipColors();
-        }
+        ApplyChipStates(activeLocal);
 
         RefreshNotation();
 
@@ -609,6 +569,16 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
                 }
             }
 
+            if (!_progressiveReveal)
+            {
+                var upcomingOrder = FindCurrentOrder(key, satisfied);
+                if (upcomingOrder >= 0)
+                {
+                    visual.SetUpcoming(upcomingOrder + 1);
+                    continue;
+                }
+            }
+
             if (satisfiedKeys.Contains(key))
             {
                 if (_keepSatisfiedPinned)
@@ -623,22 +593,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
                 continue;
             }
 
-            if (_progressiveReveal)
-            {
-                visual.SetHidden();
-            }
-            else
-            {
-                var upcomingOrder = FindCurrentOrder(key, satisfied);
-                if (upcomingOrder >= 0)
-                {
-                    visual.SetUpcoming(upcomingOrder + 1);
-                }
-                else
-                {
-                    visual.SetHidden();
-                }
-            }
+            visual.SetHidden();
         }
     }
 
@@ -1531,10 +1486,15 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
 
     private void RestoreCurrentChipColors()
     {
-        var segmentEnd = _segmentFirstPressIndex + _segmentPresses.Length;
         var activeLocal = _activePressIndex >= _segmentFirstPressIndex
             ? _activePressIndex - _segmentFirstPressIndex
             : -1;
+        ApplyChipStates(activeLocal);
+    }
+
+    private void ApplyChipStates(int activeLocal)
+    {
+        var segmentEnd = _segmentFirstPressIndex + _segmentPresses.Length;
         foreach (var chip in _chips)
         {
             if (chip.Kind != ChipKind.Press)
@@ -1542,9 +1502,8 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
                 continue;
             }
 
-            var isHistory = chip.GlobalIndex < _segmentFirstPressIndex;
-            var isCurrent = !isHistory && chip.GlobalIndex < segmentEnd;
-            var isPreview = !isHistory && !isCurrent;
+            var isHistory = chip.IsHistory || chip.GlobalIndex < _segmentFirstPressIndex;
+            var isPreview = chip.IsPreview || chip.GlobalIndex >= segmentEnd;
             if (isHistory)
             {
                 chip.ApplySatisfied();
@@ -1558,6 +1517,10 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
                 chip.ApplySatisfied();
             }
             else if (chip.LocalIndex == activeLocal)
+            {
+                chip.ApplyActive(_hasActiveChordHeld);
+            }
+            else if (!_progressiveReveal && !_strictOrder)
             {
                 chip.ApplyActive(false);
             }

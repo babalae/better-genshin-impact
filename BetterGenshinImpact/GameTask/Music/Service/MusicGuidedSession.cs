@@ -247,7 +247,7 @@ public sealed class MusicGuidedSession : IDisposable
 
         lock (_sync)
         {
-            if (_redetecting)
+            if (_redetecting || _transitioning)
             {
                 return false;
             }
@@ -630,7 +630,7 @@ public sealed class MusicGuidedSession : IDisposable
             {
                 update = BuildSegmentUpdateLocked();
                 satisfied = _satisfiedPresses.ToArray();
-                held = _heldKeys.ToArray();
+                held = GetPendingChordKeysLocked();
             }
         }
 
@@ -771,7 +771,7 @@ public sealed class MusicGuidedSession : IDisposable
             }
 
             // 和弦键一旦抬起，本次同时按键尝试即作废；松手只影响高亮，不影响已经完成的判定。
-            _options.Overlay?.UpdateProgress(_satisfiedPresses, _heldKeys.ToArray());
+            _options.Overlay?.UpdateProgress(_satisfiedPresses, GetPendingChordKeysLocked());
         }
     }
 
@@ -868,7 +868,7 @@ public sealed class MusicGuidedSession : IDisposable
             segmentUpdate,
             _segmentIndex,
             _satisfiedPresses.ToArray(),
-            _heldKeys.ToArray(),
+            GetPendingChordKeysLocked(),
             errorPressStart,
             errorPressEndExclusive);
     }
@@ -1077,7 +1077,7 @@ public sealed class MusicGuidedSession : IDisposable
         // 界面先把这次按对的键标出来；和弦必须所有键都在时间窗口内同时按住才算完成。
         if (!_segmentPresses[target].Keys.All(attempt.Keys.Contains))
         {
-            _options.Overlay?.UpdateProgress(_satisfiedPresses, _heldKeys.ToArray());
+            _options.Overlay?.UpdateProgress(_satisfiedPresses, GetPendingChordKeysLocked());
             return false;
         }
 
@@ -1088,8 +1088,27 @@ public sealed class MusicGuidedSession : IDisposable
         _pressIndex = _satisfiedPresses.Count;
 
         // 这一次按键算完成了：让覆盖层把对应的圈收掉、状态面板打勾。
-        _options.Overlay?.UpdateProgress(_satisfiedPresses, _heldKeys.ToArray());
+        _options.Overlay?.UpdateProgress(_satisfiedPresses, GetPendingChordKeysLocked());
         return _unplayedPresses.Count == 0;
+    }
+
+    private char[] GetPendingChordKeysLocked()
+    {
+        if (_pendingChords.Count == 0)
+        {
+            return [];
+        }
+
+        var keys = new HashSet<char>();
+        foreach (var attempt in _pendingChords.Values)
+        {
+            foreach (var k in attempt.Keys)
+            {
+                keys.Add(k);
+            }
+        }
+
+        return keys.ToArray();
     }
 
     private bool CancelChordAttemptsContainingLocked(char key)

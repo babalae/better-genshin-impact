@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:BetterGenshinImpact.View.Controls"
+        xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
         Title="练习模式"
         Width="1920"
         Height="1080"
@@ -82,10 +83,10 @@
 
         <!-- 单个键位（1:1 正方形圆角矩形 + > 顺序箭头）或小节线模板 -->
         <DataTemplate x:Key="ChipTemplate">
-            <Grid Width="{Binding VisualWidth}"
+            <Grid Width="{Binding VisualWidth, Mode=OneWay}"
                   Height="54"
-                  RenderTransform="{Binding EntryTransform}">
-                <Grid Visibility="{Binding ChipVisibility}">
+                  RenderTransform="{Binding EntryTransform, Mode=OneWay}">
+                <Grid Visibility="{Binding ChipVisibility, Mode=OneWay}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
@@ -93,14 +94,14 @@
 
                     <!-- 独立圆角矩形键帽：单键严格 48x48（1:1 正方形），和弦保持 48 高度 -->
                     <Border Grid.Column="0"
-                            Width="{Binding BoxWidth}"
+                            Width="{Binding BoxWidth, Mode=OneWay}"
                             Height="48"
                             VerticalAlignment="Center"
-                            Background="{Binding Background}"
-                            BorderBrush="{Binding BorderBrush}"
-                            BorderThickness="{Binding BorderThickness}"
+                            Background="{Binding Background, Mode=OneWay}"
+                            BorderBrush="{Binding BorderBrush, Mode=OneWay}"
+                            BorderThickness="{Binding BorderThickness, Mode=OneWay}"
                             CornerRadius="10"
-                            Opacity="{Binding CardOpacity}">
+                            Opacity="{Binding CardOpacity, Mode=OneWay}">
                         <Border.Effect>
                             <DropShadowEffect BlurRadius="10"
                                               Direction="270"
@@ -115,7 +116,7 @@
                                      Margin="0,4,4,0"
                                      HorizontalAlignment="Right"
                                      VerticalAlignment="Top"
-                                     Visibility="{Binding CheckVisibility}">
+                                     Visibility="{Binding CheckVisibility, Mode=OneWay}">
                                 <Path Data="{StaticResource LucideCheck}"
                                       Stroke="{StaticResource HudBluePrimary}"
                                       StrokeEndLineCap="Round"
@@ -128,18 +129,18 @@
                             <TextBlock HorizontalAlignment="Center"
                                        VerticalAlignment="Center"
                                        FontFamily="Segoe UI Variable Display, Segoe UI"
-                                       FontSize="{Binding FontSize}"
+                                       FontSize="{Binding FontSize, Mode=OneWay}"
                                        FontWeight="Bold"
-                                       Foreground="{Binding Foreground}"
-                                       Text="{Binding Text}" />
+                                       Foreground="{Binding Foreground, Mode=OneWay}"
+                                       Text="{Binding Text, Mode=OneWay}" />
 
                             <!-- 当前步骤底部清晰蓝条 -->
                             <Border Height="3"
                                     Margin="9,0,9,3"
                                     VerticalAlignment="Bottom"
-                                    Background="{Binding AccentBarBrush}"
+                                    Background="{Binding AccentBarBrush, Mode=OneWay}"
                                     CornerRadius="1.5"
-                                    Visibility="{Binding AccentBarVisibility}" />
+                                    Visibility="{Binding AccentBarVisibility, Mode=OneWay}" />
                         </Grid>
                     </Border>
 
@@ -149,8 +150,8 @@
                              Height="14"
                              HorizontalAlignment="Center"
                              VerticalAlignment="Center"
-                             Opacity="{Binding ArrowOpacity}"
-                             Visibility="{Binding ArrowVisibility}">
+                             Opacity="{Binding ArrowOpacity, Mode=OneWay}"
+                             Visibility="{Binding ArrowVisibility, Mode=OneWay}">
                         <Viewbox.Effect>
                             <DropShadowEffect BlurRadius="5"
                                               Direction="270"
@@ -159,7 +160,7 @@
                                               Color="#0F172A" />
                         </Viewbox.Effect>
                         <Path Data="{StaticResource LucideChevronRight}"
-                              Stroke="{Binding ArrowBrush}"
+                              Stroke="{Binding ArrowBrush, Mode=OneWay}"
                               StrokeEndLineCap="Round"
                               StrokeLineJoin="Round"
                               StrokeStartLineCap="Round"
@@ -174,7 +175,7 @@
                         VerticalAlignment="Center"
                         Background="#99CBD5E1"
                         CornerRadius="1"
-                        Visibility="{Binding BarVisibility}" />
+                        Visibility="{Binding BarVisibility, Mode=OneWay}" />
             </Grid>
         </DataTemplate>
     </Window.Resources>
@@ -246,7 +247,7 @@
                               ItemTemplate="{StaticResource ChipTemplate}">
                     <ItemsControl.ItemContainerStyle>
                         <Style TargetType="ContentPresenter">
-                            <Setter Property="Canvas.Left" Value="{Binding CanvasLeft}" />
+                            <Setter Property="Canvas.Left" Value="{Binding CanvasLeft, Mode=OneWay}" />
                         </Style>
                     </ItemsControl.ItemContainerStyle>
                     <ItemsControl.ItemsPanel>
@@ -356,7 +357,7 @@
                                    FontSize="11.5"
                                    FontWeight="SemiBold"
                                    Foreground="#0F172A"
-                                   Text="校准模式：方向键 移动 · -/+ 键距 · ,/. 排距 · [/] 缩进 · PgUp/PgDn 半径 · R 重识（Shift 加速）" />
+                                   Text="{i18n:T 校准模式：方向键 移动 · -/+ 键距 · ，/. 排距 · [/] 缩进 · PgUp/PgDn 半径 · R 重识（Shift 加速）}" />
                     </StackPanel>
                     <TextBlock x:Name="CalibrationCoordText"
                                Margin="18,3,0,0"
@@ -375,6 +376,6 @@
                 VerticalAlignment="Top"
                 Click="OnExitClick"
                 Style="{StaticResource HudCloseButtonStyle}"
-                ToolTip="退出练习模式 (Esc)" />
+                ToolTip="{i18n:T 退出练习模式 (Esc)}" />
     </Grid>
 </Window>

@@ -1528,5 +1528,7 @@
   "按顺序或和弦渐进显示引导": "Mostra guide progressivamente per ordine o accordo",
   "仅显现当前应按的单音或和弦，弹对后再逐步显现下一步；关闭则整段同时显示": "Mostra solo la nota o accordo attuale e rivela il passo successivo dopo averlo suonato; disattiva per mostrare tutto il segmento",
   "已正确按下后固定引导位置不消失": "Mantieni fisse le guide completate",
-  "弹对后的琴键引导保持原始位置与尺寸固定保留，直到切换下一段": "Mantiene le guide dei tasti corretti fisse nella posizione e dimensione originali fino al segmento successivo"
+  "弹对后的琴键引导保持原始位置与尺寸固定保留，直到切换下一段": "Mantiene le guide dei tasti corretti fisse nella posizione e dimensione originali fino al segmento successivo",
+  "校准模式：方向键 移动 · -/+ 键距 · ，/. 排距 · [/] 缩进 · PgUp/PgDn 半径 · R 重识（Shift 加速）": "Calibrazione: Frecce Sposta · -/+ Col · ,/. Riga · [/] Rientro · PgUp/PgDn Raggio · R Rileva (Shift: Rapido)",
+  "退出练习模式 (Esc)": "Esci dalla modalità pratica (Esc)"
 }
