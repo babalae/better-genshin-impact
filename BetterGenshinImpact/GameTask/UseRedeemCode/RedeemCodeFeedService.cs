@@ -50,16 +50,40 @@ public sealed class RedeemCodeFeedService(IHttpClientFactory httpClientFactory)
     /// <returns>去重后的兑换码，保持动态中的顺序。</returns>
     public static List<string> GetValidCodes(IEnumerable<FeedItem?> feeds, RedeemCodeServerType server, DateTime today)
     {
-        return feeds
-            .OfType<FeedItem>()
+        return GetValidFeeds(feeds, today)
             .Where(feed => GetServerType(feed) == server)
-            .Where(feed => !DateTime.TryParse(feed.Valid, CultureInfo.InvariantCulture, DateTimeStyles.None, out var valid)
-                           || valid.Date >= today.Date)
             .SelectMany(feed => feed.Codes ?? [])
             .Where(code => !string.IsNullOrWhiteSpace(code))
             .Select(code => code.Trim())
             .Distinct(StringComparer.Ordinal)
             .ToList();
+    }
+
+    /// <summary>
+    /// 取出当前仍可用于兑换的条目：有效期未过且至少有一个非空兑换码。
+    /// </summary>
+    /// <param name="feeds">兑换码动态。</param>
+    /// <param name="today">今天的日期；有效期当天仍算有效。</param>
+    /// <returns>有效期内的条目，保持原顺序。</returns>
+    public static List<FeedItem> GetValidFeeds(IEnumerable<FeedItem?> feeds, DateTime today)
+    {
+        return feeds
+            .OfType<FeedItem>()
+            .Where(feed => IsWithinValidDate(feed, today)
+                           && feed.Codes?.Any(code => !string.IsNullOrWhiteSpace(code)) == true)
+            .ToList();
+    }
+
+    /// <summary>
+    /// 判断条目的有效期是否未过；没有写有效期或格式无法识别时视为未过期，由游戏判断。
+    /// </summary>
+    /// <param name="feed">兑换码动态。</param>
+    /// <param name="today">今天的日期；有效期当天仍算有效。</param>
+    /// <returns>仍在有效期内时为 true。</returns>
+    private static bool IsWithinValidDate(FeedItem feed, DateTime today)
+    {
+        return !DateTime.TryParse(feed.Valid, CultureInfo.InvariantCulture, DateTimeStyles.None, out var valid)
+               || valid.Date >= today.Date;
     }
 
     /// <summary>

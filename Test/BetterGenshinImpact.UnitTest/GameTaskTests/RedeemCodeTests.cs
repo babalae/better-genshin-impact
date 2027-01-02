@@ -46,6 +46,28 @@ public class RedeemCodeTests
     }
 
     /// <summary>
+    /// 只保留有效期未过且至少有一个非空兑换码的条目；有效期当天有效，没有写有效期或格式无法识别时视为未过期。
+    /// </summary>
+    [Fact]
+    public void GetValidFeeds_FiltersExpiredAndEmptyFeeds()
+    {
+        FeedItem[] feeds =
+        [
+            new() { Title = "前瞻", Valid = "2026-12-07", Codes = ["冰之女皇"] },
+            new() { Title = "旧活动", Valid = "2026-12-06", Codes = ["OLD"] },
+            new() { Title = "长期", Codes = ["BBB"] },
+            new() { Title = "无法识别", Valid = "待定", Codes = ["CCC"] },
+            new() { Title = "空兑换码", Valid = "2026-12-07", Codes = [" ", ""] },
+            new() { Title = "无兑换码", Valid = "2026-12-07" }
+        ];
+        var today = new DateTime(2026, 12, 7, 23, 0, 0);
+
+        var validFeeds = RedeemCodeFeedService.GetValidFeeds(feeds, today);
+
+        Assert.Equal(["前瞻", "长期", "无法识别"], validFeeds.Select(feed => feed.Title));
+    }
+
+    /// <summary>
     /// 按 UID 区服数字判断服务器，10 位 UID 看从右数第 9 位。
     /// </summary>
     [Theory]

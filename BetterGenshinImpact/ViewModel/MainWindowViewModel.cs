@@ -791,8 +791,10 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
             var items = await App.GetService<RedeemCodeFeedService>()!.GetFeedsAsync();
             var (cnFeeds, globalFeeds) = RedeemCodeFeedService.SplitByServer(items);
 
+            // 只比较仍有未过期兑换码的条目，已过期的动态不点亮图标也不弹通知卡片
+            var today = DateTime.Today;
             var hasUpdate = false;
-            var cnVersion = RedeemCodeFeedService.GetFeedVersion(cnFeeds);
+            var cnVersion = RedeemCodeFeedService.GetFeedVersion(RedeemCodeFeedService.GetValidFeeds(cnFeeds, today));
             if (Config.CommonConfig.RedeemCodeCnFeedsNotificationEnabled
                 && !string.IsNullOrEmpty(cnVersion)
                 && cnVersion != Config.CommonConfig.RedeemCodeFeedsUpdateVersion)
@@ -801,7 +803,7 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
                 hasUpdate = true;
             }
 
-            var globalVersion = RedeemCodeFeedService.GetFeedVersion(globalFeeds);
+            var globalVersion = RedeemCodeFeedService.GetFeedVersion(RedeemCodeFeedService.GetValidFeeds(globalFeeds, today));
             if (Config.CommonConfig.RedeemCodeGlobalFeedsNotificationEnabled
                 && !string.IsNullOrEmpty(globalVersion)
                 && globalVersion != Config.CommonConfig.RedeemCodeGlobalFeedsUpdateVersion)
