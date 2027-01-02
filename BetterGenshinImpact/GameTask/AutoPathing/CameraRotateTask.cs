@@ -2,6 +2,7 @@ using BetterGenshinImpact.Core.Input;
 using BetterGenshinImpact.GameTask.Common.Map;
 using BetterGenshinImpact.GameTask.Model.Area;
 using System;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.GameTask.Common;
@@ -32,11 +33,14 @@ public class CameraRotateTask(GameRuntime runtime, CancellationToken ct)
     /// <param name="imageRegion"></param>
     /// <returns></returns>
     public float RotateToApproach(float targetOrientation, ImageRegion imageRegion)
+        => RotateToApproach(targetOrientation, imageRegion, null, 0);
+
+    /// <summary>仅路线执行器传入本次转向的历史，其他调用仍使用原步长。</summary>
+    internal float RotateToApproach(float targetOrientation, ImageRegion imageRegion, PathRotation? rotation, long capturedAt)
     {
-        var cao = CameraOrientation.Compute(imageRegion.SrcMat);
-        var diff = (cao - targetOrientation + 180) % 360 - 180;
-        diff += diff < -180 ? 360 : 0;
-        if (diff == 0)
+        var cao = CameraOrientation.Compute(imageRegion.SrcMat, out var confidence);
+        var diff = PathRotation.Difference(cao, targetOrientation);
+        if (diff == 0 && rotation == null)
         {
             return diff;
         }
@@ -57,7 +61,33 @@ public class CameraRotateTask(GameRuntime runtime, CancellationToken ct)
             controlRatio = 2;
         }
 
-        InputHub.Foreground.Mouse.MoveMouseBy((int)Math.Round(-controlRatio * diff * _dpi), 0);
+        var dx = (int)Math.Round(-controlRatio * diff * _dpi);
+        if (rotation != null)
+        {
+            var age = Stopwatch.GetElapsedTime(capturedAt).TotalMilliseconds;
+            if (!rotation.CanSend())
+            {
+                rotation.Interrupt();
+                return float.NaN;
+            }
+
+            // 识别过慢或借用备用角度时，保留普通步长，避免据此预测放大。
+            if (!PathRotation.IsReliable(diff, confidence, age))
+            {
+                rotation.Interrupt();
+                if (!float.IsFinite(diff)) return float.NaN;
+            }
+            else
+            {
+                var frameMs = capturedAt * 1000.0 / Stopwatch.Frequency;
+                dx = rotation.Walking
+                    ? rotation.NextWalking(targetOrientation, diff, _dpi, dx, frameMs, frameMs + age)
+                    : rotation.Next(diff, _dpi, dx);
+            }
+            if (dx == 0) return diff;
+        }
+
+        InputHub.Foreground.Mouse.MoveMouseBy(dx, 0);
         return diff;
     }
 
@@ -68,14 +98,21 @@ public class CameraRotateTask(GameRuntime runtime, CancellationToken ct)
     /// <param name="maxDiff">最大误差</param>
     /// <param name="maxTryTimes">最大尝试次数（超时时间）</param>
     /// <returns></returns>
-    public async Task<bool> WaitUntilRotatedTo(int targetOrientation, int maxDiff, int maxTryTimes = 50)
+    public Task<bool> WaitUntilRotatedTo(int targetOrientation, int maxDiff, int maxTryTimes = 50)
+        => WaitUntilRotatedTo(targetOrientation, maxDiff, null, maxTryTimes);
+
+    /// <summary>换点时复用现有的取图、等待和超时流程，重试不沿用上次预测。</summary>
+    internal async Task<bool> WaitUntilRotatedTo(int targetOrientation, int maxDiff, PathRotation? rotation, int maxTryTimes = 50)
     {
         bool isSuccessful = false;
         int count = 0;
         while (!ct.IsCancellationRequested)
         {
+            var capturedAt = Stopwatch.GetTimestamp();
             using var screen = _runtime.CaptureToRectArea();
-            if (Math.Abs(RotateToApproach(targetOrientation, screen)) < maxDiff)
+            var diff = RotateToApproach(targetOrientation, screen, rotation, capturedAt);
+            if (rotation != null && !float.IsFinite(diff) && !rotation.CanSend()) return false;
+            if (Math.Abs(diff) < maxDiff)
             {
                 isSuccessful = true;
                 break;

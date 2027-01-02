@@ -368,8 +368,15 @@ public class Avatar
     /// <param name="tryTimes"></param>
     /// <param name="needLog"></param>
     /// <returns></returns>
-    public bool TrySwitch(int tryTimes = 4)
+    public bool TrySwitch(int tryTimes = 4) => TrySwitch(tryTimes, out _);
+
+    /// <summary>本次切人实际发键情况。普通切换后已等待并重新识别，补发则直接返回。</summary>
+    internal enum SwitchInput { None, Switched, Resent }
+
+    /// <summary>额外返回发键情况，供连续路径点安排切换后的等待。</summary>
+    internal bool TrySwitch(int tryTimes, out SwitchInput input)
     {
+        input = SwitchInput.None;
         var context = new AvatarActiveCheckContext();
         var shouldResendSwitchAction = CombatScenes.UpdateTrySwitchTarget(Index);
         for (var i = 0; i < tryTimes; i++)
@@ -388,6 +395,7 @@ public class Avatar
                 if (shouldResendSwitchAction)
                 {
                     SimulateSwitchAction(Index);
+                    input = SwitchInput.Resent;
                 }
                 return true;
             }
@@ -408,6 +416,7 @@ public class Avatar
             }
 
             SimulateSwitchAction(Index);
+            input = SwitchInput.Switched;
             shouldResendSwitchAction = false;
 
             _runtime.Sleep(250, Ct);

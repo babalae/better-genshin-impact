@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Input;
+using BetterGenshinImpact.Core.Input.Backends.Win32;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask.AutoFight.Assets;
 using BetterGenshinImpact.GameTask.AutoFight.Model;
@@ -40,6 +41,7 @@ using BetterGenshinImpact.GameTask.Common.Exceptions;
 using BetterGenshinImpact.GameTask.Common.Map.Maps;
 using BetterGenshinImpact.GameTask.AutoFight;
 using BetterGenshinImpact.GameTask.Runtime;
+using BetterGenshinImpact.GameTask.Runtime.Win32;
 
 namespace BetterGenshinImpact.GameTask.AutoPathing;
 
@@ -207,8 +209,14 @@ public partial class PathExecutor
             var segmentCompleted = false;
             string? segmentError = null;
             CurWaypoints = (waypointsList.FindIndex(wps => wps == waypoints), waypoints);
+            var firstAttempt = true;
             for (var i = 0; i < RetryTimes; i++)
             {
+                // 只在本机鼠标路线首次执行时使用预测，重试（含不计次数的重试）走原流程。
+                var usePathMove = firstAttempt && _runtime.Input.Kind == InputBackendKind.Win32 &&
+                    _runtime.Window is Win32GameWindow { ProcessName: "YuanShen" or "GenshinImpact" };
+                firstAttempt = false;
+                Waypoint? previous = null;
                 try
                 {
                     await ResolveAnomalies(); // 异常场景处理
@@ -222,6 +230,8 @@ public partial class PathExecutor
 
                     foreach (var waypoint in waypoints) // 一条路径
                     {
+                        var from = previous;
+                        previous = null;
                         CurWaypoint = (waypoints.FindIndex(wps => wps == waypoint), waypoint);
                         TryCloseSkipOtherOperations();
                         await RecoverWhenLowHp(waypoint); // 低血量恢复
@@ -258,7 +268,8 @@ public partial class PathExecutor
                             }
                             else if (waypoint.Action != ActionEnum.UpDownGrabLeaf.Code)
                             {
-                                await MoveTo(waypoint);
+                                var move = usePathMove ? PathMove.For(from, waypoint) : default;
+                                previous = await MoveToCore(waypoint, true, move);
                             }
 
                             await BeforeMoveCloseToTarget(waypoint);
@@ -834,21 +845,58 @@ public partial class PathExecutor
     /// <summary>粗略接近路径点</summary>
     /// <param name="waypoint">路径点</param>
     /// <param name="enableUnstuck">是否监测卡死并自动脱困。调用方自己处理移动失败时关闭</param>
-    public async Task MoveTo(WaypointForTrack waypoint, bool enableUnstuck)
-    {
-        // 切人
-        await SwitchAvatar(PartyConfig.MainAvatarIndex);
-        // 切人完成时刻：切人后有约1秒CD，期间无法切换到其他角色（用于生存位）
-        var switchAvatarTime = DateTime.UtcNow;
+    public Task MoveTo(WaypointForTrack waypoint, bool enableUnstuck) => MoveToCore(waypoint, enableUnstuck, default);
 
-        Point2f position;
-        using (var initialScreen = _runtime.CaptureToRectArea())
+    /// <summary>先检查行走位，再用原来的定位帧计算目标方向。跨暂停或失焦时重新取图。</summary>
+    private async Task<(Point2f Position, DateTime SwitchTime)> PrepareMove(WaypointForTrack waypoint, PathMove move)
+    {
+        var guarded = move.ShareWait || move.PredictTurn;
+        while (true)
         {
-            position = await GetPosition(initialScreen, waypoint);
+            var version = RunnerContext.Instance.SuspendVersion;
+            // 识图或等待期间暂停过，必须按新位置重新算目标。
+            bool Current() => CanSendTravelInput() && version == RunnerContext.Instance.SuspendVersion;
+            if (guarded && !Current())
+            {
+                await _runtime.Delay(50, ct);
+                continue;
+            }
+
+            // 切人
+            var main = TrySwitchAvatar(PartyConfig.MainAvatarIndex, false, out var input);
+            var (beforeCapture, overlap) = move.SwitchWait(main != null, input);
+            long? checkedAt = overlap ? Stopwatch.GetTimestamp() : null;
+            if (beforeCapture > 0) await _runtime.Delay(beforeCapture, ct);
+            // 切人完成时刻：切人后有约1秒CD，期间无法切换到其他角色（用于生存位）
+            var switchAvatarTime = DateTime.UtcNow;
+            if (guarded && !Current()) continue;
+
+            Point2f position;
+            bool located;
+            using (var initialScreen = _runtime.CaptureToRectArea())
+            {
+                (position, located) = await LocateAsync(initialScreen, waypoint, checkedAt);
+            }
+            if (overlap) switchAvatarTime = DateTime.UtcNow;
+            if (guarded && !Current()) continue;
+
+            var targetOrientation = Navigation.GetTargetOrientation(waypoint, position);
+            Logger.LogDebug("粗略接近途经点，位置({x2},{y2})", $"{waypoint.GameX:F1}", $"{waypoint.GameY:F1}");
+            // 切人、失去定位或刚执行过特殊移动时不使用大步。
+            var predict = move.PredictTurn && input == Avatar.SwitchInput.None &&
+                (main != null || string.IsNullOrEmpty(PartyConfig.MainAvatarIndex)) &&
+                located && Navigation.GetDistance(waypoint, position) <= 500;
+            await WaitUntilRotatedTo(targetOrientation, 5, predict ? new PathRotation(Current) : null);
+            if (!guarded || Current()) return (position, switchAvatarTime);
         }
-        var targetOrientation = Navigation.GetTargetOrientation(waypoint, position);
-        Logger.LogDebug("粗略接近途经点，位置({x2},{y2})", $"{waypoint.GameX:F1}", $"{waypoint.GameY:F1}");
-        await WaitUntilRotatedTo(targetOrientation, 5);
+    }
+
+    /// <summary>只把实际定位到达的点交给下一段，脱困跳过或提前结束时不做衔接。</summary>
+    private async Task<Waypoint?> MoveToCore(WaypointForTrack waypoint, bool enableUnstuck, PathMove move)
+    {
+        if (_pendingLanding != null || _xianyunJump != null) move = default;
+        var (position, switchAvatarTime) = await PrepareMove(waypoint, move);
+        Waypoint? reached = null;
         moveToStartTime = DateTime.UtcNow;
         var fastMode = false;
         var fastModeColdTime = DateTime.MinValue;
@@ -857,6 +905,10 @@ public partial class PathExecutor
         // 连续偏角>5°持续状态的起始时间（配合帧数下限使用，替代原纯帧计数）
         DateTime beyondAngleStartTime = DateTime.MinValue;
         var hurryOnState = new HurryOnState();
+        // 行进转向只复用已有画面，与换点初转分开累计。
+        var steeringInput = move.PredictWalking ? _runtime.Input.Foreground as SendInputChannel : null;
+        var steering = steeringInput != null ? new PathRotation(() => CanSendTravelInput() &&
+            hurryOnState.FrameSuspendVersion == RunnerContext.Instance.SuspendVersion, walking: true) : null;
 
         // 卡死监测。运动状态需要识图，降低频率避免影响赶路的帧率
         var monitor = enableUnstuck ? new MovementMonitor(waypoint.MoveMode == MoveModeEnum.Climb.Code) : null;
@@ -887,12 +939,17 @@ public partial class PathExecutor
                 throw new RetryException("路径点执行超时，放弃整条路径");
             }
 
-            hurryOnState.FrameSuspendVersion = RunnerContext.Instance.SuspendVersion;
+            var frameStart = Stopwatch.GetTimestamp();
+            // 两次取图之间即使已经解除暂停，也不能沿用暂停前的转向历史。
+            var version = RunnerContext.Instance.SuspendVersion;
+            if (num > 1 && hurryOnState.FrameSuspendVersion != version) steering?.Interrupt();
+            hurryOnState.FrameSuspendVersion = version;
             bool waitingForLanding = _pendingLanding.HasValue;
             bool landingDue = _pendingLanding is { } pending && Environment.TickCount64 >= pending.DueAt;
             using var screen = _runtime.CaptureToRectArea();
 
             EndJudgment(screen);
+            if (waitingForLanding || _xianyunJump != null) steering?.Interrupt();
             if (CheckXianyunJump(screen))
                 continue;
             if (landingDue && await ResolvePendingLandingAsync(screen))
@@ -903,6 +960,7 @@ public partial class PathExecutor
 
             (position, var isLocated) = await LocateAsync(screen, waypoint);
             var distance = Navigation.GetDistance(waypoint, position);
+            if (!isLocated || distance > 500) steering?.Interrupt();
             Debug.WriteLine($"接近目标点中，距离为{distance}");
 
             // 提交监测样本。沿用旧坐标时不算识别到新坐标，避免定位失败被当成没动
@@ -929,6 +987,7 @@ public partial class PathExecutor
 
             if (distance < ArriveDistance)
             {
+                if (isLocated) reached = waypoint;
                 Logger.LogDebug("到达路径点附近");
                 break;
             }
@@ -1001,6 +1060,7 @@ public partial class PathExecutor
                     _pendingLanding = null;
                     _xianyunJump = null;
                     hurryOnState = new HurryOnState();
+                    steering?.Interrupt();
                     consecutiveRotationCountBeyondAngle = 0;
                     beyondAngleStartTime = DateTime.MinValue;
                     lastDiff = 0;
@@ -1009,9 +1069,16 @@ public partial class PathExecutor
             }
 
             // 旋转视角
-            targetOrientation = Navigation.GetTargetOrientation(waypoint, position);
+            var targetOrientation = Navigation.GetTargetOrientation(waypoint, position);
             //执行旋转
-            var diff = _rotateTask.RotateToApproach(targetOrientation, screen);
+            var rotation = isLocated && !waitingForLanding && _xianyunJump == null ? steering : null;
+            var diff = _rotateTask.RotateToApproach(targetOrientation, screen, rotation, frameStart);
+            if (rotation != null && !float.IsFinite(diff))
+            {
+                // 暂停或失焦前的画面不能继续用于纠偏和赶路。
+                await _runtime.Delay(hurryFrameInterval, ct);
+                continue;
+            }
             lastDiff = diff;
             // 进入MoveTo超过2秒且至少5帧后才启用旋转纠正（绕过起步阶段的抖动）
             if ((DateTime.UtcNow - moveToStartTime).TotalSeconds > 2 && num >= 5)
@@ -1034,6 +1101,7 @@ public partial class PathExecutor
                 if (consecutiveRotationCountBeyondAngle >= 3
                     && (DateTime.UtcNow - beyondAngleStartTime).TotalSeconds > 2)
                 {
+                    steering?.Interrupt();
                     // 松W键，站定好转向，转完重新按下W继续走
                     InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyUp);
                     await WaitUntilRotatedTo(targetOrientation, 2);
@@ -1043,7 +1111,10 @@ public partial class PathExecutor
 
             // 赶路逻辑（使用角色技能加速赶路）
             // 等待落地期间允许常规跑图，但不重新启动赶路技能。
+            // 下车、切人或放技能后仍可能继续通用移动，不能只按返回值判断是否发过键。
+            var beforeHurry = steeringInput?.KeyInputVersion;
             var hurryOnResult = !waitingForLanding && await TryHurryOnAsync(diff, waypoint, distance, screen, num, hurryOnState);
+            if (hurryOnResult || steeringInput?.KeyInputVersion != beforeHurry) steering?.Interrupt();
             if (hurryOnResult)
             {
                 // continue 会跳过底部 await Delay(...)，
@@ -1112,7 +1183,7 @@ public partial class PathExecutor
                     if (s < 1)
                     {
                         Logger.LogWarning("元素战技冷却时间设置太短，不执行！");
-                        return;
+                        return null;
                     }
 
                     var ms = s * 1000;
@@ -1126,6 +1197,7 @@ public partial class PathExecutor
                             await _runtime.Delay(800, ct); // 总共1s
                         }
 
+                        steering?.Interrupt();
                         await UseElementalSkill();
                         _elementalSkillLastUseTime = DateTime.UtcNow;
                     }
@@ -1147,6 +1219,7 @@ public partial class PathExecutor
             {
                 if ((DateTime.UtcNow - _useGadgetLastUseTime).TotalMilliseconds > PartyConfig.UseGadgetIntervalMs)
                 {
+                    steering?.Interrupt();
                     InputHub.Foreground.SimulateAction(GIActions.QuickUseGadget);
                     _useGadgetLastUseTime = DateTime.UtcNow;
                 }
@@ -1161,6 +1234,7 @@ public partial class PathExecutor
             _xianyunJump = null;
         if (_pendingLanding is { } landing && !CanCarryLandingCheck(waypoint, landing.Avatar))
             await ResolvePendingLandingAsync(null);
+        return reached;
     }
 
     private async Task UseElementalSkill()
@@ -1301,6 +1375,15 @@ public partial class PathExecutor
 
     private async Task<Avatar?> SwitchAvatar(string index, bool needSkill = false)
     {
+        var avatar = TrySwitchAvatar(index, needSkill, out _);
+        if (avatar != null) await _runtime.Delay(PathMove.SwitchDelayMs, ct);
+        return avatar;
+    }
+
+    /// <summary>保持角色选择和尝试次数不变，由调用方决定何时等待。</summary>
+    private Avatar? TrySwitchAvatar(string index, bool needSkill, out Avatar.SwitchInput input)
+    {
+        input = Avatar.SwitchInput.None;
         if (string.IsNullOrEmpty(index))
         {
             return null;
@@ -1314,10 +1397,9 @@ public partial class PathExecutor
             return null;
         }
 
-        var success = avatar.TrySwitch(5);//多切换一次，否则如果切人纠正要等下一个循环
+        var success = avatar.TrySwitch(5, out input);//多切换一次，否则如果切人纠正要等下一个循环
         if (success)
         {
-            await _runtime.Delay(100, ct);
             return avatar;
         }
 
@@ -1395,10 +1477,22 @@ public partial class PathExecutor
     /// <summary>识别当前坐标，识别失败时按路径点的异常识别设置处理</summary>
     /// <param name="imageRegion">当前截图</param>
     /// <param name="waypoint">当前路径点</param>
+    /// <param name="checkedAt">切人检查结束的时间戳，仅用于重叠切人等待</param>
     /// <returns>坐标，以及它是否为本次识别所得（沿用旧坐标或识别失败时为 false）</returns>
-    private async Task<(Point2f Position, bool IsLocated)> LocateAsync(ImageRegion imageRegion, WaypointForTrack waypoint)
+    private async Task<(Point2f Position, bool IsLocated)> LocateAsync(ImageRegion imageRegion, WaypointForTrack waypoint, long? checkedAt = null)
     {
         var position = Navigation.GetPosition(imageRegion, waypoint.MapName, waypoint.MapMatchMethod);
+        if (checkedAt.HasValue)
+        {
+            var remaining = PathMove.RemainingMs(Stopwatch.GetElapsedTime(checkedAt.Value).TotalMilliseconds);
+            if (remaining > 0) await _runtime.Delay(remaining, ct);
+            // 转场画面异常时，等满原时长后再按原流程定位和处理异常。
+            if (position == default || Navigation.GetDistance(waypoint, position) > 500)
+            {
+                using var refreshed = _runtime.CaptureToRectArea();
+                return await LocateAsync(refreshed, waypoint);
+            }
+        }
         var isLocated = position != new Point2f();
         if (position == new Point2f())
         {
@@ -1503,13 +1597,14 @@ public partial class PathExecutor
         return position;
     }
 
-    private async Task WaitUntilRotatedTo(int targetOrientation, int maxDiff)
+    private async Task WaitUntilRotatedTo(int targetOrientation, int maxDiff, PathRotation? rotation = null)
     {
-        if (await _rotateTask.WaitUntilRotatedTo(targetOrientation, maxDiff))
+        if (await _rotateTask.WaitUntilRotatedTo(targetOrientation, maxDiff, rotation) || rotation?.CanSend() == false)
         {
             return;
         }
         await ResolveAnomalies();
+        if (rotation?.CanSend() == false) return;
         await _rotateTask.WaitUntilRotatedTo(targetOrientation, maxDiff);
     }
 
