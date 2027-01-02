@@ -123,8 +123,8 @@ public class AutoFightTask : ISoloTask<AutoFightParam, NoData>
             CheckAfterSwitchAvatar = finishDetectConfig.CheckAfterSwitchAvatar;
             ParseCheckTimeString(finishDetectConfig.FastCheckParams, out CheckTime, CheckNames);
             ParseFastCheckEndDelayString(finishDetectConfig.CheckEndDelay, out DelayTime, DelayTimes);
-            DetectDelayTime =
-                (int)((double.TryParse(finishDetectConfig.BeforeDetectDelay, out var result) ? result : 0.45) * 1000);
+            DetectDelayTime = (int)((double.TryParse(finishDetectConfig.BeforeDetectDelay, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out var result) ? result : 0.45) * 1000);
             RotateFindEnemyEnabled = finishDetectConfig.RotateFindEnemyEnabled;
             SkipFightEndCheckWhenEnemyVisible = finishDetectConfig.SkipFightEndCheckWhenEnemyVisible;
             // 开战阻断时间（秒）限制在 0-10 之间，超出范围时修饰到对应上下限
@@ -850,7 +850,8 @@ public class AutoFightTask : ISoloTask<AutoFightParam, NoData>
                 string name = parts[0];
                 double value = defaultValue;
 
-                if (parts.Length > 1 && double.TryParse(parts[1], out var parsedValue))
+                if (parts.Length > 1 && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture,
+                        out var parsedValue))
                 {
                     value = parsedValue;
                 }
