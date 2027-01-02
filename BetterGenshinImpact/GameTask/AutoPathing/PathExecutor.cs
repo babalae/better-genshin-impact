@@ -1037,7 +1037,13 @@ public partial class PathExecutor
                     // 松W键，站定好转向，转完重新按下W继续走
                     InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyUp);
                     await WaitUntilRotatedTo(targetOrientation, 2);
+                    // 站定纠正已经打断了连续移动。即使转向超时，也要重新累计偏角，避免下一帧再次松开前进键。
+                    consecutiveRotationCountBeyondAngle = 0;
+                    beyondAngleStartTime = DateTime.MinValue;
                     InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
+                    // 转向前的画面和方向差已经过时，等移动生效后再判断赶路动作。
+                    await _runtime.Delay(Math.Max(60, hurryFrameInterval), ct);
+                    continue;
                 }
             }
 
@@ -1205,6 +1211,7 @@ public partial class PathExecutor
         Logger.LogDebug("精确接近目标点，位置({x2},{y2})", $"{waypoint.GameX:F1}", $"{waypoint.GameY:F1}");
 
         var stepsTaken = 0;
+        var failedTurns = 0;
         while (!ct.IsCancellationRequested)
         {
             stepsTaken++;
@@ -1226,7 +1233,17 @@ public partial class PathExecutor
             }
 
             targetOrientation = Navigation.GetTargetOrientation(waypoint, position);
-            await WaitUntilRotatedTo(targetOrientation, 2);
+            if (!await WaitUntilRotatedTo(targetOrientation, 2))
+            {
+                // 已处理异常并重试。转向失败时不沿错误方向迈步，重新定位后仍失败就结束微调。
+                if (++failedTurns >= 2)
+                {
+                    Logger.LogWarning("精确接近时连续转向超时，停止微调");
+                    break;
+                }
+                continue;
+            }
+            failedTurns = 0;
             // 小碎步接近
             InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
             Thread.Sleep(60);
@@ -1503,14 +1520,15 @@ public partial class PathExecutor
         return position;
     }
 
-    private async Task WaitUntilRotatedTo(int targetOrientation, int maxDiff)
+    /// <summary>等待朝向对准，超时则处理异常并重试一次。返回最终是否对准。</summary>
+    private async Task<bool> WaitUntilRotatedTo(int targetOrientation, int maxDiff)
     {
         if (await _rotateTask.WaitUntilRotatedTo(targetOrientation, maxDiff))
         {
-            return;
+            return true;
         }
         await ResolveAnomalies();
-        await _rotateTask.WaitUntilRotatedTo(targetOrientation, maxDiff);
+        return await _rotateTask.WaitUntilRotatedTo(targetOrientation, maxDiff);
     }
 
     /**
