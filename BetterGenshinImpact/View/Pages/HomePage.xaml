@@ -849,7 +849,11 @@
                 <ui:CardControl.Header>
                     <StackPanel Margin="0,0,16,0">
                         <ui:TextBlock Style="{StaticResource SettingTitle}" behavior:SettingSearch.Keywords="卡顿 占用高 反应慢" Text="{i18n:T 触发器间隔（毫秒）}" />
-                        <ui:TextBlock Style="{StaticResource SettingDescription}" Text="{i18n:T 默认50ms，普通用户不建议调整这个值，具体调整方式见文档}" />
+                        <ui:TextBlock Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap">
+                            <Run Text="{i18n:T 默认50ms，普通用户不建议调整这个值，具体调整方式见}" /><Hyperlink Command="{Binding GoToTriggerIntervalDocUrlCommand}" Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}">
+                                <Run Text="{i18n:T 文档}" />
+                            </Hyperlink>
+                        </ui:TextBlock>
                     </StackPanel>
                 </ui:CardControl.Header>
                 <ui:TextBox MinWidth="90" Text="{Binding Config.TriggerInterval, Mode=TwoWay}" />
