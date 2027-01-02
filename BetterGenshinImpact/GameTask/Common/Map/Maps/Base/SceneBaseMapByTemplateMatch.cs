@@ -127,6 +127,20 @@ public abstract class SceneBaseMapByTemplateMatch : SceneBaseMap
         }
     }
     
+    // 仅在图层已加载时做一次局部匹配，不触发全图查找，也不更新上次成功位置。
+    internal Point2f? MatchLoadedMiniMap(Mat colorMiniMap, Point2f searchCenter)
+    {
+        if (_layers.Count == 0) return null;
+        var result = new MatchResult();
+        var (miniMap, mask) = _miniMapPreprocessor.GetMiniMapAndMask(colorMiniMap);
+        using (miniMap)
+        using (mask)
+        {
+            LocalMatch(miniMap, mask, searchCenter, ref result);
+            return result.Layer != null && result.IsSuccess(0) && result.MapPos != default ? result.MapPos : null;
+        }
+    }
+
     private Point2f UpdateResult(in MatchResult result, int rank, out BaseMapLayerByTemplateMatch? layer)
     {
         if (!result.IsSuccess(rank))
