@@ -134,17 +134,17 @@ public abstract class SceneBaseMap : ISceneMap
         Console.WriteLine("提前加载地图，层数：" + Layers.Count);
     }
 
-    public virtual Point2f GetBigMapPosition(Mat greyBigMapMat)
+    public virtual Point2f GetBigMapPosition(Mat greyBigMapMat, double? bigMapErrorLimit = null)
     {
-        return SiftMatcher.Match(MainLayer.TrainKeyPoints, MainLayer.TrainDescriptors, greyBigMapMat);
+        return SiftMatcher.Match(MainLayer.TrainKeyPoints, MainLayer.TrainDescriptors, greyBigMapMat, bigMapErrorLimit: bigMapErrorLimit);
     }
 
-    public virtual Point2f GetBigMapPosition(Mat greyBigMapMat, Point2f expectedCenter)
+    public virtual Point2f GetBigMapPosition(Mat greyBigMapMat, Point2f expectedCenter, double? bigMapErrorLimit = null)
     {
         var layer = MainLayer;
         if (!IsValidPoint(expectedCenter) || layer.SplitBlocks.Length == 0 || layer.SplitBlocks[0].Length == 0)
         {
-            return GetBigMapPosition(greyBigMapMat);
+            return GetBigMapPosition(greyBigMapMat, bigMapErrorLimit);
         }
 
         var searchRect = BuildLocalSearchRect(expectedCenter, greyBigMapMat.Size(), MapSize);
@@ -153,13 +153,14 @@ public abstract class SceneBaseMap : ISceneMap
             layer.TrainDescriptors,
             MapSize,
             searchRect,
-            greyBigMapMat);
-        return result == default ? GetBigMapPosition(greyBigMapMat) : result;
+            greyBigMapMat,
+            bigMapErrorLimit: bigMapErrorLimit);
+        return result == default ? GetBigMapPosition(greyBigMapMat, bigMapErrorLimit) : result;
     }
 
-    public virtual Rect GetBigMapRect(Mat greyBigMapMat)
+    public virtual Rect GetBigMapRect(Mat greyBigMapMat, double? bigMapErrorLimit = null)
     {
-        return SiftMatcher.KnnMatchRect(MainLayer.TrainKeyPoints, MainLayer.TrainDescriptors, greyBigMapMat);
+        return SiftMatcher.KnnMatchRect(MainLayer.TrainKeyPoints, MainLayer.TrainDescriptors, greyBigMapMat, bigMapErrorLimit: bigMapErrorLimit);
     }
 
     private static bool IsValidPoint(Point2f point)

@@ -53,18 +53,18 @@ public class BigMapTeyvat256Layer : BaseMapLayer
         return _instance;
     }
 
-    public Rect GetBigMapRect(Mat greyBigMapMat)
+    public Rect GetBigMapRect(Mat greyBigMapMat, double? bigMapErrorLimit = null)
     {
         greyBigMapMat = ResizeHelper.Resize(greyBigMapMat, 1d / 4);
-        return _siftMatcher.KnnMatchRect(TrainKeyPoints, TrainDescriptors, greyBigMapMat);
+        return _siftMatcher.KnnMatchRect(TrainKeyPoints, TrainDescriptors, greyBigMapMat, bigMapErrorLimit: bigMapErrorLimit);
     }
 
-    public Point2f GetBigMapPosition(Mat greyBigMapMat, Point2f expectedCenter)
+    public Point2f GetBigMapPosition(Mat greyBigMapMat, Point2f expectedCenter, double? bigMapErrorLimit = null)
     {
         using var resizedGrey = ResizeHelper.Resize(greyBigMapMat, 1d / 4);
         if (!IsValidPoint(expectedCenter) || SplitBlocks.Length == 0 || SplitBlocks[0].Length == 0)
         {
-            return _siftMatcher.Match(TrainKeyPoints, TrainDescriptors, resizedGrey);
+            return _siftMatcher.Match(TrainKeyPoints, TrainDescriptors, resizedGrey, bigMapErrorLimit: bigMapErrorLimit);
         }
 
         var searchRect = BuildLocalSearchRect(expectedCenter, resizedGrey.Size(), _mapSize256);
@@ -73,9 +73,10 @@ public class BigMapTeyvat256Layer : BaseMapLayer
             TrainDescriptors,
             _mapSize256,
             searchRect,
-            resizedGrey);
+            resizedGrey,
+            bigMapErrorLimit: bigMapErrorLimit);
         return result == default
-            ? _siftMatcher.Match(TrainKeyPoints, TrainDescriptors, resizedGrey)
+            ? _siftMatcher.Match(TrainKeyPoints, TrainDescriptors, resizedGrey, bigMapErrorLimit: bigMapErrorLimit)
             : result;
     }
 
@@ -91,13 +92,14 @@ public class BigMapTeyvat256Layer : BaseMapLayer
     /// </summary>
     /// <param name="greyBigMapMat"></param>
     /// <param name="prevRect"></param>
+    /// <param name="bigMapErrorLimit">底图像素误差上限，未指定时沿用原定位。</param>
     /// <returns></returns>
-    public Rect GetBigMapRect(Mat greyBigMapMat, Rect prevRect)
+    public Rect GetBigMapRect(Mat greyBigMapMat, Rect prevRect, double? bigMapErrorLimit = null)
     {
         var rows = SplitBlocks.Length;
         if (prevRect == default || rows == 0)
         {
-            return GetBigMapRect(greyBigMapMat);
+            return GetBigMapRect(greyBigMapMat, bigMapErrorLimit);
         }
 
         var cols = SplitBlocks[0].Length;
@@ -122,11 +124,11 @@ public class BigMapTeyvat256Layer : BaseMapLayer
         var keyPoints = mergedBlock.KeyPointArray;
         var descriptors = mergedBlock.Descriptor!;
 
-        var res = _siftMatcher.KnnMatchRect(keyPoints, descriptors, greyBigMapMat);
+        var res = _siftMatcher.KnnMatchRect(keyPoints, descriptors, greyBigMapMat, bigMapErrorLimit: bigMapErrorLimit);
         if (res == default)
         {
             Debug.WriteLine("[提瓦特大地图]自适应扩展搜索失败，退回全图搜索");
-            return _siftMatcher.KnnMatchRect(TrainKeyPoints, TrainDescriptors, greyBigMapMat);
+            return _siftMatcher.KnnMatchRect(TrainKeyPoints, TrainDescriptors, greyBigMapMat, bigMapErrorLimit: bigMapErrorLimit);
         }
         return res;
     }

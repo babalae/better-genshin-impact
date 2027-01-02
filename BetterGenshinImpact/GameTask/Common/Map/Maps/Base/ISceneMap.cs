@@ -1,4 +1,4 @@
-﻿using OpenCvSharp;
+using OpenCvSharp;
 
 namespace BetterGenshinImpact.GameTask.Common.Map.Maps.Base;
 
@@ -15,20 +15,22 @@ public interface ISceneMap
     /// 获取大地图在整张地图上的位置
     /// </summary>
     /// <param name="greyBigMapMat"></param>
+    /// <param name="bigMapErrorLimit">底图像素误差上限，未指定时沿用原定位。</param>
     /// <returns></returns>
-    Point2f GetBigMapPosition(Mat greyBigMapMat);
+    Point2f GetBigMapPosition(Mat greyBigMapMat, double? bigMapErrorLimit = null);
 
     /// <summary>
     /// 根据预期中心缩小匹配范围，获取大地图在整张地图上的位置
     /// </summary>
-    Point2f GetBigMapPosition(Mat greyBigMapMat, Point2f expectedCenter);
+    Point2f GetBigMapPosition(Mat greyBigMapMat, Point2f expectedCenter, double? bigMapErrorLimit = null);
 
     /// <summary>
     /// 获取大地图在整张地图上的位置（矩形，含缩放信息）
     /// </summary>
     /// <param name="greyBigMapMat"></param>
+    /// <param name="bigMapErrorLimit">底图像素误差上限，未指定时沿用原定位。</param>
     /// <returns></returns>
-    Rect GetBigMapRect(Mat greyBigMapMat);
+    Rect GetBigMapRect(Mat greyBigMapMat, double? bigMapErrorLimit = null);
 
     /// <summary>
     /// 获取小地图在整张地图上的位置

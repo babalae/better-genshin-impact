@@ -6,11 +6,37 @@ using BetterGenshinImpact.GameTask.AutoTrackPath.Model;
 
 namespace BetterGenshinImpact.GameTask.AutoTrackPath;
 
+/// <summary>大地图定位顺序。数值写入用户配置。</summary>
+public enum BigMapPositioningMode
+{
+    OriginalOnly = 0,
+    OriginalFirst = 1,
+    LandmarkFirst = 2
+}
+
 public partial class TpConfig : ObservableValidator
 {
     public const int MinTeleportOperationDelayMilliseconds = 2;
     public const int MaxTeleportOperationDelayMilliseconds = 100;
     public const int DefaultTeleportOperationDelayMilliseconds = 20;
+
+    // 空值用于区分尚未读取新字段和显式选择原有定位。
+    private BigMapPositioningMode? _bigMapPositioningMode;
+
+    // 默认沿用原有定位，不额外检测地图地标。
+    public BigMapPositioningMode BigMapPositioningMode
+    {
+        get => _bigMapPositioningMode ?? BigMapPositioningMode.OriginalOnly;
+        set => SetProperty(ref _bigMapPositioningMode, Enum.IsDefined(value) ? value : BigMapPositioningMode.OriginalOnly);
+    }
+
+    // 仅迁移旧版开关。新旧字段并存时，无论读取顺序如何都以新字段为准。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PreferBigMapLandmarks
+    {
+        get => false;
+        init => _bigMapPositioningMode ??= value ? BigMapPositioningMode.LandmarkFirst : BigMapPositioningMode.OriginalOnly;
+    }
 
     [ObservableProperty]
     private bool _mapZoomEnabled = true; // 地图缩放开关

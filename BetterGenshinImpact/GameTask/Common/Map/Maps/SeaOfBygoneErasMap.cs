@@ -76,26 +76,32 @@ public class SeaOfBygoneErasMap : SceneBaseMap
             Select(i => new Point(i.X, i.Y)).OrderBy(i => i.X).ThenBy(i => i.Y).ToList();
     }
 
-    public override Point2f GetBigMapPosition(Mat greyBigMapMat)
+    public override Point2f GetBigMapPosition(Mat greyBigMapMat, double? bigMapErrorLimit = null)
     {
+        // 旧版两点定位仅用于默认模式。优先模式由统一策略执行三地标网络和背景校验。
+        if (bigMapErrorLimit.HasValue) return base.GetBigMapPosition(greyBigMapMat, bigMapErrorLimit);
+
         var rect = GetBigMapRectByTeleports(greyBigMapMat);
         if (rect != default)
         {
             return rect.GetCenterPoint();
         }
 
-        return base.GetBigMapPosition(greyBigMapMat);
+        return base.GetBigMapPosition(greyBigMapMat, bigMapErrorLimit);
     }
 
-    public override Rect GetBigMapRect(Mat greyBigMapMat)
+    public override Rect GetBigMapRect(Mat greyBigMapMat, double? bigMapErrorLimit = null)
     {
+        // 旧版两点定位仅用于默认模式。优先模式由统一策略执行三地标网络和背景校验。
+        if (bigMapErrorLimit.HasValue) return base.GetBigMapRect(greyBigMapMat, bigMapErrorLimit);
+
         var rect = GetBigMapRectByTeleports(greyBigMapMat);
         if (rect != default)
         {
             return rect;
         }
 
-        return base.GetBigMapRect(greyBigMapMat);
+        return base.GetBigMapRect(greyBigMapMat, bigMapErrorLimit);
     }
 
     private Rect GetBigMapRectByTeleports(Mat greyBigMapMat)
