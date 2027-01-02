@@ -187,6 +187,8 @@ public class Avatar
     {
         if (Bv.IsInRevivePrompt(region))
         {
+            // 退出复苏弹窗前就停止本次动作，避免索敌输入干扰后续传送。
+            RedArrowControl.StopForRecovery();
             Logger.LogWarning("检测到复苏界面，存在角色被击败，前往七天神像复活");
             // 先打开地图
             InputHub.Foreground.Keyboard.KeyPress(User32.VK.VK_ESCAPE); // NOTE: 此处按下Esc是为了关闭复苏界面，无需改键
@@ -205,6 +207,8 @@ public class Avatar
                     return;
                 }
 
+                // 二次确认游泳后，将转向和移动交给回点流程。
+                RedArrowControl.StopForRecovery();
                 Logger.LogInformation("游泳检测：尝试回到战斗地点");
 
                 using (AvatarRecognition.BeginExclusiveOperation())
@@ -257,6 +261,7 @@ public class Avatar
                 using var bitmap2 = runtime.CaptureToRectArea();
                 if (!SwimmingConfirm(bitmap2))
                 {
+                    RedArrowControl.FinishSwimRecovery();
                     Logger.LogInformation("游泳检测：游泳脱困成功");
                     return;
                 }
@@ -298,6 +303,8 @@ public class Avatar
     /// <exception cref="RetryException"></exception>
     public static void TpForRecover(GameRuntime runtime, AllConfig config, CancellationToken ct, RetryException retryException)
     {
+        // 游泳脱困失败也可能直接进入传送。
+        RedArrowControl.StopForRecovery();
         try
         {
             // tp 到七天神像复活。保留等待取消能力，同时避免 Wait 将原异常包装为 AggregateException。
@@ -325,8 +332,12 @@ public class Avatar
     /// 切换到本角色
     /// 切换cd是1秒，如果切换失败，会尝试再次切换，最多尝试5次
     /// </summary>
-    public void Switch()
+    public void Switch() => SwitchCore(resumeForward: true);
+
+    // 动作前的切人由 JSON 循环在结束检查后恢复前进，命令内的纠偏在确认切换成功后恢复。
+    internal void SwitchCore(bool resumeForward)
     {
+        RedArrowControl? paused = null;
         var context = new AvatarActiveCheckContext();
         for (var i = 0; i < 30; i++)
         {
@@ -345,9 +356,16 @@ public class Avatar
                 {
                     ESkillClassifyViewModel.Instance.Result = null;
                 }
+                paused?.SetMode("aimAndMove");
                 return;
             }
 
+            // 策略记录的角色可能与实际出战角色不符。只有确实要发切人键时才打断同角色动作的前进。
+            if (i == 0 && RedArrowControl.CurrentAction is { CanMove: true } active)
+            {
+                active.PauseForward();
+                if (resumeForward) paused = active;
+            }
             SimulateSwitchAction(Index);
             // Debug.WriteLine($"切换到{Index}号位");
             // Cv2.ImWrite($"log/切换.png", region.SrcMat);
@@ -448,6 +466,8 @@ public class Avatar
     /// </summary>
     private void PerformUnstuckAction(CancellationToken ct)
     {
+        // JSON 子命令也可能切人，此时由脱困动作独占移动。
+        using var movement = RedArrowControl.YieldToMovement();
         var direction = UnstuckDirections[UnstuckRandom.Next(4)];
         Logger.LogWarning("切换角色卡住，执行脱困（方向：{Dir}）", direction);
 
@@ -965,6 +985,7 @@ public class Avatar
             return;
         }
 
+        using var movement = RedArrowControl.YieldToMovement(vk);
         InputHub.Foreground.Keyboard.KeyDown(vk);
         _runtime.Sleep(ms); // 行走不能被cts取消
         InputHub.Foreground.Keyboard.KeyUp(vk);
@@ -1279,17 +1300,23 @@ public class Avatar
     // 鼠标键（VK_LBUTTON、VK_RBUTTON、VK_MBUTTON、VK_XBUTTON1、VK_XBUTTON2）由输入通道转成对应的鼠标键
     public void KeyDown(string key)
     {
-        InputHub.Foreground.Keyboard.KeyDown(KeyBindingsSettingsPageViewModel.MappingKey(User32Helper.ToVk(key)));
+        var vk = KeyBindingsSettingsPageViewModel.MappingKey(User32Helper.ToVk(key));
+        using var movement = RedArrowControl.YieldToMovement(vk);
+        InputHub.Foreground.Keyboard.KeyDown(vk);
     }
 
     public void KeyUp(string key)
     {
-        InputHub.Foreground.Keyboard.KeyUp(KeyBindingsSettingsPageViewModel.MappingKey(User32Helper.ToVk(key)));
+        var vk = KeyBindingsSettingsPageViewModel.MappingKey(User32Helper.ToVk(key));
+        using var movement = RedArrowControl.YieldToMovement(vk);
+        InputHub.Foreground.Keyboard.KeyUp(vk);
     }
 
     public void KeyPress(string key)
     {
-        InputHub.Foreground.Keyboard.KeyPress(KeyBindingsSettingsPageViewModel.MappingKey(User32Helper.ToVk(key)));
+        var vk = KeyBindingsSettingsPageViewModel.MappingKey(User32Helper.ToVk(key));
+        using var movement = RedArrowControl.YieldToMovement(vk);
+        InputHub.Foreground.Keyboard.KeyPress(vk);
     }
 
     /// <summary>

@@ -119,9 +119,12 @@ public abstract class InputChannelBase : IInputChannel, IKeyboardInput, IMouseIn
     /// <summary>
     /// 按记录逐个抬起。单个按键失败不影响其余按键
     /// </summary>
-    public virtual void ReleaseAll()
+    public virtual void ReleaseAll() => ReleaseTrackedKeysExcept(null);
+
+    /// <summary>只清理本通道记录的按键，保留仍由持续操作持有的键，不触发后端的全量松键。</summary>
+    internal void ReleaseTrackedKeysExcept(User32.VK? keep)
     {
-        foreach (var key in TakePressedKeys())
+        foreach (var key in TakePressedKeys(keep))
         {
             try
             {
@@ -265,12 +268,16 @@ public abstract class InputChannelBase : IInputChannel, IKeyboardInput, IMouseIn
     /// <summary>
     /// 取出并清空按下记录
     /// </summary>
-    protected IReadOnlyList<User32.VK> TakePressedKeys()
+    protected IReadOnlyList<User32.VK> TakePressedKeys() => TakePressedKeys(null);
+
+    // 取出和保留在同一锁内完成，避免漏掉同时到来的按键。
+    private IReadOnlyList<User32.VK> TakePressedKeys(User32.VK? keep)
     {
         lock (_pressedLock)
         {
             var keys = _pressed.ToList();
             _pressed.Clear();
+            if (keep.HasValue && keys.Remove(keep.Value)) _pressed.Add(keep.Value);
             return keys;
         }
     }

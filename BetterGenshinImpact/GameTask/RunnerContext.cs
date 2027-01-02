@@ -37,6 +37,9 @@ public class RunnerContext : Singleton<RunnerContext>
     // 状态与版本共用同一原子值，避免跨线程读到不一致的组合。
     internal int SuspendVersion => Volatile.Read(ref _suspendVersion);
 
+    /// <summary>跨过暂停或恢复的截图不能继续用于操作。</summary>
+    internal int PauseVersion => SuspendVersion;
+
     /// <summary>
     /// 暂停逻辑
     /// </summary>

@@ -1,3 +1,5 @@
+using Newtonsoft.Json;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -71,10 +73,50 @@ public class JsonAction
     public bool EnsureCast { get; set; } = false;
 
     /// <summary>
+    /// 红箭头索敌：off 禁用，aim 持续对准，aimAndMove 在当前画面有箭头且允许移动时额外按住前进键。
+    /// 兼容旧布尔值 false/true，分别映射为 off/aim。连续启用的动作共用战斗中的索敌循环和视角独占。
+    /// 每个有效步进都下压，有箭头时同时转向最接近屏幕正上方的箭头。持续视觉索敌在此期间让出视角。
+    /// 战斗结束检查期间让出前进键，检查后根据新画面决定是否恢复前进。
+    /// 切回 off 时暂停索敌并回正视角。战斗结束时先切到 off，再停止循环，按战后流程回正。
+    /// </summary>
+    [JsonConverter(typeof(RedArrowAimConverter))]
+    public string RedArrowAim
+    {
+        get => _redArrowAim;
+        set => _redArrowAim = value?.Trim().ToLowerInvariant() switch
+        {
+            "true" or "aim" => "aim",
+            "aimandmove" => "aimAndMove",
+            _ => "off"
+        };
+    }
+
+    // 缺省和未知模式均不开启索敌。
+    private string _redArrowAim = "off";
+
+    /// <summary>
     /// 额外优先级条目：同一动作在不同条件下有不同的优先级位置
     /// 主循环会将这些条目与原动作一起展开，按 priority 排序后依次检查
     /// </summary>
     public List<JsonMorePriority> MorePriorities { get; set; } = [];
+}
+
+// 仅兼容本字段的旧格式。无效的对象、数组要跳过整段，避免影响同一动作的后续字段。
+internal sealed class RedArrowAimConverter : JsonConverter<string>
+{
+    // 仅接受布尔值或字符串，字符串的归一化由属性统一处理。
+    public override string ReadJson(JsonReader reader, Type objectType, string? existingValue,
+        bool hasExistingValue, JsonSerializer serializer)
+    {
+        if (reader.TokenType == JsonToken.Boolean) return reader.Value is true ? "aim" : "off";
+        if (reader.TokenType == JsonToken.String) return (string)reader.Value!;
+        reader.Skip();
+        return "off";
+    }
+
+    // 保存时统一写回规范化的模式名。
+    public override void WriteJson(JsonWriter writer, string? value, JsonSerializer serializer) =>
+        writer.WriteValue(value);
 }
 
 /// <summary>
