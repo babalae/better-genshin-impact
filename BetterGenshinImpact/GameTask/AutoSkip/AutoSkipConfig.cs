@@ -1,4 +1,4 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using System;
 using BetterGenshinImpact.GameTask.AutoSkip.Model;
 
@@ -34,11 +34,9 @@ public partial class AutoSkipConfig : ObservableObject
 
     /// <summary>
     /// 剧情简介风格，根据不同的提示词由大语言模型产生
-    /// Serious：正经风格
-    /// Funny：搞笑风格
     /// </summary>
     [ObservableProperty]
-    private string _synopsisStyle = nameof(SynopsisStyleType.Serious);
+    private string _synopsisStyle = nameof(SynopsisStyleType.Normal);
     
     /// <summary>
     /// 剧情简介持续展示时间
@@ -251,6 +249,8 @@ public enum PictureSourceType
 
 public enum SynopsisStyleType
 {
-    Serious,
-    Funny
+    Normal,
+    Simple,
+    Funny,
+    Custom
 }

@@ -27,6 +27,8 @@ using BetterGenshinImpact.GameTask.SkillCd;
 using Microsoft.Extensions.Logging;
 using Wpf.Ui;
 using Wpf.Ui.Violeta.Controls;
+using System.Threading.Tasks;
+using Windows.System;
 
 namespace BetterGenshinImpact.ViewModel.Pages;
 
@@ -322,5 +324,12 @@ public partial class TriggerSettingsPageViewModel : ViewModel
     {
         _navigationService.Navigate(typeof(CommonSettingsPage));
         WeakReferenceMessenger.Default.Send(new OverlaySettingsFocusMessage(OverlayStyleSettingGroupKind.Synopsis));
+    }
+
+    
+    [RelayCommand]
+    public async Task OnGoToCustomSynopsisUrlAsync()
+    {
+        await Launcher.LaunchUriAsync(new Uri("https://www.bettergi.com/feats/timer/skip.html#剧情简介自定义"));
     }
 }
