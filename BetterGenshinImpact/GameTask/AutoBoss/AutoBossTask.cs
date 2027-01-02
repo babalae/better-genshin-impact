@@ -61,6 +61,9 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     /// </summary>
     public const string TaskId = "auto_boss";
 
+    /// <summary>当前首领对应的传送锚点未解锁，无法通过冒险之证传送。</summary>
+    public const string WaypointLockedReason = "boss_waypoint_locked";
+
     /// <summary>
     /// 日志与通知中使用的任务名称。
     /// </summary>
@@ -276,6 +279,10 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
                 {
                     await RunBossLoop();
                     break;
+                }
+                catch (SoloTaskAbortException e) when (e.Result.ReasonCode == WaypointLockedReason)
+                {
+                    return SoloTaskResult.Failed(WaypointLockedReason, e.Result.Message);
                 }
                 catch (RetryException e) when (retryCount < _taskParam.ReviveRetryCount)
                 {
@@ -1064,16 +1071,47 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
             await FindAndClickBossIconAsync();
         }
 
-        //大地图BOSS菜单传送按钮ROI
-        var teleportRect = ScaleRect(1594, 975, 214, 63);
+        //大地图BOSS菜单操作按钮ROI
+        var teleportRect = ScaleRect(1500, 980, 370, 60);
         await _page.Flow()
             .DoubleClick(1402, 835) //讨伐页“前往”按钮，避免已在追踪状态单击不会跳转大地图，所以使用双击
+            .UntilAnyText(new[] { "传送并追踪", "追踪", "停止追踪" }, teleportRect)
+            .Do((Action)(() => HandleBossMapButtonState(teleportRect)))
+            .WithRetryInterval(300)
             .UntilText("传送并追踪", teleportRect)
             .Click()
             .UntilDisappear(_page.Locator("传送并追踪", teleportRect))
             .Run();
 
         await WaitForHandbookTeleportArrivalAsync();
+    }
+
+    /// <summary>
+    /// 处理大地图首领操作按钮的过渡状态：停止追踪时点击一次，仅追踪时判定传送锚点未解锁。
+    /// </summary>
+    /// <param name="teleportRect">按钮区域。</param>
+    private void HandleBossMapButtonState(Rect teleportRect)
+    {
+        // 三个按钮文案都包含“追踪”，单次定位结果用于区分当前状态。
+        var button = _page.Locator("追踪", teleportRect).FindAll().FirstOrDefault();
+        if (button == null)
+        {
+            return;
+        }
+
+        if (button.Text.Contains("停止追踪", StringComparison.Ordinal))
+        {
+            button.Click();
+            return;
+        }
+
+        if (string.Equals(button.Text, "追踪", StringComparison.Ordinal))
+        {
+            var bossName = GetBossAdventurerHandbookName(GetBossRouteEntry());
+            var message = $"首领「{bossName}」对应的传送锚点未解锁，无法传送";
+            _logger.LogError("{Name}：{Msg}", TaskName, message);
+            throw new SoloTaskAbortException(SoloTaskResult.Failed(WaypointLockedReason, message));
+        }
     }
 
     /// <summary>
