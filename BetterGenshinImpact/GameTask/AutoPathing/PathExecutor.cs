@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Input;
+using BetterGenshinImpact.Core.Input.Backends.Win32;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask.AutoFight.Assets;
 using BetterGenshinImpact.GameTask.AutoFight.Model;
@@ -905,7 +906,8 @@ public partial class PathExecutor
         DateTime beyondAngleStartTime = DateTime.MinValue;
         var hurryOnState = new HurryOnState();
         // 行进转向只复用已有画面，与换点初转分开累计。
-        var steering = move.PredictWalking ? new PathRotation(() => CanSendTravelInput() &&
+        var steeringInput = move.PredictWalking ? _runtime.Input.Foreground as SendInputChannel : null;
+        var steering = steeringInput != null ? new PathRotation(() => CanSendTravelInput() &&
             hurryOnState.FrameSuspendVersion == RunnerContext.Instance.SuspendVersion, walking: true) : null;
 
         // 卡死监测。运动状态需要识图，降低频率避免影响赶路的帧率
@@ -1109,10 +1111,12 @@ public partial class PathExecutor
 
             // 赶路逻辑（使用角色技能加速赶路）
             // 等待落地期间允许常规跑图，但不重新启动赶路技能。
+            // 下车、切人或放技能后仍可能继续通用移动，不能只按返回值判断是否发过键。
+            var beforeHurry = steeringInput?.KeyInputVersion;
             var hurryOnResult = !waitingForLanding && await TryHurryOnAsync(diff, waypoint, distance, screen, num, hurryOnState);
+            if (hurryOnResult || steeringInput?.KeyInputVersion != beforeHurry) steering?.Interrupt();
             if (hurryOnResult)
             {
-                steering?.Interrupt();
                 // continue 会跳过底部 await Delay(...)，
                 // 导致 async state machine 的 MoveNext() 永不返回，调用栈逐轮叠加直到溢出。
                 // 在此处显式等待以展开栈。

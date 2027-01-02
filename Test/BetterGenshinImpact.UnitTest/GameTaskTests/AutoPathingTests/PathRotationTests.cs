@@ -107,6 +107,22 @@ public sealed class PathRotationTests
         Assert.Equal(144, walk.NextWalking(15, -48, 1, 144, 881, 891));
     }
 
+    /// <summary>赶路发键打断预测，即便此前已经对准，下一帧也不能直接再发大步。</summary>
+    [Theory]
+    [InlineData(-48, -40, 120)]
+    [InlineData(48, 40, -120)]
+    [InlineData(0, -48, 144)]
+    [InlineData(0, 48, -144)]
+    public void InterruptedWalkingUsesOrdinaryStep(float before, float after, int ordinary)
+    {
+        var walk = new PathRotation(() => true, walking: true);
+        walk.NextWalking(90, before, 1, 0, 0, 0);
+        walk.Interrupt();
+        Assert.Equal(ordinary, walk.NextWalking(90, after, 1, ordinary, 250, 250));
+        Assert.Equal(0, walk.NextWalking(90, 0, 1, 0, 350, 350));
+        Assert.Equal(500, walk.NextWalking(90, -48, 1, 144, 450, 450));
+    }
+
     /// <summary>低置信、非数和过期画面不做转向预测。</summary>
     [Fact]
     public void RequiresReliableFrame()
