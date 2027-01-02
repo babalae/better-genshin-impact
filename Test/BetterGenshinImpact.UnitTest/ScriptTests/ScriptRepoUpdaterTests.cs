@@ -52,6 +52,11 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
     [InlineData("config/uid*/records.*", "config/uid123/records.json", "config/uid123/sub/records.json")]
     [InlineData("config/*/settings.json.bak*", "config/123/settings.json.bak1", "config/settings.json.bak1")]
     [InlineData(@"config\*\data.json", "config/abc/data.json", "config/abc/data.json.old")]
+    [InlineData(@"config\.*\data.json", "config/.old/data.json", "config/new/data.json")]
+    [InlineData(@"config\.*\work.json", "config/.old/work.json", "config/new/work.json")]
+    [InlineData(@"config\.*\state.json", "config/.old/state.json", "config/new/state.json")]
+    [InlineData(@"config.*\profile.json", "config.1/profile.json", "config.1/sub/profile.json")]
+    [InlineData(@"config.*\list.json", "config.1/list.json", "config.1/sub/list.json")]
     [InlineData(@"config\*\d.json", "config/123/d.json", "config/123/4.json")]
     [InlineData(@"config\data.json", "config/data.json", "config/data.json.old")]
     [InlineData(@"config\d.json", "config/d.json", "config/d.json.old")]
@@ -64,7 +69,8 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
     [InlineData("pathing/0-保留/*/*/*/*.json", "pathing/0-保留/甲/乙/丙/a.json", "pathing/0-保留/甲/乙/a.json")]
     [InlineData("assets/targetItems/保留/*/*/*.png", "assets/targetItems/保留/甲/乙/a.png", "assets/targetItems/保留/甲/乙/丙/a.png")]
     [InlineData("data/*", "data/a.txt", "data/sub/a.txt")]
-    [InlineData("data/*.*", "data/notes", "data/sub/notes.txt")]
+    [InlineData("data/*.*", "data/notes", "other/notes.txt")]
+    [InlineData("config/user(1)/state.*", "config/user(1)/state.json", "config/other/state.json")]
     [InlineData("data/file.*", "data/file.txt", "data/file2.js")]
     [InlineData("data/file.*", "data/file.txt", "data/file/sub.js")]
     [InlineData("data/rec.*.bak", "data/rec.1.bak", "metadata/rec.2.bak")]
@@ -243,6 +249,14 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
     [InlineData("file.*", "archive/file.json")]
     [InlineData(@"progress_\d.", "progress_2.json")]
     [InlineData(@"progress_\d\.", "progress_2.json")]
+    [InlineData(@"progress_[0-9]*.*json\z", "progress_1.json")]
+    [InlineData(@"progress_[0-9]*.*json\Z", "progress_1.json")]
+    [InlineData(@"progress_[0-9]*.*\bjson", "progress_1.json")]
+    [InlineData(@"progress_[0-9]*.*\sbackup[.]json", "progress_2024 backup.json")]
+    [InlineData(@"progress_[0-9]*.*json$", "progress_1.json")]
+    [InlineData(@"progress_\d.*json", "progress_1.json")]
+    [InlineData(@"progress_.*json\z", "progress_1.json")]
+    [InlineData(@"records_.*\sbackup.json", "records_1 backup.json")]
     public void LegacyRegex_KeepsFileWithEmbeddedCharacter(string pattern, string name)
     {
         CreateScript("a", pattern);
@@ -263,6 +277,8 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
     [InlineData("data./file.*", "dataX/file.json", "data/file.json")]
     [InlineData(@"config\\data", "config/database/other.js", "config/data/user.json")]
     [InlineData("^foo/", "foo/other.json", "^foo/records.json")]
+    [InlineData("data/*.*", "data/sub/notes.txt", "data/notes")]
+    [InlineData("config/user(1)/state.*", "config/user1/state.json", "config/user(1)/state.json")]
     public void ConflictingMatches_StopBeforeDeletion(string pattern, string regexFile, string pathFile)
     {
         CreateScript("a", pattern);
@@ -310,6 +326,28 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
         Assert.Equal("// new", File.ReadAllText(Path.Combine(Scripts, "a/main.js")));
     }
 
+    /// <summary>路径零命中但正则命中时，不能丢弃旧数据，也不能把无关文件覆盖到新版。</summary>
+    [Theory]
+    [InlineData("data/*.*", "data/sub/progress.json")]
+    [InlineData("data/*.*", "metadata.json")]
+    [InlineData("config/user(1)/state.*", "config/user1/state.json")]
+    [InlineData("config/user[1]/state.*", "config/user1/state.json")]
+    [InlineData("config/user(1)/state.*.bak", "config/user1/state.json.bak")]
+    [InlineData("data(1)/*.*", "data1/state.json")]
+    [InlineData("config/user(1)/state.*/records.json", "config/user1/state.1/records.json")]
+    public void AmbiguousGlob_WithOnlyRegexMatch_StopsBeforeDeletion(string pattern, string file)
+    {
+        CreateScript("a", pattern);
+        var old = Write(Scripts, "a/main.js", "// old");
+        var saved = Write(Scripts, $"a/{file}", "user");
+        Write(Source, $"js/a/{file}", "default");
+
+        Assert.Equal((0, 1), Update("js/a"));
+        Assert.Equal("// old", File.ReadAllText(old));
+        Assert.Equal("user", File.ReadAllText(saved));
+        Assert.False(Directory.Exists(Backups));
+    }
+
     /// <summary>重复导入单个 JS 文件只覆盖该文件，不要求它有目录清单。</summary>
     [Fact]
     public void SingleFile_CanBeImportedTwice()
@@ -326,6 +364,26 @@ public sealed class ScriptRepoUpdaterTests : IDisposable
         Assert.Equal("// second", File.ReadAllText(main));
         Assert.Equal("saved", File.ReadAllText(sibling));
         Assert.False(Directory.Exists(Backups));
+    }
+
+    /// <summary>单文件更新不会备份同级 packages，补全依赖时必须保留已有文件。</summary>
+    [Fact]
+    public void SingleFile_PreservesSiblingPackagesAndAddsMissingDependencies()
+    {
+        const string path = "js/a/main.js";
+        Write(Source, path, "import 'packages/tools'; import 'packages/hook';");
+        var state = Write(Scripts, "a/packages/state.json", "progress");
+        var nested = Write(Scripts, "a/packages/tools/config.json", "settings");
+        var hook = Write(Scripts, "a/packages/hook.js", "// user hook");
+        Write(_root, "packages/tools/config.json", "default");
+        Write(_root, "packages/tools/helper.js", "// dependency");
+        Write(_root, "packages/hook.js", "// default");
+
+        Assert.Equal((1, 0), Update(path));
+        Assert.Equal("progress", File.ReadAllText(state));
+        Assert.Equal("settings", File.ReadAllText(nested));
+        Assert.Equal("// user hook", File.ReadAllText(hook));
+        Assert.Equal("// dependency", File.ReadAllText(Path.Combine(Scripts, "a/packages/tools/helper.js")));
     }
 
     /// <summary>仅末级允许普通文件，中间路径必须仍为目录。</summary>

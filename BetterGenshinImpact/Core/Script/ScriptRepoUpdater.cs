@@ -445,9 +445,21 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
 
                 if (first == "js")
                 {
-                    // 先清理检出版本自带的 packages，避免删掉刚恢复的用户数据。
-                    ClearScriptPackages(File.Exists(destPath) ? Path.GetDirectoryName(destPath)! : destPath);
                     var restoredPackages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    if (File.Exists(destPath))
+                    {
+                        // 单文件订阅只更新目标文件。父目录的 packages 没有备份，补齐依赖时也要避开已有文件。
+                        var parent = Path.GetDirectoryName(destPath)!;
+                        var packages = Path.Combine(parent, "packages");
+                        if (HasInstalledScriptDirectory(parent, packages))
+                            restoredPackages.UnionWith(EnumerateSavedFiles(new DirectoryInfo(packages), [], false));
+                    }
+                    else
+                    {
+                        // 整个脚本检出时才清理新版自带的 packages，随后恢复用户文件。
+                        ClearScriptPackages(destPath);
+                    }
+
                     try
                     {
                         if (backup != null)
@@ -2705,7 +2717,7 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
         }
     }
 
-    /// <summary>清理脚本的 packages 目录。单文件订阅沿用以所在目录为脚本根的处理。</summary>
+    /// <summary>仅清理整目录检出时随脚本带入的 packages。</summary>
     private void ClearScriptPackages(string scriptDirectory)
     {
         var packages = Path.Combine(scriptDirectory, "packages");
@@ -2727,7 +2739,7 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
     /// </summary>
     /// <param name="repoPath">仓库路径</param>
     /// <param name="localScriptPath">本地脚本路径</param>
-    /// <param name="restoredPackages">本次已恢复到 packages 下的用户文件，不能被公共依赖覆盖。</param>
+    /// <param name="restoredPackages">本次已恢复的文件或单文件订阅旁已有的依赖，不能被公共依赖覆盖。</param>
     private void ResolveScriptDependencies(string repoPath, string localScriptPath, IReadOnlySet<string>? restoredPackages)
     {
         try
@@ -3113,29 +3125,33 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
         if (parts.Length == 0)
             throw new InvalidDataException("saved_files 不能指向脚本根目录。");
 
-        // 保留旧版在原生路径上识别的字符类，如 progress_\dbackup.json 和 progress_[0-9]*.*json。
-        // 后者的 *.* 不能一律当成普通文件名通配，也不能把 data/*.* 当成跨层的正则。
+        // 在完整规则上识别旧正则。按路径切分会把 \z、\b、\s 等转义误当成新路径段，
+        // 例如 progress_[0-9]*.*json\z 的末段只剩 z，不能再靠末段判断是否需要兼容匹配。
         var leaf = parts[^1];
         var isRegex = IsSavedFileRegex(pattern);
-        var legacyRegex = pattern.Contains(@"\d") || pattern.Contains(@"\w")
-                          || (leaf.Contains("*.*") && !IsPlainWindowsPath(leaf.Replace(".*", "*")));
-        // 用原始分隔符区分明确指定当前目录的 ./file.* 和沿用原生正则语义的 file.*。
-        var extensionGlob = !legacyRegex && pattern.IndexOfAny(['/', '\\']) >= 0 && pattern.Contains(".*")
-                            && !parts.Any(p => p.StartsWith(".*", StringComparison.Ordinal))
+        var hasCharacterClass = pattern.Contains(@"\d") || pattern.Contains(@"\w");
+        var legacyRegex = pattern.StartsWith('^') || hasCharacterClass || pattern.Contains(".*");
+        var separator = pattern.IndexOfAny(['/', '\\']);
+        var dotStar = pattern.IndexOf(".*", StringComparison.Ordinal);
+        var hasRegexSegment = pattern.Contains("/.*") || pattern.StartsWith(".*", StringComparison.Ordinal);
+        // 目录段也能包含扩展名通配。config.*\profile.json 不是合法正则，仍然是有效的 Windows 路径。
+        var extensionGlob = !hasCharacterClass && dotStar >= 0 && !hasRegexSegment
+                            && (pattern.StartsWith('*') || separator >= 0)
                             && IsPlainWindowsPath(pattern.Replace(".*", "*"));
 
         // 上游先识别实际存在的目录。即使目录名长得像正则，也要沿路径检查链接，并核对两种解释。
-        var literalDirectory = (isRegex || legacyRegex) && pattern.IndexOfAny(['*', '?']) < 0
+        var literalDirectory = legacyRegex && pattern.IndexOfAny(['*', '?']) < 0
                                && HasInstalledScriptDirectory(basePath, SafePath.Combine(basePath, pattern.TrimEnd('/', '\\')));
         var regexOnly = isRegex && !literalDirectory && !extensionGlob &&
-                        (!legacyRegex || pattern.StartsWith('^') || pattern.StartsWith(".*", StringComparison.Ordinal)
-                         || Regex.IsMatch(pattern, @"[/\\]\\[dw]"));
+                        (pattern.StartsWith('^') || pattern.StartsWith(".*", StringComparison.Ordinal)
+                         || Regex.IsMatch(pattern, @"[/\\]\\[dw]")
+                         || (!hasCharacterClass && (hasRegexSegment || (separator < 0 && !pattern.Contains("*.*")))));
         var normalized = !regexOnly && NormalizeSavedDirectories(basePath, parts);
         // data/. 表示目录。末段因规范化改变时也只匹配目录，不把 profile.json. 当作文件 profile.json。
         var directoryOnly = literalDirectory || Path.EndsInDirectorySeparator(pattern) || Path.GetFileName(pattern) == "."
                             || parts[^1] != leaf;
         var byPath = EnumerateSavedFiles(root, parts, directoryOnly);
-        if (!isRegex && !legacyRegex)
+        if (!legacyRegex)
             return byPath;
 
         var pathFiles = regexOnly ? null : byPath.ToList();
@@ -3171,9 +3187,13 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
         if (regexFiles.Count == 0)
             return pathFiles;
 
-        // 显式目录即便为空，也不能用碰巧匹配的旧正则覆盖新版文件。
-        if ((pathFiles.Count > 0 || literalDirectory || extensionGlob) && !regexFiles.SetEquals(pathFiles))
-            throw new InvalidDataException($"saved_files 规则按路径和正则匹配到不同文件，请使用正斜杠路径或以 ^ 开头的正则: {pattern}");
+        // 目录名可含括号等正则符号。即使 user(1) 不存在，也不能把 user(1)/state.* 当成
+        // user1 下的文件恢复；旧规则额外命中子目录文件时，同样在删除前要求消除歧义。
+        // data\file.* 的目录分隔符在通配之前；progress_.*json\z 的反斜杠则可能只是正则转义。
+        var ambiguousGlob = (pattern.Contains('/') && dotStar >= 0 && !pattern.EndsWith('$'))
+                            || (extensionGlob && separator >= 0 && separator < dotStar);
+        if ((pathFiles.Count > 0 || literalDirectory || ambiguousGlob) && !regexFiles.SetEquals(pathFiles))
+            throw new InvalidDataException($"saved_files 规则 {pattern} 按路径和正则匹配到不同文件，未替换原目录。请明确列出要保留的文件、目录或使用以 ^ 开头的正则。");
         return regexFiles;
     }
 
