@@ -37,6 +37,22 @@
             <Setter Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
             <Setter Property="CornerRadius" Value="10" />
         </Style>
+
+        <DataTemplate x:Key="MusicSinglePitchMappingTemplate">
+            <ui:NumberBox Maximum="127"
+                          Minimum="0"
+                          SmallChange="1"
+                          SpinButtonPlacementMode="Compact"
+                          ValidationMode="InvalidInputOverwritten"
+                          Value="{Binding MidiNote, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="MusicChordPitchMappingTemplate">
+            <TextBlock HorizontalAlignment="Right"
+                       VerticalAlignment="Center"
+                       Margin="0,0,4,0"
+                       Text="{Binding PitchListText}" />
+        </DataTemplate>
     </ui:FluentWindow.Resources>
 
     <Grid>
@@ -87,7 +103,7 @@
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                            Text="{i18n:T 乐器档案}" />
                                 <ComboBox DisplayMemberPath="Name"
-                                          ItemsSource="{Binding Profiles}"
+                                          ItemsSource="{Binding AvailableProfiles}"
                                           SelectedItem="{Binding SelectedInstrumentProfile}" />
                             </StackPanel>
                             <StackPanel Grid.Column="2">
@@ -394,13 +410,20 @@
                                             <TextBlock VerticalAlignment="Center"
                                                        FontWeight="SemiBold"
                                                        Text="{Binding Key}" />
-                                            <ui:NumberBox Grid.Column="1"
-                                                          Maximum="127"
-                                                          Minimum="0"
-                                                          SmallChange="1"
-                                                          SpinButtonPlacementMode="Compact"
-                                                          ValidationMode="InvalidInputOverwritten"
-                                                          Value="{Binding MidiNote, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                            <ContentControl Grid.Column="1"
+                                                            HorizontalContentAlignment="Stretch"
+                                                            Content="{Binding}">
+                                                <ContentControl.Style>
+                                                    <Style TargetType="ContentControl">
+                                                        <Setter Property="ContentTemplate" Value="{StaticResource MusicSinglePitchMappingTemplate}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsChord}" Value="True">
+                                                                <Setter Property="ContentTemplate" Value="{StaticResource MusicChordPitchMappingTemplate}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </ContentControl.Style>
+                                            </ContentControl>
                                         </Grid>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>

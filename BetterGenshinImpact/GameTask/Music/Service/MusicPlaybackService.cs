@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 namespace BetterGenshinImpact.GameTask.Music.Service;
 
 public sealed class MusicPlaybackService(
-    IMusicTimelineBuilder timelineBuilder,
+    IMusicScoreCompiler scoreCompiler,
     IInstrumentProfileService profileService,
     IMusicInstrumentSwitcher instrumentSwitcher,
     IEnumerable<IKeyInputTransport> transports) : IMusicPlaybackService
@@ -83,7 +83,7 @@ public sealed class MusicPlaybackService(
             {
                 var score = queue[currentIndex];
                 var profile = profileService.Find(score.OutputProfileName);
-                var timeline = timelineBuilder.Build(score, profile, score.Transpose);
+                var timeline = scoreCompiler.Compile(score, profile, score.Transpose).Timeline;
                 lock (_syncRoot)
                 {
                     _speed = GetTrackSpeed(options, score);

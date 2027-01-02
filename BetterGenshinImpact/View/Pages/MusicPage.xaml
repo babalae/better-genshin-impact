@@ -457,6 +457,13 @@
                                                     <Run Text="{Binding Instrument, Mode=OneWay}" />
                                                     <Run Text="{Binding PlayCountSuffixText, Mode=OneWay}" />
                                                 </TextBlock>
+                                                <TextBlock Margin="0,2,0,0"
+                                                           FontSize="11"
+                                                           Foreground="#D97706"
+                                                           Text="{Binding DiagnosticsText, Mode=OneWay}"
+                                                           ToolTip="{Binding DiagnosticsText, Mode=OneWay}"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Visibility="{Binding HasDiagnostics, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                             </StackPanel>
                                             <Grid Grid.Column="2"
                                                   HorizontalAlignment="Right"
@@ -491,6 +498,7 @@
                                                                Margin="0,2,0,0"
                                                                HorizontalAlignment="Right"
                                                                FontSize="11"
+                                                               Visibility="{Binding ShowPlayableRatio, Converter={StaticResource BooleanToVisibilityConverter}}"
                                                                Foreground="{DynamicResource TextFillColorTertiaryBrush}">
                                                         <Run Text="{i18n:T 可演奏 }" /><Run Text="{Binding PlayableRatioText, Mode=OneWay}" />
                                                     </TextBlock>

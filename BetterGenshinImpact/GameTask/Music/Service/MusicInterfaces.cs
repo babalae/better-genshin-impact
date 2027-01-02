@@ -49,9 +49,9 @@ public interface IInstrumentProfileService
     void Save();
 }
 
-public interface IMusicTimelineBuilder
+public interface IMusicScoreCompiler
 {
-    PerformanceTimeline Build(
+    CompiledScore Compile(
         PerformanceScore score,
         InstrumentProfile outputProfile,
         int transpose);

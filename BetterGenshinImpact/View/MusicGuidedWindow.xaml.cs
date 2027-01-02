@@ -202,9 +202,6 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     /// <summary>覆盖层是否显示简谱/五线谱（由配置 MusicConfig.GuidedNotationMode 映射而来）</summary>
     public MusicNotationMode NotationMode { get; set; } = MusicNotationMode.None;
 
-    /// <summary>当前乐器的键位 -> MIDI 音高映射，用于把按键换算成简谱数字/五线谱音位</summary>
-    public IReadOnlyDictionary<char, int> KeyMidiNotes { get; set; } = new Dictionary<char, int>();
-
     /// <summary>
     /// 已经贴住游戏窗口（Show() 之后 IsLoaded 不会同步变 true，所以只看句柄）。
     /// </summary>
@@ -1364,13 +1361,11 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
             return;
         }
 
-        var keyNotes = KeyMidiNotes ?? new Dictionary<char, int>();
         NotationHost.Visibility = Visibility.Visible;
         NotationView.Visibility = Visibility.Visible;
         NotationView.SetState(
             NotationMode,
             _notationNotes,
-            keyNotes,
             _segmentFirstPressIndex,
             _segmentPresses.Length,
             _satisfiedGlobal,

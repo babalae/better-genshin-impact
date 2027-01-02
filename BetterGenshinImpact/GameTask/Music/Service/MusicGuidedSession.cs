@@ -897,7 +897,7 @@ public sealed class MusicGuidedSession : IDisposable
         var segmentStart = _segmentIndex * _options.SegmentSize;
         if (!_hasMeasureInfo)
         {
-            // 曲谱没有小节信息（例如非 yuanqin/MIDI 格式）时退化为回退到当前段开头。
+            // 曲谱没有小节信息（标准 MIDI 的通用时间轴回退）时退化为回退到当前段开头。
             return segmentStart;
         }
 
@@ -1242,53 +1242,11 @@ public sealed class MusicGuidedSession : IDisposable
             return [];
         }
 
-        var first = -1;
-        var last = -1;
-        for (var i = 0; i < notes.Count; i++)
-        {
-            var pressIndex = notes[i].PressIndex;
-            if (pressIndex < visibleStart || pressIndex >= visibleEnd)
-            {
-                continue;
-            }
-
-            if (first < 0)
-            {
-                first = i;
-            }
-
-            last = i;
-        }
-
-        if (first < 0)
-        {
-            return [];
-        }
-
-        // 把同一小节里紧挨着的休止符也带上，小节线两侧的节奏才完整。
-        while (first > 0
-               && notes[first - 1].IsRest
-               && notes[first].MeasureIndex >= 0
-               && notes[first - 1].MeasureIndex == notes[first].MeasureIndex)
-        {
-            first--;
-        }
-
-        while (last + 1 < notes.Count
-               && notes[last + 1].IsRest
-               && notes[last].MeasureIndex >= 0
-               && notes[last + 1].MeasureIndex == notes[last].MeasureIndex)
-        {
-            last++;
-        }
-
-        var result = new MusicGuidedNotationNote[last - first + 1];
-        for (var i = first; i <= last; i++)
-        {
-            result[i - first] = notes[i];
-        }
-
-        return result;
+        // 休止符已按绝对拍位挂到其后的第一个按键（末尾休止挂到最后一个按键），
+        // 因此按可见按键窗口的 PressIndex 过滤即可，整小节休止也会随窗口出现。
+        return notes
+            .Where(note => note.PressIndex >= visibleStart && note.PressIndex < visibleEnd)
+            .ToList();
     }
 
     private IReadOnlyList<MusicGuidedPress> GetSegment(int segmentIndex)

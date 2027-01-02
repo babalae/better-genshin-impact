@@ -262,7 +262,7 @@ public partial class App : Application
                 services.AddSingleton<IMusicScoreParser, MusicScoreParser>();
                 services.AddSingleton<IMusicStateStore, MusicStateStore>();
                 services.AddSingleton<IInstrumentProfileService, InstrumentProfileService>();
-                services.AddSingleton<IMusicTimelineBuilder, MusicTimelineBuilder>();
+                services.AddSingleton<IMusicScoreCompiler, MusicScoreCompiler>();
                 services.AddSingleton<IMusicLibraryService, MusicLibraryService>();
                 services.AddSingleton<IMusicCoverService, MusicCoverService>();
                 services.AddSingleton<IMusicInstrumentSwitcher, MusicInstrumentSwitcher>();
