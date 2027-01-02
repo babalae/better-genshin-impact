@@ -10,6 +10,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace BetterGenshinImpact.Service.I18n;
@@ -42,6 +43,14 @@ public sealed class I18nService : INotifyPropertyChanged
     private static readonly IReadOnlyDictionary<string, string> EmptyTranslations = new Dictionary<string, string>();
 
     private static readonly Opencc TraditionalChineseConverter = new(OpenccConfig.S2Twp);
+    /// <summary>
+    /// 匹配 URL、Windows 绝对/UNC 路径与带扩展名的相对路径，转换日志显示文本时原样保留。
+    /// 使用 NonBacktracking 保证线性时间复杂度，避免超长无分隔日志阻塞 UI 线程；
+    /// 相对路径区分 ASCII 根段与带明确分隔符的非 ASCII 根段，避免把前置说明文字一并保留。
+    /// </summary>
+    private static readonly Regex PreservedPathOrUrlPattern = new(
+        @"https?://[^\s""'<>|，。；：！？（）【】「」、]+|(?:[A-Za-z]:[\\/]|\\\\)[^\s""'<>|，。；：！？（）【】「」、]+|[A-Za-z0-9._-]+(?:[\\/][^\s""'<>|:：，。；！？（）【】「」、\\/]+)+\.[A-Za-z0-9]{1,8}|[\s""'<>:：](?<rel>[^\x00-\x7F\s""'<>|:：，。；！？（）【】「」、\\/]+(?:[\\/][^\s""'<>|:：，。；！？（）【】「」、\\/]+)+\.[A-Za-z0-9]{1,8})",
+        RegexOptions.NonBacktracking);
     private readonly string _i18nDirectory = Global.Absolute(Path.Combine("User", "I18n"));
 
     /// <summary>
@@ -182,6 +191,53 @@ public sealed class I18nService : INotifyPropertyChanged
         }
 
         return table.UseTraditionalChinese ? TraditionalChineseConverter.Convert(key) : key;
+    }
+
+    /// <summary>
+    /// 将运行日志等动态展示文本转换为当前界面语言；仅在繁体中文界面下通过 OpenCC 转换，
+    /// 原样保留日志中的 URL 与文件路径，且不影响写入磁盘日志文件的简体原文。
+    /// </summary>
+    public string ConvertDisplayText(string text)
+    {
+        if (string.IsNullOrEmpty(text) || !_table.UseTraditionalChinese)
+        {
+            return text;
+        }
+
+        return ConvertTextPreservingPaths(text);
+    }
+
+    private static string ConvertTextPreservingPaths(string text)
+    {
+        var matches = PreservedPathOrUrlPattern.Matches(text);
+        if (matches.Count == 0)
+        {
+            return TraditionalChineseConverter.Convert(text);
+        }
+
+        var builder = new StringBuilder(text.Length);
+        var lastIndex = 0;
+        foreach (Match match in matches)
+        {
+            var preserved = match.Groups["rel"];
+            var preserveIndex = preserved.Success ? preserved.Index : match.Index;
+            var preserveLength = preserved.Success ? preserved.Length : match.Length;
+
+            if (preserveIndex > lastIndex)
+            {
+                builder.Append(TraditionalChineseConverter.Convert(text[lastIndex..preserveIndex]));
+            }
+
+            builder.Append(text, preserveIndex, preserveLength);
+            lastIndex = preserveIndex + preserveLength;
+        }
+
+        if (lastIndex < text.Length)
+        {
+            builder.Append(TraditionalChineseConverter.Convert(text[lastIndex..]));
+        }
+
+        return builder.ToString();
     }
 
     /// <summary>

@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Service.GameHosting;
 using BetterGenshinImpact.Service.I18n;
@@ -22,7 +24,7 @@ namespace BetterGenshinImpact.ViewModel.Games;
 /// <param name="logHub">全部进程的日志</param>
 /// <param name="config">记住是否展开</param>
 /// <param name="ask">向 AI 助手提问</param>
-public sealed partial class GameLogViewModel(LogHub logHub, CommonConfig config, Func<string, Task> ask) : ObservableObject
+public sealed partial class GameLogViewModel : ObservableObject
 {
     /// <summary>
     /// 最多显示的条数，超过后去掉最旧的。
@@ -33,6 +35,10 @@ public sealed partial class GameLogViewModel(LogHub logHub, CommonConfig config,
     /// 每次最多取出的条数。
     /// </summary>
     private const int BatchSize = 100;
+
+    private readonly LogHub _logHub;
+    private readonly Func<string, Task> _ask;
+    private readonly List<(string Time, string RawText, LogEventLevel Level)> _rawItems = [];
 
     /// <summary>
     /// 正在接收的日志；没有显示时为 null。
@@ -62,7 +68,15 @@ public sealed partial class GameLogViewModel(LogHub logHub, CommonConfig config,
     /// <summary>
     /// 软件设置，其中有是否展开日志。
     /// </summary>
-    public CommonConfig Config { get; } = config;
+    public CommonConfig Config { get; }
+
+    public GameLogViewModel(LogHub logHub, CommonConfig config, Func<string, Task> ask)
+    {
+        _logHub = logHub;
+        Config = config;
+        _ask = ask;
+        PropertyChangedEventManager.AddHandler(I18nService.Instance, OnI18nPropertyChanged, nameof(I18nService.Revision));
+    }
 
     /// <summary>
     /// 显示这次打开游戏以来的日志，已经在显示时不做任何事。
@@ -80,16 +94,17 @@ public sealed partial class GameLogViewModel(LogHub logHub, CommonConfig config,
         Stop();
         _accountId = accountId;
         _since = since;
+        _rawItems.Clear();
         var items = new ObservableCollection<GameLogItem>();
+        Items = items;
+        HasItems = false;
         if (accountId is not null)
         {
-            _subscription = logHub.Subscribe(new LogFilter(LogEventLevel.Information, accountId, UserVisibleOnly: true));
+            _subscription = _logHub.Subscribe(new LogFilter(LogEventLevel.Information, accountId, UserVisibleOnly: true));
             Append(items, _subscription.Snapshot);
+            HasItems = items.Count > 0;
             _ = ReceiveAsync(_subscription);
         }
-
-        Items = items;
-        HasItems = items.Count > 0;
     }
 
     /// <summary>
@@ -100,7 +115,7 @@ public sealed partial class GameLogViewModel(LogHub logHub, CommonConfig config,
         if (_subscription is { } subscription)
         {
             _subscription = null;
-            logHub.Unsubscribe(subscription.Id);
+            _logHub.Unsubscribe(subscription.Id);
         }
     }
 
@@ -135,13 +150,54 @@ public sealed partial class GameLogViewModel(LogHub logHub, CommonConfig config,
                 continue;
             }
 
-            if (items.Count == MaxCount)
+            while (items.Count >= MaxCount)
             {
                 items.RemoveAt(0);
             }
 
-            var text = log.Exception is { } exception ? $"{log.Message}\n{exception.Split('\n', 2)[0].TrimEnd()}" : log.Message;
-            items.Add(new GameLogItem(log.TimestampUtc.ToLocalTime().ToString("HH:mm:ss"), text, log.LevelValue));
+            while (_rawItems.Count >= MaxCount)
+            {
+                _rawItems.RemoveAt(0);
+            }
+
+            var time = log.TimestampUtc.ToLocalTime().ToString("HH:mm:ss");
+            var rawText = log.Exception is { } exception ? $"{log.Message}\n{exception.Split('\n', 2)[0].TrimEnd()}" : log.Message;
+            _rawItems.Add((time, rawText, log.LevelValue));
+            var text = I18nService.Instance.ConvertDisplayText(rawText);
+            items.Add(new GameLogItem(time, text, log.LevelValue));
+        }
+    }
+
+    /// <summary>
+    /// 界面语言变化时按原文重新生成已有日志的显示文本。
+    /// </summary>
+    private void OnI18nPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        void Refresh()
+        {
+            if (_rawItems.Count == 0)
+            {
+                return;
+            }
+
+            var refreshed = new ObservableCollection<GameLogItem>();
+            foreach (var (time, rawText, level) in _rawItems)
+            {
+                refreshed.Add(new GameLogItem(time, I18nService.Instance.ConvertDisplayText(rawText), level));
+            }
+
+            Items = refreshed;
+            HasItems = refreshed.Count > 0;
+        }
+
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess())
+        {
+            Refresh();
+        }
+        else
+        {
+            dispatcher.BeginInvoke(Refresh);
         }
     }
 
@@ -151,7 +207,7 @@ public sealed partial class GameLogViewModel(LogHub logHub, CommonConfig config,
     /// <param name="text">选中的日志</param>
     [RelayCommand(CanExecute = nameof(CanAskAgent))]
     private Task AskAgentAsync(string? text)
-        => ask(I18nService.Instance.Translate("这段日志是怎么回事？需要处理的话告诉我怎么做。") + "\n\n" + text);
+        => _ask(I18nService.Instance.Translate("这段日志是怎么回事？需要处理的话告诉我怎么做。") + "\n\n" + text);
 
     /// <summary>
     /// 有选中的日志时才能提问。

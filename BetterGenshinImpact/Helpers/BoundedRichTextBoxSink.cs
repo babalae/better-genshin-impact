@@ -1,10 +1,12 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using System.Windows.Threading;
+using BetterGenshinImpact.Service.I18n;
 using Serilog.Core;
 using Serilog.Debugging;
 using Serilog.Events;
@@ -26,6 +28,8 @@ public sealed class BoundedRichTextBoxSink : ILogEventSink, IDisposable
     /// <summary>沿用原包的格式模板、主题和XML转义。</summary>
     private readonly XamlOutputTemplateRenderer _formatter = new(RichTextBoxConsoleTheme.Literate,
         "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}", null);
+    /// <summary>匹配 XAML 文本节点内容，避免转换标签名或属性。</summary>
+    private static readonly Regex XamlTextNodePattern = new(@"(?<=>)[^<]+(?=<)", RegexOptions.Compiled);
     /// <summary>取消队列等待和在途Dispatcher等待，不阻塞UI释放。</summary>
     private readonly CancellationTokenSource _stop = new();
     /// <summary>可重复释放标记。</summary>
@@ -67,7 +71,12 @@ public sealed class BoundedRichTextBoxSink : ILogEventSink, IDisposable
                     {
                         using var writer = new StringWriter();
                         _formatter.Format(item, writer);
-                        text.Append(writer);
+                        var formatted = writer.ToString();
+                        if (string.Equals(I18nService.Instance.EffectiveLanguage, "zh-Hant", StringComparison.OrdinalIgnoreCase))
+                        {
+                            formatted = XamlTextNodePattern.Replace(formatted, m => I18nService.Instance.ConvertDisplayText(m.Value));
+                        }
+                        text.Append(formatted);
                     }
                     catch (Exception exception) { SelfLog.WriteLine("Overlay log formatting failed: {0}", exception); }
                 }
