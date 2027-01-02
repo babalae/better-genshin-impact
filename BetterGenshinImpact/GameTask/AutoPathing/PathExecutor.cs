@@ -762,13 +762,13 @@ public partial class PathExecutor
             return false;
         }
 
-        //打开大地图操作
-        await tpTask.OpenBigMapUi();
         bool changeBigMap = false;
         string adventurersGuildCountry =
             _config.AccountGeneralConfig.AutoFetchDispatchAdventurersGuildCountry;
         if (!RunnerContext.Instance.isAutoFetchDispatch && adventurersGuildCountry != "无" && !string.IsNullOrEmpty(adventurersGuildCountry))
         {
+            // 只有检查派遣奖励才需要提前开图，传送本身会负责打开地图。
+            await tpTask.OpenBigMapUi();
             using var ra1 = _runtime.CaptureToRectArea();
             var textRect = new Rect(60, 20, 160, 260);
             using var textMat = new Mat(ra1.SrcMat, textRect);
@@ -805,11 +805,29 @@ public partial class PathExecutor
         var forceTp = waypoint.Action == ActionEnum.ForceTp.Code;
         var tpTask = Pluggable.Get<ITpTaskFactory>().Create(_runtime, _config, ct);
         await TryGetExpeditionRewardsDispatch(tpTask);
-        var (tpX, tpY) = await tpTask.Tp(waypoint.GameX, waypoint.GameY, waypoint.MapName, forceTp);
+        var (tpX, tpY) = await TeleportForSegment(
+            () => tpTask.Tp(waypoint.GameX, waypoint.GameY, waypoint.MapName, forceTp));
         var (tprX, tprY) = MapManager.GetMap(waypoint.MapName, waypoint.MapMatchMethod)
             .ConvertGenshinMapCoordinatesToImageCoordinates(new Point2f((float)tpX, (float)tpY));
         Navigation.SetPrevPosition(tprX, tprY); // 通过上一个位置直接进行局部特征匹配
         await _runtime.Delay(500, ct); // 多等一会
+    }
+
+    /// <summary>路径传送一直打不开地图，重试耗尽或超时时交给现有的路径段重试处理。</summary>
+    internal static async Task<(double, double)> TeleportForSegment(Func<Task<(double, double)>> teleport)
+    {
+        try
+        {
+            return await teleport();
+        }
+        catch (InvalidOperationException e) when (e.InnerException is TpTask.BigMapOpenException mapOpenFailure)
+        {
+            throw new RetryException(mapOpenFailure.Message, e);
+        }
+        catch (TpTask.BigMapOpenTimeoutException e)
+        {
+            throw new RetryException(e.Message, e);
+        }
     }
 
     public async Task FaceTo(WaypointForTrack waypoint)
