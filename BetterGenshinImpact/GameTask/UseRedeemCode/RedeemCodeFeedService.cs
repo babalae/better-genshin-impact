@@ -146,4 +146,16 @@ public sealed class RedeemCodeFeedService(IHttpClientFactory httpClientFactory)
             .OrderByDescending(time => time, StringComparer.Ordinal)
             .FirstOrDefault() ?? string.Empty;
     }
+
+    /// <summary>
+    /// 判断有效动态的版本是否比已读版本更新，避免有效条目过期后版本回退被当成更新。
+    /// </summary>
+    /// <param name="version">当前有效动态的最新时间。</param>
+    /// <param name="lastReadVersion">上次查看时记录的已读版本。</param>
+    /// <returns>版本比已读版本更新时为 true。</returns>
+    public static bool IsNewerFeedVersion(string? version, string? lastReadVersion)
+    {
+        return !string.IsNullOrEmpty(version)
+               && string.CompareOrdinal(version, lastReadVersion ?? string.Empty) > 0;
+    }
 }

@@ -796,8 +796,7 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
             var hasUpdate = false;
             var cnVersion = RedeemCodeFeedService.GetFeedVersion(RedeemCodeFeedService.GetValidFeeds(cnFeeds, today));
             if (Config.CommonConfig.RedeemCodeCnFeedsNotificationEnabled
-                && !string.IsNullOrEmpty(cnVersion)
-                && cnVersion != Config.CommonConfig.RedeemCodeFeedsUpdateVersion)
+                && RedeemCodeFeedService.IsNewerFeedVersion(cnVersion, Config.CommonConfig.RedeemCodeFeedsUpdateVersion))
             {
                 _redeemCodeCnUpdateNewVersion = cnVersion;
                 hasUpdate = true;
@@ -805,8 +804,7 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel, IDispos
 
             var globalVersion = RedeemCodeFeedService.GetFeedVersion(RedeemCodeFeedService.GetValidFeeds(globalFeeds, today));
             if (Config.CommonConfig.RedeemCodeGlobalFeedsNotificationEnabled
-                && !string.IsNullOrEmpty(globalVersion)
-                && globalVersion != Config.CommonConfig.RedeemCodeGlobalFeedsUpdateVersion)
+                && RedeemCodeFeedService.IsNewerFeedVersion(globalVersion, Config.CommonConfig.RedeemCodeGlobalFeedsUpdateVersion))
             {
                 _redeemCodeGlobalUpdateNewVersion = globalVersion;
                 hasUpdate = true;
