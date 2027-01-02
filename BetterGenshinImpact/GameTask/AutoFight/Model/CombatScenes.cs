@@ -193,10 +193,10 @@ public class CombatScenes : IDisposable
                     using var ra2 = imageRegion.DeriveCrop(new Rect(indexRect.X - (int)(240 * s), indexRect.Y - indexRect.Height, (int)(240 * s), indexRect.Height * 3));
                     var rName = ra2.Find(RecognitionObject.OcrThis);
                     var name = StringUtils.ExtractChinese(rName.Text);
-                    if (IsGenshinAvatarName(name))
+                    if (TryResolveGenshinAvatarName(name, out var standardName))
                     {
-                        names[i] = name;
-                        displayNames[i] = name;
+                        names[i] = standardName;
+                        displayNames[i] = standardName;
                     }
                     else
                     {
@@ -665,9 +665,9 @@ public class CombatScenes : IDisposable
         {
             var name = StringUtils.ExtractChinese(item.Text);
             name = ErrorOcrCorrection(name);
-            if (IsGenshinAvatarName(name))
+            if (TryResolveGenshinAvatarName(name, out var standardName))
             {
-                names.Add(name);
+                names.Add(standardName);
                 nameRects.Add(item.Rect.BoundingRect());
             }
         }
@@ -699,9 +699,9 @@ public class CombatScenes : IDisposable
                 {
                     var name = StringUtils.ExtractChinese(item.Text);
                     name = ErrorOcrCorrection(name);
-                    if (IsGenshinAvatarName(name))
+                    if (TryResolveGenshinAvatarName(name, out var standardName))
                     {
-                        names.Add(name);
+                        names.Add(standardName);
                         nameRects.Add(item.Rect.BoundingRect());
                     }
 
@@ -725,14 +725,20 @@ public class CombatScenes : IDisposable
         Avatars = BuildAvatars(names, nameRects);
     }
 
-    private bool IsGenshinAvatarName(string name)
+    private bool TryResolveGenshinAvatarName(string name, out string standardName)
     {
-        if (DefaultAutoFightConfig.CombatAvatarNames.Contains(name))
+        if (string.IsNullOrWhiteSpace(name))
         {
-            return true;
+            standardName = string.Empty;
+            return false;
         }
 
-        return false;
+        return DefaultAutoFightConfig.TryAvatarAliasToStandardName(name, out standardName);
+    }
+
+    private bool IsGenshinAvatarName(string name)
+    {
+        return TryResolveGenshinAvatarName(name, out _);
     }
 
     /// <summary>
@@ -744,7 +750,7 @@ public class CombatScenes : IDisposable
     [Obsolete]
     public string ErrorOcrCorrection(string name)
     {
-        if (name.Contains("纳西"))
+        if (name.Contains("纳西") || name.Contains("納西"))
         {
             return "纳西妲";
         }

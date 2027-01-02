@@ -136,6 +136,7 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
 
     private ObservableCollection<OneDragonFlowConfig> ConfigList = [];
 
+    private readonly string _domainEntranceString;
     private readonly string challengeCompletedLocalizedString;
     private readonly string autoLeavingLocalizedString;
     private readonly string skipLocalizedString;
@@ -172,6 +173,7 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
         _allConfig = config;
 
         var gameLanguage = config.OtherConfig.GameCultureInfoName;
+        this._domainEntranceString = GameTextService.Instance.Get(GameTextKeys.Domain.Entrance, gameLanguage);
         this.challengeCompletedLocalizedString = GameTextService.Instance.Get(GameTextKeys.Domain.ChallengeCompleted, gameLanguage);
         this.autoLeavingLocalizedString = GameTextService.Instance.Get(GameTextKeys.Domain.AutoLeaving, gameLanguage);
         this.skipLocalizedString = GameTextService.Instance.Get(GameTextKeys.Common.Skip, gameLanguage);
@@ -766,7 +768,7 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
         using var menuScreen = _runtime.CaptureToRectArea();
         var menuFound = await NewRetry.WaitForElementAppear(_runtime,
             (_guidePlanning || _taskParam.DomainName == TrainingGuideOption)
-                ? RecognitionObject.OcrMatch(0, 0, menuScreen.Width * .47, menuScreen.Height * .12, "秘境入口")
+                ? RecognitionObject.OcrMatch(0, 0, menuScreen.Width * .47, menuScreen.Height * .12, _domainEntranceString)
                 : GetConfirmRa(singlePlayerChallengeString),
             null,//只等待,不执行操作
             _ct,

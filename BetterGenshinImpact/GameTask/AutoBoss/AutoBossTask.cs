@@ -19,6 +19,7 @@ using BetterGenshinImpact.GameTask.Common;
 using BetterGenshinImpact.GameTask.Common.BgiVision;
 using BetterGenshinImpact.GameTask.Common.Job;
 using BetterGenshinImpact.GameTask.Common.Reward;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.GameTask.SoloTask;
@@ -427,7 +428,7 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
             .UntilAny(BuildBigMapLocators(page))
             .WaitUntil(resinIconLocator)
             // 详情弹窗跟随树脂图标左右移动，OCR 范围需覆盖图标搜索范围
-            .Click().UntilAnyText(new[] { "全部恢复", "原粹树脂已完全恢复" }, ScaleRect(880, 75, 920, 200))
+            .Click().UntilAnyText(new[] { GetGameText(GameTextKeys.Resin.FullRecovery), GetGameText(GameTextKeys.Resin.FullyReplenished) }, ScaleRect(880, 75, 920, 200))
             .Run();
 
         //根据树脂图标位置偏移，计算出体力恢复时间的弹窗位置
@@ -501,14 +502,18 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
         return Regex.Replace(normalized, @"\s+", "");
     }
 
-    private static TimeSpan ExtractFullRecoveryTime(string text)
+    /// <summary>按当前游戏语言读取识别文本。</summary>
+    private string GetGameText(string key) => GameTextService.Instance.Get(key, _config.OtherConfig.GameCultureInfoName);
+
+    private TimeSpan ExtractFullRecoveryTime(string text)
     {
-        if (text.Contains("原粹树脂已完全恢复", StringComparison.Ordinal))
+        if (text.Contains(GetGameText(GameTextKeys.Resin.FullyReplenished), StringComparison.Ordinal))
         {
             return TimeSpan.Zero;
         }
 
-        var fullRecoveryMatch = Regex.Match(text, @"全部恢复(?<time>\d{1,3}:\d{2}:\d{2})");
+        var fullRecoveryText = GetGameText(GameTextKeys.Resin.FullRecovery);
+        var fullRecoveryMatch = Regex.Match(text, $@"{Regex.Escape(fullRecoveryText)}(?<time>\d{{1,3}}:\d{{2}}:\d{{2}})");
         if (fullRecoveryMatch.Success)
         {
             return ParseRecoveryTime(fullRecoveryMatch.Groups["time"].Value);
@@ -639,7 +644,7 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     private async Task<bool> TryOpenResinSupplementPane(BvPage page)
     {
         var titleRect = ScaleRect(834, 247, 256, 60);
-        var titleLocator = page.Locator("补充原粹树脂", titleRect).WithRetryInterval(300);
+        var titleLocator = page.Locator(GetGameText(GameTextKeys.Resin.ReplenishOriginal), titleRect).WithRetryInterval(300);
         if ((await titleLocator.TryWaitFor(500)).Count > 0)
         {
             return true;
@@ -685,9 +690,12 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
         }
 
         icons[0].Click();
+        var localizedResinName = GetGameText(resin.Kind == ResinKind.Transient
+            ? GameTextKeys.Resin.Transient
+            : GameTextKeys.Resin.Fragile);
         try
         {
-            await page.Locator(resin.Name, ScaleRect(906, 587, 110, 31))
+            await page.Locator(localizedResinName, ScaleRect(906, 587, 110, 31))
                 .WithRetryInterval(300)
                 .WithRetryAction(_ =>
                 {
@@ -714,13 +722,13 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
             return 0;
         }
 
-        if (!await TryClickTextButton(page, "使用", ScaleRect(1131, 732, 126, 96), 3000))
+        if (!await TryClickTextButton(page, GetGameText(GameTextKeys.Common.Use), ScaleRect(1131, 732, 126, 96), 3000))
         {
             return 0;
         }
 
         await _runtime.Delay(500, _ct);
-        var quickUseRegions = await page.Locator("快捷使用", ScaleRect(875, 269, 184, 63)).TryWaitFor(1500);
+        var quickUseRegions = await page.Locator(GetGameText(GameTextKeys.Common.QuickUse), ScaleRect(875, 269, 184, 63)).TryWaitFor(1500);
         if (quickUseRegions.Count > 0)
         {
             return await TryUseQuickSupplementalResin(page, resin, targetQuantity);
@@ -759,7 +767,7 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
             return 0;
         }
 
-        if (!await TryClickTextButton(page, "使用", ScaleRect(1121, 709, 126, 96), 3000))
+        if (!await TryClickTextButton(page, GetGameText(GameTextKeys.Common.Use), ScaleRect(1121, 709, 126, 96), 3000))
         {
             return 0;
         }
@@ -864,13 +872,14 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     private int? TryRecognizeQuickUseQuantity()
     {
         var text = NormalizeSupplementText(RecognizeSortedOcrText(ScaleRect(915, 540, 93, 81)));
-        if (!text.Contains("使用数量", StringComparison.Ordinal))
+        var quantityUsedText = GetGameText(GameTextKeys.Common.QuantityUsed);
+        if (!text.Contains(quantityUsedText, StringComparison.Ordinal))
         {
             _logger.LogDebug("{Name}：快捷使用数量 OCR 未包含使用数量：{Text}", TaskName, text);
             return null;
         }
 
-        var match = Regex.Match(text, @"使用数量\D*(\d+)");
+        var match = Regex.Match(text, $@"{Regex.Escape(quantityUsedText)}\D*(\d+)");
         if (!match.Success)
         {
             match = Regex.Match(text, @"\d+");
@@ -891,7 +900,7 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     {
         try
         {
-            var obtainRegion = (await page.Locator("获得", ScaleRect(924, 279, 74, 38)).WaitFor(5000)).First();
+            var obtainRegion = (await page.Locator(GetGameText(GameTextKeys.Common.Obtained), ScaleRect(924, 279, 74, 38)).WaitFor(5000)).First();
             obtainRegion.Click();
             await _runtime.Delay(800, _ct);
             return true;
@@ -1313,15 +1322,18 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     private bool HasRewardInteractionPrompt(BvPage page)
     {
         var rewardRect = ScaleRect(1210, 300, 200, 400);
-        return page.Ocr(rewardRect).Any(region => region.Text.Contains("接触征讨之花", StringComparison.Ordinal));
+        var contactTrounce = GetGameText(GameTextKeys.Boss.ContactTrounceBlossom);
+        return page.Ocr(rewardRect).Any(region => region.Text.Contains(contactTrounce, StringComparison.Ordinal));
     }
 
     private bool HasRewardPanelPrompt(BvPage page)
     {
         var rewardPanelRect = ScaleRect(850, 740, 250, 35);
+        var useOriginal = GetGameText(GameTextKeys.Resin.UseOriginal);
+        var replenishOriginal = GetGameText(GameTextKeys.Resin.ReplenishOriginal);
         return page.Ocr(rewardPanelRect).Any(region =>
-            region.Text.Contains("使用原粹树脂", StringComparison.Ordinal)
-            || region.Text.Contains("补充原粹树脂", StringComparison.Ordinal));
+            region.Text.Contains(useOriginal, StringComparison.Ordinal)
+            || region.Text.Contains(replenishOriginal, StringComparison.Ordinal));
     }
 
     private async Task MonitorRewardPromptTask(BvPage page, CancellationTokenSource navigationCts)
@@ -1536,11 +1548,12 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     private async Task<bool> WaitForRewardResultReady(BvPage page)
     {
         var closeRect = ScaleRect(850, 960, 220, 35);
+        var clickBlankText = GetGameText(GameTextKeys.Common.ClickBlankAreaToContinue);
 
         for (var i = 0; i < 20; i++)
         {
             var closeRegion = page.Ocr(closeRect)
-                .FirstOrDefault(r => r.Text.Contains("点击空白区域继续", StringComparison.Ordinal));
+                .FirstOrDefault(r => r.Text.Contains(clickBlankText, StringComparison.Ordinal));
             if (closeRegion != null)
             {
                 return true;
@@ -1563,13 +1576,13 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
 
         try
         {
-            await page.Locator("使用原粹树脂", useRect).ClickUntilDisappears(3000);
+            await page.Locator(GetGameText(GameTextKeys.Resin.UseOriginal), useRect).ClickUntilDisappears(3000);
             await _runtime.Delay(1000, _ct);
             return true;
         }
         catch (TimeoutException e)
         {
-            var supplementRegions = await page.Locator("补充原粹树脂", useRect).TryWaitFor(1000);
+            var supplementRegions = await page.Locator(GetGameText(GameTextKeys.Resin.ReplenishOriginal), useRect).TryWaitFor(1000);
             if (supplementRegions.Count > 0)
             {
                 _stopReason = ResinStopReason.ResinExhausted;
@@ -1591,14 +1604,17 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     private async Task CloseResinSupplementPrompt(BvPage page)
     {
         var supplementRect = ScaleRect(850, 730, 250, 60);
+        var replenishText = GetGameText(GameTextKeys.Resin.Replenish);
+        var originalShortText = GetGameText(GameTextKeys.Resin.OriginalShort);
+        var resinKeywordText = GetGameText(GameTextKeys.Resin.Keyword);
 
         for (var i = 0; i < 50; i++)
         {
             _ct.ThrowIfCancellationRequested();
             var promptExists = page.Ocr(supplementRect).Any(region =>
-                region.Text.Contains("补充", StringComparison.Ordinal)
-                || region.Text.Contains("原粹", StringComparison.Ordinal)
-                || region.Text.Contains("树脂", StringComparison.Ordinal));
+                region.Text.Contains(replenishText, StringComparison.Ordinal)
+                || region.Text.Contains(originalShortText, StringComparison.Ordinal)
+                || region.Text.Contains(resinKeywordText, StringComparison.Ordinal));
             if (!promptExists)
             {
                 return;
@@ -1619,6 +1635,7 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
     {
         var page = new BvPage(_runtime, _ct);
         var closeRect = ScaleRect(850, 960, 220, 35);
+        var clickBlankText = GetGameText(GameTextKeys.Common.ClickBlankAreaToContinue);
 
         for (var i = 0; i < 20; i++)
         {
@@ -1629,7 +1646,7 @@ public class AutoBossTask : ISoloTask<AutoBossParam, ResinClaimData>, IResinClai
             }
 
             var closeRegion = capture.FindMulti(RecognitionObject.Ocr(closeRect))
-                .FirstOrDefault(r => r.Text.Contains("点击空白区域继续", StringComparison.Ordinal));
+                .FirstOrDefault(r => r.Text.Contains(clickBlankText, StringComparison.Ordinal));
             if (closeRegion != null)
             {
                 closeRegion.Click();

@@ -42,8 +42,9 @@ public static class ResinRewardPrompt
         gameText ??= GameTextService.Instance;
         var insufficient = gameText.Get(GameTextKeys.Resin.Insufficient, culture.Name);
         var replenish = gameText.Get(GameTextKeys.Resin.ReplenishOriginal, culture.Name);
+        var replenishShort = gameText.Get(GameTextKeys.Resin.Replenish, culture.Name);
         return regions.Any(region => Regex.IsMatch(region.Text, insufficient) || Regex.IsMatch(region.Text, replenish)
-            || (culture.TwoLetterISOLanguageName == "zh" && region.Text.Contains("补充", StringComparison.Ordinal)));
+            || (culture.TwoLetterISOLanguageName == "zh" && region.Text.Contains(replenishShort, StringComparison.Ordinal)));
     }
 
     /// <summary>按行识别树脂与右侧“使用”按钮；仅出现“补充”的原粹行不属于可领奖选项。</summary>

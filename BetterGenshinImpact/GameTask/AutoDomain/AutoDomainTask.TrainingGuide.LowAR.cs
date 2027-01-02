@@ -8,6 +8,7 @@ using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.Core.Simulator.Extensions;
 using BetterGenshinImpact.GameTask.AutoDomain.TrainingGuide;
 using BetterGenshinImpact.GameTask.Common;
+using BetterGenshinImpact.GameTask.I18n;
 using Microsoft.Extensions.Logging;
 using static BetterGenshinImpact.GameTask.Common.TaskControl;
 
@@ -45,8 +46,11 @@ public partial class AutoDomainTask
                 TrainingGuideDiagnostics.LogEntryVerification(groupingId,
                     $"分组初始化；轮次={attempt + 1}/3；限时全开={allOpen}；画面={capture.Width}x{capture.Height}；原始OCR=" +
                     string.Join(" | ", rawRows.Select(r => $"[{r.Region.Text}]，区域=({r.Region.X},{r.Region.Y},{r.Region.Width},{r.Region.Height})，中心Y={r.CenterY:F1}，匹配={r.Entry?.Entry ?? "未确认"}")));
+                var domainTab = GameTextService.Instance.Get(GameTextKeys.TrainingGuide.DomainTab);
+                var recommended = GameTextService.Instance.Get(GameTextKeys.TrainingGuide.Recommended);
+                var levelKeyword = GameTextService.Instance.Get(GameTextKeys.TrainingGuide.Level);
                 // 先保留物理标题行，不能先删除名称匹配失败的行再从上方补足三行。
-                var titleRows = rawRows.Where(r => r.Entry != null || r.Region.Text.Contains("秘境")).ToArray();
+                var titleRows = rawRows.Where(r => r.Entry != null || r.Region.Text.Contains(domainTab, StringComparison.Ordinal)).ToArray();
                 // 同一标题的重复OCR只算一行；冲突或未识别结果交由下方校验拒绝。
                 var physicalRows = titleRows.Where((r, i) => i == 0 ||
                     r.CenterY - titleRows[i - 1].CenterY > 20 * scale).ToArray();
@@ -60,7 +64,7 @@ public partial class AutoDomainTask
                         .Any(gap => gap < 90 * scale || gap > 130 * scale))
                     throw new InvalidOperationException("底部连续入口缺行、行距异常或名称未确认，不能用上方入口补位");
                 // 即使整条标题漏读，也不能将其上方一组误当成列表末尾。
-                if (rawRows.Any(r => r.Region.Text.Contains("推荐") && r.Region.Text.Contains("等级") &&
+                if (rawRows.Any(r => r.Region.Text.Contains(recommended, StringComparison.Ordinal) && r.Region.Text.Contains(levelKeyword, StringComparison.Ordinal) &&
                     r.CenterY > bottomRows[^1].CenterY + 90 * scale))
                     throw new InvalidOperationException("最后标题下方仍存在其他入口说明，疑似末行标题漏读");
                 var namedRows = physicalRows.Where(r => r.Entry != null).ToArray();
@@ -114,7 +118,8 @@ public partial class AutoDomainTask
                 var titleDetails = string.Empty;
                 try
                 {
-                    var entryRows = titles.Where(r => r.Text.Contains("秘境")).Select(r => new
+                    var domainTab = GameTextService.Instance.Get(GameTextKeys.TrainingGuide.DomainTab);
+                    var entryRows = titles.Where(r => r.Text.Contains(domainTab, StringComparison.Ordinal)).Select(r => new
                     {
                         Row = r,
                         NameMatches = TrainingGuideEntryCatalog.Find(entry.Domain, r.Text) == entry,
@@ -139,15 +144,17 @@ public partial class AutoDomainTask
                 finally { foreach (var title in titles) title.Dispose(); }
                 using var button = screen.Find(RecognitionObject.Ocr(screen.Width * .48, screen.Height * .80, screen.Width * .5, screen.Height * .18));
                 var text = TrainingGuideMaterialCatalog.Normalize(button.Text);
+                var adventureRank = GameTextService.Instance.Get(GameTextKeys.TrainingGuide.AdventureRank);
+                var unlockKeyword = GameTextService.Instance.Get(GameTextKeys.TrainingGuide.Unlock);
                 if (selectionConfirmed)
                 {
-                    if (text.Contains("冒险等阶") && text.Contains("解锁")) unlocked = false;
+                    if (text.Contains(adventureRank, StringComparison.Ordinal) && text.Contains(unlockKeyword, StringComparison.Ordinal)) unlocked = false;
                     else if (text.Contains(singlePlayerChallengeString)) unlocked = true;
                 }
                 if (TrainingGuideDiagnostics.Enabled)
                 {
                     var captureId = $"entry-check-{captureStartedAt:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid():N}";
-                    var message = $"目标={entry.Domain}/{entry.Entry}；目标难度={difficulty}；验证轮次={attempt + 1}/3；截图开始={captureStartedAt:O}；点击方法返回后耗时={elapsedBeforeCapture:F0}ms（方法内已等待700ms）；画面={screen.Width}x{screen.Height}；左侧OCR区域=(0%,12%,47%,84%)；入口行=[{titleDetails}]；点击前原文=[{clicked.Text}]；点击前中心Y={clicked.CenterY:F1}；匹配行数={stableAnchors}；整体位移={_guideEntryLayout!.LastShift:F1}；底部起行号={clicked.Index}；列表位置稳定={layoutStable}；确认难度依据=底部IV分组及行序；高亮阈值={TrainingGuideEntrySelection.MinimumHighlightRatio:F2}；目标行选中确认={selectionConfirmed}；按钮OCR区域=(48%,80%,50%,18%)；按钮原文=[{button.Text}]；按钮标准化=[{text}]；包含冒险等阶={text.Contains("冒险等阶")}；包含解锁={text.Contains("解锁")}；挑战匹配词=[{singlePlayerChallengeString}]；包含挑战={text.Contains(singlePlayerChallengeString)}；结果={(unlocked == true ? "已解锁" : unlocked == false ? "未解锁" : "未确认")}";
+                    var message = $"目标={entry.Domain}/{entry.Entry}；目标难度={difficulty}；验证轮次={attempt + 1}/3；截图开始={captureStartedAt:O}；点击方法返回后耗时={elapsedBeforeCapture:F0}ms（方法内已等待700ms）；画面={screen.Width}x{screen.Height}；左侧OCR区域=(0%,12%,47%,84%)；入口行=[{titleDetails}]；点击前原文=[{clicked.Text}]；点击前中心Y={clicked.CenterY:F1}；匹配行数={stableAnchors}；整体位移={_guideEntryLayout!.LastShift:F1}；底部起行号={clicked.Index}；列表位置稳定={layoutStable}；确认难度依据=底部IV分组及行序；高亮阈值={TrainingGuideEntrySelection.MinimumHighlightRatio:F2}；目标行选中确认={selectionConfirmed}；按钮OCR区域=(48%,80%,50%,18%)；按钮原文=[{button.Text}]；按钮标准化=[{text}]；包含冒险等阶={text.Contains(adventureRank, StringComparison.Ordinal)}；包含解锁={text.Contains(unlockKeyword, StringComparison.Ordinal)}；挑战匹配词=[{singlePlayerChallengeString}]；包含挑战={text.Contains(singlePlayerChallengeString)}；结果={(unlocked == true ? "已解锁" : unlocked == false ? "未解锁" : "未确认")}";
                     TrainingGuideDiagnostics.LogEntryVerification(captureId, message);
                     TrainingGuideDiagnostics.Save(screen.SrcMat, "screen", captureId);
                 }

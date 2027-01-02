@@ -4,6 +4,7 @@ using BetterGenshinImpact.Core.Simulator.Extensions;
 using BetterGenshinImpact.GameTask.AutoGeniusInvokation.Exception;
 using BetterGenshinImpact.GameTask.Common;
 using BetterGenshinImpact.GameTask.Common.BgiVision;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.GameTask.Runtime;
 using Microsoft.Extensions.Logging;
@@ -115,8 +116,11 @@ public class QuickSereniteaPotTask
             }
             // 校验F交互是否是 进入/离开[尘歌壶] 
             using var capture = runtime.CaptureToRectArea();
-            bool isEnter = Bv.FindF(capture, "进入", "尘歌壶");
-            bool isLeave = Bv.FindF(capture, "离开", "尘歌壶");
+            var enterText = GameTextService.Instance.Get(GameTextKeys.Common.Enter);
+            var leaveText = GameTextService.Instance.Get(GameTextKeys.Common.Leave);
+            var potText = GameTextService.Instance.Get(GameTextKeys.Map.Area.SereniteaPot);
+            bool isEnter = Bv.FindF(capture, enterText, potText);
+            bool isLeave = Bv.FindF(capture, leaveText, potText);
 
             if (isEnter || isLeave) {
                 string action = isEnter ? "进入" : "离开";

@@ -8,6 +8,7 @@ using BetterGenshinImpact.Core.Recognition.OCR;
 using BetterGenshinImpact.Core.Simulator.Extensions;
 using BetterGenshinImpact.GameTask.AutoPick.Assets;
 using BetterGenshinImpact.GameTask.Common.BgiVision;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Helpers;
 using Microsoft.Extensions.Logging;
@@ -133,7 +134,8 @@ public class LowerHeadThenWalkToTask
 
                     // 识别F
                     var text = Bv.FindFKeyText(ra);
-                    if (!string.IsNullOrEmpty(text) && text.Contains("激活"))
+                    var revitalizeVerb = GameTextService.Instance.Get(GameTextKeys.LeyLine.RevitalizeVerb);
+                    if (!string.IsNullOrEmpty(text) && text.Contains(revitalizeVerb, StringComparison.Ordinal))
                     {
                         Logger.LogInformation("追踪：识别到[{Msg}]", text);
                         InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyUp);

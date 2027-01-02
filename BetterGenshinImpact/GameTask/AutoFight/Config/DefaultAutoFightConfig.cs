@@ -39,11 +39,29 @@ public class DefaultAutoFightConfig
         CombatAvatarAliasToNameMap = config.SelectMany(c => c.Alias.Select(a => new KeyValuePair<string, string>(a, c.Name))).ToFrozenDictionary();
     }
 
-    public static string AvatarAliasToStandardName(string alias)
+    public static bool TryAvatarAliasToStandardName(string alias, out string standardName)
     {
+        if (CombatAvatarMap.ContainsKey(alias))
+        {
+            standardName = alias;
+            return true;
+        }
+
         if (CombatAvatarAliasToNameMap.TryGetValue(alias, out string? name) && name != null)
         {
-            return name;
+            standardName = name;
+            return true;
+        }
+
+        standardName = string.Empty;
+        return false;
+    }
+
+    public static string AvatarAliasToStandardName(string alias)
+    {
+        if (TryAvatarAliasToStandardName(alias, out string standardName))
+        {
+            return standardName;
         }
         throw new Exception($"角色名称校验失败：{alias}");
 

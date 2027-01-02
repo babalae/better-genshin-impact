@@ -5,8 +5,10 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.Core.Simulator.Extensions;
+using BetterGenshinImpact.GameTask.AutoDomain.TrainingGuide;
 using BetterGenshinImpact.GameTask.Common;
 using BetterGenshinImpact.GameTask.Common.Job;
+using BetterGenshinImpact.GameTask.I18n;
 using static BetterGenshinImpact.GameTask.Common.TaskControl;
 
 namespace BetterGenshinImpact.GameTask.AutoDomain;
@@ -26,6 +28,7 @@ public partial class AutoDomainTask
     private static string NormalizeGuideDomainName(string text)
     {
         var name = Regex.Replace(text, @"\s+", "");
+        name = TrainingGuideLocalization.ToCanonicalDomainName(name);
         // 菫/堇及OCR误识别的董，只在完整秘境名称中修正，避免宽泛模糊匹配刷错本。
         return name.Replace("菫色之庭", "堇色之庭").Replace("董色之庭", "堇色之庭");
     }
@@ -64,8 +67,8 @@ public partial class AutoDomainTask
         await new ReturnMainUiTask(_runtime).Start(_ct);
         InputHub.Foreground.SimulateAction(GIActions.OpenAdventurerHandbook);
         await _runtime.Delay(1000, _ct);
-        await ClickGuideText("秘境", 0.1, 0.2, 0.1, 0.6);
-        await ClickGuideText("提升指南", 0.2, 0.17, 0.18, 0.15);
+        await ClickGuideText(GameTextService.Instance.Get(GameTextKeys.TrainingGuide.DomainTab), 0.1, 0.2, 0.1, 0.6);
+        await ClickGuideText(GameTextService.Instance.Get(GameTextKeys.TrainingGuide.GuideTab), 0.2, 0.17, 0.18, 0.15);
     }
 
 }

@@ -206,7 +206,7 @@ public partial class AutoDomainTask
             using var empty = initial.Find(RecognitionObject.Ocr(initial.Width * (880d / 1920),
                 initial.Height * (470d / 1080), initial.Width * (600d / 1920), initial.Height * (100d / 1080)));
             var text = string.Concat(empty.Text.Where(c => !char.IsWhiteSpace(c)));
-            noTargets = text.Contains("当前暂无可获取的培养素材", StringComparison.Ordinal);
+            noTargets = text.Contains(GameTextService.Instance.Get(GameTextKeys.TrainingGuide.NoTargets), StringComparison.Ordinal);
             TrainingGuideDiagnostics.Detail("候选秘境测试：滚动前无目标提示 OCR【{Text}】，确认无目标 {NoTargets}", empty.Text, noTargets);
             if (!noTargets)
                 _runtime.GameRegion1080PPosMove((int)(initial.Width * .52), (int)(initial.Height * .45));
@@ -295,7 +295,12 @@ public partial class AutoDomainTask
                     using var empty = capture.Find(RecognitionObject.Ocr(capture.Width * .38, capture.Height * .25,
                         capture.Width * .45, capture.Height * .5));
                     TrainingGuideDiagnostics.Detail("候选秘境测试：无目标提示复核 OCR【{Text}】", empty.Text);
-                    if (!(empty.Text.Contains("暂无") || empty.Text.Contains("没有") || empty.Text.Contains("已完成")))
+                    var emptyNone = GameTextService.Instance.Get(GameTextKeys.TrainingGuide.EmptyNone);
+                    var emptyNo = GameTextService.Instance.Get(GameTextKeys.TrainingGuide.EmptyNo);
+                    var emptyCompleted = GameTextService.Instance.Get(GameTextKeys.TrainingGuide.EmptyCompleted);
+                    if (!(empty.Text.Contains(emptyNone, StringComparison.Ordinal)
+                        || empty.Text.Contains(emptyNo, StringComparison.Ordinal)
+                        || empty.Text.Contains(emptyCompleted, StringComparison.Ordinal)))
                         throw new InvalidOperationException("提升指南未识别到秘境，也未确认无目标提示；停止，不能将OCR失败当作目标完成");
                 }
                 await new ReturnMainUiTask(_runtime).Start(_ct);
@@ -504,7 +509,8 @@ public partial class AutoDomainTask
         Rect band;
         try
         {
-            var label = texts.FirstOrDefault(r => r.Text.Contains("可能获得奖励"));
+            var possibleRewards = GameTextService.Instance.Get(GameTextKeys.TrainingGuide.PossibleRewards);
+            var label = texts.FirstOrDefault(r => r.Text.Contains(possibleRewards, StringComparison.Ordinal));
             if (label == null) throw new InvalidOperationException("秘境入口未识别到可能获得奖励区域");
             // 从标题底部开始，保留图标边框，避免固定偏移切掉顶部或底部轮廓。
             var top = label.Y + label.Height + (int)(capture.Height * .006);

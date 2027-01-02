@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Core.Recognition.OCR;
+using BetterGenshinImpact.GameTask.I18n;
 using OpenCvSharp;
 
 namespace BetterGenshinImpact.GameTask.AutoDomain.TrainingGuide;
@@ -26,7 +27,8 @@ internal static class TrainingGuideDemandReader
             return (Text: text, Milliseconds: Stopwatch.GetElapsedTime(ocrStarted).TotalMilliseconds);
         });
         ct.ThrowIfCancellationRequested();
-        var found = TrainingGuideMaterialCatalog.Normalize(result.Text).Contains("需求角色");
+        var demandKeyword = GameTextService.Instance.Get(GameTextKeys.TrainingGuide.DemandCharacter);
+        var found = TrainingGuideMaterialCatalog.Normalize(result.Text).Contains(demandKeyword, StringComparison.Ordinal);
         TrainingGuideDiagnostics.LogEntryVerification(id,
             $"需求单帧；入口={entry}；区域={band}；识别耗时={result.Milliseconds:F0}ms；总耗时={Stopwatch.GetElapsedTime(started).TotalMilliseconds:F0}ms；原文=[{result.Text}]；需求存在={found}");
         return found;

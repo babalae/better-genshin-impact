@@ -6,6 +6,7 @@ using BetterGenshinImpact.GameTask.AutoGeniusInvokation.Exception;
 using BetterGenshinImpact.GameTask.AutoWood.Utils;
 using BetterGenshinImpact.GameTask.Common;
 using BetterGenshinImpact.GameTask.Common.Job;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.GameTask.SoloTask;
@@ -175,6 +176,14 @@ public partial class AutoWoodTask : ISoloTask<WoodTaskParam, NoData>
     }
 
     /// <summary>
+    /// 解析 OCR 识别到的木材名称（兼容简体与 7.3.0 官方繁体名称），命中时返回标准简体名称。
+    /// </summary>
+    internal static bool TryResolveWoodName(string materialName, out string canonicalName)
+    {
+        return WoodStatisticsPrinter.TryResolveWoodName(materialName, out canonicalName);
+    }
+
+    /// <summary>
     /// 伐木统计（OCR 识别获得的木材数量并累计）
     /// </summary>
     /// <param name="runtime">本次运行使用的运行环境</param>
@@ -207,6 +216,42 @@ public partial class AutoWoodTask : ISoloTask<WoodTaskParam, NoData>
             "杉木", "竹节", "却砂木", "松木", "萃华木", "桦木", "孔雀木", "梦见木", "御伽木",
             "燃爆木", "桃椰子木", "灰灰楼林木", "白栗栎木"
         ];
+
+        // 7.3.0 官方 TextMap 繁體木材名稱對應回標準簡體名稱
+        private static readonly Dictionary<string, string> LocalizedWoodAliases = new(StringComparer.Ordinal)
+        {
+            ["懸鈴木"] = "悬铃木",
+            ["檉木"] = "柽木",
+            ["輝木"] = "辉木",
+            ["業果木"] = "业果木",
+            ["證悟木"] = "证悟木",
+            ["楓木"] = "枫木",
+            ["竹節"] = "竹节",
+            ["卻砂木"] = "却砂木",
+            ["萃華木"] = "萃华木",
+            ["樺木"] = "桦木",
+            ["夢見木"] = "梦见木",
+            ["灰灰樓林木"] = "灰灰楼林木",
+            ["白栗櫟木"] = "白栗栎木",
+        };
+
+        internal static bool TryResolveWoodName(string materialName, out string canonicalName)
+        {
+            if (ExistWoods.Contains(materialName))
+            {
+                canonicalName = materialName;
+                return true;
+            }
+
+            if (LocalizedWoodAliases.TryGetValue(materialName, out var resolved) && ExistWoods.Contains(resolved))
+            {
+                canonicalName = resolved;
+                return true;
+            }
+
+            canonicalName = string.Empty;
+            return false;
+        }
 
         public CancellationToken Ct { get; set; }
 
@@ -301,14 +346,15 @@ public partial class AutoWoodTask : ISoloTask<WoodTaskParam, NoData>
 
         private bool HasDetectedWoodText(string recognizedText)
         {
+            var obtainedText = GameTextService.Instance.Get(GameTextKeys.Common.Obtained);
             if (!_firstWoodOcr)
             {
                 return !string.IsNullOrEmpty(recognizedText) &&
-                       recognizedText.Contains("获得");
+                       recognizedText.Contains(obtainedText, StringComparison.Ordinal);
             }
 
             return !string.IsNullOrEmpty(recognizedText) &&
-                   recognizedText.Contains("获得") &&
+                   recognizedText.Contains(obtainedText, StringComparison.Ordinal) &&
                    (recognizedText.Contains('×') || recognizedText.Contains('x'));
         }
 
@@ -358,22 +404,22 @@ public partial class AutoWoodTask : ISoloTask<WoodTaskParam, NoData>
 
         private void UpdateWoodCount(string materialName, int quantity)
         {
-            // 检查字典中是否已包含这种木材名称
-            if (!ExistWoods.Contains(materialName))
+            // 检查字典中是否已包含这种木材名称（兼容繁体中文木材名）
+            if (!TryResolveWoodName(materialName, out var canonicalName))
             {
                 Logger.LogWarning("未知的木材名：{woodName}，数量{Cnt}", materialName, quantity);
                 return;
             }
 
             WoodTotalDict.AddOrUpdate(
-                key: materialName,
+                key: canonicalName,
                 addValue: quantity,
                 updateValueFactory: (_, existingValue) => existingValue + quantity
             );
             if (_firstWoodOcr)
             {
                 // 记录木材单次获取的值
-                _woodMetricsDict.TryAdd(materialName, quantity);
+                _woodMetricsDict.TryAdd(canonicalName, quantity);
             }
         }
 
@@ -411,7 +457,7 @@ public partial class AutoWoodTask : ISoloTask<WoodTaskParam, NoData>
 
                     var materialName = match.Groups[1].Value.Trim();
                     Debug.WriteLine($"第一次获取的木材名称：{materialName}");
-                    if (!ExistWoods.Contains(materialName))
+                    if (!TryResolveWoodName(materialName, out _))
                     {
                         isFound = false;
                     }

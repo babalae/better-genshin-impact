@@ -10,6 +10,7 @@ using BetterGenshinImpact.Core.Simulator.Extensions;
 using BetterGenshinImpact.GameTask.AutoGeniusInvokation.Exception;
 using BetterGenshinImpact.GameTask.Common;
 using BetterGenshinImpact.GameTask.Common.Job;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.GameTask.Runtime;
 using Microsoft.Extensions.Logging;
@@ -30,40 +31,25 @@ public sealed class ResinPlanEventDetector
     /// <summary>日志中使用的名称。</summary>
     private const string Name = "体力计划·活动识别";
 
-    /// <summary>地脉移涌的关键词。</summary>
-    private static readonly string[] LeyLineKeywords = ["地脉移涌"];
-
-    /// <summary>盛材移涌的关键词，包含旧名精通移涌。</summary>
-    private static readonly string[] MaterialKeywords = ["盛材移涌", "精通移涌"];
-
-    /// <summary>祝圣移涌的关键词；列表中出现即认为活动存在。</summary>
-    private static readonly string[] BlessingKeywords = ["祝圣移涌"];
-
-    /// <summary>按识别顺序排列的移涌活动及其关键词。</summary>
-    private static readonly (ResinPlanOverflowEvent Event, string[] Keywords)[] OverflowKeywords =
+    /// <summary>按识别顺序排列的移涌活动及其游戏文本 key。</summary>
+    private static readonly (ResinPlanOverflowEvent Event, string[] Keys)[] OverflowKeywordKeys =
     [
-        (ResinPlanOverflowEvent.LeyLineOverflow, LeyLineKeywords),
-        (ResinPlanOverflowEvent.MaterialOverflow, MaterialKeywords),
-        (ResinPlanOverflowEvent.BlessingOverflow, BlessingKeywords)
+        (ResinPlanOverflowEvent.LeyLineOverflow, [GameTextKeys.Events.LeyLineOverflow]),
+        (ResinPlanOverflowEvent.MaterialOverflow, [GameTextKeys.Events.AbundantMaterialOverflow, GameTextKeys.Events.OverflowingMastery]),
+        (ResinPlanOverflowEvent.BlessingOverflow, [GameTextKeys.Events.OverflowingFavor])
     ];
-
-    /// <summary>移涌活动详情中剩余双倍次数提示的关键词。</summary>
-    private const string RemainingKeyword = "多倍产出";
-
-    /// <summary>当天双倍次数已用完时的文字。</summary>
-    private const string RemainingUsedUpKeyword = "已用完";
 
     /// <summary>“剩余/上限”格式的次数，例如 3/3。</summary>
     private static readonly Regex RemainingPattern = new(@"(\d+)\s*[/／]\s*(\d+)", RegexOptions.Compiled);
 
-    /// <summary>幽境危战在活动列表与详情标题中的名称。</summary>
-    private const string StygianKeyword = "幽境危战";
+    /// <summary>按当前游戏语言读取识别文本。</summary>
+    private static string GetGameText(string key) => GameTextService.Instance.Get(key);
 
-    /// <summary>紊乱爆发期提示的关键词。</summary>
-    private const string BurstKeyword = "紊乱爆发期";
-
-    /// <summary>紊乱爆发期结束时与关键词同时出现的文字。</summary>
-    private const string BurstEndedKeyword = "已结束";
+    /// <summary>按当前游戏语言解析移涌活动及其关键词。</summary>
+    private static (ResinPlanOverflowEvent Event, string[] Keywords)[] ResolveOverflowKeywords()
+        => OverflowKeywordKeys
+            .Select(item => (item.Event, item.Keys.Select(GetGameText).ToArray()))
+            .ToArray();
 
     /// <summary>按住 W 回到列表顶部的时长（毫秒）。</summary>
     private const int ScrollToTopMs = 4000;
@@ -138,7 +124,7 @@ public sealed class ResinPlanEventDetector
             Logger.LogInformation("{Name}：活动列表 {Items}", Name, string.Join("、", texts));
 
             // 4. 逐个点开识别到的移涌活动，读取今日剩余双倍次数
-            foreach (var (kind, keywords) in OverflowKeywords)
+            foreach (var (kind, keywords) in ResolveOverflowKeywords())
             {
                 if (!texts.Any(text => keywords.Any(text.Contains)))
                 {
@@ -206,7 +192,7 @@ public sealed class ResinPlanEventDetector
             for (var i = 0; i < 10; i++)
             {
                 await _runtime.Delay(300, ct);
-                if (ContainsText(MenuTitleRoi, "活动一览"))
+                if (ContainsText(MenuTitleRoi, GetGameText(GameTextKeys.StygianOnslaught.EventsOverview)))
                 {
                     return true;
                 }
@@ -278,12 +264,12 @@ public sealed class ResinPlanEventDetector
             // 提示文字与次数可能被识别为两段，合并后再判断
             var joined = string.Concat(texts);
             Logger.LogDebug("{Name}：剩余双倍次数区域 {Texts}", Name, string.Join("、", texts));
-            if (!joined.Contains(RemainingKeyword))
+            if (!joined.Contains(GetGameText(GameTextKeys.Events.DoubleDrops)))
             {
                 continue;
             }
 
-            if (joined.Contains(RemainingUsedUpKeyword))
+            if (joined.Contains(GetGameText(GameTextKeys.Events.Depleted)))
             {
                 return (0, null);
             }
@@ -316,7 +302,7 @@ public sealed class ResinPlanEventDetector
     private async Task<StygianBurstState> DetectStygianBurstAsync(CancellationToken ct)
     {
         // 1. 切换到危战详情：列表可见时直接点击，否则从顶部逐项向下
-        string[] keywords = [StygianKeyword];
+        string[] keywords = [GetGameText(GameTextKeys.StygianOnslaught.Title)];
         var opened = await OpenListItemAsync(keywords, ct);
         if (!opened)
         {
@@ -343,12 +329,12 @@ public sealed class ResinPlanEventDetector
         var texts = ra.FindMulti(RecognitionObject.Ocr(ra.ReferenceRoi(BurstRoi))).Select(item => item.Text).ToList();
         var joined = string.Concat(texts);
         Logger.LogDebug("{Name}：危战提示区域 {Texts}", Name, string.Join("、", texts));
-        if (!joined.Contains(BurstKeyword))
+        if (!joined.Contains(GetGameText(GameTextKeys.StygianOnslaught.DisturbanceOutbreak)))
         {
             return StygianBurstState.Unknown;
         }
 
-        return joined.Contains(BurstEndedKeyword) ? StygianBurstState.Ended : StygianBurstState.Active;
+        return joined.Contains(GetGameText(GameTextKeys.Common.Ended)) ? StygianBurstState.Ended : StygianBurstState.Active;
     }
 
     /// <summary>点击列表项后等待右侧标题变为指定活动，最多约 3 秒。</summary>

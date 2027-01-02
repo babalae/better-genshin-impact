@@ -69,6 +69,11 @@ public class GoToSereniteaPotTask : ISoloTask<SereniteaPotParam, NoData>
     private readonly string ayuanHuoling2String;
     private readonly string ayuanBelieveString;
     private readonly string ayuanShopString;
+    private readonly string _cannotClaimCompanionshipExpString;
+    private readonly string _realmSublimeSpicewoodString;
+    private readonly string _realmCoolIsleString;
+    private readonly string _realmSilkenCourtyardString;
+    private readonly string _realmSwirlingIslesString;
 
     /// <summary>
     /// 识别到的洞天名称，用于寻找阿圆前调整站位；未识别时为空字符串
@@ -92,6 +97,11 @@ public class GoToSereniteaPotTask : ISoloTask<SereniteaPotParam, NoData>
         this.ayuanHuoling2String = GameTextService.Instance.Get(GameTextKeys.SereniteaPot.TubbyTitle, gameLanguage);
         this.ayuanBelieveString = GameTextService.Instance.Get(GameTextKeys.SereniteaPot.Trust, gameLanguage);
         this.ayuanShopString = GameTextService.Instance.Get(GameTextKeys.SereniteaPot.RealmDepot, gameLanguage);
+        this._cannotClaimCompanionshipExpString = GameTextService.Instance.Get(GameTextKeys.SereniteaPot.CannotClaimCompanionshipExp, gameLanguage);
+        this._realmSublimeSpicewoodString = GameTextService.Instance.Get(GameTextKeys.SereniteaPot.RealmSublimeSpicewood, gameLanguage);
+        this._realmCoolIsleString = GameTextService.Instance.Get(GameTextKeys.SereniteaPot.RealmCoolIsle, gameLanguage);
+        this._realmSilkenCourtyardString = GameTextService.Instance.Get(GameTextKeys.SereniteaPot.RealmSilkenCourtyard, gameLanguage);
+        this._realmSwirlingIslesString = GameTextService.Instance.Get(GameTextKeys.SereniteaPot.RealmSwirlingIsles, gameLanguage);
     }
 
     private async Task<bool> IntoSereniteaPot(CancellationToken ct)
@@ -273,45 +283,46 @@ public class GoToSereniteaPotTask : ISoloTask<SereniteaPotParam, NoData>
     {
         if (!string.IsNullOrEmpty(dongTianName)){
             await _runtime.Delay(500, ct);
-            switch (dongTianName)
+            if (dongTianName == _realmSublimeSpicewoodString)
             {
-                case "妙香林":
-                    Logger.LogInformation("领取尘歌壶奖励:{text}", "在妙香林，调整位置");
-                    InputHub.Background.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
-                    await _runtime.Delay(200, ct);
-                    InputHub.Background.SimulateAction(GIActions.MoveForward, KeyType.KeyUp);
-                    break;
-                case "清琼岛":
-                    Logger.LogInformation("领取尘歌壶奖励:{text}", "在清琼岛，调整位置");
-                    InputHub.Background.SimulateAction(GIActions.MoveLeft, KeyType.KeyDown);
-                    await _runtime.Delay(100, ct);
-                    InputHub.Background.SimulateAction(GIActions.MoveLeft, KeyType.KeyUp);
-                    await _runtime.Delay(300, ct);
-                    InputHub.Foreground.Mouse.MiddleButtonClick();
-                    await _runtime.Delay(500, ct);
-                    break;
-                case "绘绮庭":
-                    Logger.LogInformation("领取尘歌壶奖励:{text}", "在绘绮庭，调整位置");
-                    InputHub.Background.SimulateAction(GIActions.MoveLeft, KeyType.KeyDown);
-                    await _runtime.Delay(1300, ct);
-                    InputHub.Background.SimulateAction(GIActions.MoveLeft, KeyType.KeyUp);
-                    await _runtime.Delay(500, ct);
-                    InputHub.Background.SimulateAction(GIActions.MoveBackward, KeyType.KeyDown);
-                    await _runtime.Delay(600, ct);
-                    InputHub.Background.SimulateAction(GIActions.MoveBackward, KeyType.KeyUp);
-                    await _runtime.Delay(300, ct);
-                    InputHub.Foreground.Mouse.MiddleButtonClick();
-                    await _runtime.Delay(800, ct);
-                    break;
-                case "旋流屿":
-                    Logger.LogInformation("领取尘歌壶奖励:{text}", "在旋流屿，调整位置");
-                    InputHub.Background.SimulateAction(GIActions.MoveBackward, KeyType.KeyDown);
-                    await _runtime.Delay(900, ct);
-                    InputHub.Background.SimulateAction(GIActions.MoveBackward, KeyType.KeyUp);
-                    await _runtime.Delay(300, ct);
-                    InputHub.Foreground.Mouse.MiddleButtonClick();
-                    await _runtime.Delay(800, ct);
-                    break;
+                Logger.LogInformation("领取尘歌壶奖励:{text}", "在妙香林，调整位置");
+                InputHub.Background.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
+                await _runtime.Delay(200, ct);
+                InputHub.Background.SimulateAction(GIActions.MoveForward, KeyType.KeyUp);
+            }
+            else if (dongTianName == _realmCoolIsleString)
+            {
+                Logger.LogInformation("领取尘歌壶奖励:{text}", "在清琼岛，调整位置");
+                InputHub.Background.SimulateAction(GIActions.MoveLeft, KeyType.KeyDown);
+                await _runtime.Delay(100, ct);
+                InputHub.Background.SimulateAction(GIActions.MoveLeft, KeyType.KeyUp);
+                await _runtime.Delay(300, ct);
+                InputHub.Foreground.Mouse.MiddleButtonClick();
+                await _runtime.Delay(500, ct);
+            }
+            else if (dongTianName == _realmSilkenCourtyardString)
+            {
+                Logger.LogInformation("领取尘歌壶奖励:{text}", "在绘绮庭，调整位置");
+                InputHub.Background.SimulateAction(GIActions.MoveLeft, KeyType.KeyDown);
+                await _runtime.Delay(1300, ct);
+                InputHub.Background.SimulateAction(GIActions.MoveLeft, KeyType.KeyUp);
+                await _runtime.Delay(500, ct);
+                InputHub.Background.SimulateAction(GIActions.MoveBackward, KeyType.KeyDown);
+                await _runtime.Delay(600, ct);
+                InputHub.Background.SimulateAction(GIActions.MoveBackward, KeyType.KeyUp);
+                await _runtime.Delay(300, ct);
+                InputHub.Foreground.Mouse.MiddleButtonClick();
+                await _runtime.Delay(800, ct);
+            }
+            else if (dongTianName == _realmSwirlingIslesString)
+            {
+                Logger.LogInformation("领取尘歌壶奖励:{text}", "在旋流屿，调整位置");
+                InputHub.Background.SimulateAction(GIActions.MoveBackward, KeyType.KeyDown);
+                await _runtime.Delay(900, ct);
+                InputHub.Background.SimulateAction(GIActions.MoveBackward, KeyType.KeyUp);
+                await _runtime.Delay(300, ct);
+                InputHub.Foreground.Mouse.MiddleButtonClick();
+                await _runtime.Delay(800, ct);
             }
         }
         Logger.LogInformation("领取尘歌壶奖励:{text}", "寻找阿圆");
@@ -409,7 +420,7 @@ public class GoToSereniteaPotTask : ISoloTask<SereniteaPotParam, NoData>
             RecognitionType = RecognitionTypes.Ocr,
             RegionOfInterest = new Rect((int)(ra.Width * 0.7), (int)(ra.Height * 0.35), (int)(ra.Width * 0.2), (int)(ra.Height * 0.15))
         });
-        string shopOff = "已售";
+        string shopOff = GameTextService.Instance.Get(GameTextKeys.TrainingGuide.ShopSoldOut);
         var shopOffRo = list.FirstOrDefault(r => r.Text.Contains(shopOff));
         if (shopOffRo != null)
         {
@@ -483,7 +494,7 @@ public class GoToSereniteaPotTask : ISoloTask<SereniteaPotParam, NoData>
                 RecognitionType = RecognitionTypes.Ocr,
                 RegionOfInterest = new Rect((int)(ra.Width * 0.35), (int)(ra.Height * 0.45), (int)(ra.Width * 0.3), (int)(ra.Height * 0.05))
             });
-            var tem = list.FirstOrDefault(a => a.Text.Contains("无法领取好感经验"));
+            var tem = list.FirstOrDefault(a => a.Text.Contains(_cannotClaimCompanionshipExpString, StringComparison.Ordinal));
             if (tem != null)
             {
                 tem.Click();

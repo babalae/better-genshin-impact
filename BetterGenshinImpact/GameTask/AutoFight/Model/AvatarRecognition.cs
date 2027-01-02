@@ -5,6 +5,7 @@ using BetterGenshinImpact.Core.Recognition.OCR;
 using BetterGenshinImpact.Core.Recognition.OpenCv;
 using BetterGenshinImpact.GameTask.Common;
 using BetterGenshinImpact.GameTask.Common.BgiVision;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Service;
@@ -292,7 +293,22 @@ public static class AvatarRecognition
             var ra = existingCapture ?? selfCapture!;
             var ocrResults = ra.FindMulti(RecognitionObject.Ocr((int)(450 * assetScale), (int)(240 * assetScale), (int)(1150 * assetScale), (int)(660 * assetScale)));
 
-            string[] reactionKeywords = ["免疫", "蒸发", "感电", "结晶", "扩散", "绽放", "冻结", "超载", "融化", "燃烧", "超导", "激化"];
+            var gameText = GameTextService.Instance;
+            string[] reactionKeywords =
+            [
+                gameText.Get(GameTextKeys.Combat.ReactionImmune),
+                gameText.Get(GameTextKeys.Combat.ReactionVaporize),
+                gameText.Get(GameTextKeys.Combat.ReactionElectroCharged),
+                gameText.Get(GameTextKeys.Combat.ReactionCrystallize),
+                gameText.Get(GameTextKeys.Combat.ReactionSwirl),
+                gameText.Get(GameTextKeys.Combat.ReactionBloom),
+                gameText.Get(GameTextKeys.Combat.ReactionFrozen),
+                gameText.Get(GameTextKeys.Combat.ReactionOverloaded),
+                gameText.Get(GameTextKeys.Combat.ReactionMelt),
+                gameText.Get(GameTextKeys.Combat.ReactionBurning),
+                gameText.Get(GameTextKeys.Combat.ReactionSuperconduct),
+                gameText.Get(GameTextKeys.Combat.ReactionQuicken)
+            ];
             var validItems = new List<(int cx, int cy, int area, string text, int x, int y, int w, int h)>();
 
             foreach (var r in ocrResults)

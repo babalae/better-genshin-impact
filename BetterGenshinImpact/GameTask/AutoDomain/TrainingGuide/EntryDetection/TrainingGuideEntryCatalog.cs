@@ -83,8 +83,8 @@ public static class TrainingGuideEntryCatalog
 
     public static TrainingGuideEntry? Find(string domain, string entry)
     {
-        var normalizedDomain = TrainingGuideMaterialCatalog.Normalize(domain);
-        var normalizedEntry = NormalizeEntry(entry);
+        var normalizedDomain = TrainingGuideLocalization.ToCanonicalDomainName(TrainingGuideMaterialCatalog.Normalize(domain));
+        var normalizedEntry = TrainingGuideLocalization.ToCanonicalEntryName(NormalizeEntry(entry));
         if (OcrCorrections.TryGetValue((normalizedDomain, normalizedEntry), out var corrected))
             normalizedEntry = corrected;
         return Entries.SingleOrDefault(e =>

@@ -187,7 +187,7 @@ public static class TrainingGuideMaterialCatalog
 
     public static TrainingGuideMaterial? Find(string text)
     {
-        var normalized = Normalize(text);
+        var normalized = TrainingGuideLocalization.ToCanonicalMaterialName(Normalize(text));
         var matches = Materials.Where(m => normalized == Normalize(m.Name)).ToArray();
         return matches.Length == 1 ? matches[0] : null;
     }

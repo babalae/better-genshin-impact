@@ -1,4 +1,6 @@
+using System;
 using System.Text.RegularExpressions;
+using BetterGenshinImpact.GameTask.I18n;
 
 namespace BetterGenshinImpact.GameTask.AutoDomain.TrainingGuide;
 
@@ -11,16 +13,27 @@ public static class TrainingGuidePopupParser
     /// <summary>材料身份由图标确认；只接受明确的库存/培养标签，不依赖描述、来源或可合成数量。</summary>
     public static TrainingGuideMaterialReading? ParseQuantities(TrainingGuideMaterial material, string footer)
     {
+        var localizedDemand = GameTextService.Instance.Get(GameTextKeys.TrainingGuide.DemandLabel);
+        var localizedInventory = GameTextService.Instance.Get(GameTextKeys.TrainingGuide.InventoryLabel);
+        var demandLabels = localizedDemand == "培养需求" ? new[] { "培养需求" } : new[] { localizedDemand, "培养需求" };
+        var inventoryLabels = localizedInventory == "当前拥有" ? new[] { "当前拥有" } : new[] { localizedInventory, "当前拥有" };
+        var demandRegex = new Regex($"^(?:{string.Join('|', Array.ConvertAll(demandLabels, Regex.Escape))})[:：]?([0-9]+)/([0-9]+)$");
+        var inventoryRegex = new Regex($"^(?:{string.Join('|', Array.ConvertAll(inventoryLabels, Regex.Escape))})[:：]?([0-9]+)$");
+
         var lines = footer.Replace('／', '/').Split('\n');
         TrainingGuideMaterialReading? result = null;
         foreach (var raw in lines)
         {
             var line = Regex.Replace(raw, @"\s+", "");
-            var demand = Regex.Match(line, @"^培养需求[:：]?([0-9]+)/([0-9]+)$");
-            var inventory = Regex.Match(line, @"^当前拥有[:：]?([0-9]+)$");
+            var demand = demandRegex.Match(line);
+            var inventory = inventoryRegex.Match(line);
             if (!demand.Success && !inventory.Success)
             {
-                if (line.Contains("培养需求") || line.Contains("当前拥有")) return null;
+                if (Array.Exists(demandLabels, label => line.Contains(label, StringComparison.Ordinal))
+                    || Array.Exists(inventoryLabels, label => line.Contains(label, StringComparison.Ordinal)))
+                {
+                    return null;
+                }
                 continue;
             }
             if (result != null) return null;

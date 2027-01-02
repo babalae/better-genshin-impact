@@ -5,6 +5,7 @@ using BetterGenshinImpact.Core.Recognition.OCR;
 using BetterGenshinImpact.GameTask.AutoFight.Config;
 using BetterGenshinImpact.GameTask.Common;
 using BetterGenshinImpact.GameTask.Common.Job;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.GameTask.Model.GameUI;
 using BetterGenshinImpact.GameTask.Runtime;
@@ -47,9 +48,25 @@ internal sealed record CharacterSelectionTarget(
 
         var normalizedText = text.Trim();
         return CandidateNames.Any(candidate =>
-            1 - WeaponNameMatcher.LevenshteinDistance(normalizedText, candidate)
-            / (double)Math.Max(normalizedText.Length, candidate.Length) >= 0.5);
+        {
+            if (IsDisplayTextSimilar(normalizedText, candidate))
+            {
+                return true;
+            }
+
+            if (DefaultAutoFightConfig.CombatAvatarMap.TryGetValue(candidate, out var avatar) && avatar.Alias != null)
+            {
+                return avatar.Alias.Any(alias =>
+                    !string.IsNullOrWhiteSpace(alias) && IsDisplayTextSimilar(normalizedText, alias));
+            }
+
+            return false;
+        });
     }
+
+    private static bool IsDisplayTextSimilar(string normalizedText, string expected) =>
+        1 - WeaponNameMatcher.LevenshteinDistance(normalizedText, expected)
+        / (double)Math.Max(normalizedText.Length, expected.Length) >= 0.5;
 }
 
 /// <summary>
@@ -151,12 +168,60 @@ internal static class CharacterSelectionHelper
             .ToList();
     }
 
+    private static readonly IReadOnlyDictionary<string, string> ElementFilterKeyMap =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["风"] = GameTextKeys.Element.Anemo,
+            ["岩"] = GameTextKeys.Element.Geo,
+            ["雷"] = GameTextKeys.Element.Electro,
+            ["草"] = GameTextKeys.Element.Dendro,
+            ["水"] = GameTextKeys.Element.Hydro,
+            ["火"] = GameTextKeys.Element.Pyro,
+            ["冰"] = GameTextKeys.Element.Cryo
+        };
+
+    private static readonly IReadOnlyDictionary<string, string> WeaponFilterKeyMap =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["单手剑"] = GameTextKeys.WeaponType.Sword,
+            ["双手剑"] = GameTextKeys.WeaponType.Claymore,
+            ["长柄武器"] = GameTextKeys.WeaponType.Polearm,
+            ["法器"] = GameTextKeys.WeaponType.Catalyst,
+            ["弓"] = GameTextKeys.WeaponType.Bow
+        };
+
+    /// <summary>将标准中文元素筛选项名称映射为当前游戏客户端显示文案。</summary>
+    public static string LocalizeElementFilter(string elementType, string? language = null)
+    {
+        if (!ElementFilterKeyMap.TryGetValue(elementType, out var key))
+        {
+            return elementType;
+        }
+
+        return language == null
+            ? GameTextService.Instance.Get(key)
+            : GameTextService.Instance.Get(key, language);
+    }
+
+    /// <summary>将标准中文武器筛选项名称映射为当前游戏客户端显示文案。</summary>
+    public static string LocalizeWeaponFilter(string weaponType, string? language = null)
+    {
+        if (!WeaponFilterKeyMap.TryGetValue(weaponType, out var key))
+        {
+            return weaponType;
+        }
+
+        return language == null
+            ? GameTextService.Instance.Get(key)
+            : GameTextService.Instance.Get(key, language);
+    }
+
     public static bool IsFilterApplied(ImageRegion capture, double assetScale) =>
-        ContainsText(capture, "清除", GetClearFilterRoi(assetScale));
+        ContainsText(capture, GameTextService.Instance.Get(GameTextKeys.RedeemCode.Clear), GetClearFilterRoi(assetScale));
 
     public static void ClearFilter(BvPage page, double assetScale, ILogger logger)
     {
-        if (!TryClickText(page, "清除", GetClearFilterRoi(assetScale)))
+        if (!TryClickText(page, GameTextService.Instance.Get(GameTextKeys.RedeemCode.Clear), GetClearFilterRoi(assetScale)))
         {
             logger.LogDebug("角色养成识别：未找到清除筛选按钮，继续执行");
         }
@@ -166,7 +231,7 @@ internal static class CharacterSelectionHelper
         Rect1080(assetScale, 605, 925, 54, 28);
 
     public static bool IsFilterPanel(ImageRegion capture, double assetScale) =>
-        ContainsText(capture, "确认筛选", GetConfirmFilterRoi(assetScale));
+        ContainsText(capture, GameTextService.Instance.Get(GameTextKeys.Party.ConfirmFilter), GetConfirmFilterRoi(assetScale));
 
     public static Rect GetElementFilterOptionsRoi(double assetScale) =>
         Rect1080(assetScale, 35, 150, 745, 360);

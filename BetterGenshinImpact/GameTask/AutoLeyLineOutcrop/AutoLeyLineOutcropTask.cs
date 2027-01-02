@@ -25,6 +25,7 @@ using BetterGenshinImpact.GameTask.Common.Job;
 using BetterGenshinImpact.GameTask.Common.Reward;
 using BetterGenshinImpact.GameTask.Common.Map.Maps.Base;
 using BetterGenshinImpact.GameTask;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.GameTask.Model;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.GameTask.Runtime;
@@ -1214,7 +1215,7 @@ public class AutoLeyLineOutcropTask : ISoloTask<AutoLeyLineOutcropParam, ResinCl
             }
         }
 
-        if (result2Text.Contains("溢口", StringComparison.Ordinal))
+        if (result2Text.Contains(GetGameText(GameTextKeys.LeyLine.Deposit), StringComparison.Ordinal))
         {
             _logger.LogDebug("识别到溢口提示，尝试交互");
             InputHub.Foreground.SimulateAction(GIActions.PickUpOrInteract);
@@ -1525,8 +1526,13 @@ public class AutoLeyLineOutcropTask : ISoloTask<AutoLeyLineOutcropParam, ResinCl
             && CombatStrategyResolver.Parse(_taskParam.Combat.Strategy).Kind != CombatStrategyKind.KeyMouse;
         var seekEnemyInterval = TimeSpan.FromSeconds(Math.Clamp(_taskParam.SeekEnemyIntervalSeconds, 1, 60));
         var seekEnemyRotaryFactor = Math.Clamp(_taskParam.SeekEnemyRotaryFactor, 1, 13);
-        var successKeywords = new[] { "挑战达成", "战斗胜利", "挑战成功" };
-        var failureKeywords = new[] { "挑战失败" };
+        var successKeywords = new[]
+        {
+            GetGameText(GameTextKeys.LeyLine.ChallengeCompleted),
+            GetGameText(GameTextKeys.LeyLine.BattleVictory),
+            GetGameText(GameTextKeys.LeyLine.ChallengeSucceeded)
+        };
+        var failureKeywords = new[] { GetGameText(GameTextKeys.Domain.ChallengeFailed) };
 
         while ((DateTime.UtcNow - start).TotalMilliseconds < timeoutMs)
         {
@@ -1633,10 +1639,15 @@ public class AutoLeyLineOutcropTask : ISoloTask<AutoLeyLineOutcropParam, ResinCl
         return ContainsRewardPromptActionText(result2Text) || HasRewardPrompt(capture);
     }
 
-    private static bool ContainsFightText(string text)
+    private bool ContainsFightText(string text)
     {
         text = NormalizeLeyLineOcrText(text);
-        var keywords = new[] { "打倒", "所有", "敌人" };
+        var keywords = new[]
+        {
+            NormalizeLeyLineOcrText(GetGameText(GameTextKeys.LeyLine.DefeatKeyword)),
+            NormalizeLeyLineOcrText(GetGameText(GameTextKeys.LeyLine.AllKeyword)),
+            NormalizeLeyLineOcrText(GetGameText(GameTextKeys.LeyLine.EnemyKeyword))
+        };
         return keywords.Any(text.Contains);
     }
 
@@ -1761,22 +1772,26 @@ public class AutoLeyLineOutcropTask : ISoloTask<AutoLeyLineOutcropParam, ResinCl
     {
         using var capture = _runtime.CaptureToRectArea();
         // Bv.FindF is faster for common keywords and avoids OCR misses.
-        if (Bv.FindF(capture, "接触") || Bv.FindF(capture, "地脉") || Bv.FindF(capture, "之花"))
+        var contactText = GetGameText(GameTextKeys.LeyLine.Contact);
+        var leyLineText = GetGameText(GameTextKeys.LeyLine.Keyword);
+        var blossomSuffix = GetGameText(GameTextKeys.LeyLine.BlossomSuffix);
+        if (Bv.FindF(capture, contactText) || Bv.FindF(capture, leyLineText) || Bv.FindF(capture, blossomSuffix))
         {
             return true;
         }
 
+        var originalResinText = GetGameText(GameTextKeys.Resin.Original);
         var list = capture.FindMulti(_ocrRoThis);
         foreach (var res in list)
         {
-            if (res.Text.Contains("原粹树脂", StringComparison.Ordinal))
+            if (res.Text.Contains(originalResinText, StringComparison.Ordinal))
             {
                 return true;
             }
 
-            if (res.Text.Contains("接触", StringComparison.Ordinal)
-                || res.Text.Contains("地脉", StringComparison.Ordinal)
-                || res.Text.Contains("之花", StringComparison.Ordinal))
+            if (res.Text.Contains(contactText, StringComparison.Ordinal)
+                || res.Text.Contains(leyLineText, StringComparison.Ordinal)
+                || res.Text.Contains(blossomSuffix, StringComparison.Ordinal))
             {
                 return true;
             }
@@ -1809,9 +1824,10 @@ public class AutoLeyLineOutcropTask : ISoloTask<AutoLeyLineOutcropParam, ResinCl
     {
         using var capture = _runtime.CaptureToRectArea();
         var list = capture.FindMulti(_ocrRoThis);
+        var reviveText = GetGameText(GameTextKeys.Common.Revive);
         foreach (var res in list)
         {
-            if (res.Text.Contains("复苏", StringComparison.Ordinal))
+            if (res.Text.Contains(reviveText, StringComparison.Ordinal))
             {
                 res.Click();
                 await _runtime.Delay(2000, _ct);
@@ -2004,10 +2020,12 @@ public class AutoLeyLineOutcropTask : ISoloTask<AutoLeyLineOutcropParam, ResinCl
             if (kind == ResinKind.Original)
             {
                 var lines = BuildPromptTextLines(regions);
-                var originalLines = lines.Where(text => text.Contains("原粹", StringComparison.Ordinal)).ToArray();
+                var originalShort = GetGameText(GameTextKeys.Resin.OriginalShort);
+                var doubleReward = GetGameText(GameTextKeys.Resin.DoubleReward);
+                var originalLines = lines.Where(text => text.Contains(originalShort, StringComparison.Ordinal)).ToArray();
                 var has20 = originalLines.Any(text => text.Contains("20", StringComparison.Ordinal));
                 var has40 = originalLines.Any(text => text.Contains("40", StringComparison.Ordinal));
-                var hasDouble = lines.Any(text => text.Contains("双倍", StringComparison.Ordinal)
+                var hasDouble = lines.Any(text => text.Contains(doubleReward, StringComparison.Ordinal)
                     || text.Contains("2倍", StringComparison.Ordinal));
                 var tier = _taskParam.ResinUsage.OriginalTier;
                 // 默认沿用双倍活动切 40，其余保持当前界面；指定档位主动切换。
@@ -2061,12 +2079,12 @@ public class AutoLeyLineOutcropTask : ISoloTask<AutoLeyLineOutcropParam, ResinCl
         return mergedLines.FirstOrDefault(r => IsRewardPromptTitleText(r.Text));
     }
 
-    private static bool IsRewardPromptTitleText(string text)
+    private bool IsRewardPromptTitleText(string text)
     {
         text = NormalizeLeyLineOcrText(text);
-        return text.Contains("激活地脉之花", StringComparison.Ordinal)
-               || text.Contains("选择激活方式", StringComparison.Ordinal)
-               || text.Contains("地脉之花", StringComparison.Ordinal);
+        return ContainsNormalizedGameText(text, GameTextKeys.LeyLine.RevitalizeBlossom)
+               || ContainsNormalizedGameText(text, GameTextKeys.LeyLine.ChooseRevitalizeMethod)
+               || ContainsNormalizedGameText(text, GameTextKeys.LeyLine.Blossom);
     }
 
     private List<Region> CaptureRewardPromptRegions()
@@ -2100,7 +2118,8 @@ public class AutoLeyLineOutcropTask : ISoloTask<AutoLeyLineOutcropParam, ResinCl
 
         using var check = _runtime.CaptureToRectArea();
         var lineTexts = BuildPromptTextLines(check.FindMulti(_ocrRoThis));
-        return lineTexts.Any(text => text.Contains(expectedNum.ToString(), StringComparison.Ordinal) && text.Contains("原粹", StringComparison.Ordinal));
+        var originalShort = GetGameText(GameTextKeys.Resin.OriginalShort);
+        return lineTexts.Any(text => text.Contains(expectedNum.ToString(), StringComparison.Ordinal) && text.Contains(originalShort, StringComparison.Ordinal));
     }
 
     private static Rect GetRewardPromptTitleRoi(ImageRegion capture)
@@ -2151,30 +2170,38 @@ public class AutoLeyLineOutcropTask : ISoloTask<AutoLeyLineOutcropParam, ResinCl
             .Trim();
     }
 
-    private static bool ContainsLeyLineFlowerText(string text)
+    /// <summary>对两侧文本均做 OCR 归一化后再比较，避免繁简体归一化造成目标词不匹配。</summary>
+    private bool ContainsNormalizedGameText(string normalizedOcrText, string key)
     {
-        text = NormalizeLeyLineOcrText(text);
-        return text.Contains("地脉之花", StringComparison.Ordinal)
-               || (text.Contains("地脉", StringComparison.Ordinal) && text.Contains("之花", StringComparison.Ordinal));
+        return normalizedOcrText.Contains(NormalizeLeyLineOcrText(GetGameText(key)), StringComparison.Ordinal);
     }
 
-    private static bool ContainsRewardPromptActionText(string text)
+    private bool ContainsLeyLineFlowerText(string text)
     {
         text = NormalizeLeyLineOcrText(text);
-        return text.Contains("使用", StringComparison.Ordinal);
+        return ContainsNormalizedGameText(text, GameTextKeys.LeyLine.Blossom)
+               || (ContainsNormalizedGameText(text, GameTextKeys.LeyLine.Keyword)
+                   && ContainsNormalizedGameText(text, GameTextKeys.LeyLine.BlossomSuffix));
     }
 
-    private static bool ContainsRewardPromptContentText(string text)
+    private bool ContainsRewardPromptActionText(string text)
     {
         text = NormalizeLeyLineOcrText(text);
-        return text.Contains("原粹树脂", StringComparison.Ordinal)
-               || text.Contains("浓缩树脂", StringComparison.Ordinal)
-               || text.Contains("须臾树脂", StringComparison.Ordinal)
-               || text.Contains("脆弱树脂", StringComparison.Ordinal)
-               || text.Contains("激活地脉之花", StringComparison.Ordinal)
-               || text.Contains("选择激活方式", StringComparison.Ordinal)
-               || (text.Contains("树脂", StringComparison.Ordinal) && text.Contains("使用", StringComparison.Ordinal))
-               || text.Contains("补充", StringComparison.Ordinal);
+        return ContainsNormalizedGameText(text, GameTextKeys.Common.Use);
+    }
+
+    private bool ContainsRewardPromptContentText(string text)
+    {
+        text = NormalizeLeyLineOcrText(text);
+        return ContainsNormalizedGameText(text, GameTextKeys.Resin.Original)
+               || ContainsNormalizedGameText(text, GameTextKeys.Resin.Condensed)
+               || ContainsNormalizedGameText(text, GameTextKeys.Resin.Transient)
+               || ContainsNormalizedGameText(text, GameTextKeys.Resin.Fragile)
+               || ContainsNormalizedGameText(text, GameTextKeys.LeyLine.RevitalizeBlossom)
+               || ContainsNormalizedGameText(text, GameTextKeys.LeyLine.ChooseRevitalizeMethod)
+               || (ContainsNormalizedGameText(text, GameTextKeys.Resin.Keyword)
+                   && ContainsNormalizedGameText(text, GameTextKeys.Common.Use))
+               || ContainsNormalizedGameText(text, GameTextKeys.Resin.Replenish);
     }
 
     private static List<Region> MergeTextRegionsByLine(Region owner, IEnumerable<Region> regions)
@@ -2314,9 +2341,36 @@ public class AutoLeyLineOutcropTask : ISoloTask<AutoLeyLineOutcropParam, ResinCl
         return capture.Find(_mapSettingButtonRo).IsExist();
     }
 
+    /// <summary>按当前游戏语言读取识别文本。</summary>
+    private string GetGameText(string key) => GameTextService.Instance.Get(key, _config.OtherConfig.GameCultureInfoName);
+
+    /// <summary>将配置中的中文国家名映射为当前游戏语言的识别文本。</summary>
+    private string ResolveCountryMatchText(string country)
+    {
+        if (country == "挪德卡莱")
+        {
+            var localizedNodKrai = GetGameText(GameTextKeys.Map.Area.NodKrai);
+            return localizedNodKrai.Length >= 3 && localizedNodKrai.StartsWith("挪德卡", StringComparison.Ordinal)
+                ? "挪德卡"
+                : localizedNodKrai;
+        }
+
+        return country switch
+        {
+            "蒙德" => GetGameText(GameTextKeys.Map.Area.Mondstadt),
+            "璃月" => GetGameText(GameTextKeys.Map.Area.Liyue),
+            "稻妻" => GetGameText(GameTextKeys.Map.Area.Inazuma),
+            "须弥" => GetGameText(GameTextKeys.Map.Area.Sumeru),
+            "枫丹" => GetGameText(GameTextKeys.Map.Area.Fontaine),
+            "纳塔" => GetGameText(GameTextKeys.Map.Area.Natlan),
+            "至冬" => GetGameText(GameTextKeys.Map.Area.Snezhnaya),
+            _ => country
+        };
+    }
+
     private async Task FindAndClickCountry(string country)
     {
-        var match = country == "挪德卡莱" ? "挪德卡" : country;
+        var match = ResolveCountryMatchText(country);
 
         for (var attempt = 0; attempt <= MaxCountryScrollAttempts; attempt++)
         {
@@ -2406,14 +2460,17 @@ public class AutoLeyLineOutcropTask : ISoloTask<AutoLeyLineOutcropParam, ResinCl
 
         using var capture = _runtime.CaptureToRectArea();
         var list = capture.FindMulti(_ocrRoThis);
-        var stop = list.FirstOrDefault(r => r.Text.Contains("停止", StringComparison.Ordinal));
+        var stopText = GetGameText(GameTextKeys.Common.Stop);
+        var stop = list.FirstOrDefault(r => r.Text.Contains(stopText, StringComparison.Ordinal));
         if (stop != null)
         {
             stop.Click();
             return;
         }
 
-        var leyLine = list.FirstOrDefault(r => r.Text.Contains("地脉", StringComparison.Ordinal) || r.Text.Contains("衍出", StringComparison.Ordinal));
+        var leyLineKeyword = GetGameText(GameTextKeys.LeyLine.Keyword);
+        var outcropText = GetGameText(GameTextKeys.LeyLine.Outcrop);
+        var leyLine = list.FirstOrDefault(r => r.Text.Contains(leyLineKeyword, StringComparison.Ordinal) || r.Text.Contains(outcropText, StringComparison.Ordinal));
         if (leyLine != null)
         {
             leyLine.Click();

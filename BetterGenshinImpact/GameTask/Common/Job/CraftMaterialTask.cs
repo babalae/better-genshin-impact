@@ -3,6 +3,7 @@ using BetterGenshinImpact.Core.BgiVision;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask.Common.Reward;
 using BetterGenshinImpact.GameTask.GetGridIcons;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.GameTask.Model.GameUI;
 using BetterGenshinImpact.GameTask.Runtime;
@@ -304,8 +305,8 @@ public class CraftMaterialTask
     /// <returns>处于合成界面时返回 true。</returns>
     private bool IsInCraftingUi()
     {
-        return ContainsText(Rect1080(40, 960, 720, 105), "筛选")
-               && ContainsText(Rect1080(0, 0, 260, 95), "合成");
+        return ContainsText(Rect1080(40, 960, 720, 105), GameTextService.Instance.Get(GameTextKeys.Common.Filter))
+               && ContainsText(Rect1080(0, 0, 260, 95), GameTextService.Instance.Get(GameTextKeys.Crafting.Craft));
     }
 
     /// <summary>
@@ -353,15 +354,16 @@ public class CraftMaterialTask
     /// <returns>筛选类型的选择结果。</returns>
     private async Task<FilterSelection> TrySelectMaterialType(string materialType)
     {
+        var localizedMaterialType = LocalizeMaterialType(materialType);
         try
         {
-            var confirmation = await Page.GetByText(materialType, Rect1080(165, 1000, 279, 34)).TryWaitFor(300);
+            var confirmation = await Page.GetByText(localizedMaterialType, Rect1080(165, 1000, 279, 34)).TryWaitFor(300);
             if (confirmation.Count > 0)
             {
                 return FilterSelection.AlreadySelected;
             }
-            await Page.GetByText("筛选", Rect1080(90, 1000, 60, 33)).Click(3000);
-            await Page.GetByText(materialType, Rect1080(35, 124, 243, 615)).Click(5000);
+            await Page.GetByText(GameTextService.Instance.Get(GameTextKeys.Common.Filter), Rect1080(90, 1000, 60, 33)).Click(3000);
+            await Page.GetByText(localizedMaterialType, Rect1080(35, 124, 243, 615)).Click(5000);
             return FilterSelection.Switched;
         }
         catch (TimeoutException e)
@@ -369,6 +371,40 @@ public class CraftMaterialTask
             _logger.LogWarning("选择材料筛选类型 {MaterialType} 超时：{Message}", materialType, e.Message);
             return FilterSelection.Failed;
         }
+    }
+
+    internal static string LocalizeMaterialType(string materialType, string? language = null)
+    {
+        var key = materialType switch
+        {
+            "角色与武器培养素材" => GameTextKeys.Crafting.MaterialTypeCharacterAndWeapon,
+            "角色天赋素材" => GameTextKeys.Crafting.MaterialTypeCharacterTalent,
+            "药剂" => GameTextKeys.Crafting.MaterialTypePotion,
+            "鱼饵" => GameTextKeys.Crafting.MaterialTypeBait,
+            _ => null
+        };
+        if (key is null)
+        {
+            return materialType;
+        }
+
+        return language is null ? GameTextService.Instance.Get(key) : GameTextService.Instance.Get(key, language);
+    }
+
+    internal static string LocalizeBonusType(string bonusType, string? language = null)
+    {
+        var key = bonusType switch
+        {
+            BonusMaterialReturn => GameTextKeys.Crafting.BonusMaterialReturn,
+            BonusDoubleOutput => GameTextKeys.Crafting.BonusDoubleOutput,
+            _ => null
+        };
+        if (key is null)
+        {
+            return bonusType;
+        }
+
+        return language is null ? GameTextService.Instance.Get(key) : GameTextService.Instance.Get(key, language);
     }
 
     /// <summary>
@@ -482,8 +518,9 @@ public class CraftMaterialTask
             return;
         }
 
+        var localizedBonusType = LocalizeBonusType(bonusType);
         var bonusRect = Rect1080(1710, 744, 151, 41);
-        if (ContainsText(bonusRect, bonusType))
+        if (ContainsText(bonusRect, localizedBonusType))
         {
             _logger.LogInformation("当前合成加成已经是 {BonusType}，无需切换。", bonusType);
             return;
@@ -494,11 +531,13 @@ public class CraftMaterialTask
             .WithDefaultTimeout(5000)
             .WithDefaultRetryInterval(500)
             .Click(1600, 860)
-            .UntilText("角色选择", Rect1080(0, 0, 300, 100))
+            .UntilText(GameTextService.Instance.Get(GameTextKeys.Common.CharacterSelection), Rect1080(0, 0, 300, 100))
             .Run();
         await _runtime.Delay(300, _ct);
 
-        var effectText = bonusType == BonusDoubleOutput ? "获得2倍产出" : "返还部分合成材料";
+        var effectText = GameTextService.Instance.Get(bonusType == BonusDoubleOutput
+            ? GameTextKeys.Crafting.BonusDoubleOutputEffect
+            : GameTextKeys.Crafting.BonusMaterialReturnEffect);
         var target = Page.Ocr(Rect1080(0, 0, 960, 1080))
             .FirstOrDefault(region => StringUtils.RemoveAllSpace(region.Text).Contains(effectText));
 
@@ -507,7 +546,7 @@ public class CraftMaterialTask
             _logger.LogWarning("未拥有提供 {BonusType} 加成的角色，退出角色选择界面。", bonusType);
             await Page.Flow()
                 .Do((Action)(() => Page.Keyboard.KeyPress(Vanara.PInvoke.User32.VK.VK_ESCAPE)))
-                .UntilText("合成", Rect1080(0, 0, 300, 100))
+                .UntilText(GameTextService.Instance.Get(GameTextKeys.Crafting.Craft), Rect1080(0, 0, 300, 100))
                 .Run();
             return;
         }
@@ -516,7 +555,7 @@ public class CraftMaterialTask
         await Page.Flow()
             .WithDefaultTimeout(5000)
             .WithDefaultRetryInterval(500)
-            .WaitUntilText(bonusType, bonusRect)
+            .WaitUntilText(localizedBonusType, bonusRect)
             .Run();
     }
 
@@ -696,10 +735,12 @@ public class CraftMaterialTask
             var rewards = CreateDefaultCraftRewards(actualQuantity);
 
             // 分别是右下角合成按钮、弹窗确认合成按钮、弹窗产物确认按钮。
-            await Page.GetByText("合成", Rect1080(1588, 967, 332, 113)).Click(5000);
-            await Page.GetByText("确认", Rect1080(980, 725, 370, 70)).Click(5000);
+            var craftText = GameTextService.Instance.Get(GameTextKeys.Crafting.Craft);
+            var confirmText = GameTextService.Instance.Get(GameTextKeys.Common.Confirm);
+            await Page.GetByText(craftText, Rect1080(1588, 967, 332, 113)).Click(5000);
+            await Page.GetByText(confirmText, Rect1080(980, 725, 370, 70)).Click(5000);
 
-            var resultConfirmButtons = await Page.GetByText("确认", Rect1080(790, 875, 340, 65)).WaitFor(5000);
+            var resultConfirmButtons = await Page.GetByText(confirmText, Rect1080(790, 875, 340, 65)).WaitFor(5000);
             rewards = RecognizeCraftRewards(actualQuantity);
 
             resultConfirmButtons.First().Click();

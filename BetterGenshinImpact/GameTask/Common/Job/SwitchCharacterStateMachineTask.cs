@@ -6,9 +6,11 @@ using BetterGenshinImpact.Core.Simulator.Extensions;
 using BetterGenshinImpact.GameTask.AutoFight.Config;
 using BetterGenshinImpact.GameTask.AutoFight.Model;
 using BetterGenshinImpact.GameTask.AutoTrackPath;
+using BetterGenshinImpact.GameTask.CharacterDevelopment;
 using BetterGenshinImpact.GameTask.Common.BgiVision;
 using BetterGenshinImpact.GameTask.Common.Exceptions;
 using BetterGenshinImpact.GameTask.Common.StateMachine;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.GameTask.Model.GameUI;
 using BetterGenshinImpact.GameTask.Runtime;
@@ -438,7 +440,7 @@ public sealed class SwitchCharacterStateMachineTask : StateMachineBase<SwitchCha
     [StateDetector(SwitchCharacterState.PartyConfigUnavailablePrompt, Order = 50)]
     private bool DetectPartyConfigUnavailablePrompt(ImageRegion capture)
     {
-        return ContainsText(capture, "当前状态不可进行队伍配置", Rect1080(806, 198, 314, 37));
+        return ContainsText(capture, GetGameText(GameTextKeys.Party.SetupUnavailable), Rect1080(806, 198, 314, 37));
     }
 
     /// <summary>
@@ -481,7 +483,7 @@ public sealed class SwitchCharacterStateMachineTask : StateMachineBase<SwitchCha
     /// <returns>识别到元素共鸣文字返回 true。</returns>
     private bool IsCharacterList(ImageRegion capture)
     {
-        return ContainsText(capture, "元素共鸣", Rect1080(1655, 32, 106, 30));
+        return ContainsText(capture, GetGameText(GameTextKeys.Party.ElementalResonance), Rect1080(1655, 32, 106, 30));
     }
 
     /// <summary>
@@ -491,7 +493,7 @@ public sealed class SwitchCharacterStateMachineTask : StateMachineBase<SwitchCha
     /// <returns>识别到确认筛选按钮返回 true。</returns>
     private bool IsFilterPanel(ImageRegion capture)
     {
-        return ContainsText(capture, "确认筛选", Rect1080(360, 999, 128, 40));
+        return ContainsText(capture, GetGameText(GameTextKeys.Party.ConfirmFilter), Rect1080(360, 999, 128, 40));
     }
 
     /// <summary>
@@ -501,7 +503,7 @@ public sealed class SwitchCharacterStateMachineTask : StateMachineBase<SwitchCha
     /// <returns>识别到队伍配置标题返回 true。</returns>
     private bool IsPartyConfigPage(ImageRegion capture)
     {
-        return ContainsText(capture, "队伍配置", Rect1080(119, 30, 108, 37));
+        return ContainsText(capture, GetGameText(GameTextKeys.Party.SetupTitle), Rect1080(119, 30, 108, 37));
     }
 
     #endregion
@@ -641,7 +643,7 @@ public sealed class SwitchCharacterStateMachineTask : StateMachineBase<SwitchCha
             {
                 ClickFixedTeamSlot(rebuildStartSlot);
                 await _runtime.Delay(500, _ct);
-                if (!TryClickText(page, "换下", Rect1080(382, 994, 87, 51)))
+                if (!TryClickText(page, GetGameText(GameTextKeys.Party.Remove), Rect1080(382, 994, 87, 51)))
                 {
                     throw new PartySetupFailedException($"切换角色：未找到 {rebuildStartSlot} 号位的换下按钮");
                 }
@@ -722,7 +724,7 @@ public sealed class SwitchCharacterStateMachineTask : StateMachineBase<SwitchCha
 
             ClickFixedTeamSlot(misplaced.Slot);
             await _runtime.Delay(500, _ct);
-            if (!TryClickText(page, "换下", Rect1080(382, 994, 87, 51)))
+            if (!TryClickText(page, GetGameText(GameTextKeys.Party.Remove), Rect1080(382, 994, 87, 51)))
             {
                 throw new PartySetupFailedException($"切换角色：未找到 {misplaced.Slot} 号位的换下按钮");
             }
@@ -786,14 +788,15 @@ public sealed class SwitchCharacterStateMachineTask : StateMachineBase<SwitchCha
             return Task.FromResult(StateHandlerResult.Success);
         }
 
-        if (!TryClickText(page, _pendingFilterElementType, GetElementFilterOptionsRoi()))
+        var localizedElement = CharacterSelectionHelper.LocalizeElementFilter(_pendingFilterElementType);
+        if (!TryClickText(page, localizedElement, GetElementFilterOptionsRoi()))
         {
             // 点击滚动条使筛选界面滚动到最上方，解决用户拖动过筛选界面后，程序识别不到筛选控件的问题
             if (CurrentStateRetryCount == 0)
             { 
                 _runtime.GameRegion1080PPosClick(796, 125);
             }
-            _logger.LogWarning("切换角色：未找到元素筛选项 {Text}", _pendingFilterElementType);
+            _logger.LogWarning("切换角色：未找到元素筛选项 {Text}", localizedElement);
             return Task.FromResult(StateHandlerResult.Retry);
         }
 
@@ -815,14 +818,15 @@ public sealed class SwitchCharacterStateMachineTask : StateMachineBase<SwitchCha
             throw new PartySetupFailedException("切换角色：筛选面板缺少武器筛选项");
         }
 
-        if (!TryClickText(page, _pendingFilterWeaponType, GetWeaponFilterOptionsRoi()))
+        var localizedWeapon = CharacterSelectionHelper.LocalizeWeaponFilter(_pendingFilterWeaponType);
+        if (!TryClickText(page, localizedWeapon, GetWeaponFilterOptionsRoi()))
         {
             // 点击滚动条使筛选界面滚动到最上方，解决用户拖动过筛选界面后，程序识别不到筛选控件的问题
             if (CurrentStateRetryCount == 0)
             { 
                 _runtime.GameRegion1080PPosClick(796, 125);
             }
-            _logger.LogWarning("切换角色：未找到武器筛选项 {Text}", _pendingFilterWeaponType);
+            _logger.LogWarning("切换角色：未找到武器筛选项 {Text}", localizedWeapon);
             return Task.FromResult(StateHandlerResult.Retry);
         }
 
@@ -839,7 +843,7 @@ public sealed class SwitchCharacterStateMachineTask : StateMachineBase<SwitchCha
     private Task<StateHandlerResult> HandleConfirmFilterPanel(BvPage page)
     {
         _workflowState = SwitchCharacterState.ConfirmFilterPanel;
-        if (!TryClickText(page, "确认筛选", Rect1080(360, 999, 128, 40)))
+        if (!TryClickText(page, GetGameText(GameTextKeys.Party.ConfirmFilter), Rect1080(360, 999, 128, 40)))
         {
             _logger.LogWarning("切换角色：未找到确认筛选按钮");
             return Task.FromResult(StateHandlerResult.Retry);
@@ -894,7 +898,7 @@ public sealed class SwitchCharacterStateMachineTask : StateMachineBase<SwitchCha
             throw new PartySetupFailedException($"切换角色：未找到目标角色 {_currentRole.Name}");
         }
 
-        if (!TryClickAnyText(page, ["更换", "加入"], Rect1080(382, 994, 87, 51)))
+        if (!TryClickAnyText(page, [GetGameText(GameTextKeys.Party.Switch), GetGameText(GameTextKeys.Party.Deploy)], Rect1080(382, 994, 87, 51)))
         {
             _logger.LogWarning("切换角色：未识别到“更换”或“加入”按钮");
             return StateHandlerResult.Retry;
@@ -1371,7 +1375,7 @@ public sealed class SwitchCharacterStateMachineTask : StateMachineBase<SwitchCha
             ct.ThrowIfCancellationRequested();
             using var capture = _runtime.CaptureToRectArea();
             if (IsPartyConfigPage(capture) &&
-                !ContainsText(capture, "换下", Rect1080(382, 994, 87, 51)))
+                !ContainsText(capture, GetGameText(GameTextKeys.Party.Remove), Rect1080(382, 994, 87, 51)))
             {
                 consecutiveMissingCount++;
                 if (consecutiveMissingCount >= 2)
@@ -1526,7 +1530,7 @@ public sealed class SwitchCharacterStateMachineTask : StateMachineBase<SwitchCha
             SortTypeRoi1080.Height);
         using (var capture = _runtime.CaptureToRectArea())
         {
-            if (ContainsText(capture, "好感", sortTypeRoi))
+            if (ContainsText(capture, GetGameText(GameTextKeys.Party.Friendship), sortTypeRoi))
             {
                 return;
             }
@@ -1539,14 +1543,16 @@ public sealed class SwitchCharacterStateMachineTask : StateMachineBase<SwitchCha
             SortOptionsRoi1080.Height);
         try
         {
+            var sortOrderText = GetGameText(GameTextKeys.Party.SortOrder);
+            var friendshipText = GetGameText(GameTextKeys.Party.Friendship);
             await page.Flow()
                 .WithDefaultTimeout(2000)
                 .WithDefaultRetryInterval(200)
-                .WaitUntilText("顺序", sortTypeRoi)
+                .WaitUntilText(sortOrderText, sortTypeRoi)
                 .Click()
-                .WaitUntilText("好感", sortOptionsRoi)
+                .WaitUntilText(friendshipText, sortOptionsRoi)
                 .Click()
-                .WaitUntilText("好感", sortTypeRoi)
+                .WaitUntilText(friendshipText, sortTypeRoi)
                 .Run();
         }
         catch (InvalidOperationException ex)
@@ -1555,6 +1561,9 @@ public sealed class SwitchCharacterStateMachineTask : StateMachineBase<SwitchCha
                 $"切换角色：设置好感排序失败，{ex.GetBaseException().Message}");
         }
     }
+
+    /// <summary>按当前游戏语言读取识别文本。</summary>
+    private string GetGameText(string key) => GameTextService.Instance.Get(key, _config.OtherConfig.GameCultureInfoName);
 
     /// <summary>
     /// 尽力点击排序方向按钮，不校验匹配或点击结果。

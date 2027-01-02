@@ -1,6 +1,11 @@
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.GameTask.I18n;
+using BetterGenshinImpact.Service;
 using Microsoft.VisualBasic.FileIO;
+using Newtonsoft.Json;
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -29,13 +34,16 @@ internal static class WeaponNameMatcher
     private const string WeaponPrototypePath = @"Assets\Model\ItemV2\item.csv";
     private static readonly Lazy<IReadOnlyDictionary<string, IReadOnlyList<string>>> WeaponNamesByType =
         new(LoadWeaponNames);
+    private static readonly ConcurrentDictionary<string, Lazy<FrozenDictionary<string, string>>> LocalizedWeaponMaps =
+        new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// 将 OCR 文本匹配为标准武器名称。名称表延迟加载且在进程内复用。
     /// </summary>
     public static WeaponNameMatch Match(string ocrText, string weaponType)
     {
-        return MatchClosest(ocrText, weaponType, WeaponNamesByType.Value);
+        var language = ConfigService.Config?.OtherConfig.GameCultureInfoName;
+        return MatchClosest(ocrText, weaponType, WeaponNamesByType.Value, LoadLocalizedWeaponMap(language));
     }
 
     /// <summary>
@@ -44,9 +52,11 @@ internal static class WeaponNameMatcher
     internal static WeaponNameMatch MatchClosest(
         string ocrText,
         string weaponType,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> weaponNamesByType)
+        IReadOnlyDictionary<string, IReadOnlyList<string>> weaponNamesByType,
+        IReadOnlyDictionary<string, string>? localizedToCanonical = null)
     {
-        var normalizedText = NormalizeWeaponName(ocrText.Trim());
+        var trimmedText = ocrText.Trim();
+        var normalizedText = NormalizeWeaponName(trimmedText);
         if (string.IsNullOrWhiteSpace(normalizedText))
         {
             throw new InvalidOperationException("武器名称 OCR 结果为空。");
@@ -63,14 +73,35 @@ internal static class WeaponNameMatcher
             throw new InvalidDataException($"武器名称表中类型为 {weaponType} 的武器列表为空。");
         }
 
-        var candidates = weaponNames
-            .Select(name =>
+        // 先匹配标准简体名称；若有当前游戏语言的本地化武器对照表，同时比较本地化名称并映射回标准名称
+        var weaponNameSet = localizedToCanonical is { Count: > 0 }
+            ? new HashSet<string>(weaponNames, StringComparer.Ordinal)
+            : null;
+        var candidateEntries = new List<(string CanonicalName, string MatchName)>(weaponNames.Count);
+        foreach (var name in weaponNames)
+        {
+            candidateEntries.Add((name, name));
+        }
+
+        if (localizedToCanonical is { Count: > 0 } && weaponNameSet != null)
+        {
+            foreach (var (localized, canonical) in localizedToCanonical)
             {
-                var normalizedName = NormalizeWeaponName(name);
+                if (weaponNameSet.Contains(canonical))
+                {
+                    candidateEntries.Add((canonical, localized));
+                }
+            }
+        }
+
+        var candidates = candidateEntries
+            .Select(entry =>
+            {
+                var normalizedName = NormalizeWeaponName(entry.MatchName);
                 var distance = LevenshteinDistance(normalizedText, normalizedName);
                 return new
                 {
-                    Match = new WeaponNameMatch(name, distance, false),
+                    Match = new WeaponNameMatch(entry.CanonicalName, distance, false),
                     IsSameLength = normalizedName.Length == normalizedText.Length
                 };
             })
@@ -88,6 +119,33 @@ internal static class WeaponNameMatcher
         {
             IsReliable = bestSameLength.Match.Distance <= MaximumEditDistance
         };
+    }
+
+    /// <summary>
+    /// 按游戏语言加载本地化武器名到标准武器名的对照表，缺失时返回空表。
+    /// </summary>
+    internal static FrozenDictionary<string, string> LoadLocalizedWeaponMap(string? language)
+    {
+        var effectiveLanguage = GameTextService.Instance.GetEffectiveLanguage(language);
+        if (string.Equals(effectiveLanguage, GameTextService.BaseLanguage, StringComparison.OrdinalIgnoreCase))
+        {
+            return FrozenDictionary<string, string>.Empty;
+        }
+
+        var lazy = LocalizedWeaponMaps.GetOrAdd(effectiveLanguage, static lang => new Lazy<FrozenDictionary<string, string>>(() =>
+        {
+            var json = Global.ReadAllTextIfExist($@"GameTask\I18n\Weapons\{lang}.json");
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return FrozenDictionary<string, string>.Empty;
+            }
+
+            var map = JsonConvert.DeserializeObject<Dictionary<string, string>>(json);
+            return map is { Count: > 0 }
+                ? map.ToFrozenDictionary(StringComparer.Ordinal)
+                : FrozenDictionary<string, string>.Empty;
+        }));
+        return lazy.Value;
     }
 
     /// <summary>

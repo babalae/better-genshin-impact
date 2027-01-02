@@ -9,6 +9,7 @@ using BetterGenshinImpact.GameTask.Common;
 using BetterGenshinImpact.GameTask.Common.BgiVision;
 using BetterGenshinImpact.GameTask.Common.Job;
 using BetterGenshinImpact.GameTask.Common.StateMachine;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.GameTask.Model.GameUI;
 using BetterGenshinImpact.GameTask.Runtime;
@@ -506,7 +507,7 @@ internal sealed class CharacterDevelopmentStateMachineTask : StateMachineBase<Ch
                || (_workflowState == CharacterDevelopmentState.SelectElementFilter
                    && CharacterSelectionHelper.IsFilterTagSelected(
                        capture,
-                       _pendingElementType,
+                       CharacterSelectionHelper.LocalizeElementFilter(_pendingElementType),
                        _assetScale));
     }
 
@@ -522,7 +523,7 @@ internal sealed class CharacterDevelopmentStateMachineTask : StateMachineBase<Ch
                || (_workflowState == CharacterDevelopmentState.SelectWeaponFilter
                    && CharacterSelectionHelper.IsFilterTagSelected(
                        capture,
-                       _pendingWeaponType,
+                       CharacterSelectionHelper.LocalizeWeaponFilter(_pendingWeaponType),
                        _assetScale));
     }
 
@@ -651,10 +652,11 @@ internal sealed class CharacterDevelopmentStateMachineTask : StateMachineBase<Ch
             return Task.FromResult(StateHandlerResult.Success);
         }
 
+        var localizedElement = CharacterSelectionHelper.LocalizeElementFilter(_pendingElementType);
         using var capture = _runtime.CaptureToRectArea();
         if (CharacterSelectionHelper.IsFilterTagSelected(
                 capture,
-                _pendingElementType,
+                localizedElement,
                 _assetScale))
         {
             _workflowState = CharacterDevelopmentState.SelectWeaponFilter;
@@ -663,10 +665,10 @@ internal sealed class CharacterDevelopmentStateMachineTask : StateMachineBase<Ch
 
         if (!CharacterSelectionHelper.TryClickText(
                 page,
-                _pendingElementType,
+                localizedElement,
                 CharacterSelectionHelper.GetElementFilterOptionsRoi(_assetScale)))
         {
-            _logger.LogDebug("角色养成识别：未找到元素筛选项 {Element}", _pendingElementType);
+            _logger.LogDebug("角色养成识别：未找到元素筛选项 {Element}", localizedElement);
             return Task.FromResult(StateHandlerResult.Retry);
         }
 
@@ -682,10 +684,11 @@ internal sealed class CharacterDevelopmentStateMachineTask : StateMachineBase<Ch
             throw new InvalidOperationException($"角色 {CurrentTarget.Name} 缺少武器筛选类型。");
         }
 
+        var localizedWeapon = CharacterSelectionHelper.LocalizeWeaponFilter(_pendingWeaponType);
         using var capture = _runtime.CaptureToRectArea();
         if (CharacterSelectionHelper.IsFilterTagSelected(
                 capture,
-                _pendingWeaponType,
+                localizedWeapon,
                 _assetScale))
         {
             _workflowState = CharacterDevelopmentState.ConfirmFilterPanel;
@@ -694,10 +697,10 @@ internal sealed class CharacterDevelopmentStateMachineTask : StateMachineBase<Ch
 
         if (!CharacterSelectionHelper.TryClickText(
                 page,
-                _pendingWeaponType,
+                localizedWeapon,
                 CharacterSelectionHelper.GetWeaponFilterOptionsRoi(_assetScale)))
         {
-            _logger.LogDebug("角色养成识别：未找到武器筛选项 {Weapon}", _pendingWeaponType);
+            _logger.LogDebug("角色养成识别：未找到武器筛选项 {Weapon}", localizedWeapon);
             return Task.FromResult(StateHandlerResult.Retry);
         }
 
@@ -710,7 +713,7 @@ internal sealed class CharacterDevelopmentStateMachineTask : StateMachineBase<Ch
         _workflowState = CharacterDevelopmentState.ConfirmFilterPanel;
         if (!CharacterSelectionHelper.TryClickText(
                 page,
-                "确认筛选",
+                GameTextService.Instance.Get(GameTextKeys.Party.ConfirmFilter),
                 CharacterSelectionHelper.GetConfirmFilterRoi(_assetScale)))
         {
             return StateHandlerResult.Retry;
@@ -940,7 +943,7 @@ internal sealed class CharacterDevelopmentStateMachineTask : StateMachineBase<Ch
     private bool IsTalentDetail(ImageRegion capture)
     {
         var text = OcrText(capture, Rect1080(100, 219, 125, 33));
-        var matched = text.Contains("天赋介绍", StringComparison.Ordinal);
+        var matched = text.Contains(GameTextService.Instance.Get(GameTextKeys.Character.TalentDescription), StringComparison.Ordinal);
         return matched;
     }
 
@@ -1156,17 +1159,21 @@ internal sealed class CharacterDevelopmentStateMachineTask : StateMachineBase<Ch
 
     internal static string NormalizeTalentType(string text)
     {
-        if (text.Contains(AttackTalentType, StringComparison.Ordinal))
+        var gameText = GameTextService.Instance;
+        if (text.Contains(AttackTalentType, StringComparison.Ordinal)
+            || text.Contains(gameText.Get(GameTextKeys.Character.NormalAttack), StringComparison.Ordinal))
         {
             return AttackTalentType;
         }
 
-        if (text.Contains(SkillTalentType, StringComparison.Ordinal))
+        if (text.Contains(SkillTalentType, StringComparison.Ordinal)
+            || text.Contains(gameText.Get(GameTextKeys.Character.ElementalSkill), StringComparison.Ordinal))
         {
             return SkillTalentType;
         }
 
-        if (text.Contains(BurstTalentType, StringComparison.Ordinal))
+        if (text.Contains(BurstTalentType, StringComparison.Ordinal)
+            || text.Contains(gameText.Get(GameTextKeys.Character.ElementalBurst), StringComparison.Ordinal))
         {
             return BurstTalentType;
         }
@@ -1185,7 +1192,13 @@ internal sealed class CharacterDevelopmentStateMachineTask : StateMachineBase<Ch
 
     internal static bool HasTalentBonus(string text)
     {
-        return TalentBonusRegex.IsMatch(text);
+        if (TalentBonusRegex.IsMatch(text))
+        {
+            return true;
+        }
+
+        var localizedPattern = GameTextService.Instance.Get(GameTextKeys.Character.TalentLevelBonusRegex);
+        return !string.IsNullOrEmpty(localizedPattern) && Regex.IsMatch(text, localizedPattern);
     }
 
     internal static void ApplyTalentResult(CharacterDevelopmentResult result, string type, int level, bool hasBonus)
@@ -1269,9 +1282,9 @@ internal sealed class CharacterDevelopmentStateMachineTask : StateMachineBase<Ch
     {
         return category switch
         {
-            CharacterDevelopmentCategory.Attribute => "属性",
-            CharacterDevelopmentCategory.Weapon => "武器",
-            CharacterDevelopmentCategory.Talent => "天赋",
+            CharacterDevelopmentCategory.Attribute => GameTextService.Instance.Get(GameTextKeys.Character.AttributeTab),
+            CharacterDevelopmentCategory.Weapon => GameTextService.Instance.Get(GameTextKeys.Character.WeaponTab),
+            CharacterDevelopmentCategory.Talent => GameTextService.Instance.Get(GameTextKeys.Character.TalentTab),
             _ => throw new ArgumentOutOfRangeException(nameof(category), category, "未知角色信息分类。")
         };
     }

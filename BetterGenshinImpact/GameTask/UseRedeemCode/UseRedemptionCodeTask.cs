@@ -62,6 +62,7 @@ public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, UseRedemp
     /// <summary>
     /// 游戏提示文字与兑换结果的对应关系，按游戏语言取得
     /// </summary>
+    private readonly string _gameLanguage;
     private readonly IReadOnlyDictionary<string, RedeemCodeStatus> _resultTexts;
 
     /// <summary>
@@ -72,7 +73,8 @@ public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, UseRedemp
     public UseRedemptionCodeTask(GameRuntime runtime, AllConfig config)
     {
         _runtime = runtime;
-        _resultTexts = GetResultTexts(config.OtherConfig.GameCultureInfoName);
+        _gameLanguage = config.OtherConfig.GameCultureInfoName;
+        _resultTexts = GetResultTexts(_gameLanguage);
     }
 
     /// <summary>
@@ -116,14 +118,14 @@ public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, UseRedemp
 
             // 点击账户
             _logger.LogInformation("使用兑换码: {Msg}", "点击账户 —— 前往兑换");
-            await page.GetByText("账户").WithRoi(captureRect.CutLeft(0.2)).Click();
+            await page.GetByText(GameTextService.Instance.Get(GameTextKeys.RedeemCode.AccountTab, _gameLanguage)).WithRoi(captureRect.CutLeft(0.2)).Click();
             await page.Wait(300);
 
             // 点击前往兑换
-            await page.GetByText("前往兑换").WithRoi(captureRect.CutRight(0.3)).Click();
+            await page.GetByText(GameTextService.Instance.Get(GameTextKeys.RedeemCode.RedeemNow, _gameLanguage)).WithRoi(captureRect.CutRight(0.3)).Click();
 
             // 等待兑换码输入框出现
-            await page.GetByText("兑换奖励").WaitFor();
+            await page.GetByText(GameTextService.Instance.Get(GameTextKeys.RedeemCode.RedeemRewardTitle, _gameLanguage)).WaitFor();
 
             // 逐个使用兑换码
             for (var i = 0; i < _list.Count; i++)
@@ -192,7 +194,7 @@ public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, UseRedemp
         // 将要输入的文本复制到剪贴板
         UIDispatcherHelper.Invoke(() => Clipboard.SetDataObject(redeemCode.Code));
         // 粘贴兑换码
-        await page.GetByText("粘贴").WithRoi(captureRect.CutRight(0.5)).Click();
+        await page.GetByText(GameTextService.Instance.Get(GameTextKeys.RedeemCode.Paste, _gameLanguage)).WithRoi(captureRect.CutRight(0.5)).Click();
         // 点击兑换
         await page.Locator(ElementRecognition.Get("BtnWhiteConfirm", _runtime.SystemInfo)).Click();
 
@@ -209,7 +211,7 @@ public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, UseRedemp
 
         _logger.LogWarning("兑换码 {Code} 未兑换成功：{Status}", redeemCode.Code, result.GetStatusText());
         // 点击清除
-        await page.GetByText("清除").WithRoi(captureRect.CutRight(0.5)).Click();
+        await page.GetByText(GameTextService.Instance.Get(GameTextKeys.RedeemCode.Clear, _gameLanguage)).WithRoi(captureRect.CutRight(0.5)).Click();
         return result;
     }
 

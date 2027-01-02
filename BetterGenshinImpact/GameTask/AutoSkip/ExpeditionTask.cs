@@ -2,6 +2,7 @@ using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Recognition.OCR;
 using BetterGenshinImpact.GameTask.AutoSkip.Model;
 using BetterGenshinImpact.GameTask.Common;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.GameTask.Runtime;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
@@ -92,11 +93,15 @@ public class ExpeditionTask
         var captureRect = _runtime.SystemInfo.CaptureAreaRect;
         var assetScale = _runtime.SystemInfo.AssetScale;
 
+        var expeditionCompletedText = GameTextService.Instance.Get(GameTextKeys.Guild.ExpeditionCompleted);
+        var claimText = GameTextService.Instance.Get(GameTextKeys.BattlePass.Claim);
+        var selectCharacterText = GameTextService.Instance.Get(GameTextKeys.Guild.SelectCharacter);
+
         for (var i = 0; i < 5; i++)
         {
             var result = CaptureAndOcr(content,
                 new Rect(0, 0, captureRect.Width - (int)(480 * assetScale), captureRect.Height));
-            var rect = result.FindRectByText("探险完成");
+            var rect = result.FindRectByText(expeditionCompletedText);
             // TODO i>1 的时候,可以通过关键词“探索派遣限制 4 / 5 ”判断是否已经派遣完成？
             if (rect != default)
             {
@@ -107,7 +112,7 @@ public class ExpeditionTask
                 _runtime.Sleep(100);
                 // 重新截图 找领取
                 result = CaptureAndOcr(content);
-                rect = result.FindRectByText("领取");
+                rect = result.FindRectByText(claimText);
                 if (rect != default)
                 {
                     using var ra = content.CaptureRectArea.Derive(rect);
@@ -120,7 +125,7 @@ public class ExpeditionTask
 
                     // 选择角色
                     result = CaptureAndOcr(content);
-                    rect = result.FindRectByText("选择角色");
+                    rect = result.FindRectByText(selectCharacterText);
                     if (rect != default)
                     {
                         content.CaptureRectArea.Derive(rect).Click();
@@ -148,7 +153,7 @@ public class ExpeditionTask
     {
         var captureRect = _runtime.SystemInfo.CaptureAreaRect;
         var result = CaptureAndOcr(content, new Rect(0, 0, captureRect.Width / 2, captureRect.Height));
-        if (result.RegionHasText("角色选择"))
+        if (result.RegionHasText(GameTextService.Instance.Get(GameTextKeys.Common.CharacterSelection)))
         {
             var cards = GetCharacterCards(result);
             if (cards.Count > 0)
@@ -185,11 +190,17 @@ public class ExpeditionTask
             .ThenBy(r => r.Rect.X)
             .ToList();
 
+        var timeReducedText = GameTextService.Instance.Get(GameTextKeys.Guild.ExpeditionTimeReduced);
+        var rewardIncreasedText = GameTextService.Instance.Get(GameTextKeys.Guild.ExpeditionRewardIncreased);
+        var noBonusText = GameTextService.Instance.Get(GameTextKeys.Guild.ExpeditionNoBonus);
+        var completedText = GameTextService.Instance.Get(GameTextKeys.Guild.ExpeditionCompleted);
+        var inProgressText = GameTextService.Instance.Get(GameTextKeys.Guild.ExpeditionInProgress);
+
         var cards = new List<ExpeditionCharacterCard>();
         foreach (var ocrResultRect in ocrResultRects)
         {
-            if (ocrResultRect.Text.Contains("时间缩短") || ocrResultRect.Text.Contains("奖励增加") ||
-                ocrResultRect.Text.Contains("暂无加成"))
+            if (ocrResultRect.Text.Contains(timeReducedText) || ocrResultRect.Text.Contains(rewardIncreasedText) ||
+                ocrResultRect.Text.Contains(noBonusText))
             {
                 var card = new ExpeditionCharacterCard();
                 card.Rects.Add(ocrResultRect.Rect);
@@ -200,18 +211,18 @@ public class ExpeditionTask
                         && ocrResultRect2.Rect.Y + ocrResultRect2.Rect.Height <
                         ocrResultRect.Rect.Y + ocrResultRect.Rect.Height)
                     {
-                        if (ocrResultRect2.Text.Contains("探险完成") || ocrResultRect2.Text.Contains("探险中"))
+                        if (ocrResultRect2.Text.Contains(completedText) || ocrResultRect2.Text.Contains(inProgressText))
                         {
                             card.Idle = false;
-                            var name = ocrResultRect2.Text.Replace("探险完成", "").Replace("探险中", "").Replace("/", "")
+                            var name = ocrResultRect2.Text.Replace(completedText, "").Replace(inProgressText, "").Replace("/", "")
                                 .Trim();
                             if (!string.IsNullOrEmpty(name))
                             {
                                 card.Name = name;
                             }
                         }
-                        else if (!ocrResultRect2.Text.Contains("时间缩短") && !ocrResultRect2.Text.Contains("奖励增加") &&
-                                 !ocrResultRect2.Text.Contains("暂无加成"))
+                        else if (!ocrResultRect2.Text.Contains(timeReducedText) && !ocrResultRect2.Text.Contains(rewardIncreasedText) &&
+                                 !ocrResultRect2.Text.Contains(noBonusText))
                         {
                             card.Name = ocrResultRect2.Text;
                         }

@@ -9,6 +9,7 @@ using BetterGenshinImpact.GameTask.AutoSkip.Assets;
 using BetterGenshinImpact.GameTask.AutoSkip.Model;
 using BetterGenshinImpact.GameTask.Common;
 using BetterGenshinImpact.GameTask.Common.Element.Assets;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Helpers;
@@ -880,12 +881,20 @@ public partial class AutoSkipTrigger : ITaskTrigger
                     }
 
                     // 橙色选项
+                    var dailyText = GameTextService.Instance.Get(GameTextKeys.Guild.Daily);
+                    var commissionText = GameTextService.Instance.Get(GameTextKeys.Common.Commissions);
+                    var expeditionText = GameTextService.Instance.Get(GameTextKeys.Guild.Expedition);
+                    var dispatchText = GameTextService.Instance.Get(GameTextKeys.Guild.Dispatch);
                     foreach (var item in rs)
                     {
                         var textMat = item.ToImageRegion().SrcMat;
                         if (IsOrangeOption(textMat))
                         {
-                            if (_config.AutoGetDailyRewardsEnabled && (item.Text.Contains("每日") || item.Text.Contains("委托")))
+                            var isDailyOption = item.Text.Contains(dailyText, StringComparison.Ordinal)
+                                || Regex.IsMatch(item.Text, commissionText);
+                            var isExpeditionOption = item.Text.Contains(expeditionText, StringComparison.Ordinal)
+                                || item.Text.Contains(dispatchText, StringComparison.Ordinal);
+                            if (_config.AutoGetDailyRewardsEnabled && isDailyOption)
                             {
                                 if (!ClickOcrRegion(item, "每日委托"))
                                 {
@@ -904,7 +913,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
                                 
                                 _prevGetDailyRewardsTime = DateTime.Now; // 记录领取时间
                             }
-                            else if (_config.AutoReExploreEnabled && (item.Text.Contains("探索") || item.Text.Contains("派遣")))
+                            else if (_config.AutoReExploreEnabled && isExpeditionOption)
                             {
                                 if (!ClickOcrRegion(item, "探索派遣"))
                                 {
@@ -914,10 +923,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
                                 Thread.Sleep(800); // 等待探索派遣界面打开
                                 new OneKeyExpeditionTask(_runtime).Run();
                             }
-                            else if (!item.Text.Contains("每日")
-                                && !item.Text.Contains("委托")
-                                && !item.Text.Contains("探索")
-                                && !item.Text.Contains("派遣"))
+                            else if (!isDailyOption && !isExpeditionOption)
                             {
                                 if (!ClickOcrRegion(item))
                                 {

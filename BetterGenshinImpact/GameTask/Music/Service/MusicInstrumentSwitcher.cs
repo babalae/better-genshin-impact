@@ -6,6 +6,7 @@ using BetterGenshinImpact.Core.Simulator.Extensions;
 using BetterGenshinImpact.GameTask.AutoArtifactSalvage;
 using BetterGenshinImpact.GameTask.Common;
 using BetterGenshinImpact.GameTask.Common.Job;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.GameTask.Model.GameUI;
 using BetterGenshinImpact.GameTask.Runtime;
 using Microsoft.Extensions.Logging;
@@ -113,12 +114,14 @@ public sealed class MusicInstrumentSwitcher : IMusicInstrumentSwitcher
             }
 
             var buttonText = await WaitForEquipButtonTextAsync(runtime, cancellationToken);
-            if (buttonText.Contains("替换", StringComparison.Ordinal))
+            var replaceText = GameTextService.Instance.Get(GameTextKeys.Common.Replace);
+            var unequipText = GameTextService.Instance.Get(GameTextKeys.Common.Unequip);
+            if (buttonText.Contains(replaceText, StringComparison.Ordinal))
             {
                 ClickEquipButton(runtime);
                 await runtime.Delay(500, cancellationToken);
             }
-            else if (!buttonText.Contains("卸下", StringComparison.Ordinal))
+            else if (!buttonText.Contains(unequipText, StringComparison.Ordinal))
             {
                 _logger.LogWarning(
                     "无法确认乐器 {InstrumentName} 的装备按钮，识别结果：{ButtonText}",
@@ -410,8 +413,10 @@ public sealed class MusicInstrumentSwitcher : IMusicInstrumentSwitcher
             using var capture = runtime.CaptureToRectArea();
             using var buttonRegion = capture.DeriveCrop(GetEquipButtonRect(runtime));
             result = OcrFactory.Paddle.Ocr(buttonRegion.SrcMat);
-            if (result.Contains("替换", StringComparison.Ordinal)
-                || result.Contains("卸下", StringComparison.Ordinal))
+            var replaceText = GameTextService.Instance.Get(GameTextKeys.Common.Replace);
+            var unequipText = GameTextService.Instance.Get(GameTextKeys.Common.Unequip);
+            if (result.Contains(replaceText, StringComparison.Ordinal)
+                || result.Contains(unequipText, StringComparison.Ordinal))
             {
                 return result;
             }

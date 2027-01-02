@@ -281,7 +281,7 @@
 		<None Update="User\I18n\**">
 		  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
-		<None Update="GameTask\I18n\*.json">
+		<None Update="GameTask\I18n\**\*.json">
 		  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
 	</ItemGroup>

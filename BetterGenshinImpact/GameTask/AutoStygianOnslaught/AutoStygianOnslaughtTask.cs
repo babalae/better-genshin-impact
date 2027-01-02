@@ -22,6 +22,7 @@ using BetterGenshinImpact.GameTask.Common.BgiVision;
 using BetterGenshinImpact.GameTask.Common.Element.Assets;
 using BetterGenshinImpact.GameTask.Common.Job;
 using BetterGenshinImpact.GameTask.Common.StateMachine;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.GameTask.QuickTeleport.Assets;
 using BetterGenshinImpact.GameTask.Runtime;
@@ -367,20 +368,26 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
 
     // ========== 第二优先级：模板匹配 + 局部 OCR ==========
 
+    /// <summary>按当前游戏语言读取识别文本。</summary>
+    private string GetGameText(string key) => GameTextService.Instance.Get(key, _config.OtherConfig.GameCultureInfoName);
+
     [StateDetector(StygianState.BattleResultWin, Order = 60)]
     private bool DetectBattleResultWin(ImageRegion ra)
     {
+        var backText = GetGameText(GameTextKeys.Common.Back);
         return ra.Find(ElementRecognition.Get("BtnWhiteCancel", ra)).IsExist() &&
                ra.FindMulti(RecognitionObject.Ocr(ra.Width * 0.35, ra.Height * 0.7, ra.Width * 0.3, ra.Height * 0.2))
-                 .Any(o => o.Text.Contains("返回"));
+                 .Any(o => o.Text.Contains(backText, StringComparison.Ordinal));
     }
 
     [StateDetector(StygianState.BattleResultLose, Order = 70)]
     private bool DetectBattleResultLose(ImageRegion ra)
     {
+        var failedText = GetGameText(GameTextKeys.Domain.ChallengeFailed);
+        var againText = GetGameText(GameTextKeys.Domain.ChallengeAgain);
         return ra.Find(ElementRecognition.Get("BtnWhiteConfirm", ra)).IsExist() &&
                ra.FindMulti(RecognitionObject.Ocr(ra.Width * 0.2, ra.Height * 0.3, ra.Width * 0.6, ra.Height * 0.3))
-                 .Any(o => o.Text.Contains("挑战失败") || o.Text.Contains("重新挑战"));
+                 .Any(o => o.Text.Contains(failedText, StringComparison.Ordinal) || o.Text.Contains(againText, StringComparison.Ordinal));
     }
 
     // ========== 第三优先级：OCR 检测 ==========
@@ -388,16 +395,20 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
     [StateDetector(StygianState.ResinSelect, Order = 80)]
     private bool DetectResinSelect(ImageRegion ra)
     {
+        var blossomText = GetGameText(GameTextKeys.LeyLine.Blossom);
+        var condensedText = GetGameText(GameTextKeys.Resin.Condensed);
+        var originalText = GetGameText(GameTextKeys.Resin.Original);
         var ocrResult = ra.FindMulti(RecognitionObject.Ocr(ra.Width * 0.2, ra.Height * 0.2, ra.Width * 0.6, ra.Height * 0.6));
-        return ocrResult.Any(t => t.Text.Contains("地脉之花")) &&
-               ocrResult.Any(t => t.Text.Contains("浓缩树脂") || t.Text.Contains("原粹树脂"));
+        return ocrResult.Any(t => t.Text.Contains(blossomText, StringComparison.Ordinal)) &&
+               ocrResult.Any(t => t.Text.Contains(condensedText, StringComparison.Ordinal) || t.Text.Contains(originalText, StringComparison.Ordinal));
     }
 
     [StateDetector(StygianState.LeylineFlowerPrompt, Order = 90)]
     private bool DetectLeylineFlowerPrompt(ImageRegion ra)
     {
+        var blossomText = GetGameText(GameTextKeys.LeyLine.Blossom);
         var ocrResult = ra.FindMulti(RecognitionObject.Ocr(ra.Width * 0.2, ra.Height * 0.2, ra.Width * 0.6, ra.Height * 0.6));
-        var found = ocrResult.Any(t => t.Text.Contains("地脉之花"));
+        var found = ocrResult.Any(t => t.Text.Contains(blossomText, StringComparison.Ordinal));
         return found;
     }
 
@@ -406,9 +417,11 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
     {
         // "角色预览" 在右上角，"开始挑战" 在右下角
         // 检测右侧整个区域
+        var previewText = GetGameText(GameTextKeys.StygianOnslaught.CharacterPreview);
+        var startChallengeText = GetGameText(GameTextKeys.Domain.StartChallenge);
         var ocrResult = ra.FindMulti(RecognitionObject.Ocr(ra.Width * 0.5, 0, ra.Width * 0.5, ra.Height));
-        var hasPreview = ocrResult.Any(o => o.Text.Contains("角色预览"));
-        var hasStart = ocrResult.Any(o => o.Text.Contains("开始挑战"));
+        var hasPreview = ocrResult.Any(o => o.Text.Contains(previewText, StringComparison.Ordinal));
+        var hasStart = ocrResult.Any(o => o.Text.Contains(startChallengeText, StringComparison.Ordinal));
         var found = hasPreview && hasStart;
         return found;
     }
@@ -417,8 +430,9 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
     private bool DetectDifficultySelect(ImageRegion ra)
     {
         // "单人挑战" 在右下角
+        var singleChallengeText = GetGameText(GameTextKeys.Domain.SinglePlayerChallenge);
         return ra.FindMulti(RecognitionObject.Ocr(ra.Width * 0.5, ra.Height * 0.7, ra.Width * 0.5, ra.Height * 0.3))
-                 .Any(o => o.Text.Contains("单人挑战"));
+                 .Any(o => o.Text.Contains(singleChallengeText, StringComparison.Ordinal));
     }
 
     [StateDetector(StygianState.DomainEntrance, Order = 120)]
@@ -427,8 +441,9 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         // 秘境入口特征：屏幕右侧有"幽境危战"四个字
         // 坐标：左上角(1223, 510), 右下角(1376, 566)
         // 宽度=153, 高度=56
+        var titleText = GetGameText(GameTextKeys.StygianOnslaught.Title);
         return ra.FindMulti(RecognitionObject.Ocr(1223, 510, 153, 56))
-                 .Any(o => o.Text.Contains("幽境危战"));
+                 .Any(o => o.Text.Contains(titleText, StringComparison.Ordinal));
     }
 
     [StateDetector(StygianState.EventMenu, Order = 130)]
@@ -436,16 +451,18 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
     {
         // 活动一览位置：左上角(125, 142), 右下角(238, 170)
         // OCR 参数：(x, y, width, height)
+        var eventsOverviewText = GetGameText(GameTextKeys.StygianOnslaught.EventsOverview);
         return ra.FindMulti(RecognitionObject.Ocr(125, 142, 238 - 125, 170 - 142))
-                 .Any(o => o.Text.Contains("活动一览"));
+                 .Any(o => o.Text.Contains(eventsOverviewText, StringComparison.Ordinal));
     }
 
     [StateDetector(StygianState.StygianOnslaughtPage, Order = 140)]
     private bool DetectStygianOnslaughtPage(ImageRegion ra)
     {
         // 活动详情页右侧主标题：左上角(1135, 278)，右下角(1400, 353)
+        var titleText = GetGameText(GameTextKeys.StygianOnslaught.Title);
         return ra.FindMulti(RecognitionObject.Ocr(1135, 278, 1400 - 1135, 353 - 278))
-                 .Any(o => o.Text.Contains("幽境危战"));
+                 .Any(o => o.Text.Contains(titleText, StringComparison.Ordinal));
     }
 
     #endregion
@@ -491,7 +508,7 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
             await _runtime.Delay(500, _ct);
 
             // 2. 在列表区域内查找"幽境危战"并点击
-            var target = page.GetByText("幽境危战").WithRoi(listRegion).FindAll().FirstOrDefault();
+            var target = page.GetByText(GetGameText(GameTextKeys.StygianOnslaught.Title)).WithRoi(listRegion).FindAll().FirstOrDefault();
             if (target != null)
             {
                 target.Click();
@@ -514,8 +531,10 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         using (var ra = _runtime.CaptureToRectArea())
         {
             var ocrResult = ra.FindMulti(RecognitionObject.Ocr(ra.Width * 0.32, ra.Height * 0.68, ra.Width * 0.16, ra.Height * 0.1));
-            if (ocrResult.Any(o => o.Text.Contains("紊乱爆发期")) &&
-                ocrResult.Any(o => o.Text.Contains("已结束")))
+            var outbreakText = GetGameText(GameTextKeys.StygianOnslaught.DisturbanceOutbreak);
+            var endedText = GetGameText(GameTextKeys.Common.Ended);
+            if (ocrResult.Any(o => o.Text.Contains(outbreakText, StringComparison.Ordinal)) &&
+                ocrResult.Any(o => o.Text.Contains(endedText, StringComparison.Ordinal)))
             {
                 Logger.LogInformation($"{TaskName}：检测到紊乱爆发期已结束，按 Esc 返回主界面");
                 InputHub.Foreground.Keyboard.KeyPress(Vanara.PInvoke.User32.VK.VK_ESCAPE);
@@ -525,7 +544,7 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         }
 
         Logger.LogInformation($"{TaskName}：点击前往挑战");
-        var challengeButton = page.GetByText("前往挑战").WithRoi(r => r.CutRight(0.5)).FindAll().FirstOrDefault();
+        var challengeButton = page.GetByText(GetGameText(GameTextKeys.StygianOnslaught.GoToChallenge)).WithRoi(r => r.CutRight(0.5)).FindAll().FirstOrDefault();
         if (challengeButton == null)
         {
             Logger.LogWarning($"{TaskName}：未找到前往挑战按钮");
@@ -983,11 +1002,13 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         // 先看看当前身边是否有F，有的话，直接F
         using var ra1 = _runtime.CaptureToRectArea();
         var text = Bv.FindFKeyText(ra1);
-        if (string.IsNullOrEmpty(text) || !text.Contains("激活"))
+        var revitalizeVerb = GetGameText(GameTextKeys.LeyLine.RevitalizeVerb);
+        if (string.IsNullOrEmpty(text) || !text.Contains(revitalizeVerb, StringComparison.Ordinal))
         {
             await _lowerHeadThenWalkToTask!.Start(_ct);
         }
 
+        var blossomText = GetGameText(GameTextKeys.LeyLine.Blossom);
         await NewRetry.WaitForAction(_runtime, () =>
         {
             InputHub.Foreground.SimulateAction(GIActions.PickUpOrInteract);
@@ -995,7 +1016,7 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
 
             using var ra = _runtime.CaptureToRectArea();
             var ocrList = ra.FindMulti(RecognitionObject.Ocr(ra.Width * 0.25, ra.Height * 0.2, ra.Width * 0.5, ra.Height * 0.6));
-            if (ocrList.Any(t => t.Text.Contains("地脉之花")))
+            if (ocrList.Any(t => t.Text.Contains(blossomText, StringComparison.Ordinal)))
             {
                 Logger.LogInformation($"{TaskName}：成功交互地脉花");
                 return true;
@@ -1006,16 +1027,19 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
 
     private async Task SwitchToHardModeLoop(BvPage page)
     {
+        var hardText = GetGameText(GameTextKeys.StygianOnslaught.HardDifficulty);
+        var direText = GetGameText(GameTextKeys.StygianOnslaught.DireChallenge);
+        var normalText = GetGameText(GameTextKeys.StygianOnslaught.NormalChallenge);
         var found = await NewRetry.WaitForAction(_runtime, () =>
         {
             // 如果已经在困难模式，直接返回
-            if (page.GetByText("困难").WithRoi(r => r.CutTop(0.2)).IsExist())
+            if (page.GetByText(hardText).WithRoi(r => r.CutTop(0.2)).IsExist())
             {
                 return true;
             }
 
             // 检测是否在至危挑战模式，点击切换到常规挑战
-            var ultimateChallenge = page.GetByText("至危挑战").WithRoi(r => r.CutLeftTop(0.5, 0.2)).FindAll().FirstOrDefault();
+            var ultimateChallenge = page.GetByText(direText).WithRoi(r => r.CutLeftTop(0.5, 0.2)).FindAll().FirstOrDefault();
             if (ultimateChallenge != null)
             {
                 Logger.LogInformation($"{TaskName}：检测到至危挑战，点击切换到常规挑战");
@@ -1025,7 +1049,7 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
             }
 
             // 检测常规挑战模式，点击右侧打开难度选择菜单
-            var normalChallenge = page.GetByText("常规挑战").WithRoi(r => r.CutLeftTop(0.5, 0.2)).FindAll().FirstOrDefault();
+            var normalChallenge = page.GetByText(normalText).WithRoi(r => r.CutLeftTop(0.5, 0.2)).FindAll().FirstOrDefault();
             if (normalChallenge != null)
             {
                 Logger.LogInformation($"{TaskName}：检测到常规挑战，点击打开难度菜单");
@@ -1042,7 +1066,7 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
             }
 
             // 在难度菜单中查找并点击“困难”
-            var hardMode = page.GetByText("困难").FindAll().FirstOrDefault();
+            var hardMode = page.GetByText(hardText).FindAll().FirstOrDefault();
             if (hardMode != null)
             {
                 Logger.LogInformation($"{TaskName}：点击困难模式");
@@ -1181,11 +1205,12 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
                 await NewRetry.WaitForAction(_runtime, () =>
                 {
                     using var ra = _runtime.CaptureToRectArea();
+                    var backText = GetGameText(GameTextKeys.Common.Back);
                     using var ret = ra.Find(whiteCancelRo);
                     if (ret.IsExist())
                     {
                         var list = ra.FindMulti(RecognitionObject.Ocr(ret.X + 40 * assetScale, ret.Y - 20 * assetScale, 270 * assetScale, ret.Height * 2));
-                        if (list.Any(o => o.Text.Contains("返回")))
+                        if (list.Any(o => o.Text.Contains(backText, StringComparison.Ordinal)))
                         {
                             return true;
                         }
@@ -1219,14 +1244,15 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
 
     private async Task OpenTeamPanelLoop(BvPage page)
     {
+        var presetPartiesText = GetGameText(GameTextKeys.StygianOnslaught.PresetParties);
         var found = await NewRetry.WaitForAction(_runtime, () =>
         {
-            if (page.GetByText("预设队伍").WithRoi(r => r.CutLeftTop(0.15, 0.075)).IsExist())
+            if (page.GetByText(presetPartiesText).WithRoi(r => r.CutLeftTop(0.15, 0.075)).IsExist())
             {
                 return true;
             }
 
-            var teamButton = page.GetByText("预设队伍").WithRoi(r => r.CutRightBottom(0.3, 0.1)).FindAll().FirstOrDefault();
+            var teamButton = page.GetByText(presetPartiesText).WithRoi(r => r.CutRightBottom(0.3, 0.1)).FindAll().FirstOrDefault();
             teamButton?.Click();
             _runtime.Sleep(300, _ct);
             return false;

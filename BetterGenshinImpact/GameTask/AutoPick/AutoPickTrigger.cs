@@ -3,6 +3,7 @@ using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.Core.Script.Dependence.Model.TimerConfig;
 using BetterGenshinImpact.GameTask.AutoPick.Assets;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Service;
 using BetterGenshinImpact.View.Windows;
@@ -89,7 +90,7 @@ public partial class AutoPickTrigger : ITaskTrigger
     /// <summary>
     /// 当前名单对应的缓存键，键不变就不重读文件
     /// </summary>
-    private (AutoPickMode Mode, bool BlacklistModePickEnabled, bool WhitelistModeDoNotPickEnabled, int Version, string AccountDirectory)? _loadedListKey;
+    private (AutoPickMode Mode, bool BlacklistModePickEnabled, bool WhitelistModeDoNotPickEnabled, int Version, string AccountDirectory, string GameLanguage)? _loadedListKey;
 
     /// <summary>
     /// 创建自动拾取触发器
@@ -128,8 +129,9 @@ public partial class AutoPickTrigger : ITaskTrigger
     /// </summary>
     internal void EnsureLists(AutoPickConfig config)
     {
+        var gameLanguage = GameTextService.Instance.GetEffectiveLanguage(_config.OtherConfig.GameCultureInfoName);
         var key = (config.Mode, config.BlacklistModePickEnabled, config.WhitelistModeDoNotPickEnabled, Volatile.Read(ref _listVersion),
-            _config.Account.DirectoryPath);
+            _config.Account.DirectoryPath, gameLanguage);
         if (_loadedListKey == key)
         {
             return;
@@ -137,10 +139,10 @@ public partial class AutoPickTrigger : ITaskTrigger
 
         // 读取失败时也记下这个键，同一份配置只提示一次
         _loadedListKey = key;
-        LoadLists(config);
+        LoadLists(config, gameLanguage);
     }
 
-    private void LoadLists(AutoPickConfig config)
+    private void LoadLists(AutoPickConfig config, string gameLanguage)
     {
         var blackList = new HashSet<string>();
         var fuzzyBlackList = new List<string>();
@@ -148,10 +150,16 @@ public partial class AutoPickTrigger : ITaskTrigger
         var whitelistModeFinalPickList = new HashSet<string>();
         var whitelistModeDoNotPickList = new HashSet<string>();
         var whitelistFuzzyMatcher = AutoPickFuzzyMatcher.Empty;
+        var useLocalizedOverlay = !string.IsNullOrWhiteSpace(gameLanguage)
+            && !string.Equals(gameLanguage, GameTextService.BaseLanguage, StringComparison.OrdinalIgnoreCase);
 
         if (config.Mode == AutoPickMode.Blacklist)
         {
             blackList = ReadJson(@"Assets\Config\Pick\default_pick_black_lists.json");
+            if (useLocalizedOverlay)
+            {
+                blackList.UnionWith(ReadJson($@"GameTask\I18n\Pick\{gameLanguage}.black.json"));
+            }
             blackList.UnionWith(ReadText(_config.Account.GetListPath("pick_black_lists.txt")));
             fuzzyBlackList = ReadTextList(_config.Account.GetListPath("pick_fuzzy_black_lists.txt"));
 
@@ -163,6 +171,10 @@ public partial class AutoPickTrigger : ITaskTrigger
         else
         {
             whitelistModeFinalPickList = ReadJson(@"Assets\Config\Pick\default_pick_white_lists.json");
+            if (useLocalizedOverlay)
+            {
+                whitelistModeFinalPickList.UnionWith(ReadJson($@"GameTask\I18n\Pick\{gameLanguage}.white.json"));
+            }
             whitelistModeFinalPickList.UnionWith(ReadText(_config.Account.GetListPath("pick_whitelist_mode_pick_lists.txt")));
             if (config.WhitelistModeDoNotPickEnabled)
             {
@@ -171,7 +183,14 @@ public partial class AutoPickTrigger : ITaskTrigger
             }
 
             // 模糊匹配规则必须在最终拾取列表确定后读取，用它过滤规则
-            whitelistFuzzyMatcher = ReadFuzzyRules(@"Assets\Config\Pick\default_pick_fuzzy_white_lists.json", whitelistModeFinalPickList);
+            var fuzzyPaths = useLocalizedOverlay
+                ? new[]
+                {
+                    @"Assets\Config\Pick\default_pick_fuzzy_white_lists.json",
+                    $@"GameTask\I18n\Pick\{gameLanguage}.fuzzy_white.json"
+                }
+                : new[] { @"Assets\Config\Pick\default_pick_fuzzy_white_lists.json" };
+            whitelistFuzzyMatcher = ReadFuzzyRules(fuzzyPaths, whitelistModeFinalPickList);
         }
 
         // 使用完整的新集合替换旧集合，防止关闭规则或切换模式后残留旧数据。
@@ -187,42 +206,30 @@ public partial class AutoPickTrigger : ITaskTrigger
     /// 读取白名单模式的模糊匹配规则（内部配置，键为匹配模式，值为准确名称），文件不存在时视为没有规则。
     /// 不合法的规则跳过并记录警告；准确名称不在最终拾取列表中的规则直接丢弃，使不拾取规则同样约束模糊匹配。
     /// </summary>
-    /// <param name="jsonFilePath">规则文件的相对路径</param>
+    /// <param name="jsonFilePaths">规则文件的相对路径列表</param>
     /// <param name="finalPickList">白名单模式最终拾取列表</param>
-    private AutoPickFuzzyMatcher ReadFuzzyRules(string jsonFilePath, HashSet<string> finalPickList)
+    private AutoPickFuzzyMatcher ReadFuzzyRules(IEnumerable<string> jsonFilePaths, HashSet<string> finalPickList)
     {
         try
         {
-            var json = Global.ReadAllTextIfExist(jsonFilePath);
-            if (string.IsNullOrEmpty(json))
+            var ruleMaps = new List<IReadOnlyDictionary<string, string?>>();
+            foreach (var jsonFilePath in jsonFilePaths)
             {
-                return AutoPickFuzzyMatcher.Empty;
-            }
-
-            // 新增的内部配置，按项目约定使用 Newtonsoft.Json
-            var ruleMap = JsonConvert.DeserializeObject<Dictionary<string, string?>>(json);
-            if (ruleMap is null || ruleMap.Count == 0)
-            {
-                return AutoPickFuzzyMatcher.Empty;
-            }
-
-            var rules = new List<AutoPickFuzzyRule>(ruleMap.Count);
-            foreach (var (pattern, text) in ruleMap)
-            {
-                var error = AutoPickFuzzyMatcher.Validate(pattern, text);
-                if (error is not null)
+                var json = Global.ReadAllTextIfExist(jsonFilePath);
+                if (string.IsNullOrEmpty(json))
                 {
-                    _logger.LogWarning("自动拾取模糊匹配规则 {Pattern} 无效：{Reason}", pattern, error);
                     continue;
                 }
 
-                if (finalPickList.Contains(text!))
+                // 新增的内部配置，按项目约定使用 Newtonsoft.Json
+                var ruleMap = JsonConvert.DeserializeObject<Dictionary<string, string?>>(json);
+                if (ruleMap is { Count: > 0 })
                 {
-                    rules.Add(new AutoPickFuzzyRule(pattern, text!));
+                    ruleMaps.Add(ruleMap);
                 }
             }
 
-            return rules.Count == 0 ? AutoPickFuzzyMatcher.Empty : new AutoPickFuzzyMatcher(rules);
+            return BuildFuzzyMatcher(ruleMaps, finalPickList, _logger);
         }
         catch (Exception e)
         {
@@ -231,6 +238,43 @@ public partial class AutoPickTrigger : ITaskTrigger
         }
 
         return AutoPickFuzzyMatcher.Empty;
+    }
+
+    /// <summary>
+    /// 按顺序合并多个模糊匹配规则表（后加载的本地化规则在过滤前覆盖同模式的基础规则），
+    /// 再按最终拾取列表过滤，确保被排除的本地化规则不会回退命中基础简体规则。
+    /// </summary>
+    internal static AutoPickFuzzyMatcher BuildFuzzyMatcher(
+        IEnumerable<IReadOnlyDictionary<string, string?>> ruleMaps,
+        HashSet<string> finalPickList,
+        ILogger? logger = null)
+    {
+        var mergedRules = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var ruleMap in ruleMaps)
+        {
+            foreach (var (pattern, text) in ruleMap)
+            {
+                var error = AutoPickFuzzyMatcher.Validate(pattern, text);
+                if (error is not null)
+                {
+                    logger?.LogWarning("自动拾取模糊匹配规则 {Pattern} 无效：{Reason}", pattern, error);
+                    continue;
+                }
+
+                mergedRules[pattern] = text!;
+            }
+        }
+
+        var rules = new List<AutoPickFuzzyRule>(mergedRules.Count);
+        foreach (var (pattern, text) in mergedRules)
+        {
+            if (finalPickList.Contains(text))
+            {
+                rules.Add(new AutoPickFuzzyRule(pattern, text));
+            }
+        }
+
+        return rules.Count == 0 ? AutoPickFuzzyMatcher.Empty : new AutoPickFuzzyMatcher(rules);
     }
 
     /// <summary>
@@ -552,8 +596,11 @@ public partial class AutoPickTrigger : ITaskTrigger
     /// </summary>
     private bool IsNeverPickText(string text)
     {
+        var lang = _config.OtherConfig.GameCultureInfoName;
+        var salt = GameTextService.Instance.Get(GameTextKeys.AutoPick.Salt, lang);
+        var sugar = GameTextService.Instance.Get(GameTextKeys.AutoPick.Sugar, lang);
         // 单个字符不拾取，盐、糖除外
-        return DoNotPick(text) || (text.Length <= 1 && text != "盐" && text != "糖");
+        return DoNotPick(text) || (text.Length <= 1 && text != salt && text != sugar);
     }
 
     /// <summary>
@@ -603,41 +650,55 @@ public partial class AutoPickTrigger : ITaskTrigger
 
     private bool DoNotPick(string text)
     {
+        var lang = _config.OtherConfig.GameCultureInfoName;
+        var gameText = GameTextService.Instance;
+
         // 唯一一个动态拾取项，特殊处理，不拾取
-        if (text.Contains("长时间"))
+        if (text.Contains(gameText.Get(GameTextKeys.AutoPick.DoNotPickLongTime, lang), StringComparison.Ordinal))
         {
             return true;
         }
 
         // 纳塔部落中文名特殊处理，不拾取
-        if (text.Contains("我在") && (text.Contains("声望") || text.Contains("回声") || text.Contains("悬木人") ||
-                                    text.Contains("流泉")))
+        if (text.Contains(gameText.Get(GameTextKeys.AutoPick.DoNotPickNatlanSelf, lang), StringComparison.Ordinal)
+            && (text.Contains(gameText.Get(GameTextKeys.AutoPick.DoNotPickReputation, lang), StringComparison.Ordinal)
+                || text.Contains(gameText.Get(GameTextKeys.AutoPick.DoNotPickEchoes, lang), StringComparison.Ordinal)
+                || text.Contains(gameText.Get(GameTextKeys.AutoPick.DoNotPickScions, lang), StringComparison.Ordinal)
+                || text.Contains(gameText.Get(GameTextKeys.AutoPick.DoNotPickSprings, lang), StringComparison.Ordinal)))
         {
             return true;
         }
 
         // 挪德卡莱聚所中文名特殊处理，不拾取
-        if (text.Contains("聚所"))
+        if (text.Contains(gameText.Get(GameTextKeys.AutoPick.DoNotPickMeetingPoint, lang), StringComparison.Ordinal))
         {
             return true;
         }
 
-        if (text.Contains("霜月") && text.Contains("坊"))
+        var workshopSuffix = gameText.Get(GameTextKeys.AutoPick.DoNotPickWorkshopSuffix, lang);
+        if (text.Contains(gameText.Get(GameTextKeys.AutoPick.DoNotPickFrostmoon, lang), StringComparison.Ordinal)
+            && text.Contains(workshopSuffix, StringComparison.Ordinal))
         {
             return true;
         }
 
-        if (text.Contains("叮铃") || text.Contains("眶螂") || (text.Contains("蛋卷") && text.Contains("坊")))
+        if (text.Contains(gameText.Get(GameTextKeys.AutoPick.DoNotPickClinkClank, lang), StringComparison.Ordinal)
+            || text.Contains(gameText.Get(GameTextKeys.AutoPick.DoNotPickClinkClankAlt, lang), StringComparison.Ordinal)
+            || (text.Contains(gameText.Get(GameTextKeys.AutoPick.DoNotPickEggroll, lang), StringComparison.Ordinal)
+                && text.Contains(workshopSuffix, StringComparison.Ordinal)))
         {
             return true;
         }
 
-        if (text.Contains("西风成垒") || text.Contains("望崖营壁") || text.Contains("魔女的花园"))
+        if (text.Contains(gameText.Get(GameTextKeys.AutoPick.DoNotPickWestwind, lang), StringComparison.Ordinal)
+            || text.Contains(gameText.Get(GameTextKeys.AutoPick.DoNotPickWestwindOcr, lang), StringComparison.Ordinal)
+            || text.Contains(gameText.Get(GameTextKeys.AutoPick.DoNotPickCliffwatch, lang), StringComparison.Ordinal)
+            || text.Contains(gameText.Get(GameTextKeys.AutoPick.DoNotPickWitchGarden, lang), StringComparison.Ordinal))
         {
             return true;
         }
-        
-        if (text.Contains("月谕圣牌"))
+
+        if (text.Contains(gameText.Get(GameTextKeys.AutoPick.DoNotPickLunarArcana, lang), StringComparison.Ordinal))
         {
             return true;
         }

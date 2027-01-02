@@ -12,6 +12,7 @@ using BetterGenshinImpact.GameTask.AutoTrackPath;
 using BetterGenshinImpact.GameTask.Common.BgiVision;
 using BetterGenshinImpact.GameTask.Common.Job;
 using BetterGenshinImpact.GameTask.Common.Map;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.GameTask.Model.Area;
 using CommunityToolkit.Mvvm.Messaging;
 using CommunityToolkit.Mvvm.Messaging.Messages;
@@ -773,7 +774,7 @@ public partial class PathExecutor
             var textRect = new Rect(60, 20, 160, 260);
             using var textMat = new Mat(ra1.SrcMat, textRect);
             string text = OcrFactory.Paddle.Ocr(textMat);
-            if (text.Contains("探索派遣奖励"))
+            if (text.Contains(GameTextService.Instance.Get(GameTextKeys.TrainingGuide.ExpeditionRewardPrompt), StringComparison.Ordinal))
             {
                 changeBigMap = true;
                 Logger.LogInformation("开始自动领取派遣任务！");
