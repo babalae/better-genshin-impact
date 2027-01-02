@@ -202,7 +202,7 @@ public partial class SynopsisDisplayer
             _logger.LogWarning(
                 "剧情简介文件解析失败，当前风格【{FailedStyle}】不可用，已回退到默认简介风格【{FallbackStyle}】。" +
                 "请参照说明文档检查简介文件是否存在、格式是否正确。",
-                failedStyle, SynopsisStyle);
+                failedStyle, nameof(SynopsisStyleType.Normal));
 
             // 回退到默认风格
             _config.SynopsisStyle = nameof(SynopsisStyleType.Normal);
