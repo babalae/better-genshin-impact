@@ -3,6 +3,7 @@ using System.Drawing;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Shell;
 using BetterGenshinImpact.Core.Script.Settings;
 using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Infrastructure.WebView;
@@ -52,9 +53,24 @@ public partial class JsScriptHtmlSettingsWindow : FluentWindow
         InitializeComponent();
         // 加载时先显示与主题一致的底色，避免白屏闪烁
         WebView.DefaultBackgroundColor = _isDarkTheme ? Color.FromArgb(32, 32, 32) : Color.FromArgb(243, 243, 243);
-        SourceInitialized += (_, _) => WindowHelper.TryApplySystemBackdrop(this);
+        SourceInitialized += (_, _) =>
+        {
+            WindowHelper.TryApplySystemBackdrop(this);
+            UpdateWebViewMargin();
+        };
+        StateChanged += (_, _) => UpdateWebViewMargin();
         Loaded += async (_, _) => await InitializeWebViewAsync();
         Closed += (_, _) => WebView.Dispose();
+    }
+
+    /// <summary>为普通窗口保留缩放边框，最大化时让网页占满可用区域。</summary>
+    private void UpdateWebViewMargin()
+    {
+        // WebView2 原生子窗口会截获边缘的鼠标命中测试。顶部已有标题栏，只需让出左右和底部。
+        WebView.Margin = WindowState == WindowState.Normal
+                         && WindowChrome.GetWindowChrome(this)?.ResizeBorderThickness is { } border
+            ? new Thickness(border.Left, 0, border.Right, border.Bottom)
+            : default;
     }
 
     /// <summary>
