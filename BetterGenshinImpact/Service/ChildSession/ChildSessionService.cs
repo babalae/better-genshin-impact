@@ -326,6 +326,11 @@ public sealed class ChildSessionService : IDisposable
             : "已退出观看模式，可以操作桌面分身");
     }
 
+    /// <summary>
+    /// 自动/手动在桌面分身旁启动 BetterGI 时附加给子实例的参数（例如 startOneDragon）。
+    /// </summary>
+    public string? ExtraChildSessionArguments { get; set; }
+
     public Task LaunchBetterGiAsync()
     {
         ThrowIfDisposed();
@@ -633,7 +638,7 @@ public sealed class ChildSessionService : IDisposable
             RefreshState(isAutomatic
                 ? "桌面分身已加载，正在自动以管理员权限启动 BetterGI"
                 : "正在以管理员权限启动 BetterGI");
-            await ChildSessionProcessLauncher.LaunchBetterGiAsync(childSessionId);
+            await ChildSessionProcessLauncher.LaunchBetterGiAsync(childSessionId, ExtraChildSessionArguments);
             RefreshState(
                 $"已在桌面分身（会话 {childSessionId}）中以管理员权限启动 BetterGI");
         }

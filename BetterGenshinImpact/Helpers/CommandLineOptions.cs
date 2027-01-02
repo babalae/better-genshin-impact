@@ -51,6 +51,11 @@ public class CommandLineOptions
     public string[] GroupNames { get; } = [];
 
     /// <summary>
+    /// startChildSession 时附加给桌面分身子实例的参数（例如 startOneDragon）
+    /// </summary>
+    public string[] ChildSessionExtraArgs { get; } = [];
+
+    /// <summary>
     /// 是否有命令行任务参数（startOneDragon / --startGroups / --TaskProgress / start）
     /// </summary>
     public bool HasTaskArgs => Action != CommandLineAction.None;
@@ -67,6 +72,7 @@ public class CommandLineOptions
         CommandLineAction action,
         string? oneDragonConfigName = null,
         string[]? groupNames = null,
+        string[]? childSessionExtraArgs = null,
         BetterGiInstanceType instanceType = BetterGiInstanceType.Primary,
         bool hasExplicitInstanceType = false,
         int? restartFromProcessId = null,
@@ -75,6 +81,7 @@ public class CommandLineOptions
         Action = action;
         OneDragonConfigName = oneDragonConfigName;
         GroupNames = groupNames ?? [];
+        ChildSessionExtraArgs = childSessionExtraArgs ?? [];
         InstanceType = instanceType;
         HasExplicitInstanceType = hasExplicitInstanceType;
         RestartFromProcessId = restartFromProcessId;
@@ -164,6 +171,11 @@ public class CommandLineOptions
                 groupNames: extra);
         }
 
+        if (arg1.Contains("startChildSession", StringComparison.OrdinalIgnoreCase))
+        {
+            return Create(CommandLineAction.StartChildSession, childSessionExtraArgs: extra);
+        }
+
         if (arg1.Contains("start", StringComparison.OrdinalIgnoreCase))
         {
             return Create(CommandLineAction.Start);
@@ -174,12 +186,14 @@ public class CommandLineOptions
         CommandLineOptions Create(
             CommandLineAction action,
             string? oneDragonConfigName = null,
-            string[]? groupNames = null)
+            string[]? groupNames = null,
+            string[]? childSessionExtraArgs = null)
         {
             return new CommandLineOptions(
                 action,
                 oneDragonConfigName,
                 groupNames,
+                childSessionExtraArgs,
                 instanceType,
                 hasExplicitInstanceType,
                 restartFromProcessId,
@@ -216,4 +230,7 @@ public enum CommandLineAction
 
     /// <summary>--TaskProgress — 启动任务进度</summary>
     TaskProgress,
+
+    /// <summary>startChildSession — 创建并隐藏桌面分身，供外部程序无人值守调用</summary>
+    StartChildSession,
 }

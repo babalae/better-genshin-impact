@@ -20,12 +20,13 @@ internal static class ChildSessionProcessLauncher
     private const int TaskRunUseSessionId = 0x4;
 
     internal static Task LaunchBetterGiAsync(
-        uint childSessionId)
+        uint childSessionId,
+        string? extraArguments = null)
     {
         // 分身实例共用同一个 config.json，启动前先写入防抖窗口内尚未落盘的配置改动
         App.GetService<IConfigService>()?.Flush();
 
-        var startInfo = CreateBetterGiStartInfo();
+        var startInfo = CreateBetterGiStartInfo(extraArguments);
         return LaunchElevatedAsync(
             childSessionId,
             startInfo.ExecutablePath,
@@ -57,8 +58,14 @@ internal static class ChildSessionProcessLauncher
                 workingDirectory));
     }
 
-    private static ProcessLaunchInfo CreateBetterGiStartInfo()
+    private static ProcessLaunchInfo CreateBetterGiStartInfo(string? extraArguments = null)
     {
+        var instanceArguments = $"{CommandLineOptions.InstanceArgument} childSession";
+        if (!string.IsNullOrWhiteSpace(extraArguments))
+        {
+            instanceArguments += " " + extraArguments.Trim();
+        }
+
         var currentProcessPath = Environment.ProcessPath
             ?? throw new InvalidOperationException("无法取得 BetterGI 程序路径。");
         var fullProcessPath = Path.GetFullPath(currentProcessPath);
@@ -78,13 +85,13 @@ internal static class ChildSessionProcessLauncher
             return new ProcessLaunchInfo(
                 fullProcessPath,
                 $"{QuoteArgument(Path.GetFullPath(entryAssemblyPath))} "
-                + $"{CommandLineOptions.InstanceArgument} childSession",
+                + instanceArguments,
                 AppContext.BaseDirectory);
         }
 
         return new ProcessLaunchInfo(
             ValidateExecutablePath(fullProcessPath),
-            $"{CommandLineOptions.InstanceArgument} childSession",
+            instanceArguments,
             AppContext.BaseDirectory);
     }
 

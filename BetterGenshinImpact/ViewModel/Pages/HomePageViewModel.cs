@@ -228,6 +228,13 @@ public partial class HomePageViewModel : ViewModel, IDisposable
 
     public void HandleActivation(CommandLineOptions commandLineOptions)
     {
+        // 命令行 startChildSession：创建桌面分身后直接返回，不再走截图器启动逻辑
+        if (commandLineOptions.Action == CommandLineAction.StartChildSession)
+        {
+            _ = ChildSessionCli.RunStartAndHideAsync(commandLineOptions.ChildSessionExtraArgs);
+            return;
+        }
+
         // 网页版实例没有主界面，启动后总是打开宿主窗口并等待绑定（见 ApplicationHostService.HandleWebViewActivation）
         if (commandLineOptions.Action == CommandLineAction.Start || InstanceBootstrap.Current.Context.IsWebView)
         {
