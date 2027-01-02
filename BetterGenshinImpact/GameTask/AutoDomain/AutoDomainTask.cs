@@ -272,6 +272,9 @@ public partial class AutoDomainTask : ISoloTask<Dictionary<string, int>>
                 _comboBuildCts.Dispose();
                 _comboBuildCts = null;
             }
+
+            // 任务异常结束时若仍处于秘境中，主动退出秘境，避免角色滞留在秘境中导致后续任务卡住
+            await TryExitDomainOnFailureAsync();
         }
     }
 
@@ -1718,6 +1721,37 @@ public partial class AutoDomainTask : ISoloTask<Dictionary<string, int>>
         await Delay(800, _ct);
         using var capture = CaptureToRectArea();
         Bv.ClickBlackConfirmButton(capture);
+    }
+
+    /// <summary>
+    /// 任务结束时若仍处于秘境中，使用独立短超时令牌尝试退出秘境，避免角色滞留在秘境中。
+    /// </summary>
+    private async Task TryExitDomainOnFailureAsync()
+    {
+        if (!TaskContext.Instance().IsInitialized)
+        {
+            return;
+        }
+
+        try
+        {
+            using (var capture = CaptureToRectArea())
+            {
+                if (Bv.IsInMainUi(capture) || !Bv.IsInDomain(capture))
+                {
+                    return;
+                }
+            }
+
+            Logger.LogWarning("自动秘境：任务结束时仍处于秘境中，尝试退出秘境");
+            // 主任务令牌在取消/异常时可能已失效，这里使用独立短超时令牌执行退出流程
+            using var exitCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await new ReturnMainUiTask().Start(exitCts.Token);
+        }
+        catch (Exception e)
+        {
+            Logger.LogWarning("自动秘境：尝试退出秘境失败：{Msg}", e.Message);
+        }
     }
 
     public static (bool, int) PressUseResin(ImageRegion ra, string resinName, string logPrefix = "自动秘境")

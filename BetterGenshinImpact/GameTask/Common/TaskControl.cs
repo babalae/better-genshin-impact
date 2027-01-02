@@ -47,7 +47,7 @@ public class TaskControl
         return (state & 0x8000) != 0;
     }
 
-    public static void TrySuspend()
+    public static void TrySuspend(CancellationToken ct = default)
     {
         
         var first = true;
@@ -55,6 +55,13 @@ public class TaskControl
         var isSuspend = RunnerContext.Instance.IsSuspend;
         while (RunnerContext.Instance.IsSuspend)
         {
+            // 暂停等待期间同样需要响应取消，否则用户按停止快捷键后任务会一直卡在暂停中
+            if (ct.IsCancellationRequested)
+            {
+                RunnerContext.Instance.IsSuspend = false;
+                break;
+            }
+
             if (first)
             {
                 RunnerContext.Instance.StopAutoPick();
@@ -85,12 +92,17 @@ public class TaskControl
         //从暂停中解除
         if (isSuspend)
         {
-            Logger.LogWarning("暂停已经解除");
+            Logger.LogWarning(ct.IsCancellationRequested ? "任务已取消，结束暂停等待" : "暂停已经解除");
             RunnerContext.Instance.ResumeAutoPick();
             foreach (var item in RunnerContext.Instance.SuspendableDictionary)
             {
                 item.Value.Resume();
             }
+        }
+
+        if (ct.IsCancellationRequested)
+        {
+            throw new NormalEndException("取消自动任务");
         }
     }
 
@@ -160,7 +172,7 @@ public class TaskControl
                 throw new NormalEndException("取消自动任务");
             }
 
-            TrySuspend();
+            TrySuspend(ct);
             CheckAndActivateGameWindow();
         }, TimeSpan.FromSeconds(1), 100);
         Thread.Sleep(millisecondsTimeout);
@@ -189,7 +201,7 @@ public class TaskControl
                 throw new NormalEndException("取消自动任务");
             }
 
-            TrySuspend();
+            TrySuspend(ct);
             CheckAndActivateGameWindow();
         }, TimeSpan.FromSeconds(1), 100);
         await Task.Delay(millisecondsTimeout, ct);
