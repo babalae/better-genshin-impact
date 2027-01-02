@@ -160,6 +160,25 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.I18n
             Assert.Equal(GameTextService.BaseLanguage, sut.GetEffectiveLanguage("it"));
         }
 
+        [Fact]
+        public void EveryKey_ShouldExistInTraditionalChinese()
+        {
+            var sut = CreateSut();
+            var missing = AllKeys().Where(k => !sut.TryGet(k, "zh-Hant", out _)).ToList();
+            Assert.Empty(missing);
+        }
+
+        [Theory]
+        [InlineData(GameTextKeys.Domain.MatchingChallenge, "配對挑戰")]
+        [InlineData(GameTextKeys.Domain.QuickSetup, "快速編隊")]
+        [InlineData(GameTextKeys.Artifact.AffixUnactivated, "待啟動")]
+        [InlineData(GameTextKeys.MapPickup.LightChest, "光映的寶箱")]
+        [InlineData(GameTextKeys.MapPickup.Cryoculus, "冰神瞳")]
+        public void Get_TraditionalChinese_ShouldReturnVerifiedClientTerms(string key, string expected)
+        {
+            Assert.Equal(expected, CreateSut().Get(key, "zh-Hant"));
+        }
+
         /// <summary>
         /// 构造一个插件游戏语言。
         /// </summary>
