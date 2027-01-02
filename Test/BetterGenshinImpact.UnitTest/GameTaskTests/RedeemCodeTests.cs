@@ -46,6 +46,55 @@ public class RedeemCodeTests
     }
 
     /// <summary>
+    /// 只保留有效期未过且至少有一个非空兑换码的条目；有效期当天有效，没有写有效期或格式无法识别时视为未过期。
+    /// </summary>
+    [Fact]
+    public void GetValidFeeds_FiltersExpiredAndEmptyFeeds()
+    {
+        FeedItem[] feeds =
+        [
+            new() { Title = "前瞻", Valid = "2026-12-07", Codes = ["冰之女皇"] },
+            new() { Title = "旧活动", Valid = "2026-12-06", Codes = ["OLD"] },
+            new() { Title = "长期", Codes = ["BBB"] },
+            new() { Title = "无法识别", Valid = "待定", Codes = ["CCC"] },
+            new() { Title = "空兑换码", Valid = "2026-12-07", Codes = [" ", ""] },
+            new() { Title = "无兑换码", Valid = "2026-12-07" }
+        ];
+        var today = new DateTime(2026, 12, 7, 23, 0, 0);
+
+        var validFeeds = RedeemCodeFeedService.GetValidFeeds(feeds, today);
+
+        Assert.Equal(["前瞻", "长期", "无法识别"], validFeeds.Select(feed => feed.Title));
+    }
+
+    /// <summary>
+    /// 最新动态过期导致有效版本回退时不提醒；出现比已读版本更新的有效动态才提醒。
+    /// </summary>
+    [Fact]
+    public void IsNewerFeedVersion_IgnoresVersionRegressionAfterNewestFeedExpires()
+    {
+        FeedItem[] feeds =
+        [
+            new() { Title = "长期", Time = "2026-12-01 12:00", Codes = ["A"] },
+            new() { Title = "前瞻", Time = "2026-12-07 19:00", Valid = "2026-12-07", Codes = ["B"] }
+        ];
+        var expiredDay = new DateTime(2026, 12, 8);
+        var lastReadVersion = "2026-12-07 19:00";
+
+        // 最新动态已过期，有效版本回退到更早的长期动态，不应被当成更新
+        var validVersion = RedeemCodeFeedService.GetFeedVersion(RedeemCodeFeedService.GetValidFeeds(feeds, expiredDay));
+        Assert.Equal("2026-12-01 12:00", validVersion);
+        Assert.False(RedeemCodeFeedService.IsNewerFeedVersion(validVersion, lastReadVersion));
+        Assert.False(RedeemCodeFeedService.IsNewerFeedVersion(string.Empty, lastReadVersion));
+
+        // 出现更新的有效动态时才提醒
+        var newerFeeds = feeds.Append(new FeedItem { Title = "新活动", Time = "2026-12-10 12:00", Valid = "2026-12-12", Codes = ["C"] });
+        var newerVersion = RedeemCodeFeedService.GetFeedVersion(RedeemCodeFeedService.GetValidFeeds(newerFeeds, expiredDay));
+        Assert.Equal("2026-12-10 12:00", newerVersion);
+        Assert.True(RedeemCodeFeedService.IsNewerFeedVersion(newerVersion, lastReadVersion));
+    }
+
+    /// <summary>
     /// 按 UID 区服数字判断服务器，10 位 UID 看从右数第 9 位。
     /// </summary>
     [Theory]
