@@ -1524,5 +1524,11 @@
   "回退小节数": "Measures to roll back",
   "按错时如何回退已完成的进度；按小节回退仅对带小节信息的曲谱生效，其余曲谱回退到当前段开头。": "How progress rewinds after a wrong press. Measure rollback only works for charts with measure data; other charts restart from the current segment.",
   "完全适配练习模式": "Practice Mode fully supported",
-  "该曲谱包含完整的小节、时值与休止符信息，可在练习模式中完整显示简谱或五线谱": "This chart includes complete measure, duration, and rest data, so Practice Mode can display full numbered or staff notation."
+  "该曲谱包含完整的小节、时值与休止符信息，可在练习模式中完整显示简谱或五线谱": "This chart includes complete measure, duration, and rest data, so Practice Mode can display full numbered or staff notation.",
+  "按顺序或和弦渐进显示引导": "Reveal Guides Progressively by Order or Chord",
+  "仅显现当前应按的单音或和弦，弹对后再逐步显现下一步；关闭则整段同时显示": "Show only the current note or chord and reveal the next step after hitting it; disable to show the whole segment at once",
+  "已正确按下后固定引导位置不消失": "Pin Completed Guides in Place",
+  "弹对后的琴键引导保持原始位置与尺寸固定保留，直到切换下一段": "Keep completed key guides fixed at their original position and size until switching to the next segment",
+  "校准模式：方向键 移动 · -/+ 键距 · ，/. 排距 · [/] 缩进 · PgUp/PgDn 半径 · R 重识（Shift 加速）": "Calibration: Arrows Move · -/+ Col · ,/. Row · [/] Indent · PgUp/PgDn Radius · R Redetect (Shift: Fast)",
+  "退出练习模式 (Esc)": "Exit Practice Mode (Esc)"
 }

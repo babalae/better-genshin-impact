@@ -105,6 +105,18 @@ public sealed class MusicGuidedSegmentUpdate
 
     /// <summary>本段内已弹完的按键序号（段内序号）</summary>
     public IReadOnlyList<int> SatisfiedPressIndices { get; init; } = [];
+
+    /// <summary>整首曲目的总按键/和弦数</summary>
+    public int TotalPressCount { get; init; }
+
+    /// <summary>是否按前后顺序或和弦逐拍渐进显现琴键引导</summary>
+    public bool ProgressiveReveal { get; init; } = true;
+
+    /// <summary>按键正确按下后是否以 1:1 原始位置与尺寸固定保留不消失</summary>
+    public bool KeepSatisfiedPinned { get; init; } = true;
+
+    /// <summary>段内是否必须严格按从左往右顺序演奏</summary>
+    public bool StrictOrder { get; init; } = true;
 }
 
 /// <summary>

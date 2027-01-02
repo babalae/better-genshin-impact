@@ -1357,6 +1357,9 @@ public partial class MusicPageViewModel : ViewModel
             AutoDetectKeys = Config.MusicConfig.GuidedAutoDetectKeys,
             // 段内必须按从左往右的顺序弹（默认开；关掉则段内任意顺序都算对）
             StrictOrder = Config.MusicConfig.GuidedStrictOrder,
+            ProgressiveReveal = Config.MusicConfig.GuidedProgressiveReveal,
+            KeepSatisfiedPinned = Config.MusicConfig.GuidedKeepSatisfiedPinned,
+            SegmentTransitionMilliseconds = Config.MusicConfig.GuidedSegmentTransitionMilliseconds,
             RollbackMode = Config.MusicConfig.GuidedRollbackMode,
             RollbackNoteCount = Math.Max(1, Config.MusicConfig.GuidedRollbackNoteCount),
             RollbackMeasureCount = Math.Max(1, Config.MusicConfig.GuidedRollbackMeasureCount),

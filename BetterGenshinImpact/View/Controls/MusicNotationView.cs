@@ -20,8 +20,9 @@ public enum MusicNotationMode
 /// </summary>
 internal static class MusicChipMetrics
 {
-    public const double MeasureBarWidth = 12d;
-    private const double PressMinWidth = 44d;
+    public const double MeasureBarWidth = 14d;
+    public const double PressBoxSize = 48d;
+    public const double ArrowSlotWidth = 22d;
 
     public static double GetPressFontSize(string text)
     {
@@ -33,8 +34,14 @@ internal static class MusicChipMetrics
         };
     }
 
-    public static double MeasurePressWidth(string text, double pixelsPerDip)
+    public static double MeasurePressBoxWidth(string text, double pixelsPerDip)
     {
+        if (text.Length <= 2)
+        {
+            // 单键保持严格 1:1 正方形（48x48）
+            return PressBoxSize;
+        }
+
         var typeface = new Typeface(
             new FontFamily("Segoe UI"),
             FontStyles.Normal,
@@ -49,7 +56,12 @@ internal static class MusicChipMetrics
             Brushes.White,
             pixelsPerDip);
         var textWidth = Math.Ceiling(formatted.WidthIncludingTrailingWhitespace);
-        return Math.Max(PressMinWidth, textWidth + 19d) + 8d;
+        return Math.Max(PressBoxSize, textWidth + 24d);
+    }
+
+    public static double MeasurePressWidth(string text, double pixelsPerDip)
+    {
+        return MeasurePressBoxWidth(text, pixelsPerDip) + ArrowSlotWidth;
     }
 }
 

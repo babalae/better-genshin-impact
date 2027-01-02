@@ -23,26 +23,34 @@ using Vanara.PInvoke;
 namespace BetterGenshinImpact.View;
 
 /// <summary>
-/// 练习模式的置顶覆盖窗口。
+/// 练习模式的置顶覆盖窗口（灰白蓝极简风）。
 ///
-/// 窗口贴在游戏画面上、本身点击穿透（不抢游戏鼠标与焦点），只在画面上画提示圈：
-/// 本段要按的琴键上套一个高饱和亮色的圈（锚圈停在琴键边缘不动、一圈涟漪往外扩散提示「该按了」）——
-/// 圈的位置直接照原神演奏界面的真实琴键算（见 <see cref="MusicKeyLayout"/>），
-/// 不再自己画一块提示板（用户明确要求「在原神的演奏按键上面加提示」）。
-/// 判定由 <see cref="MusicGuidedSession"/> 直接读真实键盘事件完成，本窗口只负责显示。
-///
-/// 覆盖层拿不到键盘焦点，所以所有「按键」都用异步键状态轮询：Esc 退出，
-/// Ctrl + 方向键等现场微调提示圈位置（微调结果自动写回配置）。
+/// 视觉与交互：
+/// - 顶部去除外层大框与“自动对齐”诊断字样，所有提示统一使用圆角矩形（无椭圆形框）；
+/// - 键位队列采用 1:1 正方形圆角矩形（单键 48x48）与 > 顺序箭头，兼容历史/预览平滑滑动与简谱/五线谱；
+/// - 琴键上按前后顺序或和弦渐进显现：当前应按使用原引导圈向音符微幅内收（1.02 <-> 0.91），
+///   并在琴键正中央叠加半透明圆形一闪一闪；
+/// - 按键正确按下后，引导圈立即定格回 1:1 原始位置与尺寸固定保留不消失，直到切换下一段。
 /// </summary>
 public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
 {
-    /// <summary>提示圈涟漪从贴住琴键到扩散消失一轮的时间</summary>
-    private static readonly TimeSpan ContractionPeriod = TimeSpan.FromMilliseconds(1500);
+    /// <summary>原引导圈向内轻收 + 中心半透明圆一闪一闪的律动周期</summary>
+    private static readonly TimeSpan PulsePeriod = TimeSpan.FromMilliseconds(1100);
+
+    /// <summary>原引导圈向音符内收的上下倍率（幅度克制自然：1.02 <-> 0.91）</summary>
+    private const double InwardMaxScale = 1.02d;
+    private const double InwardMinScale = 0.91d;
+
+    /// <summary>渐进显现入场动效时长</summary>
+    private const double RevealDurationMs = 150d;
 
     /// <summary>按错时的红闪时间</summary>
     private static readonly TimeSpan ErrorFlashDuration = TimeSpan.FromMilliseconds(420);
 
-    /// <summary>现场微调的按键（虚拟键码；覆盖层用 GetAsyncKeyState 轮询，不能用 WPF 键盘事件）</summary>
+    private const double BaseSlideDurationMs = 420d;
+    private const double MinSlideDurationMs = 80d;
+
+    /// <summary>现场微调的虚拟键码</summary>
     private const int VkControl = 0x11;
     private const int VkShift = 0x10;
     private const int VkReturn = 0x0D;
@@ -60,8 +68,6 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     private const int VkOem6 = 0xDD;
     private const int VkR = 0x52;
 
-    private const string DefaultHint = "照着圈起来的琴键弹，整段弹对后自动显示下一段";
-
     private const uint SwpNoSize = 0x0001;
     private const uint SwpNoMove = 0x0002;
     private const uint SwpNoActivate = 0x0010;
@@ -71,35 +77,63 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(nint hWnd, nint hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
 
-    private static readonly Brush AccentBrush = new SolidColorBrush(Color.FromRgb(0x63, 0xC7, 0xFF));
-    private static readonly Brush SatisfiedBrush = new SolidColorBrush(Color.FromRgb(0x3D, 0xDC, 0x84));
-    private static readonly Brush ErrorBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0x3B, 0x30));
-    private static readonly Brush HintBrush = new SolidColorBrush(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF));
+    // ===== 灰白蓝极简主题冻结画刷（Tailwind Slate / White / Blue） =====
+    private static readonly SolidColorBrush BluePrimaryBrush = Freeze(Color.FromRgb(0x25, 0x63, 0xEB));
+    private static readonly SolidColorBrush BlueBrightBrush = Freeze(Color.FromRgb(0x3B, 0x82, 0xF6));
+    private static readonly SolidColorBrush BlueSkyBrush = Freeze(Color.FromRgb(0x38, 0xBD, 0xF8));
+    private static readonly SolidColorBrush BlueSteelBrush = Freeze(Color.FromRgb(0x60, 0xA5, 0xFA));
+    private static readonly SolidColorBrush BlueChordBrush = Freeze(Color.FromRgb(0x02, 0x84, 0xC7));
+    private static readonly SolidColorBrush SlateDarkTextBrush = Freeze(Color.FromRgb(0x1E, 0x29, 0x3B));
+    private static readonly SolidColorBrush SlateUpcomingRingBrush = Freeze(Color.FromArgb(0xA6, 0xCB, 0xD5, 0xE1));
+    private static readonly SolidColorBrush RedErrorBrush = Freeze(Color.FromRgb(0xEF, 0x44, 0x44));
+    private static readonly SolidColorBrush RedErrorTextBrush = Freeze(Color.FromRgb(0xDC, 0x26, 0x26));
 
-    /// <summary>待按：高饱和青色，套在米白色的琴键按钮上最跳</summary>
-    private static readonly Brush PendingRingBrush = new SolidColorBrush(Color.FromRgb(0x00, 0xC8, 0xFF));
+    /// <summary>引导圆弧底层深灰蓝描边，保证在米白琴键与明亮天空上同样锐利清晰</summary>
+    private static readonly SolidColorBrush RingHaloBrush = Freeze(Color.FromArgb(0xCC, 0x0F, 0x17, 0x2A));
 
-    /// <summary>和弦里已经按住、但这次按键还没按全：亮金色，和青色的「待按」区分度最大</summary>
-    private static readonly Brush HeldRingBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0xB3, 0x00));
+    /// <summary>琴键中心半透明闪烁圆形填充与描边</summary>
+    private static readonly SolidColorBrush CenterBlinkFillBrush = Freeze(Color.FromRgb(0x60, 0xA5, 0xFA));
+    private static readonly SolidColorBrush CenterBlinkStrokeBrush = Freeze(Color.FromArgb(0xCC, 0xF8, 0xFA, 0xFC));
+    private static readonly SolidColorBrush CenterChordFillBrush = Freeze(Color.FromRgb(0x38, 0xBD, 0xF8));
 
-    /// <summary>这次按键已经弹对</summary>
-    private static readonly Brush SatisfiedRingBrush = new SolidColorBrush(Color.FromRgb(0x3D, 0xDC, 0x84));
+    /// <summary>琴键 12 点钟 1:1 小圆角正方形徽标配色</summary>
+    private static readonly SolidColorBrush BadgeActiveBgBrush = Freeze(Color.FromArgb(0xF5, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush BadgePinnedBgBrush = Freeze(Color.FromArgb(0xF0, 0xDB, 0xEA, 0xFE));
+    private static readonly SolidColorBrush BadgeChordBgBrush = Freeze(Color.FromArgb(0xF2, 0xE0, 0xF2, 0xFE));
+    private static readonly SolidColorBrush BadgeUpcomingBgBrush = Freeze(Color.FromArgb(0xD9, 0xF1, 0xF5, 0xF9));
 
-    /// <summary>按错时闪的红色</summary>
-    private static readonly Brush ErrorRingBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0x3B, 0x30));
+    // ===== 顶部 1:1 正方形圆角矩形键帽配色（灰 / 白 / 蓝） =====
+    private static readonly SolidColorBrush ChipActiveBgBrush = Freeze(Color.FromArgb(0xFA, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush ChipActiveBorderBrush = Freeze(Color.FromRgb(0x25, 0x63, 0xEB));
+    private static readonly SolidColorBrush ChipActiveTextBrush = Freeze(Color.FromRgb(0x1D, 0x4E, 0xD8));
 
-    /// <summary>提示圈底下的深色描边：亮色圈压在米白琴键或天空亮处也不会糊掉</summary>
-    private static readonly Brush RingHaloBrush = new SolidColorBrush(Color.FromArgb(0xCC, 0x00, 0x1B, 0x2E));
+    private static readonly SolidColorBrush ChipChordBgBrush = Freeze(Color.FromArgb(0xF5, 0xE0, 0xF2, 0xFE));
+    private static readonly SolidColorBrush ChipChordBorderBrush = Freeze(Color.FromRgb(0x02, 0x84, 0xC7));
+    private static readonly SolidColorBrush ChipChordTextBrush = Freeze(Color.FromRgb(0x03, 0x69, 0xA1));
 
-    private static readonly Brush ChipPendingBrush = new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
-    private static readonly Brush ChipSatisfiedBrush = new SolidColorBrush(Color.FromArgb(0x59, 0x3D, 0xDC, 0x84));
-    private static readonly Brush ChipErrorBrush = new SolidColorBrush(Color.FromArgb(0x59, 0xFF, 0x3B, 0x30));
-    private static readonly Brush ChipTextPendingBrush = new SolidColorBrush(Color.FromArgb(0xF2, 0xFF, 0xFF, 0xFF));
-    private static readonly Brush ChipTextSatisfiedBrush = new SolidColorBrush(Color.FromRgb(0xD8, 0xFF, 0xE4));
-    private static readonly Brush ChipTextErrorBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0xE0, 0xDD));
-    private static readonly Brush ChipPreviewBackgroundBrush = new SolidColorBrush(Color.FromArgb(0x12, 0xFF, 0xFF, 0xFF));
-    private static readonly Brush ChipPreviewBorderBrush = new SolidColorBrush(Color.FromArgb(0x3D, 0xFF, 0xFF, 0xFF));
-    private static readonly Brush ChipPreviewTextBrush = new SolidColorBrush(Color.FromArgb(0x80, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush ChipSatisfiedBgBrush = Freeze(Color.FromArgb(0xEB, 0xDB, 0xEA, 0xFE));
+    private static readonly SolidColorBrush ChipSatisfiedBorderBrush = Freeze(Color.FromRgb(0x60, 0xA5, 0xFA));
+    private static readonly SolidColorBrush ChipSatisfiedTextBrush = Freeze(Color.FromRgb(0x1E, 0x40, 0xAF));
+
+    private static readonly SolidColorBrush ChipUpcomingBgBrush = Freeze(Color.FromArgb(0xD6, 0xF1, 0xF5, 0xF9));
+    private static readonly SolidColorBrush ChipUpcomingBorderBrush = Freeze(Color.FromArgb(0xCC, 0xCB, 0xD5, 0xE1));
+    private static readonly SolidColorBrush ChipUpcomingTextBrush = Freeze(Color.FromRgb(0x47, 0x55, 0x69));
+
+    private static readonly SolidColorBrush ChipPreviewBgBrush = Freeze(Color.FromArgb(0xA6, 0xF1, 0xF5, 0xF9));
+    private static readonly SolidColorBrush ChipPreviewBorderBrush = Freeze(Color.FromArgb(0x88, 0xCB, 0xD5, 0xE1));
+    private static readonly SolidColorBrush ChipPreviewTextBrush = Freeze(Color.FromRgb(0x64, 0x74, 0x8B));
+
+    private static readonly SolidColorBrush ChipErrorBgBrush = Freeze(Color.FromArgb(0xF2, 0xFE, 0xF2, 0xF2));
+    private static readonly SolidColorBrush ChipErrorBorderBrush = Freeze(Color.FromRgb(0xEF, 0x44, 0x44));
+    private static readonly SolidColorBrush ChipErrorTextBrush = Freeze(Color.FromRgb(0xDC, 0x26, 0x26));
+
+    private static readonly SolidColorBrush ArrowUpcomingBrush = Freeze(Color.FromRgb(0xE2, 0xE8, 0xF0));
+
+    private static readonly Thickness ChipActiveBorderThickness = new(2.2);
+    private static readonly Thickness ChipNormalBorderThickness = new(1.4);
+
+    /// <summary>Lucide Check (ISC) 冻结路径</summary>
+    private static readonly Geometry CheckGlyphGeometry = FreezeGeometry("M20 6L9 17l-5-5");
 
     private readonly Dictionary<char, KeyVisual> _keys = [];
     private readonly ObservableCollection<ChipVisual> _chips = [];
@@ -111,23 +145,27 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     private readonly HashSet<int> _downKeys = [];
     private readonly DispatcherTimer _renderTimer;
     private readonly DispatcherTimer _followTimer;
-    private DispatcherTimer? _hintTimer;
+    private DispatcherTimer? _toastTimer;
     private DispatcherTimer? _notationErrorTimer;
-    private const double BaseSlideDurationMs = 420d;
-    private const double MinSlideDurationMs = 80d;
 
     private MusicGuidedPress[] _historyPresses = [];
     private MusicGuidedPress[] _segmentPresses = [];
     private MusicGuidedPress[] _previewPresses = [];
     private IReadOnlyList<MusicGuidedNotationNote> _notationNotes = [];
     private int _segmentFirstPressIndex;
+    private int _totalPressCount;
+    private bool _progressiveReveal = true;
+    private bool _keepSatisfiedPinned = true;
+    private bool _strictOrder = true;
     private int _activePressIndex = -1;
+    private bool _hasActiveChordHeld;
     private int _historySize;
     private int _visiblePreviewCount;
     private int _chipsStartPressIndex = -1;
     private int _chipsLoadedEndExclusive = -1;
     private int? _chipsLastMeasureIndex;
     private double _chipsFallbackEndX;
+    private double _maxContentWidth = 960d;
     private EntryAnimation? _entryAnimation;
     private int _errorPressStart;
     private int _errorPressEndExclusive;
@@ -139,22 +177,15 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     private nint _gameHandle;
     private double _dpiScaleX = 1;
     private double _dpiScaleY = 1;
-    private long _contractionStart;
+    private long _pulseStart;
     private bool _escapeHeld;
+    private bool _calibrationOverlayVisible;
     private bool _isClosing;
     private bool _isPumping;
     private MusicGuidedSession? _session;
 
-    /// <summary>游戏是否在前台的查询间隔（毫秒）</summary>
     private const int GameActiveCheckInterval = 250;
-
-    /// <summary>
-    /// 「游戏是否在前台」的缓存时刻：覆盖层每 16ms 刷一帧，而查一次进程名要毫秒级，
-    /// 每帧都查不值当，所以 <see cref="IsGameActive"/> 把结果缓存 <see cref="GameActiveCheckInterval"/> 毫秒。
-    /// </summary>
     private long _gameActiveCheckedAt;
-
-    /// <inheritdoc cref="_gameActiveCheckedAt" />
     private bool _gameActiveCached;
 
     public MusicGuidedWindow()
@@ -181,39 +212,39 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         Closed += OnClosed;
     }
 
-    /// <summary>点右上角 ✕ 时触发（窗口是点击穿透的，通常用 Esc 退出）</summary>
+    private static SolidColorBrush Freeze(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    private static Geometry FreezeGeometry(string pathData)
+    {
+        var geo = Geometry.Parse(pathData);
+        geo.Freeze();
+        return geo;
+    }
+
     public event Action? ExitRequested;
 
-    /// <summary>
-    /// 关联的练习会话：窗口尺寸变化时由渲染帧驱动会话重新换算键位位置。
-    /// </summary>
     public MusicGuidedSession? Session
     {
         get => _session;
         set => _session = value;
     }
 
-    /// <summary>
-    /// 键位参数（与练习会话共用同一个配置实例）。
-    /// 现场微调改的就是这份配置，改完立刻让会话按新参数重画，并自动写回配置文件。
-    /// </summary>
     public MusicGuidedKeyLayoutConfig? KeyLayout { get; set; }
 
-    /// <summary>覆盖层是否显示简谱/五线谱（由配置 MusicConfig.GuidedNotationMode 映射而来）</summary>
     public MusicNotationMode NotationMode { get; set; } = MusicNotationMode.None;
 
-    /// <summary>当前乐器的键位 -> MIDI 音高映射，用于把按键换算成简谱数字/五线谱音位</summary>
     public IReadOnlyDictionary<char, int> KeyMidiNotes { get; set; } = new Dictionary<char, int>();
 
-    /// <summary>
-    /// 已经贴住游戏窗口（Show() 之后 IsLoaded 不会同步变 true，所以只看句柄）。
-    /// </summary>
     public bool IsAttached => _gameHandle != 0 && !_isClosing;
 
     public (double Width, double Height) CanvasSize
         => (Math.Max(1, OverlayCanvas.ActualWidth), Math.Max(1, OverlayCanvas.ActualHeight));
 
-    /// <summary>画面高度相对 1080P 的缩放比（提示圈参数都是 1080P 基准）</summary>
     private double LayoutScale
     {
         get
@@ -223,9 +254,6 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         }
     }
 
-    /// <summary>
-    /// 打开窗口并把它贴到游戏窗口上。
-    /// </summary>
     public bool Attach(nint gameHandle)
     {
         if (gameHandle == 0)
@@ -249,9 +277,6 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         return true;
     }
 
-    /// <summary>
-    /// 练习会话回调统一异步转到 UI 线程，避免在渲染定时器 / 动画回调中途重入修改窗口状态。
-    /// </summary>
     private void OnUiThread(Action action)
     {
         if (_isClosing)
@@ -279,6 +304,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         _renderTimer.Stop();
         _followTimer.Stop();
         _notationErrorTimer?.Stop();
+        _toastTimer?.Stop();
         _errorPressStart = 0;
         _errorPressEndExclusive = 0;
         StopSlideAnimation();
@@ -332,6 +358,10 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         FinishEntryAnimation();
 
         _segmentFirstPressIndex = update.FirstPressIndex;
+        _totalPressCount = Math.Max(update.TotalPressCount, update.FirstPressIndex + update.Presses.Count);
+        _progressiveReveal = update.ProgressiveReveal;
+        _keepSatisfiedPinned = update.KeepSatisfiedPinned;
+        _strictOrder = update.StrictOrder;
         _segmentPresses = update.Presses.ToArray();
         _historyPresses = update.HistoryPresses.ToArray();
         _previewPresses = update.PreviewPresses.ToArray();
@@ -346,7 +376,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         _hasSegment = true;
 
         RebuildRings(update.Positions);
-        _contractionStart = Environment.TickCount64;
+        _pulseStart = Environment.TickCount64;
 
         var missing = new List<char>();
         foreach (var key in _segmentPresses.SelectMany(p => p.Keys).Distinct())
@@ -357,25 +387,28 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
             }
         }
 
-        var previewSuffix = _visiblePreviewCount == 0 ? string.Empty : $" · 预览 {_visiblePreviewCount} 次";
-        SegmentText.Text = update.Total <= 0
-            ? "本段键位"
-            : $"第 {update.Index + 1} / {update.Total} 段 · 本段 {_segmentPresses.Length} 次按键{previewSuffix}";
-        TrackText.Text = update.TrackName;
-        UnmappedText.Text = missing.Count == 0
-            ? string.Empty
-            : $"当前乐器没有这些键：{string.Join(' ', missing)}";
-        UnmappedText.Visibility = missing.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        TrackText.Text = string.IsNullOrWhiteSpace(update.TrackName) ? "练习模式" : update.TrackName;
+        SegmentText.Text = update.Total <= 0 ? "练习中" : $"{update.Index + 1} / {update.Total}";
+
+        if (missing.Count == 0)
+        {
+            UnmappedText.Text = string.Empty;
+            UnmappedBanner.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            UnmappedText.Text = $"当前乐器缺少键位：{string.Join("  ", missing)}";
+            UnmappedBanner.Visibility = Visibility.Visible;
+        }
 
         var newChipEntries = new List<ChipVisual>();
         var fallbackEntryOffset = SyncChips(newStart, newEnd, isFirstLoad, newChipEntries);
 
-        HintText.Foreground = HintBrush;
-        HintText.Text = DefaultHint;
-
+        HideToast();
         ApplyProgress(update.SatisfiedPressIndices, [], animatePress: false);
 
         UpdateChipLayout();
+        UpdateViewportSizing();
         ComputeScrollTarget(_satisfiedGlobal.Count, out var chipTarget, out var notationTarget);
         if (isFirstLoad)
         {
@@ -411,11 +444,6 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         OnUiThread(() => ApplyProgress(satisfiedPressIndices, heldKeys, animatePress: true));
     }
 
-    /// <summary>
-    /// 段内进度变化：状态面板给已弹完的按键打勾，画面上的提示圈换成
-    /// 「已弹完（绿、缩小变淡）／已按下（亮金、停在琴键上呼吸）／待按（青色锚圈 + 往外扩散的涟漪）」。
-    /// 每次都按当前状态整体重算，所以按错清空本段之后也能正确回到「待按」。
-    /// </summary>
     private void ApplyProgress(IReadOnlyList<int> satisfiedPressIndices, IReadOnlyList<char> heldKeys, bool animatePress = false)
     {
         if (_isClosing)
@@ -424,26 +452,12 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         }
 
         var previousSatisfiedCount = _satisfiedGlobal.Count;
-        var hadErrorFlash = _errorPressStart < _errorPressEndExclusive;
         _errorPressStart = 0;
         _errorPressEndExclusive = 0;
         _notationErrorTimer?.Stop();
 
         var satisfied = new HashSet<int>(satisfiedPressIndices);
         var held = heldKeys.Count == 0 ? null : new HashSet<char>(heldKeys);
-
-        foreach (var chip in _chips)
-        {
-            if (chip.Kind != ChipKind.Press || chip.IsPreview || chip.IsHistory)
-            {
-                continue;
-            }
-
-            var done = satisfied.Contains(chip.LocalIndex);
-            chip.Background = done ? ChipSatisfiedBrush : ChipPendingBrush;
-            chip.BorderBrush = done ? SatisfiedBrush : PendingRingBrush;
-            chip.Foreground = done ? ChipTextSatisfiedBrush : ChipTextPendingBrush;
-        }
 
         var activeLocal = -1;
         for (var i = 0; i < _segmentPresses.Length; i++)
@@ -462,10 +476,17 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
             _satisfiedGlobal.Add(_segmentFirstPressIndex + local);
         }
 
-        if (hadErrorFlash)
-        {
-            RestoreCurrentChipColors();
-        }
+        UpdateProgressPercent(satisfied.Count);
+
+        var activePress = activeLocal >= 0 && activeLocal < _segmentPresses.Length
+            ? _segmentPresses[activeLocal]
+            : null;
+        var activeKeys = activePress == null ? null : new HashSet<char>(activePress.Keys);
+        var isCurrentChord = activePress != null && activePress.Keys.Length > 1;
+        _hasActiveChordHeld = isCurrentChord && held != null && activeKeys != null && activeKeys.Any(held.Contains);
+
+        // 1. 更新 1:1 圆角矩形键帽 + > 顺序箭头样式
+        ApplyChipStates(activeLocal);
 
         RefreshNotation();
 
@@ -495,23 +516,93 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
             }
         }
 
-        foreach (var visual in _keys.Values)
+        // 2. 统计本段内已正确按过的键（用于已按 1:1 固定保留不消失）
+        var satisfiedKeys = new HashSet<char>();
+        foreach (var doneIndex in satisfied)
         {
-            var order = FindCurrentOrder(visual.Key, satisfied);
-            if (order < 0)
+            if (doneIndex >= 0 && doneIndex < _segmentPresses.Length)
             {
-                // 这个键所参与的那次按键已经弹完了：留一个缩小的绿圈表示「按过了」
-                visual.SetSatisfied();
-            }
-            else if (held != null && held.Contains(visual.Key))
-            {
-                visual.SetHeld();
-            }
-            else
-            {
-                visual.SetActive();
+                foreach (var k in _segmentPresses[doneIndex].Keys)
+                {
+                    satisfiedKeys.Add(k);
+                }
             }
         }
+
+        // 3. 逐键更新琴键引导（渐进显现 / 原引导圈微幅内收 + 中心圆闪烁 / 已按 1:1 固定原位不消失）
+        var tickNow = Environment.TickCount64;
+        foreach (var visual in _keys.Values)
+        {
+            var key = visual.Key;
+
+            if (activeKeys != null && activeKeys.Contains(key))
+            {
+                var stepNumber = activeLocal + 1;
+                if (held != null && held.Contains(key))
+                {
+                    visual.SetChordPartial(stepNumber);
+                }
+                else
+                {
+                    visual.SetActive(stepNumber, isCurrentChord, tickNow);
+                }
+
+                continue;
+            }
+
+            if (!_progressiveReveal && !_strictOrder)
+            {
+                var unplayedOrder = FindCurrentOrder(key, satisfied);
+                if (unplayedOrder >= 0)
+                {
+                    if (held != null && held.Contains(key))
+                    {
+                        visual.SetChordPartial(unplayedOrder + 1);
+                    }
+                    else
+                    {
+                        var chord = _segmentPresses[unplayedOrder].Keys.Length > 1;
+                        visual.SetActive(unplayedOrder + 1, chord, tickNow);
+                    }
+
+                    continue;
+                }
+            }
+
+            if (!_progressiveReveal)
+            {
+                var upcomingOrder = FindCurrentOrder(key, satisfied);
+                if (upcomingOrder >= 0)
+                {
+                    visual.SetUpcoming(upcomingOrder + 1);
+                    continue;
+                }
+            }
+
+            if (satisfiedKeys.Contains(key))
+            {
+                if (_keepSatisfiedPinned)
+                {
+                    visual.SetPinnedSatisfied();
+                }
+                else
+                {
+                    visual.SetHidden();
+                }
+
+                continue;
+            }
+
+            visual.SetHidden();
+        }
+    }
+
+    private void UpdateProgressPercent(int satisfiedInSegment)
+    {
+        var total = Math.Max(1, _totalPressCount);
+        var done = Math.Clamp(_segmentFirstPressIndex + satisfiedInSegment, 0, total);
+        var ratio = done / (double)total;
+        ProgressPercentText.Text = $"{(int)Math.Round(ratio * 100)}%";
     }
 
     public void UpdateError(string wrongKeys, string rollbackHint, int errorPressStart, int errorPressEndExclusive)
@@ -529,11 +620,10 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         _errorPressStart = errorPressStart;
         _errorPressEndExclusive = Math.Max(errorPressStart, errorPressEndExclusive);
 
-        var action = string.IsNullOrEmpty(rollbackHint) ? "本段重新来一次" : rollbackHint;
-        HintText.Foreground = ErrorBrush;
-        HintText.Text = string.IsNullOrEmpty(wrongKeys)
+        var action = string.IsNullOrEmpty(rollbackHint) ? "本段重新开始" : rollbackHint;
+        ShowTransientToast(RedErrorBrush, RedErrorTextBrush, string.IsNullOrEmpty(wrongKeys)
             ? $"按错了，{action}"
-            : $"按错（{wrongKeys}），{action}";
+            : $"按错 {wrongKeys}，{action}", 1800);
 
         if (_errorPressStart < _errorPressEndExclusive)
         {
@@ -549,9 +639,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
                     continue;
                 }
 
-                chip.Background = ChipErrorBrush;
-                chip.BorderBrush = ErrorBrush;
-                chip.Foreground = ChipTextErrorBrush;
+                chip.ApplyError();
             }
         }
 
@@ -563,13 +651,11 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         var now = Environment.TickCount64;
         foreach (var visual in _keys.Values)
         {
-            if (visual.IsActive && IsKeyInErrorPresses(visual.Key))
+            if (visual.IsVisibleState && (_errorPressStart >= _errorPressEndExclusive || IsKeyInErrorPresses(visual.Key)))
             {
                 visual.FlashError(now);
             }
         }
-
-        ScheduleHintRestore();
     }
 
     private bool IsKeyInErrorPresses(char key)
@@ -587,7 +673,6 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         return false;
     }
 
-    /// <summary>玩家抢拍（段内顺序不对）：不清段、不报错，只提示当前该按的是哪一次按键</summary>
     public void UpdateOrderHint(string expectedKeys)
     {
         OnUiThread(() => UpdateOrderHintCore(expectedKeys));
@@ -600,9 +685,9 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
             return;
         }
 
-        ShowTransientHint(HeldRingBrush, string.IsNullOrEmpty(expectedKeys)
-            ? "按顺序弹：先弹前面还没弹完的那次按键"
-            : $"按顺序弹：先按 {expectedKeys}");
+        ShowTransientToast(BlueChordBrush, SlateDarkTextBrush, string.IsNullOrEmpty(expectedKeys)
+            ? "请按顺序弹奏当前高亮键"
+            : $"请先按 {expectedKeys}", 1600);
     }
 
     public void UpdateCompleted(string trackName)
@@ -617,11 +702,10 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
             return;
         }
 
-        HintText.Foreground = SatisfiedBrush;
-        HintText.Text = string.IsNullOrEmpty(trackName)
-            ? "整首曲子都弹完了！"
-            : $"《{trackName}》整首都弹完了！";
-
+        ProgressPercentText.Text = "100%";
+        ShowToast(BluePrimaryBrush, BluePrimaryBrush, string.IsNullOrEmpty(trackName)
+            ? "整首曲目已完成"
+            : $"《{trackName}》已完成");
         ClearRings();
     }
 
@@ -630,20 +714,9 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         OnUiThread(() => UpdateStoppedCore(reason));
     }
 
-    /// <summary>显示键位来源（自动识别到的分辨率/参数，或回退到配置参数的原因）</summary>
+    /// <summary>界面已去掉自动对齐诊断文本，保持极简。</summary>
     public void UpdateDetection(string text)
     {
-        OnUiThread(() => UpdateDetectionCore(text));
-    }
-
-    private void UpdateDetectionCore(string text)
-    {
-        if (_isClosing)
-        {
-            return;
-        }
-
-        DetectionText.Text = text ?? string.Empty;
     }
 
     private void UpdateStoppedCore(string reason)
@@ -653,9 +726,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
             return;
         }
 
-        HintText.Foreground = HintBrush;
-        HintText.Text = string.IsNullOrEmpty(reason) ? "练习模式已结束" : $"练习模式已结束：{reason}";
-
+        HideToast();
         _notationErrorTimer?.Stop();
         _errorPressStart = 0;
         _errorPressEndExclusive = 0;
@@ -692,7 +763,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         _isClosing = true;
         _renderTimer.Stop();
         _followTimer.Stop();
-        _hintTimer?.Stop();
+        _toastTimer?.Stop();
         _notationErrorTimer?.Stop();
     }
 
@@ -701,9 +772,6 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         ExitRequested?.Invoke();
     }
 
-    /// <summary>
-    /// 找出这个键「还没弹完」的那次按键的段内序号；都弹完了（或本段里没有这个键）返回 -1。
-    /// </summary>
     private int FindCurrentOrder(char key, HashSet<int> satisfied)
     {
         for (var i = 0; i < _segmentPresses.Length; i++)
@@ -727,19 +795,15 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         _keys.Clear();
     }
 
-    /// <summary>
-    /// 按当前段落（以及现场微调后的位置）重建提示圈：本段要按的每个键一个圈。
-    /// </summary>
     private void RebuildRings(IReadOnlyDictionary<char, GuidedKeyPosition> positions)
     {
         ClearRings();
 
-        var thickness = Math.Max(1.5, (KeyLayout?.RingThickness ?? 3.2) * LayoutScale);
+        var thickness = Math.Max(2.0, (KeyLayout?.RingThickness ?? 3.8) * LayoutScale);
         foreach (var key in _segmentPresses.SelectMany(p => p.Keys).Distinct())
         {
             if (!positions.TryGetValue(key, out var position))
             {
-                // 当前乐器没有这个键：不画圈，由状态面板里的提示列出来
                 continue;
             }
 
@@ -749,9 +813,6 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         }
     }
 
-    /// <summary>
-    /// 把窗口贴到游戏客户区上（与 HtmlMaskWindow 的定位方式一致）。
-    /// </summary>
     private void UpdateBounds()
     {
         if (_gameHandle == 0)
@@ -776,9 +837,6 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         FitStatusPanel();
     }
 
-    /// <summary>
-    /// 游戏窗口被移动 / 缩放时跟随，并保证自己始终在最上层。
-    /// </summary>
     private void FollowGameWindow()
     {
         if (_gameHandle == 0 || _isClosing)
@@ -807,10 +865,6 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         }
     }
 
-    /// <summary>
-    /// 点击穿透 + 永不抢焦点：不接收鼠标，激活时也不会把游戏窗口顶下去
-    /// （用户要求「进入演奏后自动回到游戏界面」，覆盖层自己不能抢走前台）。
-    /// </summary>
     public void SetClickThrough(bool enabled)
     {
         var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
@@ -837,19 +891,30 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         User32.SetWindowLong(hwnd, User32.WindowLongFlags.GWL_EXSTYLE, (nint)value);
     }
 
-    /// <summary>
-    /// 面板宽度按窗口宽度收窄，避免在窄游戏窗口里溢出。
-    /// </summary>
     private void FitStatusPanel()
     {
-        var maxPanelWidth = Math.Max(240, Width - 80);
+        var maxPanelWidth = Math.Max(280, Width - 110);
         StatusPanel.MaxWidth = maxPanelWidth;
-        var contentWidth = Math.Clamp(maxPanelWidth - 38, 240, 960);
-        ChipViewport.Width = contentWidth;
-        KeyChips.Width = contentWidth;
+        _maxContentWidth = Math.Clamp(maxPanelWidth, 280, 960);
+        UpdateViewportSizing();
+        NotationHost.Width = _maxContentWidth;
+        NotationView.Width = Math.Max(240, _maxContentWidth - 18);
+    }
+
+    private void UpdateViewportSizing()
+    {
+        var desired = _maxContentWidth;
+        if (NotationMode == MusicNotationMode.None && _chips.Count > 0 && _chipsFallbackEndX > 0d)
+        {
+            // 没有乐谱且键帽总宽小于视口上限时，视口收缩贴合内容宽度，使一排 1:1 键帽严格水平居中
+            var lastPress = _chips.LastOrDefault(c => c.Kind == ChipKind.Press);
+            var trimmed = lastPress != null ? Math.Max(48d, _chipsFallbackEndX - MusicChipMetrics.ArrowSlotWidth) : _chipsFallbackEndX;
+            desired = Math.Min(_maxContentWidth, Math.Max(48d, trimmed + 8d));
+        }
+
+        ChipViewport.Width = desired;
+        KeyChips.Width = desired;
         KeyChips.Height = ChipViewport.Height;
-        NotationHost.Width = contentWidth;
-        NotationView.Width = contentWidth;
     }
 
     private void ResetChipStream(int startPressIndex)
@@ -951,6 +1016,8 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
             _chipsLoadedEndExclusive = index + 1;
         }
 
+        RefreshLastArrowVisibility();
+
         if (!hasExisting || newEntries.Count == 0)
         {
             return 0d;
@@ -958,6 +1025,27 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
 
         var viewportWidth = ResolveChipViewportWidth();
         return viewportWidth > 0d ? Math.Max(0d, viewportWidth - existingRightVisual) : 0d;
+    }
+
+    private void RefreshLastArrowVisibility()
+    {
+        var lastPressIdx = -1;
+        for (var i = _chips.Count - 1; i >= 0; i--)
+        {
+            if (_chips[i].Kind == ChipKind.Press)
+            {
+                lastPressIdx = i;
+                break;
+            }
+        }
+
+        for (var i = 0; i < _chips.Count; i++)
+        {
+            if (_chips[i].Kind == ChipKind.Press)
+            {
+                _chips[i].IsLast = i == lastPressIdx;
+            }
+        }
     }
 
     private bool TryGetLoadedPress(int index, out MusicGuidedPress press)
@@ -1256,7 +1344,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
                 {
                     if (NotationView.TryGetPressCenterX(chip.GlobalIndex, out var centerX))
                     {
-                        left = centerX - chip.VisualWidth / 2d;
+                        left = centerX - chip.BoxWidth / 2d;
                     }
                 }
                 else if (chip.MeasureIndex >= 0
@@ -1398,6 +1486,14 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
 
     private void RestoreCurrentChipColors()
     {
+        var activeLocal = _activePressIndex >= _segmentFirstPressIndex
+            ? _activePressIndex - _segmentFirstPressIndex
+            : -1;
+        ApplyChipStates(activeLocal);
+    }
+
+    private void ApplyChipStates(int activeLocal)
+    {
         var segmentEnd = _segmentFirstPressIndex + _segmentPresses.Length;
         foreach (var chip in _chips)
         {
@@ -1406,42 +1502,75 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
                 continue;
             }
 
-            var isHistory = chip.GlobalIndex < _segmentFirstPressIndex;
-            var isCurrent = !isHistory && chip.GlobalIndex < segmentEnd;
-            var isPreview = !isHistory && !isCurrent;
-            if (!isCurrent)
+            var isHistory = chip.IsHistory || chip.GlobalIndex < _segmentFirstPressIndex;
+            var isPreview = chip.IsPreview || chip.GlobalIndex >= segmentEnd;
+            if (isHistory)
             {
-                chip.SetRole(-1, isPreview, isHistory);
-                continue;
+                chip.ApplySatisfied();
             }
-
-            var done = _satisfiedGlobal.Contains(chip.GlobalIndex);
-            chip.Background = done ? ChipSatisfiedBrush : ChipPendingBrush;
-            chip.BorderBrush = done ? SatisfiedBrush : PendingRingBrush;
-            chip.Foreground = done ? ChipTextSatisfiedBrush : ChipTextPendingBrush;
+            else if (isPreview)
+            {
+                chip.ApplyPreview();
+            }
+            else if (_satisfiedGlobal.Contains(chip.GlobalIndex))
+            {
+                chip.ApplySatisfied();
+            }
+            else if (chip.LocalIndex == activeLocal)
+            {
+                chip.ApplyActive(_hasActiveChordHeld);
+            }
+            else if (!_progressiveReveal && !_strictOrder)
+            {
+                chip.ApplyActive(false);
+            }
+            else
+            {
+                chip.ApplyUpcoming();
+            }
         }
     }
 
-    private void ScheduleHintRestore()
+    private void ShowToast(Brush indicatorBrush, Brush textBrush, string text)
     {
-        var restore = new DispatcherTimer { Interval = ErrorFlashDuration };
-        restore.Tick += (_, _) =>
-        {
-            restore.Stop();
-            if (!_isClosing)
-            {
-                HintText.Foreground = HintBrush;
-            }
-        };
-        restore.Start();
+        _toastTimer?.Stop();
+        HintIndicator.Background = indicatorBrush;
+        HintText.Foreground = textBrush;
+        HintText.Text = text;
+        ToastBanner.Visibility = Visibility.Visible;
     }
 
-    /// <summary>
-    /// 游戏是否在前台（结果缓存 <see cref="GameActiveCheckInterval"/> 毫秒，避免每帧查一次进程名）。
-    ///
-    /// 覆盖层是置顶且点击穿透的，玩家随时可能切到别的程序；这时按下的 Esc / Ctrl 组合键都不该
-    /// 作用到练习会话上，否则在别处关个对话框就把整个练习会话退掉了。
-    /// </summary>
+    private void ShowTransientToast(Brush indicatorBrush, Brush textBrush, string text, int durationMs = 2200)
+    {
+        ShowToast(indicatorBrush, textBrush, text);
+
+        _toastTimer ??= CreateToastTimer();
+        _toastTimer.Stop();
+        _toastTimer.Interval = TimeSpan.FromMilliseconds(durationMs);
+        _toastTimer.Start();
+    }
+
+    private void HideToast()
+    {
+        _toastTimer?.Stop();
+        ToastBanner.Visibility = Visibility.Collapsed;
+        HintText.Text = string.Empty;
+    }
+
+    private DispatcherTimer CreateToastTimer()
+    {
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2200) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (!_isClosing)
+            {
+                ToastBanner.Visibility = Visibility.Collapsed;
+            }
+        };
+        return timer;
+    }
+
     private bool IsGameActive()
     {
         var now = Environment.TickCount64;
@@ -1455,9 +1584,6 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         return _gameActiveCached;
     }
 
-    /// <summary>
-    /// 每帧刷新：让每个待按的键上的锚圈呼吸、涟漪往外扩散淡出。
-    /// </summary>
     private void RenderFrame()
     {
         if (_isClosing || _isRendering)
@@ -1478,8 +1604,6 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
 
     private void RenderFrameCore()
     {
-        // 窗口是点击穿透的、拿不到键盘焦点，所以用异步键状态检测来支持 Esc 退出与现场微调。
-        // 只在游戏处于前台时才认这些热键：切到别的程序后按 Esc / Ctrl 不该影响练习会话。
         var gameActive = IsGameActive();
         if (gameActive && IsKeyDown((int)User32.VK.VK_ESCAPE))
         {
@@ -1504,7 +1628,6 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
             return;
         }
 
-        // 游戏窗口在会话进行中被移动 / 缩放时，让会话把键位重新算一遍。
         PumpSession();
         if (_isClosing)
         {
@@ -1519,8 +1642,8 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
             return;
         }
 
-        var period = Math.Max(200, ContractionPeriod.TotalMilliseconds);
-        var phase = (now - _contractionStart) / period;
+        var period = Math.Max(200, PulsePeriod.TotalMilliseconds);
+        var phase = (now - _pulseStart) / period;
 
         foreach (var visual in _keys.Values)
         {
@@ -1528,9 +1651,6 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         }
     }
 
-    /// <summary>
-    /// 画布尺寸变化时让会话重新换算键位；会话回调本窗口，加个重入保护。
-    /// </summary>
     private void PumpSession()
     {
         if (_isPumping || _session == null)
@@ -1549,10 +1669,6 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         }
     }
 
-    /// <summary>
-    /// 现场微调提示圈位置：按住 Ctrl 再按方向键 / [ ] / , . / PgUp PgDn。
-    /// 只有「游戏在前台 + 按住 Ctrl」才响应，避免正常弹奏或切到别的程序时误触把键位改跑。
-    /// </summary>
     private void PollCalibration(bool gameActive)
     {
         if (KeyLayout == null || _isClosing || _session == null)
@@ -1560,10 +1676,11 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
             return;
         }
 
-        if (!gameActive || !IsKeyDown(VkControl))
+        var ctrlDown = gameActive && IsKeyDown(VkControl);
+        UpdateCalibrationFooterVisibility(ctrlDown);
+
+        if (!ctrlDown)
         {
-            // 不在游戏前台、或者 Ctrl 一松开就清掉按键记录，
-            // 避免下次按下被当成「还按着」而漏掉一次微调
             if (_downKeys.Count > 0)
             {
                 _downKeys.Clear();
@@ -1654,7 +1771,6 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         }
         else if (PressedOnce(VkR))
         {
-            // Ctrl+R：重新从游戏画面里识别琴键的实际位置（换分辨率、改窗口大小之后不用重开）
             RedetectKeys();
         }
         else if (PressedOnce(VkReturn))
@@ -1663,13 +1779,38 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         }
     }
 
-    /// <summary>
-    /// 重新识别键位：会话会先把覆盖层从屏幕上撤下来（免得把提示圈自己截进去），
-    /// 抓一帧游戏画面重新量，量到就写回键位参数并立刻重画。
-    ///
-    /// 抓帧与识别在会话里被放到后台线程（见 <see cref="MusicGuidedSession.RedetectKeysAsync"/>）：
-    /// 这里是键盘钩子回调所在的 UI 线程，同步等着识别完成会把按键回调堵住，也会把覆盖层的定时器卡住。
-    /// </summary>
+    private void UpdateCalibrationFooterVisibility(bool visible)
+    {
+        if (_calibrationOverlayVisible == visible)
+        {
+            return;
+        }
+
+        _calibrationOverlayVisible = visible;
+        if (visible)
+        {
+            RefreshCalibrationCoordText();
+            CalibrationFooter.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            CalibrationFooter.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void RefreshCalibrationCoordText()
+    {
+        var layout = KeyLayout;
+        if (layout == null)
+        {
+            return;
+        }
+
+        CalibrationCoordText.Text =
+            $"X {layout.BaseX:0.0}  Y {layout.BaseY:0.0}  ·  键距 {layout.ColumnSpacing:0.0}  ·  "
+            + $"排距 {layout.RowSpacing:0.0}  ·  缩进 {layout.RowIndent:0.0}  ·  半径 {layout.RingRadius:0.0}（自动保存）";
+    }
+
     private async void RedetectKeys()
     {
         if (_isPumping || _session == null)
@@ -1682,9 +1823,12 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         {
             if (!await _session.RedetectKeysAsync())
             {
-                HintText.Foreground = HintBrush;
-                HintText.Text = "没能从画面里认出琴键，仍按当前参数画圈";
-                ScheduleHintRestore();
+                ShowTransientToast(BlueChordBrush, SlateDarkTextBrush, "未在当前画面中识别到琴键，保留现有参数", 2200);
+            }
+            else
+            {
+                RefreshCalibrationCoordText();
+                ShowTransientToast(BluePrimaryBrush, SlateDarkTextBrush, "已重新识别琴键位置", 1800);
             }
         }
         catch (Exception ex)
@@ -1697,11 +1841,6 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         }
     }
 
-    /// <summary>
-    /// 微调生效：让会话按新参数重算位置并重画当前段（圈立刻跟着走），
-    /// 并把当前数值显示在状态面板上。布局配置是 ObservableObject，
-    /// 它的属性变更会被全局配置追踪器捕获并自动保存到 config.json。
-    /// </summary>
     private void ApplyCalibration()
     {
         if (_isPumping || _session == null)
@@ -1709,8 +1848,6 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
             return;
         }
 
-        // 记下「这套数字是玩家自己调的」：下次开始练习就不要再自动识别把它们覆盖掉
-        // （用户要求：手动微调保存后，下次打开还是上次调好的位置）。
         if (KeyLayout != null)
         {
             KeyLayout.ManualCalibrated = true;
@@ -1726,6 +1863,7 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
             _isPumping = false;
         }
 
+        RefreshCalibrationCoordText();
         ShowCalibrationStatus();
     }
 
@@ -1737,41 +1875,15 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
             return;
         }
 
-        ShowTransientHint(AccentBrush, $"键位：X {layout.BaseX:0}  Y {layout.BaseY:0} · 键距 {layout.ColumnSpacing:0} · "
-                                       + $"排距 {layout.RowSpacing:0} · 缩进 {layout.RowIndent:0} · 圈 {layout.RingRadius:0}（已自动保存，下次打开沿用）");
+        RefreshCalibrationCoordText();
+        ShowTransientToast(BlueBrightBrush, SlateDarkTextBrush,
+            $"已保存微调：X {layout.BaseX:0}  Y {layout.BaseY:0} · 键距 {layout.ColumnSpacing:0} · 排距 {layout.RowSpacing:0} · 半径 {layout.RingRadius:0}",
+            2200);
     }
 
-    /// <summary>在提示行上显示一句话，几秒后自动恢复成默认提示</summary>
-    private void ShowTransientHint(Brush brush, string text)
-    {
-        HintText.Foreground = brush;
-        HintText.Text = text;
-
-        _hintTimer ??= CreateHintTimer();
-        _hintTimer.Stop();
-        _hintTimer.Start();
-    }
-
-    private DispatcherTimer CreateHintTimer()
-    {
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-        timer.Tick += (_, _) =>
-        {
-            timer.Stop();
-            if (!_isClosing)
-            {
-                HintText.Foreground = HintBrush;
-                HintText.Text = DefaultHint;
-            }
-        };
-        return timer;
-    }
-
-    /// <summary>异步键状态：这个键现在按着吗</summary>
     private static bool IsKeyDown(int virtualKey)
         => (User32.GetAsyncKeyState(virtualKey) & 0x8000) != 0;
 
-    /// <summary>只在「刚按下」的那一帧返回 true（长按不会连续触发）</summary>
     private bool PressedOnce(int virtualKey)
     {
         if (!IsKeyDown(virtualKey))
@@ -1783,156 +1895,292 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         return _downKeys.Add(virtualKey);
     }
 
-    /// <summary>提示圈的四种状态</summary>
-    private enum KeyState
+    private enum KeyVisualState
     {
-        /// <summary>不在本段里</summary>
-        Idle,
-
-        /// <summary>本段要按，还没按</summary>
-        Pending,
-
-        /// <summary>和弦里已经按住，但这次按键还没按全</summary>
-        Held,
-
-        /// <summary>这一次按键已经弹对</summary>
-        Satisfied
+        Hidden,
+        Upcoming,
+        Active,
+        ChordPartial,
+        PinnedSatisfied
     }
 
     /// <summary>
-    /// 一个提示圈 = 套在琴键边缘上的「锚圈」+ 一圈向外扩散的涟漪。
-    ///
-    /// 锚圈不做收缩动画：它就停在琴键边缘上（半径 = 实测的琴键按钮半径），随时都能看出有没有套准，
-    /// 不会出现「圈缩到一半、看不出到底该套哪」的情况；「该按了」由从锚圈往外扩散淡出的涟漪表达。
-    /// 锚圈是深色描边 + 高饱和亮色细环两层，压在米白琴键上也够显眼。
-    ///
-    /// 圈在最下方留了一个缺口（<see cref="GapHalfAngle"/>）：原神琴键按钮的底部压着唱名
-    /// （do / re / mi …）和键位字母块，整圆会从它们上面划过去，留出口之后圈只贴着按钮的边缘，
-    /// 挡住了键位就看不清该按哪个了。
+    /// 单个琴键上的灰白蓝引导 UI：
+    /// - 原本的 270° 主引导圆弧（底部留 45° 缺口）：待按时直接向音符中心微幅内收（1.02 <-> 0.91）；
+    /// - 琴键中心半透明圆形柔光：待按时与内收同步一闪一闪，直观提示要按的键；
+    /// - 12 点钟方向 1:1 小圆角正方形微标：待按显示步骤号，正确按下后切换矢量对勾并 1:1 固定在原位不消失。
     /// </summary>
     private sealed class KeyVisual
     {
-        /// <summary>底部缺口半角（度）：不画的部分 = 正下方 ± 这个角度</summary>
         private const double GapHalfAngle = 45d;
 
-        /// <summary>锚圈：深色描边 + 亮色细环（始终停在琴键边缘）</summary>
-        private readonly List<RingShape> _anchor = [];
+        private readonly List<RingShape> _ring = [];
+        private readonly ScaleTransform _ringScale = new(1, 1);
+        private readonly ScaleTransform _centerDotScale = new(1, 1);
+        private readonly ScaleTransform _badgeScale = new(1, 1);
 
-        /// <summary>涟漪：从锚圈往外扩散淡出的亮色圈</summary>
-        private readonly List<RingShape> _ripple = [];
+        private readonly Ellipse _centerDot;
+        private readonly Border _badgeBorder;
+        private readonly TextBlock _badgeOrderText;
+        private readonly Viewbox _badgeCheckBox;
+        private readonly Path _badgeCheckPath;
 
-        private readonly ScaleTransform _anchorScale = new(1, 1);
-        private readonly ScaleTransform _rippleScale = new(1, 1);
-
-        private KeyState _state = KeyState.Pending;
+        private KeyVisualState _state = KeyVisualState.Hidden;
+        private int _stepNumber;
+        private bool _isChord;
+        private long _revealStart = -1;
         private long _errorStart = -1;
 
         public KeyVisual(char key, GuidedKeyPosition position, double thickness)
         {
             Key = key;
 
-            var radius = Math.Max(6, position.Size / 2);
-            var box = radius * 2 * 1.9;
+            var radius = Math.Max(8, position.Size / 2);
+            var box = radius * 2 * 1.7;
 
             Root = new Canvas
             {
                 Width = box,
                 Height = box,
-                IsHitTestVisible = false
+                IsHitTestVisible = false,
+                Opacity = 0
             };
             Canvas.SetLeft(Root, position.X - box / 2);
             Canvas.SetTop(Root, position.Y - box / 2);
 
             var center = box / 2;
 
-            var anchorHost = CreateLayer(box, _anchorScale);
-            AddArc(anchorHost, _anchor, center, radius, thickness * 2.4, RingHaloBrush, 0.45, false);
-            AddArc(anchorHost, _anchor, center, radius, thickness, PendingRingBrush, 1);
-            Root.Children.Add(anchorHost);
+            // 1. 要按键正中央半透明圆形（待按时一闪一闪）
+            var dotDiameter = Math.Max(14, radius * 1.18);
+            _centerDot = new Ellipse
+            {
+                Width = dotDiameter,
+                Height = dotDiameter,
+                Fill = CenterBlinkFillBrush,
+                Stroke = CenterBlinkStrokeBrush,
+                StrokeThickness = 1.2,
+                Opacity = 0,
+                IsHitTestVisible = false,
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = _centerDotScale
+            };
+            Canvas.SetLeft(_centerDot, center - dotDiameter / 2);
+            Canvas.SetTop(_centerDot, center - dotDiameter / 2);
+            Root.Children.Add(_centerDot);
 
-            var rippleHost = CreateLayer(box, _rippleScale);
-            AddArc(rippleHost, _ripple, center, radius, Math.Max(2, thickness * 1.6), PendingRingBrush, 0.6,
-                true, new BlurEffect { Radius = Math.Max(3, thickness * 2.2), KernelType = KernelType.Gaussian });
-            Root.Children.Add(rippleHost);
+            // 2. 原本的 270° 主引导圆弧（待按时向音符中心微幅内收，按对后 1:1 原位固定不消失）
+            var ringHost = CreateLayer(box, _ringScale);
+            AddArc(ringHost, _ring, center, radius, thickness * 2.25, RingHaloBrush, 0.52, false);
+            AddArc(ringHost, _ring, center, radius, thickness, BlueBrightBrush, 1.0, true);
+            Root.Children.Add(ringHost);
+
+            // 3. 12 点钟方向 1:1 小圆角正方形微标
+            var badgeSize = Math.Clamp(radius * 0.42, 18, 26);
+            _badgeOrderText = new TextBlock
+            {
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas, Segoe UI"),
+                FontSize = Math.Clamp(badgeSize * 0.54, 9.5, 13.5),
+                FontWeight = FontWeights.Bold,
+                Foreground = BluePrimaryBrush,
+                Text = string.Empty
+            };
+
+            _badgeCheckPath = new Path
+            {
+                Data = CheckGlyphGeometry,
+                Stroke = BluePrimaryBrush,
+                StrokeThickness = 2.8,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round
+            };
+            _badgeCheckBox = new Viewbox
+            {
+                Width = badgeSize * 0.56,
+                Height = badgeSize * 0.56,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed,
+                Child = _badgeCheckPath
+            };
+
+            var badgeContent = new Grid();
+            badgeContent.Children.Add(_badgeOrderText);
+            badgeContent.Children.Add(_badgeCheckBox);
+
+            _badgeBorder = new Border
+            {
+                Width = badgeSize,
+                Height = badgeSize,
+                CornerRadius = new CornerRadius(5),
+                Background = BadgeActiveBgBrush,
+                BorderBrush = BluePrimaryBrush,
+                BorderThickness = new Thickness(1.4),
+                Child = badgeContent,
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = _badgeScale,
+                Effect = new DropShadowEffect
+                {
+                    BlurRadius = 7,
+                    ShadowDepth = 1.5,
+                    Direction = 270,
+                    Opacity = 0.35,
+                    Color = Color.FromRgb(0x0F, 0x17, 0x2A)
+                }
+            };
+
+            Canvas.SetLeft(_badgeBorder, center - badgeSize / 2);
+            Canvas.SetTop(_badgeBorder, center - radius - badgeSize * 0.62);
+            Root.Children.Add(_badgeBorder);
         }
 
         public char Key { get; }
 
         public Canvas Root { get; }
 
-        public bool IsActive => _state != KeyState.Idle;
+        public bool IsVisibleState => _state != KeyVisualState.Hidden;
 
-        public void SetIdle()
+        public void SetHidden()
         {
-            _state = KeyState.Idle;
-            Repaint();
+            _state = KeyVisualState.Hidden;
+            _errorStart = -1;
+            _revealStart = -1;
+            Root.Opacity = 0;
+            _centerDot.Opacity = 0;
         }
 
-        public void SetActive()
+        public void SetUpcoming(int stepNumber)
         {
-            _state = KeyState.Pending;
+            _state = KeyVisualState.Upcoming;
+            _stepNumber = stepNumber;
+            _isChord = false;
             _errorStart = -1;
-            Repaint();
+            _revealStart = -1;
+            ApplyStaticVisual();
         }
 
-        public void SetHeld()
+        public void SetActive(int stepNumber, bool isChord, long now)
         {
-            _state = KeyState.Held;
+            var needsReveal = _state != KeyVisualState.Active || _stepNumber != stepNumber;
+            _state = KeyVisualState.Active;
+            _stepNumber = stepNumber;
+            _isChord = isChord;
             _errorStart = -1;
-            Repaint();
+            if (needsReveal)
+            {
+                _revealStart = now;
+            }
+
+            ApplyStaticVisual();
         }
 
-        public void SetSatisfied()
+        public void SetChordPartial(int stepNumber)
         {
-            _state = KeyState.Satisfied;
+            _state = KeyVisualState.ChordPartial;
+            _stepNumber = stepNumber;
             _errorStart = -1;
-            Repaint();
+            _revealStart = -1;
+            ApplyStaticVisual();
+        }
+
+        public void SetPinnedSatisfied()
+        {
+            _state = KeyVisualState.PinnedSatisfied;
+            _errorStart = -1;
+            _revealStart = -1;
+            ApplyStaticVisual();
         }
 
         public void FlashError(long now)
         {
             _errorStart = now;
-            ApplyBrush(ErrorRingBrush);
-            SetLayerOpacity(_anchor, 1);
-            SetLayerOpacity(_ripple, 0.8);
-            _anchorScale.ScaleX = _anchorScale.ScaleY = 1.06;
-            _rippleScale.ScaleX = _rippleScale.ScaleY = 1.06;
+            ApplyBrush(RedErrorBrush);
+            _centerDot.Fill = RedErrorBrush;
+            _centerDot.Opacity = 0.28;
+            _badgeBorder.BorderBrush = RedErrorBrush;
+            _badgeOrderText.Foreground = RedErrorTextBrush;
+            SetLayerOpacity(_ring, 1.0);
+            _ringScale.ScaleX = _ringScale.ScaleY = 1.03;
             Root.Opacity = 1;
         }
 
-        /// <summary>按当前状态设置静态外观（不参与呼吸动画）</summary>
-        private void Repaint()
+        private void ApplyStaticVisual()
         {
-            if (_state == KeyState.Idle)
+            if (_state == KeyVisualState.Hidden)
             {
                 Root.Opacity = 0;
+                _centerDot.Opacity = 0;
                 return;
             }
 
-            Root.Opacity = 1;
-            ApplyBrush(_state switch
+            switch (_state)
             {
-                KeyState.Held => HeldRingBrush,
-                KeyState.Satisfied => SatisfiedRingBrush,
-                _ => PendingRingBrush
-            });
+                case KeyVisualState.Upcoming:
+                    Root.Opacity = 0.48;
+                    ApplyBrush(SlateUpcomingRingBrush);
+                    _ringScale.ScaleX = _ringScale.ScaleY = 1.0;
+                    _centerDot.Opacity = 0;
+                    _badgeScale.ScaleX = _badgeScale.ScaleY = 0.94;
+                    SetLayerOpacity(_ring, 0.72);
+                    _badgeBorder.Background = BadgeUpcomingBgBrush;
+                    _badgeBorder.BorderBrush = SlateUpcomingRingBrush;
+                    _badgeOrderText.Foreground = SlateDarkTextBrush;
+                    _badgeOrderText.Text = _stepNumber.ToString();
+                    _badgeOrderText.Visibility = Visibility.Visible;
+                    _badgeCheckBox.Visibility = Visibility.Collapsed;
+                    break;
 
-            // 已弹完：整圈缩小变淡，留个「按过了」的痕迹（绿色的淡淡一小圈）
-            var done = _state == KeyState.Satisfied;
-            var scale = done ? 0.62 : 1d;
-            _anchorScale.ScaleX = _anchorScale.ScaleY = scale;
-            _rippleScale.ScaleX = _rippleScale.ScaleY = scale;
-            SetLayerOpacity(_anchor, done ? 0.5 : 1);
-            SetLayerOpacity(_ripple, done ? 0.2 : 0);
+                case KeyVisualState.Active:
+                    Root.Opacity = 1.0;
+                    ApplyBrush(_isChord ? BlueSkyBrush : BlueBrightBrush);
+                    _centerDot.Fill = _isChord ? CenterChordFillBrush : CenterBlinkFillBrush;
+                    _badgeScale.ScaleX = _badgeScale.ScaleY = 1.0;
+                    SetLayerOpacity(_ring, 1.0);
+                    _badgeBorder.Background = BadgeActiveBgBrush;
+                    _badgeBorder.BorderBrush = _isChord ? BlueChordBrush : BluePrimaryBrush;
+                    _badgeOrderText.Foreground = _isChord ? BlueChordBrush : BluePrimaryBrush;
+                    _badgeOrderText.Text = _stepNumber.ToString();
+                    _badgeOrderText.Visibility = Visibility.Visible;
+                    _badgeCheckBox.Visibility = Visibility.Collapsed;
+                    break;
+
+                case KeyVisualState.ChordPartial:
+                    Root.Opacity = 1.0;
+                    ApplyBrush(BlueChordBrush);
+                    _ringScale.ScaleX = _ringScale.ScaleY = 1.0;
+                    _centerDot.Fill = CenterChordFillBrush;
+                    _centerDot.Opacity = 0.24;
+                    _centerDotScale.ScaleX = _centerDotScale.ScaleY = 1.0;
+                    _badgeScale.ScaleX = _badgeScale.ScaleY = 1.0;
+                    SetLayerOpacity(_ring, 1.0);
+                    _badgeBorder.Background = BadgeChordBgBrush;
+                    _badgeBorder.BorderBrush = BlueChordBrush;
+                    _badgeCheckPath.Stroke = BlueChordBrush;
+                    _badgeOrderText.Visibility = Visibility.Collapsed;
+                    _badgeCheckBox.Visibility = Visibility.Visible;
+                    break;
+
+                case KeyVisualState.PinnedSatisfied:
+                    Root.Opacity = 1.0;
+                    ApplyBrush(BlueSteelBrush);
+                    _ringScale.ScaleX = _ringScale.ScaleY = 1.0;
+                    _centerDot.Opacity = 0;
+                    _badgeScale.ScaleX = _badgeScale.ScaleY = 1.0;
+                    SetLayerOpacity(_ring, 0.90);
+                    _badgeBorder.Background = BadgePinnedBgBrush;
+                    _badgeBorder.BorderBrush = BlueSteelBrush;
+                    _badgeCheckPath.Stroke = BluePrimaryBrush;
+                    _badgeOrderText.Visibility = Visibility.Collapsed;
+                    _badgeCheckBox.Visibility = Visibility.Visible;
+                    break;
+            }
         }
 
-        /// <summary>
-        /// 每帧刷新。待按时锚圈原地轻轻呼吸、涟漪从锚圈往外扩散淡出；按住后锚圈呼吸、涟漪收起；
-        /// 红闪期间做一次心跳式脉冲。
-        /// </summary>
         public void Render(double phase, long now)
         {
-            if (_state == KeyState.Idle)
+            if (_state == KeyVisualState.Hidden)
             {
                 return;
             }
@@ -1942,51 +2190,57 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
                 if (now - _errorStart >= ErrorFlashDuration.TotalMilliseconds)
                 {
                     _errorStart = -1;
-                    Repaint();
+                    ApplyStaticVisual();
                     return;
                 }
 
-                var pulse = 1.06 + 0.06 * Math.Sin((now - _errorStart) / 55d);
-                _anchorScale.ScaleX = _anchorScale.ScaleY = pulse;
-                _rippleScale.ScaleX = _rippleScale.ScaleY = pulse;
+                var pulse = 1.02 + 0.04 * Math.Sin((now - _errorStart) / 55d);
+                _ringScale.ScaleX = _ringScale.ScaleY = pulse;
                 return;
             }
 
-            if (_state == KeyState.Satisfied)
+            if (_state != KeyVisualState.Active)
             {
                 return;
             }
 
-            if (_state == KeyState.Held)
+            if (_revealStart >= 0)
             {
-                // 已经按住：锚圈原地呼吸，不再往外扩散（等这一组和弦按全）
-                _anchorScale.ScaleX = _anchorScale.ScaleY = 1 + 0.03 * Math.Sin(phase * 4 * Math.PI);
-                SetLayerOpacity(_anchor, 1);
-                SetLayerOpacity(_ripple, 0);
-                return;
+                var elapsed = now - _revealStart;
+                if (elapsed >= RevealDurationMs)
+                {
+                    _revealStart = -1;
+                    Root.Opacity = 1.0;
+                    _badgeScale.ScaleX = _badgeScale.ScaleY = 1.0;
+                }
+                else
+                {
+                    var t = Math.Clamp(elapsed / RevealDurationMs, 0, 1);
+                    var eased = 1 - Math.Pow(1 - t, 3);
+                    Root.Opacity = eased;
+                    _badgeScale.ScaleX = _badgeScale.ScaleY = 0.85 + 0.15 * eased;
+                }
+            }
+            else
+            {
+                Root.Opacity = 1.0;
             }
 
-            // 待按：锚圈始终标在琴键上（轻微呼吸），涟漪从锚圈往外扩散并淡出，提示「现在按」
-            var breath = 0.5 + 0.5 * Math.Sin(phase * 2 * Math.PI);
-            _anchorScale.ScaleX = _anchorScale.ScaleY = 1 + 0.015 * breath;
-            SetLayerOpacity(_anchor, 0.8 + 0.2 * breath);
+            // 1. 原引导圈向音符微幅内收（1.02 <-> 0.91）
+            var wave = 0.5 - 0.5 * Math.Cos(phase * 2 * Math.PI);
+            var inwardScale = InwardMaxScale - (InwardMaxScale - InwardMinScale) * wave;
+            _ringScale.ScaleX = _ringScale.ScaleY = inwardScale;
+            SetLayerOpacity(_ring, 0.86 + 0.14 * wave);
 
-            var cycle = phase - Math.Floor(phase);
-            var grow = 1 + 0.32 * cycle;
-            _rippleScale.ScaleX = _rippleScale.ScaleY = grow;
-            var fade = cycle < 0.15 ? cycle / 0.15 : 1 - (cycle - 0.15) / 0.85;
-            SetLayerOpacity(_ripple, fade);
+            // 2. 要按键正中央半透明圆形同步一闪一闪
+            _centerDot.Opacity = 0.08 + 0.38 * wave;
+            var dotScale = 0.92 + 0.10 * wave;
+            _centerDotScale.ScaleX = _centerDotScale.ScaleY = dotScale;
         }
 
-        /// <summary>换整套圈的颜色（深色描边不跟着变，它只负责压底色）</summary>
         private void ApplyBrush(Brush brush)
         {
-            foreach (var shape in _anchor.Where(x => x.Tinted))
-            {
-                shape.Shape.Stroke = brush;
-            }
-
-            foreach (var shape in _ripple.Where(x => x.Tinted))
+            foreach (var shape in _ring.Where(x => x.Tinted))
             {
                 shape.Shape.Stroke = brush;
             }
@@ -2000,7 +2254,6 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
             }
         }
 
-        /// <summary>一层圈：一个按圆心对齐、可整体缩放的画布</summary>
         private static Canvas CreateLayer(double size, ScaleTransform scale)
         {
             return new Canvas
@@ -2013,12 +2266,8 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
             };
         }
 
-        /// <summary>
-        /// 画一段圆弧（底部留缺口）。角度按 WPF 画布算：y 轴向下，90° 正好是正下方，
-        /// 缺口 = 90°±<see cref="GapHalfAngle"/>，其余 270° 用一条大弧补上。
-        /// </summary>
         private static void AddArc(Canvas host, List<RingShape> layer, double center, double radius,
-            double thickness, Brush brush, double opacity, bool tinted = true, Effect? effect = null)
+            double thickness, Brush brush, double opacity, bool tinted = true)
         {
             var gap = GapHalfAngle * Math.PI / 180d;
             var startAngle = Math.PI / 2 + gap;
@@ -2048,10 +2297,6 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
                 Opacity = opacity,
                 IsHitTestVisible = false
             };
-            if (effect != null)
-            {
-                path.Effect = effect;
-            }
 
             host.Children.Add(path);
             layer.Add(new RingShape(path, opacity, tinted));
@@ -2061,15 +2306,21 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
     }
 
     /// <summary>
-    /// 状态面板上的键位方块。宽度自适应：和弦的文本是 "E + T" 这种，比单键长得多，
-    /// 字号按文本长度降一档，保证整段的键位都能完整显示出来。
-    /// 同一集合里还混排小节线，靠 Kind 控制模板里哪一部分显示。
+    /// 顶部独立 1:1 圆角矩形键帽 + 右侧 > 顺序箭头（或小节线）。
     /// </summary>
     private sealed class ChipVisual : INotifyPropertyChanged
     {
-        private Brush _background = ChipPendingBrush;
-        private Brush _borderBrush = PendingRingBrush;
-        private Brush _foreground = ChipTextPendingBrush;
+        private Brush _background = ChipUpcomingBgBrush;
+        private Brush _borderBrush = ChipUpcomingBorderBrush;
+        private Thickness _borderThickness = ChipNormalBorderThickness;
+        private Brush _foreground = ChipUpcomingTextBrush;
+        private Brush _accentBarBrush = BlueBrightBrush;
+        private Visibility _accentBarVisibility = Visibility.Collapsed;
+        private Visibility _checkVisibility = Visibility.Collapsed;
+        private double _cardOpacity = 0.88;
+        private Brush _arrowBrush = ArrowUpcomingBrush;
+        private double _arrowOpacity = 0.72;
+        private bool _isLast;
         private double _canvasLeft;
 
         public event PropertyChangedEventHandler? PropertyChanged;
@@ -2082,19 +2333,34 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
 
         public bool IsHistory { get; private set; }
 
-        /// <summary>该按键在整首曲目中的全局序号，用于对齐流式滚动窗口</summary>
         public int GlobalIndex { get; init; } = -1;
 
         public int LocalIndex { get; private set; } = -1;
 
         public int MeasureIndex { get; init; } = -1;
 
-        /// <summary>单键 19，两三个键的和弦 15，更长的和弦 13</summary>
         public double FontSize { get; init; } = 19;
+
+        public double BoxWidth { get; init; } = MusicChipMetrics.PressBoxSize;
 
         public double VisualWidth { get; init; } = MusicChipMetrics.MeasureBarWidth;
 
         public double FallbackX { get; set; }
+
+        public bool IsLast
+        {
+            get => _isLast;
+            set
+            {
+                if (_isLast == value)
+                {
+                    return;
+                }
+
+                _isLast = value;
+                OnPropertyChanged(nameof(ArrowVisibility));
+            }
+        }
 
         public double CanvasLeft
         {
@@ -2116,51 +2382,68 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
         public Brush Background
         {
             get => _background;
-            set
-            {
-                if (ReferenceEquals(_background, value))
-                {
-                    return;
-                }
-
-                _background = value;
-                OnPropertyChanged(nameof(Background));
-            }
+            private set { if (!ReferenceEquals(_background, value)) { _background = value; OnPropertyChanged(nameof(Background)); } }
         }
 
         public Brush BorderBrush
         {
             get => _borderBrush;
-            set
-            {
-                if (ReferenceEquals(_borderBrush, value))
-                {
-                    return;
-                }
+            private set { if (!ReferenceEquals(_borderBrush, value)) { _borderBrush = value; OnPropertyChanged(nameof(BorderBrush)); } }
+        }
 
-                _borderBrush = value;
-                OnPropertyChanged(nameof(BorderBrush));
-            }
+        public Thickness BorderThickness
+        {
+            get => _borderThickness;
+            private set { if (_borderThickness != value) { _borderThickness = value; OnPropertyChanged(nameof(BorderThickness)); } }
         }
 
         public Brush Foreground
         {
             get => _foreground;
-            set
-            {
-                if (ReferenceEquals(_foreground, value))
-                {
-                    return;
-                }
+            private set { if (!ReferenceEquals(_foreground, value)) { _foreground = value; OnPropertyChanged(nameof(Foreground)); } }
+        }
 
-                _foreground = value;
-                OnPropertyChanged(nameof(Foreground));
-            }
+        public Brush AccentBarBrush
+        {
+            get => _accentBarBrush;
+            private set { if (!ReferenceEquals(_accentBarBrush, value)) { _accentBarBrush = value; OnPropertyChanged(nameof(AccentBarBrush)); } }
+        }
+
+        public Visibility AccentBarVisibility
+        {
+            get => _accentBarVisibility;
+            private set { if (_accentBarVisibility != value) { _accentBarVisibility = value; OnPropertyChanged(nameof(AccentBarVisibility)); } }
+        }
+
+        public Visibility CheckVisibility
+        {
+            get => _checkVisibility;
+            private set { if (_checkVisibility != value) { _checkVisibility = value; OnPropertyChanged(nameof(CheckVisibility)); } }
+        }
+
+        public double CardOpacity
+        {
+            get => _cardOpacity;
+            private set { if (Math.Abs(_cardOpacity - value) > 0.001d) { _cardOpacity = value; OnPropertyChanged(nameof(CardOpacity)); } }
+        }
+
+        public Brush ArrowBrush
+        {
+            get => _arrowBrush;
+            private set { if (!ReferenceEquals(_arrowBrush, value)) { _arrowBrush = value; OnPropertyChanged(nameof(ArrowBrush)); } }
+        }
+
+        public double ArrowOpacity
+        {
+            get => _arrowOpacity;
+            private set { if (Math.Abs(_arrowOpacity - value) > 0.001d) { _arrowOpacity = value; OnPropertyChanged(nameof(ArrowOpacity)); } }
         }
 
         public Visibility ChipVisibility => Kind == ChipKind.Press ? Visibility.Visible : Visibility.Collapsed;
 
         public Visibility BarVisibility => Kind == ChipKind.MeasureBar ? Visibility.Visible : Visibility.Collapsed;
+
+        public Visibility ArrowVisibility => Kind == ChipKind.Press && !_isLast ? Visibility.Visible : Visibility.Collapsed;
 
         public void SetRole(int localIndex, bool isPreview, bool isHistory)
         {
@@ -2169,22 +2452,86 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
             IsHistory = isHistory;
             if (isHistory)
             {
-                Background = ChipSatisfiedBrush;
-                BorderBrush = SatisfiedBrush;
-                Foreground = ChipTextSatisfiedBrush;
+                ApplySatisfied();
             }
             else if (isPreview)
             {
-                Background = ChipPreviewBackgroundBrush;
-                BorderBrush = ChipPreviewBorderBrush;
-                Foreground = ChipPreviewTextBrush;
+                ApplyPreview();
             }
             else
             {
-                Background = ChipPendingBrush;
-                BorderBrush = PendingRingBrush;
-                Foreground = ChipTextPendingBrush;
+                ApplyUpcoming();
             }
+        }
+
+        public void ApplyUpcoming()
+        {
+            Background = ChipUpcomingBgBrush;
+            BorderBrush = ChipUpcomingBorderBrush;
+            BorderThickness = ChipNormalBorderThickness;
+            Foreground = ChipUpcomingTextBrush;
+            AccentBarBrush = BlueBrightBrush;
+            AccentBarVisibility = Visibility.Collapsed;
+            CheckVisibility = Visibility.Collapsed;
+            CardOpacity = 0.88;
+            ArrowBrush = ArrowUpcomingBrush;
+            ArrowOpacity = 0.72;
+        }
+
+        public void ApplyPreview()
+        {
+            Background = ChipPreviewBgBrush;
+            BorderBrush = ChipPreviewBorderBrush;
+            BorderThickness = ChipNormalBorderThickness;
+            Foreground = ChipPreviewTextBrush;
+            AccentBarBrush = BlueBrightBrush;
+            AccentBarVisibility = Visibility.Collapsed;
+            CheckVisibility = Visibility.Collapsed;
+            CardOpacity = 0.68;
+            ArrowBrush = ArrowUpcomingBrush;
+            ArrowOpacity = 0.45;
+        }
+
+        public void ApplyActive(bool hasPartialChordHit)
+        {
+            Background = hasPartialChordHit ? ChipChordBgBrush : ChipActiveBgBrush;
+            BorderBrush = hasPartialChordHit ? ChipChordBorderBrush : ChipActiveBorderBrush;
+            BorderThickness = ChipActiveBorderThickness;
+            Foreground = hasPartialChordHit ? ChipChordTextBrush : ChipActiveTextBrush;
+            AccentBarBrush = hasPartialChordHit ? BlueChordBrush : BlueBrightBrush;
+            AccentBarVisibility = Visibility.Visible;
+            CheckVisibility = Visibility.Collapsed;
+            CardOpacity = 1.0;
+            ArrowBrush = hasPartialChordHit ? BlueChordBrush : BlueBrightBrush;
+            ArrowOpacity = 0.95;
+        }
+
+        public void ApplySatisfied()
+        {
+            Background = ChipSatisfiedBgBrush;
+            BorderBrush = ChipSatisfiedBorderBrush;
+            BorderThickness = ChipNormalBorderThickness;
+            Foreground = ChipSatisfiedTextBrush;
+            AccentBarBrush = BlueSteelBrush;
+            AccentBarVisibility = Visibility.Collapsed;
+            CheckVisibility = Visibility.Visible;
+            CardOpacity = 0.96;
+            ArrowBrush = BlueSteelBrush;
+            ArrowOpacity = 0.92;
+        }
+
+        public void ApplyError()
+        {
+            Background = ChipErrorBgBrush;
+            BorderBrush = ChipErrorBorderBrush;
+            BorderThickness = ChipActiveBorderThickness;
+            Foreground = ChipErrorTextBrush;
+            AccentBarBrush = RedErrorBrush;
+            AccentBarVisibility = Visibility.Collapsed;
+            CheckVisibility = Visibility.Collapsed;
+            CardOpacity = 1.0;
+            ArrowBrush = RedErrorBrush;
+            ArrowOpacity = 0.90;
         }
 
         public static ChipVisual CreatePress(
@@ -2195,13 +2542,15 @@ public partial class MusicGuidedWindow : Window, IMusicGuidedOverlay
             int globalIndex = -1,
             bool isHistory = false)
         {
+            var boxWidth = MusicChipMetrics.MeasurePressBoxWidth(text, pixelsPerDip);
             var chip = new ChipVisual
             {
                 Kind = ChipKind.Press,
                 Text = text,
                 GlobalIndex = globalIndex,
                 FontSize = MusicChipMetrics.GetPressFontSize(text),
-                VisualWidth = MusicChipMetrics.MeasurePressWidth(text, pixelsPerDip)
+                BoxWidth = boxWidth,
+                VisualWidth = boxWidth + MusicChipMetrics.ArrowSlotWidth
             };
             chip.SetRole(localIndex, isPreview, isHistory);
             return chip;
