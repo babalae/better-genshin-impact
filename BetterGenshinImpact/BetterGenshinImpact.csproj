@@ -364,4 +364,11 @@
 	<ItemGroup>
 		<None Update="Assets\Model\Domain\test_petrified_trees.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 	</ItemGroup>
+
+	<ItemGroup>
+		<!-- Microsoft.AI.DirectML 1.15.4 的 PropertyPageSchema（C++ 属性页规则）会导致 VS 2026 (18.13) 的 C# 项目属性系统加载失败：
+		     RootNamespace/DefaultNamespace 读出来为空，VS 新建类只得到文件夹路径作为命名空间（缺少根命名空间）。
+		     移除该规则项即可恢复项目属性加载，不影响 DirectML 的编译、链接和运行时文件复制。 -->
+		<PropertyPageSchema Remove="$(NuGetPackageRoot)microsoft.ai.directml\1.15.4\build\Microsoft.AI.DirectML.Rules.Project.xml" />
+	</ItemGroup>
 </Project>
