@@ -2468,5 +2468,34 @@
       "Anastasya"
     ],
     "elementalType": "Cryo"
+  },
+  {
+    "id": "10000142",
+    "name": "萍末",
+    "nameEn": "Pingmo",
+    "weapon": "13",
+    "skillCD": 15,
+    "burstCD": 18,
+    "alias": [
+      "萍末",
+      "萍姥姥",
+      "歌尘浪市真君",
+      "Pingmo"
+    ],
+    "elementalType": "Hydro"
+  },
+  {
+    "id": "10000144",
+    "name": "青枰",
+    "nameEn": "Qingping",
+    "weapon": "10",
+    "skillCD": 15,
+    "burstCD": 18,
+    "alias": [
+      "青枰",
+      "Qingping"
+    ],
+    "elementalType": "Cryo",
+    "normalAttack": true
   }
 ]

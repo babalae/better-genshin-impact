@@ -305,7 +305,7 @@ public class CombatScenes : IDisposable
         Debug.WriteLine($"角色侧面头像识别结果：{result}");
         speedTimer.DebugPrint();
         var topClass = result.GetTopClass();
-        if (topClass.Name.Name.StartsWith("Qin") || topClass.Name.Name.Contains("Costume"))
+        if (topClass.Name.Name == "Qin" || topClass.Name.Name.Contains("Costume"))
         {
             // 降低琴和衣装角色的识别率要求
             if (topClass.Confidence < 0.51)
