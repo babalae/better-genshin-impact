@@ -11,6 +11,7 @@ using BetterGenshinImpact.Infrastructure.Storage;
 using BetterGenshinImpact.Infrastructure.Temp;
 using BetterGenshinImpact.Model;
 using BetterGenshinImpact.Service;
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.View.Behavior;
 using BetterGenshinImpact.View.Controls.Webview;
 using BetterGenshinImpact.ViewModel.Pages;
@@ -23,8 +24,10 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.IO.Enumeration;
 using System.Linq;
 using System.Net.Http;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -257,10 +260,16 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
 
                 var (successCount, failCount) = await UpdateAllSubscribedScriptsCore(scriptConfig);
 
-                if (successCount > 0)
+                if (successCount > 0 || failCount > 0)
                 {
                     _logger.LogInformation("自动更新订阅脚本完成: 成功 {Success} 个, 失败 {Fail} 个", successCount, failCount);
-                    UIDispatcherHelper.Invoke(() => Toast.Success($"已自动更新 {successCount} 个订阅脚本"));
+                    UIDispatcherHelper.Invoke(() =>
+                    {
+                        if (failCount == 0)
+                            Toast.Success(string.Format(I18nService.Instance.Translate("已自动更新 {0} 个订阅脚本"), successCount));
+                        else
+                            Toast.Warning(string.Format(I18nService.Instance.Translate("已自动更新 {0} 个订阅脚本，{1} 个失败"), successCount, failCount));
+                    });
                 }
             }
             finally
@@ -306,10 +315,10 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
                 _logger.LogInformation("一键更新订阅脚本完成: 成功 {Success} 个, 失败 {Fail} 个", successCount, failCount);
                 UIDispatcherHelper.Invoke(() =>
                 {
-                    if (failCount == 0)
-                        Toast.Success($"已更新 {successCount} 个订阅脚本");
-                    else
-                        Toast.Warning($"已更新 {successCount} 个订阅脚本，{failCount} 个失败");
+                    if (failCount > 0)
+                        Toast.Warning(string.Format(I18nService.Instance.Translate("已更新 {0} 个订阅脚本，{1} 个失败"), successCount, failCount));
+                    else if (successCount > 0)
+                        Toast.Success(string.Format(I18nService.Instance.Translate("已更新 {0} 个订阅脚本"), successCount));
                 });
             }
             finally
@@ -377,10 +386,25 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
             }
         }
 
+        var result = UpdateScriptPaths(validPaths, repoPath, PathMapper, ScriptUpdateBackupPath);
+        if (result.successCount > 0)
+        {
+            UpdateSubscribedScriptPaths();
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// 批量更新和订阅导入共用的逐项检出流程。单项失败不影响其余脚本，只有完整恢复后才计为成功。
+    /// </summary>
+    internal (int successCount, int failCount) UpdateScriptPaths(IEnumerable<string> paths, string repoPath,
+        IReadOnlyDictionary<string, string> pathMapper, string backupRoot)
+    {
         int successCount = 0;
         int failCount = 0;
 
-        foreach (var path in validPaths)
+        foreach (var path in paths)
         {
             try
             {
@@ -393,32 +417,24 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
                 }
 
                 var (first, remainingPath) = GetFirstFolderAndRemainingPath(path);
-                if (!PathMapper.TryGetValue(first, out var userPath))
+                if (!pathMapper.TryGetValue(first, out var userPath))
                 {
-                    _logger.LogDebug("未知的脚本路径类型: {Path}", path);
+                    failCount++;
+                    _logger.LogWarning("未知的脚本路径类型: {Path}", path);
                     continue;
                 }
 
-                var destPath = Path.Combine(userPath, remainingPath);
+                // 即使订阅路径带有末尾分隔符或 "."，也不能把映射根目录当作单个脚本删除。
+                var destPath = SafePath.Combine(userPath, remainingPath);
 
-                // 备份需要保存的文件（仅 JS 脚本）
+                // 备份失败时必须在删除前退出当前项，不能拿不完整的备份继续更新。
                 ScriptFileBackup? backup = null;
-                if (first == "js")
+                if (first == "js" && HasInstalledScriptDirectory(userPath, destPath))
                 {
-                    backup = BackupScriptFiles(path, repoPath);
+                    backup = BackupScriptFiles(path, repoPath, destPath, backupRoot);
                 }
 
-                // 删除旧文件/目录
-                if (Directory.Exists(destPath))
-                {
-                    DirectoryHelper.DeleteDirectoryWithReadOnlyCheck(destPath);
-                }
-                else if (File.Exists(destPath))
-                {
-                    File.Delete(destPath);
-                }
-
-                // 从仓库检出最新文件
+                // 从仓库检出最新文件，确认来源存在后才能删除旧版本。
                 CheckoutPath(repoPath, path, destPath);
 
                 // 图标处理（仅对目录）
@@ -427,16 +443,33 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
                     DealWithIconFolder(destPath);
                 }
 
-                // 恢复备份的文件
-                if (backup != null)
-                {
-                    RestoreScriptFiles(backup, path, repoPath);
-                }
-
-                // 解析 JS 脚本依赖
                 if (first == "js")
                 {
-                    ResolveScriptDependencies(repoPath, destPath);
+                    var restoredPackages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    if (File.Exists(destPath))
+                    {
+                        // 单文件订阅只更新目标文件。父目录的 packages 没有备份，补齐依赖时也要避开已有文件。
+                        var parent = Path.GetDirectoryName(destPath)!;
+                        var packages = Path.Combine(parent, "packages");
+                        if (HasInstalledScriptDirectory(parent, packages))
+                            restoredPackages.UnionWith(EnumerateSavedFiles(new DirectoryInfo(packages), [], false));
+                    }
+                    else
+                    {
+                        // 整个脚本检出时才清理新版自带的 packages，随后恢复用户文件。
+                        ClearScriptPackages(destPath);
+                    }
+
+                    try
+                    {
+                        if (backup != null)
+                            RestoreScriptFiles(backup, destPath, restoredPackages);
+                    }
+                    finally
+                    {
+                        // 即使部分恢复失败，也要为新版和已恢复的脚本补齐依赖。原异常仍交给外层计入失败。
+                        ResolveScriptDependencies(repoPath, destPath, restoredPackages.Count > 0 ? restoredPackages : null);
+                    }
                 }
 
                 successCount++;
@@ -447,11 +480,6 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
                 failCount++;
                 _logger.LogWarning(ex, "更新脚本失败: {Path}", path);
             }
-        }
-
-        if (successCount > 0)
-        {
-            UpdateSubscribedScriptPaths();
         }
 
         return (successCount, failCount);
@@ -1658,7 +1686,18 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
     }
 
     /// <summary>
-    /// 从仓库中检出指定路径的文件或文件夹到目标位置
+    /// 删除已完成备份且仓库中仍有对应来源的旧文件或目录。
+    /// </summary>
+    private static void DeleteExistingScriptPath(string destPath)
+    {
+        if (Directory.Exists(destPath))
+            DirectoryHelper.DeleteDirectoryWithReadOnlyCheck(destPath);
+        else if (File.Exists(destPath))
+            File.Delete(destPath);
+    }
+
+    /// <summary>
+    /// 从仓库中检出指定路径的文件或文件夹到目标位置。订阅链接也可能指向已下架的内容。
     /// </summary>
     /// <param name="repoPath">仓库路径</param>
     /// <param name="sourcePath">仓库中的相对路径</param>
@@ -1690,12 +1729,7 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
                 entry = currentTree[pathParts[i]];
                 if (entry == null)
                 {
-                    // 调试信息：列出当前树中的所有条目
-                    // var availableEntries = string.Join(", ", currentTree.Select(e => e.Name));
-                    // _logger.LogError($"在路径 '{string.Join("/", pathParts.Take(i))}' 中未找到 '{pathParts[i]}'");
-                    // _logger.LogError($"可用的条目: {availableEntries}");
-                    // throw new Exception($"仓库中不存在路径: {sourcePath}");
-                    return;
+                    throw new FileNotFoundException($"仓库中不存在路径: {sourcePath}");
                 }
 
                 if (i < pathParts.Length - 1)
@@ -1709,12 +1743,12 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
             }
 
             // 检出文件或目录
-            if (entry == null)
+            if (entry == null || entry.TargetType is not (TreeEntryTargetType.Blob or TreeEntryTargetType.Tree))
             {
-                // throw new Exception($"未找到路径: {sourcePath}");
-                return;
+                throw new FileNotFoundException($"未找到路径: {sourcePath}");
             }
 
+            DeleteExistingScriptPath(destPath);
             if (entry.TargetType == TreeEntryTargetType.Blob)
             {
                 // 检出单个文件
@@ -1748,11 +1782,13 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
             if (Directory.Exists(scriptPath))
             {
                 // 复制目录
+                DeleteExistingScriptPath(destPath);
                 CopyDirectory(scriptPath, destPath);
             }
             else if (File.Exists(scriptPath))
             {
                 // 复制文件
+                DeleteExistingScriptPath(destPath);
                 var dir = Path.GetDirectoryName(destPath);
                 if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                 {
@@ -1768,9 +1804,9 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
     }
 
     /// <summary>
-    /// 递归检出树对象
+    /// 递归检出树对象，合并公共依赖时跳过已恢复的用户文件。
     /// </summary>
-    private void CheckoutTree(Tree tree, string destPath, string currentPath)
+    private void CheckoutTree(Tree tree, string destPath, string currentPath, IReadOnlySet<string>? restoredPackages = null)
     {
         if (!Directory.Exists(destPath))
         {
@@ -1780,6 +1816,8 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
         foreach (var entry in tree)
         {
             var entryDestPath = Path.Combine(destPath, entry.Name);
+            if (restoredPackages?.Contains(Path.GetFullPath(entryDestPath)) == true)
+                continue;
             var entrySourcePath = $"{currentPath}/{entry.Name}";
 
             if (entry.TargetType == TreeEntryTargetType.Blob)
@@ -1792,7 +1830,7 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
             else if (entry.TargetType == TreeEntryTargetType.Tree)
             {
                 var subTree = (Tree)entry.Target;
-                CheckoutTree(subTree, entryDestPath, entrySourcePath);
+                CheckoutTree(subTree, entryDestPath, entrySourcePath, restoredPackages);
             }
         }
     }
@@ -2348,60 +2386,17 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
         //顶层目录订阅时，展开 "pathing" 等顶层路径为具体子目录
         List<string> newPaths = ExpandTopLevelPaths(paths, repoPath);
 
-        // 从 Git 仓库检出文件到用户文件夹
-        foreach (var path in newPaths)
+        // 从 Git 或文件式仓库逐项检出，全部处理完后再汇总，避免前一项成功掩盖后续失败。
+        var (successCount, failCount) = UpdateScriptPaths(newPaths, repoPath, PathMapper, ScriptUpdateBackupPath);
+        if (successCount > 0)
         {
-            var (first, remainingPath) = GetFirstFolderAndRemainingPath(path);
-            if (PathMapper.TryGetValue(first, out var userPath))
-            {
-                var destPath = Path.Combine(userPath, remainingPath);
-
-                // 备份需要保存的文件
-                ScriptFileBackup? backup = null;
-                if (first == "js") // 只对JS脚本进行备份
-                {
-                    backup = BackupScriptFiles(path, repoPath);
-                }
-
-                // 如果目标路径存在，先删除
-                if (Directory.Exists(destPath))
-                {
-                    DirectoryHelper.DeleteDirectoryWithReadOnlyCheck(destPath);
-                }
-                else if (File.Exists(destPath))
-                {
-                    File.Delete(destPath);
-                }
-
-                // 从 Git 仓库检出文件或目录
-                CheckoutPath(repoPath, path, destPath);
-
-                // 图标处理（仅对目录）
-                if (Directory.Exists(destPath))
-                {
-                    DealWithIconFolder(destPath);
-                }
-
-                // 恢复备份的文件
-                if (backup != null) // 只有JS脚本会产生备份
-                {
-                    RestoreScriptFiles(backup, path, repoPath);
-                }
-
-                // Resolving dependencies for JS scripts
-                if (first == "js")
-                {
-                    ResolveScriptDependencies(repoPath, destPath);
-                }
-
-                UpdateSubscribedScriptPaths();
-                Toast.Success("脚本订阅链接导入完成");
-            }
-            else
-            {
-                Toast.Warning($"未知的脚本路径：{path}");
-            }
+            UpdateSubscribedScriptPaths();
         }
+
+        if (failCount > 0)
+            Toast.Warning(string.Format(I18nService.Instance.Translate("已导入 {0} 个订阅脚本，{1} 个失败"), successCount, failCount));
+        else if (successCount > 0)
+            Toast.Success(I18nService.Instance.Translate("脚本订阅链接导入完成"));
     }
 
     // ========== 文件级订阅路径存储 ==========
@@ -2696,7 +2691,8 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
             .ToList());
     }
 
-    private void CopyDirectory(string sourceDir, string destDir)
+    /// <summary>复制文件式仓库目录，合并公共依赖时跳过已恢复的用户文件。</summary>
+    private void CopyDirectory(string sourceDir, string destDir, IReadOnlySet<string>? restoredPackages = null)
     {
         // 创建目标目录
         Directory.CreateDirectory(destDir);
@@ -2705,16 +2701,36 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
         foreach (var file in Directory.GetFiles(sourceDir))
         {
             var destFile = Path.Combine(destDir, Path.GetFileName(file));
-            File.Copy(file, destFile, true);
+            if (restoredPackages?.Contains(Path.GetFullPath(destFile)) != true)
+                File.Copy(file, destFile, true);
         }
 
         // 拷贝子目录
         foreach (var dir in Directory.GetDirectories(sourceDir))
         {
             var destSubDir = Path.Combine(destDir, Path.GetFileName(dir));
-            CopyDirectory(dir, destSubDir);
+            if (restoredPackages?.Contains(Path.GetFullPath(destSubDir)) == true)
+                continue;
+            CopyDirectory(dir, destSubDir, restoredPackages);
             // 图标处理
             DealWithIconFolder(destSubDir);
+        }
+    }
+
+    /// <summary>仅清理整目录检出时随脚本带入的 packages。</summary>
+    private void ClearScriptPackages(string scriptDirectory)
+    {
+        var packages = Path.Combine(scriptDirectory, "packages");
+        if (!Directory.Exists(packages))
+            return;
+
+        try
+        {
+            Directory.Delete(packages, true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "清理依赖目录失败: {Directory}", packages);
         }
     }
 
@@ -2723,7 +2739,8 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
     /// </summary>
     /// <param name="repoPath">仓库路径</param>
     /// <param name="localScriptPath">本地脚本路径</param>
-    private void ResolveScriptDependencies(string repoPath, string localScriptPath)
+    /// <param name="restoredPackages">本次已恢复的文件或单文件订阅旁已有的依赖，不能被公共依赖覆盖。</param>
+    private void ResolveScriptDependencies(string repoPath, string localScriptPath, IReadOnlySet<string>? restoredPackages)
     {
         try
         {
@@ -2749,21 +2766,6 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
             else
             {
                 return;
-            }
-
-            // 清理 packages
-            var targetPackagesDir = Path.Combine(baseDestDir, "packages");
-            if (Directory.Exists(targetPackagesDir))
-            {
-                try
-                {
-                    Directory.Delete(targetPackagesDir, true);
-                    // _logger.LogInformation($"已清理旧依赖目录: {targetPackagesDir}");
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning($"清理依赖目录失败: {ex.Message}");
-                }
             }
 
             // 捕获导入的变量名
@@ -2833,7 +2835,7 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
                                 bool downloaded = false;
                                 
                                 // 尝试精确下载
-                                if (DownloadAndQueue(repoPath, packagePath, destPath, processingQueue)) 
+                                if (DownloadAndQueue(repoPath, packagePath, destPath, processingQueue, restoredPackages))
                                 {
                                     downloaded = true;
                                 }
@@ -2841,7 +2843,7 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
                                 else if (isCode || packagePath.IndexOf('.') == -1) 
                                 {
                                     // 尝试补充 .js
-                                    if (DownloadAndQueue(repoPath, packagePath + ".js", destPath + ".js", processingQueue)) downloaded = true;
+                                    if (DownloadAndQueue(repoPath, packagePath + ".js", destPath + ".js", processingQueue, restoredPackages)) downloaded = true;
                                 }
 
                                 if (!downloaded)
@@ -2872,9 +2874,12 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
         }
     }
 
-    private bool DownloadAndQueue(string repoPath, string sourcePath, string destPath, Queue<string> queue)
+    /// <summary>补全依赖时也检查追加 .js 后的实际路径，已恢复的文件直接加入分析队列。</summary>
+    private bool DownloadAndQueue(string repoPath, string sourcePath, string destPath, Queue<string> queue,
+        IReadOnlySet<string>? restoredPackages)
     {
-        if (CheckoutRepoRootPath(repoPath, sourcePath, destPath))
+        if (restoredPackages?.Contains(Path.GetFullPath(destPath)) == true ||
+            CheckoutRepoRootPath(repoPath, sourcePath, destPath, restoredPackages))
         {
             queue.Enqueue(destPath);
             return true;
@@ -2886,7 +2891,7 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
     /// 从仓库根目录检出指定路径
     /// </summary>
     /// <returns>是否成功检出</returns>
-    private bool CheckoutRepoRootPath(string repoPath, string sourcePath, string destPath)
+    private bool CheckoutRepoRootPath(string repoPath, string sourcePath, string destPath, IReadOnlySet<string>? restoredPackages)
     {
          bool isGitRepo = IsGitRepository(repoPath);
 
@@ -2931,7 +2936,7 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
             else if (entry.TargetType == TreeEntryTargetType.Tree)
             {
                 var tree = (Tree)entry.Target;
-                CheckoutTree(tree, destPath, sourcePath);
+                CheckoutTree(tree, destPath, sourcePath, restoredPackages);
                 return true;
             }
             return false;
@@ -2944,7 +2949,7 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
                 var scriptPath = Path.Combine(potentialRoot, sourcePath);
                  if (Directory.Exists(scriptPath))
                 {
-                    CopyDirectory(scriptPath, destPath);
+                    CopyDirectory(scriptPath, destPath, restoredPackages);
                     return true;
                 }
                 else if (File.Exists(scriptPath))
@@ -3056,323 +3061,323 @@ public partial class ScriptRepoUpdater : Singleton<ScriptRepoUpdater>
     }
 
     /// <summary>
-    /// 根据通配符或正则表达式获取匹配的文件列表
+    /// 判断是否沿用正则的匹配和报错规则。含 \d 或 \w 时仍需核对实际的 Windows 路径。
     /// </summary>
-    /// <param name="basePath">基础路径</param>
-    /// <param name="pattern">通配符模式或正则表达式</param>
-    /// <returns>匹配的文件路径列表</returns>
-    private List<string> GetMatchedFiles(string basePath, string pattern)
+    private static bool IsSavedFileRegex(string pattern)
     {
-        var matchedFiles = new List<string>();
+        if (pattern.StartsWith('^') || pattern.StartsWith(".*", StringComparison.Ordinal))
+            return true;
 
-        try
+        if (!pattern.Contains(".*") && !pattern.Contains(@"\d") && !pattern.Contains(@"\w"))
+            return false;
+
+        // 保留带结束锚点、转义点或转义分隔符的旧正则。
+        if (pattern.EndsWith('$') || pattern.Contains(@"\.") || pattern.Contains(@"\\"))
+            return true;
+
+        // 目录段已使用通配符时，uid*/records.* 和 config\*\d.json 的文件名也按通配规则处理。
+        var directory = pattern[..(pattern.LastIndexOfAny(['/', '\\']) + 1)];
+        if (directory.IndexOfAny(['*', '?']) >= 0 && !directory.Contains(".*"))
+            return false;
+
+        return pattern.Contains(".*") && !pattern.Contains("*.*") || Regex.IsMatch(pattern, @"\\[dw](?!\p{L})");
+    }
+
+    /// <summary>解析失败时只允许普通 Windows 路径回退，含锚点、分组、量词或正则转义的规则仍需报错。</summary>
+    private static bool IsPlainWindowsPath(string pattern)
+    {
+        return !pattern.Contains(".*") && !pattern.Contains(@"\.") && !pattern.Contains(@"\\")
+               && pattern.IndexOfAny(['^', '$', '+', '(', ')', '[', ']', '{', '}', '|']) < 0;
+    }
+
+    /// <summary>只规范化显式目录段，返回是否有名称发生变化。通配符和正则原文保留各自的匹配语义。</summary>
+    private static bool NormalizeSavedDirectories(string basePath, string[] parts)
+    {
+        var changed = false;
+        for (var i = 0; i < parts.Length; i++)
         {
-            // 检查是否是正则表达式（以^开头或包含特殊字符）
-            bool isRegex = pattern.StartsWith("^") || pattern.Contains(".*") || pattern.Contains("\\d") || pattern.Contains("\\w");
+            var part = parts[i];
+            if (part[^1] is not ('.' or ' ') || part.IndexOfAny(['*', '?']) >= 0)
+                continue;
+            if (part.TrimEnd('.', ' ').Length == 0)
+                throw new InvalidDataException("saved_files 目录名不能只包含点和空格。");
 
-            if (isRegex)
-            {
-                // 使用正则表达式匹配
-                var regex = new System.Text.RegularExpressions.Regex(pattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                var allFiles = Directory.GetFiles(basePath, "*", SearchOption.AllDirectories);
-
-                foreach (var file in allFiles)
-                {
-                    var relativePath = Path.GetRelativePath(basePath, file);
-                    if (regex.IsMatch(relativePath))
-                    {
-                        matchedFiles.Add(file);
-                    }
-                }
-            }
-            else
-            {
-                // 使用通配符匹配
-                var searchPattern = Path.GetFileName(pattern);
-                var searchDir = Path.GetDirectoryName(pattern);
-
-                if (string.IsNullOrEmpty(searchDir))
-                {
-                    // 只在当前目录搜索
-                    var files = Directory.GetFiles(basePath, searchPattern);
-                    matchedFiles.AddRange(files);
-                }
-                else
-                {
-                    // 在指定子目录搜索
-                    var searchPath = Path.Combine(basePath, searchDir);
-                    if (Directory.Exists(searchPath))
-                    {
-                        var files = Directory.GetFiles(searchPath, searchPattern);
-                        matchedFiles.AddRange(files);
-                    }
-                }
-            }
+            // Windows 对末段和中间段的处理不同：data.. 作为末段指向 data，data../sub 则不会。
+            // 只借助路径规范化取得名称，实际访问仍逐层枚举，保留链接和访问错误检查。
+            var segment = i == parts.Length - 1 ? part : part + Path.DirectorySeparatorChar;
+            var fullPath = SafePath.Combine(basePath, segment);
+            parts[i] = Path.GetFileName(Path.TrimEndingDirectorySeparator(fullPath));
+            changed |= parts[i] != part;
         }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, $"获取匹配文件时发生错误: {pattern}");
-        }
-
-        return matchedFiles;
+        return changed;
     }
 
     /// <summary>
-    /// 一次脚本更新前的用户文件备份
+    /// 按脚本内相对路径匹配 saved_files。通配符只作用于一个路径段，正则兼容两种路径分隔符。
     /// </summary>
-    /// <param name="SessionDirectory">本次备份的根目录，恢复完成后整体删除</param>
-    /// <param name="ScriptDirectory">该脚本的备份目录，即 SessionDirectory 下的脚本路径</param>
-    /// <param name="Files">已备份的文件或目录</param>
-    private sealed record ScriptFileBackup(string SessionDirectory, string ScriptDirectory, List<string> Files);
-
-    /// <summary>
-    /// 备份脚本中需要保存的文件到 <see cref="ScriptUpdateBackupPath"/>。
-    /// 每次备份使用独立目录，不会覆盖上次中断时留下的备份
-    /// </summary>
-    /// <param name="scriptPath">脚本在中央仓库中的路径，调用方已校验为安全的相对路径</param>
-    /// <param name="repoPath">中央仓库路径</param>
-    /// <returns>备份信息；没有需要备份的文件时为 null</returns>
-    private ScriptFileBackup? BackupScriptFiles(string scriptPath, string repoPath)
+    private static IEnumerable<string> GetMatchedFiles(string basePath, string pattern)
     {
-        var backupFiles = new List<string>();
-        var sessionDir = Path.Combine(ScriptUpdateBackupPath, $"{DateTime.Now:yyyyMMdd-HHmmss}-{ShortId.Create(null, 8)}");
-        // 备份目录在实际复制文件时才创建，没有需要备份的文件时不留下空目录
-        var backupScriptDir = SafePath.Combine(sessionDir, scriptPath);
+        if (!SafePath.IsSafeRelativePath(pattern))
+            throw new InvalidDataException($"不安全的 saved_files 路径: {pattern}");
+
+        var root = new DirectoryInfo(basePath);
+        var parts = pattern.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries).Where(p => p != ".").ToArray();
+        if (parts.Length == 0)
+            throw new InvalidDataException("saved_files 不能指向脚本根目录。");
+
+        // 在完整规则上识别旧正则。按路径切分会把 \z、\b、\s 等转义误当成新路径段，
+        // 例如 progress_[0-9]*.*json\z 的末段只剩 z，不能再靠末段判断是否需要兼容匹配。
+        var leaf = parts[^1];
+        var isRegex = IsSavedFileRegex(pattern);
+        var hasCharacterClass = pattern.Contains(@"\d") || pattern.Contains(@"\w");
+        var legacyRegex = pattern.StartsWith('^') || hasCharacterClass || pattern.Contains(".*");
+        var separator = pattern.IndexOfAny(['/', '\\']);
+        var dotStar = pattern.IndexOf(".*", StringComparison.Ordinal);
+        var hasRegexSegment = pattern.Contains("/.*") || pattern.StartsWith(".*", StringComparison.Ordinal);
+        // 目录段也能包含扩展名通配。config.*\profile.json 不是合法正则，仍然是有效的 Windows 路径。
+        var extensionGlob = !hasCharacterClass && dotStar >= 0 && !hasRegexSegment
+                            && (pattern.StartsWith('*') || separator >= 0)
+                            && IsPlainWindowsPath(pattern.Replace(".*", "*"));
+
+        // 上游先识别实际存在的目录。即使目录名长得像正则，也要沿路径检查链接，并核对两种解释。
+        var literalDirectory = legacyRegex && pattern.IndexOfAny(['*', '?']) < 0
+                               && HasInstalledScriptDirectory(basePath, SafePath.Combine(basePath, pattern.TrimEnd('/', '\\')));
+        var regexOnly = isRegex && !literalDirectory && !extensionGlob &&
+                        (pattern.StartsWith('^') || pattern.StartsWith(".*", StringComparison.Ordinal)
+                         || Regex.IsMatch(pattern, @"[/\\]\\[dw]")
+                         || (!hasCharacterClass && (hasRegexSegment || (separator < 0 && !pattern.Contains("*.*")))));
+        var normalized = !regexOnly && NormalizeSavedDirectories(basePath, parts);
+        // data/. 表示目录。末段因规范化改变时也只匹配目录，不把 profile.json. 当作文件 profile.json。
+        var directoryOnly = literalDirectory || Path.EndsInDirectorySeparator(pattern) || Path.GetFileName(pattern) == "."
+                            || parts[^1] != leaf;
+        var byPath = EnumerateSavedFiles(root, parts, directoryOnly);
+        if (!legacyRegex)
+            return byPath;
+
+        var pathFiles = regexOnly ? null : byPath.ToList();
+        Regex regex;
         try
         {
-            // 获取脚本的manifest文件内容
-            string? manifestContent = null;
+            regex = new Regex(pattern, RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
+        }
+        catch (RegexParseException) when (pathFiles != null && (extensionGlob || IsPlainWindowsPath(pattern)))
+        {
+            // Windows 路径中的 \list.json 或末尾的反斜杠并非有效的正则转义，目录尚未创建时也允许空匹配。
+            return pathFiles;
+        }
 
-            // 判断仓库类型
-            bool isGitRepo = IsGitRepository(repoPath);
+        // 缺失的显式目录（如 config\d/）不能借正则匹配到另一目录下的旧文件。
+        if (pathFiles is { Count: 0 } && pattern.EndsWith('/') && !literalDirectory)
+            return pathFiles;
 
-            if (isGitRepo)
+        // 仅在规则确实使用正斜杠时增加该形式。转换原生分隔符会绕过 [^\\] 或 (?!cache\\) 等限制。
+        // 普通 data/file.* 只按段匹配；含目录别名的 data./file.* 仍需核对正则冲突。
+        var matchForwardSlash = isRegex && pattern.Contains('/') && !pattern.Contains(@"\\")
+                                && (!extensionGlob || normalized);
+        var byRegex = EnumerateSavedFiles(root, [], false)
+            .Where(file =>
             {
-                // 从Git仓库读取
-                manifestContent = ReadFileFromGitRepository(repoPath, $"{scriptPath}/manifest.json");
-                if (manifestContent == null)
-                {
-                    _logger.LogWarning($"脚本manifest文件不存在: {scriptPath}/manifest.json");
-                    return null;
-                }
-            }
-            else
+                var relative = Path.GetRelativePath(basePath, file);
+                return regex.IsMatch(relative) || (matchForwardSlash && regex.IsMatch(relative.Replace('\\', '/')));
+            });
+        if (pathFiles == null)
+            return byRegex;
+
+        var regexFiles = byRegex.ToHashSet(StringComparer.Ordinal);
+        if (regexFiles.Count == 0)
+            return pathFiles;
+
+        // 目录名可含括号等正则符号。即使 user(1) 不存在，也不能把 user(1)/state.* 当成
+        // user1 下的文件恢复；旧规则额外命中子目录文件时，同样在删除前要求消除歧义。
+        // data\file.* 的目录分隔符在通配之前；progress_.*json\z 的反斜杠则可能只是正则转义。
+        var ambiguousGlob = (pattern.Contains('/') && dotStar >= 0 && !pattern.EndsWith('$'))
+                            || (extensionGlob && separator >= 0 && separator < dotStar);
+        if ((pathFiles.Count > 0 || literalDirectory || ambiguousGlob) && !regexFiles.SetEquals(pathFiles))
+            throw new InvalidDataException($"saved_files 规则 {pattern} 按路径和正则匹配到不同文件，未替换原目录。请明确列出要保留的文件、目录或使用以 ^ 开头的正则。");
+        return regexFiles;
+    }
+
+    /// <summary>
+    /// 只进入命中的子目录。明确指定目录时递归保留内容，末段为通配符时默认只匹配当前层的文件。
+    /// 枚举失败必须中止备份，不可当作空匹配，也不能沿链接读到脚本外的内容。
+    /// </summary>
+    private static IEnumerable<string> EnumerateSavedFiles(DirectoryInfo directory, string[] parts, bool directoryOnly, int index = 0)
+    {
+        var recursive = index == parts.Length;
+        var last = index == parts.Length - 1;
+        // 文件名沿用 Directory.GetFiles 的 Windows 通配语义，目录段的 ? 则只匹配单个字符。
+        var matchFileName = last && !directoryOnly;
+        foreach (var entry in directory.EnumerateFileSystemInfos(matchFileName ? parts[index] : "*"))
+        {
+            if (!recursive && !matchFileName && !FileSystemName.MatchesSimpleExpression(parts[index], entry.Name, ignoreCase: true))
+                continue;
+
+            if (entry is DirectoryInfo child)
             {
-                // 文件式仓库：从文件系统读取
-                var scriptManifestPath = Path.Combine(repoPath, scriptPath, "manifest.json");
-                if (!File.Exists(scriptManifestPath))
-                {
-                    _logger.LogWarning($"脚本manifest文件不存在: {scriptManifestPath}");
-                    return null;
-                }
-                manifestContent = File.ReadAllText(scriptManifestPath);
-            }
-
-            // 解析manifest文件获取savedFiles
-            var manifest = Manifest.FromJson(manifestContent);
-
-            if (manifest.SavedFiles == null || manifest.SavedFiles.Length == 0)
-            {
-                _logger.LogInformation($"脚本 {scriptPath} 没有需要保存的文件");
-                return null;
-            }
-
-            // 获取脚本在用户目录中的路径
-            var (first, remainingPath) = GetFirstFolderAndRemainingPath(scriptPath);
-            if (!PathMapper.TryGetValue(first, out var userPath))
-            {
-                _logger.LogWarning($"未知的脚本路径映射: {scriptPath}");
-                return null;
-            }
-
-            var scriptUserPath = Path.Combine(userPath, remainingPath);
-
-            // 备份每个需要保存的文件
-            foreach (var savedFileRaw in manifest.SavedFiles)
-            {
-                // savedFiles 来自仓库中的 manifest，拒绝越出脚本目录的路径
-                if (!SafePath.IsSafeRelativePath(savedFileRaw?.TrimEnd('/', '\\')))
-                {
-                    _logger.LogWarning("忽略不安全的 savedFiles 路径: {SavedFile}", savedFileRaw);
+                if (last && !directoryOnly && parts[index].IndexOfAny(['*', '?']) >= 0)
                     continue;
-                }
 
-                // 自动补全所有目录路径为以/结尾
-                var savedFile = savedFileRaw!;
-                var fullPath = Path.Combine(scriptUserPath, savedFile.TrimEnd('/', '\\'));
-                bool isDir = savedFile.EndsWith("/") || Directory.Exists(fullPath);
-                if (!savedFile.EndsWith("/") && Directory.Exists(fullPath))
-                {
-                    savedFile += "/";
-                    isDir = true;
-                }
+                if (child.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    throw new IOException($"备份不能遍历目录链接: {child.FullName}");
 
-                if (isDir)
-                {
-                    var dirPath = Path.Combine(scriptUserPath, savedFile.TrimEnd('/', '\\'));
-                    if (Directory.Exists(dirPath))
-                    {
-                        var destDir = Path.Combine(backupScriptDir, savedFile.TrimEnd('/', '\\'));
-                        CopyDirectory(dirPath, destDir);
-                        backupFiles.Add(destDir);
-                    }
-                    else
-                    {
-                        _logger.LogWarning($"需要备份的文件夹不存在: {dirPath}");
-                    }
-                }
-                else
-                {
-                    var matchedFiles = GetMatchedFiles(scriptUserPath, savedFile);
-                    foreach (var matchedFile in matchedFiles)
-                    {
-                        var relativePath = Path.GetRelativePath(scriptUserPath, matchedFile);
-                        var backupFilePath = Path.Combine(backupScriptDir, relativePath);
-                        var backupFileDir = Path.GetDirectoryName(backupFilePath);
-                        if (!string.IsNullOrEmpty(backupFileDir) && !Directory.Exists(backupFileDir))
-                        {
-                            Directory.CreateDirectory(backupFileDir);
-                        }
+                foreach (var file in EnumerateSavedFiles(child, parts, directoryOnly, recursive ? index : index + 1))
+                    yield return file;
+            }
+            else if (recursive || (last && !directoryOnly))
+            {
+                if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    throw new IOException($"备份不能读取文件链接: {entry.FullName}");
 
-                        try
-                        {
-                            File.Copy(matchedFile, backupFilePath, true);
-                            backupFiles.Add(backupFilePath);
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.LogError(ex, $"备份文件失败: {matchedFile}");
-                        }
-                    }
-
-                    if (matchedFiles.Count == 0)
-                    {
-                        _logger.LogWarning($"没有找到匹配的文件: {savedFile}");
-                    }
-                }
+                yield return entry.FullName;
             }
         }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, $"备份脚本文件时发生错误: {scriptPath}");
-        }
+    }
 
-        // 部分文件备份失败时仍返回已备份的部分，让更新后能恢复
-        return backupFiles.Count > 0 ? new ScriptFileBackup(sessionDir, backupScriptDir, backupFiles) : null;
+    /// <summary>一次脚本更新前的用户文件备份，记录实际复制的相对路径，恢复时不再依赖仓库清单。</summary>
+    private sealed record ScriptFileBackup(string SessionDirectory, string ScriptDirectory, HashSet<string> Files);
+
+    /// <summary>
+    /// 逐级检查订阅路径。不存在的路径和单文件订阅无需读取目录清单，访问失败或遇到链接则中止。
+    /// </summary>
+    private static bool HasInstalledScriptDirectory(string root, string scriptUserPath)
+    {
+        var current = root;
+        var parts = Path.GetRelativePath(root, scriptUserPath).Split(Path.DirectorySeparatorChar);
+        try
+        {
+            for (var i = 0; i < parts.Length; i++)
+            {
+                current = Path.Combine(current, parts[i]);
+                var attributes = File.GetAttributes(current);
+                if (attributes.HasFlag(FileAttributes.ReparsePoint))
+                    throw new IOException($"脚本路径不能包含链接: {current}");
+                if (!attributes.HasFlag(FileAttributes.Directory))
+                {
+                    // 末级可以是单文件订阅（例如 js/a/main.js），中间各级必须是目录。
+                    if (i == parts.Length - 1)
+                        return false;
+                    throw new IOException($"脚本路径不是普通目录: {current}");
+                }
+            }
+            return true;
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>只把整层或整个扩展名的通配视为宽泛规则，不能静默忽略对项目文件的显式声明。</summary>
+    private static bool IsBroadFileGlob(string pattern)
+    {
+        var leaf = Path.GetFileName(pattern);
+        return (leaf == "*" || leaf.StartsWith("*.", StringComparison.Ordinal))
+               && IsPlainWindowsPath(pattern.Replace("*.*", "*"));
     }
 
     /// <summary>
-    /// 恢复备份的文件到指定位置。全部恢复成功才删除备份；
-    /// 其他情况保留备份，下次启动时由 <see cref="FindUnrestoredBackups"/> 发现并提示用户
+    /// 每次备份使用独立目录，不会覆盖上次中断时留下的备份。
+    /// 只有未声明保存规则或没有匹配文件时返回 null。其他错误交由调用方中止当前项。
     /// </summary>
-    /// <param name="backup">更新前的备份</param>
-    /// <param name="scriptPath">脚本在中央仓库中的路径</param>
-    /// <param name="repoPath">中央仓库路径</param>
-    private void RestoreScriptFiles(ScriptFileBackup backup, string scriptPath, string repoPath)
+    private ScriptFileBackup? BackupScriptFiles(string scriptPath, string repoPath, string scriptUserPath, string backupRoot)
     {
-        var backupScriptDir = backup.ScriptDirectory;
-        var restoredAll = false;
+        // Git 和文件式仓库均以待检出版本的清单为准。读取或解析失败不能等同于没有 saved_files。
+        var manifestPath = $"{scriptPath}/manifest.json";
+        var content = IsGitRepository(repoPath)
+            ? ReadFileFromGitRepository(repoPath, manifestPath) ?? throw new IOException($"无法读取脚本清单: {manifestPath}")
+            : File.ReadAllText(SafePath.Combine(repoPath, manifestPath));
+        var manifest = Manifest.FromJson(content);
+        // 只保护待检出版本的实际入口。声明自定义入口时，main.js 可以是用户维护的普通模块。
+        // 非空入口必须在脚本目录内，即使没有保存规则也不能忽略不安全的路径后删除旧目录。
+        var main = string.IsNullOrWhiteSpace(manifest.Main) ? "main.js" : manifest.Main;
+        var entryPath = SafePath.Combine(scriptUserPath, main);
+        var patterns = manifest.SavedFiles ?? throw new InvalidDataException("saved_files 不能为 null。");
+        if (patterns.Length == 0)
+            return null;
+
+        var projectFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "manifest.json", Path.GetRelativePath(scriptUserPath, entryPath)
+        };
+
+        // 备份目录在实际复制文件时才创建，重叠的规则只需复制一次。
+        var sessionDir = Path.Combine(backupRoot, $"{DateTime.Now:yyyyMMdd-HHmmss}-{ShortId.Create(null, 8)}");
+        var backupScriptDir = SafePath.Combine(sessionDir, scriptPath);
+        var files = new HashSet<string>(StringComparer.Ordinal);
         try
         {
-            // 获取脚本的manifest文件内容
-            string? manifestContent = null;
-
-            // 判断仓库类型
-            bool isGitRepo = IsGitRepository(repoPath);
-
-            if (isGitRepo)
+            foreach (var pattern in patterns)
             {
-                // 从Git仓库读取
-                manifestContent = ReadFileFromGitRepository(repoPath, $"{scriptPath}/manifest.json");
-                if (manifestContent == null)
+                var matched = false;
+                foreach (var file in GetMatchedFiles(scriptUserPath, pattern))
                 {
-                    _logger.LogWarning($"脚本manifest文件不存在: {scriptPath}/manifest.json");
-                    return;
-                }
-            }
-            else
-            {
-                // 文件式仓库：从文件系统读取
-                var scriptManifestPath = Path.Combine(repoPath, scriptPath, "manifest.json");
-                if (!File.Exists(scriptManifestPath))
-                {
-                    _logger.LogWarning($"脚本manifest文件不存在: {scriptManifestPath}");
-                    return;
-                }
-                manifestContent = File.ReadAllText(scriptManifestPath);
-            }
-
-            // 解析manifest文件获取savedFiles
-            var manifest = Manifest.FromJson(manifestContent);
-
-            if (manifest.SavedFiles == null || manifest.SavedFiles.Length == 0)
-            {
-                _logger.LogInformation($"脚本 {scriptPath} 没有需要恢复的文件");
-                return;
-            }
-
-            // 获取脚本在用户目录中的路径
-            var (first, remainingPath) = GetFirstFolderAndRemainingPath(scriptPath);
-            if (!PathMapper.TryGetValue(first, out var userPath))
-            {
-                _logger.LogWarning($"未知的脚本路径映射: {scriptPath}");
-                return;
-            }
-
-            var scriptUserPath = Path.Combine(userPath, remainingPath);
-
-            // 还原所有备份文件
-            if (Directory.Exists(backupScriptDir))
-            {
-                var failedCount = 0;
-                foreach (var file in Directory.GetFiles(backupScriptDir, "*", SearchOption.AllDirectories))
-                {
-                    var relativePath = Path.GetRelativePath(backupScriptDir, file);
-                    var restorePath = Path.Combine(scriptUserPath, relativePath);
-                    var restoreDir = Path.GetDirectoryName(restorePath);
-                    if (!string.IsNullOrEmpty(restoreDir) && !Directory.Exists(restoreDir))
+                    matched = true;
+                    var relative = Path.GetRelativePath(scriptUserPath, file);
+                    if (projectFiles.Contains(relative))
                     {
-                        Directory.CreateDirectory(restoreDir);
-                    }
+                        if (!IsBroadFileGlob(pattern))
+                            throw new InvalidDataException($"saved_files 规则 {pattern} 与新版清单或入口冲突: {relative}");
 
-                    try
-                    {
-                        File.Copy(file, restorePath, true);
+                        _logger.LogWarning("通配规则 {Pattern} 命中项目文件 {File}，保留仓库版本", pattern, relative);
+                        continue;
                     }
-                    catch (Exception ex)
-                    {
-                        failedCount++;
-                        _logger.LogError(ex, $"恢复文件失败: {file} -> {restorePath}");
-                    }
+                    if (!files.Add(relative))
+                        continue;
+
+                    var dest = SafePath.Combine(backupScriptDir, relative);
+                    Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                    File.Copy(file, dest);
                 }
 
-                restoredAll = failedCount == 0;
-            }
-            else
-            {
-                _logger.LogWarning($"备份目录不存在: {backupScriptDir}");
+                if (!matched)
+                    _logger.LogWarning("没有找到匹配的文件: {Pattern}", pattern);
             }
         }
-        catch (Exception ex)
+        catch
         {
-            _logger.LogError(ex, $"恢复脚本文件时发生错误: {scriptPath}");
+            // 此时尚未删除原目录，清理本次未完成的副本，避免下次启动误报待恢复备份。
+            DeleteBackupSession(sessionDir);
+            throw;
         }
-        finally
+
+        return files.Count == 0 ? null : new ScriptFileBackup(sessionDir, backupScriptDir, files);
+    }
+
+    /// <summary>
+    /// 尽量恢复所有已备份文件。任一失败都保留整个备份，供下次启动时由 <see cref="FindUnrestoredBackups"/> 提示用户。
+    /// </summary>
+    private void RestoreScriptFiles(ScriptFileBackup backup, string scriptUserPath, HashSet<string> restoredPackages)
+    {
+        var failedCount = 0;
+        foreach (var relative in backup.Files)
         {
-            // 清理该脚本的备份：只在全部恢复成功后删除，否则保留，避免用户数据随备份一起丢失
-            if (restoredAll)
+            try
             {
-                var cleanup = StorageFileOperations.DeletePath(backup.SessionDirectory);
-                if (cleanup.SkippedFiles > 0)
-                {
-                    _logger.LogWarning("清理脚本备份目录失败: {Directory}", backup.SessionDirectory);
-                }
+                var file = SafePath.Combine(backup.ScriptDirectory, relative);
+                var restorePath = SafePath.Combine(scriptUserPath, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(restorePath)!);
+                File.Copy(file, restorePath, true);
+                if (relative.StartsWith(@"packages\", StringComparison.OrdinalIgnoreCase))
+                    restoredPackages.Add(restorePath);
             }
-            else if (Directory.Exists(backup.SessionDirectory))
+            catch (Exception ex)
             {
-                _logger.LogWarning("脚本 {ScriptPath} 的数据备份未能全部恢复，已保留在 {Directory}", scriptPath, backup.SessionDirectory);
+                failedCount++;
+                _logger.LogError(ex, "恢复脚本文件失败: {File}", relative);
             }
         }
+
+        if (failedCount > 0)
+            throw new IOException($"{failedCount} 个脚本文件未能恢复，已保留备份: {backup.SessionDirectory}");
+
+        DeleteBackupSession(backup.SessionDirectory);
+    }
+
+    /// <summary>仅清理原目录尚未改动的失败副本或全部恢复成功的备份。</summary>
+    private void DeleteBackupSession(string sessionDirectory)
+    {
+        if (StorageFileOperations.DeletePath(sessionDirectory).SkippedFiles > 0)
+            _logger.LogWarning("清理脚本备份目录失败: {Directory}", sessionDirectory);
     }
 
     /// <summary>
