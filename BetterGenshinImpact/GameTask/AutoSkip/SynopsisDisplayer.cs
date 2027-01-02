@@ -15,6 +15,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using Region = BetterGenshinImpact.GameTask.Model.Area.Region;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Service.I18n;
@@ -50,17 +51,17 @@ namespace BetterGenshinImpact.GameTask.AutoSkip;
         说明：这种情况往往发生在[玩家在正确匹配到台词之前，在对话框停留太久]。如果开启了快速跳过剧情，一般不会发生。这是为了防止过度性能占用而牺牲一小部分体验的折中方案。可在配置里设置【性能层级】项来由玩家自己进行取舍。
     8、可能存在的异常行为：
         i）  如果对话关键人物的人名是生僻字的话，OCR大概率识别不出来，就很可能匹配不上。
-        ii)  如果游戏语言为非简体中文，请不要开启本功能，否则占用不必要的OCR资源。
+        ii) 如果游戏语言为非简体中文，请不要开启本功能，否则占用不必要的OCR资源。
         iii) 分辨率过低时（低于1280 * 720），讲述者的称谓（部分角色存在）字体会过小，导致对这类角色台词识别效果不好。
 
 五、补充说明。
     1、原神完整对话文本爬取自【https://gi.yatta.moe/chs/archive/quest】，此网站持续维护中，此功能后续将随版本更新持续同步。
     2、当前包含【7.2】版本及之前的所有魔神任务、传说任务、世界任务、活动任务及委托任务。（极少数内容可能由于特殊情况没有覆盖到，遇到欢迎提issue指出）
-    3、当前采用的大模型型号为【DeepSeek-V4.1-Flash-1017】。
-    4、目前包含2个版本【正经版】和【搞笑版】，由不同风格的提示词生成，多周目玩家可以体验搞笑版。
+    3、当前采用的大模型型号为【DeepSeek-V4.1-Flash-1214】。
+    4、目前包含3个版本【正常版】、【简易版】（原正经版）和【搞笑版】，由不同风格的提示词生成，多周目玩家可以体验搞笑版。
     5、目前仅支持游戏语言为【中文】以及展示语言为【中文】。
     6、适配绝大部分游戏画面分辨率，不限制16:9比例。（如果有不适配的，请联系我 https://github.com/hrz-x）
-
+    7、新增：角色名高亮，将对话中的角色名高亮显示
 
 */
 
@@ -83,15 +84,20 @@ public partial class SynopsisDisplayer
 
     /// <summary>
     /// 简介风格
-    /// 【正经风格】SynopsisStyleType.Serious 
+    /// 【正常风格】SynopsisStyleType.Normal 
+    /// 【简易风格】SynopsisStyleType.Simple
     /// 【搞笑风格】SynopsisStyleType.Funny
+    /// 【自定义风格】SynopsisStyleType.Custom
     /// </summary>
     public string SynopsisStyle { get; }
     private static readonly Dictionary<string, string> AssetsFilePathDict = new()
     {
-        [nameof(SynopsisStyleType.Serious)] = Global.Absolute(@"Assets\Config\Skip\Synopsis\DialogueSynopsis.json"),
+        [nameof(SynopsisStyleType.Normal)] = Global.Absolute(@"Assets\Config\Skip\Synopsis\DialogueSynopsis.json"),
+        [nameof(SynopsisStyleType.Simple)] = Global.Absolute(@"Assets\Config\Skip\Synopsis\DialogueSynopsisSimple.json"),
         [nameof(SynopsisStyleType.Funny)] = Global.Absolute(@"Assets\Config\Skip\Synopsis\DialogueSynopsisFunny.json"),
+        [nameof(SynopsisStyleType.Custom)] = Global.Absolute(@"Assets\Config\Skip\Synopsis\DialogueSynopsisCustom.json"),
     };
+    private const string RoleNamesAssetsFilePath = @"Assets\Config\Skip\Synopsis\RoleNames.json";
 
     /// <summary>
     /// 存放最近 MaxRecentMatchCount 次的匹配文本，避免重复匹配
@@ -154,6 +160,12 @@ public partial class SynopsisDisplayer
     private List<string> _synopsis = [];
     // 台词hash到对话ID的映射
     private Dictionary<string, int> _hashToID = new Dictionary<string, int>();
+
+    /// <summary>
+    /// 角色名称列表，用于高亮简介中出现的人物名称。
+    /// 按长度降序排列，保证「张三丰」优先于「张三」被匹配。
+    /// </summary>
+    private List<string> _roleNames = new();
     
 
     // 下面几项是用来控制展示的参数
@@ -177,8 +189,30 @@ public partial class SynopsisDisplayer
         _getConfig = getConfig;
         _maskConfig = maskConfig;
         SynopsisStyle = _config.SynopsisStyle;
-        
-        LoadAssets();
+
+        try
+        {
+            LoadAssets();
+        }
+        catch (Exception ex)
+        {
+            var failedStyle = SynopsisStyle;
+            _logger.LogDebug(ex, "加载剧情简介失败，当前风格【{FailedStyle}】不可用，将回退到默认风格", failedStyle);
+
+            _logger.LogWarning(
+                "剧情简介文件解析失败，当前风格【{FailedStyle}】不可用，已回退到默认简介风格【{FallbackStyle}】。" +
+                "请参照说明文档检查简介文件是否存在、格式是否正确。",
+                failedStyle, nameof(SynopsisStyleType.Normal));
+
+            // 回退到默认风格
+            _config.SynopsisStyle = nameof(SynopsisStyleType.Normal);
+            SynopsisStyle = nameof(SynopsisStyleType.Normal);
+
+            LoadAssets();
+        }
+
+        LoadRoleNames();
+
         _logger.LogInformation("剧情简介已开启！【{Style}】", SynopsisStyle);
     }
 
@@ -242,6 +276,44 @@ public partial class SynopsisDisplayer
         _logger.LogInformation(
             "剧情简介加载完成，耗时 {ElapsedMs} ms，共 {Count} 段对话，{HashCount} 条台词 hash",
             sw.ElapsedMilliseconds, _synopsis.Count, _hashToID.Count);
+    }
+
+    /// <summary>
+    /// 从 RoleNames.json 加载角色名称列表，用于高亮简介中的人物名称。
+    /// 文件不存在或解析失败时仅记录日志并跳过该功能，不抛出异常。
+    /// </summary>
+    private void LoadRoleNames()
+    {
+        var filePath = Global.Absolute(RoleNamesAssetsFilePath);
+        if (!File.Exists(filePath))
+        {
+            _logger.LogWarning("角色名称文件不存在，跳过人物名称高亮：{Path}", filePath);
+            return;
+        }
+
+        try
+        {
+            string json = File.ReadAllText(filePath);
+            var names = JsonSerializer.Deserialize<List<string>>(json);
+            if (names == null || names.Count == 0)
+            {
+                _logger.LogWarning("角色名称文件内容为空，跳过人物名称高亮");
+                return;
+            }
+
+            _roleNames = names
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Distinct(StringComparer.Ordinal)
+                .OrderByDescending(n => n.Length)   // 长名优先，避免「张三」截断「张三丰」
+                .ToList();
+
+            _logger.LogInformation("已加载 {Count} 个角色名称用于简介高亮", _roleNames.Count);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "解析角色名称文件失败，跳过人物名称高亮：{Path}", filePath);
+            _roleNames = new List<string>();
+        }
     }
 
     /// <summary>
@@ -328,6 +400,62 @@ public partial class SynopsisDisplayer
         _prevShowTime = _prevShowTime.AddSeconds(-_config.SynopsisDisplaySpeedUpSecond);
     }
 
+    /// <summary>
+    /// 将文本中的角色名称用 &lt;b&gt; 标签包裹，以便高亮显示。
+    /// 
+    /// 中文没有词边界，不能靠 lookaround 判断「前后是不是汉字」——
+    /// 否则像「你和旅行者相遇」这种最常见的情况，会因为「旅行者」前面是「和」而匹配失败。
+    /// 
+    /// 因此采用两个可靠机制：
+    ///   1）_roleNames 已按长度降序排列，长名先匹配（防止「张三」截断「张三丰」）；
+    ///   2）替换后的名字用占位符保护，短名不可能再匹配到已被替换的区域。
+    /// </summary>
+    private string WrapRoleNamesWithBold(string text)
+    {
+        if (_roleNames.Count == 0 || string.IsNullOrEmpty(text))
+            return text;
+
+        // 1) 抽出已有的 <b>...</b> 标签，用占位符替换，避免嵌套
+        var boldTagPattern = new Regex(@"<b>.*?</b>", RegexOptions.Singleline);
+        var boldTags = new List<string>();
+        int boldIndex = 0;
+
+        string temp = boldTagPattern.Replace(text, m =>
+        {
+            boldTags.Add(m.Value);
+            return $"__BOLD_TAG_{boldIndex++}__";
+        });
+
+        // 2) 按长度降序匹配角色名，匹配到的位置用占位符保护，短名不会再命中
+        var namePlaceholders = new List<(string placeholder, string value)>();
+        int nameIndex = 0;
+
+        foreach (var name in _roleNames)
+        {
+            var pattern = Regex.Escape(name);
+            temp = Regex.Replace(temp, pattern, m =>
+            {
+                var placeholder = $"__ROLE_NAME_{nameIndex++}__";
+                namePlaceholders.Add((placeholder, m.Value));
+                return placeholder;
+            });
+        }
+
+        // 3) 还原角色名占位符 → <b>名称</b>
+        foreach (var (placeholder, value) in namePlaceholders)
+        {
+            temp = temp.Replace(placeholder, $"<b>{value}</b>");
+        }
+
+        // 4) 还原原有 <b> 标签
+        for (int i = 0; i < boldTags.Count; i++)
+        {
+            temp = temp.Replace($"__BOLD_TAG_{i}__", boldTags[i]);
+        }
+
+        return temp;
+    }
+
     private void Show(string synopsis)
     {
         var mask = _maskConfig;
@@ -350,8 +478,10 @@ public partial class SynopsisDisplayer
             mask.SynopsisWidthRatio * screen.Width,
             mask.SynopsisHeightRatio * screen.Height);
 
-        // LLM 生成的简介用 <b> 标记关键词，转换为强调区间，其余标签直接剔除
-        var (body, highlights) = MaskWindowTextMarkup.Parse(synopsis);
+        // LLM 生成的简介用 <b> 标记关键词；同时把简介中出现的人物名称也用 <b> 包裹，
+        // 再统一由 Parse 转成强调区间，其余标签直接剔除
+        var synopsisHighlighted = WrapRoleNamesWithBold(synopsis);
+        var (body, highlights) = MaskWindowTextMarkup.Parse(synopsisHighlighted);
 
         var panel = new MaskWindowDrawingTextPanel(
             bounds,

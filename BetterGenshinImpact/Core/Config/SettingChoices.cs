@@ -36,8 +36,10 @@ public static class SettingChoices
     /// <summary>剧情简介的风格。</summary>
     public static IReadOnlyDictionary<string, string> SynopsisStyles { get; } = new Dictionary<string, string>
     {
-        { nameof(SynopsisStyleType.Serious), "正经风格" },
-        { nameof(SynopsisStyleType.Funny), "搞笑风格" }
+        { nameof(SynopsisStyleType.Normal), "正常风格" },
+        { nameof(SynopsisStyleType.Simple), "简洁风格" },
+        { nameof(SynopsisStyleType.Funny), "搞笑风格" },
+        { nameof(SynopsisStyleType.Custom), "自定义风格" }
     };
 
     /// <summary>角色在队伍中的位置，空表示不指定。</summary>
