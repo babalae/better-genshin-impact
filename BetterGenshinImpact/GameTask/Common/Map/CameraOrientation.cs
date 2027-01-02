@@ -19,10 +19,13 @@ public class CameraOrientation
     /// </summary>
     /// <param name="mat">完整游戏截图彩色</param>
     /// <returns>角度</returns>
-    public static float Compute(Mat mat)
+    public static float Compute(Mat mat) => Compute(mat, out _);
+
+    /// <summary>同时返回主识别结果的置信度，避免依据备用角度发送大幅转向。</summary>
+    internal static float Compute(Mat mat, out float confidence)
     {
         using var mimiMap = new Mat(mat, MapAssets.Get(mat.Width, mat.Height).MimiMapRect);
-        return ComputeMiniMap(mimiMap);
+        return ComputeMiniMap(mimiMap, out confidence);
     }
 
     /// <summary>
@@ -30,9 +33,12 @@ public class CameraOrientation
     /// </summary>
     /// <param name="mat">小地图彩色图</param>
     /// <returns>角度</returns>
-    public static float ComputeMiniMap(Mat mat)
+    public static float ComputeMiniMap(Mat mat) => ComputeMiniMap(mat, out _);
+
+    /// <summary>复用同一次小地图识别，低置信度时仍返回原来的备用角度。</summary>
+    private static float ComputeMiniMap(Mat mat, out float confidence)
     {
-       var (angle, confidence)  = _coV2.PredictRotationWithConfidence(mat);
+       (var angle, confidence) = _coV2.PredictRotationWithConfidence(mat);
        if (confidence < 0.2)
        {
            Debug.WriteLine($"置信度过低, {confidence}<0.2, 不可靠视角 {angle}");
