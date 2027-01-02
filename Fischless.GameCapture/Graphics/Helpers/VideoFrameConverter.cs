@@ -5,7 +5,7 @@ using OpenCvSharp;
 namespace Fischless.GameCapture.Graphics.Helpers;
 
 /// <summary>
-/// 视频画面的像素格式。云原神页面用编号传递格式，修改时要同步 ys-video-stream.js
+/// 视频画面的像素格式。网页版云原神页面用编号传递格式，修改时要同步 ys-video-stream.js
 /// </summary>
 public enum VideoFrameFormat
 {

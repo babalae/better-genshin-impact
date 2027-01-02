@@ -235,7 +235,7 @@ public sealed partial class AgentWaitingHint : ObservableObject
             : AgentWaitingTexts.Thinking;
     }
 
-    /// <summary>账号是否在桌面分身或云原神里玩。</summary>
+    /// <summary>账号是否在桌面分身或网页版云原神里玩。</summary>
     private bool IsRemote(string accountId) => _games.Value.Find(accountId) is { Place: not GamePlace.Local };
 
     /// <summary>从场景的文案中随机挑一句。</summary>

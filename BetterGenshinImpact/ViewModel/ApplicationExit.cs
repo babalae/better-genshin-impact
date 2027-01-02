@@ -11,7 +11,7 @@ using System.Linq;
 namespace BetterGenshinImpact.ViewModel;
 
 /// <summary>
-/// 退出软件：依次确认正在做的任务、没有保存的草稿和下载，再关闭桌面分身和云原神。
+/// 退出软件：依次确认正在做的任务、没有保存的草稿和下载，再关闭桌面分身和网页版云原神。
 /// 关闭主窗口、托盘菜单和更新软件共用，见 Docs/design/account-first.md 第 7 节。
 /// </summary>
 /// <param name="games">各账号的游戏</param>
@@ -86,7 +86,7 @@ public sealed class ApplicationExit(AccountGameService games, AccountRunSchedule
     public Task<string?> DescribeRunningAsync() => games.DescribeRunningAsync(scheduler.GetUnfinished().Select(run => run.AccountId!));
 
     /// <summary>
-    /// 关闭桌面分身和云原神，它们不会随主程序一起退出。本机的游戏保持打开。
+    /// 关闭桌面分身和网页版云原神，它们不会随主程序一起退出。本机的游戏保持打开。
     /// </summary>
     public async Task CloseGamesAsync()
     {

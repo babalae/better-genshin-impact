@@ -137,7 +137,7 @@ public sealed class InstanceBootstrap : IDisposable
 
     /// <summary>
     /// 后台进程的互斥体名称。Local 命名空间只在同一个 Windows 会话内有效：
-    /// 云原神进程与主程序在同一个会话；桌面分身的会话里只有一个后台进程，与账号无关。
+    /// 网页版云原神进程与主程序在同一个会话；桌面分身的会话里只有一个后台进程，与账号无关。
     /// </summary>
     /// <param name="instanceType">后台进程的种类</param>
     /// <param name="accountId">所属账号</param>

@@ -2058,12 +2058,12 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
-                                  Text="{i18n:T 调度器路径追踪任务大地图传送过程中自动领取委托}"
+                                  Text="{i18n:T 调度器路径追踪任务传送时自动领取探索派遣奖励}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
                                   Grid.Column="0"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="{i18n:T 调度器路径追踪任务中，打开大地图准备传送时，会首先检测是否存在需要领取的派遣任务，如果存在，则自动领取委托（调用一条龙领取奖励逻辑），选择领取城市后生效。}"
+                                  Text="{i18n:T 调度器路径追踪任务中，打开大地图准备传送时会先检查是否有可领取的探索派遣奖励。如有，则通过一条龙的领奖流程自动领取，也可能顺带领取已完成的每日委托奖励，且不会先切换到指定的好感队伍。选择领取城市后生效。}"
                                   TextWrapping="Wrap" />
                     <ComboBox Grid.Row="0"
                               Grid.RowSpan="2"
@@ -2129,6 +2129,72 @@
                               SelectedValuePath="Key"
                               DisplayMemberPath="Value"
                               SelectedValue="{Binding Config.OtherConfig.ItemIconRecognitionMode, Mode=TwoWay}" />
+                </Grid>
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:TextBlock Grid.Row="0"
+                                  Grid.Column="0"
+                                  FontTypography="Body"
+                                  Text="{i18n:T 切换队伍单次滑动距离}"
+                                  TextWrapping="Wrap" />
+                    <ui:TextBlock Grid.Row="1"
+                                  Grid.Column="0"
+                                  Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
+                                  Text="{i18n:T 切换队伍时，在队伍列表中单次滚动下移的栏数。有效值1-5，数值越大滚动越快。}"
+                                  TextWrapping="Wrap" />
+                    <ui:NumberBox Grid.Row="0"
+                                  Grid.RowSpan="2"
+                                  Grid.Column="1"
+                                  MinWidth="100"
+                                  Margin="0,0,36,0"
+                                  AcceptsExpression="False"
+                                  Maximum="5"
+                                  MaxDecimalPlaces="1"
+                                  Minimum="1"
+                                  SmallChange="0.5"
+                                  SpinButtonPlacementMode="Hidden"
+                                  ValidationMode="InvalidInputOverwritten"
+                                  Value="{Binding Config.OtherConfig.SwitchPartyScrollDistance, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                </Grid>
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:TextBlock Grid.Row="0"
+                                  Grid.Column="0"
+                                  FontTypography="Body"
+                                  Text="{i18n:T 换队硬编码延迟系数}"
+                                  TextWrapping="Wrap" />
+                    <ui:TextBlock Grid.Row="1"
+                                  Grid.Column="0"
+                                  Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
+                                  Text="{i18n:T 切换队伍过程中各固定等待时间的放大系数。有效值0.2-5，数值越大节奏越慢，越小节奏越快（过小可能不稳定）。}"
+                                  TextWrapping="Wrap" />
+                    <ui:NumberBox Grid.Row="0"
+                                  Grid.RowSpan="2"
+                                  Grid.Column="1"
+                                  MinWidth="100"
+                                  Margin="0,0,36,0"
+                                  AcceptsExpression="False"
+                                  Maximum="5"
+                                  MaxDecimalPlaces="2"
+                                  Minimum="0.2"
+                                  SmallChange="0.1"
+                                  SpinButtonPlacementMode="Hidden"
+                                  ValidationMode="InvalidInputOverwritten"
+                                  Value="{Binding Config.OtherConfig.SwitchPartyHardcodeDelayFactor, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                 </Grid>
                 <!--  米游社相关  -->
                 <ui:CardExpander Margin="16,0,52,12"

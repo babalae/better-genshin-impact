@@ -38,10 +38,10 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<!-- 云原神网页版输入 SDK，由 WebView2InputBridge.InstallAsync 读取并注入页面 -->
+		<!-- 网页版云原神输入 SDK，由 WebView2InputBridge.InstallAsync 读取并注入页面 -->
 		<None Remove="Resources\JavaScript\ys-input-inject.js" />
 		<EmbeddedResource Include="Resources\JavaScript\ys-input-inject.js" LogicalName="BetterGenshinImpact.Resources.JavaScript.ys-input-inject.js" />
-		<!-- 云原神网页版视频流取帧，由 WebPageVideoBridge 注入页面 -->
+		<!-- 网页版云原神视频流取帧，由 WebPageVideoBridge 注入页面 -->
 		<None Remove="Resources\JavaScript\ys-video-stream.js" />
 		<EmbeddedResource Include="Resources\JavaScript\ys-video-stream.js" LogicalName="BetterGenshinImpact.Resources.JavaScript.ys-video-stream.js" />
 		<!-- 悬浮小窗播放桥：B 站适配与通用播放桥，由 GuidePlayerBridge 按顺序注入页面 -->

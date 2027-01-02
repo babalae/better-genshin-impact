@@ -14,7 +14,7 @@ public static class GamePlaceText
     public static string GetName(GamePlace place) => place switch
     {
         GamePlace.Desktop => I18nService.Instance.Translate("桌面分身"),
-        GamePlace.Cloud => I18nService.Instance.Translate("云原神"),
+        GamePlace.Cloud => I18nService.Instance.Translate("网页版云原神"),
         _ => I18nService.Instance.Translate("本机")
     };
 

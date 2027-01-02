@@ -14,7 +14,7 @@ namespace BetterGenshinImpact.Service.GameHosting;
 
 /// <summary>
 /// 游戏打开后，看它有没有进入，以及登录的是哪个账号。只截图，不操作游戏。
-/// 本机由用户自己登录，以游戏里的为准；桌面分身和云原神固定属于一个账号，由运行开始时核对，这里不读取。
+/// 本机由用户自己登录，以游戏里的为准；桌面分身和网页版云原神固定属于一个账号，由运行开始时核对，这里不读取。
 /// </summary>
 public sealed class GameLoginWatcher : BackgroundService
 {

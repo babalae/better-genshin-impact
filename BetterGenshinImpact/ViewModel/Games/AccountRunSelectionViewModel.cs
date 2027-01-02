@@ -87,7 +87,7 @@ public sealed partial class AccountRunSelectionViewModel : ObservableObject
         AccountRunOption? previous = null;
         foreach (var account in _selectedIds.Select(id => Accounts.FirstOrDefault(item => item.Id == id)).OfType<AccountRunOption>())
         {
-            // 云原神每个账号各开一个，本机和桌面分身同时只能登录一个账号
+            // 网页版云原神每个账号各开一个，本机和桌面分身同时只能登录一个账号
             var slot = account.Place == GamePlace.Cloud ? account.Id : account.Place.ToString();
             var occupant = lastInPlace.GetValueOrDefault(slot);
             var after = Mode == PuloniaAccountRunMode.Sequential ? previous : occupant;

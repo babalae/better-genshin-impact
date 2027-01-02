@@ -26,7 +26,7 @@ public partial class SoftwareConfig : ObservableObject
     private string _captureMode = CaptureModes.BitBlt.ToString();
 
     /// <summary>
-    ///     云原神网页版的截图方式，只有网页版实例读取，不影响本地原神
+    ///     网页版云原神的截图方式，只有网页版实例读取，不影响本地原神
     /// </summary>
     [ObservableProperty]
     private CloudWebCaptureMode _cloudWebCaptureMode = CloudWebCaptureMode.VideoStream;
@@ -66,7 +66,7 @@ public partial class SoftwareConfig : ObservableObject
     // /// <summary>
     // ///     WGC使用位图缓存
     // ///     高帧率情况下，可能会导致卡顿
-    // ///     云原神可能会出现黑屏
+    // ///     Windows 版云原神可能会出现黑屏
     // /// </summary>
     // [ObservableProperty]
     // private bool _wgcUseBitmapCache = true;

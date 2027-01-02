@@ -3,7 +3,7 @@ using OpenCvSharp;
 
 namespace BetterGenshinImpact.UnitTest.CoreTests.CaptureTests;
 
-/// <summary>云原神视频画面转 BGR。</summary>
+/// <summary>网页版云原神视频画面转 BGR。</summary>
 public unsafe class VideoFrameConverterTests
 {
     /// <summary>与 BT.709 公式逐像素比较，误差不超过 1；包含奇数尺寸和不能被向量整除的宽度。</summary>

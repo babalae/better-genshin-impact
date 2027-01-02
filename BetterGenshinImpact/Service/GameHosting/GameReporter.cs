@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 namespace BetterGenshinImpact.Service.GameHosting;
 
 /// <summary>
-/// 汇总当前进程所操作的游戏的状态。主程序和后台进程使用同一份代码，因此本机、桌面分身和云原神的状态含义一致。
+/// 汇总当前进程所操作的游戏的状态。主程序和后台进程使用同一份代码，因此本机、桌面分身和网页版云原神的状态含义一致。
 /// </summary>
 public sealed class GameReporter : BackgroundService
 {
@@ -39,7 +39,7 @@ public sealed class GameReporter : BackgroundService
     private readonly GameLoginWatcher _login;
 
     /// <summary>
-    /// 云原神窗口。
+    /// 网页版云原神窗口。
     /// </summary>
     private readonly WebPageRuntimeProvider _webPage;
 
@@ -84,7 +84,7 @@ public sealed class GameReporter : BackgroundService
     private volatile GameActivity? _interrupted;
 
     /// <summary>
-    /// 云原神窗口是否显示在桌面上；只能在界面线程读取，变化时记下。
+    /// 网页版云原神窗口是否显示在桌面上；只能在界面线程读取，变化时记下。
     /// </summary>
     private volatile bool _isWindowVisible;
 
@@ -241,7 +241,7 @@ public sealed class GameReporter : BackgroundService
     }
 
     /// <summary>
-    /// 云原神窗口显示或收起，在界面线程上触发。
+    /// 网页版云原神窗口显示或收起，在界面线程上触发。
     /// </summary>
     private void OnWindowChanged(object? sender, EventArgs e)
     {

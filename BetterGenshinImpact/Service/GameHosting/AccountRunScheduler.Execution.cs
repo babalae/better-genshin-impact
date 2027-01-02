@@ -313,7 +313,7 @@ public sealed partial class AccountRunScheduler
     }
 
     /// <summary>
-    /// 打开游戏并等到能够操作。云原神排队时一直等；需要登录时通知用户，超过时限后跳过。
+    /// 打开游戏并等到能够操作。网页版云原神排队时一直等；需要登录时通知用户，超过时限后跳过。
     /// </summary>
     private async Task OpenAsync(RunExecution execution, CancellationToken ct)
     {
@@ -321,7 +321,7 @@ public sealed partial class AccountRunScheduler
         var place = execution.Place switch
         {
             GamePlace.Desktop => "桌面分身",
-            GamePlace.Cloud => "云原神",
+            GamePlace.Cloud => "网页版云原神",
             _ => "原神"
         };
         SetMessage(execution, $"正在打开{place}。");
@@ -371,7 +371,7 @@ public sealed partial class AccountRunScheduler
         if (execution.LoginSince is not { } since)
         {
             execution.LoginSince = now;
-            _effects.NotifyAttention($"“{name}”需要登录云原神，登录后会自动开始“{execution.Group.PlanName}”。");
+            _effects.NotifyAttention($"“{name}”需要登录网页版云原神，登录后会自动开始“{execution.Group.PlanName}”。");
             return;
         }
 
@@ -389,7 +389,7 @@ public sealed partial class AccountRunScheduler
 
         if (now >= deadline)
         {
-            throw new RunSkippedException($"“{name}”一直没有登录云原神，已跳过。");
+            throw new RunSkippedException($"“{name}”一直没有登录网页版云原神，已跳过。");
         }
     }
 

@@ -26,7 +26,7 @@ public sealed class RuntimeOperations(
 {
     /// <summary>打开游戏。</summary>
     [ExternalOperation("runtime.start", ExternalEffect.Control,
-        "打开账号的游戏，在它所选的地方（本机、桌面分身或云原神）启动，直到能够截图和操作；已经打开时不做任何事。立即返回，用 accounts.list 查看是否已打开、是否需要登录，失败原因在 error 中",
+        "打开账号的游戏，在它所选的地方（本机、桌面分身或网页版云原神）启动，直到能够截图和操作；已经打开时不做任何事。立即返回，用 accounts.list 查看是否已打开、是否需要登录，失败原因在 error 中",
         Permission = ExternalPermission.Game, StartsBackgroundWork = true)]
     public async Task StartAsync(ExternalAccount account, CancellationToken ct)
     {
@@ -42,13 +42,13 @@ public sealed class RuntimeOperations(
 
     /// <summary>停止操作本机游戏，不关闭它。</summary>
     [ExternalOperation("runtime.stop", ExternalEffect.Control,
-        "停止截图和正在运行的任务，不关闭游戏；立即返回。只用于在本机玩的账号，在桌面分身和云原神里玩的请用 activity.stop 停止任务，或用 runtime.closeGame 关闭",
+        "停止截图和正在运行的任务，不关闭游戏；立即返回。只用于在本机玩的账号，在桌面分身和网页版云原神里玩的请用 activity.stop 停止任务，或用 runtime.closeGame 关闭",
         Permission = ExternalPermission.Game, StartsBackgroundWork = true)]
     public void Stop(ExternalAccount account)
     {
         if (RequireOpen(account).Place != GamePlace.Local)
         {
-            throw new InvalidOperationException("在桌面分身和云原神里玩时，请用 activity.stop 停止任务，或用 runtime.closeGame 关闭。");
+            throw new InvalidOperationException("在桌面分身和网页版云原神里玩时，请用 activity.stop 停止任务，或用 runtime.closeGame 关闭。");
         }
 
         ExternalDispatch.RunInBackground(logger, "停止截图", games.Value.StopLocalAsync);
@@ -65,7 +65,7 @@ public sealed class RuntimeOperations(
 
     /// <summary>显示账号的游戏画面。</summary>
     [ExternalOperation("runtime.activateWindow", ExternalEffect.Control,
-        "显示账号的游戏画面：在本机玩的切到前台，在桌面分身和云原神里玩的打开它的窗口。需要登录时，显示后由用户在窗口中登录。操作键鼠前不需要调用", Permission = ExternalPermission.Game)]
+        "显示账号的游戏画面：在本机玩的切到前台，在桌面分身和网页版云原神里玩的打开它的窗口。需要登录时，显示后由用户在窗口中登录。操作键鼠前不需要调用", Permission = ExternalPermission.Game)]
     public Task ActivateWindowAsync(ExternalAccount account)
     {
         RequireOpen(account);

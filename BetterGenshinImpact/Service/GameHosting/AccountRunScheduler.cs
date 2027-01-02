@@ -440,7 +440,7 @@ public sealed partial class AccountRunScheduler : IAsyncDisposable
     }
 
     /// <summary>
-    /// 队列的键：本机和桌面分身各一条，云原神每个账号一条。
+    /// 队列的键：本机和桌面分身各一条，网页版云原神每个账号一条。
     /// </summary>
     private static string GetSlot(GamePlace place, string accountId) => place == GamePlace.Cloud ? $"{place}:{accountId}" : place.ToString();
 

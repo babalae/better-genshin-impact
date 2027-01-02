@@ -1,7 +1,7 @@
 namespace BetterGenshinImpact.Core.Input.Backends.WebSdk;
 
 /// <summary>
-/// 云原神网页版 JS SDK（Resources/JavaScript/ys-input-inject.js，编译为嵌入资源）的通用调用接口
+/// 网页版云原神 JS SDK（Resources/JavaScript/ys-input-inject.js，编译为嵌入资源）的通用调用接口
 /// </summary>
 public interface IWebInputBridge
 {

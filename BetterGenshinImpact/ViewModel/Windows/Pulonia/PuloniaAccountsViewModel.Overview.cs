@@ -120,7 +120,7 @@ public partial class PuloniaAccountsViewModel
         OnPropertyChanged(nameof(HasPlanUsages));
     }
 
-    /// <summary>账号正在做什么，例如“正在云原神做 每日一条龙”；“测试切换”等没有运行的占用只说明在哪里使用。</summary>
+    /// <summary>账号正在做什么，例如“正在网页版云原神做 每日一条龙”；“测试切换”等没有运行的占用只说明在哪里使用。</summary>
     /// <param name="occupant">账号占用者</param>
     /// <param name="run">占用账号的运行；没有运行或读不出时为 null</param>
     private static string DescribeRunning(PuloniaLockOwner occupant, PuloniaTaskRunView? run)

@@ -14,12 +14,12 @@ namespace BetterGenshinImpact.Infrastructure.WebView;
 
 /// <summary>
 /// WebView2 环境入口的实现：校验普通环境定义，每个进程每个环境只创建一次，记录创建参数；
-/// 同时把普通环境的 Profile 和已不再使用的环境目录登记为存储区域。云原神的区域由 Service 层登记
+/// 同时把普通环境的 Profile 和已不再使用的环境目录登记为存储区域。网页版云原神的区域由 Service 层登记
 /// </summary>
 public sealed partial class WebViewEnvironmentProvider : IWebViewEnvironmentProvider, IStorageAreaProvider
 {
     /// <summary>
-    /// 云原神数据根目录名，不能用作普通环境的 Id
+    /// 网页版云原神数据根目录名，不能用作普通环境的 Id
     /// </summary>
     private const string CloudGameFolderName = "CloudGame";
 
@@ -36,14 +36,14 @@ public sealed partial class WebViewEnvironmentProvider : IWebViewEnvironmentProv
         "--disable-background-timer-throttling";
 
     /// <summary>
-    /// 仅 Debug 版追加：开放云原神页面的远程调试端口，用于从外部连接页面排查问题。
+    /// 仅 Debug 版追加：开放网页版云原神页面的远程调试端口，用于从外部连接页面排查问题。
     /// 端口由系统分配，写在账号数据目录的 EBWebView/DevToolsActivePort 文件第一行，只监听本机。
     /// 端口开放期间，本机其他程序也能访问已登录的页面，因此不能用于正式版
     /// </summary>
     private const string CloudGameDebugArguments = " --remote-debugging-port=0";
 
     /// <summary>
-    /// 当前进程操作哪个账号的云原神；不是云原神的后台进程时为 null
+    /// 当前进程操作哪个账号的网页版云原神；不是网页版云原神的后台进程时为 null
     /// </summary>
     private readonly string? _cloudGameAccountId;
 
@@ -58,7 +58,7 @@ public sealed partial class WebViewEnvironmentProvider : IWebViewEnvironmentProv
     private readonly ConcurrentDictionary<string, Lazy<Task<CoreWebView2Environment>>> _environments =
         new(StringComparer.OrdinalIgnoreCase);
 
-    /// <param name="cloudGameAccountId">当前进程操作哪个账号的云原神，不是云原神的后台进程时为 null</param>
+    /// <param name="cloudGameAccountId">当前进程操作哪个账号的网页版云原神，不是网页版云原神的后台进程时为 null</param>
     /// <param name="logger">日志</param>
     /// <exception cref="InvalidOperationException">环境或 Profile 定义不合法</exception>
     public WebViewEnvironmentProvider(string? cloudGameAccountId, ILogger<WebViewEnvironmentProvider> logger)

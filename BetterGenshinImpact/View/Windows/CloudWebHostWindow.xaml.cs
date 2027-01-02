@@ -24,7 +24,7 @@ using Wpf.Ui.Controls;
 namespace BetterGenshinImpact.View.Windows;
 
 /// <summary>
-/// 云原神网页版渲染宿主：承载页面、注入输入 SDK、轮询 SDK 状态判断游戏是否就绪。
+/// 网页版云原神渲染宿主：承载页面、注入输入 SDK、轮询 SDK 状态判断游戏是否就绪。
 /// <para>
 /// 本窗口默认放在虚拟屏幕外：用户自己点“启动”时自动显示，任务打开的留在后台，由主程序启动页的“显示画面”显示。用户关闭它只是收起，不影响正在做的任务；
 /// 由 WebPageRuntimeProvider 创建、持有和真正关闭。
@@ -54,14 +54,20 @@ public partial class CloudWebHostWindow : FluentWindow
     private const int DisconnectThreshold = 3;
 
     /// <summary>
-    /// 云原神网页版地址。autobegin=1 让页面加载后自动开始游戏（进入排队），不需要手动点"开始游戏"
+    /// 网页版云原神地址。不使用页面自带的 autobegin=1：它只在打开页面后才登录时有效，已经登录的页面仍停在首页；
+    /// 而且它一登录就进入游戏，奖励弹窗来不及出现。进入游戏统一由 <see cref="TryEnterGameAsync"/> 完成
     /// </summary>
-    private const string CloudGameUrl = "https://ys.mihoyo.com/cloud/?autobegin=1";
+    private const string CloudGameUrl = "https://ys.mihoyo.com/cloud/";
 
     /// <summary>
     /// 连续多少次查询都需要登录才提示用户：页面刚加载、还没有恢复登录状态时也会短暂显示未登录的首页
     /// </summary>
     private const int LoginThreshold = 5;
+
+    /// <summary>
+    /// 连续多少次查询停在登录后的首页才进入游戏：页面登录 2 秒后才查询奖励，弹窗随后出现，进入游戏后不再显示
+    /// </summary>
+    private const int EnterGameThreshold = 4;
 
     /// <summary>
     /// 等待页面退出游戏的上限，正常约 1 秒
@@ -76,7 +82,7 @@ public partial class CloudWebHostWindow : FluentWindow
     private readonly ILogger<CloudWebHostWindow> _logger;
 
     /// <summary>
-    /// WebView2 环境入口；云原神的浏览器参数（禁用遮挡检测和后台降频）定义在环境入口中
+    /// WebView2 环境入口；网页版云原神的浏览器参数（禁用遮挡检测和后台降频）定义在环境入口中
     /// </summary>
     private readonly IWebViewEnvironmentProvider _environmentProvider;
 
@@ -125,6 +131,16 @@ public partial class CloudWebHostWindow : FluentWindow
     private int _loginCount;
 
     /// <summary>
+    /// 连续多少次查询停在登录后的首页
+    /// </summary>
+    private int _homeCount;
+
+    /// <summary>
+    /// 已经自动点击过“进入游戏”
+    /// </summary>
+    private bool _hasClickedEnterGame;
+
+    /// <summary>
     /// <see cref="IsClosed"/> 的值
     /// </summary>
     private volatile bool _isClosed;
@@ -147,7 +163,7 @@ public partial class CloudWebHostWindow : FluentWindow
     {
         _accountId = bootstrap.Context is { IsWebView: true, AccountId: { } accountId }
             ? accountId
-            : throw new InvalidOperationException("只有云原神的后台进程可以打开云原神窗口");
+            : throw new InvalidOperationException("只有网页版云原神的后台进程可以打开网页版云原神窗口");
         _environmentProvider = environmentProvider;
         _commonConfig = configService.Get().CommonConfig;
         _logger = logger;
@@ -321,7 +337,7 @@ public partial class CloudWebHostWindow : FluentWindow
     {
         if (_isWindowCaptured && WindowState == WindowState.Minimized)
         {
-            _logger.LogInformation("WindowsGraphicsCapture 无法截取最小化的窗口，已把云原神窗口隐藏到后台，可以从首页重新打开");
+            _logger.LogInformation("WindowsGraphicsCapture 无法截取最小化的窗口，已把网页版云原神窗口隐藏到后台，可以从首页重新打开");
             HideToBackground();
         }
     }
@@ -474,7 +490,7 @@ public partial class CloudWebHostWindow : FluentWindow
             var workArea = System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position).WorkingArea;
             if (width > workArea.Width || height > workArea.Height)
             {
-                _logger.LogWarning("当前显示器工作区 {W}x{H} 小于云原神窗口 {WW}x{WH}，窗口会超出屏幕", workArea.Width,
+                _logger.LogWarning("当前显示器工作区 {W}x{H} 小于网页版云原神窗口 {WW}x{WH}，窗口会超出屏幕", workArea.Width,
                     workArea.Height, width, height);
             }
 
@@ -566,17 +582,17 @@ public partial class CloudWebHostWindow : FluentWindow
 
             controller.CoreWebView2.Navigate(CloudGameUrl);
             _statusTimer.Start();
-            _logger.LogInformation("云原神已打开 {Url}", CloudGameUrl);
+            _logger.LogInformation("网页版云原神已打开 {Url}", CloudGameUrl);
         }
         catch (Exception ex) when (_isClosed)
         {
             // 初始化过程中窗口被关闭，WebView2 会以 E_ABORT 结束
-            _logger.LogDebug(ex, "云原神宿主窗口已关闭，WebView2 初始化已取消");
+            _logger.LogDebug(ex, "网页版云原神宿主窗口已关闭，WebView2 初始化已取消");
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "云原神宿主窗口初始化失败");
-            _failureReason = $"云原神页面初始化失败：{ex.Message} 请确认已安装 Microsoft Edge WebView2 Runtime。";
+            _logger.LogError(ex, "网页版云原神宿主窗口初始化失败");
+            _failureReason = $"网页版云原神页面初始化失败：{ex.Message} 请确认已安装 Microsoft Edge WebView2 Runtime。";
         }
     }
 
@@ -586,7 +602,7 @@ public partial class CloudWebHostWindow : FluentWindow
     /// </summary>
     private void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
     {
-        _environmentProvider.ReportProcessFailed("云原神", e);
+        _environmentProvider.ReportProcessFailed("网页版云原神", e);
         if (e.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.RenderProcessExited
             or CoreWebView2ProcessFailedKind.BrowserProcessExited))
         {
@@ -594,13 +610,13 @@ public partial class CloudWebHostWindow : FluentWindow
         }
 
         _isGameReady = false;
-        _failureReason = "云原神的网页进程异常退出。";
+        _failureReason = "网页版云原神的网页进程异常退出。";
         _statusTimer.Stop();
     }
 
     private async void OnStatusTimerTick(object? sender, EventArgs e)
     {
-        if (_polling || Bridge == null || _isClosed)
+        if (_polling || Bridge is not { } bridge || _isClosed)
         {
             return;
         }
@@ -608,12 +624,44 @@ public partial class CloudWebHostWindow : FluentWindow
         _polling = true;
         try
         {
-            var status = await Bridge.GetStatusAsync();
+            var status = await bridge.GetStatusAsync();
             UpdateReadyState(status);
+            await TryEnterGameAsync(bridge, status);
         }
         finally
         {
             _polling = false;
+        }
+    }
+
+    /// <summary>
+    /// 停在登录后的首页时自动进入游戏，先关掉每日登录奖励等到账弹窗。
+    /// 每个窗口只进入一次：没能进入时页面会说明原因（例如时长不足），由用户处理；用户在页面里退出游戏后也不再进入
+    /// </summary>
+    private async Task TryEnterGameAsync(WebView2InputBridge bridge, WebSdkStatus status)
+    {
+        if (_hasClickedEnterGame || _hasBeenReady || _isClosed)
+        {
+            return;
+        }
+
+        _homeCount = status.CanEnterGame ? _homeCount + 1 : 0;
+        if (_homeCount < EnterGameThreshold)
+        {
+            return;
+        }
+
+        // 可能有多个奖励，关掉一个后页面才显示下一个，所以每次查询只处理一个
+        if (await bridge.ConfirmRewardAsync())
+        {
+            _logger.LogInformation("已关闭网页版云原神的奖励弹窗");
+            return;
+        }
+
+        if (await bridge.EnterGameAsync())
+        {
+            _hasClickedEnterGame = true;
+            _logger.LogInformation("已点击网页版云原神的“进入游戏”");
         }
     }
 
@@ -624,7 +672,7 @@ public partial class CloudWebHostWindow : FluentWindow
         if (needsLogin != _needsLogin)
         {
             _needsLogin = needsLogin;
-            _logger.LogInformation(needsLogin ? "云原神需要登录，登录后自动继续" : "云原神已离开登录页");
+            _logger.LogInformation(needsLogin ? "网页版云原神需要登录，登录后自动继续" : "网页版云原神已离开登录页");
             NeedsLoginChanged?.Invoke(this, EventArgs.Empty);
         }
 
@@ -636,7 +684,7 @@ public partial class CloudWebHostWindow : FluentWindow
             {
                 _isGameReady = true;
                 _hasBeenReady = true;
-                _logger.LogInformation("已进入云原神");
+                _logger.LogInformation("已进入网页版云原神");
             }
 
             return;
@@ -651,7 +699,7 @@ public partial class CloudWebHostWindow : FluentWindow
 
             // 只标记断开，不自动刷新页面、不自动重新绑定（见类注释）
             _isGameReady = false;
-            _logger.LogWarning("云原神连接已断开（RTC：{State}），截图器将停止",
+            _logger.LogWarning("网页版云原神连接已断开（RTC：{State}），截图器将停止",
                 status.RtcDataChannelState ?? status.Error ?? "unknown");
         }
 
@@ -660,12 +708,12 @@ public partial class CloudWebHostWindow : FluentWindow
         if (reason != _lastNotReadyReason)
         {
             _lastNotReadyReason = reason;
-            _logger.LogDebug("云原神网页版尚未就绪：{Reason}", reason);
+            _logger.LogDebug("网页版云原神尚未就绪：{Reason}", reason);
         }
     }
 
     /// <summary>
-    /// 真正关闭：停止截图器，从页面内退出云原神，再关闭窗口。重复调用时等待同一次关闭。在 UI 线程上调用
+    /// 真正关闭：停止截图器，从页面内退出网页版云原神，再关闭窗口。重复调用时等待同一次关闭。在 UI 线程上调用
     /// </summary>
     public Task CloseGameAsync() => _closeTask ??= CloseGameCoreAsync();
 
@@ -690,7 +738,7 @@ public partial class CloudWebHostWindow : FluentWindow
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "关闭云原神窗口前停止截图器失败");
+            _logger.LogError(ex, "关闭网页版云原神窗口前停止截图器失败");
         }
 
         // 2. 从页面内退出游戏
@@ -713,13 +761,13 @@ public partial class CloudWebHostWindow : FluentWindow
         {
             if (await bridge.ExitGameAsync().WaitAsync(ExitGameTimeout))
             {
-                _logger.LogInformation("已退出云原神");
+                _logger.LogInformation("已退出网页版云原神");
             }
         }
         catch (Exception ex)
         {
             // 页面改版、无响应或正在导航，都不能妨碍关闭
-            _logger.LogWarning("没能从页面内退出云原神，直接关闭窗口：{Error}", ex.Message);
+            _logger.LogWarning("没能从页面内退出网页版云原神，直接关闭窗口：{Error}", ex.Message);
         }
     }
 

@@ -37,7 +37,7 @@ using Wpf.Ui.Violeta.Controls;
 namespace BetterGenshinImpact.ViewModel.Pages;
 
 /// <summary>
-/// 启动页中所选地方的设置：截图方式、启动参数、云原神的登录和缓存等。
+/// 启动页中所选地方的设置：截图方式、启动参数、网页版云原神的登录和缓存等。
 /// </summary>
 public partial class HomePageViewModel
 {
@@ -59,22 +59,22 @@ public partial class HomePageViewModel
     private (string Local, CloudWebCaptureMode Cloud) _appliedCaptureModes;
 
     /// <summary>
-    /// 已经统计过云原神数据的账号；为 null 时下次刷新重新统计。
+    /// 已经统计过网页版云原神数据的账号；为 null 时下次刷新重新统计。
     /// </summary>
     private string? _measuredCloudAccountId;
 
     /// <summary>
-    /// 当前账号的云原神登录状态说明。
+    /// 当前账号的网页版云原神登录状态说明。
     /// </summary>
     [ObservableProperty] private string _cloudLoginText = "";
 
     /// <summary>
-    /// 当前账号的云原神网页缓存大小。
+    /// 当前账号的网页版云原神网页缓存大小。
     /// </summary>
     [ObservableProperty] private string _cloudCacheText = "";
 
     /// <summary>
-    /// 当前账号是否打开过云原神，有数据可以清理。
+    /// 当前账号是否打开过网页版云原神，有数据可以清理。
     /// </summary>
     [ObservableProperty] private bool _hasCloudData;
 
@@ -85,7 +85,7 @@ public partial class HomePageViewModel
     }
 
     /// <summary>
-    /// 统计当前账号的云原神数据。文件较多，只在显示云原神设置时统计一次。
+    /// 统计当前账号的网页版云原神数据。文件较多，只在显示网页版云原神设置时统计一次。
     /// </summary>
     /// <param name="accountId">账号 ID</param>
     private async Task RefreshCloudDataAsync(string accountId)
@@ -99,19 +99,19 @@ public partial class HomePageViewModel
         HasCloudData = CloudGameDataStore.HasData(accountId);
         CloudLoginText = HasCloudData
             ? T("已经登录过，启动后自动进入")
-            : T("第一次启动时登录。云原神里的按键和语言要与本机一致");
+            : T("第一次启动时登录。网页版云原神里的按键和语言要与本机一致");
         var size = await Task.Run(() => CloudGameDataStore.GetCacheFolders(accountId).Sum(folder => StorageFileOperations.Measure(folder)));
         CloudCacheText = ByteSizeFormatter.Format(size);
     }
 
     /// <summary>
-    /// 清除云原神的登录状态，再打开重新登录。
+    /// 清除网页版云原神的登录状态，再打开重新登录。
     /// </summary>
     [RelayCommand]
     private async Task ReloginCloudAsync()
     {
         var accountId = _games.CurrentAccountId;
-        if (!await ThemedMessageBox.ConfirmAsync(T("会退出云原神现在的登录，然后打开登录页面。"), T("重新登录云原神"), T("重新登录")))
+        if (!await ThemedMessageBox.ConfirmAsync(T("会退出网页版云原神现在的登录，然后打开登录页面。"), T("重新登录网页版云原神"), T("重新登录")))
         {
             return;
         }
@@ -123,14 +123,14 @@ public partial class HomePageViewModel
     }
 
     /// <summary>
-    /// 清理云原神的网页缓存，保留登录状态。
+    /// 清理网页版云原神的网页缓存，保留登录状态。
     /// </summary>
     [RelayCommand]
     private async Task ClearCloudCacheAsync()
     {
         var accountId = _games.CurrentAccountId;
         if (CloudGameDataStore.IsRunning(accountId)
-            && !await ThemedMessageBox.ConfirmAsync(T("清理缓存需要先关闭云原神，正在做的任务也会停止。"), T("清理云原神缓存"), T("关闭并清理")))
+            && !await ThemedMessageBox.ConfirmAsync(T("清理缓存需要先关闭网页版云原神，正在做的任务也会停止。"), T("清理网页版云原神缓存"), T("关闭并清理")))
         {
             return;
         }
@@ -139,7 +139,7 @@ public partial class HomePageViewModel
     }
 
     /// <summary>
-    /// 关闭云原神后修改它的数据，并重新统计。
+    /// 关闭网页版云原神后修改它的数据，并重新统计。
     /// </summary>
     /// <param name="accountId">账号 ID</param>
     /// <param name="change">修改数据</param>
@@ -158,7 +158,7 @@ public partial class HomePageViewModel
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            _logger.LogWarning(exception, "修改云原神数据失败");
+            _logger.LogWarning(exception, "修改网页版云原神数据失败");
             await ThemedMessageBox.WarningAsync(exception.Message, T("操作没有完成"));
             return false;
         }
@@ -170,7 +170,7 @@ public partial class HomePageViewModel
     }
 
     /// <summary>
-    /// 切换截图方式。本机立即重新开始截图，桌面分身和云原神在下次打开时使用。
+    /// 切换截图方式。本机立即重新开始截图，桌面分身和网页版云原神在下次打开时使用。
     /// </summary>
     [RelayCommand]
     private async Task OnCaptureModeDropDownChanged()

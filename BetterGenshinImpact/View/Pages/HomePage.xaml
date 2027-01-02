@@ -8,6 +8,7 @@
       xmlns:converters="clr-namespace:BetterGenshinImpact.View.Converters"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:games="clr-namespace:BetterGenshinImpact.ViewModel.Games"
+      xmlns:home="clr-namespace:BetterGenshinImpact.View.Controls.Home"
       xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:pages="clr-namespace:BetterGenshinImpact.ViewModel.Pages"
@@ -29,7 +30,6 @@
                 <ResourceDictionary Source="/BetterGI;component/View/Controls/Style/SettingCardStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <converters:EmptyToCollapsedConverter x:Key="EmptyToCollapsedConverter" />
-            <converters:ViewportMaxHeightConverter x:Key="ViewportMaxHeightConverter" />
 
             <!--  设置项标题。WPF-UI 没有为 ui:TextBlock 提供按类型索引的默认样式，这里不使用 BasedOn  -->
             <Style x:Key="SettingTitle" TargetType="ui:TextBlock">
@@ -86,35 +86,31 @@
                 </Setter>
             </Style>
 
-            <!--  状态旁的按钮，每个状态只有一个强调按钮  -->
+            <!--  控制栏上的按钮，每个状态只有一个强调按钮；“启动”最大  -->
             <Style x:Key="StatusActions" TargetType="ItemsControl">
                 <Setter Property="Focusable" Value="False" />
                 <Setter Property="ItemsSource" Value="{Binding Actions, Mode=OneWay}" />
-                <Setter Property="ItemContainerStyle">
-                    <Setter.Value>
-                        <Style TargetType="ContentPresenter">
-                            <Setter Property="Height" Value="36" />
-                        </Style>
-                    </Setter.Value>
-                </Setter>
                 <Setter Property="ItemsPanel">
                     <Setter.Value>
                         <ItemsPanelTemplate>
-                            <WrapPanel />
+                            <StackPanel Orientation="Horizontal" />
                         </ItemsPanelTemplate>
                     </Setter.Value>
                 </Setter>
                 <Setter Property="ItemTemplate">
                     <Setter.Value>
                         <DataTemplate DataType="{x:Type games:GameActionItem}">
-                            <ui:Button Margin="0,0,8,0"
-                                       VerticalAlignment="Stretch"
-                                       Padding="14,0"
+                            <ui:Button x:Name="ActionButton"
+                                       Height="34"
+                                       Margin="0,0,8,0"
+                                       VerticalAlignment="Center"
+                                       AutomationProperties.Name="{Binding Text, Mode=OneWay}"
                                        Command="{Binding DataContext.ExecuteActionCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                        CommandParameter="{Binding Mode=OneWay}"
                                        ToolTip="{Binding Description, Mode=OneWay}">
                                 <ui:Button.Style>
                                     <Style BasedOn="{StaticResource {x:Type ui:Button}}" TargetType="ui:Button">
+                                        <Setter Property="Padding" Value="14,0" />
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsPrimary, Mode=OneWay}" Value="True">
                                                 <Setter Property="Appearance" Value="Primary" />
@@ -123,27 +119,133 @@
                                     </Style>
                                 </ui:Button.Style>
                                 <StackPanel Orientation="Horizontal">
-                                    <ui:SymbolIcon Margin="0,0,8,0"
+                                    <ui:SymbolIcon x:Name="ActionIcon"
                                                    VerticalAlignment="Center"
                                                    FontSize="16"
                                                    Symbol="{Binding Icon, Mode=OneWay}" />
-                                    <TextBlock VerticalAlignment="Center" Text="{Binding Text, Mode=OneWay}" />
+                                    <TextBlock x:Name="ActionText"
+                                               Margin="8,0,0,0"
+                                               VerticalAlignment="Center"
+                                               Text="{Binding Text, Mode=OneWay}" />
                                 </StackPanel>
                             </ui:Button>
+                            <DataTemplate.Triggers>
+                                <!--  启动：这个页面最重要的按钮  -->
+                                <DataTrigger Binding="{Binding Kind, Mode=OneWay}" Value="{x:Static games:GameActionKind.Open}">
+                                    <Setter TargetName="ActionButton" Property="Height" Value="42" />
+                                    <Setter TargetName="ActionButton" Property="MinWidth" Value="136" />
+                                    <Setter TargetName="ActionButton" Property="FontSize" Value="15" />
+                                    <Setter TargetName="ActionIcon" Property="Filled" Value="True" />
+                                </DataTrigger>
+                                <!--  地方不够时，次要的按钮只留图标  -->
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding Path=(behavior:NarrowLayout.IsNarrow), Mode=OneWay, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True" />
+                                        <Condition Binding="{Binding IsPrimary, Mode=OneWay}" Value="False" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter TargetName="ActionText" Property="Visibility" Value="Collapsed" />
+                                    <Setter TargetName="ActionButton" Property="ToolTip" Value="{Binding Text, Mode=OneWay}" />
+                                </MultiDataTrigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </Setter.Value>
                 </Setter>
             </Style>
 
-            <!--  进入游戏后与状态文字排在一行，按钮小一些  -->
-            <Style x:Key="CompactStatusActions" BasedOn="{StaticResource StatusActions}" TargetType="ItemsControl">
-                <Setter Property="ItemContainerStyle">
+            <!--  控制栏上展开、收起日志的按钮  -->
+            <Style x:Key="LogToggle" TargetType="ToggleButton">
+                <Setter Property="Height" Value="34" />
+                <Setter Property="Margin" Value="0,0,8,0" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                <Setter Property="Template">
                     <Setter.Value>
-                        <Style TargetType="ContentPresenter">
-                            <Setter Property="Height" Value="30" />
-                        </Style>
+                        <ControlTemplate TargetType="ToggleButton">
+                            <Border x:Name="Back"
+                                    Padding="10,0"
+                                    Background="Transparent"
+                                    CornerRadius="{DynamicResource ControlCornerRadius}">
+                                <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
+                                    <ContentPresenter VerticalAlignment="Center" />
+                                    <ui:SymbolIcon x:Name="Chevron"
+                                                   Margin="6,0,0,0"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                   Symbol="ChevronDown16" />
+                                </StackPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="Chevron" Property="Symbol" Value="ChevronUp16" />
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Back" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="Back" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
                     </Setter.Value>
                 </Setter>
+            </Style>
+
+            <!--  任务进度：控制栏上沿的一条细线，像播放器的进度条  -->
+            <Style x:Key="StageProgress" TargetType="ProgressBar">
+                <Setter Property="Height" Value="3" />
+                <Setter Property="VerticalAlignment" Value="Top" />
+                <Setter Property="Focusable" Value="False" />
+                <Setter Property="IsHitTestVisible" Value="False" />
+                <Setter Property="Maximum" Value="1" />
+                <Setter Property="Value" Value="{Binding Status.Progress, Mode=OneWay, TargetNullValue=0}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ProgressBar">
+                            <Grid>
+                                <Border x:Name="PART_Track" Background="{DynamicResource ControlStrokeColorDefaultBrush}" />
+                                <Border x:Name="PART_Indicator"
+                                        HorizontalAlignment="Left"
+                                        Background="{DynamicResource AccentFillColorDefaultBrush}" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding Status.Progress, Mode=OneWay}" Value="{x:Null}">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+
+            <!--  更换背景图片的菜单，右键图片和点右上角的按钮都能打开  -->
+            <ContextMenu x:Key="BannerMenu">
+                <ui:MenuItem Command="{Binding ChangeBannerImageCommand}" Header="{i18n:T 更换背景图片}" Icon="{ui:SymbolIcon Image24}" />
+                <ui:MenuItem Command="{Binding ChangeWebBannerImageCommand}" Header="{i18n:T 使用网络图片}" Icon="{ui:SymbolIcon Image24}" />
+                <ui:MenuItem Command="{Binding RefreshWebBannerImageCommand}" Header="{i18n:T 刷新网络图片}" Icon="{ui:SymbolIcon ArrowCounterclockwise24}" Visibility="{Binding IsCustomNetworkBanner, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                <ui:MenuItem Command="{Binding ResetBannerImageCommand}" Header="{i18n:T 恢复默认图片}" Icon="{ui:SymbolIcon ArrowCounterclockwise24}" />
+            </ContextMenu>
+
+            <!--  放在背景图片上的圆形按钮：深色底、白色图标，在任何图片上都看得清，颜色不跟随主题  -->
+            <Style x:Key="BannerButton" TargetType="Button">
+                <Setter Property="Width" Value="32" />
+                <Setter Property="Height" Value="32" />
+                <Setter Property="Foreground" Value="White" />
+                <Setter Property="Opacity" Value="0.8" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="#73000000" CornerRadius="16">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+                <Style.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter Property="Opacity" Value="1" />
+                    </Trigger>
+                </Style.Triggers>
             </Style>
 
             <!--  游戏画面的点击区：画面上不放任何控件  -->
@@ -230,145 +332,110 @@
 
     <StackPanel Margin="42,16,42,12">
 
-        <!--  背景图片：进入游戏后由游戏画面代替  -->
-        <Border Height="200"
-                Margin="0,0,0,12"
-                CornerRadius="8"
-                Visibility="{Binding Preview.IsAvailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
-            <Border.ContextMenu>
-                <ContextMenu>
-                    <ui:MenuItem Header="{i18n:T 更换背景图片}" Command="{Binding ChangeBannerImageCommand}" Icon="{ui:SymbolIcon Image24}" />
-                    <ui:MenuItem Header="{i18n:T 使用网络图片}" Command="{Binding ChangeWebBannerImageCommand}" Icon="{ui:SymbolIcon Image24}" />
-                    <ui:MenuItem Header="{i18n:T 刷新网络图片}" Command="{Binding RefreshWebBannerImageCommand}" Icon="{ui:SymbolIcon ArrowCounterclockwise24}" Visibility="{Binding IsCustomNetworkBanner, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                    <ui:MenuItem Header="{i18n:T 恢复默认图片}" Command="{Binding ResetBannerImageCommand}" Icon="{ui:SymbolIcon ArrowCounterclockwise24}" />
-                </ContextMenu>
-            </Border.ContextMenu>
-            <Grid>
-                <Border ClipToBounds="True" CornerRadius="8">
-                    <Border.Background>
-                        <ImageBrush ImageSource="{Binding BannerImageSource}"
-                                    RenderOptions.BitmapScalingMode="HighQuality"
-                                    Stretch="UniformToFill" />
-                    </Border.Background>
-                    <Border.OpacityMask>
-                        <LinearGradientBrush StartPoint="0,1" EndPoint="1,0">
-                            <GradientStop Color="Transparent" />
-                            <GradientStop Offset="0.7" Color="White" />
-                        </LinearGradientBrush>
-                    </Border.OpacityMask>
-                </Border>
-                <Grid>
-                    <StackPanel Margin="52,0,0,26"
-                                HorizontalAlignment="Left"
-                                VerticalAlignment="Bottom"
-                                Background="Transparent">
-                        <ui:TextBlock FontTypography="Title" Text="BetterGI" />
-                        <ui:TextBlock FontTypography="Subtitle"
-                                      Opacity="0.8"
-                                      Text="{i18n:T 更好的原神，免费且开源}" />
-                        <ui:TextBlock FontTypography="BodyStrong" Opacity="0.5">
-                            <Hyperlink Command="{Binding GoToWikiUrlCommand}"
-                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                                       TextDecorations="None">
-                                <Run Text="{i18n:T 点击查看文档与教程}" />
-                                <Run FontFamily="{StaticResource FluentSystemIcons}" FontWeight="Light">&#xEE7A;</Run>
-                            </Hyperlink>
-
-                        </ui:TextBlock>
-                    </StackPanel>
-                </Grid>
-            </Grid>
-        </Border>
-
-        <!--  状态：没有进入游戏时只有一行  -->
-        <Border Padding="20,18,12,18"
-                Style="{StaticResource SettingCard}"
-                Visibility="{Binding Preview.IsAvailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
-            <DockPanel>
-                <ItemsControl Margin="16,0,0,0"
-                              VerticalAlignment="Center"
-                              DockPanel.Dock="Right"
-                              Style="{StaticResource StatusActions}" />
-                <Control DockPanel.Dock="Left" Style="{StaticResource StatusMark}" />
-                <StackPanel Margin="6,0,0,0" VerticalAlignment="Center">
-                    <TextBlock FontSize="16"
-                               FontWeight="SemiBold"
-                               Text="{Binding Status.Title, Mode=OneWay}"
-                               TextWrapping="Wrap" />
-                    <TextBlock Margin="0,4,0,0"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="{Binding Status.Detail, Mode=OneWay}"
-                               TextWrapping="Wrap"
-                               Visibility="{Binding Status.Detail, Mode=OneWay, Converter={StaticResource EmptyToCollapsedConverter}}" />
-                </StackPanel>
-            </DockPanel>
-        </Border>
-
         <!--
-            打开游戏后，状态、画面和日志不用滚动就能看全：总高度不超过页面的可见高度，画面占用剩下的部分，
-            日志收起后画面随之变大。设置在下面，执行期间不需要调整。
+            背景图片、游戏画面、控制栏和日志。没有游戏画面时，背景图片铺满页面顶部，控制栏压在它的下沿；
+            有画面以后控制栏滑到画面下方，与日志合成一张卡片，背景图片只留下柔和的底色。
+            背景图片由用户更换，所以图片上不放文字；卡片的底色取自图片，换图后仍然协调。
         -->
-        <Grid MaxHeight="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}, Mode=OneWay, Converter={StaticResource ViewportMaxHeightConverter}, ConverterParameter='28,440'}">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
+        <home:HomeStage Bleed="42,16,42,16" ViewportHeight="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}, Mode=OneWay}">
+            <home:HomeStage.Style>
+                <Style TargetType="home:HomeStage">
+                    <Setter Property="IsPictureShown" Value="{Binding Preview.IsAvailable, Mode=OneWay}" />
+                    <Style.Triggers>
+                        <!--  日志只在桌面分身和网页版云原神开着时有，从正在打开时开始  -->
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding GameLog.HasItems, Mode=OneWay}" Value="True" />
+                                <Condition Binding="{Binding GameLog.Config.GameLogExpanded, Mode=OneWay}" Value="True" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="IsLogShown" Value="True" />
+                        </MultiDataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </home:HomeStage.Style>
 
-            <!--  状态：一行  -->
-            <StackPanel Margin="4,0,0,10" Visibility="{Binding Preview.IsAvailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <DockPanel>
-                    <ItemsControl Margin="16,0,-8,0"
-                                  VerticalAlignment="Center"
-                                  DockPanel.Dock="Right"
-                                  Style="{StaticResource CompactStatusActions}" />
-                    <Control DockPanel.Dock="Left" Style="{StaticResource StatusMark}" />
-                    <TextBlock VerticalAlignment="Center" FontSize="14">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-                                <Style.Triggers>
-                                    <!--  需要用户处理的说明要看全  -->
-                                    <DataTrigger Binding="{Binding Status.NeedsAttention, Mode=OneWay}" Value="True">
-                                        <Setter Property="TextTrimming" Value="None" />
-                                        <Setter Property="TextWrapping" Value="Wrap" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                        <TextBlock.ToolTip>
-                            <TextBlock TextWrapping="Wrap">
-                                <Run Text="{Binding Status.Title, Mode=OneWay}" />
-                                <LineBreak />
-                                <Run Text="{Binding Status.Summary, Mode=OneWay}" />
-                            </TextBlock>
-                        </TextBlock.ToolTip>
-                        <Run FontWeight="SemiBold" Text="{Binding Status.Title, Mode=OneWay}" /><Run Text="   " /><Run Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding Status.Summary, Mode=OneWay}" />
-                    </TextBlock>
-                </DockPanel>
-                <ProgressBar Height="3"
-                             Margin="0,8,0,0"
-                             Maximum="1"
-                             Value="{Binding Status.Progress, Mode=OneWay, TargetNullValue=0}">
-                    <ProgressBar.Style>
-                        <Style BasedOn="{StaticResource {x:Type ProgressBar}}" TargetType="ProgressBar">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding Status.Progress, Mode=OneWay}" Value="{x:Null}">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </ProgressBar.Style>
-                </ProgressBar>
-            </StackPanel>
+            <!--  图片的大致颜色，衬在卡片四周。缓存成位图，游戏画面更新时不用重新绘制  -->
+            <Grid home:HomeStage.Part="Glow">
+                <Grid.CacheMode>
+                    <BitmapCache />
+                </Grid.CacheMode>
+                <home:CoverImage CornerRadius="8,0,0,0"
+                                 FocusY="0.25"
+                                 IsSoft="True"
+                                 Opacity="0.5"
+                                 Source="{Binding BannerImageSource, Mode=OneWay}">
+                    <home:CoverImage.OpacityMask>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Offset="0.5" Color="#FFFFFFFF" />
+                            <GradientStop Offset="1" Color="#00FFFFFF" />
+                        </LinearGradientBrush>
+                    </home:CoverImage.OpacityMask>
+                </home:CoverImage>
+            </Grid>
 
-            <!--  画框与画面一样保持 16:9，居中，不留黑边；在浅色主题下也是深色，因此图标颜色不跟随主题  -->
-            <Border Grid.Row="1"
-                    Margin="0,0,0,8"
-                    HorizontalAlignment="Center"
-                    Background="#FF10151D"
-                    CornerRadius="6"
-                    Visibility="{Binding Preview.IsAvailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <!--  背景图片  -->
+            <Grid Background="Transparent"
+                  ContextMenu="{StaticResource BannerMenu}"
+                  home:HomeStage.Part="Banner">
+                <home:CoverImage CornerRadius="8,0,0,0"
+                                 FocusY="0.25"
+                                 RenderOptions.BitmapScalingMode="HighQuality"
+                                 Source="{Binding BannerImageSource, Mode=OneWay}">
+                    <home:CoverImage.OpacityMask>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Offset="0.62" Color="#FFFFFFFF" />
+                            <GradientStop Offset="0.82" Color="#99FFFFFF" />
+                            <GradientStop Offset="0.94" Color="#1FFFFFFF" />
+                            <GradientStop Offset="1" Color="#00FFFFFF" />
+                        </LinearGradientBrush>
+                    </home:CoverImage.OpacityMask>
+                </home:CoverImage>
+                <Button Margin="0,14,18,0"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Top"
+                        AutomationProperties.Name="{i18n:T 更换背景图片}"
+                        ContextMenu="{StaticResource BannerMenu}"
+                        Style="{StaticResource BannerButton}"
+                        ToolTip="{i18n:T 更换背景图片}">
+                    <ui:SymbolIcon FontSize="16" Foreground="White" Symbol="ImageEdit24" />
+                    <b:Interaction.Behaviors>
+                        <behavior:ButtonContextMenuBehavior />
+                    </b:Interaction.Behaviors>
+                </Button>
+            </Grid>
+
+            <!--  卡片：不透明的底色上加一点图片的颜色，文字在任何图片上都看得清  -->
+            <Grid home:HomeStage.Part="Card">
+                <!--  阴影同样缓存成位图，缓存要放在带阴影的元素外面  -->
+                <Border>
+                    <Border.CacheMode>
+                        <BitmapCache />
+                    </Border.CacheMode>
+                    <Border Background="{DynamicResource SolidBackgroundFillColorQuarternaryBrush}" CornerRadius="10">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="20"
+                                              Direction="270"
+                                              Opacity="0.18"
+                                              ShadowDepth="4" />
+                        </Border.Effect>
+                    </Border>
+                </Border>
+                <home:CoverImage CornerRadius="10"
+                                 IsSoft="True"
+                                 Opacity="0.16"
+                                 Source="{Binding BannerImageSource, Mode=OneWay}" />
+                <Border BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10" />
+            </Grid>
+
+            <!--  日志  -->
+            <controls:GameLogView DataContext="{Binding GameLog, Mode=OneWay}" home:HomeStage.Part="Log" />
+
+            <!--  游戏画面：在浅色主题下也是深色底，因此图标颜色不跟随主题  -->
+            <Border Background="#FF10151D"
+                    CornerRadius="{Binding PictureCornerRadius, Mode=OneWay, RelativeSource={RelativeSource AncestorType=home:HomeStage}}"
+                    home:HomeStage.Part="Picture">
                 <controls:AspectRatioBox PixelWidth="{Binding Preview.DisplayWidth, Mode=OneWayToSource}">
                     <Grid>
                         <ui:SymbolIcon HorizontalAlignment="Center"
@@ -387,7 +454,7 @@
                                 </Style>
                             </ui:SymbolIcon.Style>
                         </ui:SymbolIcon>
-                        <Border CornerRadius="6">
+                        <Border CornerRadius="{Binding PictureCornerRadius, Mode=OneWay, RelativeSource={RelativeSource AncestorType=home:HomeStage}}">
                             <Border.Background>
                                 <ImageBrush ImageSource="{Binding Preview.Image, Mode=OneWay}"
                                             RenderOptions.BitmapScalingMode="Linear"
@@ -396,7 +463,7 @@
                         </Border>
                         <!--  画面没有更新的原因，压暗停住的画面  -->
                         <Border Background="#B310151D"
-                                CornerRadius="6"
+                                CornerRadius="{Binding PictureCornerRadius, Mode=OneWay, RelativeSource={RelativeSource AncestorType=home:HomeStage}}"
                                 Visibility="{Binding Preview.Notice, Mode=OneWay, Converter={StaticResource EmptyToCollapsedConverter}}">
                             <TextBlock Margin="16"
                                        HorizontalAlignment="Center"
@@ -406,8 +473,10 @@
                                        TextAlignment="Center"
                                        TextWrapping="Wrap" />
                         </Border>
-                        <!--  桌面分身的画面盖在上面的内容之上，鼠标由下方的点击区接收  -->
-                        <childSession:RdpPreview Session="{Binding Preview.Desktop, Mode=OneWay}" />
+                        <!--  桌面分身的画面盖在上面的内容之上，鼠标由下方的点击区接收。画面完全露出后才显示，否则会挡住正在移动的控制栏  -->
+                        <childSession:RdpPreview CornerRadius="{Binding PictureCornerRadius, Mode=OneWay, RelativeSource={RelativeSource AncestorType=home:HomeStage}}"
+                                                 Session="{Binding Preview.Desktop, Mode=OneWay}"
+                                                 Visibility="{Binding IsPictureSettled, Mode=OneWay, RelativeSource={RelativeSource AncestorType=home:HomeStage}, Converter={StaticResource BooleanToVisibilityConverter}}" />
                         <Button Command="{Binding ShowGameCommand, Mode=OneWay}"
                                 Style="{StaticResource PreviewButton}"
                                 ToolTip="{i18n:T 点击显示游戏窗口}" />
@@ -415,14 +484,87 @@
                 </controls:AspectRatioBox>
             </Border>
 
-            <!--  日志：只在桌面分身和云原神开着时显示，从正在打开时开始  -->
-            <controls:GameLogView Grid.Row="2"
-                                  DataContext="{Binding GameLog, Mode=OneWay}"
-                                  Visibility="{Binding HasItems, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-        </Grid>
+            <!--  控制栏：状态在左，按钮在右，任何时候都在同一个地方  -->
+            <Grid behavior:NarrowLayout.Below="620" home:HomeStage.Part="Bar">
+                <DockPanel MinHeight="44" Margin="20,10,6,10">
+                    <ToggleButton Content="{i18n:T 日志}"
+                                  DockPanel.Dock="Right"
+                                  IsChecked="{Binding GameLog.Config.GameLogExpanded, Mode=TwoWay}"
+                                  Style="{StaticResource LogToggle}"
+                                  Visibility="{Binding GameLog.HasItems, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    <ItemsControl VerticalAlignment="Center"
+                                  DockPanel.Dock="Right"
+                                  Style="{StaticResource StatusActions}" />
+                    <ui:Button Height="34"
+                               Margin="16,0,8,0"
+                               Padding="12,0"
+                               VerticalAlignment="Center"
+                               Command="{Binding GoToWikiUrlCommand, Mode=OneWay}"
+                               Content="{i18n:T 文档与教程}"
+                               DockPanel.Dock="Right"
+                               Icon="{ui:SymbolIcon BookOpen24}"
+                               ToolTip="{i18n:T 点击查看文档与教程}">
+                        <ui:Button.Style>
+                            <Style BasedOn="{StaticResource {x:Type ui:Button}}" TargetType="ui:Button">
+                                <Setter Property="Appearance" Value="Transparent" />
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <!--  打开游戏后让出位置  -->
+                                    <DataTrigger Binding="{Binding Status.Level, Mode=OneWay}" Value="{x:Static games:GameStatusLevel.Neutral}">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ui:Button.Style>
+                    </ui:Button>
+                    <Control DockPanel.Dock="Left" Style="{StaticResource StatusMark}" />
+                    <StackPanel Margin="6,0,16,0" VerticalAlignment="Center">
+                        <TextBlock FontSize="15"
+                                   FontWeight="SemiBold"
+                                   Text="{Binding Status.Title, Mode=OneWay}"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding Status.Title, Mode=OneWay}" />
+                        <TextBlock Margin="0,3,0,0"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Text="{Binding Status.Summary, Mode=OneWay}"
+                                   ToolTip="{Binding Status.Summary, Mode=OneWay}"
+                                   Visibility="{Binding Status.Summary, Mode=OneWay, Converter={StaticResource EmptyToCollapsedConverter}}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                    <Style.Triggers>
+                                        <!--  需要用户处理的说明要看全  -->
+                                        <DataTrigger Binding="{Binding Status.NeedsAttention, Mode=OneWay}" Value="True">
+                                            <Setter Property="TextTrimming" Value="None" />
+                                            <Setter Property="TextWrapping" Value="Wrap" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </DockPanel>
+                <ProgressBar Style="{StaticResource StageProgress}" />
+                <!--  正在打开、关闭或重新连接  -->
+                <ProgressBar VerticalAlignment="Top">
+                    <ProgressBar.Style>
+                        <Style BasedOn="{StaticResource {x:Type ProgressBar}}" TargetType="ProgressBar">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Status.IsWaiting, Mode=OneWay}" Value="True">
+                                    <Setter Property="IsIndeterminate" Value="True" />
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ProgressBar.Style>
+                </ProgressBar>
+            </Grid>
+        </home:HomeStage>
 
         <!--  在哪里玩  -->
-        <HeaderedContentControl Header="{i18n:T 在哪里玩}" Style="{StaticResource SettingSection}" />
+        <HeaderedContentControl Margin="4,22,0,8" Header="{i18n:T 在哪里玩}" Style="{StaticResource SettingSection}" />
         <ItemsControl Margin="0,0,-8,0"
                       Focusable="False"
                       ItemsSource="{Binding Places, Mode=OneWay}">
@@ -650,7 +792,7 @@
             </ui:CardExpander>
         </StackPanel>
 
-        <!--  云原神  -->
+        <!--  网页版云原神  -->
         <StackPanel Visibility="{Binding IsCloud, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
             <ui:CardControl Margin="0,0,0,4"
                             Icon="{ui:SymbolIcon PersonKey20}">
@@ -668,7 +810,7 @@
                             Icon="{ui:SymbolIcon Screenshot24}">
                 <ui:CardControl.Header>
                     <StackPanel Margin="0,0,16,0">
-                        <ui:TextBlock Style="{StaticResource SettingTitle}" behavior:SettingSearch.Keywords="视频流 WGC 云游戏" Text="{i18n:T 云原神截图方式}" />
+                        <ui:TextBlock Style="{StaticResource SettingTitle}" behavior:SettingSearch.Keywords="视频流 WGC 云游戏" Text="{i18n:T 网页版云原神截图方式}" />
                         <ui:TextBlock Style="{StaticResource SettingDescription}" Text="{i18n:T 推荐选择视频流，画面更及时，也不会截到网页按钮}" />
                     </StackPanel>
                 </ui:CardControl.Header>
@@ -730,7 +872,7 @@
                     <ui:TextBlock Grid.Row="1"
                                   Grid.Column="0"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="云原神出现获取到黑屏图案、原神出现掉帧的情况请尝试关闭此功能，并重启软件"
+                                  Text="Windows 版云原神出现获取到黑屏图案、原神出现掉帧的情况请尝试关闭此功能，并重启软件"
                                   TextWrapping="Wrap" />
                     <ui:ToggleSwitch Grid.Row="0"
                                      Grid.RowSpan="2"

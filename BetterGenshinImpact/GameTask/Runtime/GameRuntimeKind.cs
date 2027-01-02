@@ -6,12 +6,12 @@ namespace BetterGenshinImpact.GameTask.Runtime;
 public enum GameRuntimeKind
 {
     /// <summary>
-    /// 本机 Win32 游戏窗口：本地原神、Windows 云原神
+    /// 本机 Win32 游戏窗口：本地原神、Windows 版云原神
     /// </summary>
     Win32Window,
 
     /// <summary>
-    /// WebView2 承载的云原神网页版
+    /// WebView2 承载的网页版云原神
     /// </summary>
     WebPage,
 }

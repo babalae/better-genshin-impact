@@ -281,9 +281,9 @@
                                       Margin="8,0,0,0"
                                       VerticalAlignment="Center"
                                       SelectedIndex="{Binding ViewModel.IsGuidedPlayMode, Converter={StaticResource BoolToPlayModeIndexConverter}}"
-                                      ToolTip="{i18n:T 选择自动演奏或引导式跟弹}">
+                                      ToolTip="{i18n:T 选择自动演奏或练习模式}">
                                 <ComboBoxItem Content="{i18n:T 自动演奏}" />
-                                <ComboBoxItem Content="{i18n:T 引导式跟弹}" />
+                                <ComboBoxItem Content="{i18n:T 练习模式}" />
                             </ComboBox>
                             <TextBlock Margin="12,0,0,0"
                                        VerticalAlignment="Center"
@@ -296,12 +296,14 @@
 
                     <Grid Grid.Row="1" Margin="10,0,10,8">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="150" />
-                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="8" />
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="112" />
-                            <ColumnDefinition Width="112" />
-                            <ColumnDefinition Width="52" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="108" />
+                            <ColumnDefinition Width="106" />
+                            <ColumnDefinition Width="106" />
+                            <ColumnDefinition Width="48" />
                         </Grid.ColumnDefinitions>
                         <ComboBox x:Name="MusicFolderHistoryComboBox"
                                   DisplayMemberPath="DisplayName"
@@ -320,17 +322,39 @@
                                     Margin="0,0,8,0"
                                     PlaceholderText="{i18n:T 搜索曲名、作者或路径}"
                                     Text="{Binding ViewModel.SearchText, UpdateSourceTrigger=PropertyChanged}" />
-                        <ComboBox Grid.Column="3"
+                        <ui:Button Grid.Column="3"
+                                   Height="34"
+                                   Margin="0,0,8,0"
+                                   Padding="10,0"
+                                   Appearance="{Binding ViewModel.FavoritesFilterAppearance}"
+                                   Command="{Binding ViewModel.ToggleFavoritesOnlyCommand}"
+                                   ToolTip="{i18n:T 仅显示收藏曲目（开启后连播队列也只播放收藏曲目）}">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Margin="0,0,5,0"
+                                               Filled="{Binding ViewModel.ShowFavoritesOnly}"
+                                               FontSize="15"
+                                               Symbol="Star24" />
+                                <TextBlock VerticalAlignment="Center"
+                                           Text="{Binding ViewModel.FavoritesFilterButtonText}" />
+                            </StackPanel>
+                        </ui:Button>
+                        <ComboBox Grid.Column="4"
+                                  Margin="0,0,8,0"
+                                  DisplayMemberPath="DisplayName"
+                                  ItemsSource="{Binding ViewModel.SortOptions}"
+                                  SelectedItem="{Binding ViewModel.SelectedSortOption}"
+                                  ToolTip="{i18n:T 曲库排序方式}" />
+                        <ComboBox Grid.Column="5"
                                   Margin="0,0,8,0"
                                   ItemsSource="{Binding ViewModel.FormatFilters}"
                                   SelectedItem="{Binding ViewModel.SelectedFormatFilter}"
                                   ToolTip="{i18n:T 按格式筛选}" />
-                        <ComboBox Grid.Column="4"
+                        <ComboBox Grid.Column="6"
                                   ItemsSource="{Binding ViewModel.InstrumentFilters}"
                                   SelectedItem="{Binding ViewModel.SelectedInstrumentFilter}"
                                   ToolTip="{i18n:T 按乐器筛选}" />
-                        <ui:Button Grid.Column="5"
-                                   Width="44"
+                        <ui:Button Grid.Column="7"
+                                   Width="40"
                                    Height="34"
                                    Margin="8,0,0,0"
                                    Command="{Binding ViewModel.RefreshCommand}"
@@ -375,6 +399,11 @@
                                         <Border.ContextMenu>
                                             <!-- ContextMenu 不在可视树中，通过 PlacementTarget 取回当前曲目和页面 ViewModel。 -->
                                             <ContextMenu DataContext="{Binding PlacementTarget.DataContext, Mode=OneWay, RelativeSource={RelativeSource Self}}">
+                                                <ui:MenuItem Command="{Binding PlacementTarget.Tag.ToggleFavoriteCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}"
+                                                             CommandParameter="{Binding Mode=OneWay}"
+                                                             Header="{Binding FavoriteActionText, Mode=OneWay}"
+                                                             Icon="{ui:SymbolIcon Star24}" />
+                                                <Separator />
                                                 <ui:MenuItem Command="{Binding PlacementTarget.Tag.DeleteMusicItemCommand, Mode=OneWay, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}"
                                                              CommandParameter="{Binding Mode=OneWay}"
                                                              Header="{i18n:T 删除}"
@@ -385,6 +414,7 @@
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="40" />
                                                 <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <Border x:Name="TrackIconBackground"
@@ -425,23 +455,67 @@
                                                     <Run Text="{Binding FormatName, Mode=OneWay}" />
                                                     <Run Text="  ·  " />
                                                     <Run Text="{Binding Instrument, Mode=OneWay}" />
+                                                    <Run Text="{Binding PlayCountSuffixText, Mode=OneWay}" />
                                                 </TextBlock>
                                             </StackPanel>
-                                            <StackPanel Grid.Column="2"
-                                                        MinWidth="76"
-                                                        HorizontalAlignment="Right"
-                                                        VerticalAlignment="Center">
-                                                <TextBlock HorizontalAlignment="Right"
-                                                           FontWeight="SemiBold"
-                                                           Text="{Binding DurationText}" />
-                                                <TextBlock x:Name="TrackStatusText"
-                                                           Margin="0,2,0,0"
-                                                           HorizontalAlignment="Right"
-                                                           FontSize="11"
-                                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}">
-                                                    <Run Text="{i18n:T 可演奏 }" /><Run Text="{Binding PlayableRatioText, Mode=OneWay}" />
-                                                </TextBlock>
-                                            </StackPanel>
+                                            <Grid Grid.Column="2"
+                                                  HorizontalAlignment="Right"
+                                                  VerticalAlignment="Center">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Grid.Column="0"
+                                                        Margin="0,0,10,0"
+                                                        Padding="7,2"
+                                                        VerticalAlignment="Center"
+                                                        Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                                        BorderBrush="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="5"
+                                                        ToolTip="{i18n:T 该曲谱包含完整的小节、时值与休止符信息，可在练习模式中完整显示简谱或五线谱}"
+                                                        Visibility="{Binding IsGuidedModeFullySupported, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                    <TextBlock FontSize="11"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                                               Text="{i18n:T 完全适配练习模式}" />
+                                                </Border>
+                                                <StackPanel Grid.Column="1"
+                                                            MinWidth="76"
+                                                            HorizontalAlignment="Right"
+                                                            VerticalAlignment="Center">
+                                                    <TextBlock HorizontalAlignment="Right"
+                                                               FontWeight="SemiBold"
+                                                               Text="{Binding DurationText}" />
+                                                    <TextBlock x:Name="TrackStatusText"
+                                                               Margin="0,2,0,0"
+                                                               HorizontalAlignment="Right"
+                                                               FontSize="11"
+                                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}">
+                                                        <Run Text="{i18n:T 可演奏 }" /><Run Text="{Binding PlayableRatioText, Mode=OneWay}" />
+                                                    </TextBlock>
+                                                </StackPanel>
+                                            </Grid>
+                                            <ui:Button x:Name="FavoriteButton"
+                                                       Grid.Column="3"
+                                                       Width="32"
+                                                       Height="32"
+                                                       Margin="8,0,0,0"
+                                                       Padding="0"
+                                                       VerticalAlignment="Center"
+                                                       Appearance="Transparent"
+                                                       BorderThickness="0"
+                                                       Command="{Binding DataContext.ViewModel.ToggleFavoriteCommand, RelativeSource={RelativeSource AncestorType=ListView}}"
+                                                       CommandParameter="{Binding}"
+                                                       PreviewMouseDoubleClick="OnFavoriteButtonPreviewMouseDoubleClick"
+                                                       ToolTip="{Binding FavoriteToolTip, Mode=OneWay}">
+                                                <ui:SymbolIcon x:Name="FavoriteStarIcon"
+                                                               Filled="{Binding IsFavorite, Mode=OneWay}"
+                                                               FontSize="16"
+                                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                                               Opacity="0.45"
+                                                               Symbol="Star24" />
+                                            </ui:Button>
                                         </Grid>
                                     </Border>
                                     <DataTemplate.Triggers>
@@ -458,6 +532,9 @@
                                             <Setter TargetName="TrackCard"
                                                     Property="Background"
                                                     Value="{DynamicResource ControlFillColorDefaultBrush}" />
+                                            <Setter TargetName="FavoriteStarIcon"
+                                                    Property="Opacity"
+                                                    Value="0.85" />
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ListViewItem}, Path=IsSelected}"
                                                      Value="True">
@@ -467,6 +544,14 @@
                                             <Setter TargetName="TrackCard"
                                                     Property="BorderBrush"
                                                     Value="{DynamicResource SystemAccentColorPrimaryBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsFavorite}" Value="True">
+                                            <Setter TargetName="FavoriteStarIcon"
+                                                    Property="Foreground"
+                                                    Value="#FFFFB900" />
+                                            <Setter TargetName="FavoriteStarIcon"
+                                                    Property="Opacity"
+                                                    Value="1" />
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding IsValid}" Value="False">
                                             <Setter TargetName="TrackStatusText"
@@ -513,6 +598,30 @@
                                            TextAlignment="Center"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                            Text="{Binding ViewModel.LibraryStatusText}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Padding="30"
+                                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                IsHitTestVisible="False"
+                                Visibility="{Binding ViewModel.IsEmptyFilteredView, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <StackPanel HorizontalAlignment="Center"
+                                        VerticalAlignment="Center">
+                                <Border Width="56"
+                                        Height="56"
+                                        HorizontalAlignment="Center"
+                                        Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                                        CornerRadius="18">
+                                    <ui:SymbolIcon FontSize="26"
+                                                   Symbol="Star24" />
+                                </Border>
+                                <TextBlock MaxWidth="320"
+                                           Margin="0,14,0,0"
+                                           HorizontalAlignment="Center"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           Text="{Binding ViewModel.EmptyFilterMessage}"
+                                           TextAlignment="Center"
                                            TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>

@@ -10,12 +10,12 @@ using BetterGenshinImpact.Service.Instance;
 namespace BetterGenshinImpact.Service.GameHosting;
 
 /// <summary>
-/// 各账号的云原神浏览器数据：登录状态和网页缓存，每个账号一个目录，以账号 ID 命名。
+/// 各账号的网页版云原神浏览器数据：登录状态和网页缓存，每个账号一个目录，以账号 ID 命名。
 /// </summary>
 public static class CloudGameDataStore
 {
     /// <summary>
-    /// 有云原神数据的账号 ID。
+    /// 有网页版云原神数据的账号 ID。
     /// </summary>
     public static IReadOnlyList<string> List()
         => Directory.Exists(AppPaths.WebViewCloudGame)
@@ -23,7 +23,7 @@ public static class CloudGameDataStore
             : [];
 
     /// <summary>
-    /// 这个账号的云原神是否正在运行：后台进程启动后一直持有互斥体。
+    /// 这个账号的网页版云原神是否正在运行：后台进程启动后一直持有互斥体。
     /// </summary>
     /// <param name="accountId">账号 ID</param>
     public static bool IsRunning(string accountId)
@@ -55,7 +55,7 @@ public static class CloudGameDataStore
     /// </summary>
     /// <param name="accountId">账号 ID</param>
     /// <returns>释放的字节数和因被占用而跳过的文件数</returns>
-    /// <exception cref="InvalidOperationException">云原神正在运行</exception>
+    /// <exception cref="InvalidOperationException">网页版云原神正在运行</exception>
     public static StorageCleanupResult ClearCache(string accountId)
     {
         RequireNotRunning(accountId);
@@ -67,7 +67,7 @@ public static class CloudGameDataStore
     /// 删除全部数据，下次打开时需要重新登录。
     /// </summary>
     /// <param name="accountId">账号 ID</param>
-    /// <exception cref="InvalidOperationException">云原神正在运行</exception>
+    /// <exception cref="InvalidOperationException">网页版云原神正在运行</exception>
     public static void Delete(string accountId)
     {
         RequireNotRunning(accountId);
@@ -85,7 +85,7 @@ public static class CloudGameDataStore
     {
         if (IsRunning(accountId))
         {
-            throw new InvalidOperationException("这个账号的云原神正在运行，请先关闭游戏。");
+            throw new InvalidOperationException("这个账号的网页版云原神正在运行，请先关闭游戏。");
         }
     }
 }

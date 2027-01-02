@@ -77,7 +77,7 @@ public sealed class StorageGroupViewModel
     {
         StorageGroup.Cache => new(group, "缓存", "删除后会在需要时重新下载或生成", "#4F7EDB"),
         StorageGroup.Download => new(group, "下载", "安装包和未完成的下载", "#E8A33D"),
-        StorageGroup.WebData => new(group, "网页数据", "软件内网页和云原神网页版的数据", "#3BB273"),
+        StorageGroup.WebData => new(group, "网页数据", "软件内网页和网页版云原神的数据", "#3BB273"),
         StorageGroup.Temp => new(group, "临时文件", "程序运行中产生，退出时自动删除", "#9B6BD6"),
         StorageGroup.Diagnostics => new(group, "日志与诊断", "排查问题用的日志和截图", "#8A8F98"),
         _ => new(group, "用户数据", "不会被一键清理删除", "#D9644A"),

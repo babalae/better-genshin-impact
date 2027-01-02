@@ -252,7 +252,7 @@ public class OneDragonTask : ISoloTask<OneDragonParam, NoData>
                 await SystemControl.CloseGameAsync();
                 break;
             case "关闭软件":
-                // 云原神开在本进程里，会随软件一起关闭，同样要先退出
+                // 网页版云原神开在本进程里，会随软件一起关闭，同样要先退出
                 if (_runtime.Kind == GameRuntimeKind.WebPage)
                 {
                     await SystemControl.CloseGameAsync();
@@ -265,7 +265,7 @@ public class OneDragonTask : ISoloTask<OneDragonParam, NoData>
                 ShutdownApplication();
                 break;
             case "关机":
-                // 云原神关闭后本进程随之退出，所以先发出关机命令，Windows 会倒计时 60 秒
+                // 网页版云原神关闭后本进程随之退出，所以先发出关机命令，Windows 会倒计时 60 秒
                 SystemControl.Shutdown();
                 await SystemControl.CloseGameAsync();
                 break;
@@ -273,7 +273,7 @@ public class OneDragonTask : ISoloTask<OneDragonParam, NoData>
     }
 
     /// <summary>
-    /// 退出软件，不等待。云原神关闭后本进程已经在退出，此时不起作用
+    /// 退出软件，不等待。网页版云原神关闭后本进程已经在退出，此时不起作用
     /// </summary>
     private static void ShutdownApplication()
     {

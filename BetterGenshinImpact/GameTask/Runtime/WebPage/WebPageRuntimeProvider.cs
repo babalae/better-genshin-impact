@@ -17,7 +17,7 @@ using Size = OpenCvSharp.Size;
 namespace BetterGenshinImpact.GameTask.Runtime.WebPage;
 
 /// <summary>
-/// 云原神网页版的运行环境：打开（或复用）宿主窗口，等待进入游戏后，组装窗口、截图（视频流或 WGC）和 WebSdk 输入。
+/// 网页版云原神的运行环境：打开（或复用）宿主窗口，等待进入游戏后，组装窗口、截图（视频流或 WGC）和 WebSdk 输入。
 /// <para>
 /// 宿主窗口由本类持有，<see cref="GameRuntime.Dispose"/> 不会关闭它（与"停止截图器不关闭本地游戏"一致）。
 /// </para>
@@ -48,7 +48,7 @@ public sealed class WebPageRuntimeProvider(
     public Func<Task>? StopCaptureBeforeCloseAsync { private get; set; }
 
     /// <summary>
-    /// 云原神窗口是否显示在桌面上。在 UI 线程上读取
+    /// 网页版云原神窗口是否显示在桌面上。在 UI 线程上读取
     /// </summary>
     public bool IsHostOnDesktop => _host?.IsOnDesktop == true;
 
@@ -58,7 +58,7 @@ public sealed class WebPageRuntimeProvider(
     public event EventHandler? IsHostOnDesktopChanged;
 
     /// <summary>
-    /// 云原神停在登录页，需要用户登录。任意线程可读
+    /// 网页版云原神停在登录页，需要用户登录。任意线程可读
     /// </summary>
     public bool NeedsLogin => _host?.NeedsLogin == true;
 
@@ -68,21 +68,21 @@ public sealed class WebPageRuntimeProvider(
     public event EventHandler? NeedsLoginChanged;
 
     /// <summary>
-    /// 云原神窗口的标题，由后台进程按账号名称设置
+    /// 网页版云原神窗口的标题，由后台进程按账号名称设置
     /// </summary>
-    public string HostTitle { get; set; } = "云原神";
+    public string HostTitle { get; set; } = "网页版云原神";
 
     public async Task<GameRuntimeAcquisition> AcquireAsync(CancellationToken ct)
     {
         var host = EnsureHost();
         if (!host.IsGameReady)
         {
-            logger.LogInformation("等待进入云原神，可能需要登录或排队");
+            logger.LogInformation("等待进入网页版云原神，可能需要登录或排队");
         }
 
         if (!await host.WaitGameReadyAsync(ct))
         {
-            return GameRuntimeAcquisition.Failure(host.FailureReason ?? "云原神已关闭");
+            return GameRuntimeAcquisition.Failure(host.FailureReason ?? "网页版云原神已关闭");
         }
 
         var window = new WebPageGameWindow(host);
@@ -100,7 +100,7 @@ public sealed class WebPageRuntimeProvider(
                 {
                     capture?.Dispose();
                     window.Dispose();
-                    return GameRuntimeAcquisition.Failure("云原神窗口已关闭，取消启动截图器");
+                    return GameRuntimeAcquisition.Failure("网页版云原神窗口已关闭，取消启动截图器");
                 }
             }
 
@@ -128,7 +128,7 @@ public sealed class WebPageRuntimeProvider(
 
     /// <summary>
     /// 启动视频流截图并等待第一帧。取不到画面时返回 null，由调用方改用 WGC：
-    /// 取帧依赖云原神页面的实现和 WebView2 版本，其中任何一个变化都不应让截图器无法启动
+    /// 取帧依赖网页版云原神页面的实现和 WebView2 版本，其中任何一个变化都不应让截图器无法启动
     /// </summary>
     private async Task<IGameCapture?> StartVideoCaptureAsync(CloudWebHostWindow host, ISystemInfo systemInfo, CancellationToken ct)
     {
@@ -148,11 +148,11 @@ public sealed class WebPageRuntimeProvider(
                 await Task.Delay(50, ct);
             }
 
-            logger.LogWarning("没有收到云原神的视频流画面，本次改用 WindowsGraphicsCapture 截图");
+            logger.LogWarning("没有收到网页版云原神的视频流画面，本次改用 WindowsGraphicsCapture 截图");
         }
         catch (Exception e) when (e is COMException or InvalidOperationException or NotImplementedException)
         {
-            logger.LogWarning(e, "无法读取云原神的视频流，本次改用 WindowsGraphicsCapture 截图");
+            logger.LogWarning(e, "无法读取网页版云原神的视频流，本次改用 WindowsGraphicsCapture 截图");
         }
         catch
         {
@@ -165,7 +165,7 @@ public sealed class WebPageRuntimeProvider(
     }
 
     /// <summary>
-    /// 退出并关闭云原神，后台进程随之退出（见 <see cref="OnHostClosed"/>）。没有打开时不做任何事
+    /// 退出并关闭网页版云原神，后台进程随之退出（见 <see cref="OnHostClosed"/>）。没有打开时不做任何事
     /// </summary>
     public Task CloseGameAsync(GameRuntime? current)
     {
@@ -195,7 +195,7 @@ public sealed class WebPageRuntimeProvider(
     }
 
     /// <summary>
-    /// 把云原神窗口隐藏到后台，页面和任务照常运行。在 UI 线程上调用
+    /// 把网页版云原神窗口隐藏到后台，页面和任务照常运行。在 UI 线程上调用
     /// </summary>
     public void HideHost() => _host?.HideToBackground();
 
@@ -247,7 +247,7 @@ public sealed class WebPageRuntimeProvider(
     }
 
     /// <summary>
-    /// 云原神关闭后，后台进程没有别的事可做，随之退出。
+    /// 网页版云原神关闭后，后台进程没有别的事可做，随之退出。
     /// </summary>
     private void OnHostClosed(object? sender, EventArgs e)
     {
@@ -262,7 +262,7 @@ public sealed class WebPageRuntimeProvider(
         var app = Application.Current;
         if (app != null && !app.Dispatcher.HasShutdownStarted)
         {
-            logger.LogInformation("云原神已关闭，后台进程退出");
+            logger.LogInformation("网页版云原神已关闭，后台进程退出");
             app.Dispatcher.BeginInvoke(new Action(app.Shutdown));
         }
     }

@@ -26,7 +26,7 @@ Pulonia 是 BetterGI 的任务计划系统，命名空间 `BetterGenshinImpact.P
 | 完成后 | 计划跑完后的收尾：检查每日奖励、发送通知，以及可多选的关闭游戏、关闭桌面分身、关机、关闭 BetterGI。被其他计划引用时忽略 | `PuloniaPlanCompletion` | 计划内 |
 | 触发器 | 定时或快捷键，决定何时发起、为哪些账号运行 | `PuloniaTaskTrigger` | 计划内 |
 | 账号 | 一个原神游戏账号：名称、UID、服务器和可选的登录资料 | `PuloniaGenshinAccountProfile` | `accounts.json` |
-| 在哪里玩 | 本机、桌面分身或云原神，是账号的设置；每个地方各有自己的运行状态 | `GamePlace`、`PuloniaTaskState` | `instances/<地方>/` |
+| 在哪里玩 | 本机、桌面分身或网页版云原神，是账号的设置；每个地方各有自己的运行状态 | `GamePlace`、`PuloniaTaskState` | `instances/<地方>/` |
 | 快照 | 轮到运行时固定的任务树、有效参数和策略 | `PuloniaTaskSnapshot` | 运行记录内 |
 | 运行记录 | 一次运行的状态、在哪里执行、账号和各节点结果，结束后成为历史 | `PuloniaTaskRunRecord` | `history/` |
 | 完成记录 | 某个账号最近一次完整跑完某份路线的时间，用来推算路线 CD | `PuloniaRouteCompletion` | `accounts/<账号>/` |

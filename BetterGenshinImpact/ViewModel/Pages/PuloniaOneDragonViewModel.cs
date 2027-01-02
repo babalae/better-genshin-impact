@@ -94,7 +94,7 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
     public PuloniaDefaultCombatTeamViewModel DefaultCombatTeam { get; }
     /// <summary>战斗队伍目录与窗口入口；测试直接构造时为空。</summary>
     private readonly ICombatTeamService? _combatTeams;
-    /// <summary>各账号的运行：最近状态与清单各行节点状态从合并后的运行读取，包括在桌面分身和云原神中的运行。</summary>
+    /// <summary>各账号的运行：最近状态与清单各行节点状态从合并后的运行读取，包括在桌面分身和网页版云原神中的运行。</summary>
     private readonly PuloniaRunOverview _runOverview;
     /// <summary>执行记录、账号与触发设置窗口的入口；测试直接构造时为空。</summary>
     private readonly IPuloniaWindowService? _windows;
@@ -446,7 +446,7 @@ public partial class PuloniaOneDragonViewModel : ViewModel, IDropTarget
     /// <summary>合并高频进度事件，避免重复历史查询堆积。</summary>
     private void QueueStatusRefresh() => _statusRefresh.Request();
     /// <summary>
-    /// 只应用仍属于当前配置的运行状态，包括在桌面分身和云原神中的运行。
+    /// 只应用仍属于当前配置的运行状态，包括在桌面分身和网页版云原神中的运行。
     /// 显示的是最值得注意的一次：当前账号正在执行或排队的优先，其次是其他账号的，再其次是当前账号最近一次。
     /// </summary>
     private async Task RefreshExecutionStatusAsync()

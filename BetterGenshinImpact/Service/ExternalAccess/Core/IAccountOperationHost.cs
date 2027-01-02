@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 namespace BetterGenshinImpact.Service.ExternalAccess.Core;
 
-/// <summary>在账号的游戏所在的地方执行操作：本机直接执行，桌面分身和云原神转给它们的后台进程。</summary>
+/// <summary>在账号的游戏所在的地方执行操作：本机直接执行，桌面分身和网页版云原神转给它们的后台进程。</summary>
 public interface IAccountOperationHost
 {
     /// <summary>账号的游戏是否打开，包括正在打开。</summary>

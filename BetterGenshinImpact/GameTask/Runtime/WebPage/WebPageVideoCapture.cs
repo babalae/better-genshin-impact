@@ -7,7 +7,7 @@ using OpenCvSharp;
 namespace BetterGenshinImpact.GameTask.Runtime.WebPage;
 
 /// <summary>
-/// 从云原神页面的视频流截图。画面取自网页的视频轨道，不含网页悬浮球等元素，也不受窗口遮挡影响
+/// 从网页版云原神页面的视频流截图。画面取自网页的视频轨道，不含网页悬浮球等元素，也不受窗口遮挡影响
 /// </summary>
 /// <param name="bridge">页面取帧桥</param>
 /// <param name="uiDispatcher">UI 线程，在其中取帧时不等待新画面</param>
@@ -56,7 +56,7 @@ public sealed class WebPageVideoCapture(WebPageVideoBridge bridge, Dispatcher ui
         if (size != _videoSize)
         {
             _videoSize = size;
-            logger.LogInformation("云原神视频流分辨率：{Width}×{Height}", size.Width, size.Height);
+            logger.LogInformation("网页版云原神视频流分辨率：{Width}×{Height}", size.Width, size.Height);
         }
 
         if (size == captureSize)

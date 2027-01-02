@@ -15,7 +15,7 @@ using System.Threading.Tasks;
 namespace BetterGenshinImpact.GameTask.Runtime.Win32;
 
 /// <summary>
-/// 本机 Win32 游戏窗口的运行环境：本地原神、Windows 云原神
+/// 本机 Win32 游戏窗口的运行环境：本地原神、Windows 版云原神
 /// </summary>
 public sealed class Win32RuntimeProvider(
     IConfigService configService,

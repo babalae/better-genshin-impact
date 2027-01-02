@@ -6,7 +6,7 @@ using Vanara.PInvoke;
 namespace BetterGenshinImpact.Core.Input.Backends.WebSdk;
 
 /// <summary>
-/// 云原神网页版后端：把通道操作翻译成页面 SDK（ys-input-inject.js）的函数调用。
+/// 网页版云原神后端：把通道操作翻译成页面 SDK（ys-input-inject.js）的函数调用。
 /// 网页版没有前后台之分，后端自身就是唯一的通道，<see cref="Foreground"/> 与 <see cref="Background"/> 都返回自己。
 /// <para>
 /// 指针位置由 SDK 保存（setAbsPosition），按键和相对移动默认使用它；按住时长使用 SDK 的默认值
@@ -16,14 +16,14 @@ namespace BetterGenshinImpact.Core.Input.Backends.WebSdk;
 /// </summary>
 public sealed class WebSdkInputBackend : InputChannelBase, IInputBackend
 {
-    // TODO(云原神网页版)：鼠标相对移动的偏差值尚未实测，暂按 1:1 透传。
+    // TODO(网页版云原神)：鼠标相对移动的偏差值尚未实测，暂按 1:1 透传。
     // dx/dy 原样作为 ClientCore.mouseMove 的 rel 参数发送，与桌面端 SendInput 的相对位移是否等价尚未验证。
     // 调用方传入前通常已乘过运行环境的 SystemInfo.DpiScale，标定时需要一并考虑。
     // 实测后只调整这两个系数，不要在业务代码里补偿。
     private const double RelativeMoveScaleX = 1.0;
     private const double RelativeMoveScaleY = 1.0;
 
-    // TODO(云原神网页版)：滚轮的方向和步长尚未实测，暂按 Windows 的 120/格 透传。
+    // TODO(网页版云原神)：滚轮的方向和步长尚未实测，暂按 Windows 的 120/格 透传。
     private const int WheelDeltaPerClick = 120;
 
     private readonly Func<RECT> _canvasRect;
@@ -113,7 +113,7 @@ public sealed class WebSdkInputBackend : InputChannelBase, IInputBackend
         catch (InvalidOperationException e)
         {
             // 页面或桥接已关闭时无法再发送释放指令。ReleaseAll 常在 finally 中调用，不能让它抛出并掩盖原异常
-            Logger.LogDebug(e, "云原神页面已关闭，跳过释放按键");
+            Logger.LogDebug(e, "网页版云原神页面已关闭，跳过释放按键");
         }
     }
 

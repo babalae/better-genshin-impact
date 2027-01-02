@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace BetterGenshinImpact.GameTask.Runtime.WebPage;
 
 /// <summary>
-/// 云原神网页版的截图方式，与本地原神的截图模式无关
+/// 网页版云原神的截图方式，与本地原神的截图模式无关
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<CloudWebCaptureMode>))]
 public enum CloudWebCaptureMode

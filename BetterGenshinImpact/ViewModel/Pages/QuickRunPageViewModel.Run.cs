@@ -179,7 +179,7 @@ public sealed partial class QuickRunPageViewModel
         }
     }
 
-    /// <summary>有账号的游戏状态变化，可能来自任意线程；在桌面分身和云原神中的运行由此得知变化。</summary>
+    /// <summary>有账号的游戏状态变化，可能来自任意线程；在桌面分身和网页版云原神中的运行由此得知变化。</summary>
     private void OnGamesChanged() => _runRefresh.Request();
 
     /// <summary>运行状态变化可能来自任意线程，合并后在界面线程刷新。</summary>

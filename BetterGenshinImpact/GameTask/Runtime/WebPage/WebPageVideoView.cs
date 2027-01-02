@@ -6,7 +6,7 @@ using Vanara.PInvoke;
 namespace BetterGenshinImpact.GameTask.Runtime.WebPage;
 
 /// <summary>
-/// 主程序中的云原神画面，用于启动页的预览。直接读取页面写入的视频流内存，不经过后台进程的截图和命名管道；
+/// 主程序中的网页版云原神画面，用于启动页的预览。直接读取页面写入的视频流内存，不经过后台进程的截图和命名管道；
 /// 画面不遮盖 UID，只用于显示，不能发到外部
 /// </summary>
 public sealed class WebPageVideoView : IDisposable

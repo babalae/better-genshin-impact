@@ -13,7 +13,7 @@ public interface IMaskWindowHost
     /// <summary>
     /// UI 线程调用。首次调用时创建窗口，贴到游戏画面上并显示
     /// </summary>
-    /// <param name="gameBounds">游戏画面区域（屏幕物理像素），即 IGameWindow.Viewport。云原神窗口的画面不等于客户区，不能由句柄计算</param>
+    /// <param name="gameBounds">游戏画面区域（屏幕物理像素），即 IGameWindow.Viewport。网页版云原神窗口的画面不等于客户区，不能由句柄计算</param>
     void Attach(RECT gameBounds);
 
     /// <summary>

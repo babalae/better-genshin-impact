@@ -44,7 +44,7 @@ public sealed partial class QuickRunPageViewModel : ViewModel
     /// <summary>任务服务，提供运行状态变化和任务默认参数。</summary>
     private readonly IPuloniaTaskService _tasks;
 
-    /// <summary>各账号的运行，包括在桌面分身和云原神中的。</summary>
+    /// <summary>各账号的运行，包括在桌面分身和网页版云原神中的。</summary>
     private readonly PuloniaRunOverview _overview;
 
     /// <summary>与任务计划共用的编辑会话，战斗队伍经它保存。</summary>

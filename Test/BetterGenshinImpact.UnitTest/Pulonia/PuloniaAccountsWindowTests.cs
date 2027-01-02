@@ -29,7 +29,7 @@ public sealed class PuloniaAccountsWindowTests : IDisposable
     {
         using var store = new PuloniaTaskStore(_directory);
         var accounts = new PuloniaAccountService(store, new PuloniaInstanceKeyProvider(PuloniaInstanceKey.Primary));
-        // 测试数据：“我的账号”加两个有 UID 的账号；云原神实例“小号a”正在为“乙”运行，“丙”有一次已结束的运行
+        // 测试数据：“我的账号”加两个有 UID 的账号；网页版云原神实例“小号a”正在为“乙”运行，“丙”有一次已结束的运行
         var settings = await accounts.LoadAccountsAsync();
         settings.Accounts.Add(new PuloniaGenshinAccountProfile { Name = "乙", Uid = "100000002", ListText = "138****0000" });
         settings.Accounts.Add(new PuloniaGenshinAccountProfile { Name = "丙", Uid = "100000003", ServerTimeZone = PuloniaTaskServerTimeZone.Europe });
@@ -48,7 +48,7 @@ public sealed class PuloniaAccountsWindowTests : IDisposable
         Assert.True(vm.ShowAccountList);
         Assert.False(vm.HasUnsavedChanges);
         Assert.Equal(("", "还没有运行记录。"), (vm.Accounts[0].RunningText, vm.Accounts[0].LastRunText));
-        Assert.Equal("正在云原神做 每日一条龙", vm.Accounts[1].RunningText);
+        Assert.Equal("正在网页版云原神做 每日一条龙", vm.Accounts[1].RunningText);
         Assert.False(vm.Accounts[2].IsRunning);
         Assert.EndsWith(" · 每日一条龙", vm.Accounts[2].LastRunSummary);
         Assert.Contains("已完成", vm.Accounts[2].LastRunText);
@@ -64,7 +64,7 @@ public sealed class PuloniaAccountsWindowTests : IDisposable
         Assert.Equal(3, list.Items.Count);
         Assert.NotNull(list.ItemContainerGenerator.ContainerFromIndex(0));
         // 列表中显示正在做什么
-        Assert.Contains(VisualChildren(list).OfType<TextBlock>(), text => text.Text == "正在云原神做 每日一条龙");
+        Assert.Contains(VisualChildren(list).OfType<TextBlock>(), text => text.Text == "正在网页版云原神做 每日一条龙");
 
         // 选中其他账号、切换到“自动切换”页签后重新布局，草稿修改标记为未保存
         vm.SelectedAccount = vm.Accounts[2];

@@ -86,7 +86,7 @@ public static class PictureInPictureService
     }
 
     /// <summary>
-    /// 云原神 WebView2 子实例只在主界面 Banner 内显示预览，禁止创建独立画中画窗口。
+    /// 网页版云原神 WebView2 子实例只在主界面 Banner 内显示预览，禁止创建独立画中画窗口。
     /// </summary>
     private static bool IsWindowAllowed()
     {

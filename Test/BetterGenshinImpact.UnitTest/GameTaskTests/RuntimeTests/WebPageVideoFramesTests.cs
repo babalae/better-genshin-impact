@@ -6,7 +6,7 @@ using OpenCvSharp;
 
 namespace BetterGenshinImpact.UnitTest.GameTaskTests.RuntimeTests;
 
-/// <summary>云原神视频流的共享内存协议。用一个线程代替页面，按 ys-video-stream.js 的规则写入画面。</summary>
+/// <summary>网页版云原神视频流的共享内存协议。用一个线程代替页面，按 ys-video-stream.js 的规则写入画面。</summary>
 public sealed unsafe class WebPageVideoFramesTests : IDisposable
 {
     /// <summary>测试画面的尺寸，等于真实画面，便于暴露读写冲突。</summary>

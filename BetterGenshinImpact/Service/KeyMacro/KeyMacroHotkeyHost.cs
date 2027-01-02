@@ -97,7 +97,7 @@ public sealed class KeyMacroHotkeyHost : IHostedService
     public event EventHandler? StatusChanged;
 
     /// <summary>
-    /// 当前实例是否响应快捷键。云原神网页版实例不注册任何热键，规则与应用热键相同
+    /// 当前实例是否响应快捷键。网页版云原神实例不注册任何热键，规则与应用热键相同
     /// </summary>
     public bool IsHotkeyAvailable { get; } = !InstanceBootstrap.Current.Context.IsWebView;
 
@@ -322,7 +322,7 @@ public sealed class KeyMacroHotkeyHost : IHostedService
 
         if (!IsHotkeyAvailable)
         {
-            entry.Error = "云原神的后台进程不响应快捷键";
+            entry.Error = "网页版云原神的后台进程不响应快捷键";
             return entry;
         }
 

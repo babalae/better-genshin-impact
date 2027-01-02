@@ -14,15 +14,15 @@ public interface IWebViewEnvironmentProvider
     Task<CoreWebView2Environment> GetAsync(WebViewEnvironmentDefinition environment);
 
     /// <summary>
-    /// 创建账号的云原神环境。只能在这个账号的后台进程中调用，否则抛出 <see cref="System.InvalidOperationException"/>
+    /// 创建账号的网页版云原神环境。只能在这个账号的后台进程中调用，否则抛出 <see cref="System.InvalidOperationException"/>
     /// </summary>
     /// <param name="accountId">账号 ID</param>
     Task<CoreWebView2Environment> CreateCloudGameAsync(string accountId);
 
     /// <summary>
-    /// 记录网页进程异常退出，供 <see cref="WebViewSetup"/> 和云原神宿主窗口统一写日志
+    /// 记录网页进程异常退出，供 <see cref="WebViewSetup"/> 和网页版云原神宿主窗口统一写日志
     /// </summary>
-    /// <param name="source">网页的用途，例如“软件内网页 · 网页缓存”或“云原神”</param>
+    /// <param name="source">网页的用途，例如“软件内网页 · 网页缓存”或“网页版云原神”</param>
     /// <param name="e">事件参数</param>
     void ReportProcessFailed(string source, CoreWebView2ProcessFailedEventArgs e);
 }

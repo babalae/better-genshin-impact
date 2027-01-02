@@ -4,8 +4,8 @@
 
 第 9 版变更：
 
-- 网页版允许最小化和隐藏云原神窗口，任务照常运行。以前截图用 WGC，窗口最小化后没有画面，所以任务会自动还原窗口；改用视频流后不再需要（7.3）。
-- 首页入口在窗口已显示时改为“隐藏云原神窗口”（7.6）。
+- 网页版云原神允许最小化和隐藏窗口，任务照常运行。以前截图用 WGC，窗口最小化后没有画面，所以任务会自动还原窗口；改用视频流后不再需要（7.3）。
+- 首页入口在窗口已显示时改为“隐藏网页版云原神窗口”（7.6）。
 
 第 8 版变更：
 
@@ -13,15 +13,15 @@
 
 第 7 版变更：
 
-- 云原神子实例恢复 BetterGI 主界面，标题栏用“云原神 · {实例名}”Tag 标识。
-- 固定 1920×1080 的 WebView2 宿主默认在虚拟屏幕外渲染；用户自己点“启动”时自动显示窗口，任务和对外接口打开的留在后台，断线重连保持原来是否显示。进入游戏后，启动页直接读取视频流显示画面，点击“打开云原神窗口”或实时画面可把原始宿主移到屏幕内。
-- 主界面与网页宿主分离：`Application.MainWindow` 始终是 BetterGI 主窗口，关闭网页宿主仍会退出云原神实例。
+- 网页版云原神子实例恢复 BetterGI 主界面，标题栏用“网页版云原神 · {实例名}”Tag 标识。
+- 固定 1920×1080 的 WebView2 宿主默认在虚拟屏幕外渲染；用户自己点“启动”时自动显示窗口，任务和对外接口打开的留在后台，断线重连保持原来是否显示。进入游戏后，启动页直接读取视频流显示画面，点击“打开网页版云原神窗口”或实时画面可把原始宿主移到屏幕内。
+- 主界面与网页宿主分离：`Application.MainWindow` 始终是 BetterGI 主窗口，关闭网页宿主仍会退出网页版云原神实例。
 
 第 6 版变更（维护者要求与 feat/yys 的目标对齐，正文已同步，汇总见第 11 节）：
 
 - 实例名参数改为 `--instance-name`，并登记到根实例的端点。
 - 数据目录改为 `WebView2Data/CloudGame/<实例名>`。
-- 页面地址固定为 `https://ys.mihoyo.com/cloud/?autobegin=1`，删除 `CloudWebConfig`。
+- 页面地址固定为 `https://ys.mihoyo.com/cloud/`，删除 `CloudWebConfig`。
 - WebView2 禁止缩放、关闭状态栏，开发者工具只在 Debug 下可用。
 - 页面固定按 100% 渲染，不跟随系统缩放；宿主改为直接托管 `CoreWebView2Controller`，不再使用 WPF `WebView2` 控件（7.2）。
 - 宏回放改走 InputHub；网页版跳过本地原神设置检查。
@@ -57,7 +57,7 @@
 
 ## 1. 背景
 
-BetterGI 目前只支持一种运行环境：本机上的一个 Win32 游戏窗口（本地原神或 Windows 云原神客户端）。代码里没有"运行环境"类型，整个程序用一个 `IntPtr GameHandle` 表示它，相关职责分散在四处：
+BetterGI 目前只支持一种运行环境：本机上的一个 Win32 游戏窗口（本地原神或 Windows 版云原神）。代码里没有"运行环境"类型，整个程序用一个 `IntPtr GameHandle` 表示它，相关职责分散在四处：
 
 | 位置 | 承担的职责 |
 | --- | --- |
@@ -66,7 +66,7 @@ BetterGI 目前只支持一种运行环境：本机上的一个 Win32 游戏窗�
 | `TaskTriggerDispatcher.Start(hWnd, mode, interval)` | 创建截图器、激活窗口、挂 WinEventHook；Tick 中判断存活、前台、最小化 |
 | `HomePageViewModel.OnStartTriggerAsync` | 启动编排：关 HDR → 找窗口 → 关联启动 → `Start(hWnd)` |
 
-云原神网页版运行在 WebView2 中，和 Win32 窗口有四点不同，现有的 hWnd 模型接不进去：
+网页版云原神运行在 WebView2 中，和 Win32 窗口有四点不同，现有的 hWnd 模型接不进去：
 
 1. 游戏"进程"就是 BetterGI 自己。`GameProcess.HasExited` 永远为 false；按进程名判断前台时，BetterGI 主窗口也会被当成游戏。
 2. 输入经 RTC 数据通道发往云端，不需要前台。但 `TaskControl` 的每次 Sleep / Delay 都会检查前台并抢焦点。
@@ -83,7 +83,7 @@ BetterGI 目前只支持一种运行环境：本机上的一个 Win32 游戏窗�
 目标：
 
 - 把"窗口 + 截图 + 输入"收成一个可替换的单元 `GameRuntime`，由各环境的 Provider 产出。
-- 实现两种运行环境：Win32Window（现有行为）和 WebPage（云原神网页版）。
+- 实现两种运行环境：Win32Window（现有行为）和 WebPage（网页版云原神）。
 - 网页版以命名实例运行，可以同时开多个，每个实例使用独立的 WebView 数据目录。
 - 运行环境由 DI 管理。`TaskContext`、`SystemControl`、`InputHub` 保留为静态入口并改为转发，500+ 调用点不改。
 - 精简 `TaskContext` 与现有的 WebSdk 输入实现。
@@ -107,14 +107,14 @@ BetterGI 目前只支持一种运行环境：本机上的一个 Win32 游戏窗�
 | Provider（`IGameRuntimeProvider`） | 负责某种运行环境的获取和关闭，产出 `GameRuntime` |
 | 网页版实例 | 以 `--instance webview --instance-name <实例名>` 启动的独立 BetterGI.exe 进程 |
 | 实例名 | 网页版实例启动前由用户指定，用于区分实例和 WebView 数据目录 |
-| 宿主窗口（`CloudWebHostWindow`） | 网页版实例中承载云原神页面的 WPF 窗口 |
+| 宿主窗口（`CloudWebHostWindow`） | 网页版实例中承载网页版云原神页面的 WPF 窗口 |
 
 实例类型与运行环境一一对应，不需要配置项：
 
 | 实例类型 `BetterGiInstanceType` | 运行环境 `GameRuntimeKind` | 游戏 |
 | --- | --- | --- |
-| Primary / ChildSession | Win32Window | 本地原神、Windows 云原神 |
-| WebView | WebPage | 云原神网页版 |
+| Primary / ChildSession | Win32Window | 本地原神、Windows 版云原神 |
+| WebView | WebPage | 网页版云原神 |
 
 Wine 不算运行环境：它仍然是 Win32 窗口，保留现有的 `WinePlatformAddon` 分支。
 
@@ -124,13 +124,13 @@ Wine 不算运行环境：它仍然是 Win32 窗口，保留现有的 `WinePlatf
 Primary（BetterGI.exe）
 ├─ GameRuntimeService ─ Win32RuntimeProvider
 ├─ 调度器 / 任务 / 脚本 / 遮罩
-└─ 首页「云原神网页版」卡片 ─ WebViewInstanceStore（实例名列表）
+└─ 首页「网页版云原神」卡片 ─ WebViewInstanceStore（实例名列表）
       │ WebViewInstanceLauncher.Launch("小号A")
       ▼
 网页版实例「小号A」（BetterGI.exe --instance webview --instance-name 小号A start）
 ├─ GameRuntimeService ─ WebPageRuntimeProvider
 ├─ 调度器 / 任务 / 脚本 / 遮罩（功能完整，由命令行驱动）
-├─ MainWindow（标题 Tag：云原神 · 小号A；首页显示网页预览）
+├─ MainWindow（标题 Tag：网页版云原神 · 小号A；首页显示网页预览）
 └─ CloudWebHostWindow ─ WebView2（后台 1920×1080 渲染宿主；数据目录 WebView2Data/CloudGame/小号A）
 
 网页版实例「小号B」……（结构相同，与「小号A」互不影响）
@@ -245,10 +245,10 @@ namespace BetterGenshinImpact.GameTask.Runtime;
 
 public enum GameRuntimeKind
 {
-    /// <summary>本机 Win32 游戏窗口：本地原神、Windows 云原神</summary>
+    /// <summary>本机 Win32 游戏窗口：本地原神、Windows 版云原神</summary>
     Win32Window,
 
-    /// <summary>WebView2 承载的云原神网页版</summary>
+    /// <summary>WebView2 承载的网页版云原神</summary>
     WebPage,
 }
 
@@ -457,11 +457,11 @@ WinEventHook 从 Dispatcher 搬进这里，同时做两处调整：
   - 系统默认不允许窗口比桌面大，1080P 显示器放不下标题栏加画面，窗口会被压小。处理 `WM_GETMINMAXINFO` 放开上限；
   - `OnDpiChanged`（拖到 DPI 不同的显示器）中重新锁定，因为 WPF 会按 DIP 缩放窗口。
 - 不设 Topmost。现有 WGC 对 Topmost 窗口不做裁剪。
-- 网页宿主不是 `Application.MainWindow`。它启动时保持显示状态但移动到虚拟桌面之外，使 WebView2/WGC 保留稳定的 1080P 渲染表面；用户点击首页 Banner 的“打开云原神窗口”或实时画面后，宿主移回主窗口所在屏幕并获得焦点。
+- 网页宿主不是 `Application.MainWindow`。它启动时保持显示状态但移动到虚拟桌面之外，使 WebView2/WGC 保留稳定的 1080P 渲染表面；用户点击首页 Banner 的“打开网页版云原神窗口”或实时画面后，宿主移回主窗口所在屏幕并获得焦点。
 - 窗口显示后可以再隐藏或最小化，页面、截图和任务都照常运行，任务不会改变窗口的状态：
   - 隐藏（`HideToBackground`）：回到虚拟桌面之外，并从任务栏移除，只能从首页重新打开；
   - 最小化：保留在任务栏。用 WGC 截图时窗口最小化后没有画面，改为隐藏到后台（`IsWindowCaptured`）。
-- 宿主标题为"云原神 · {实例名}"。关闭宿主窗口即退出实例（`Closed` 中 `BeginInvoke(Application.Shutdown)`），`CloseGameAsync` 也会走到这里。
+- 宿主标题为"网页版云原神 · {实例名}"。关闭宿主窗口即退出实例（`Closed` 中 `BeginInvoke(Application.Shutdown)`），`CloseGameAsync` 也会走到这里。
 - 启动页的画面由主程序直接读取视频流的共享内存（7.4），不调用 WebView2 的页面快照 API，也不经过后台进程截图；只是显示缩放，不改变 WebView2 视口和自动化使用的 1920×1080 截图。离开启动页或主窗口最小化时不读取。
 
 初始化：
@@ -483,7 +483,14 @@ WinEventHook 从 Dispatcher 搬进这里，同时做两处调整：
    - `AreDevToolsEnabled = RuntimeHelper.IsDebug`：开发者工具只在 Debug 下可用；
    - `IsWebMessageEnabled = true`：输入桥依赖 WebMessage，显式开启。
 3. `videoBridge = await WebPageVideoBridge.InstallAsync(core)`：注入视频流取帧脚本（7.4）；`bridge = await WebView2InputBridge.InstallAsync(core)`：注入 SDK 和分发脚本，然后返回桥（7.5）。
-4. 导航到固定地址 `https://ys.mihoyo.com/cloud/?autobegin=1`（常量 `CloudGameUrl`，与 feat/yys 一致）。`autobegin=1` 让页面加载后自动开始游戏，不需要手动点"开始游戏"。不提供配置项：`config.json` 由所有实例共享，没法按实例区分。
+4. 导航到固定地址 `https://ys.mihoyo.com/cloud/`（常量 `CloudGameUrl`）。不提供配置项：`config.json` 由所有实例共享，没法按实例区分。
+
+自动进入游戏（`TryEnterGameAsync`，随就绪检测每秒执行一次）：
+
+- 停在登录后的首页时，先点掉奖励到账弹窗（每日登录奖励等）的“我知道了”，再点“进入游戏”。多个奖励逐个点掉；扣除时长、购物赠送的通知不点，留给用户看，它们不妨碍进入。
+- 首页连续出现 4 次才点击：页面登录 2 秒后才查询奖励，弹窗随后出现，而开始进入后就不再查询和显示。
+- 每个窗口只点一次“进入游戏”。时长不足、维护、选择排队方式等情况页面会弹出说明，由用户处理；用户在页面里退出游戏后也不再进入。
+- 不用页面自带的 `autobegin=1`：它只在打开页面后才登录时有效，已经登录的页面仍停在首页；而且一登录就开始进入，奖励弹窗不会出现。
 
 就绪检测：
 
@@ -529,7 +536,7 @@ public sealed class WebPageGameWindow(CloudWebHostWindow host) : Win32GameWindow
 
 ```text
 1. host = 已有宿主 ?? 新建 CloudWebHostWindow，移到虚拟屏幕外并 Show()   Provider 持有宿主
-2. await host.WaitGameReadyAsync(ct)                           日志：等待云原神就绪（登录 / 排队）
+2. await host.WaitGameReadyAsync(ct)                           日志：等待网页版云原神就绪（登录 / 排队）
 3. window  = new WebPageGameWindow(host)
    capture = 按 CloudWebCaptureMode 选择（7.4）
              视频流：new WebPageVideoCapture(host.VideoBridge, ...)，等待第一帧，5 秒内没有画面时改用 WGC
@@ -554,11 +561,11 @@ public sealed class WebPageGameWindow(CloudWebHostWindow host) : Win32GameWindow
 
 ### 7.4 截图
 
-截图方式由 `AllConfig.CloudWebCaptureMode` 决定，只有网页版实例读取，默认为视频流。不读本地原神的 `CaptureMode`：`config.json` 由所有实例共享，网页版实例改了它会影响 Primary。首页在网页版实例中显示“云原神截图方式”，在其他实例中显示“截图模式”，切换后自动重启截图器。
+截图方式由 `AllConfig.CloudWebCaptureMode` 决定，只有网页版实例读取，默认为视频流。不读本地原神的 `CaptureMode`：`config.json` 由所有实例共享，网页版实例改了它会影响 Primary。首页在网页版实例中显示“网页版云原神截图方式”，在其他实例中显示“截图模式”，切换后自动重启截图器。
 
 #### 视频流（默认）
 
-云原神的画面是页面中一条 WebRTC 视频轨道。`ys-video-stream.js` 用 `MediaStreamTrackProcessor` 读取解码后的画面，写入程序分配的共享内存，`WebPageVideoCapture` 从中取帧。
+网页版云原神的画面是页面中一条 WebRTC 视频轨道。`ys-video-stream.js` 用 `MediaStreamTrackProcessor` 读取解码后的画面，写入程序分配的共享内存，`WebPageVideoCapture` 从中取帧。
 
 ```text
 页面 ys-video-stream.js  →  共享内存 WebPageVideoFrames  →  WebPageVideoCapture（IGameCapture）
@@ -614,7 +621,7 @@ public sealed class WebPageGameWindow(CloudWebHostWindow host) : Win32GameWindow
   - 任务线程不再阻塞，也不会在 UI 线程同步等待任务时死锁；
   - UI 线程直接投递，保证宿主 Closing 中发出的 `releaseAll` 能在页面销毁前送达；
   - 投递失败（例如页面已关闭）在 UI 线程内捕获并限频打 warn；桥已释放时 `Invoke` 同步抛 `InvalidOperationException`，与原契约一致。
-- 状态：`GetStatusAsync()` 执行 `ExecuteScriptAsync`，在页面内用 try/catch 包住 `window.__ysInputInject?.status()`，返回 `WebSdkStatus(RtcDataChannelState, GameDataStarted, Error)`，其中 `IsReady => RtcDataChannelState == "open" && GameDataStarted == true`。
+- 状态：`GetStatusAsync()` 执行 `ExecuteScriptAsync`，在页面内用 try/catch 包住 `window.__ysInputInject?.status()`，返回 `WebSdkStatus(RtcDataChannelState, GameDataStarted, Error, NeedsLogin, CanEnterGame)`，其中 `IsReady => RtcDataChannelState == "open" && GameDataStarted == true`。
 - 错误：删除 `InvokeFailed` 事件。它现在没有订阅者，页面断开改由状态轮询发现。页面回报的调用错误限频打 warn。
 
 扩展方式：
@@ -630,7 +637,7 @@ public sealed class WebPageGameWindow(CloudWebHostWindow host) : Win32GameWindow
 
 ### 7.6 界面
 
-Primary 的首页新增「云原神网页版」卡片，只在 `IsRoot` 时显示：
+Primary 的首页新增「网页版云原神」卡片，只在 `IsRoot` 时显示：
 - 实例名下拉框，数据来自 `WebViewInstanceStore.List()`，并用 `IsRunning` 标出运行中的实例（"名称（运行中）"）；
 - 刷新、启动、新建（`PromptDialog` 输入名称并校验）、删除（`ThemedMessageBox.QuestionAsync` 二次确认）四个按钮。
 - 实例正在运行时禁用启动和删除。运行状态在进入首页、启动实例 3 秒后、点击刷新时更新。
@@ -639,12 +646,12 @@ Primary 的首页：截图器启动过程中（`GameRuntimeService.IsStarting`�
 
 网页版实例：
 
-- 显示完整 BetterGI 主界面，标题栏有“云原神 · {实例名}”Tag；隐藏普通 Banner，改用占满内容宽度的 16:9 画框，在进入游戏并启动截图器后显示实时预览。
-- 云原神画面不覆盖全局暗色遮罩或块状背景；左下角使用较小标题和状态文字，只给文字本身添加小范围投影。
+- 显示完整 BetterGI 主界面，标题栏有“网页版云原神 · {实例名}”Tag；隐藏普通 Banner，改用占满内容宽度的 16:9 画框，在进入游戏并启动截图器后显示实时预览。
+- 网页版云原神画面不覆盖全局暗色遮罩或块状背景；左下角使用较小标题和状态文字，只给文字本身添加小范围投影。
 - 打开原始网页宿主（保持 1920×1080，用于登录、排队和直接操作）的入口按连接状态区分，关闭宿主会结束实例：
-  - 未连接时画框为空，正中显示一句说明和“打开云原神窗口”按钮。网页窗口在屏幕外，没有这个入口就无法登录；
+  - 未连接时画框为空，正中显示一句说明和“打开网页版云原神窗口”按钮。网页窗口在屏幕外，没有这个入口就无法登录；
   - 已连接时画面上不放常驻按钮，点击画面任意处打开；指针移入时才显示细描边和右下角的提示；
-  - 窗口已经在桌面上时，两处入口都改为“隐藏云原神窗口”。窗口最小化后仍显示“打开”，点击会还原并移到主窗口所在屏幕。
+  - 窗口已经在桌面上时，两处入口都改为“隐藏网页版云原神窗口”。窗口最小化后仍显示“打开”，点击会还原并移到主窗口所在屏幕。
 - 网页版禁止创建独立 `PictureInPictureWindow`；复用的只是它的截图帧到 `WriteableBitmap` 显示链路。
 - 任务由启动参数决定：默认启动截图器（实时触发器照常工作），一条龙、配置组、任务进度由对应的命令行参数触发。
 - “同时启动原神”等共享配置仍按原有逻辑显示和生效，边界由后续 UI 设计再决定。
@@ -784,7 +791,7 @@ public class TaskContext
 | `GlobalMethod.InputText` | 只加注释，说明网页版的替代方式（7.5） | P2 |
 | `HotKeyPageViewModel` | 网页版实例中不注册任何热键（兜底） | P2 |
 | `ApplicationHostService` | 所有实例都创建 MainWindow；网页版额外走 `HandleWebViewActivation`（7.1） | P2 |
-| `HomePage` | Primary 的「云原神网页版」卡片；网页版的 1080P 页面预览 Banner；启动按钮改绑 `IsTriggerButtonChecked`（7.6） | P2 |
+| `HomePage` | Primary 的「网页版云原神」卡片；网页版的 1080P 页面预览 Banner；启动按钮改绑 `IsTriggerButtonChecked`（7.6） | P2 |
 
 以下调用点原来按句柄取客户区。宿主改用自绘标题栏后客户区不再等于画面，已改为读取 `Window.Viewport`：
 - `MaskWindow` / `HtmlMaskWindow` 定位，遮罩文字的缩放比例；
@@ -838,7 +845,7 @@ P2 实施说明：
   - 截图由 `GraphicsCaptureV2` 改为 `GraphicsCapture`（7.3、7.4）。
   - 宿主由"锁定 16:9、最小 1280×720"改为客户区固定 1920×1080 物理像素，`ResizeMode="CanMinimize"`，DPI 变化后重新锁定（7.2）。删除了 `WindowAspectRatioBehavior` 的使用、`WS_MAXIMIZEBOX` 处理和 `StateChanged` 兜底。
   - 网页版实例不创建 MainWindow，宿主成为 `Application.MainWindow`，关闭即退出实例；命令行任务由 `ApplicationHostService.HandleWebViewActivation` 驱动（7.1、7.2）。原来的"随主窗口关闭"逻辑删除。
-  - 删除了看不到的网页版界面改动：MainWindow 徽章（`MainWindowViewModel.IsWebViewInstance` / `InstanceName`）、首页隐藏 Win32 设置和"等待云原神就绪"提示、热键页 InfoBar。
+  - 删除了看不到的网页版界面改动：MainWindow 徽章（`MainWindowViewModel.IsWebViewInstance` / `InstanceName`）、首页隐藏 Win32 设置和"等待网页版云原神就绪"提示、热键页 InfoBar。
   - RTC 断开后没有界面可以重新启动截图器，需要关闭宿主后从 Primary 重新启动（7.2）。
 - 新增文件：
   - `GameTask/Runtime/WebPage/{WebPageGameWindow,WebPageRuntimeProvider}.cs`
@@ -849,7 +856,7 @@ P2 实施说明：
 - 第 6 版调整（与 feat/yys 的目标对齐，正文已同步）：
   - 启动参数 `--name` 改为 `--instance-name`；实例名登记到根实例的端点（7.1）。
   - 数据目录由 `WebView2Instances/<name>` 改为 `WebView2Data/CloudGame/<name>`（7.1）。旧目录不迁移，里面的登录态需要重新登录。
-  - 地址改为固定的 `https://ys.mihoyo.com/cloud/?autobegin=1`，删除 `CloudWebConfig`（7.2）。已保存到 `config.json` 的 `CloudWebConfig` 字段在读取时被忽略。
+  - 地址改为固定的 `https://ys.mihoyo.com/cloud/`，删除 `CloudWebConfig`（7.2）。已保存到 `config.json` 的 `CloudWebConfig` 字段在读取时被忽略。
   - 补上 WebView2 设置：禁止缩放、关闭状态栏、开发者工具只在 Debug 下可用（7.2）。
   - 宏回放改走 InputHub；网页版跳过本地原神设置检查（第 10 节）。
 
@@ -887,7 +894,7 @@ P3：渐进收敛。
 | 文字输入 `inputText` | 未适配，写本机剪贴板对云端无效 |
 | 遮罩 FPS 指标 | 不反映游戏帧率，因为页面在 WebView2 自己的进程中渲染 |
 | 本地原神设置检查 | 跳过（亮度、灵敏度、小地图等注册表检查，以及安装目录读取）。网页版的游戏设置保存在云端 |
-| 登录、排队、进入游戏 | 从 Banner 点击“打开云原神窗口”，在原始 1080P 宿主中完成；绑定之后，游戏内流程与 Win32 相同 |
+| 登录、排队、进入游戏 | 从 Banner 点击“打开网页版云原神窗口”，在原始 1080P 宿主中完成；绑定之后，游戏内流程与 Win32 相同 |
 
 ## 13. 手动测试
 
@@ -911,14 +918,14 @@ P3：渐进收敛。
 | # | 场景 | 关注点 |
 | --- | --- | --- |
 | 1 | 新建实例名：非法字符、保留名、与已有名称仅大小写不同 | 都被拒绝，并给出原因 |
-| 2 | 启动实例「A」 | 显示带“云原神 · A”Tag 的主界面；登录/排队期间 Banner 显示等待状态，进入游戏并启动截图器后出现预览；页面视口仍为 1920×1080；数据写入 `WebView2Data/CloudGame/A` |
+| 2 | 启动实例「A」 | 显示带“网页版云原神 · A”Tag 的主界面；登录/排队期间 Banner 显示等待状态，进入游戏并启动截图器后出现预览；页面视口仍为 1920×1080；数据写入 `WebView2Data/CloudGame/A` |
 | 3 | 100% 与 150% 缩放的显示器，以及在两者之间拖动宿主 | 画面始终为 1920×1080 物理像素，标题栏随缩放变化；截图尺寸、遮罩位置与画面一致，截到的是游戏画面而不是黑屏 |
 | 4 | 识图后点击、键盘移动、视角转动 | 坐标准确，按键不卡住 |
 | 5 | 宿主失焦、被其他窗口完全遮挡 | 任务继续，截图画面不冻结 |
 | 6 | 任务运行中最小化宿主，再从任务栏还原 | 任务继续，首页预览不冻结；宿主不会自动弹出；遮罩隐藏 |
 | 20 | 任务运行中从首页隐藏、重新打开宿主 | 任务继续；隐藏后不在任务栏；首页入口随窗口状态切换 |
 | 21 | 使用 WGC 时最小化宿主 | 窗口隐藏到后台并从任务栏移除，截图不中断 |
-| 7 | 任务运行中从启动页关闭云原神 | 没有卡住的按键；日志出现“已退出云原神”，随后实例进程退出 |
+| 7 | 任务运行中从启动页关闭网页版云原神 | 没有卡住的按键；日志出现“已退出网页版云原神”，随后实例进程退出 |
 | 8 | 同时运行实例「A」「B」和 Primary | 各自登录不同账号，任务、遮罩、输入互不干扰 |
 | 9 | 实例「A」运行时再次启动「A」 | Primary 禁用启动按钮；手动用命令行启动时提示已在运行 |
 | 10 | 在实例「A」中通过设置页重启 | 重启后仍然是「A」，登录态保留 |
@@ -928,7 +935,7 @@ P3：渐进收敛。
 | 14 | 用命令行启动网页版实例并附带一条龙 / 配置组参数 | 进入游戏后自动绑定，并执行对应任务 |
 | 15 | 在宿主中按 Ctrl + 滚轮、Ctrl + +/-、F12 | 页面不缩放；Release 构建打不开开发者工具 |
 | 17 | 100%、150% 缩放下分别打开宿主，并在两块缩放不同的显示器之间拖动；Debug 下在开发者工具里查看 `devicePixelRatio`、`innerWidth` | 始终为 1 和 1920，页面布局与 100% 时相同；登录框能用键盘输入；移动窗口后下拉框位置正确 |
-| 18 | 运行中在首页切换“云原神截图方式” | 截图器自动重启；日志记录视频流分辨率；两种方式下识图结果一致 |
+| 18 | 运行中在首页切换“网页版云原神截图方式” | 截图器自动重启；日志记录视频流分辨率；两种方式下识图结果一致 |
 | 19 | 视频流方式下刷新页面、切换画质 | 恢复后继续取到画面，非 1080P 时坐标仍然准确 |
 | 16 | 网页版中运行含键鼠脚本的配置组、AutoBoss 宏路线 | 输入落到页面，桌面前台窗口收不到按键 |
 
@@ -936,8 +943,8 @@ P3：渐进收敛。
 
 | 议题 | 决定 | 原因 |
 | --- | --- | --- |
-| 命名 | `GameRuntime` / `IGameWindow` / `GameViewport` / `IGameRuntimeProvider` / `GameRuntimeService`，实现按载体命名 | 仓库中 Session、Host、Instance、Launcher 已被占用；按载体命名能涵盖 Windows 云原神 |
-| 运行环境的粒度 | Win32Window 与 WebPage 两种 | 本地原神与 Windows 云原神的绑定方式相同 |
+| 命名 | `GameRuntime` / `IGameWindow` / `GameViewport` / `IGameRuntimeProvider` / `GameRuntimeService`，实现按载体命名 | 仓库中 Session、Host、Instance、Launcher 已被占用；按载体命名能涵盖 Windows 版云原神 |
+| 运行环境的粒度 | Win32Window 与 WebPage 两种 | 本地原神与 Windows 版云原神的绑定方式相同 |
 | GameRuntime 用类还是接口 | sealed 组合类 | 差异都在 Provider 和 IGameWindow 里 |
 | Provider 的启动接口 | 只保留一个 `AcquireAsync` | "找不到就启动"的策略属于各个环境，编排层不需要按环境分支 |
 | 网页版窗口 | `WebPageGameWindow` 继承 `Win32GameWindow` | 宿主是真实顶层窗口，几何、前台、钩子都可以复用，只覆写与窗口状态有关的成员 |
@@ -961,7 +968,7 @@ P3：渐进收敛。
 | TaskContext.DpiScale | 绑定时快照 | 与现状一致 |
 | 输入后端所有权 | 交给 InputHub；停止时 Attach 一个未绑定后端 | 沿用 InputHub"替换即释放"的规则 |
 | 宿主窗口所有权 | 由 Provider 持有，GameRuntime 不关闭它 | 停止截图器不应关闭游戏 |
-| 页面地址 | 固定 `https://ys.mihoyo.com/cloud/?autobegin=1`，不提供配置 | 维护者要求与 feat/yys 对齐；自动开始游戏，配置文件又是所有实例共享的 |
+| 页面地址 | 固定 `https://ys.mihoyo.com/cloud/`，不提供配置 | 配置文件是所有实例共享的；进入游戏由宿主点击，不依赖 `autobegin=1`（7.2） |
 | 实例名参数与数据目录 | `--instance-name`，`WebView2Data/CloudGame/<name>` | 维护者要求与 feat/yys 对齐 |
 | 实例名登记 | 写入根实例的端点，但根不判重 | 名称对 Primary 可见；判重交给互斥体，避免应用内重启时被误拒 |
 | 宏回放 | 走 `InputHub.Foreground`，不区分后端 | 维护者要求；宏回放是对游戏的模拟操作 |

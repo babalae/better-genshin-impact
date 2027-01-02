@@ -285,7 +285,7 @@ public sealed class AgentApprovalDescriber(Func<ExternalOperationDispatcher> get
 
         if (operationId == SetPlaceId && name == "place")
         {
-            return value.ToString().ToLowerInvariant() switch { "desktop" => "桌面分身", "cloud" => "云原神", "local" => "本机", _ => null };
+            return value.ToString().ToLowerInvariant() switch { "desktop" => "桌面分身", "cloud" => "网页版云原神", "local" => "本机", _ => null };
         }
 
         if (operationId == "runs.start" && name == "mode")

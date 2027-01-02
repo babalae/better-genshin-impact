@@ -115,7 +115,7 @@ public sealed class SoloTaskOperations(
         .OrderBy(task => task.Order).Select(task => new SoloTaskDto(task.TaskId, task.DisplayName, task.Description, task.Group)).ToArray();
 
     /// <summary>取得任务的参数说明。</summary>
-    [ExternalOperation("soloTasks.get", ExternalEffect.Read, "取得一个独立任务的参数说明，以及按账号当前设置生成的参数；在桌面分身或云原神里玩的账号，打开游戏后才有生成的参数", Permission = ExternalPermission.Tasks)]
+    [ExternalOperation("soloTasks.get", ExternalEffect.Read, "取得一个独立任务的参数说明，以及按账号当前设置生成的参数；在桌面分身或网页版云原神里玩的账号，打开游戏后才有生成的参数", Permission = ExternalPermission.Tasks)]
     public async Task<SoloTaskDetailDto> GetAsync(SoloTaskRequest request, ExternalAccount account, CancellationToken ct)
     {
         var task = Find(request.TaskId);
@@ -162,12 +162,12 @@ public sealed class SoloTaskOperations(
     }
 
     /// <summary>列出运行。</summary>
-    [ExternalOperation("soloRuns.list", ExternalEffect.Read, "列出账号正在运行和最近结束的独立任务，包括从软件界面启动的，最近开始的在前；关闭桌面分身、云原神或重启软件后不再保留",
+    [ExternalOperation("soloRuns.list", ExternalEffect.Read, "列出账号正在运行和最近结束的独立任务，包括从软件界面启动的，最近开始的在前；关闭桌面分身、网页版云原神或重启软件后不再保留",
         Permission = ExternalPermission.Basic, RunsInGame = true)]
     public IReadOnlyList<SoloRunDto> ListRuns() => history.List();
 
     /// <summary>查询一次运行。</summary>
-    [ExternalOperation("soloRuns.get", ExternalEffect.Read, "查询一次独立任务运行的状态和结果；关闭桌面分身、云原神或重启软件后不再保留", Permission = ExternalPermission.Basic, RunsInGame = true)]
+    [ExternalOperation("soloRuns.get", ExternalEffect.Read, "查询一次独立任务运行的状态和结果；关闭桌面分身、网页版云原神或重启软件后不再保留", Permission = ExternalPermission.Basic, RunsInGame = true)]
     public SoloRunDto GetRun(SoloRunRequest request) => history.List().FirstOrDefault(run => run.RunId == request.RunId)
         ?? throw new KeyNotFoundException($"没有运行 {request.RunId}。");
 

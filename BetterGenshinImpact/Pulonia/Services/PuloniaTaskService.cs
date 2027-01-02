@@ -15,10 +15,10 @@ using Newtonsoft.Json.Linq;
 namespace BetterGenshinImpact.Pulonia.Services;
 
 /// <summary>
-/// 本实例的 Pulonia 协调器：每个实例（主实例、桌面分身、云原神实例）各有一个，提交时固定快照，
+/// 本实例的 Pulonia 协调器：每个实例（主实例、桌面分身、网页版云原神实例）各有一个，提交时固定快照，
 /// 本实例的运行进入本实例的串行队列，一次只执行一个运行，更新本实例的运行状态并协调取消；不同实例之间并行。
 /// 运行状态存在 <c>instances/&lt;实例目录名&gt;/state.json</c>，只由本实例写入；历史目录由所有实例共用。
-/// 运行总在提交它的进程执行：主程序把要在桌面分身或云原神执行的计划交给对应的后台进程，由后台进程按本地提交入队。
+/// 运行总在提交它的进程执行：主程序把要在桌面分身或网页版云原神执行的计划交给对应的后台进程，由后台进程按本地提交入队。
 /// </summary>
 public sealed partial class PuloniaTaskService : IPuloniaTaskService, IAsyncDisposable
 {

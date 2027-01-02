@@ -308,7 +308,7 @@ public sealed class RootProcessClient : IHostedService, IAsyncDisposable, IInsta
     }
 
     /// <summary>
-    /// 立即正常退出本进程。云原神还开着时要先退出它，见 <see cref="IBackgroundRequestHandler.ExitAsync"/>。
+    /// 立即正常退出本进程。网页版云原神还开着时要先退出它，见 <see cref="IBackgroundRequestHandler.ExitAsync"/>。
     /// </summary>
     internal static void ShutdownApplication()
     {

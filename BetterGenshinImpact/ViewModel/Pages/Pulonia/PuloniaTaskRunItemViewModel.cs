@@ -234,7 +234,7 @@ public sealed class PuloniaTaskRunItemViewModel : ObservableObject
     public bool IsHistorical => Run.IsHistorical;
 
     /// <summary>
-    /// 在哪里执行：本机、桌面分身或云原神。
+    /// 在哪里执行：本机、桌面分身或网页版云原神。
     /// </summary>
     public string InstanceText => PuloniaInstanceKey.Describe(Run.Instance);
 

@@ -19,7 +19,7 @@ public class WindowHelper
 
     /// <summary>
     /// 把深色或浅色应用到当前进程的所有控件和系统菜单。
-    /// 主程序由主窗口调用；后台进程没有主窗口，由云原神窗口调用
+    /// 主程序由主窗口调用；后台进程没有主窗口，由网页版云原神窗口调用
     /// </summary>
     /// <param name="themeType">主题类型</param>
     public static void ApplyApplicationTheme(ThemeType themeType)

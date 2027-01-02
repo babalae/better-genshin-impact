@@ -18,8 +18,8 @@ BetterGI 需要在三个平台上模拟操作：
 | 平台 | 可用输出 |
 | --- | --- |
 | Windows 原神 | a. SendInput 前台、b. PostMessage 后台、c. 手柄（本期只预留） |
-| Windows 云原神 | a、b、c（c 本期只预留） |
-| 云原神网页版 | d. JS SDK，接口与键鼠一致 |
+| Windows 版云原神 | a、b、c（c 本期只预留） |
+| 网页版云原神 | d. JS SDK，接口与键鼠一致 |
 
 Windows 平台上前台和后台总是同时使用，不存在整体从前台切到后台的场景。需要整体切换的是 (a,b)、c、d 三组输出。
 
@@ -39,7 +39,7 @@ Windows 平台上前台和后台总是同时使用，不存在整体从前台切
 
 非目标：
 
-- 网页版宿主：承载云原神页面的 WebView2 窗口、页面生命周期、截图。本设计只约定宿主接入输入层的方式（5.7.5）。
+- 网页版宿主：承载网页版云原神页面的 WebView2 窗口、页面生命周期、截图。本设计只约定宿主接入输入层的方式（5.7.5）。
 - 游戏运行环境的整体抽象。`TaskContext` 保持 `main` 的形态，输入层只依赖窗口句柄。
 - 手柄的全部实现：驱动、映射表、视角标定。
 - 1080P 和游戏区域的坐标换算。这部分留在 `Region` 体系，不进入输入层。
@@ -52,14 +52,14 @@ Windows 平台上前台和后台总是同时使用，不存在整体从前台切
 | 后端（Backend） | 一组可以整体切换的输出：`Win32` (a,b)、`WebSdk` (d)、`Gamepad` (c) |
 | 通道（Channel） | 后端内部的前台、后台两路。只有 Win32 后端的两路不同，其余后端两路是同一个实例 |
 | 原始层 | 直接调用系统 API、驱动或 SDK 的类，不感知后端切换 |
-| 宿主 | 承载云原神网页的 WebView2 窗口，负责注入 SDK 并接入 WebSdk 后端 |
+| 宿主 | 承载网页版云原神网页的 WebView2 窗口，负责注入 SDK 并接入 WebSdk 后端 |
 
 平台与后端的对应关系：
 
 | 平台 | 后端 | 由谁接入 |
 | --- | --- | --- |
-| Windows 原神 / Windows 云原神 | Win32（默认）、Gamepad（预留） | `Win32RuntimeProvider` 创建，`GameRuntimeService` Attach |
-| 云原神网页版 | WebSdk | `WebPageRuntimeProvider` 创建，`GameRuntimeService` Attach |
+| Windows 原神 / Windows 版云原神 | Win32（默认）、Gamepad（预留） | `Win32RuntimeProvider` 创建，`GameRuntimeService` Attach |
+| 网页版云原神 | WebSdk | `WebPageRuntimeProvider` 创建，`GameRuntimeService` Attach |
 
 ## 4. 改造前
 
@@ -555,7 +555,7 @@ WM_KEYUP   = 1 | (scan << 16) | (1 << 30) | (1 << 31)   // 之前为按下 + 状
 | L0 | `Core/Input/Backends/WebSdk/WebView2InputBridge.cs` | WebView2 实现：注入 SDK 与页面侧分发脚本、投递调用、查询 SDK 状态 |
 | L0 | `Resources/JavaScript/ys-input-inject.js` | 从 `feat/yys` 原样复制，csproj 设为 `EmbeddedResource`，由 `InstallAsync` 读取注入 |
 
-SDK 的工作方式：脚本通过 webpack 拿到云原神页面内部的 `ClientCore` 模块，直接调用它的键鼠方法，经 RTC 数据通道发给云端。它不派发 DOM 事件，也不需要 Pointer Lock。SDK 自己保存指针位置（`setAbsPosition`），鼠标按键和相对移动默认使用这个位置。
+SDK 的工作方式：脚本通过 webpack 拿到网页版云原神页面内部的 `ClientCore` 模块，直接调用它的键鼠方法，经 RTC 数据通道发给云端。它不派发 DOM 事件，也不需要 Pointer Lock。SDK 自己保存指针位置（`setAbsPosition`），鼠标按键和相对移动默认使用这个位置。
 
 #### 5.7.2 调用协议
 
@@ -610,7 +610,7 @@ C# -> 页面   { "channel": "bgi.input", "method": "tapKey", "args": ["KeyF"] }
 
 - 入口：`static Task<WebView2InputBridge> InstallAsync(CoreWebView2 core)`，在 UI 线程、首次导航前调用。它注入嵌入资源中的 SDK（外包 `if (window.top === window)`，只在顶层文档执行）和分发脚本，然后返回桥。构造函数与分发脚本都是私有的。
 - `Invoke`：序列化成上面的 JSON，调用 `PostWebMessageAsJson`，不等页面执行。UI 线程上直接投递，其他线程用 `Dispatcher.BeginInvoke`（同优先级 FIFO，任务线程不阻塞）。投递失败限频打 warn；桥已释放时同步抛 `InvalidOperationException`。
-- `GetStatusAsync()`：在页面内执行 `window.__ysInputInject?.status()`（异常转成 error 字段），返回 `WebSdkStatus(RtcDataChannelState, GameDataStarted, Error)`，`IsReady` 表示 RTC 为 open 且已进入游戏。宿主每秒轮询一次，用来判断就绪和断开。
+- `GetStatusAsync()`：在页面内执行 `window.__ysInputInject?.status()`（异常转成 error 字段），返回 `WebSdkStatus(RtcDataChannelState, GameDataStarted, Error, NeedsLogin, CanEnterGame)`，`IsReady` 表示 RTC 为 open 且已进入游戏。宿主每秒轮询一次，用来判断就绪和断开。
 - 收到 `bgi.input.error` 时限频打 warn 日志。原来的 `InvokeFailed` 事件没有订阅者，已删除，页面断开改由状态轮询发现。
 
 灵活性：
@@ -648,7 +648,7 @@ C# -> 页面   { "channel": "bgi.input", "method": "tapKey", "args": ["KeyF"] }
 // 第 5 版起并入 WebSdkInputBackend : InputChannelBase, IInputBackend，下面的内容不变
 internal sealed class WebSdkChannel(IWebInputBridge sdk, Func<RECT> canvasRect) : InputChannelBase
 {
-    // TODO(云原神网页版)：鼠标相对移动的偏差值尚未实测，暂按 1:1 透传。
+    // TODO(网页版云原神)：鼠标相对移动的偏差值尚未实测，暂按 1:1 透传。
     // dx/dy 原样作为 ClientCore.mouseMove 的 rel 参数发送，与桌面端 SendInput 的相对位移是否等价尚未验证。
     // 调用方传入前通常已乘过 TaskContext.DpiScale，标定时需要一并考虑。
     // 实测后只调整这两个系数，不要在业务代码里补偿。
@@ -669,7 +669,7 @@ internal sealed class WebSdkChannel(IWebInputBridge sdk, Func<RECT> canvasRect) 
         sdk.Invoke("mouseMove", 0, 0);
     }
 
-    // TODO(云原神网页版)：滚轮的方向和步长尚未实测，暂按 Windows 的 120/格 透传。
+    // TODO(网页版云原神)：滚轮的方向和步长尚未实测，暂按 Windows 的 120/格 透传。
     protected override void OnScroll(int clicks) => sdk.Invoke("scroll", clicks * 120);
 
     // OnMouseButton / OnMouseClick / ReleaseAll 略，按 5.7.3 映射
@@ -836,7 +836,7 @@ InputHub.Attach(backend)
 
 ### 9.1 PostMessage 扫描码修正
 
-只影响经 PostMessage 发送的键盘消息，鼠标不受影响。以下每项在 Windows 原神和 Windows 云原神上各跑一遍，因为云原神客户端对按键消息的处理方式和本地客户端不同。
+只影响经 PostMessage 发送的键盘消息，鼠标不受影响。以下每项在 Windows 原神和 Windows 版云原神上各跑一遍，因为Windows 版云原神客户端对按键消息的处理方式和本地客户端不同。
 
 | # | 场景 | 覆盖的按键 | 关注点 |
 | --- | --- | --- | --- |
@@ -861,7 +861,7 @@ InputHub.Attach(backend)
 | 7 | 任务运行中用快捷键暂停，暂停时按住鼠标左键 | 暂停后左键被释放，恢复后任务正常继续 |
 | 8 | 回放一段包含 WASD、左 Alt、方向键和视角转动的键鼠宏 | 与改造前一致；方向键识别为方向键而不是小键盘按键 |
 
-### 9.3 云原神网页版（宿主接入后）
+### 9.3 网页版云原神（宿主接入后）
 
 | # | 场景 | 关注点 |
 | --- | --- | --- |

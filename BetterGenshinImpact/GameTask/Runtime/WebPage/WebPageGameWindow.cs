@@ -7,7 +7,7 @@ using Vanara.PInvoke;
 namespace BetterGenshinImpact.GameTask.Runtime.WebPage;
 
 /// <summary>
-/// 云原神网页版的游戏窗口，即宿主窗口。
+/// 网页版云原神的游戏窗口，即宿主窗口。
 /// <para>
 /// 宿主是真实的顶层 Win32 窗口，所以前台判断和窗口移动监听都直接复用 Win32 实现。
 /// 画面只占客户区的下面部分（上方是自绘标题栏），输入经 RTC 发往云端，截图来自视频流，都不依赖窗口的状态，
@@ -34,7 +34,7 @@ public sealed class WebPageGameWindow : Win32GameWindow
     /// <summary>
     /// 宿主窗口未关闭，且 RTC 通道为 open、已进入游戏。
     /// 注意：断开后截图器会停止，但不会自动刷新页面或重新绑定。网页版实例仍不响应热键，
-    /// 用户可在主界面重新启动截图器；若页面自身无法恢复，则关闭云原神窗口后从主实例重新启动。
+    /// 用户可在主界面重新启动截图器；若页面自身无法恢复，则关闭网页版云原神窗口后从主实例重新启动。
     /// </summary>
     public override bool IsAlive => _host.IsGameReady;
 

@@ -11,7 +11,7 @@ public sealed record GameReport
     /// <summary>游戏没有打开时的状态。</summary>
     public static GameReport Closed { get; } = new();
 
-    /// <summary>是否正在打开：找窗口、启动游戏，或等待云原神登录和排队。</summary>
+    /// <summary>是否正在打开：找窗口、启动游戏，或等待网页版云原神登录和排队。</summary>
     public bool IsStarting { get; init; }
 
     /// <summary>是否已经能截图和操作。</summary>
@@ -35,7 +35,7 @@ public sealed record GameReport
     /// <summary>最近一次打开失败的原因；重新打开后清除。</summary>
     public string? Error { get; init; }
 
-    /// <summary>云原神窗口是否显示在桌面上；其他地方始终为 false。</summary>
+    /// <summary>网页版云原神窗口是否显示在桌面上；其他地方始终为 false。</summary>
     public bool IsWindowVisible { get; init; }
 
     /// <summary>正在做的任务；空闲时为 null。</summary>
